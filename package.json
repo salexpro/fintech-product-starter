@@ -30,7 +30,8 @@
     "copy-bs-settings": "node ./scripts/copy-bs-settings.js",
     "preinstall": "npx only-allow pnpm",
     "prepare": "husky && pnpm copy-bs-settings",
-    "cz": "cz"
+    "cz": "cz",
+    "leak-scan": "node scripts/leak-scan.mjs"
   },
   "devDependencies": {
     "@commitlint/cli": "^19.6.1",
