@@ -4,13 +4,18 @@ import {
   ArrowUpRight,
   BookCheck,
   Boxes,
+  Braces,
   Coins,
   FileClock,
+  FileJson2,
   Fingerprint,
+  Gauge,
+  IdCard,
   KeyRound,
   Landmark,
   Layers,
   ListChecks,
+  LogIn,
   Palette,
   Repeat,
   ScrollText,
@@ -19,7 +24,8 @@ import {
   ShieldHalf,
   TestTubes,
   UserRoundCheck,
-  UserRoundCog,
+  UsersRound,
+  Webhook,
 } from 'lucide-react'
 
 import {
@@ -115,11 +121,45 @@ const moneyCore: Feature[] = [
   },
 ]
 
+const authAndApi: Feature[] = [
+  {
+    icon: <LogIn />,
+    title: 'Sign-in behind an adapter',
+    body: 'Email, password and an authenticator app, on Better Auth by default. Auth0 and Clerk plug in behind the same interface.',
+  },
+  {
+    icon: <Fingerprint />,
+    title: 'Step-up verification',
+    body: 'Sensitive actions ask for a fresh code. The grant lives on the server, covers one scope and is spent with the write it unlocks.',
+    link: { href: siteConfig.storybookUrl, label: 'Component library' },
+  },
+  {
+    icon: <UsersRound />,
+    title: 'Roles and permissions',
+    body: 'Four roles and a permission matrix, checked on the server for every route. A test calls every route as every role.',
+  },
+  {
+    icon: <Braces />,
+    title: 'One contract per route',
+    body: 'Each route declares its schemas, permission, step-up scope, idempotency and rate limit. One function enforces them in one order.',
+  },
+  {
+    icon: <FileJson2 />,
+    title: 'OpenAPI and a typed client',
+    body: 'The API document and the client types are generated from the contracts. The build fails when they fall behind.',
+  },
+  {
+    icon: <Gauge />,
+    title: 'Errors and limits',
+    body: 'Errors are problem documents with stable codes and field errors. Requests are counted per caller in Postgres.',
+  },
+]
+
 const next: Feature[] = [
   {
-    icon: <UserRoundCog />,
-    title: 'Accounts and a typed API',
-    body: 'Sign-in with a second factor, roles, and an API whose contract is checked against the code on every change.',
+    icon: <IdCard />,
+    title: 'Onboarding',
+    body: 'Identity checks with a state the customer can follow, on a mock provider that can be swapped for a real one.',
   },
   {
     icon: <Landmark />,
@@ -127,19 +167,19 @@ const next: Feature[] = [
     body: 'Deposits, withdrawals, conversion to a test stablecoin and share orders, each with a pending state you can see.',
   },
   {
-    icon: <Fingerprint />,
-    title: 'Step-up verification',
-    body: 'Withdrawals and security changes ask for a fresh code or passkey, with short-lived grants kept on the server.',
-  },
-  {
     icon: <ShieldHalf />,
     title: 'Compliance holds',
-    body: 'Identity checks and screening can hold a transfer. The customer sees it as processing until a reviewer decides.',
+    body: 'Screening can hold a transfer. The customer sees it as processing until a reviewer decides.',
   },
   {
     icon: <ListChecks />,
-    title: 'Ops console',
+    title: 'Ops queues',
     body: 'Review queues and transfer timelines, with the journal postings and the audit trail behind each one.',
+  },
+  {
+    icon: <Webhook />,
+    title: 'Webhooks and API keys',
+    body: 'Signed outbound webhooks, and API keys that are shown once and rotated behind step-up.',
   },
   {
     icon: <UserRoundCheck />,
@@ -248,15 +288,17 @@ export default function HomePage() {
     <>
       <section className="mx-auto grid max-w-6xl items-center gap-12 px-4 py-16 sm:px-6 sm:py-24 lg:grid-cols-[1.2fr_1fr]">
         <div className="flex flex-col items-start gap-6">
-          <Badge tone="brand">Work in progress: v0.2</Badge>
+          <Badge tone="brand">
+            Work in progress: v{siteConfig.version.replace(/\.\d+$/, '')}
+          </Badge>
           <Typography variant="display" className="max-w-2xl text-balance">
             A Next.js starter for fintech products
           </Typography>
           <Typography variant="body-lg" tone="muted" className="max-w-xl">
             With money movement, compliance and security worked out from the
-            first commit. It is being rebuilt in the open: the foundation and
-            the money core are here, and sign-in, the API and the product flows
-            land next.
+            first commit. It is being rebuilt in the open: the foundation, the
+            money core, sign-in and the API are here, and the product flows land
+            next.
           </Typography>
           <div className="flex flex-wrap gap-3">
             <Button asChild size="lg">
@@ -289,8 +331,15 @@ export default function HomePage() {
             What works today
           </Typography>
           <Typography tone="muted">
-            The money core every flow will run on, and the foundation under it.
+            Sign-in, step-up and a typed API, on top of the money core every
+            flow will run on.
           </Typography>
+        </div>
+        <div className="flex flex-col gap-4">
+          <Typography id="auth-api-title" variant="h4" as="p" tone="muted">
+            Auth and API
+          </Typography>
+          <FeatureGrid items={authAndApi} labelledBy="auth-api-title" />
         </div>
         <div className="flex flex-col gap-4">
           <Typography id="money-core-title" variant="h4" as="p" tone="muted">
