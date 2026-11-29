@@ -1,0 +1,742 @@
+import { and, eq, sql } from 'drizzle-orm'
+import {
+  afterAll,
+  afterEach,
+  beforeAll,
+  beforeEach,
+  describe,
+  expect,
+  it,
+  vi,
+} from 'vitest'
+import { z } from 'zod'
+
+import { IDEMPOTENCY_KEY_HEADER } from '~lib/api/idempotency'
+import { PROBLEM_CONTENT_TYPE, type Problem } from '~lib/api/problem'
+import type { AuthSession } from '~server/auth/adapter'
+import { issueGrant } from '~server/auth/step-up-grants'
+import { setRoles } from '~server/authz/roles'
+import { createDb, createPool, withTx } from '~server/db/client'
+import {
+  auditLog,
+  idempotencyRecords,
+  rateLimitBuckets,
+  stepUpGrants,
+} from '~server/db/schema'
+import { createTestDb, type TestDb } from '~test/setup/test-db'
+import { createMemoryAuth, type MemoryAuth } from '~test/support/memory-auth'
+
+import { defineContract } from './contract'
+import { defineRoute, type RouteContext } from './define-route'
+import { ApiProblem } from './problem'
+import { setRouteRuntime, type RouteRuntime } from './runtime'
+
+// The pipeline, tested through routes made for the purpose. The routes
+// of the app are tested in src/app/api.
+
+const ORIGIN = 'http://localhost:3000'
+
+let t: TestDb
+let memory: MemoryAuth
+let clock: Date
+let runtime: Partial<RouteRuntime>
+
+beforeAll(async () => {
+  t = await createTestDb({ poolMax: 20 })
+})
+
+afterAll(() => t.close())
+
+beforeEach(() => {
+  memory = createMemoryAuth()
+  clock = new Date()
+  runtime = {
+    databaseConfigured: true,
+    db: t.db,
+    auth: memory.adapter,
+    stepUpEnforcement: 'on',
+    now: () => clock,
+  }
+  setRouteRuntime(runtime)
+})
+
+afterEach(() => setRouteRuntime(undefined))
+
+const noParams: RouteContext = { params: Promise.resolve({}) }
+
+/** How often each test route's handler ran. */
+const calls = { write: 0, read: 0, publicRead: 0 }
+
+const noteBody = z.object({
+  note: z.string().min(1).max(80),
+  fail: z.enum(['problem', 'bug', 'bad-response']).optional(),
+})
+
+// A single-use scope, so that spending shows
+const writeContract = defineContract({
+  operationId: 'testWrite',
+  method: 'POST',
+  path: '/api/test/notes',
+  summary: 'A protected, idempotent write',
+  tag: 'Test',
+  auth: 'session',
+  permission: 'ops:roles:assign',
+  stepUp: 'withdrawal:create',
+  idempotent: true,
+  rateLimit: { limit: 1000, windowSeconds: 60 },
+  request: { body: noteBody },
+  responses: {
+    201: {
+      description: 'Written.',
+      body: z.object({ note: z.string(), by: z.string() }),
+    },
+  },
+})
+
+const writeRoute = defineRoute(writeContract)(async ({
+  body,
+  session,
+  audit,
+}) => {
+  calls.write += 1
+  // The write: one audit row, found again by its entity id
+  await audit({
+    action: 'authz.roles.changed',
+    entity: { type: 'user', id: body.note },
+  })
+  if (body.fail === 'problem') {
+    throw new ApiProblem({
+      status: 409,
+      code: 'ROLE_CHANGE_OWN_ADMIN',
+      detail: 'Not like this.',
+    })
+  }
+  if (body.fail === 'bug') throw new Error('secret internal detail')
+  if (body.fail === 'bad-response') {
+    return { status: 201, body: { note: 42 as unknown as string, by: '' } }
+  }
+  return { status: 201, body: { note: body.note, by: session.user.id } }
+})
+
+const limitedContract = defineContract({
+  operationId: 'testLimited',
+  method: 'GET',
+  path: '/api/test/limited',
+  summary: 'A read with a tight limit',
+  tag: 'Test',
+  auth: 'session',
+  permission: null,
+  stepUp: null,
+  idempotent: false,
+  rateLimit: { limit: 2, windowSeconds: 60 },
+  request: { query: z.object({ page: z.coerce.number().int().min(1) }) },
+  responses: {
+    200: { description: 'Read.', body: z.object({ page: z.number() }) },
+  },
+})
+
+const limitedRoute = defineRoute(limitedContract)(async ({ query }) => {
+  calls.read += 1
+  return { status: 200, body: { page: query.page } }
+})
+
+const publicContract = defineContract({
+  operationId: 'testPublic',
+  method: 'GET',
+  path: '/api/test/public',
+  summary: 'A public read',
+  tag: 'Test',
+  auth: 'public',
+  permission: null,
+  stepUp: null,
+  idempotent: false,
+  rateLimit: null,
+  request: {},
+  responses: {
+    200: { description: 'Read.', body: z.object({ signedIn: z.boolean() }) },
+  },
+})
+
+const publicRoute = defineRoute(publicContract)(async ({ session }) => {
+  calls.publicRead += 1
+  return { status: 200, body: { signedIn: session !== null } }
+})
+
+beforeEach(() => {
+  calls.write = 0
+  calls.read = 0
+  calls.publicRead = 0
+})
+
+interface Caller {
+  session: AuthSession
+  headers: Headers
+}
+
+/** A signed-in user who may call the write route, without a grant. */
+async function admin(
+  options: { credentialKind?: 'session' | 'api_key' } = {}
+): Promise<Caller> {
+  const user = memory.addUser({ totpCode: '123456' })
+  await withTx(t.db, (tx) =>
+    setRoles(tx, { userId: user.id, roles: ['ops_admin'], grantedBy: 'test' })
+  )
+  return memory.signIn(user.id, options)
+}
+
+const grant = async (
+  caller: Caller,
+  scope: 'withdrawal:create' | 'security:change' = 'withdrawal:create'
+) => {
+  const result = await issueGrant(t.db, {
+    userId: caller.session.user.id,
+    sessionId: caller.session.id,
+    scope,
+    evidence: { method: 'totp', verifiedAt: clock },
+    now: clock,
+  })
+  if (!result.issued) throw new Error('expected a grant')
+  return result.grant
+}
+
+function write(
+  caller: Caller | null,
+  body: unknown = { note: `note-${crypto.randomUUID()}` },
+  options: { key?: string | null; headers?: Record<string, string> } = {}
+) {
+  const headers = new Headers(caller?.headers)
+  headers.set('content-type', 'application/json')
+  if (options.key !== null) {
+    headers.set(IDEMPOTENCY_KEY_HEADER, options.key ?? crypto.randomUUID())
+  }
+  for (const [name, value] of Object.entries(options.headers ?? {})) {
+    headers.set(name, value)
+  }
+  return writeRoute(
+    new Request(`${ORIGIN}/api/test/notes`, {
+      method: 'POST',
+      headers,
+      body: typeof body === 'string' ? body : JSON.stringify(body),
+    }),
+    noParams
+  )
+}
+
+const problemOf = async (response: Response) => {
+  expect(response.headers.get('content-type')).toBe(PROBLEM_CONTENT_TYPE)
+  return (await response.json()) as Problem
+}
+
+const writesOf = (note: string) =>
+  t.db
+    .select()
+    .from(auditLog)
+    .where(and(eq(auditLog.entityType, 'user'), eq(auditLog.entityId, note)))
+
+describe('problem documents', () => {
+  it('answers an error as application/problem+json with a stable code', async () => {
+    const response = await write(null)
+    expect(response.status).toBe(401)
+    expect(response.headers.get('cache-control')).toBe('no-store')
+    const problem = await problemOf(response)
+    expect(problem).toMatchObject({
+      type: 'about:blank',
+      title: 'Unauthorized',
+      status: 401,
+      code: 'UNAUTHENTICATED',
+    })
+    expect(problem.requestId).toBe(response.headers.get('x-request-id'))
+  })
+
+  it('keeps a request id the caller sent, and makes one otherwise', async () => {
+    const given = await write(null, undefined, {
+      headers: { 'x-request-id': 'req_from-client.1' },
+    })
+    expect(given.headers.get('x-request-id')).toBe('req_from-client.1')
+
+    const forged = await write(null, undefined, {
+      headers: { 'x-request-id': '<script>alert(1)</script>' },
+    })
+    expect(forged.headers.get('x-request-id')).toMatch(/^[0-9a-f-]{36}$/)
+  })
+
+  it('sends a problem a handler throws as it is', async () => {
+    const caller = await admin()
+    await grant(caller)
+    const response = await write(caller, { note: 'p-1', fail: 'problem' })
+    expect(response.status).toBe(409)
+    expect(await problemOf(response)).toMatchObject({
+      code: 'ROLE_CHANGE_OWN_ADMIN',
+      detail: 'Not like this.',
+    })
+  })
+
+  it('hides what a bug says and answers 500', async () => {
+    const error = vi.spyOn(console, 'error').mockImplementation(() => {})
+    const caller = await admin()
+    await grant(caller)
+    const response = await write(caller, { note: 'p-2', fail: 'bug' })
+    expect(response.status).toBe(500)
+    const text = JSON.stringify(await problemOf(response))
+    expect(text).toContain('INTERNAL_ERROR')
+    expect(text).not.toContain('secret internal detail')
+    // The log has it, with the request id to find it by
+    expect(error).toHaveBeenCalledOnce()
+    expect(error.mock.calls[0][0]).toContain('secret internal detail')
+    error.mockRestore()
+  })
+
+  it('refuses a handler answer that breaks the contract', async () => {
+    const error = vi.spyOn(console, 'error').mockImplementation(() => {})
+    const caller = await admin()
+    await grant(caller)
+    const response = await write(caller, { note: 'p-3', fail: 'bad-response' })
+    expect(response.status).toBe(500)
+    expect(await writesOf('p-3')).toHaveLength(0)
+    error.mockRestore()
+  })
+})
+
+describe('the order of checks', () => {
+  it('1. auth: no session is a 401 before anything else is looked at', async () => {
+    const response = await write(null, 'not json', { key: 'not-a-key' })
+    expect((await problemOf(response)).code).toBe('UNAUTHENTICATED')
+  })
+
+  it('1. auth: a session without the permission is a 403', async () => {
+    const user = memory.addUser()
+    const caller = memory.signIn(user.id)
+    await grant(caller)
+    const response = await write(caller)
+    expect(response.status).toBe(403)
+    expect((await problemOf(response)).code).toBe('FORBIDDEN')
+    expect(calls.write).toBe(0)
+  })
+
+  it('1. auth: a write from another site is refused', async () => {
+    const caller = await admin()
+    await grant(caller)
+    const fromElsewhere: Record<string, string>[] = [
+      { 'sec-fetch-site': 'cross-site' },
+      { 'sec-fetch-site': 'same-site' },
+      { origin: 'https://attacker.example.org' },
+    ]
+    for (const headers of fromElsewhere) {
+      const response = await write(caller, undefined, { headers })
+      expect(response.status).toBe(403)
+      expect((await problemOf(response)).code).toBe('CROSS_SITE_REQUEST')
+    }
+    expect(calls.write).toBe(0)
+
+    const sameOrigin = await write(caller, undefined, {
+      headers: { 'sec-fetch-site': 'same-origin', origin: ORIGIN },
+    })
+    expect(sameOrigin.status).toBe(201)
+  })
+
+  it('2. rate limit: comes after auth, so strangers cannot use up a quota', async () => {
+    const user = memory.addUser()
+    const caller = memory.signIn(user.id)
+    const read = (headers?: Headers) =>
+      limitedRoute(
+        new Request(`${ORIGIN}/api/test/limited?page=1`, { headers }),
+        noParams
+      )
+
+    for (let i = 0; i < 5; i += 1) expect((await read()).status).toBe(401)
+    expect((await read(caller.headers)).status).toBe(200)
+    expect((await read(caller.headers)).status).toBe(200)
+
+    const limited = await read(caller.headers)
+    expect(limited.status).toBe(429)
+    expect(Number(limited.headers.get('retry-after'))).toBeGreaterThan(0)
+    expect(await problemOf(limited)).toMatchObject({
+      code: 'RATE_LIMITED',
+      retryAfterSeconds: expect.any(Number),
+    })
+    expect(calls.read).toBe(2)
+  })
+
+  it('2. rate limit: counts per user', async () => {
+    const read = (caller: Caller) =>
+      limitedRoute(
+        new Request(`${ORIGIN}/api/test/limited?page=1`, {
+          headers: caller.headers,
+        }),
+        noParams
+      )
+    const first = memory.signIn(memory.addUser().id)
+    const second = memory.signIn(memory.addUser().id)
+    await read(first)
+    await read(first)
+    expect((await read(first)).status).toBe(429)
+    expect((await read(second)).status).toBe(200)
+  })
+
+  it('2. rate limit: comes before the request is read', async () => {
+    const caller = memory.signIn(memory.addUser().id)
+    const bad = () =>
+      limitedRoute(
+        new Request(`${ORIGIN}/api/test/limited?page=zero`, {
+          headers: caller.headers,
+        }),
+        noParams
+      )
+    expect((await bad()).status).toBe(422)
+    expect((await bad()).status).toBe(422)
+    expect((await bad()).status).toBe(429)
+  })
+
+  it('3. the request: names the fields that are wrong', async () => {
+    const caller = await admin()
+    const response = await write(caller, { note: '' })
+    expect(response.status).toBe(422)
+    const problem = await problemOf(response)
+    expect(problem.code).toBe('VALIDATION_FAILED')
+    expect(problem.errors).toEqual([
+      { path: 'note', message: expect.any(String) },
+    ])
+  })
+
+  it('3. the request: refuses a body that is not JSON, in content or in type', async () => {
+    const caller = await admin()
+    const notJson = await write(caller, '{"note":')
+    expect(notJson.status).toBe(400)
+    expect((await problemOf(notJson)).code).toBe('INVALID_JSON')
+
+    const form = await write(caller, 'note=1', {
+      headers: { 'content-type': 'application/x-www-form-urlencoded' },
+    })
+    expect(form.status).toBe(415)
+    expect((await problemOf(form)).code).toBe('UNSUPPORTED_MEDIA_TYPE')
+
+    const huge = await write(caller, { note: 'x'.repeat(70_000) })
+    expect(huge.status).toBe(413)
+  })
+
+  it('3. the request: is checked before step-up, so nobody verifies for a request that cannot work', async () => {
+    const caller = await admin()
+    const response = await write(caller, { note: '' })
+    expect((await problemOf(response)).code).toBe('VALIDATION_FAILED')
+  })
+
+  it('3. the request: needs an idempotency key that is a UUID', async () => {
+    const caller = await admin()
+    const missing = await write(caller, undefined, { key: null })
+    expect(missing.status).toBe(400)
+    expect((await problemOf(missing)).code).toBe('IDEMPOTENCY_KEY_REQUIRED')
+
+    const invalid = await write(caller, undefined, { key: 'order-1042' })
+    expect(invalid.status).toBe(400)
+    expect((await problemOf(invalid)).code).toBe('IDEMPOTENCY_KEY_INVALID')
+  })
+
+  it('4. replay: comes before step-up, so a retry gets its answer after the grant is gone', async () => {
+    const caller = await admin()
+    await grant(caller)
+    const key = crypto.randomUUID()
+    const body = { note: 'replay-1' }
+
+    const first = await write(caller, body, { key })
+    expect(first.status).toBe(201)
+    expect(first.headers.get('idempotent-replayed')).toBeNull()
+
+    // The grant is spent. A new request would be told to verify...
+    expect((await problemOf(await write(caller))).code).toBe('STEP_UP_REQUIRED')
+
+    // ...and the retry of the finished one still gets its answer
+    const retry = await write(caller, body, { key })
+    expect(retry.status).toBe(201)
+    expect(retry.headers.get('idempotent-replayed')).toBe('true')
+    expect(await retry.json()).toEqual(await first.json())
+    expect(calls.write).toBe(1)
+    expect(await writesOf('replay-1')).toHaveLength(1)
+  })
+
+  it('4. replay: the same key with another body is a conflict, not a challenge', async () => {
+    const caller = await admin()
+    await grant(caller)
+    const key = crypto.randomUUID()
+    await write(caller, { note: 'conflict-1' }, { key })
+
+    const response = await write(caller, { note: 'conflict-2' }, { key })
+    expect(response.status).toBe(409)
+    expect((await problemOf(response)).code).toBe('IDEMPOTENCY_CONFLICT')
+  })
+
+  it('5. step-up: a missing grant is a 403 that names the scope', async () => {
+    const caller = await admin()
+    const response = await write(caller)
+    expect(response.status).toBe(403)
+    expect(await problemOf(response)).toMatchObject({
+      code: 'STEP_UP_REQUIRED',
+      scope: 'withdrawal:create',
+      detail: 'Verify it is you to send a withdrawal.',
+    })
+    expect(calls.write).toBe(0)
+  })
+
+  it('5. step-up: the challenge stores nothing, so the same key works after verifying', async () => {
+    const caller = await admin()
+    const key = crypto.randomUUID()
+    const body = { note: 'after-verify' }
+
+    expect((await write(caller, body, { key })).status).toBe(403)
+    expect(
+      await t.db
+        .select()
+        .from(idempotencyRecords)
+        .where(eq(idempotencyRecords.key, key))
+    ).toHaveLength(0)
+
+    await grant(caller)
+    const retry = await write(caller, body, { key })
+    expect(retry.status).toBe(201)
+    expect(await retry.json()).toEqual({
+      note: 'after-verify',
+      by: caller.session.user.id,
+    })
+  })
+})
+
+describe('step-up through a route', () => {
+  it('refuses a grant that expired, belongs to another scope, user or session', async () => {
+    const caller = await admin()
+
+    const expired = await grant(caller)
+    clock = new Date(expired.expiresAt.getTime())
+    expect((await write(caller)).status).toBe(403)
+
+    await grant(caller, 'security:change')
+    expect((await write(caller)).status).toBe(403)
+
+    const other = await admin()
+    await grant(other)
+    expect((await write(caller)).status).toBe(403)
+
+    const secondSession = memory.signIn(caller.session.user.id)
+    await grant(secondSession)
+    expect((await write(caller)).status).toBe(403)
+    expect(calls.write).toBe(0)
+  })
+
+  it('refuses a credential that cannot show a prompt with a 400', async () => {
+    const caller = await admin({ credentialKind: 'api_key' })
+    await grant(caller)
+    const response = await write(caller)
+    expect(response.status).toBe(400)
+    expect(await problemOf(response)).toMatchObject({
+      code: 'STEP_UP_NOT_SUPPORTED',
+      scope: 'withdrawal:create',
+    })
+    expect(calls.write).toBe(0)
+  })
+
+  it('answers 503 when the grant cannot be checked, and runs nothing', async () => {
+    const broken = await createTestDb()
+    try {
+      setRouteRuntime({ ...runtime, db: broken.db })
+      const caller = await admin()
+      // The table goes away after auth has what it needs
+      await withTx(broken.db, (tx) =>
+        setRoles(tx, {
+          userId: caller.session.user.id,
+          roles: ['ops_admin'],
+          grantedBy: 'test',
+        })
+      )
+      await broken.db.execute(sql`DROP TABLE step_up_grants`)
+
+      const response = await write(caller)
+      expect(response.status).toBe(503)
+      expect(await problemOf(response)).toMatchObject({
+        code: 'STEP_UP_UNAVAILABLE',
+        scope: 'withdrawal:create',
+      })
+      expect(response.headers.get('retry-after')).toBe('5')
+      expect(calls.write).toBe(0)
+    } finally {
+      await broken.close()
+    }
+  })
+
+  it('answers 503 when the database is unreachable', async () => {
+    const pool = createPool('postgres://acme:acme@127.0.0.1:1/acme', {
+      connectionTimeoutMillis: 500,
+    })
+    try {
+      const caller = await admin()
+      setRouteRuntime({ ...runtime, db: createDb(pool) })
+      const response = await write(caller)
+      expect(response.status).toBe(503)
+      expect((await problemOf(response)).code).toBe('SERVICE_UNAVAILABLE')
+      expect(calls.write).toBe(0)
+    } finally {
+      await pool.end()
+    }
+  })
+
+  it('with the kill switch on, lets the request through and audits it', async () => {
+    setRouteRuntime({ ...runtime, stepUpEnforcement: 'off' })
+    const caller = await admin()
+
+    const response = await write(caller, { note: 'bypass-1' })
+    expect(response.status).toBe(201)
+
+    const rows = await t.db
+      .select()
+      .from(auditLog)
+      .where(
+        and(
+          eq(auditLog.action, 'auth.step_up.bypassed'),
+          eq(auditLog.actorId, caller.session.user.id)
+        )
+      )
+    expect(rows).toHaveLength(1)
+    expect(rows[0]).toMatchObject({
+      severity: 'critical',
+      entityId: 'testWrite',
+      requestId: response.headers.get('x-request-id'),
+    })
+  })
+
+  it('with the kill switch on, still refuses a credential without a prompt', async () => {
+    setRouteRuntime({ ...runtime, stepUpEnforcement: 'off' })
+    const caller = await admin({ credentialKind: 'api_key' })
+    expect((await write(caller)).status).toBe(400)
+  })
+})
+
+describe('the grant and the write', () => {
+  const grantRow = async (id: string) => {
+    const [row] = await t.db
+      .select()
+      .from(stepUpGrants)
+      .where(eq(stepUpGrants.id, id))
+    return row
+  }
+
+  it('commit together: the grant is spent, the write is there, the answer is stored', async () => {
+    const caller = await admin()
+    const { id } = await grant(caller)
+    const key = crypto.randomUUID()
+
+    expect((await write(caller, { note: 'together-1' }, { key })).status).toBe(
+      201
+    )
+
+    expect((await grantRow(id)).consumedAt).toEqual(clock)
+    expect(await writesOf('together-1')).toHaveLength(1)
+    const [record] = await t.db
+      .select()
+      .from(idempotencyRecords)
+      .where(eq(idempotencyRecords.key, key))
+    expect(record).toMatchObject({
+      status: 'complete',
+      responseStatus: 201,
+      namespace: 'testWrite',
+      principalId: caller.session.user.id,
+    })
+  })
+
+  it('roll back together: a failed write does not spend the grant', async () => {
+    const error = vi.spyOn(console, 'error').mockImplementation(() => {})
+    const caller = await admin()
+    const { id } = await grant(caller)
+    const key = crypto.randomUUID()
+
+    const failed = await write(
+      caller,
+      { note: 'rollback-1', fail: 'bug' },
+      { key }
+    )
+    expect(failed.status).toBe(500)
+
+    expect((await grantRow(id)).consumedAt).toBeNull()
+    expect(await writesOf('rollback-1')).toHaveLength(0)
+    expect(
+      await t.db
+        .select()
+        .from(idempotencyRecords)
+        .where(eq(idempotencyRecords.key, key))
+    ).toHaveLength(0)
+
+    // The same grant covers the next try
+    expect((await write(caller, { note: 'rollback-2' })).status).toBe(201)
+    expect((await grantRow(id)).consumedAt).toEqual(clock)
+    error.mockRestore()
+  })
+
+  it('one grant, many different requests at once: exactly one write', async () => {
+    const caller = await admin()
+    const { id } = await grant(caller)
+
+    const responses = await Promise.all(
+      Array.from({ length: 12 }, (_, i) =>
+        write(caller, { note: `race-${id}-${i}` })
+      )
+    )
+
+    const statuses = responses.map((response) => response.status).sort()
+    expect(statuses).toEqual([201, ...Array<number>(11).fill(403)])
+    expect(calls.write).toBe(1)
+    const written = await t.db
+      .select()
+      .from(auditLog)
+      .where(sql`${auditLog.entityId} like ${`race-${id}-%`}`)
+    expect(written).toHaveLength(1)
+    expect((await grantRow(id)).consumedAt).toEqual(clock)
+  })
+
+  it('one grant, the same request many times at once: one write, one answer for all', async () => {
+    const caller = await admin()
+    await grant(caller)
+    const key = crypto.randomUUID()
+    const body = { note: `same-${key}` }
+
+    const responses = await Promise.all(
+      Array.from({ length: 12 }, () => write(caller, body, { key }))
+    )
+
+    expect(responses.map((response) => response.status)).toEqual(
+      Array<number>(12).fill(201)
+    )
+    expect(
+      responses.filter(
+        (response) => response.headers.get('idempotent-replayed') === 'true'
+      )
+    ).toHaveLength(11)
+    expect(calls.write).toBe(1)
+    expect(await writesOf(body.note)).toHaveLength(1)
+  })
+})
+
+describe('routes and the database', () => {
+  it('serves a public route without a database', async () => {
+    setRouteRuntime({ ...runtime, databaseConfigured: false })
+    const response = await publicRoute(
+      new Request(`${ORIGIN}/api/test/public`),
+      noParams
+    )
+    expect(response.status).toBe(200)
+    expect(await response.json()).toEqual({ signedIn: false })
+    expect(response.headers.get('content-type')).toBe('application/json')
+  })
+
+  it('answers 503 for a route that needs a database when there is none', async () => {
+    setRouteRuntime({ ...runtime, databaseConfigured: false })
+    const caller = await admin()
+    const response = await write(caller)
+    expect(response.status).toBe(503)
+    expect((await problemOf(response)).code).toBe('DATABASE_NOT_CONFIGURED')
+  })
+
+  it('writes no rate limit row for a route without a limit', async () => {
+    await publicRoute(new Request(`${ORIGIN}/api/test/public`), noParams)
+    const rows = await t.db
+      .select()
+      .from(rateLimitBuckets)
+      .where(sql`${rateLimitBuckets.key} like 'testPublic:%'`)
+    expect(rows).toHaveLength(0)
+  })
+})

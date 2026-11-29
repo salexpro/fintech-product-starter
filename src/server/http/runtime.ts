@@ -1,0 +1,53 @@
+import 'server-only'
+
+import { getAuthAdapter, type AuthAdapter } from '~server/auth'
+import { getDb, type Db } from '~server/db/client'
+import { isDatabaseConfigured, serverEnv } from '~server/env'
+
+/** What a route needs from the outside world. */
+export interface RouteRuntime {
+  /** False in a production deploy that has no DATABASE_URL yet. */
+  readonly databaseConfigured: boolean
+  readonly db: Db
+  readonly auth: AuthAdapter
+  /** The step-up kill switch. */
+  readonly stepUpEnforcement: 'on' | 'off'
+  now(): Date
+}
+
+// Read on use, not on import: a route module can then be loaded without
+// a database, which the build and the contract tests both rely on.
+const fromEnvironment: RouteRuntime = {
+  get databaseConfigured() {
+    return isDatabaseConfigured()
+  },
+  get db() {
+    return getDb()
+  },
+  get auth() {
+    return getAuthAdapter()
+  },
+  get stepUpEnforcement() {
+    return serverEnv().STEP_UP_ENFORCEMENT
+  },
+  now: () => new Date(),
+}
+
+const store = globalThis as typeof globalThis & {
+  __acmeRouteRuntime?: RouteRuntime
+}
+
+export function getRouteRuntime(): RouteRuntime {
+  return store.__acmeRouteRuntime ?? fromEnvironment
+}
+
+/**
+ * Points every route at another database, adapter or clock. For tests,
+ * which call it with their own and again with `undefined` when done.
+ * The app never calls it.
+ */
+export function setRouteRuntime(runtime: Partial<RouteRuntime> | undefined) {
+  store.__acmeRouteRuntime = runtime
+    ? Object.create(fromEnvironment, Object.getOwnPropertyDescriptors(runtime))
+    : undefined
+}

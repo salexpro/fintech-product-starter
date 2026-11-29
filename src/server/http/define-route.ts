@@ -1,0 +1,615 @@
+import 'server-only'
+
+import type { z } from 'zod'
+
+import type { Permission } from '~domain/authz/permissions'
+import type { Role } from '~domain/authz/roles'
+import type { AuditEntry } from '~domain/audit/types'
+import { requestHash } from '~domain/idempotency/hash'
+import { isIdempotencyKey } from '~domain/idempotency/key'
+import type { Json } from '~domain/shared/json'
+import { STEP_UP_SCOPE_LABELS } from '~domain/step-up/policy'
+import { IDEMPOTENCY_KEY_HEADER } from '~lib/api/idempotency'
+import { API_ERROR_CODES, type FieldProblem } from '~lib/api/problem'
+import { EnvError } from '~lib/env'
+import { siteConfig } from '~lib/site'
+import { writeAudit, type AuditRow } from '~server/audit/write'
+import {
+  AuthNotConfiguredError,
+  type AuthAdapter,
+  type AuthSession,
+  type CredentialKind,
+} from '~server/auth/adapter'
+import {
+  requireStepUp,
+  StepUpNotSupportedError,
+  StepUpRequiredError,
+  StepUpUnavailableError,
+} from '~server/auth/step-up-guard'
+import { accessOf } from '~server/authz/roles'
+import { withTx, type Executor, type Tx } from '~server/db/client'
+import { isDatabaseUnavailable } from '~server/db/errors'
+import {
+  IdempotencyRecordLostError,
+  runIdempotent,
+} from '~server/idempotency/store'
+
+import type { RouteContract } from './contract'
+import { ApiProblem, problemResponse } from './problem'
+import { clientAddress, hitRateLimit } from './rate-limit'
+import { getRouteRuntime } from './runtime'
+
+/**
+ * Every API route is built here, from a contract and a handler:
+ *
+ *   export const POST = defineRoute(assignRolesContract)(async (input) => {
+ *     ...
+ *     return { status: 200, body: { ... } }
+ *   })
+ *
+ * The contract says what the route needs, and this function enforces
+ * it, in one order for every route:
+ *
+ *   1. auth          a session, the caller's roles, the permission
+ *   2. rate limit    per caller and operation
+ *   3. the request   path, query and body against the contract
+ *   4. replay        a finished request under the same key is answered
+ *                    from its record, and nothing below runs
+ *   5. step-up       a server-side grant for the scope, spent in the
+ *                    transaction of the write
+ *   6. the run       the idempotency record, the handler's writes and
+ *                    its audit rows commit together or not at all
+ *
+ * Replay comes before step-up on purpose. A retry of a request that
+ * already succeeded gets its stored answer, even though the grant that
+ * let it through has been spent or has expired since.
+ *
+ * A handler never sees a request that failed a check, so it holds no
+ * access logic of its own. Errors leave as problem documents with a
+ * stable `code`.
+ */
+
+/** Marks a function as built by defineRoute. The contract tests read it. */
+export const ROUTE_CONTRACT = Symbol.for('acme.route.contract')
+
+const MAX_BODY_BYTES = 64 * 1024
+
+type Parsed<Schema> = Schema extends z.ZodType ? z.output<Schema> : undefined
+
+/** What a successful handler returns: one of the contract's responses. */
+export type RouteResult<Contract extends RouteContract> = {
+  [Status in keyof Contract['responses'] & number]: {
+    status: Status
+    body: z.input<Contract['responses'][Status]['body']>
+    /**
+     * The record the work created. A replay checks that it has not
+     * failed or been cancelled since (see ADR 0005).
+     */
+    resource?: { type: string; id: string }
+    headers?: Record<string, string>
+  }
+}[keyof Contract['responses'] & number]
+
+export interface RouteInput<Contract extends RouteContract> {
+  request: Request
+  requestId: string
+  now: Date
+  /** The caller. Null on a public route. */
+  session: Contract['auth'] extends 'session' ? AuthSession : AuthSession | null
+  /** What the caller authenticated with. */
+  credentialKind: CredentialKind
+  roles: Role[]
+  permissions: Permission[]
+  /** The identity provider, for the few routes that are about it. */
+  auth: AuthAdapter
+  params: Parsed<Contract['request']['params']>
+  query: Parsed<Contract['request']['query']>
+  body: Parsed<Contract['request']['body']>
+  /** False when this deployment has no database. Public routes only. */
+  databaseConfigured: boolean
+  /**
+   * The database. For a write it is the route's transaction: everything
+   * written through it commits with the idempotency record and the
+   * step-up grant, or not at all.
+   *
+   * On a deployment without a database, reading this throws. Only a
+   * public route can get that far, and it checks `databaseConfigured`
+   * first.
+   */
+  db: Executor
+  /** Adds an audit row from this caller, in the same transaction. */
+  audit(entry: RouteAuditEntry): Promise<AuditRow>
+  /**
+   * Adds an audit row at once, outside the transaction. For recording a
+   * refusal: the row has to survive the rollback the refusal causes.
+   */
+  auditNow(entry: RouteAuditEntry): Promise<AuditRow>
+}
+
+/** An audit entry without the parts the route fills in. */
+export type RouteAuditEntry = Omit<
+  AuditEntry,
+  'actor' | 'trigger' | 'requestId'
+>
+
+export type RouteHandler<Contract extends RouteContract> = (
+  input: RouteInput<Contract>
+) => Promise<RouteResult<Contract>>
+
+/** What Next.js passes a route handler as its second argument. */
+export interface RouteContext {
+  params: Promise<Record<string, string | string[] | undefined>>
+}
+
+export interface DefinedRoute<Contract extends RouteContract> {
+  (request: Request, context: RouteContext): Promise<Response>
+  readonly [ROUTE_CONTRACT]: Contract
+}
+
+const REQUEST_ID_PATTERN = /^[A-Za-z0-9_.-]{8,64}$/
+
+function requestIdOf(request: Request): string {
+  const given = request.headers.get('x-request-id')
+  return given && REQUEST_ID_PATTERN.test(given) ? given : crypto.randomUUID()
+}
+
+/**
+ * Refuses a write that a browser sent from another site. The session
+ * cookie is SameSite=Lax, which stops most of these already, but not a
+ * request from a sibling subdomain. A client that is not a browser
+ * sends neither header and is let through: it has no cookie to abuse.
+ */
+function assertSameSite(request: Request) {
+  const fetchSite = request.headers.get('sec-fetch-site')
+  const origin = request.headers.get('origin')
+  const crossSite =
+    fetchSite !== null
+      ? fetchSite !== 'same-origin' && fetchSite !== 'none'
+      : origin !== null &&
+        origin !== new URL(request.url).origin &&
+        origin !== new URL(siteConfig.url).origin
+  if (crossSite) {
+    throw new ApiProblem({
+      status: 403,
+      code: API_ERROR_CODES.cross_site_request,
+      detail: 'This request came from another site.',
+    })
+  }
+}
+
+function fieldProblems(error: z.ZodError, prefix = ''): FieldProblem[] {
+  return error.issues.map((issue) => ({
+    path: [prefix, ...issue.path].filter((part) => part !== '').join('.'),
+    message: issue.message,
+  }))
+}
+
+function validationFailed(errors: FieldProblem[]): ApiProblem {
+  return new ApiProblem({
+    status: 422,
+    code: API_ERROR_CODES.validation_failed,
+    detail: 'The request is not valid.',
+    errors,
+  })
+}
+
+async function readJsonBody(request: Request): Promise<unknown> {
+  const type = request.headers.get('content-type')?.split(';')[0]?.trim()
+  if (type !== 'application/json') {
+    throw new ApiProblem({
+      status: 415,
+      code: API_ERROR_CODES.unsupported_media_type,
+      detail: 'Send the body as application/json.',
+    })
+  }
+  const tooLarge = new ApiProblem({
+    status: 413,
+    code: API_ERROR_CODES.payload_too_large,
+    detail: 'The request body is too large.',
+  })
+  if (Number(request.headers.get('content-length') ?? 0) > MAX_BODY_BYTES) {
+    throw tooLarge
+  }
+  const text = await request.text()
+  if (Buffer.byteLength(text) > MAX_BODY_BYTES) throw tooLarge
+  try {
+    return JSON.parse(text)
+  } catch {
+    throw new ApiProblem({
+      status: 400,
+      code: API_ERROR_CODES.invalid_json,
+      detail: 'The request body is not valid JSON.',
+    })
+  }
+}
+
+async function readInput(
+  contract: RouteContract,
+  request: Request,
+  context: RouteContext | undefined
+) {
+  const { params, query, body } = contract.request
+  const errors: FieldProblem[] = []
+  const read = <Schema extends z.ZodType>(
+    schema: Schema | undefined,
+    value: unknown,
+    prefix: string
+  ): z.output<Schema> | undefined => {
+    if (!schema) return undefined
+    const result = schema.safeParse(value)
+    if (result.success) return result.data
+    errors.push(...fieldProblems(result.error, prefix))
+    return undefined
+  }
+
+  const parsed = {
+    params: read(params, params ? await context?.params : undefined, ''),
+    query: read(
+      query,
+      Object.fromEntries(new URL(request.url).searchParams),
+      ''
+    ),
+    body: read(body, body ? await readJsonBody(request) : undefined, ''),
+  }
+  if (errors.length > 0) throw validationFailed(errors)
+  return parsed
+}
+
+function jsonResponse(
+  status: number,
+  body: unknown,
+  requestId: string,
+  headers: Record<string, string> = {}
+): Response {
+  return new Response(JSON.stringify(body), {
+    status,
+    headers: {
+      'cache-control': 'no-store',
+      ...headers,
+      'content-type': 'application/json',
+      'x-request-id': requestId,
+    },
+  })
+}
+
+function errorResponse(
+  error: unknown,
+  contract: RouteContract,
+  requestId: string
+): Response {
+  const respond = (init: ConstructorParameters<typeof ApiProblem>[0]) =>
+    problemResponse(init, { requestId })
+
+  if (error instanceof ApiProblem) return respond(error)
+
+  if (error instanceof StepUpRequiredError) {
+    return respond({
+      status: 403,
+      code: error.code,
+      scope: error.scope,
+      detail: `Verify it is you to ${STEP_UP_SCOPE_LABELS[error.scope]}.`,
+    })
+  }
+  if (error instanceof StepUpNotSupportedError) {
+    return respond({
+      status: 400,
+      code: error.code,
+      scope: error.scope,
+      detail:
+        'This action needs a person to verify, and this credential cannot show a prompt.',
+    })
+  }
+  if (error instanceof StepUpUnavailableError) {
+    return respond({
+      status: 503,
+      code: error.code,
+      scope: error.scope,
+      detail: 'Verification could not be checked. Nothing was changed.',
+      retryAfterSeconds: 5,
+    })
+  }
+  if (error instanceof AuthNotConfiguredError) {
+    return respond({
+      status: 503,
+      code: API_ERROR_CODES.auth_not_configured,
+      detail: 'Sign-in is not set up on this deployment.',
+    })
+  }
+  if (error instanceof EnvError) {
+    return respond({
+      status: 503,
+      code: API_ERROR_CODES.database_not_configured,
+      detail: 'This deployment has no database yet.',
+    })
+  }
+  if (
+    error instanceof IdempotencyRecordLostError ||
+    isDatabaseUnavailable(error)
+  ) {
+    return respond({
+      status: 503,
+      code: API_ERROR_CODES.service_unavailable,
+      detail: 'The service is not available right now. Try again shortly.',
+      retryAfterSeconds: 5,
+    })
+  }
+
+  // Anything else is a bug. The client gets no detail; the log does.
+  console.error(
+    JSON.stringify({
+      event: 'api.error',
+      operationId: contract.operationId,
+      requestId,
+      error: error instanceof Error ? error.message : String(error),
+      stack: error instanceof Error ? error.stack : undefined,
+    })
+  )
+  return respond({
+    status: 500,
+    code: API_ERROR_CODES.internal_error,
+    detail: 'Something went wrong on our side.',
+  })
+}
+
+export function defineRoute<const Contract extends RouteContract>(
+  contract: Contract
+): (handler: RouteHandler<Contract>) => DefinedRoute<Contract> {
+  // Two calls on purpose. TypeScript settles the contract's type in the
+  // first, so the handler in the second is checked against the exact
+  // responses: `status: 200` stays 200 and a wrong body is an error.
+  return (handler) => buildRoute(contract, handler)
+}
+
+function buildRoute<Contract extends RouteContract>(
+  contract: Contract,
+  handler: RouteHandler<Contract>
+): DefinedRoute<Contract> {
+  const stepUpGuard = contract.stepUp ? requireStepUp(contract.stepUp) : null
+  const isWrite = contract.method !== 'GET'
+  const needsDatabase =
+    contract.auth === 'session' ||
+    contract.rateLimit !== null ||
+    contract.idempotent
+  const actorType = contract.path.startsWith('/api/ops/') ? 'operator' : 'user'
+
+  async function run(
+    request: Request,
+    context: RouteContext | undefined,
+    requestId: string
+  ): Promise<Response> {
+    const runtime = getRouteRuntime()
+    const now = runtime.now()
+
+    if (needsDatabase && !runtime.databaseConfigured) {
+      throw new ApiProblem({
+        status: 503,
+        code: API_ERROR_CODES.database_not_configured,
+        detail: 'This deployment has no database yet.',
+      })
+    }
+
+    // 1. Auth
+    let session: AuthSession | null = null
+    let credentialKind: CredentialKind = 'session'
+    let roles: Role[] = []
+    let permissions: Permission[] = []
+    if (contract.auth === 'session') {
+      if (isWrite) assertSameSite(request)
+      session = await runtime.auth.getSession(request.headers)
+      if (!session) {
+        throw new ApiProblem({
+          status: 401,
+          code: API_ERROR_CODES.unauthenticated,
+          detail: 'Sign in to continue.',
+        })
+      }
+      credentialKind = runtime.auth.credentialKind(session)
+      ;({ roles, permissions } = await accessOf(runtime.db, session.user.id))
+      if (contract.permission && !permissions.includes(contract.permission)) {
+        throw new ApiProblem({
+          status: 403,
+          code: API_ERROR_CODES.forbidden,
+          detail: 'Your role does not allow this.',
+        })
+      }
+    }
+
+    // 2. Rate limit
+    if (contract.rateLimit) {
+      const caller = session
+        ? `user:${session.user.id}`
+        : `ip:${clientAddress(request.headers)}`
+      const limit = await hitRateLimit(runtime.db, {
+        key: `${contract.operationId}:${caller}`,
+        rule: contract.rateLimit,
+        now,
+      })
+      if (!limit.allowed) {
+        throw new ApiProblem({
+          status: 429,
+          code: API_ERROR_CODES.rate_limited,
+          detail: 'Too many requests. Wait a moment and try again.',
+          retryAfterSeconds: limit.retryAfterSeconds,
+        })
+      }
+    }
+
+    // 3. The request
+    const input = await readInput(contract, request, context)
+
+    /** Steps 5 and 6: the guard, then the handler, on one executor. */
+    const work = async (tx: Tx | null) => {
+      if (stepUpGuard) {
+        // Closed by construction, and closed again here: without a
+        // session and a transaction there is nothing to check a grant
+        // against, so the request stops.
+        if (!tx || !session) {
+          throw new Error('A step-up route ran without a transaction')
+        }
+        await stepUpGuard({
+          tx,
+          session,
+          credentialKind,
+          actorType,
+          enforcement: runtime.stepUpEnforcement,
+          operationId: contract.operationId,
+          requestId,
+          now,
+        })
+      }
+      const executor = (): Executor => tx ?? runtime.db
+      const auditBase = {
+        actor: { type: actorType, id: session?.user.id },
+        trigger: 'api',
+        requestId,
+      } as const
+      const result = await handler({
+        request,
+        requestId,
+        now,
+        session: session as RouteInput<Contract>['session'],
+        credentialKind,
+        roles,
+        permissions,
+        // Read on use, like `db` below
+        get auth() {
+          return runtime.auth
+        },
+        params: input.params as RouteInput<Contract>['params'],
+        query: input.query as RouteInput<Contract>['query'],
+        body: input.body as RouteInput<Contract>['body'],
+        databaseConfigured: runtime.databaseConfigured,
+        // Read on use: a public route on a deployment without a
+        // database must be able to answer without touching it. A
+        // handler for such a route checks `databaseConfigured` before
+        // it reads `db`, which also means before it destructures it.
+        get db() {
+          return executor()
+        },
+        audit: (entry) => writeAudit(executor(), { ...entry, ...auditBase }),
+        auditNow: (entry) => writeAudit(runtime.db, { ...entry, ...auditBase }),
+      })
+      // The handler's answer is checked against the contract too, and
+      // anything the schema does not list is dropped on the way out
+      const body: unknown = contract.responses[result.status].body.parse(
+        result.body
+      )
+      return { ...result, body }
+    }
+
+    // 4 to 6, for a route that takes an idempotency key
+    if (contract.idempotent && session) {
+      const key = request.headers.get(IDEMPOTENCY_KEY_HEADER)
+      if (!key) {
+        throw new ApiProblem({
+          status: 400,
+          code: API_ERROR_CODES.idempotency_key_required,
+          detail: `Send an ${IDEMPOTENCY_KEY_HEADER} header with a UUID you made for this request.`,
+        })
+      }
+      if (!isIdempotencyKey(key)) {
+        throw new ApiProblem({
+          status: 400,
+          code: API_ERROR_CODES.idempotency_key_invalid,
+          detail: `${IDEMPOTENCY_KEY_HEADER} must be a version 4 or version 7 UUID.`,
+        })
+      }
+
+      const outcome = await runIdempotent(
+        {
+          db: runtime.db,
+          namespace: contract.operationId,
+          principalId: session.user.id,
+          key,
+          requestHash: requestHash({
+            method: contract.method,
+            path: new URL(request.url).pathname,
+            body: { query: input.query ?? null, body: input.body ?? null },
+          }),
+          now: () => now,
+        },
+        async (tx) => {
+          const result = await work(tx)
+          return {
+            status: result.status,
+            body: result.body as Json,
+            ...(result.resource
+              ? {
+                  resourceType: result.resource.type,
+                  resourceId: result.resource.id,
+                }
+              : {}),
+          }
+        }
+      )
+
+      switch (outcome.outcome) {
+        case 'execute':
+          return jsonResponse(
+            outcome.response.status,
+            outcome.response.body,
+            requestId
+          )
+        case 'replay':
+          return jsonResponse(
+            outcome.response.status,
+            outcome.response.body,
+            requestId,
+            { 'idempotent-replayed': 'true' }
+          )
+        case 'conflict':
+          throw new ApiProblem({
+            status: 409,
+            code: outcome.code,
+            detail:
+              'This idempotency key was used for a different request. Use a new key.',
+          })
+        case 'in_progress':
+          throw new ApiProblem({
+            status: 409,
+            code: outcome.code,
+            detail:
+              'The first request with this key is still running. Send it again shortly, with the same key.',
+            retryAfterSeconds: outcome.retryAfterSeconds,
+          })
+        case 'resource_closed':
+          throw new ApiProblem({
+            status: 409,
+            code: outcome.code,
+            detail:
+              'The result of this request has since failed or been cancelled. Start again with a new key.',
+          })
+      }
+    }
+
+    // 5 and 6, without a key. A write still gets one transaction.
+    const result =
+      isWrite || stepUpGuard
+        ? await withTx(runtime.db, (tx) => work(tx))
+        : await work(null)
+    return jsonResponse(result.status, result.body, requestId, result.headers)
+  }
+
+  const route = async (
+    request: Request,
+    context: RouteContext
+  ): Promise<Response> => {
+    const requestId = requestIdOf(request)
+    try {
+      return await run(request, context, requestId)
+    } catch (error) {
+      return errorResponse(error, contract, requestId)
+    }
+  }
+
+  return Object.assign(route, { [ROUTE_CONTRACT]: contract } as const)
+}
+
+/** The contract a route handler was built from, or null for any other function. */
+export function contractOf(handler: unknown): RouteContract | null {
+  if (typeof handler !== 'function') return null
+  const contract = (handler as Partial<DefinedRoute<RouteContract>>)[
+    ROUTE_CONTRACT
+  ]
+  return contract ?? null
+}
