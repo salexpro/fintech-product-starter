@@ -15,6 +15,65 @@ import globals from 'globals'
 import tseslint from 'typescript-eslint'
 import { fileURLToPath } from 'node:url'
 
+// Layer boundaries (see docs/adr/0002 and the README):
+//
+//   src/domain  pure TypeScript. It imports itself and zod, nothing else.
+//   src/lib     code that may run in the browser. It never imports
+//               src/server.
+//   src/server  may import both.
+//
+// src/layers.test.ts checks the same rules by reading the files, in case
+// a file ever falls outside these globs.
+const serverOnly = {
+  group: [
+    '~server',
+    '~server/**',
+    '**/server',
+    '**/server/**',
+    'server-only',
+    'drizzle-orm',
+    'drizzle-orm/**',
+    'drizzle-kit',
+    'pg',
+  ],
+  message:
+    'This layer cannot import server code, the database client or its driver.',
+}
+
+const domainPatterns = [
+  serverOnly,
+  {
+    group: [
+      '~lib',
+      '~lib/**',
+      '~components/**',
+      '~app/**',
+      '**/lib/**',
+      '**/components/**',
+      '**/app/**',
+      '@acme/*',
+    ],
+    message: 'src/domain cannot import from the app, src/lib or the UI kit.',
+  },
+  {
+    group: [
+      'next',
+      'next/**',
+      'react',
+      'react/**',
+      'react-dom',
+      'react-dom/**',
+    ],
+    message: 'src/domain is framework free: no Next.js and no React.',
+  },
+]
+
+const nodeBuiltins = {
+  group: ['node:*'],
+  message:
+    'src/domain is pure: no Node modules. Pass what you need in as an argument.',
+}
+
 export default defineConfig(
   includeIgnoreFile(fileURLToPath(new URL('.gitignore', import.meta.url))),
   globalIgnores(['.next/', 'next-env.d.ts', 'coverage/']),
@@ -68,6 +127,30 @@ export default defineConfig(
     },
   },
   storybook.configs['flat/recommended'],
+  {
+    files: ['src/domain/**/*.{ts,tsx}'],
+    ignores: ['**/*.test.ts'],
+    rules: {
+      'no-restricted-imports': [
+        'error',
+        { patterns: [...domainPatterns, nodeBuiltins] },
+      ],
+    },
+  },
+  {
+    // Tests of the domain may read files and use node:crypto as a
+    // reference, but stay inside the layer otherwise.
+    files: ['src/domain/**/*.test.ts'],
+    rules: {
+      'no-restricted-imports': ['error', { patterns: domainPatterns }],
+    },
+  },
+  {
+    files: ['src/lib/**/*.{ts,tsx}'],
+    rules: {
+      'no-restricted-imports': ['error', { patterns: [serverOnly] }],
+    },
+  },
   eslintConfigPrettier,
   {
     rules: {

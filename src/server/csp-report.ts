@@ -1,3 +1,5 @@
+import 'server-only'
+
 /** One CSP violation, reduced to what is safe and useful to log. */
 export interface CspViolation {
   directive?: string
