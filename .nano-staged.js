@@ -1,4 +1,4 @@
 module.exports = {
-  '*.{js,ts,jsx,tsx,json}': (api) => `eslint --fix ${api.filenames.join(' ')}`,
-  '*.{md,mdx}': ['prettier --write'],
+  '*.{js,mjs,cjs,jsx,ts,tsx}': ['eslint --fix', 'prettier --write'],
+  '*.{json,md,mdx,css,yml,yaml}': ['prettier --write'],
 }
