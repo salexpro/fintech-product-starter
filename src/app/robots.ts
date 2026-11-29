@@ -11,12 +11,24 @@ import { siteConfig } from '~lib/site'
  */
 export const PRIVATE_PATHS = ['/app', '/ops', '/demo', '/api', SIGN_IN_PATH]
 
+/**
+ * A robots rule matches any path that starts with it, so "/app" alone
+ * would also shut out /apple-icon.png. Each private path is matched as
+ * a whole segment instead, as the headers in next.config.ts do: the path
+ * itself ($ ends a rule), anything under it, and the path with a query.
+ */
+function rulesFor(path: string) {
+  return [`${path}$`, `${path}/`, `${path}?`]
+}
+
 export default function robots(): MetadataRoute.Robots {
   return {
+    // No Allow line: everything not listed is allowed anyway, and a
+    // crawler that takes the first rule that matches would stop at
+    // "Allow: /" and never read the rest.
     rules: {
       userAgent: '*',
-      allow: '/',
-      disallow: PRIVATE_PATHS,
+      disallow: PRIVATE_PATHS.flatMap(rulesFor),
     },
     sitemap: new URL('/sitemap.xml', siteConfig.url).toString(),
   }
