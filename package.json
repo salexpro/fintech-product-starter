@@ -7,6 +7,12 @@
   "engines": {
     "node": ">=24"
   },
+  "devEngines": {
+    "packageManager": {
+      "name": "pnpm",
+      "onFail": "error"
+    }
+  },
   "dependencies": {
     "@acme/design-tokens": "workspace:*",
     "@acme/ui": "workspace:*",
@@ -51,7 +57,6 @@
     "api:generate": "tsx --conditions=react-server scripts/api/generate.ts",
     "api:check": "tsx --conditions=react-server scripts/api/generate.ts --check",
     "leak-scan": "node scripts/leak-scan.mjs",
-    "preinstall": "npx only-allow pnpm",
     "prepare": "husky"
   },
   "devDependencies": {
