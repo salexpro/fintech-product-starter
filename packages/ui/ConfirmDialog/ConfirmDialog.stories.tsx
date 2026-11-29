@@ -1,6 +1,7 @@
 import { useState } from 'react'
 import type { Meta, StoryObj } from '@storybook/react-vite'
 
+import { inOwnFrame } from '../.storybook/own-frame'
 import { Button } from '../Button'
 import { InfoList, InfoRow } from '../InfoRow'
 import { ConfirmDialog, type ConfirmDialogProps } from './ConfirmDialog'
@@ -8,7 +9,7 @@ import { ConfirmDialog, type ConfirmDialogProps } from './ConfirmDialog'
 const meta = {
   title: 'Components/ConfirmDialog',
   component: ConfirmDialog,
-  parameters: { layout: 'fullscreen' },
+  parameters: { layout: 'fullscreen', docs: inOwnFrame('30rem') },
   args: {
     open: true,
     onOpenChange: () => undefined,

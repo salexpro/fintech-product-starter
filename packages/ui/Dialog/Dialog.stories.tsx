@@ -1,5 +1,6 @@
 import type { Meta, StoryObj } from '@storybook/react-vite'
 
+import { inOwnFrame } from '../.storybook/own-frame'
 import { Button } from '../Button'
 import { Field } from '../Field'
 import { Input } from '../Input'
@@ -59,6 +60,7 @@ export const Default: Story = {
 export const Open: Story = {
   parameters: {
     layout: 'fullscreen',
+    docs: inOwnFrame('32rem'),
     percy: {
       additionalSnapshots: [{ suffix: ' (dark)', globals: { theme: 'dark' } }],
     },
@@ -73,7 +75,7 @@ export const Open: Story = {
 }
 
 export const Large: Story = {
-  parameters: { layout: 'fullscreen' },
+  parameters: { layout: 'fullscreen', docs: inOwnFrame('36rem') },
   render: () => (
     <div className="min-h-[36rem]">
       <Dialog defaultOpen>

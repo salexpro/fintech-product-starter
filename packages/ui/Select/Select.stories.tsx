@@ -1,5 +1,6 @@
 import type { Meta, StoryObj } from '@storybook/react-vite'
 
+import { inOwnFrame } from '../.storybook/own-frame'
 import { Field } from '../Field'
 import {
   Select,
@@ -74,6 +75,7 @@ export const WithValue: Story = {
 export const Open: Story = {
   parameters: {
     layout: 'padded',
+    docs: inOwnFrame('18rem'),
     // While the list is open, Radix hides the rest of the page from screen
     // readers, trigger included. That is intended, so the rule is off here.
     a11y: {

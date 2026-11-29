@@ -1,6 +1,7 @@
 import { useEffect } from 'react'
 import type { Meta, StoryObj } from '@storybook/react-vite'
 
+import { inOwnFrame } from '../.storybook/own-frame'
 import { Button } from '../Button'
 import { Toaster, toast } from './Toast'
 
@@ -84,6 +85,7 @@ function ShowOnMount() {
 
 /** Shown on load, so snapshots and docs have a toast on screen. */
 export const Visible: Story = {
+  parameters: { docs: inOwnFrame('22rem') },
   render: (args) => (
     <>
       <ShowOnMount />

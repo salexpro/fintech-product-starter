@@ -3,8 +3,11 @@ import { withThemeByDataAttribute } from '@storybook/addon-themes'
 
 import '@fontsource-variable/geist'
 import '@fontsource-variable/geist-mono'
+import { followDocsPageTheme } from './own-frame'
 import './preview.css'
 import { acmeTheme } from './theme'
+
+followDocsPageTheme()
 
 const preview: Preview = {
   parameters: {
