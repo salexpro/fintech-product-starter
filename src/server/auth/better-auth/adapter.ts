@@ -26,7 +26,8 @@ const userColumns = {
  * session it can finish an enrolment and replace the session, it skips
  * the lockout, it accepts the same code again, and it answers with the
  * session token. None of that belongs in a "is this code right" check.
- * The finding is pinned by a test and written up in docs/adr/0008.
+ * The finding is written up in docs/adr/0008. The app now refuses that
+ * endpoint inside the session of an enrolled user (served-endpoints.ts).
  */
 export function createBetterAuthAdapter({
   auth,
