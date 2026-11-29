@@ -2,7 +2,14 @@ name: Percy
 
 # Visual snapshots of the landing page and of every Storybook story, in one
 # Percy build per commit. Snapshots count against the Percy plan, so they run
-# on main and on pull requests that carry the "visual" label.
+# on main and on pull requests that carry the "visual" label. Pull requests
+# from forks are skipped: GitHub gives them no secrets, so there is no Percy
+# token.
+#
+# Neither a skipped run nor one that finds Percy unavailable posts a
+# percy/ status. If branch protection needs a check from this workflow,
+# require the "Visual snapshots" job, which counts as passed when it is
+# skipped.
 
 on:
   pull_request:
@@ -12,8 +19,6 @@ on:
 
 permissions:
   contents: read
-  # Only for the fallback status when Percy is unavailable
-  statuses: write
 
 concurrency:
   group: percy-${{ github.ref }}
@@ -25,23 +30,21 @@ env:
 jobs:
   snapshots:
     name: Visual snapshots
-    if: github.event_name == 'push' || contains(github.event.pull_request.labels.*.name, 'visual')
+    if: >-
+      github.event_name == 'push' ||
+      (contains(github.event.pull_request.labels.*.name, 'visual') &&
+      github.event.pull_request.head.repo.full_name == github.repository)
     runs-on: ubuntu-latest
     timeout-minutes: 30
     steps:
-      # Skip the run, with a passing status, when Percy cannot take a build
-      # (no token on fork PRs, or no screenshots left on the plan). The probe
-      # uses a throwaway branch and a SHA that is not in the repo: an empty
-      # build for the real commit would post a red status before the
-      # snapshots even start.
+      # Skip the run when Percy cannot take a build, for example when the
+      # plan has no screenshots left. The probe uses a throwaway branch and a
+      # SHA that is not in the repo: an empty build for the real commit would
+      # post a red status before the snapshots even start.
       - name: Check that Percy is available
         id: percy
         env:
           PERCY_TOKEN: ${{ secrets.PERCY_TOKEN }}
-          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-          REPOSITORY: ${{ github.repository }}
-          HEAD_SHA: ${{ github.event.pull_request.head.sha || github.sha }}
-          STATUS_CONTEXT: percy/${{ github.event.repository.name }}
         run: |
           probe=$(mktemp)
           status=$(curl -s -o "$probe" -w '%{http_code}' \
@@ -60,13 +63,6 @@ jobs:
             echo "available=false" >> "$GITHUB_OUTPUT"
             reason=$(jq -r '[.errors[]?.detail] | first // "no token or no access"' "$probe" 2>/dev/null || echo 'no token or no access')
             echo "::warning::Percy unavailable (HTTP $status): $reason"
-            # Pass the required check instead of leaving it pending. Statuses
-            # go on the PR head commit, which branch protection reads.
-            curl -s -X POST "https://api.github.com/repos/${REPOSITORY}/statuses/${HEAD_SHA}" \
-              -H "Authorization: Bearer ${GITHUB_TOKEN}" \
-              -H 'Content-Type: application/json' \
-              -d "$(jq -n --arg context "$STATUS_CONTEXT" --arg reason "Skipped: ${reason:0:120}" \
-                '{state: "success", context: $context, description: $reason}')" > /dev/null || true
           fi
 
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
