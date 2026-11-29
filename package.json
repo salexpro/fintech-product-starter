@@ -1,7 +1,7 @@
 {
   "name": "fintech-product-starter",
   "description": "A Next.js starter for fintech products, with money movement, compliance and security worked out from the first commit",
-  "version": "0.0.0",
+  "version": "0.3.0",
   "private": true,
   "author": "Alex <dev@salex.pro>",
   "engines": {
@@ -42,11 +42,13 @@
     "test:watch": "vitest --project unit --project components",
     "format": "prettier --write .",
     "format:check": "prettier --check .",
-    "check": "pnpm lint && pnpm typecheck && pnpm test && pnpm test:integration",
+    "check": "pnpm lint && pnpm typecheck && pnpm api:check && pnpm test && pnpm test:integration",
     "db:generate": "drizzle-kit generate",
     "db:migrate": "tsx --conditions=react-server scripts/db/migrate.ts",
     "db:seed": "tsx --conditions=react-server scripts/db/seed.ts",
     "db:studio": "drizzle-kit studio",
+    "api:generate": "tsx --conditions=react-server scripts/api/generate.ts",
+    "api:check": "tsx --conditions=react-server scripts/api/generate.ts --check",
     "leak-scan": "node scripts/leak-scan.mjs",
     "preinstall": "npx only-allow pnpm",
     "prepare": "husky"

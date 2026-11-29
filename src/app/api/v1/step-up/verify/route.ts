@@ -1,0 +1,110 @@
+import { STEP_UP_ERROR_CODES } from '~domain/step-up/policy'
+import { issueGrant } from '~server/auth/step-up-grants'
+import { verifyStepUpContract } from '~server/http/contracts'
+import { defineRoute } from '~server/http/define-route'
+import { ApiProblem } from '~server/http/problem'
+
+const wrongCode = 'That code is not right. Check the app and try again.'
+
+export const POST = defineRoute(verifyStepUpContract)(async ({
+  auth,
+  session,
+  credentialKind,
+  request,
+  body,
+  db,
+  now,
+  audit,
+  auditNow,
+}) => {
+  if (credentialKind !== 'session') {
+    throw new ApiProblem({
+      status: 400,
+      code: STEP_UP_ERROR_CODES.not_supported,
+      scope: body.scope,
+      detail: 'This credential cannot verify.',
+    })
+  }
+
+  /** Records the refusal where the rollback cannot reach it, then answers. */
+  const refuse = async (reason: string, problem: ApiProblem) => {
+    await auditNow({
+      action: 'auth.step_up.failed',
+      entity: { type: 'user', id: session.user.id },
+      severity: 'low',
+      after: { scope: body.scope, method: body.method, reason },
+    })
+    return problem
+  }
+
+  const proof =
+    body.method === 'totp'
+      ? ({ method: 'totp', code: body.code } as const)
+      : ({ method: 'provider' } as const)
+  const result = await auth.stepUp.verify(session, proof, {
+    headers: request.headers,
+    now,
+  })
+  if (!result.ok) {
+    throw await refuse(
+      result.reason,
+      result.reason === 'invalid_proof'
+        ? new ApiProblem({
+            status: 422,
+            code: STEP_UP_ERROR_CODES.failed,
+            detail: wrongCode,
+            errors: [{ path: 'code', message: wrongCode }],
+          })
+        : new ApiProblem({
+            status: 409,
+            code: STEP_UP_ERROR_CODES.not_enrolled,
+            detail: 'Set up an authenticator app first.',
+          })
+    )
+  }
+
+  const issued = await issueGrant(db, {
+    userId: session.user.id,
+    sessionId: session.id,
+    scope: body.scope,
+    evidence: result.evidence,
+    now,
+  })
+  if (!issued.issued) {
+    const detail =
+      issued.reason === 'replayed'
+        ? 'That code was already used. Wait for the next one.'
+        : 'That verification is too old. Verify again.'
+    throw await refuse(
+      issued.reason,
+      new ApiProblem({
+        status: 422,
+        code: STEP_UP_ERROR_CODES.failed,
+        detail,
+        errors: [{ path: 'code', message: detail }],
+      })
+    )
+  }
+
+  const { grant } = issued
+  await audit({
+    action: 'auth.step_up.verified',
+    entity: { type: 'step_up_grant', id: grant.id },
+    after: {
+      scope: grant.scope,
+      method: grant.method,
+      sessionId: grant.sessionId,
+      expiresAt: grant.expiresAt.toISOString(),
+      singleUse: grant.singleUse,
+    },
+  })
+  return {
+    status: 200,
+    body: {
+      scope: grant.scope,
+      method: grant.method,
+      expiresAt: grant.expiresAt.toISOString(),
+      singleUse: grant.singleUse,
+    },
+  }
+})

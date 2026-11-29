@@ -1,0 +1,828 @@
+import { and, desc, eq } from 'drizzle-orm'
+import { readFileSync } from 'node:fs'
+import { afterAll, beforeAll, describe, expect, it } from 'vitest'
+
+import { can, PERMISSIONS } from '~domain/authz/permissions'
+import { ROLES, type Role } from '~domain/authz/roles'
+import { IDEMPOTENCY_KEY_HEADER } from '~lib/api/idempotency'
+import type { Problem } from '~lib/api/problem'
+import { EnvError } from '~lib/env'
+import { stepUpRoutes } from '~lib/api/step-up-routes.gen'
+import { issueGrant } from '~server/auth/step-up-grants'
+import { rolesOf, setRoles } from '~server/authz/roles'
+import { withTx } from '~server/db/client'
+import {
+  auditLog,
+  authSession,
+  stepUpGrants,
+  userRoles,
+} from '~server/db/schema'
+import type { RouteContract } from '~server/http/contract'
+import { contracts } from '~server/http/contracts'
+import type { RouteContext } from '~server/http/define-route'
+import { setRouteRuntime } from '~server/http/runtime'
+import {
+  createTestAuth,
+  createTestUser,
+  currentTotp,
+  signIn,
+  TEST_ORIGIN,
+  type TestAuth,
+} from '~test/setup/test-auth'
+import { createTestDb, type TestDb } from '~test/setup/test-db'
+
+import { GET as getHealth } from './health/route'
+import { GET as getOpenApi } from './openapi.json/route'
+import { POST as assignRoles } from './ops/v1/users/[userId]/roles/route'
+import { GET as listUsers } from './ops/v1/users/route'
+import { GET as getMe } from './v1/me/route'
+import { POST as revokeOtherSessions } from './v1/me/sessions/revoke-others/route'
+import { GET as listStepUpMethods } from './v1/step-up/methods/route'
+import { POST as verifyStepUp } from './v1/step-up/verify/route'
+import { GET as getVersion } from './version/route'
+
+// The routes of the app, called the way Next.js calls them, on a real
+// database and with real Better Auth sessions.
+
+type Handler = (request: Request, context: RouteContext) => Promise<Response>
+
+const handlers: Record<string, Handler> = {
+  getHealth,
+  getVersion,
+  getOpenApi,
+  getMe,
+  revokeOtherSessions,
+  listStepUpMethods,
+  verifyStepUp,
+  listUsers,
+  assignRoles,
+}
+
+let t: TestDb
+let testAuth: TestAuth
+let clock = new Date()
+
+beforeAll(async () => {
+  t = await createTestDb({ poolMax: 20 })
+  testAuth = createTestAuth(t)
+  setRouteRuntime({
+    databaseConfigured: true,
+    db: t.db,
+    auth: testAuth.adapter,
+    stepUpEnforcement: 'on',
+    now: () => clock,
+  })
+})
+
+afterAll(async () => {
+  setRouteRuntime(undefined)
+  await t.close()
+})
+
+/** Moves the clock to the next authenticator code. */
+const nextCode = () => {
+  clock = new Date(clock.getTime() + 30_000)
+}
+
+interface Person {
+  id: string
+  email: string
+  password: string
+  totpSecret: string
+  cookie: string
+}
+
+/** A signed-in user with an authenticator and the given roles. */
+async function person(roles: Role[] = []): Promise<Person> {
+  const totpSecret = `api-test-${crypto.randomUUID()}`
+  const user = await createTestUser(testAuth, t, { totpSecret })
+  if (roles.length > 0) {
+    await withTx(t.db, (tx) =>
+      setRoles(tx, { userId: user.id, roles, grantedBy: 'test' })
+    )
+  }
+  const cookie = await signIn(testAuth, user)
+  return {
+    id: user.id,
+    email: user.email,
+    password: user.password,
+    totpSecret,
+    cookie,
+  }
+}
+
+interface CallOptions {
+  cookie?: string
+  params?: Record<string, string>
+  body?: unknown
+  key?: string
+}
+
+/** Calls the route of an operation. An idempotent one gets a key. */
+function call(operationId: string, options: CallOptions = {}) {
+  const contract = contracts.find((c) => c.operationId === operationId)
+  if (!contract) throw new Error(`No contract named ${operationId}`)
+  const path = contract.path.replace(
+    /\{(\w+)\}/g,
+    (_, name: string) => options.params?.[name] ?? ''
+  )
+  const headers = new Headers({ origin: TEST_ORIGIN })
+  if (options.cookie) headers.set('cookie', options.cookie)
+  if (options.body !== undefined)
+    headers.set('content-type', 'application/json')
+  if (contract.idempotent) {
+    headers.set(IDEMPOTENCY_KEY_HEADER, options.key ?? crypto.randomUUID())
+  }
+  return handlers[operationId](
+    new Request(`${TEST_ORIGIN}${path}`, {
+      method: contract.method,
+      headers,
+      body:
+        options.body === undefined ? undefined : JSON.stringify(options.body),
+    }),
+    { params: Promise.resolve(options.params ?? {}) }
+  )
+}
+
+const problemOf = async (response: Response) =>
+  (await response.json()) as Problem
+
+/** Verifies for a scope through the API, with the code of the moment. */
+async function verify(who: Person, scope: string) {
+  nextCode()
+  const response = await call('verifyStepUp', {
+    cookie: who.cookie,
+    body: {
+      scope,
+      method: 'totp',
+      code: await currentTotp(who.totpSecret, clock),
+    },
+  })
+  expect(response.status).toBe(200)
+  return response
+}
+
+/**
+ * A valid request for each route that needs a session, so the tests
+ * below can call them all. A new route has to be added here, or the
+ * completeness checks fail.
+ */
+const samples: Record<string, (target: Person) => CallOptions> = {
+  getMe: () => ({}),
+  revokeOtherSessions: () => ({}),
+  listStepUpMethods: () => ({}),
+  verifyStepUp: () => ({
+    body: { scope: 'security:change', method: 'totp', code: '000000' },
+  }),
+  listUsers: () => ({}),
+  assignRoles: (target) => ({
+    params: { userId: target.id },
+    body: { roles: ['auditor'] },
+  }),
+}
+
+const sessionContracts = contracts.filter(
+  (contract) => contract.auth === 'session'
+)
+const stepUpContracts = contracts.filter((contract) => contract.stepUp)
+
+describe('system routes', () => {
+  it('report health with the database reachable', async () => {
+    const response = await call('getHealth')
+    expect(response.status).toBe(200)
+    expect(await response.json()).toEqual({ status: 'ok', database: 'ok' })
+  })
+
+  it('report health without a database as healthy and not configured', async () => {
+    // As in production without DATABASE_URL: asking for the database
+    // client is itself an error
+    setRouteRuntime({
+      databaseConfigured: false,
+      get db(): never {
+        throw new EnvError('DATABASE_URL is not set')
+      },
+      get auth(): never {
+        throw new EnvError('DATABASE_URL is not set')
+      },
+      stepUpEnforcement: 'on',
+      now: () => clock,
+    })
+    try {
+      const response = await call('getHealth')
+      expect(response.status).toBe(200)
+      expect(await response.json()).toEqual({
+        status: 'ok',
+        database: 'not_configured',
+      })
+      // The other public routes answer too
+      expect((await call('getVersion')).status).toBe(200)
+      expect((await call('getOpenApi')).status).toBe(200)
+
+      // And every route that needs the database says so, calmly
+      for (const contract of sessionContracts) {
+        const response = await call(contract.operationId, {
+          params: { userId: 'anyone' },
+          body: contract.request.body ? {} : undefined,
+        })
+        expect(response.status, contract.operationId).toBe(503)
+        expect((await problemOf(response)).code).toBe('DATABASE_NOT_CONFIGURED')
+      }
+    } finally {
+      setRouteRuntime({
+        databaseConfigured: true,
+        db: t.db,
+        auth: testAuth.adapter,
+        stepUpEnforcement: 'on',
+        now: () => clock,
+      })
+    }
+  })
+
+  it('report the version', async () => {
+    const response = await call('getVersion')
+    expect(await response.json()).toMatchObject({
+      name: 'Fintech Product Starter',
+      version: expect.stringMatching(/^\d+\.\d+\.\d+$/),
+      commit: null,
+    })
+  })
+
+  it('serve the OpenAPI document that is committed', async () => {
+    const response = await call('getOpenApi')
+    expect(response.status).toBe(200)
+    const committed = JSON.parse(
+      readFileSync(
+        new URL('../../../openapi/openapi.json', import.meta.url),
+        'utf8'
+      )
+    )
+    expect(await response.json()).toEqual(committed)
+    expect(Object.keys(committed.paths)).toHaveLength(
+      new Set(contracts.map((contract) => contract.path)).size
+    )
+  })
+})
+
+describe('every route that needs a session', () => {
+  it('has a sample request in this file', () => {
+    expect(Object.keys(samples).sort()).toEqual(
+      sessionContracts.map((contract) => contract.operationId).sort()
+    )
+  })
+
+  it.each(sessionContracts.map((contract) => contract.operationId))(
+    '%s answers 401 without one',
+    async (operationId) => {
+      const target = await person()
+      const response = await call(operationId, samples[operationId](target))
+      expect(response.status).toBe(401)
+      expect((await problemOf(response)).code).toBe('UNAUTHENTICATED')
+    }
+  )
+})
+
+describe('roles and routes: the whole matrix', () => {
+  const rows = [...ROLES, null].flatMap((role) =>
+    sessionContracts.map(
+      (contract) => [role ?? 'no role', contract.operationId, contract] as const
+    )
+  )
+
+  it('covers every permission through at least one route', () => {
+    const used = new Set(
+      sessionContracts.map((contract) => contract.permission)
+    )
+    // Opening the console is a page, checked in src/server/pages
+    for (const permission of PERMISSIONS) {
+      if (permission === 'ops:console:access') continue
+      expect(used.has(permission), permission).toBe(true)
+    }
+  })
+
+  it.each(rows)('%s calling %s', async (roleName, operationId, contract) => {
+    const roles = roleName === 'no role' ? [] : [roleName as Role]
+    const caller = await person(roles)
+    const target = await person()
+    const allowed =
+      contract.permission === null || can(roles, contract.permission)
+
+    const response = await call(operationId, {
+      ...samples[operationId](target),
+      cookie: caller.cookie,
+    })
+
+    expect(response.status).not.toBe(401)
+    if (!allowed) {
+      expect(response.status).toBe(403)
+      expect((await problemOf(response)).code).toBe('FORBIDDEN')
+      return
+    }
+    // Let through by the permission check. What comes next is the
+    // route's own business: a result, or a step-up challenge.
+    if (response.status === 403) {
+      expect((await problemOf(response)).code).toBe('STEP_UP_REQUIRED')
+    } else {
+      expect([200, 422]).toContain(response.status)
+    }
+  })
+
+  it('takes a changed role into account on the very next request', async () => {
+    const caller = await person(['ops_reviewer'])
+    expect((await call('listUsers', { cookie: caller.cookie })).status).toBe(
+      200
+    )
+    await withTx(t.db, (tx) =>
+      setRoles(tx, { userId: caller.id, roles: [], grantedBy: 'test' })
+    )
+    expect((await call('listUsers', { cookie: caller.cookie })).status).toBe(
+      403
+    )
+  })
+})
+
+describe('step-up: contracts, allowlist and routes agree', () => {
+  it('has routes to check', () => {
+    expect(stepUpContracts.length).toBeGreaterThanOrEqual(2)
+  })
+
+  it.each(
+    stepUpContracts.map((contract) => [contract.operationId, contract] as const)
+  )(
+    '%s challenges for the scope of its contract, and passes with a grant for it',
+    async (operationId, contract: RouteContract) => {
+      const caller = await person(['ops_admin'])
+      const target = await person()
+      const request = {
+        ...samples[operationId](target),
+        cookie: caller.cookie,
+        key: crypto.randomUUID(),
+      }
+
+      const challenged = await call(operationId, request)
+      expect(challenged.status).toBe(403)
+      const problem = await problemOf(challenged)
+      expect(problem).toMatchObject({
+        code: 'STEP_UP_REQUIRED',
+        scope: contract.stepUp,
+      })
+
+      // The scope the client would look up is the one the server asked for
+      const method = contract.method.toLowerCase()
+      const allowlist = stepUpRoutes as Record<string, Record<string, string>>
+      expect(allowlist[contract.path]?.[method]).toBe(problem.scope)
+
+      // A grant for any other scope changes nothing
+      for (const other of stepUpContracts) {
+        if (other.stepUp === contract.stepUp) continue
+        await verify(caller, other.stepUp!)
+        expect((await call(operationId, request)).status).toBe(403)
+      }
+
+      await verify(caller, contract.stepUp!)
+      const passed = await call(operationId, request)
+      expect(passed.status).toBe(200)
+    }
+  )
+
+  it.each(
+    sessionContracts
+      .filter((contract) => !contract.stepUp)
+      .map((contract) => contract.operationId)
+  )('%s never challenges', async (operationId) => {
+    const caller = await person(['ops_admin'])
+    const target = await person()
+    const response = await call(operationId, {
+      ...samples[operationId](target),
+      cookie: caller.cookie,
+    })
+    if (response.status >= 400) {
+      expect((await problemOf(response)).code).not.toBe('STEP_UP_REQUIRED')
+    }
+  })
+})
+
+describe('GET /api/v1/me', () => {
+  it('returns the user, their roles and what those allow', async () => {
+    const admin = await person(['ops_admin'])
+    const response = await call('getMe', { cookie: admin.cookie })
+    expect(response.status).toBe(200)
+    expect(response.headers.get('cache-control')).toBe('no-store')
+    expect(await response.json()).toEqual({
+      user: {
+        id: admin.id,
+        email: admin.email,
+        name: expect.any(String),
+        twoFactorEnabled: true,
+      },
+      roles: ['ops_admin'],
+      permissions: ['ops:console:access', 'ops:users:read', 'ops:roles:assign'],
+      credentialKind: 'session',
+      sessionExpiresAt: expect.stringMatching(/^\d{4}-\d{2}-\d{2}T/),
+    })
+  })
+
+  it('works for a user with no roles', async () => {
+    const nobody = await person()
+    const response = await call('getMe', { cookie: nobody.cookie })
+    expect(await response.json()).toMatchObject({ roles: [], permissions: [] })
+  })
+})
+
+describe('the step-up loop', () => {
+  const auditOf = (userId: string, action: string) =>
+    t.db
+      .select()
+      .from(auditLog)
+      .where(and(eq(auditLog.actorId, userId), eq(auditLog.action, action)))
+      .orderBy(desc(auditLog.id))
+
+  it('challenge, verify, retry with the same key, success', async () => {
+    const jordan = await person(['customer'])
+    const otherDevice = await signIn(testAuth, jordan)
+    const key = crypto.randomUUID()
+
+    // 1. The protected request is refused, and says what to verify for
+    const challenged = await call('revokeOtherSessions', {
+      cookie: jordan.cookie,
+      key,
+    })
+    expect(challenged.status).toBe(403)
+    expect(await problemOf(challenged)).toMatchObject({
+      code: 'STEP_UP_REQUIRED',
+      scope: 'security:change',
+    })
+
+    // 2. The methods to offer
+    const methods = await call('listStepUpMethods', { cookie: jordan.cookie })
+    expect(await methods.json()).toEqual({ methods: ['totp'] })
+
+    // 3. Verify. The answer describes the grant and holds no token.
+    const verified = await verify(jordan, 'security:change')
+    const grantInfo = await verified.json()
+    expect(grantInfo).toEqual({
+      scope: 'security:change',
+      method: 'totp',
+      expiresAt: new Date(clock.getTime() + 600_000).toISOString(),
+      singleUse: false,
+    })
+
+    // 4. The same request again, same key
+    const retried = await call('revokeOtherSessions', {
+      cookie: jordan.cookie,
+      key,
+    })
+    expect(retried.status).toBe(200)
+    expect(await retried.json()).toEqual({ revoked: 1 })
+
+    // The other device is signed out, this one is not
+    expect(
+      await testAuth.adapter.getSession(new Headers({ cookie: otherDevice }))
+    ).toBeNull()
+    expect(
+      await testAuth.adapter.getSession(new Headers({ cookie: jordan.cookie }))
+    ).not.toBeNull()
+
+    // And there is a trail
+    const [revoked] = await auditOf(jordan.id, 'auth.sessions.revoked')
+    expect(revoked).toMatchObject({
+      actorType: 'user',
+      entityType: 'user',
+      entityId: jordan.id,
+      severity: 'medium',
+      trigger: 'api',
+      requestId: retried.headers.get('x-request-id'),
+      after: { revoked: 1 },
+    })
+    const [verification] = await auditOf(jordan.id, 'auth.step_up.verified')
+    expect(verification).toMatchObject({
+      entityType: 'step_up_grant',
+      after: { scope: 'security:change', method: 'totp', singleUse: false },
+    })
+
+    // 5. Sent a third time, it is answered from the record
+    const replayed = await call('revokeOtherSessions', {
+      cookie: jordan.cookie,
+      key,
+    })
+    expect(replayed.status).toBe(200)
+    expect(replayed.headers.get('idempotent-replayed')).toBe('true')
+    expect(await replayed.json()).toEqual({ revoked: 1 })
+    expect(await auditOf(jordan.id, 'auth.sessions.revoked')).toHaveLength(1)
+  })
+
+  it('keeps the grant on the server, tied to the session that verified', async () => {
+    const sam = await person()
+    await verify(sam, 'security:change')
+
+    const grants = await t.db
+      .select()
+      .from(stepUpGrants)
+      .where(eq(stepUpGrants.userId, sam.id))
+    expect(grants).toHaveLength(1)
+    const [session] = await t.db
+      .select()
+      .from(authSession)
+      .where(eq(authSession.userId, sam.id))
+    expect(grants[0]).toMatchObject({
+      sessionId: session.id,
+      scope: 'security:change',
+      method: 'totp',
+      singleUse: false,
+      consumedAt: null,
+    })
+
+    // A second sign-in of the same person has to verify for itself
+    const secondDevice = await signIn(testAuth, sam)
+    const response = await call('revokeOtherSessions', { cookie: secondDevice })
+    expect(response.status).toBe(403)
+  })
+
+  it('refuses a wrong code, records the try, and gives no grant', async () => {
+    const riley = await person()
+    const response = await call('verifyStepUp', {
+      cookie: riley.cookie,
+      body: { scope: 'security:change', method: 'totp', code: '000000' },
+    })
+    expect(response.status).toBe(422)
+    expect(await problemOf(response)).toMatchObject({
+      code: 'STEP_UP_FAILED',
+      errors: [{ path: 'code', message: expect.any(String) }],
+    })
+
+    const [failed] = await auditOf(riley.id, 'auth.step_up.failed')
+    expect(failed).toMatchObject({
+      severity: 'low',
+      after: {
+        scope: 'security:change',
+        method: 'totp',
+        reason: 'invalid_proof',
+      },
+    })
+    expect(
+      await t.db
+        .select()
+        .from(stepUpGrants)
+        .where(eq(stepUpGrants.userId, riley.id))
+    ).toHaveLength(0)
+  })
+
+  it('accepts a code once: the second use is refused, for any scope', async () => {
+    const morgan = await person()
+    nextCode()
+    const code = await currentTotp(morgan.totpSecret, clock)
+    const send = (scope: string) =>
+      call('verifyStepUp', {
+        cookie: morgan.cookie,
+        body: { scope, method: 'totp', code },
+      })
+
+    expect((await send('security:change')).status).toBe(200)
+    for (const scope of ['security:change', 'ops:role:assign']) {
+      const replay = await send(scope)
+      expect(replay.status).toBe(422)
+      expect(await problemOf(replay)).toMatchObject({
+        code: 'STEP_UP_FAILED',
+        detail: expect.stringContaining('already used'),
+      })
+    }
+    const [failed] = await auditOf(morgan.id, 'auth.step_up.failed')
+    expect(failed.after).toMatchObject({ reason: 'replayed' })
+  })
+
+  it('refuses a malformed code before it reaches the check', async () => {
+    const avery = await person()
+    for (const code of ['12345', '1234567', 'abcdef', '']) {
+      const response = await call('verifyStepUp', {
+        cookie: avery.cookie,
+        body: { scope: 'security:change', method: 'totp', code },
+      })
+      expect(response.status).toBe(422)
+      expect((await problemOf(response)).code).toBe('VALIDATION_FAILED')
+    }
+  })
+
+  it('tells a user without an authenticator to set one up', async () => {
+    const user = await createTestUser(testAuth, t)
+    const cookie = await signIn(testAuth, user)
+
+    expect(await (await call('listStepUpMethods', { cookie })).json()).toEqual({
+      methods: [],
+    })
+    const response = await call('verifyStepUp', {
+      cookie,
+      body: { scope: 'security:change', method: 'totp', code: '123456' },
+    })
+    expect(response.status).toBe(409)
+    expect((await problemOf(response)).code).toBe('STEP_UP_NOT_ENROLLED')
+  })
+
+  it('refuses a proof of a kind this provider does not check', async () => {
+    const who = await person()
+    const response = await call('verifyStepUp', {
+      cookie: who.cookie,
+      body: { scope: 'security:change', method: 'provider' },
+    })
+    expect(response.status).toBe(409)
+  })
+
+  it('limits how often a user can try', async () => {
+    const who = await person()
+    const statuses: number[] = []
+    for (let i = 0; i < 11; i += 1) {
+      const response = await call('verifyStepUp', {
+        cookie: who.cookie,
+        body: { scope: 'security:change', method: 'totp', code: '000000' },
+      })
+      statuses.push(response.status)
+    }
+    expect(statuses.slice(0, 10)).toEqual(Array<number>(10).fill(422))
+    expect(statuses[10]).toBe(429)
+  })
+})
+
+describe('POST /api/ops/v1/users/{userId}/roles', () => {
+  /** An admin who has already verified for role changes. */
+  async function verifiedAdmin() {
+    const admin = await person(['ops_admin'])
+    await verify(admin, 'ops:role:assign')
+    return admin
+  }
+
+  const assign = (admin: Person, userId: string, roles: Role[], key?: string) =>
+    call('assignRoles', {
+      cookie: admin.cookie,
+      params: { userId },
+      body: { roles },
+      key,
+    })
+
+  it('sets the roles and writes who changed what', async () => {
+    const admin = await verifiedAdmin()
+    const target = await person(['customer'])
+
+    const response = await assign(admin, target.id, ['ops_reviewer', 'auditor'])
+    expect(response.status).toBe(200)
+    expect(await response.json()).toEqual({
+      userId: target.id,
+      roles: ['ops_reviewer', 'auditor'],
+    })
+    expect(await rolesOf(t.db, target.id)).toEqual(['ops_reviewer', 'auditor'])
+
+    const [row] = await t.db
+      .select()
+      .from(auditLog)
+      .where(
+        and(
+          eq(auditLog.action, 'authz.roles.changed'),
+          eq(auditLog.entityId, target.id)
+        )
+      )
+    expect(row).toMatchObject({
+      actorType: 'operator',
+      actorId: admin.id,
+      entityType: 'user',
+      severity: 'high',
+      trigger: 'api',
+      requestId: response.headers.get('x-request-id'),
+      before: { roles: ['customer'] },
+      after: { roles: ['ops_reviewer', 'auditor'] },
+    })
+    const granted = await t.db
+      .select()
+      .from(userRoles)
+      .where(eq(userRoles.userId, target.id))
+    expect(granted.every((role) => role.grantedBy === admin.id)).toBe(true)
+  })
+
+  it('gives the new role its permissions at once', async () => {
+    const admin = await verifiedAdmin()
+    const target = await person()
+    expect((await call('listUsers', { cookie: target.cookie })).status).toBe(
+      403
+    )
+
+    await assign(admin, target.id, ['auditor'])
+
+    expect((await call('listUsers', { cookie: target.cookie })).status).toBe(
+      200
+    )
+  })
+
+  it('covers several changes with one verification, inside its window', async () => {
+    const admin = await verifiedAdmin()
+    const target = await person()
+    for (const roles of [['auditor'], ['customer'], []] as Role[][]) {
+      expect((await assign(admin, target.id, roles)).status).toBe(200)
+    }
+    // Past the ten minutes, it asks again
+    clock = new Date(clock.getTime() + 600_000)
+    const late = await assign(admin, target.id, ['auditor'])
+    expect(late.status).toBe(403)
+    expect((await problemOf(late)).code).toBe('STEP_UP_REQUIRED')
+  })
+
+  it('runs a repeated request once', async () => {
+    const admin = await verifiedAdmin()
+    const target = await person()
+    const key = crypto.randomUUID()
+
+    const first = await assign(admin, target.id, ['auditor'], key)
+    const second = await assign(admin, target.id, ['auditor'], key)
+
+    expect(second.status).toBe(200)
+    expect(second.headers.get('idempotent-replayed')).toBe('true')
+    expect(await second.json()).toEqual(await first.json())
+    const rows = await t.db
+      .select()
+      .from(auditLog)
+      .where(
+        and(
+          eq(auditLog.action, 'authz.roles.changed'),
+          eq(auditLog.entityId, target.id)
+        )
+      )
+    expect(rows).toHaveLength(1)
+  })
+
+  it('refuses the same key for a different change', async () => {
+    const admin = await verifiedAdmin()
+    const target = await person()
+    const key = crypto.randomUUID()
+    await assign(admin, target.id, ['auditor'], key)
+    const response = await assign(admin, target.id, ['ops_admin'], key)
+    expect(response.status).toBe(409)
+    expect((await problemOf(response)).code).toBe('IDEMPOTENCY_CONFLICT')
+    expect(await rolesOf(t.db, target.id)).toEqual(['auditor'])
+  })
+
+  it('stops an admin from removing their own admin role', async () => {
+    const admin = await verifiedAdmin()
+    const response = await assign(admin, admin.id, ['auditor'])
+    expect(response.status).toBe(409)
+    expect(await problemOf(response)).toMatchObject({
+      code: 'ROLE_CHANGE_OWN_ADMIN',
+      detail: expect.stringContaining('another admin'),
+    })
+    expect(await rolesOf(t.db, admin.id)).toEqual(['ops_admin'])
+  })
+
+  it('answers 404 for a user that does not exist', async () => {
+    const admin = await verifiedAdmin()
+    const response = await assign(admin, 'no-such-user', ['auditor'])
+    expect(response.status).toBe(404)
+    expect((await problemOf(response)).code).toBe('NOT_FOUND')
+  })
+
+  it('refuses a role it does not know, and the same role twice', async () => {
+    const admin = await verifiedAdmin()
+    const target = await person()
+    for (const roles of [['root'], ['auditor', 'auditor']]) {
+      const response = await call('assignRoles', {
+        cookie: admin.cookie,
+        params: { userId: target.id },
+        body: { roles },
+      })
+      expect(response.status).toBe(422)
+      expect((await problemOf(response)).code).toBe('VALIDATION_FAILED')
+    }
+  })
+
+  it('checks the permission before it asks anyone to verify', async () => {
+    const reviewer = await person(['ops_reviewer'])
+    const target = await person()
+    // Even with a grant in hand
+    await issueGrant(t.db, {
+      userId: reviewer.id,
+      sessionId: (await testAuth.adapter.getSession(
+        new Headers({ cookie: reviewer.cookie })
+      ))!.id,
+      scope: 'ops:role:assign',
+      evidence: { method: 'totp', verifiedAt: clock },
+      now: clock,
+    })
+    const response = await assign(reviewer, target.id, ['ops_admin'])
+    expect(response.status).toBe(403)
+    expect((await problemOf(response)).code).toBe('FORBIDDEN')
+    expect(await rolesOf(t.db, target.id)).toEqual([])
+  })
+})
+
+describe('GET /api/ops/v1/users', () => {
+  it('lists users with their roles', async () => {
+    const auditor = await person(['auditor'])
+    const customer = await person(['customer'])
+    const response = await call('listUsers', { cookie: auditor.cookie })
+    const { users } = (await response.json()) as {
+      users: { id: string; roles: Role[]; twoFactorEnabled: boolean }[]
+    }
+    expect(users.find((user) => user.id === customer.id)).toMatchObject({
+      roles: ['customer'],
+      twoFactorEnabled: true,
+    })
+    expect(users.find((user) => user.id === auditor.id)?.roles).toEqual([
+      'auditor',
+    ])
+    // Nothing that should stay on the server
+    expect(JSON.stringify(users)).not.toMatch(/password|secret|token/i)
+  })
+})
