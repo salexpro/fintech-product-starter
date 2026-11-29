@@ -7,6 +7,8 @@ import { mergeConfig } from 'vite'
 const config: StorybookConfig & { title: string } = {
   title: 'Acme UI',
   stories: ['../*/*.stories.@(ts|tsx)'],
+  // Holds favicon.svg, which replaces Storybook's own tab icon
+  staticDirs: ['./public'],
   addons: [
     '@storybook/addon-docs',
     '@storybook/addon-a11y',

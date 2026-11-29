@@ -2,3 +2,18 @@
 @import '@acme/design-tokens';
 
 @source '../';
+
+/*
+ * On docs pages each story sits in its own frame. Give that frame the
+ * theme's canvas, so stories look the same there as on their own page
+ * and follow the theme switch in the toolbar.
+ */
+.docs-story {
+  background-color: var(--color-canvas);
+  color: var(--color-fg);
+}
+
+/* Links on docs pages: the brand colour that is readable on dark */
+.sbdocs a {
+  color: var(--color-brand-fg);
+}

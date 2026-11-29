@@ -33,7 +33,9 @@ export const Info: Story = {}
 export const Tones: Story = {
   parameters: {
     percy: {
-      additionalSnapshots: [{ suffix: ' (dark)', globals: { theme: 'dark' } }],
+      additionalSnapshots: [
+        { suffix: ' (light)', globals: { theme: 'light' } },
+      ],
     },
   },
   render: () => (

@@ -4,6 +4,7 @@ import { withThemeByDataAttribute } from '@storybook/addon-themes'
 import '@fontsource-variable/geist'
 import '@fontsource-variable/geist-mono'
 import './preview.css'
+import { acmeTheme } from './theme'
 
 const preview: Preview = {
   parameters: {
@@ -36,6 +37,8 @@ const preview: Preview = {
         },
       },
     },
+    // Docs pages use the same look as Storybook's own interface
+    docs: { theme: acmeTheme },
     a11y: {
       // Fail the story's accessibility panel on violations instead of
       // only listing them.
@@ -50,7 +53,8 @@ const preview: Preview = {
   decorators: [
     withThemeByDataAttribute({
       themes: { light: 'light', dark: 'dark' },
-      defaultTheme: 'light',
+      // Dark first, like the product
+      defaultTheme: 'dark',
       attributeName: 'data-theme',
     }),
   ],
