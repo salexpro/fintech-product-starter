@@ -1,0 +1,62 @@
+import Link from 'next/link'
+import { DatabaseZap, PlugZap, ShieldX } from 'lucide-react'
+import type { ReactNode } from 'react'
+
+import { Button, EmptyState } from '@acme/ui'
+
+const notices = {
+  /** This deployment has no database, or its auth provider is a stub. */
+  not_configured: {
+    icon: <PlugZap />,
+    title: 'This area is not set up on this deployment',
+    description:
+      'Sign-in and the product pages need a database, and this deployment has none yet. The rest of the site works as usual.',
+  },
+  /** The database is there and does not answer. */
+  unavailable: {
+    icon: <DatabaseZap />,
+    title: 'This is not available right now',
+    description:
+      'We could not reach the service behind this page. Nothing was changed. Try again in a moment.',
+  },
+  /** Signed in, without the permission for this area. */
+  forbidden: {
+    icon: <ShieldX />,
+    title: 'You do not have access to this area',
+    description:
+      'The ops console is for staff. If you think you should have access, ask an ops admin.',
+  },
+} as const
+
+/**
+ * A calm page for an area that cannot be shown: not set up, not
+ * reachable, or not for this person. It replaces the area, so nothing
+ * behind it renders.
+ */
+export function AreaNotice({
+  kind,
+  action,
+}: {
+  kind: keyof typeof notices
+  /** Replaces the link back to the home page. */
+  action?: ReactNode
+}) {
+  const notice = notices[kind]
+  return (
+    <main id="main" className="grid min-h-dvh place-items-center px-4">
+      <EmptyState
+        role={kind === 'unavailable' ? 'alert' : undefined}
+        icon={notice.icon}
+        title={notice.title}
+        description={notice.description}
+        action={
+          action ?? (
+            <Button asChild variant="outline">
+              <Link href="/">Go to the home page</Link>
+            </Button>
+          )
+        }
+      />
+    </main>
+  )
+}

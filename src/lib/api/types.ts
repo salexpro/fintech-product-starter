@@ -1,0 +1,16 @@
+import type { components, paths } from './schema.gen'
+
+// Names for the shapes the interface passes around, taken from the
+// generated schema so they follow the API.
+
+/** The signed-in user, as GET /api/v1/me returns it. */
+export type Me =
+  paths['/api/v1/me']['get']['responses'][200]['content']['application/json']
+
+/** How the caller can verify, as GET /api/v1/step-up/methods returns it. */
+export type StepUpMethods =
+  paths['/api/v1/step-up/methods']['get']['responses'][200]['content']['application/json']
+
+export type UserWithRoles = components['schemas']['UserWithRoles']
+export type ApiRole = components['schemas']['Role']
+export type ApiPermission = components['schemas']['Permission']

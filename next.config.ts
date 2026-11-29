@@ -24,7 +24,8 @@ const securityHeaders = [
 // nothing is blocked. Marketing pages are static, so they cannot carry a
 // per-request nonce, and inline scripts are allowed.
 // TODO: /app and /ops get an enforced, nonce-based policy from
-// src/proxy.ts when those areas land.
+// src/proxy.ts. They exist now and load no third-party scripts, and the
+// policy is the next step.
 const marketingCsp = [
   "default-src 'self'",
   `script-src 'self' 'unsafe-inline'${isDev ? " 'unsafe-eval'" : ''} https://va.vercel-scripts.com`,
@@ -75,6 +76,13 @@ const nextConfig: NextConfig = {
   async headers() {
     return [
       { source: '/:path*', headers: securityHeaders },
+      // The product, the ops console, the API and sign-in stay out of
+      // search results. robots.txt asks crawlers not to fetch them, and
+      // this covers the ones that find a link anyway.
+      {
+        source: '/:area(app|ops|api|sign-in)/:path*',
+        headers: [{ key: 'X-Robots-Tag', value: 'noindex, nofollow' }],
+      },
       // Marketing pages: everything except the product, the ops console,
       // the API and build assets.
       {
