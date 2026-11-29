@@ -3,17 +3,18 @@ import 'server-only'
 import { sql } from 'drizzle-orm'
 
 import { ASSETS, INSTRUMENTS } from '~domain/money/assets'
+import { OUTBOX_PAUSED_SWITCH } from '~domain/outbox/events'
 
 import { ensurePlatformAccounts } from '~server/ledger/accounts'
 
 import type { Executor } from './client'
-import { assets, instruments } from './schema'
+import { assets, instruments, systemSwitches } from './schema'
 
 /**
  * Writes the reference data the rest of the schema points at: assets,
- * instruments and the platform's ledger accounts. Safe to run again:
- * existing rows are updated in place. It adds no customers and no
- * balances.
+ * instruments, the platform's ledger accounts and the system switches.
+ * Safe to run again: existing rows are updated in place. It adds no
+ * customers and no balances.
  */
 export async function seedReferenceData(db: Executor) {
   await db
@@ -57,4 +58,11 @@ export async function seedReferenceData(db: Executor) {
     })
 
   await ensurePlatformAccounts(db)
+
+  // The emergency stop starts off. An existing row is left as it is:
+  // a seed must never undo what an operator set.
+  await db
+    .insert(systemSwitches)
+    .values({ key: OUTBOX_PAUSED_SWITCH, value: false })
+    .onConflictDoNothing()
 }

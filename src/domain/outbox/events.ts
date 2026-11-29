@@ -1,0 +1,78 @@
+/**
+ * The outbox: events written in the same transaction as the change they
+ * describe, and handled afterwards by a drain.
+ */
+export const OUTBOX_STATUSES = [
+  /** Waiting for a drain, or for its next attempt. */
+  'pending',
+  /** Claimed by a worker. */
+  'processing',
+  /** Handled. */
+  'done',
+  /** Gave up after the last attempt. Needs a person. */
+  'dead',
+] as const
+export type OutboxStatus = (typeof OUTBOX_STATUSES)[number]
+
+/** A failing event is tried this many times before it is marked dead. */
+export const DEFAULT_MAX_ATTEMPTS = 8
+
+/** A claim older than this belongs to a worker that is presumed gone. */
+export const STALE_CLAIM_MS = 2 * 60_000
+
+/** Turns every drain off. */
+export const OUTBOX_PAUSED_SWITCH = 'outbox_paused'
+
+const HANDLER_PAUSED_PREFIX = 'outbox_handler_paused:'
+
+/** Turns the handler of one event type off. */
+export function handlerPausedSwitch(type: string) {
+  return `${HANDLER_PAUSED_PREFIX}${type}`
+}
+
+/** The event type a handler switch is for, or null for any other key. */
+export function pausedHandlerOf(switchKey: string): string | null {
+  return switchKey.startsWith(HANDLER_PAUSED_PREFIX)
+    ? switchKey.slice(HANDLER_PAUSED_PREFIX.length)
+    : null
+}
+
+export interface OutboxEventInput {
+  /** The kind of record the event is about: transfer, order. */
+  aggregateType: string
+  aggregateId: string
+  /** What happened, as dotted lowercase words: transfer.created. */
+  type: string
+  /**
+   * What makes this event unique for its aggregate and type, such as an
+   * attempt number or a state. The event id is derived from aggregate,
+   * type and key, so appending the same event twice stores it once.
+   */
+  key: string
+  /** JSON data for the handler. Amounts go in as decimal strings. */
+  payload?: Record<string, unknown>
+}
+
+const EVENT_TYPE_PATTERN = /^[a-z][a-z0-9_]*(\.[a-z][a-z0-9_]*)+$/
+
+export function isEventType(value: string) {
+  return value.length <= 96 && EVENT_TYPE_PATTERN.test(value)
+}
+
+/**
+ * The text an event id is derived from. JSON keeps the parts apart, so
+ * ("a:b", "c") and ("a", "b:c") never collide.
+ */
+export function eventIdentity(input: OutboxEventInput): string {
+  return JSON.stringify([
+    input.aggregateType,
+    input.aggregateId,
+    input.type,
+    input.key,
+  ])
+}
+
+/** The advisory lock a drain takes while it handles an aggregate's event. */
+export function aggregateLockKey(aggregateType: string, aggregateId: string) {
+  return `outbox:${JSON.stringify([aggregateType, aggregateId])}`
+}

@@ -1,0 +1,733 @@
+import { asc, eq, inArray, sql } from 'drizzle-orm'
+import { randomUUID } from 'node:crypto'
+import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest'
+
+import {
+  handlerPausedSwitch,
+  OUTBOX_PAUSED_SWITCH,
+} from '~domain/outbox/events'
+import { withTx, type Tx } from '~server/db/client'
+import { auditLog, outboxEvents, systemSwitches } from '~server/db/schema'
+import { isSwitchOn, setSwitch } from '~server/system/switches'
+import { createTestDb, type TestDb } from '~test/setup/test-db'
+
+import { append } from './append'
+import { drain, lockAggregate, type DrainOptions } from './drain'
+import { eventIdFor, uuidV5 } from './event-id'
+import {
+  createHandlerRegistry,
+  outboxHandlers,
+  type OutboxEvent,
+  type OutboxHandler,
+} from './handlers'
+import { requeueDead } from './requeue'
+
+let t: TestDb
+
+beforeAll(async () => {
+  t = await createTestDb({ poolMax: 20 })
+  // What the test handler writes: one row each time it handles an event
+  await t.db.execute(sql`
+    CREATE TABLE handled (
+      seq bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+      event_id uuid NOT NULL,
+      aggregate_id text NOT NULL,
+      n integer NOT NULL,
+      worker text NOT NULL
+    )
+  `)
+})
+
+afterAll(() => t.close())
+
+// Each test starts with an empty outbox and the switches off
+beforeEach(async () => {
+  await t.db.execute(sql`TRUNCATE outbox_events, handled`)
+  await t.db.update(systemSwitches).set({ value: false })
+})
+
+const operator = { type: 'operator', id: 'op_morgan' } as const
+
+/** Appends `test.step` number `n` for an aggregate. */
+const step = (aggregateId: string, n: number, type = 'test.step') =>
+  append(t.db, {
+    aggregateType: 'thing',
+    aggregateId,
+    type,
+    key: String(n),
+    payload: { n },
+  })
+
+/** A handler that records the event, in the handler's own transaction. */
+const record =
+  (worker: string): OutboxHandler =>
+  async (tx, event) => {
+    await tx.execute(sql`
+      INSERT INTO handled (event_id, aggregate_id, n, worker)
+      VALUES (${event.eventId}::uuid, ${event.aggregateId}, ${Number(event.payload.n)}, ${worker})
+    `)
+  }
+
+const options = (
+  worker: string,
+  handler: OutboxHandler = record(worker),
+  overrides: Partial<DrainOptions> = {}
+): DrainOptions => ({
+  budgetMs: 20_000,
+  batchSize: 10,
+  workerId: worker,
+  handlers: createHandlerRegistry().register('test.step', handler),
+  random: () => 0.999,
+  ...overrides,
+})
+
+const handled = async () =>
+  (
+    await t.db.execute<{ event_id: string; aggregate_id: string; n: number }>(
+      sql`SELECT event_id, aggregate_id, n FROM handled ORDER BY seq`
+    )
+  ).rows
+
+const eventRow = async (eventId: string) => {
+  const [row] = await t.db
+    .select()
+    .from(outboxEvents)
+    .where(eq(outboxEvents.eventId, eventId))
+  return row
+}
+
+/** Seconds from the database's clock until the event may run again. */
+const secondsUntilNextAttempt = async (eventId: string) => {
+  const { rows } = await t.db.execute<{ wait: number }>(sql`
+    SELECT extract(epoch FROM next_attempt_at - now())::float8 AS wait
+      FROM outbox_events WHERE event_id = ${eventId}::uuid
+  `)
+  return rows[0].wait
+}
+
+const makeDueNow = (eventId: string) =>
+  t.db
+    .update(outboxEvents)
+    .set({ nextAttemptAt: sql`now()` })
+    .where(eq(outboxEvents.eventId, eventId))
+
+describe('append', () => {
+  it('derives a stable version 5 id from aggregate, type and key', () => {
+    const input = {
+      aggregateType: 'transfer',
+      aggregateId: 'trf_1',
+      type: 'transfer.created',
+      key: '1',
+    }
+    const id = eventIdFor(input)
+    expect(id).toMatch(
+      /^[0-9a-f]{8}-[0-9a-f]{4}-5[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/
+    )
+    expect(eventIdFor({ ...input, payload: { other: true } })).toBe(id)
+    expect(eventIdFor({ ...input, key: '2' })).not.toBe(id)
+    expect(eventIdFor({ ...input, aggregateId: 'trf_2' })).not.toBe(id)
+  })
+
+  it('matches the published UUIDv5 test vector', () => {
+    // RFC 9562, appendix A.4: the DNS namespace and "www.example.com"
+    expect(
+      uuidV5('www.example.com', '6ba7b810-9dad-11d1-80b4-00c04fd430c8')
+    ).toBe('2ed6657d-e927-568b-95e1-2665a8aea6a2')
+  })
+
+  it('stores an event as pending, with its payload', async () => {
+    const { eventId, appended } = await step('a', 1)
+    expect(appended).toBe(true)
+    expect(await eventRow(eventId)).toMatchObject({
+      aggregateType: 'thing',
+      aggregateId: 'a',
+      type: 'test.step',
+      payload: { n: 1 },
+      status: 'pending',
+      attempts: 0,
+      claimedBy: null,
+    })
+  })
+
+  it('drops a duplicate of the same event', async () => {
+    const first = await step('a', 1)
+    const second = await step('a', 1)
+    const parallel = await Promise.all(
+      Array.from({ length: 8 }, () => step('a', 1))
+    )
+    expect(second).toEqual({ eventId: first.eventId, appended: false })
+    expect(parallel.every((result) => !result.appended)).toBe(true)
+    expect(await t.db.select().from(outboxEvents)).toHaveLength(1)
+  })
+
+  it('commits or rolls back with the change it describes', async () => {
+    await expect(
+      withTx(t.db, async (tx) => {
+        await append(tx, {
+          aggregateType: 'thing',
+          aggregateId: 'a',
+          type: 'test.step',
+          key: '1',
+        })
+        throw new Error('the change failed')
+      })
+    ).rejects.toThrow('the change failed')
+    expect(await t.db.select().from(outboxEvents)).toHaveLength(0)
+  })
+
+  it('keeps secrets out of the payload and bigints as strings', async () => {
+    const { eventId } = await append(t.db, {
+      aggregateType: 'thing',
+      aggregateId: 'a',
+      type: 'test.step',
+      key: 'secret',
+      payload: { amount: 12_500n, apiKey: 'sk_live_abc' },
+    })
+    expect((await eventRow(eventId)).payload).toEqual({
+      amount: '12500',
+      apiKey: '[redacted]',
+    })
+  })
+
+  it('refuses an event it could not route or identify', async () => {
+    const base = { aggregateType: 'thing', aggregateId: 'a', key: '1' }
+    await expect(append(t.db, { ...base, type: 'Step' })).rejects.toThrow(
+      RangeError
+    )
+    await expect(
+      append(t.db, { ...base, type: 'test.step', key: '' })
+    ).rejects.toThrow(RangeError)
+  })
+})
+
+describe('drain', () => {
+  it('handles pending events and marks them done', async () => {
+    const { eventId } = await step('a', 1)
+    const result = await drain(t.db, options('w1'))
+
+    expect(result).toMatchObject({ claimed: 1, done: 1, retried: 0, dead: 0 })
+    expect(await handled()).toEqual([
+      { event_id: eventId, aggregate_id: 'a', n: 1 },
+    ])
+    const row = await eventRow(eventId)
+    expect(row).toMatchObject({
+      status: 'done',
+      attempts: 1,
+      claimedBy: null,
+      claimedAt: null,
+    })
+    expect(row.processedAt).toBeInstanceOf(Date)
+  })
+
+  it('handles each event exactly once with four drainers at once', async () => {
+    // 240 events over 24 aggregates, interleaved
+    const aggregates = Array.from({ length: 24 }, (_, index) => `agg_${index}`)
+    for (let n = 1; n <= 10; n += 1) {
+      for (const aggregate of aggregates) await step(aggregate, n)
+    }
+
+    const workers = ['w1', 'w2', 'w3', 'w4']
+    const results = await Promise.all(
+      workers.map((worker) =>
+        // Small batches, so the workers keep crossing each other
+        drain(t.db, options(worker, record(worker), { batchSize: 3 }))
+      )
+    )
+
+    const rows = await handled()
+    expect(rows).toHaveLength(240)
+    expect(new Set(rows.map((row) => row.event_id)).size).toBe(240)
+    expect(results.reduce((sum, result) => sum + result.done, 0)).toBe(240)
+    expect(results.every((result) => result.dead + result.retried === 0)).toBe(
+      true
+    )
+    const statuses = await t.db
+      .select({ status: outboxEvents.status, attempts: outboxEvents.attempts })
+      .from(outboxEvents)
+    expect(
+      statuses.every((row) => row.status === 'done' && row.attempts === 1)
+    ).toBe(true)
+
+    // More than one worker did real work
+    const { rows: byWorker } = await t.db.execute<{ worker: string }>(
+      sql`SELECT DISTINCT worker FROM handled`
+    )
+    expect(byWorker.length).toBeGreaterThan(1)
+
+    // And every aggregate saw its events in the order they were appended
+    for (const aggregate of aggregates) {
+      const order = rows
+        .filter((row) => row.aggregate_id === aggregate)
+        .map((row) => row.n)
+      expect(order).toEqual([1, 2, 3, 4, 5, 6, 7, 8, 9, 10])
+    }
+  })
+
+  it('rolls back what a handler wrote when it throws', async () => {
+    await step('a', 1)
+    const result = await drain(
+      t.db,
+      options('w1', async (tx, event) => {
+        await record('w1')(tx, event)
+        throw new Error('provider is down')
+      })
+    )
+    expect(result).toMatchObject({ claimed: 1, done: 0, retried: 1 })
+    expect(await handled()).toEqual([])
+  })
+
+  it('retries a failing event with a growing wait, then marks it dead', async () => {
+    const { eventId } = await step('a', 1)
+    const failing = options(
+      'w1',
+      async () => {
+        throw new TypeError('provider is down')
+      },
+      {
+        maxAttempts: 5,
+        backoff: { baseMs: 10_000, factor: 2, capMs: 60_000 },
+        random: () => 0.999,
+      }
+    )
+
+    const waits: number[] = []
+    for (let attempt = 1; attempt <= 4; attempt += 1) {
+      const result = await drain(t.db, failing)
+      expect(result).toMatchObject({ claimed: 1, retried: 1, dead: 0 })
+      expect(await eventRow(eventId)).toMatchObject({
+        status: 'pending',
+        attempts: attempt,
+        lastError: 'TypeError: provider is down',
+        claimedBy: null,
+      })
+      waits.push(await secondsUntilNextAttempt(eventId))
+
+      // Not due yet: another drain leaves it alone
+      expect((await drain(t.db, failing)).claimed).toBe(0)
+      await makeDueNow(eventId)
+    }
+
+    // 10 s, 20 s, 40 s, then the 60 s cap, each just under its ceiling
+    const expected = [10, 20, 40, 60]
+    waits.forEach((wait, index) => {
+      expect(wait).toBeGreaterThan(expected[index] - 2)
+      expect(wait).toBeLessThanOrEqual(expected[index])
+    })
+    expect(
+      waits[0] < waits[1] && waits[1] < waits[2] && waits[2] < waits[3]
+    ).toBe(true)
+
+    // The fifth failure is the last
+    const last = await drain(t.db, failing)
+    expect(last).toMatchObject({ claimed: 1, retried: 0, dead: 1 })
+    expect(await eventRow(eventId)).toMatchObject({
+      status: 'dead',
+      attempts: 5,
+      lastError: 'TypeError: provider is down',
+    })
+    await makeDueNow(eventId)
+    expect((await drain(t.db, failing)).claimed).toBe(0)
+
+    const audit = await t.db
+      .select()
+      .from(auditLog)
+      .where(eq(auditLog.entityId, eventId))
+    expect(audit).toHaveLength(1)
+    expect(audit[0]).toMatchObject({
+      action: 'outbox.event.dead',
+      actorType: 'system',
+      severity: 'high',
+      after: { type: 'test.step', aggregateId: 'a', attempts: 5 },
+    })
+  })
+
+  it('holds later events of an aggregate behind one that is retrying or dead', async () => {
+    const first = await step('held', 1)
+    await step('held', 2)
+    await step('free', 1)
+    let healthy = false
+    const flaky = options(
+      'w1',
+      async (tx, event) => {
+        if (event.aggregateId === 'held' && event.payload.n === 1 && !healthy) {
+          throw new Error('not yet')
+        }
+        await record('w1')(tx, event)
+      },
+      { maxAttempts: 2 }
+    )
+
+    // Attempt 1 fails: held/2 waits behind it, free/1 goes through
+    await drain(t.db, flaky)
+    expect(
+      (await handled()).map((row) => `${row.aggregate_id}/${row.n}`)
+    ).toEqual(['free/1'])
+
+    // Attempt 2 fails and held/1 is dead: held/2 still waits
+    await makeDueNow(first.eventId)
+    expect(await drain(t.db, flaky)).toMatchObject({ dead: 1 })
+    expect((await drain(t.db, flaky)).claimed).toBe(0)
+    expect(await handled()).toHaveLength(1)
+
+    // An operator requeues it once the cause is fixed
+    healthy = true
+    expect(
+      await requeueDead(t.db, { eventId: first.eventId, actor: operator })
+    ).toBe(true)
+    expect(
+      await requeueDead(t.db, { eventId: first.eventId, actor: operator })
+    ).toBe(false)
+    await drain(t.db, flaky)
+
+    expect(
+      (await handled()).map((row) => `${row.aggregate_id}/${row.n}`)
+    ).toEqual(['free/1', 'held/1', 'held/2'])
+    const audit = await t.db
+      .select({ action: auditLog.action, actorId: auditLog.actorId })
+      .from(auditLog)
+      .where(eq(auditLog.entityId, first.eventId))
+      .orderBy(asc(auditLog.id))
+    expect(audit).toEqual([
+      { action: 'outbox.event.dead', actorId: null },
+      { action: 'outbox.event.requeued', actorId: 'op_morgan' },
+    ])
+  })
+
+  it('reclaims a claim whose worker has gone, and leaves a fresh one', async () => {
+    const stale = await step('a', 1)
+    const fresh = await step('b', 1)
+    const crash = (eventId: string, age: string) =>
+      t.db
+        .update(outboxEvents)
+        .set({
+          status: 'processing',
+          claimedBy: 'w-crashed',
+          claimedAt: sql`now() - ${age}::interval`,
+          attempts: 1,
+        })
+        .where(eq(outboxEvents.eventId, eventId))
+    await crash(stale.eventId, '3 minutes')
+    await crash(fresh.eventId, '90 seconds')
+
+    const result = await drain(t.db, options('w2'))
+
+    expect(result).toMatchObject({ reclaimed: 1, claimed: 1, done: 1 })
+    expect(await eventRow(stale.eventId)).toMatchObject({
+      status: 'done',
+      attempts: 2,
+    })
+    expect(await eventRow(fresh.eventId)).toMatchObject({
+      status: 'processing',
+      claimedBy: 'w-crashed',
+      attempts: 1,
+    })
+    expect((await handled()).map((row) => row.aggregate_id)).toEqual(['a'])
+  })
+
+  it('does not reclaim an old claim whose handler is still running', async () => {
+    const { eventId } = await step('a', 1)
+    let release!: () => void
+    const gate = new Promise<void>((resolve) => (release = resolve))
+    let started!: () => void
+    const running = new Promise<void>((resolve) => (started = resolve))
+
+    // w1 takes the event and its handler hangs
+    const slow = drain(
+      t.db,
+      options('w1', async (tx, event) => {
+        started()
+        await gate
+        await record('w1')(tx, event)
+      })
+    )
+    await running
+
+    // With a stale age of zero every claim counts as abandoned, but w1
+    // holds the row lock, which shows it is alive
+    const other = await drain(
+      t.db,
+      options('w2', record('w2'), { staleClaimMs: 0 })
+    )
+    expect(other).toMatchObject({ reclaimed: 0, claimed: 0 })
+
+    release()
+    expect(await slow).toMatchObject({ done: 1 })
+    expect(await handled()).toHaveLength(1)
+    expect(await eventRow(eventId)).toMatchObject({
+      status: 'done',
+      attempts: 1,
+    })
+  })
+
+  it('marks a reclaimed event dead when its attempts are used up', async () => {
+    const { eventId } = await step('a', 1)
+    await t.db
+      .update(outboxEvents)
+      .set({
+        status: 'processing',
+        claimedBy: 'w-crashed',
+        claimedAt: sql`now() - interval '10 minutes'`,
+        attempts: 3,
+      })
+      .where(eq(outboxEvents.eventId, eventId))
+
+    const result = await drain(
+      t.db,
+      options('w2', record('w2'), { maxAttempts: 3 })
+    )
+
+    expect(result).toMatchObject({ reclaimed: 1, claimed: 0 })
+    expect(await eventRow(eventId)).toMatchObject({
+      status: 'dead',
+      lastError: 'The worker w-crashed stopped responding',
+    })
+    expect(await handled()).toEqual([])
+  })
+
+  it('applies an event once when a slow worker and its replacement both have it', async () => {
+    const { eventId } = await step('a', 1)
+    // w1 claimed it, then stalled before it began handling
+    const [claimed] = await t.db
+      .update(outboxEvents)
+      .set({
+        status: 'processing',
+        claimedBy: 'w1',
+        claimedAt: sql`now() - interval '5 minutes'`,
+        attempts: 1,
+      })
+      .where(eq(outboxEvents.eventId, eventId))
+      .returning()
+
+    // w2 reclaims and handles it
+    expect(await drain(t.db, options('w2'))).toMatchObject({
+      reclaimed: 1,
+      done: 1,
+    })
+
+    // w1 wakes up and tries to finish under its old claim
+    const late = await withTx(t.db, async (tx) => {
+      await lockAggregate(tx, claimed.aggregateType, claimed.aggregateId)
+      const [mine] = await tx
+        .select({ id: outboxEvents.id })
+        .from(outboxEvents)
+        .where(
+          sql`${outboxEvents.id} = ${claimed.id} AND ${outboxEvents.status} = 'processing'
+              AND ${outboxEvents.claimedBy} = 'w1' AND ${outboxEvents.attempts} = ${claimed.attempts}`
+        )
+        .for('update')
+      return mine ? 'still mine' : 'lost'
+    })
+
+    expect(late).toBe('lost')
+    expect(await handled()).toHaveLength(1)
+  })
+
+  it('stops when the emergency stop is on, and resumes when it is off', async () => {
+    await step('a', 1)
+    await step('b', 1)
+    await setSwitch(t.db, {
+      key: OUTBOX_PAUSED_SWITCH,
+      value: true,
+      actor: operator,
+    })
+
+    const paused = await drain(t.db, options('w1'))
+    expect(paused).toMatchObject({ stopped: true, claimed: 0, done: 0 })
+    expect(await handled()).toEqual([])
+    const rows = await t.db.select().from(outboxEvents)
+    expect(
+      rows.every((row) => row.status === 'pending' && row.attempts === 0)
+    ).toBe(true)
+
+    await setSwitch(t.db, {
+      key: OUTBOX_PAUSED_SWITCH,
+      value: false,
+      actor: operator,
+    })
+    const resumed = await drain(t.db, options('w1'))
+    expect(resumed).toMatchObject({ stopped: false, done: 2 })
+  })
+
+  it('stops a drain that is already running, between batches', async () => {
+    for (let n = 1; n <= 6; n += 1) await step(`agg_${n}`, 1)
+    let seen = 0
+    const result = await drain(
+      t.db,
+      options(
+        'w1',
+        async (tx, event) => {
+          await record('w1')(tx, event)
+          seen += 1
+          if (seen === 2) {
+            // Someone pulls the stop while the first batch is in flight
+            await setSwitch(t.db, {
+              key: OUTBOX_PAUSED_SWITCH,
+              value: true,
+              actor: operator,
+            })
+          }
+        },
+        { batchSize: 2 }
+      )
+    )
+    expect(result).toMatchObject({ stopped: true, done: 2 })
+    expect(await handled()).toHaveLength(2)
+  })
+
+  it('pauses one handler and keeps the others going', async () => {
+    const slow = await step('a', 1, 'test.slow')
+    await step('b', 1)
+    const handlers = createHandlerRegistry()
+      .register('test.step', record('w1'))
+      .register('test.slow', record('w1'))
+    await setSwitch(t.db, {
+      key: handlerPausedSwitch('test.slow'),
+      value: true,
+      actor: operator,
+    })
+
+    const result = await drain(t.db, { ...options('w1'), handlers })
+
+    expect(result).toMatchObject({ stopped: false, done: 1 })
+    expect((await handled()).map((row) => row.aggregate_id)).toEqual(['b'])
+    expect(await eventRow(slow.eventId)).toMatchObject({
+      status: 'pending',
+      attempts: 0,
+    })
+
+    await setSwitch(t.db, {
+      key: handlerPausedSwitch('test.slow'),
+      value: false,
+      actor: operator,
+    })
+    expect(await drain(t.db, { ...options('w1'), handlers })).toMatchObject({
+      done: 1,
+    })
+  })
+
+  it('records who flipped a switch, and what it was before', async () => {
+    await setSwitch(t.db, {
+      key: OUTBOX_PAUSED_SWITCH,
+      value: true,
+      actor: operator,
+      requestId: 'req_9',
+    })
+    expect(await isSwitchOn(t.db, OUTBOX_PAUSED_SWITCH)).toBe(true)
+    expect(await isSwitchOn(t.db, 'never_set')).toBe(false)
+
+    const [row] = await t.db
+      .select()
+      .from(systemSwitches)
+      .where(eq(systemSwitches.key, OUTBOX_PAUSED_SWITCH))
+    expect(row).toMatchObject({ value: true, updatedBy: 'op_morgan' })
+
+    const audit = await t.db
+      .select()
+      .from(auditLog)
+      .where(eq(auditLog.requestId, 'req_9'))
+    expect(audit).toHaveLength(1)
+    expect(audit[0]).toMatchObject({
+      action: 'system.switch.changed',
+      actorType: 'operator',
+      actorId: 'op_morgan',
+      entityId: OUTBOX_PAUSED_SWITCH,
+      severity: 'high',
+      before: { value: false },
+      after: { value: true },
+    })
+  })
+
+  it('leaves events it has no handler for untouched', async () => {
+    const unknown = await step('a', 1, 'test.unknown')
+    const result = await drain(t.db, options('w1'))
+    expect(result).toMatchObject({ claimed: 0, done: 0 })
+    expect(await eventRow(unknown.eventId)).toMatchObject({
+      status: 'pending',
+      attempts: 0,
+    })
+  })
+
+  it('gives back what it claimed but had no time for', async () => {
+    for (let n = 1; n <= 5; n += 1) await step(`agg_${n}`, 1)
+    const result = await drain(
+      t.db,
+      options(
+        'w1',
+        async (tx, event) => {
+          await record('w1')(tx, event)
+          // Longer than the budget, so the first event uses it all up
+          await new Promise((resolve) => setTimeout(resolve, 700))
+        },
+        { budgetMs: 600, batchSize: 5 }
+      )
+    )
+
+    expect(result).toMatchObject({
+      claimed: 5,
+      done: 1,
+      released: 4,
+      outOfTime: true,
+    })
+    const rows = await t.db
+      .select()
+      .from(outboxEvents)
+      .where(eq(outboxEvents.status, 'pending'))
+    expect(rows).toHaveLength(4)
+    // Being given back does not count as an attempt
+    expect(rows.every((row) => row.attempts === 0 && !row.claimedBy)).toBe(true)
+
+    expect(await drain(t.db, options('w2'))).toMatchObject({ done: 4 })
+  })
+
+  it('runs handler and completion in one transaction with the aggregate lock', async () => {
+    const { eventId } = await step('a', 1)
+    let insideStatus: string | undefined
+    let lockHeld: boolean | undefined
+
+    await drain(
+      t.db,
+      options('w1', async (tx: Tx, event: OutboxEvent) => {
+        // From another connection the event still shows as processing,
+        // and the aggregate lock cannot be taken
+        insideStatus = (await eventRow(event.eventId)).status
+        const { rows } = await t.pool.query<{ free: boolean }>(
+          `SELECT pg_try_advisory_xact_lock(hashtextextended($1, 0)) AS free`,
+          ['outbox:["thing","a"]']
+        )
+        lockHeld = !rows[0].free
+        await record('w1')(tx, event)
+      })
+    )
+
+    expect(insideStatus).toBe('processing')
+    expect(lockHeld).toBe(true)
+    expect((await eventRow(eventId)).status).toBe('done')
+  })
+
+  it('registers one handler per type, and ships a no-op example', async () => {
+    expect(outboxHandlers.types()).toContain('example.noop')
+    expect(() =>
+      outboxHandlers.register('example.noop', async () => {})
+    ).toThrow(/already registered/)
+
+    const { eventId } = await append(t.db, {
+      aggregateType: 'example',
+      aggregateId: randomUUID(),
+      type: 'example.noop',
+      key: '1',
+    })
+    const result = await drain(t.db, {
+      budgetMs: 5_000,
+      batchSize: 10,
+      workerId: 'w1',
+      handlers: outboxHandlers,
+    })
+    expect(result.done).toBe(1)
+    expect(
+      await t.db
+        .select({ status: outboxEvents.status })
+        .from(outboxEvents)
+        .where(inArray(outboxEvents.eventId, [eventId]))
+    ).toEqual([{ status: 'done' }])
+  })
+})

@@ -1,0 +1,82 @@
+import { sql } from 'drizzle-orm'
+import {
+  bigint,
+  boolean,
+  check,
+  index,
+  integer,
+  jsonb,
+  pgTable,
+  text,
+  uuid,
+} from 'drizzle-orm/pg-core'
+
+import {
+  OUTBOX_STATUSES,
+  type OutboxStatus,
+} from '../../../domain/outbox/events'
+import { oneOf, timestamptz } from './columns'
+
+/**
+ * Events waiting for, or done with, their handler. A row is inserted in
+ * the transaction that makes the change it describes. `id` is the order
+ * of appending, and events of one aggregate are handled in that order.
+ */
+export const outboxEvents = pgTable(
+  'outbox_events',
+  {
+    id: bigint('id', { mode: 'bigint' })
+      .primaryKey()
+      .generatedAlwaysAsIdentity(),
+    /** UUIDv5 of aggregate, type and business key. Duplicates are dropped. */
+    eventId: uuid('event_id').notNull().unique(),
+    aggregateType: text('aggregate_type').notNull(),
+    aggregateId: text('aggregate_id').notNull(),
+    type: text('type').notNull(),
+    payload: jsonb('payload')
+      .$type<Record<string, unknown>>()
+      .notNull()
+      .default({}),
+    status: text('status').$type<OutboxStatus>().notNull().default('pending'),
+    /** Times a worker has claimed it. */
+    attempts: integer('attempts').notNull().default(0),
+    nextAttemptAt: timestamptz('next_attempt_at').notNull().defaultNow(),
+    claimedBy: text('claimed_by'),
+    claimedAt: timestamptz('claimed_at'),
+    lastError: text('last_error'),
+    createdAt: timestamptz('created_at').notNull().defaultNow(),
+    processedAt: timestamptz('processed_at'),
+  },
+  (table) => [
+    check('outbox_events_status_check', oneOf(table.status, OUTBOX_STATUSES)),
+    check('outbox_events_attempts_check', sql`${table.attempts} >= 0`),
+    // A claim is recorded exactly while the event is being processed
+    check(
+      'outbox_events_claim_check',
+      sql`(${table.status} = 'processing') = (${table.claimedBy} is not null and ${table.claimedAt} is not null)`
+    ),
+    // What a drain scans for work
+    index('outbox_events_due_idx')
+      .on(table.nextAttemptAt, table.id)
+      .where(sql`${table.status} = 'pending'`),
+    // "Is an earlier event of this aggregate unfinished?"
+    index('outbox_events_unfinished_idx')
+      .on(table.aggregateType, table.aggregateId, table.id)
+      .where(sql`${table.status} <> 'done'`),
+    // Claims to check for staleness
+    index('outbox_events_claimed_idx')
+      .on(table.claimedAt)
+      .where(sql`${table.status} = 'processing'`),
+  ]
+)
+
+/**
+ * On and off switches an operator can flip without a deploy, such as
+ * the emergency stop for the outbox. A missing row means off.
+ */
+export const systemSwitches = pgTable('system_switches', {
+  key: text('key').primaryKey(),
+  value: boolean('value').notNull().default(false),
+  updatedBy: text('updated_by').notNull().default('system'),
+  updatedAt: timestamptz('updated_at').notNull().defaultNow(),
+})
