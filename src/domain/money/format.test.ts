@@ -79,6 +79,10 @@ describe('formatMoney', () => {
     expect(formatMoney(-99994950n, 'USD', compact)).toBe('−$999.9K')
     expect(formatMoney(99995000n, 'USD', compact)).toBe('$1M')
     expect(formatMoney(999_949_500_000n, 'ACUSD', compact)).toBe('999.9K ACUSD')
+    // As a float this is 5,123,456.75T, which rounds up
+    expect(formatMoney(512345674999999999900n, 'USD', compact)).toBe(
+      '$5,123,456.7T'
+    )
   })
 
   it('shows whole units where the locale does not shorten', () => {
@@ -227,6 +231,9 @@ describe('formatMoney on an engine that reads decimal strings as floats', () => 
     expect(format(0n, 'USD', { sign: 'always' })).toBe('$0.00')
     expect(format(123456n, 'USD', { locale: 'de-DE' })).toBe('$1.234,56')
     expect(format(2234463n, 'USD', { compact: true })).toBe('$22.3K')
+    expect(format(512345674999999999900n, 'USD', { compact: true })).toBe(
+      '$5,123,456.7T'
+    )
     expect(format(-4n, 'USD', { compact: true })).toBe('$0')
   })
 })
