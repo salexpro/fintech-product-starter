@@ -7,5 +7,7 @@ export const siteConfig = {
   description:
     'A Next.js starter for fintech products, with money movement, compliance and security worked out from the first commit.',
   repoUrl: 'https://github.com/salexpro/fintech-product-starter',
+  /** The published Storybook of the UI kit (packages/ui). */
+  storybookUrl: 'https://ui.fintech-starter.salex.pro',
   url: publicEnv.NEXT_PUBLIC_SITE_URL,
 } as const

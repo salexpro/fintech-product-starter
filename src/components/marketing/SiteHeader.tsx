@@ -33,6 +33,17 @@ export function SiteHeader() {
           >
             <a href="#next">What comes next</a>
           </Button>
+          <Button
+            asChild
+            variant="ghost"
+            size="sm"
+            className="hidden md:inline-flex"
+          >
+            <a href={siteConfig.storybookUrl} target="_blank" rel="noreferrer">
+              Component library
+              <ArrowUpRight aria-hidden />
+            </a>
+          </Button>
           <Button asChild variant="outline" size="sm">
             <a href={siteConfig.repoUrl} target="_blank" rel="noreferrer">
               GitHub

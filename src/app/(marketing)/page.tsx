@@ -1,19 +1,25 @@
 import type { ReactNode } from 'react'
 import {
+  ArrowLeftRight,
   ArrowUpRight,
   BookCheck,
   Boxes,
+  Coins,
+  FileClock,
   Fingerprint,
   KeyRound,
+  Landmark,
   Layers,
   ListChecks,
   Palette,
   Repeat,
   ScrollText,
+  Send,
   ShieldCheck,
   ShieldHalf,
   TestTubes,
   UserRoundCheck,
+  UserRoundCog,
 } from 'lucide-react'
 
 import {
@@ -37,9 +43,11 @@ interface Feature {
   icon: ReactNode
   title: string
   body: string
+  /** A place to see it, opened in a new tab. */
+  link?: { href: string; label: string }
 }
 
-const today: Feature[] = [
+const foundation: Feature[] = [
   {
     icon: <Layers />,
     title: 'Next.js 16 and React 19',
@@ -49,6 +57,7 @@ const today: Feature[] = [
     icon: <Palette />,
     title: 'Design tokens and a UI kit',
     body: 'Light and dark themes, an accessible component kit, and a Storybook story for every state.',
+    link: { href: siteConfig.storybookUrl, label: 'Component library' },
   },
   {
     icon: <ShieldCheck />,
@@ -63,7 +72,7 @@ const today: Feature[] = [
   {
     icon: <TestTubes />,
     title: 'Tests and CI',
-    body: 'ESLint, type checks, Vitest and a production build on every change, plus visual snapshots.',
+    body: 'ESLint, type checks, unit tests, integration tests against a real Postgres and a production build on every change.',
   },
   {
     icon: <Boxes />,
@@ -72,7 +81,12 @@ const today: Feature[] = [
   },
 ]
 
-const next: Feature[] = [
+const moneyCore: Feature[] = [
+  {
+    icon: <Coins />,
+    title: 'Exact money',
+    body: 'Amounts are whole minor units from the form field to the database. No floats, and one rounding rule for trades.',
+  },
   {
     icon: <BookCheck />,
     title: 'Double-entry ledger',
@@ -80,8 +94,37 @@ const next: Feature[] = [
   },
   {
     icon: <Repeat />,
-    title: 'Idempotent money movement',
-    body: 'A key from the client, a server record, a unique index and a ledger hash, so a retry or a double click moves money once.',
+    title: 'Idempotent writes',
+    body: 'A key from the client, a record on the server and a hash in the ledger, so a retry or a double click runs the work once.',
+  },
+  {
+    icon: <Send />,
+    title: 'Transactional outbox',
+    body: 'Follow-up work is saved with the change that causes it, then handled once and in order, with retries and an emergency stop.',
+  },
+  {
+    icon: <FileClock />,
+    title: 'Audit log',
+    body: 'Who did what and what changed, in a table that rejects edits and deletes. Secrets are removed before a row is written.',
+  },
+  {
+    icon: <ArrowLeftRight />,
+    title: 'Amount fields',
+    body: 'An input and a display that group digits as text, cut extra decimals and show losses with a true minus sign.',
+    link: { href: siteConfig.storybookUrl, label: 'Component library' },
+  },
+]
+
+const next: Feature[] = [
+  {
+    icon: <UserRoundCog />,
+    title: 'Accounts and a typed API',
+    body: 'Sign-in with a second factor, roles, and an API whose contract is checked against the code on every change.',
+  },
+  {
+    icon: <Landmark />,
+    title: 'Money flows',
+    body: 'Deposits, withdrawals, conversion to a test stablecoin and share orders, each with a pending state you can see.',
   },
   {
     icon: <Fingerprint />,
@@ -96,7 +139,7 @@ const next: Feature[] = [
   {
     icon: <ListChecks />,
     title: 'Ops console',
-    body: 'Review queues, transfer timelines with their journal postings, and an audit log that cannot be edited.',
+    body: 'Review queues and transfer timelines, with the journal postings and the audit trail behind each one.',
   },
   {
     icon: <UserRoundCheck />,
@@ -108,12 +151,18 @@ const next: Feature[] = [
 function FeatureGrid({
   items,
   comingSoon = false,
+  labelledBy,
 }: {
   items: Feature[]
   comingSoon?: boolean
+  /** Id of the heading that names this list. */
+  labelledBy: string
 }) {
   return (
-    <ul className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
+    <ul
+      aria-labelledby={labelledBy}
+      className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3"
+    >
       {items.map((item) => (
         <li key={item.title}>
           <Card className="h-full" padding="md">
@@ -130,6 +179,17 @@ function FeatureGrid({
               <CardTitle>{item.title}</CardTitle>
               <CardDescription>{item.body}</CardDescription>
             </CardHeader>
+            {item.link && (
+              <a
+                href={item.link.href}
+                target="_blank"
+                rel="noreferrer"
+                className="mt-auto inline-flex items-center gap-1 self-start rounded-sm text-label text-brand-fg underline-offset-4 outline-none hover:underline focus-visible:ring-2 focus-visible:ring-ring [&_svg]:size-4"
+              >
+                {item.link.label}
+                <ArrowUpRight aria-hidden />
+              </a>
+            )}
           </Card>
         </li>
       ))}
@@ -188,14 +248,15 @@ export default function HomePage() {
     <>
       <section className="mx-auto grid max-w-6xl items-center gap-12 px-4 py-16 sm:px-6 sm:py-24 lg:grid-cols-[1.2fr_1fr]">
         <div className="flex flex-col items-start gap-6">
-          <Badge tone="brand">Work in progress: v0.1</Badge>
+          <Badge tone="brand">Work in progress: v0.2</Badge>
           <Typography variant="display" className="max-w-2xl text-balance">
             A Next.js starter for fintech products
           </Typography>
           <Typography variant="body-lg" tone="muted" className="max-w-xl">
             With money movement, compliance and security worked out from the
-            first commit. It is being rebuilt in the open: the foundation is
-            here, and the money core, auth and flows land next.
+            first commit. It is being rebuilt in the open: the foundation and
+            the money core are here, and sign-in, the API and the product flows
+            land next.
           </Typography>
           <div className="flex flex-wrap gap-3">
             <Button asChild size="lg">
@@ -228,10 +289,21 @@ export default function HomePage() {
             What works today
           </Typography>
           <Typography tone="muted">
-            The foundation every later feature builds on.
+            The money core every flow will run on, and the foundation under it.
           </Typography>
         </div>
-        <FeatureGrid items={today} />
+        <div className="flex flex-col gap-4">
+          <Typography id="money-core-title" variant="h4" as="p" tone="muted">
+            Money core
+          </Typography>
+          <FeatureGrid items={moneyCore} labelledBy="money-core-title" />
+        </div>
+        <div className="flex flex-col gap-4">
+          <Typography id="foundation-title" variant="h4" as="p" tone="muted">
+            Foundation
+          </Typography>
+          <FeatureGrid items={foundation} labelledBy="foundation-title" />
+        </div>
       </section>
 
       <section
@@ -244,11 +316,11 @@ export default function HomePage() {
             What comes next
           </Typography>
           <Typography tone="muted">
-            The hard parts of a money product, each with tests, docs and a
+            The product built on that core, each part with tests, docs and a
             screen to try it on.
           </Typography>
         </div>
-        <FeatureGrid items={next} comingSoon />
+        <FeatureGrid items={next} comingSoon labelledBy="next-title" />
       </section>
 
       <section className="mx-auto max-w-6xl px-4 pt-8 pb-24 sm:px-6">
