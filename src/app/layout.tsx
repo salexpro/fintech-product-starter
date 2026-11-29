@@ -24,7 +24,6 @@ export const metadata: Metadata = {
 export const viewport: Viewport = {
   themeColor: 'black',
   initialScale: 1,
-  maximumScale: 1,
 }
 
 const RootLayout = ({ children }: { children: React.ReactNode }) => {
