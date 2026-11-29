@@ -4,6 +4,9 @@
   "version": "1.0",
   "private": true,
   "author": "Alex <dev@salex.pro>",
+  "engines": {
+    "node": ">=24"
+  },
   "dependencies": {
     "@svgr/webpack": "^8.1.0",
     "@vercel/analytics": "^2.0.1",
