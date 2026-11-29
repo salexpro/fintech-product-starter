@@ -24,7 +24,6 @@ const EXEMPT: Record<string, string> = {
   'auth/[...all]/route.ts':
     'Better Auth serves these endpoints and owns their contract',
   'csp-report/route.ts': 'Takes violation reports from browsers, not JSON',
-  'og/route.tsx': 'Renders an image',
 }
 
 /** Exports Next.js reads from a route file besides the handlers. */

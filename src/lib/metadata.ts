@@ -1,6 +1,5 @@
 import type { Metadata } from 'next'
 
-import { ogImagePath } from './og'
 import { siteConfig } from './site'
 
 export interface GetMetaOptions {
@@ -14,8 +13,12 @@ export interface GetMetaOptions {
 }
 
 /**
- * Metadata for a page: title, description, canonical link, Open Graph
- * and Twitter cards with a generated share image.
+ * Metadata for a page: title, description, canonical link, and Open
+ * Graph and Twitter cards.
+ *
+ * The share image is not set here. Next.js takes it from the
+ * opengraph-image file in the page's folder and copies it to the Twitter
+ * card. An images key here, even an empty one, would hide that file.
  */
 export function getMeta({
   title,
@@ -24,12 +27,6 @@ export function getMeta({
   noIndex = false,
 }: GetMetaOptions = {}): Metadata {
   const shareTitle = title ?? siteConfig.name
-  const image = {
-    url: ogImagePath({ title: shareTitle, subtitle: description }),
-    width: 1200,
-    height: 630,
-    alt: shareTitle,
-  }
 
   return {
     ...(title && { title }),
@@ -42,13 +39,11 @@ export function getMeta({
       title: shareTitle,
       description,
       url: path,
-      images: [image],
     },
     twitter: {
       card: 'summary_large_image',
       title: shareTitle,
       description,
-      images: [image.url],
     },
     ...(noIndex && { robots: { index: false, follow: false } }),
   }

@@ -1,7 +1,19 @@
 import { ImageResponse } from 'next/og'
 
-import { readOgParams } from '~lib/og'
 import { siteConfig } from '~lib/site'
+
+// The share image of the landing page. The build draws it once, and
+// Next.js names it in the page's og:image and twitter:image tags. It
+// takes no input, so nobody can make the site draw their text.
+//
+// It sits next to page.tsx on purpose. getMeta sets openGraph for every
+// page, and a page that sets openGraph replaces the share image of the
+// folders above it. So an image file only reaches the pages in its own
+// folder, and a marketing page in a new folder needs one of its own.
+
+export const alt = siteConfig.name
+export const size = { width: 1200, height: 630 }
+export const contentType = 'image/png'
 
 // The share image cannot read CSS variables, so it repeats a few token
 // values from @acme/design-tokens (neutral-100, neutral-10, neutral-40 and
@@ -30,6 +42,13 @@ async function loadGoogleFont(
   return response.arrayBuffer()
 }
 
+/**
+ * Geist for the text on the image. A production build fails when the
+ * fonts cannot be fetched, as next/font in the root layout already does.
+ * The image is drawn once per deployment, so a fallback would ship the
+ * wrong font until the next one. In development and tests the image
+ * falls back to the built-in font instead.
+ */
 async function loadFonts(text: string) {
   try {
     const [regular, semibold] = await Promise.all([
@@ -50,15 +69,16 @@ async function loadFonts(text: string) {
         style: 'normal' as const,
       },
     ]
-  } catch {
-    // Fall back to the built-in font rather than failing the image
+  } catch (error) {
+    if (process.env.NODE_ENV === 'production') throw error
     return undefined
   }
 }
 
-export async function GET(request: Request) {
-  const { title, subtitle } = readOgParams(new URL(request.url).searchParams)
-  const fonts = await loadFonts(`${siteConfig.name}${title}${subtitle ?? ''}`)
+export default async function Image() {
+  const title = siteConfig.name
+  const subtitle = siteConfig.description
+  const fonts = await loadFonts(`${siteConfig.name}${title}${subtitle}`)
 
   return new ImageResponse(
     <div
@@ -97,21 +117,11 @@ export async function GET(request: Request) {
         >
           {title}
         </div>
-        {subtitle && (
-          <div style={{ fontSize: 32, lineHeight: 1.35, color: colors.muted }}>
-            {subtitle}
-          </div>
-        )}
+        <div style={{ fontSize: 32, lineHeight: 1.35, color: colors.muted }}>
+          {subtitle}
+        </div>
       </div>
     </div>,
-    {
-      width: 1200,
-      height: 630,
-      fonts,
-      headers: {
-        'Cache-Control':
-          'public, max-age=86400, s-maxage=604800, stale-while-revalidate=86400',
-      },
-    }
+    { ...size, fonts }
   )
 }

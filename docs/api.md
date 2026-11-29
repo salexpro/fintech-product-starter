@@ -211,8 +211,7 @@ await api.POST('/api/v1/notes', {
 
 ## Routes that are not built this way
 
-Three, each for a reason, and listed by name in `routes.test.ts`:
+Two, each for a reason, and listed by name in `routes.test.ts`:
 
 - `/api/auth/*` is served by Better Auth, which owns its contract.
 - `/api/csp-report` takes violation reports from browsers.
-- `/api/og` renders an image.
