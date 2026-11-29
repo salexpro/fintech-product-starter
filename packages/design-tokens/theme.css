@@ -3,7 +3,7 @@
  *
  * Three layers:
  *
- * 1. Primitive ramps: primary (indigo), secondary (gold) and neutral
+ * 1. Primitive ramps: primary (green), secondary (gold) and neutral
  *    (slate). Steps run from 10 (lightest) to 100 (darkest). They exist to
  *    build the semantic tokens; components do not use them directly.
  * 2. Semantic tokens: surfaces, text, borders, brand, accent, status and
@@ -38,16 +38,18 @@
   --color-white: oklch(1 0 0);
   --color-black: oklch(0 0 0);
 
-  --color-primary-10: oklch(0.97 0.02 275);
-  --color-primary-20: oklch(0.93 0.045 275);
-  --color-primary-30: oklch(0.87 0.08 275);
-  --color-primary-40: oklch(0.78 0.12 275);
-  --color-primary-50: oklch(0.66 0.17 275);
-  --color-primary-60: oklch(0.52 0.2 275);
-  --color-primary-70: oklch(0.45 0.19 275);
-  --color-primary-80: oklch(0.38 0.16 275);
-  --color-primary-90: oklch(0.3 0.12 275);
-  --color-primary-100: oklch(0.23 0.08 275);
+  /* Steps 60 to 90 are fixed brand greens: #00764b, #00623e, #005234 and
+     #00462d. The lighter and darkest steps are built around them. */
+  --color-primary-10: oklch(0.97 0.022 159.5);
+  --color-primary-20: oklch(0.93 0.05 159.5);
+  --color-primary-30: oklch(0.87 0.09 159.5);
+  --color-primary-40: oklch(0.78 0.13 159.5);
+  --color-primary-50: oklch(0.64 0.14 159.5);
+  --color-primary-60: oklch(0.499 0.1139 159.44);
+  --color-primary-70: oklch(0.4377 0.0994 159.74);
+  --color-primary-80: oklch(0.3871 0.087 160.39);
+  --color-primary-90: oklch(0.3482 0.0769 161.52);
+  --color-primary-100: oklch(0.24 0.05 160);
 
   --color-secondary-10: oklch(0.98 0.025 85);
   --color-secondary-20: oklch(0.95 0.05 85);
@@ -116,9 +118,10 @@
   --color-fg-on-accent: var(--color-neutral-100);
 
   /* Status. -10 is the light step (backgrounds), -100 the strong step
-     (text, icons, solid fills). */
-  --color-success-10: oklch(0.96 0.04 155);
-  --color-success-100: oklch(0.5 0.12 155);
+     (text, icons, solid fills). Success and positive use a leafier green
+     than the brand, so a "settled" pill never reads as a brand element. */
+  --color-success-10: oklch(0.96 0.045 145);
+  --color-success-100: oklch(0.5 0.14 145);
   --color-warning-10: oklch(0.965 0.04 80);
   --color-warning-100: oklch(0.55 0.13 60);
   --color-danger-10: oklch(0.96 0.03 20);
@@ -128,8 +131,8 @@
   --color-info-100: oklch(0.52 0.13 245);
 
   /* Money: gains and losses, never reused for status */
-  --color-positive: oklch(0.5 0.12 160);
-  --color-positive-10: oklch(0.96 0.035 160);
+  --color-positive: oklch(0.5 0.14 148);
+  --color-positive-10: oklch(0.96 0.04 148);
   --color-negative: oklch(0.53 0.2 25);
   --color-negative-10: oklch(0.96 0.03 20);
 
@@ -194,8 +197,8 @@
     );
     --color-accent-fg: var(--color-secondary-40);
     --color-fg-on-accent: var(--color-neutral-100);
-    --color-success-10: oklch(0.3 0.06 155);
-    --color-success-100: oklch(0.76 0.15 155);
+    --color-success-10: oklch(0.3 0.06 145);
+    --color-success-100: oklch(0.76 0.16 145);
     --color-warning-10: oklch(0.31 0.06 70);
     --color-warning-100: oklch(0.8 0.14 75);
     --color-danger-10: oklch(0.3 0.07 22);
@@ -203,8 +206,8 @@
     --color-fg-on-danger: var(--color-neutral-100);
     --color-info-10: oklch(0.3 0.06 240);
     --color-info-100: oklch(0.74 0.12 240);
-    --color-positive: oklch(0.77 0.15 160);
-    --color-positive-10: oklch(0.3 0.06 160);
+    --color-positive: oklch(0.77 0.16 148);
+    --color-positive-10: oklch(0.3 0.06 148);
     --color-negative: oklch(0.71 0.17 22);
     --color-negative-10: oklch(0.3 0.07 22);
     --color-shadow-soft: color-mix(
@@ -262,8 +265,8 @@
   );
   --color-accent-fg: var(--color-secondary-40);
   --color-fg-on-accent: var(--color-neutral-100);
-  --color-success-10: oklch(0.3 0.06 155);
-  --color-success-100: oklch(0.76 0.15 155);
+  --color-success-10: oklch(0.3 0.06 145);
+  --color-success-100: oklch(0.76 0.16 145);
   --color-warning-10: oklch(0.31 0.06 70);
   --color-warning-100: oklch(0.8 0.14 75);
   --color-danger-10: oklch(0.3 0.07 22);
@@ -271,8 +274,8 @@
   --color-fg-on-danger: var(--color-neutral-100);
   --color-info-10: oklch(0.3 0.06 240);
   --color-info-100: oklch(0.74 0.12 240);
-  --color-positive: oklch(0.77 0.15 160);
-  --color-positive-10: oklch(0.3 0.06 160);
+  --color-positive: oklch(0.77 0.16 148);
+  --color-positive-10: oklch(0.3 0.06 148);
   --color-negative: oklch(0.71 0.17 22);
   --color-negative-10: oklch(0.3 0.07 22);
   --color-shadow-soft: color-mix(in oklab, var(--color-black) 32%, transparent);

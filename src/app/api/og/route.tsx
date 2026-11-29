@@ -10,7 +10,7 @@ const colors = {
   canvas: '#080b12',
   fg: '#f9fafc',
   muted: '#b8bec8',
-  brand: '#4d53d9',
+  brand: '#00764b',
 }
 
 type FontWeight = 400 | 600
