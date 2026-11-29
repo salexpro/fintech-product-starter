@@ -1,0 +1,114 @@
+# 0008: Auth behind an adapter, with Better Auth as the default
+
+Status: accepted
+
+## Context
+
+Who is signed in is a question every route and page asks. The answer
+comes from an identity provider, and which provider is the choice most
+likely to differ between two teams that start from this repo. One wants
+everything in its own Postgres. Another already pays for Auth0 or Clerk.
+
+If the provider's SDK is imported wherever a session is needed, changing
+provider means touching every route. Step-up makes it worse: each
+provider proves a fresh second factor in its own way, and that proof
+must not leak into the money routes.
+
+## Decision
+
+The app talks to an interface, `AuthAdapter`
+(`src/server/auth/adapter.ts`):
+
+| Member                  | Answers                                             |
+| ----------------------- | --------------------------------------------------- |
+| `getSession(headers)`   | Who is asking, or nobody                            |
+| `credentialKind`        | A person in a browser, or a machine credential      |
+| `stepUp.methods`        | How this user can prove a second factor right now   |
+| `stepUp.verify`         | Whether a proof holds, as evidence: method and time |
+| `sessions.revokeOthers` | Ends the user's other sessions                      |
+| `users.find` and `list` | The user directory, for the ops console             |
+
+`AUTH_PROVIDER` selects the adapter: `better-auth` (the default),
+`auth0` or `clerk`.
+
+- **Nothing outside `src/server/auth` imports the provider.** One file
+  in the browser does too, `src/lib/auth/better-auth-client.ts`, behind
+  the matching `AuthClient` interface. ESLint and the layer test refuse
+  any other import.
+- **The adapter returns evidence, not grants.** `stepUp.verify` says
+  how and when a factor was checked. The grant is written by the app, in
+  its own table, whatever the provider (ADR 0009).
+- **Better Auth is the default.** It runs inside the app and stores
+  users, sessions and rate limits in Postgres, in tables under `auth_`.
+  Sign-in is email and password, with an authenticator app (TOTP) as the
+  second factor. Sign-up is off unless `AUTH_SIGN_UP_ENABLED` is true.
+- **Auth0 and Clerk are stubs.** Their claim mapping is written and
+  tested as pure functions: `amr` and `auth_time` for Auth0, the factor
+  age in `fva` for Clerk. Reading and verifying the token needs their
+  SDK and an account, so every adapter method throws
+  `AuthNotConfiguredError` until that part is wired. The SDKs are not
+  installed.
+- **One contract test suite** (`test/contracts/auth-adapter.ts`) runs
+  against every adapter. A wired adapter has to pass it. A stub has to
+  say that it is one from every method.
+- **Sessions are not cached in a cookie.** Every request reads the
+  session row, so ending a session ends it at once.
+
+### The spike: can Better Auth's verify be the step-up check?
+
+The two-factor plugin has an endpoint, `/two-factor/verify-totp`, that
+checks an authenticator code. The question was what it does when the
+caller already has a session, and whether step-up can call it as a plain
+"is this code right" check.
+
+Answered against the installed version (1.7.27) by reading its source
+and by `two-factor-spike.integration.test.ts`, which pins each point:
+
+| Called inside a session                        | What it does                                 |
+| ---------------------------------------------- | -------------------------------------------- |
+| User with a confirmed authenticator            | Keeps the session. No new row, no new cookie |
+| User who started enrolment and did not confirm | Confirms it, and replaces the session        |
+| Wrong code, many times                         | Does not count toward the lockout            |
+| The same code twice                            | Accepts it both times                        |
+| Any success                                    | Answers with the session token               |
+
+So it does not rotate the session of an enrolled user, and it is still
+not a pure check. It has a side effect for a half-enrolled user, it has
+no limit on guesses inside a session, it allows a code to be replayed,
+and it returns a secret the caller did not ask for.
+
+**Decision: Better Auth handles sign-in and enrolment. Step-up codes are
+checked by the app.** The adapter decrypts the authenticator secret
+Better Auth stores and compares the code itself
+(`src/server/auth/better-auth/totp.ts`):
+
+- It returns the time step that matched. The grant records it, and a
+  unique index refuses a second grant from the same code.
+- It only counts an authenticator that was confirmed.
+- It has no effect on the session.
+- Guesses are limited by the route: ten tries per user in ten minutes.
+
+The code generator is `@better-auth/utils/otp`, the function Better Auth
+itself calls, so the two can never disagree about what a valid code is.
+It is checked against the test vectors of RFC 6238.
+
+The plan named `@oslojs/otp` for this. npm marks that package and its
+three dependencies as no longer supported, so it was not added.
+
+## Consequences
+
+- Changing provider is one adapter and one browser client. Routes,
+  pages, the step-up guard and the tests do not change.
+- The interface is the smallest that the app needs today. It will grow
+  when a feature needs more, and every adapter then has to follow.
+- The user directory is part of the adapter. With a hosted provider it
+  is an API call, so the ops console's list of users gets slower and
+  needs paging before it needs anything else.
+- `user_roles` and `step_up_grants` have no foreign key to the auth
+  tables. A user id is opaque text, because with another provider the
+  user lives outside this database.
+- The app decrypts a secret that belongs to Better Auth's schema. An
+  upgrade that changes how the secret is stored breaks step-up, and the
+  contract suite and the spike test are there to say so first.
+- Backup codes, passkeys, password reset and email verification are not
+  wired. Better Auth has them, and they are the next things to add.

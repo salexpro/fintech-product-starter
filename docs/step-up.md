@@ -1,0 +1,274 @@
+# Step-up
+
+Some actions ask for a fresh second factor, even from a person who is
+already signed in. That is step-up. This page is the flow from the click
+to the write. The decisions behind it are in
+[ADR 0009](adr/0009-step-up-grants-on-the-server.md).
+
+## The idea
+
+- Passing the check gives a **grant**: a row in `step_up_grants` for
+  one user, one session and one **scope**. The browser never holds it.
+- A route that needs step-up names its scope in its contract.
+  `defineRoute` lets the request through only if a live grant for that
+  scope exists.
+- A missing grant is not an error to show. The server answers 403 with
+  the code `STEP_UP_REQUIRED`, the browser asks for a code, and the same
+  request goes out again.
+
+## Scopes
+
+From `src/domain/step-up/policy.ts`:
+
+| Scope               | A grant lasts | Covers                      |
+| ------------------- | ------------- | --------------------------- |
+| `withdrawal:create` | 300 seconds   | One write, then it is spent |
+| `destination:add`   | 300 seconds   | Every write in the window   |
+| `api_key:create`    | 300 seconds   | Every write in the window   |
+| `api_key:rotate`    | 300 seconds   | Every write in the window   |
+| `security:change`   | 600 seconds   | Every write in the window   |
+| `ops:hold:release`  | 600 seconds   | Every write in the window   |
+| `ops:role:assign`   | 600 seconds   | Every write in the window   |
+| `ops:outbox:switch` | 600 seconds   | Every write in the window   |
+
+Two routes use step-up in this version: signing out other sessions
+(`security:change`) and changing a role (`ops:role:assign`). The rest of
+the scopes belong to flows that arrive later.
+
+## The flow
+
+```mermaid
+sequenceDiagram
+    actor Person
+    participant UI as Browser
+    participant API as Route built by defineRoute
+    participant Guard as requireStepUp
+    participant Auth as AuthAdapter
+    participant DB as Postgres
+
+    Person->>UI: Presses Sign out other sessions
+    UI->>API: POST revoke-others with Idempotency-Key K
+    API->>DB: Begin, claim key K
+    API->>Guard: Is there a grant for security change?
+    Guard->>DB: Read step_up_grants
+    DB-->>Guard: None
+    API->>DB: Roll back, key K is free again
+    API-->>UI: 403 STEP_UP_REQUIRED with the scope
+
+    UI->>Person: Dialog asks for the authenticator code
+    Person->>UI: Types the code
+    UI->>API: POST step-up/verify with scope and code
+    API->>Auth: stepUp.verify
+    Auth-->>API: Evidence, totp, verified now, time step T
+    API->>DB: Insert the grant and an audit row
+    API-->>UI: 200 with the expiry of the grant
+
+    UI->>API: POST revoke-others with Idempotency-Key K again
+    API->>DB: Begin, claim key K
+    API->>Guard: Is there a grant for security change?
+    Guard->>DB: Read step_up_grants, spend it if single use
+    DB-->>Guard: Grant
+    API->>DB: Delete other sessions, audit row, store the answer under K
+    API->>DB: Commit
+    API-->>UI: 200 with revoked 2
+    UI->>Person: Signed out 2 other sessions
+```
+
+What to notice:
+
+- **The first request changes nothing.** It is rolled back, and its
+  idempotency key is free again, which is why the second request can use
+  the same one.
+- **The verify response holds no token.** It says when the grant
+  expires and whether it is single use. There is nothing in it to steal.
+- **The second request is the first one again**, with the same key. If
+  its response is lost and the browser sends it a third time, the answer
+  comes from the idempotency record, and the write does not run twice.
+- **The grant and the write commit together.** If the write fails, a
+  single-use grant is not spent and the person can try again without
+  verifying again.
+
+## On the server
+
+A route gets step-up by naming a scope in its contract:
+
+```ts
+export const revokeOtherSessionsContract = defineContract({
+  operationId: 'revokeOtherSessions',
+  method: 'POST',
+  path: '/api/v1/me/sessions/revoke-others',
+  stepUp: 'security:change',
+  idempotent: true,
+  // ...
+})
+```
+
+That is all. The handler does not check anything. `defineRoute` calls
+`requireStepUp(scope)` inside the transaction of the write, and a test
+fails if any other code calls the guard or spends a grant.
+
+What the guard answers:
+
+| Situation                                          | Answer                      |
+| -------------------------------------------------- | --------------------------- |
+| A live grant for this user, session and scope      | The request goes through    |
+| No grant, an expired one, or one for another scope | 403 `STEP_UP_REQUIRED`      |
+| A grant of another user, or of another session     | 403 `STEP_UP_REQUIRED`      |
+| A single-use grant that was already spent          | 403 `STEP_UP_REQUIRED`      |
+| The grant cannot be read                           | 503 `STEP_UP_UNAVAILABLE`   |
+| The credential is an API key                       | 400 `STEP_UP_NOT_SUPPORTED` |
+
+A grant belongs to the session that verified. Signing in on another
+device does not inherit it.
+
+### Verifying
+
+`POST /api/v1/step-up/verify` takes a scope and a proof. It asks the
+`AuthAdapter` whether the proof holds, and stores a grant if it does.
+
+- With Better Auth the proof is an authenticator code. The app checks
+  it against the stored secret itself (see
+  [ADR 0008](adr/0008-auth-behind-an-adapter.md)).
+- **A code works once.** The grant records the time step of the code,
+  under a unique index. Sending the same code again, for the same scope
+  or another, is refused. Two protected actions inside the same 30
+  seconds therefore need two codes.
+- A user can try ten times in ten minutes. Each failed try writes an
+  audit row.
+- Evidence from a hosted provider can be minutes old when it arrives. A
+  grant counts from the verification, so evidence that is older than the
+  window of the scope gives nothing.
+
+### The kill switch
+
+`STEP_UP_ENFORCEMENT=off` lets protected requests through without a
+grant. It is for an outage of the second factor itself, when nobody can
+verify.
+
+- It is an environment variable, so changing it takes a deploy and
+  cannot be done from inside the app.
+- Every request it lets through writes an audit row with severity
+  `critical` and the action `auth.step_up.bypassed`.
+- The server prints a warning at boot, and the ops console shows a
+  banner on every page, for as long as it is off.
+- An API key is still refused.
+
+To find out what went through while it was off:
+
+```sql
+SELECT at, actor_id, entity_id AS operation, after->>'scope' AS scope
+  FROM audit_log
+ WHERE action = 'auth.step_up.bypassed'
+ ORDER BY id;
+```
+
+Turn it back on as soon as the second factor works again.
+
+## In the browser
+
+Four pieces in `src/lib/auth`, and three components in the UI kit.
+
+| Piece                 | What it does                                                             |
+| --------------------- | ------------------------------------------------------------------------ |
+| `step-up-ui.ts`       | The prompt as an interface. `StepUpProvider` implements it with a dialog |
+| `step-up-store.ts`    | Remembers, in memory, which scopes the person verified for               |
+| `with-step-up.ts`     | `withStepUp` and `ensureStepUp`                                          |
+| `use-step-up-form.ts` | A form whose submit is behind step-up                                    |
+| `StepUpButton`        | A button that shows a code will be asked for                             |
+| `StepUpDialog`        | The dialog with the code field                                           |
+| `OTPInput`            | The code field                                                           |
+
+### A button
+
+`withStepUp` sends a request, prompts when the server asks, and sends
+the request once more. `sendWrite` puts the idempotency key around it,
+so both sends carry the same one:
+
+```ts
+const scope = stepUpScopeFor('/api/v1/me/sessions/revoke-others', 'post')
+
+const result = await sendWrite({
+  keys, // from createIdempotencyKeys()
+  request: {},
+  scope,
+  send: (header) =>
+    api.POST('/api/v1/me/sessions/revoke-others', { params: { header } }),
+})
+```
+
+`stepUpScopeFor` reads the generated allowlist. Its argument has to be a
+route that needs step-up, so if the route is renamed or loses its scope,
+this line stops compiling.
+
+- The prompt appears once. A second challenge goes to the caller as an
+  error.
+- A challenge for a scope other than the one passed in is not followed.
+  Only a route this build knows to be protected can make the app ask for
+  a code.
+- If the person closes the dialog, `StepUpCancelledError` is thrown and
+  nothing is sent again. The idempotency key is kept, so pressing the
+  button once more repeats the same request.
+
+See `src/components/settings/OtherSessions.tsx`.
+
+### A form
+
+`useStepUpForm` runs a form in the order that wastes nobody's time:
+
+1. **Validate.** A form with a mistake stops here, with field errors
+   and no prompt.
+2. **Verify.** If the browser knows of no live grant, the person is
+   asked now. Closing the dialog stops here, and nothing was sent.
+3. **Submit.** If the server still asks, because the grant ran out or
+   was spent in another tab, the person is asked once more.
+
+Its status becomes `success` only after the server answers. See
+`src/components/ops/RoleEditor.tsx`.
+
+### What the browser remembers
+
+The store keeps the scope and the expiry the server reported, so that a
+second action inside the window does not open the dialog again. It is
+never written to `localStorage`, a cookie or the URL, and it is empty
+after a reload.
+
+It is a note, not a credential. If it is wrong, the server says
+`STEP_UP_REQUIRED` and the person is asked. If it is cleared, the next
+request simply goes out, and the server lets it through if the grant is
+still alive.
+
+## Trying it
+
+```bash
+docker compose up -d && pnpm db:migrate && pnpm db:seed
+pnpm dev
+```
+
+1. Sign in at `/sign-in` as `jordan.lee@example.org` with the password
+   the seed printed. For the code, run `pnpm persona:code jordan`.
+2. Open `/app/settings/security` and press **Sign out other sessions**.
+   In the network panel the first request is a 403 with
+   `STEP_UP_REQUIRED`.
+3. Run `pnpm persona:code jordan` again and type the code into the
+   dialog. The same request goes out again, with the same
+   `Idempotency-Key`, and answers 200.
+4. Press the button again. There is no dialog: the grant covers ten
+   minutes.
+
+To see the trail:
+
+```sql
+SELECT action, severity, after FROM audit_log ORDER BY id DESC LIMIT 5;
+SELECT scope, method, expires_at, consumed_at FROM step_up_grants;
+```
+
+As `morgan.diaz@example.org`, `/ops/users` shows the form variant:
+changing a role asks for the code before anything is sent.
+
+## With another provider
+
+Auth0 and Clerk prove the second factor on their own screen. The server
+side stays as it is. In the browser, replace `StepUpProvider` with a
+`StepUpUi` that opens the provider's screen and then posts
+`{ scope, method: 'provider' }` to the verify route. See
+[auth/auth0.md](auth/auth0.md) and [auth/clerk.md](auth/clerk.md).

@@ -1,0 +1,210 @@
+# The API
+
+Every route under `src/app/api` is built from a **contract**. The
+contract says what the route takes, what it answers and what it needs,
+and one function, `defineRoute`, enforces it. The OpenAPI document and
+the typed client are generated from the same contracts, and CI fails
+when they fall behind. The reasons are in
+[ADR 0010](adr/0010-openapi-from-zod-contracts.md).
+
+- The document: [`openapi/openapi.json`](../openapi/openapi.json), also
+  served at `/api/openapi.json`.
+- The contracts: `src/server/http/contracts`.
+- The client: `src/lib/api/client.ts`.
+
+## What a request goes through
+
+`defineRoute` runs the same steps for every route, in this order. A
+request that fails a step is answered there and goes no further.
+
+| Step           | What happens                                                              | Fails with              |
+| -------------- | ------------------------------------------------------------------------- | ----------------------- |
+| 1. Auth        | The session is read. The caller's roles must hold the route's permission  | 401, 403                |
+| 2. Rate limit  | One request is counted for this caller and operation                      | 429 with `Retry-After`  |
+| 3. The request | Path, query and body are checked against the contract                     | 400, 413, 415, 422      |
+| 4. Replay      | A finished request with the same `Idempotency-Key` gets its stored answer | 409 on a conflict       |
+| 5. Step-up     | A grant for the route's scope must exist. A single-use one is spent       | 403 `STEP_UP_REQUIRED`  |
+| 6. The handler | Runs. Its answer is checked against the contract too                      | What the handler throws |
+
+Steps 4 to 6 share one database transaction. The idempotency record,
+the grant, the handler's writes and its audit rows commit together or
+not at all.
+
+Replay comes before step-up on purpose. A retry of a request that
+already succeeded gets its stored answer, even though the grant that let
+it through has been spent or has expired since.
+
+## Errors
+
+Errors are problem documents (RFC 9457), sent as
+`application/problem+json`:
+
+```json
+{
+  "type": "about:blank",
+  "title": "Forbidden",
+  "status": 403,
+  "code": "STEP_UP_REQUIRED",
+  "detail": "Verify it is you to change a role.",
+  "requestId": "4f1c2a9e-0b6d-4e55-9c1f-6a3d2b7e8f90",
+  "scope": "ops:role:assign"
+}
+```
+
+Branch on `code`. It is stable. `detail` is written for people and may
+change. `requestId` is also the `x-request-id` response header and the
+`request_id` of every audit row the request wrote. A validation error
+carries `errors`, a list of `{ path, message }`.
+
+The codes are listed in `src/lib/api/problem.ts`. The API reference
+shows, per operation, which ones it can answer with.
+
+A handler answers with an error by throwing `ApiProblem`. Anything else
+that is thrown becomes a 500 with no detail, and the detail goes to the
+log with the request id.
+
+## Adding a route
+
+Say the route is `POST /api/v1/notes`, which stores a note.
+
+### 1. Write the contract
+
+`src/server/http/contracts/notes.ts`:
+
+```ts
+import 'server-only'
+
+import { z } from 'zod'
+
+import { defineContract } from '../contract'
+
+export const createNoteContract = defineContract({
+  operationId: 'createNote',
+  method: 'POST',
+  path: '/api/v1/notes',
+  summary: 'Store a note',
+  tag: 'Notes',
+  auth: 'session',
+  permission: null,
+  stepUp: null,
+  idempotent: true,
+  rateLimit: { limit: 30, windowSeconds: 60 },
+  request: {
+    body: z.object({ text: z.string().min(1).max(500) }),
+  },
+  responses: {
+    201: {
+      description: 'The note was stored.',
+      body: z.object({ id: z.string(), text: z.string() }),
+    },
+  },
+})
+```
+
+Every setting is written out, including the ones that are off. Decide
+each one:
+
+- `auth`: `session` unless anyone on the internet may call it.
+- `permission`: a permission from `src/domain/authz/permissions.ts`, or
+  `null` when being signed in is enough.
+- `stepUp`: a scope from `src/domain/step-up/policy.ts` for a sensitive
+  write, or `null`.
+- `idempotent`: `true` for a write that must not happen twice. Then the
+  route needs an `Idempotency-Key` header.
+- `rateLimit`: a limit per caller, or `null`. Every route that needs a
+  session has one.
+
+Add the contract to the list in `src/server/http/contracts/index.ts`.
+
+### 2. Write the handler
+
+`src/app/api/v1/notes/route.ts`. The folder is the path, and the export
+is the method:
+
+```ts
+import { createNoteContract } from '~server/http/contracts'
+import { defineRoute } from '~server/http/define-route'
+
+export const POST = defineRoute(createNoteContract)(async ({
+  session,
+  body,
+  db,
+  audit,
+}) => {
+  const note = await saveNote(db, { owner: session.user.id, ...body })
+  await audit({
+    action: 'notes.note.created',
+    entity: { type: 'note', id: note.id },
+  })
+  return { status: 201, body: note }
+})
+```
+
+The handler gets the session, the caller's roles, and the path, query
+and body already checked and typed. It holds no access logic.
+
+- `db` is the route's transaction for a write. Do every write through
+  it, and call `audit` for anything worth a trail. They commit together.
+- Return one of the contract's responses. TypeScript refuses another
+  status or a body of another shape.
+- To refuse, throw an `ApiProblem` with a status and a code. In an
+  idempotent route that stores nothing, so the client can fix the
+  request and send it again with the same key.
+- Do not call a provider from a handler. Append an outbox event, and
+  let its handler make the call (ADR 0006).
+
+### 3. Generate
+
+```bash
+pnpm api:generate
+```
+
+This updates `openapi/openapi.json` and the three files in
+`src/lib/api`. Commit them with the route. `pnpm api:check` is what CI
+runs, and it fails when they are out of date.
+
+### 4. Test
+
+Two tests fail until the route is complete, without a change to them:
+
+- `src/app/api/routes.test.ts` checks that the handler is built by
+  `defineRoute`, for the method it is exported as and the path it sits
+  at, and that every contract has a route.
+- `src/app/api/api.integration.test.ts` calls every route as every
+  role. It needs a sample request for the new operation, in its
+  `samples` table.
+
+Then add tests for what the route does, next to those.
+
+## Calling the API from the interface
+
+```ts
+import { $api, api } from '~lib/api/client'
+
+// A read, as a query
+const me = $api.useQuery('get', '/api/v1/me')
+
+// A write, with the key its operation needs
+await api.POST('/api/v1/notes', {
+  params: { header: { 'Idempotency-Key': key } },
+  body: { text: 'Hello' },
+})
+```
+
+- A failed response is thrown as an `ApiError` with `status`, `code`
+  and `fieldErrors`, a map from field path to message.
+- Take the key from `createIdempotencyKeys` and send with
+  `sendWithIdempotencyKey`, so a resubmit of the same content is the
+  same request to the server.
+- For a route behind step-up use `sendWrite`, which also handles the
+  challenge. See [step-up.md](step-up.md).
+- Give a mutation `writePolicy(operationId)`. It is never retried, and
+  two of them cannot be in flight at once.
+
+## Routes that are not built this way
+
+Three, each for a reason, and listed by name in `routes.test.ts`:
+
+- `/api/auth/*` is served by Better Auth, which owns its contract.
+- `/api/csp-report` takes violation reports from browsers.
+- `/api/og` renders an image.
