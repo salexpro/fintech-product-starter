@@ -33,7 +33,10 @@ interface ControlProps {
 /**
  * Wires a control to the Field around it: id for the label,
  * aria-describedby for the hint and error, aria-invalid, required and
- * disabled. Props passed to the control win over the Field's.
+ * disabled. Props passed to the control win over the Field's, except
+ * id. The Field's label points at the Field's id, so an id of the
+ * control's own would leave it without a label. Set it with the Field's
+ * controlId instead.
  */
 export function useFieldControl<T extends ControlProps>(props: T): T {
   const field = useContext(FieldContext)
@@ -43,7 +46,7 @@ export function useFieldControl<T extends ControlProps>(props: T): T {
     undefined
   return {
     ...props,
-    id: props.id ?? field.id,
+    id: field.id,
     'aria-describedby': describedBy,
     'aria-invalid': props['aria-invalid'] ?? (field.invalid || undefined),
     required: props.required ?? field.required,
@@ -59,7 +62,10 @@ export interface FieldProps extends Omit<ComponentProps<'div'>, 'children'> {
   error?: ReactNode
   required?: boolean
   disabled?: boolean
-  /** Id for the control. Generated when left out. */
+  /**
+   * Id for the control. Generated when left out. Inside a Field, an id
+   * passed to the control itself is ignored.
+   */
   controlId?: string
   children: ReactNode
 }

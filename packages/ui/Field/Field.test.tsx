@@ -27,13 +27,24 @@ describe('Field', () => {
     expect(input).toBeDisabled()
   })
 
-  it('lets props on the control win', () => {
+  it("keeps the Field's id, so the label still names the control", () => {
     render(
       <Field label="Name" controlId="from-field">
         <Input id="own-id" />
       </Field>
     )
-    expect(screen.getByRole('textbox')).toHaveAttribute('id', 'own-id')
+    expect(screen.getByLabelText('Name')).toHaveAttribute('id', 'from-field')
+  })
+
+  it('lets other props on the control win', () => {
+    render(
+      <Field label="Name" required disabled>
+        <Input required={false} disabled={false} />
+      </Field>
+    )
+    const input = screen.getByLabelText(/Name/)
+    expect(input).not.toBeRequired()
+    expect(input).toBeEnabled()
   })
 
   it('leaves a control outside a Field alone', () => {
