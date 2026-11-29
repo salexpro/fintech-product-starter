@@ -3,10 +3,12 @@ import { Analytics } from '@vercel/analytics/next'
 
 import { SiteFooter } from '~components/marketing/SiteFooter'
 import { SiteHeader } from '~components/marketing/SiteHeader'
+import { serverEnv } from '~server/env'
 
 /**
- * Marketing pages. Analytics load here and nowhere else: the product and
- * the ops console stay free of third-party scripts.
+ * Marketing pages. Analytics load here and nowhere else, and only when
+ * ANALYTICS_ENABLED is true: the product and the ops console stay free of
+ * third-party scripts.
  */
 export default function MarketingLayout({ children }: { children: ReactNode }) {
   return (
@@ -14,7 +16,7 @@ export default function MarketingLayout({ children }: { children: ReactNode }) {
       <SiteHeader />
       <main id="main">{children}</main>
       <SiteFooter />
-      <Analytics />
+      {serverEnv().ANALYTICS_ENABLED && <Analytics />}
     </>
   )
 }

@@ -15,6 +15,9 @@ catalog:
   typescript: ^6.0.3
   '@types/node': ^24.10.0
 
+  # Validation
+  zod: ^4.6.7
+
   # Styling
   tailwindcss: ^4.3.5
   '@tailwindcss/postcss': ^4.3.5
