@@ -1,14 +1,21 @@
+import fc from 'fast-check'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 
 import {
   compareDecimals,
+  deleteAmount,
+  finishAmount,
   formatAmount,
+  formatAmountInput,
   formatCompactAmount,
   groupAmountInput,
   groupDigits,
+  isAmountInputValue,
+  readPastedAmount,
   sanitizeAmount,
   splitDecimal,
   truncateDecimals,
+  typeAmount,
 } from './amount'
 
 describe('splitDecimal', () => {
@@ -80,6 +87,260 @@ describe('groupAmountInput', () => {
   })
 })
 
+describe('formatAmountInput', () => {
+  it.each([
+    ['1234567', undefined, '1,234,567'],
+    ['1234.', undefined, '1,234.'],
+    ['1234.50', undefined, '1,234.50'],
+    ['', undefined, ''],
+    ['0.', undefined, '0.'],
+    ['1234567.89', 'de-DE', '1.234.567,89'],
+    ['1234.', 'de-DE', '1.234,'],
+    ['1234567.89', 'fr-FR', '1\u202f234\u202f567,89'],
+    ['1234.5', 'pt-PT', '1234,5'],
+    ['1234567.5', 'pt-PT', '1\u00a0234\u00a0567,5'],
+    ['1234567.5', 'de-CH', "1'234'567.5"],
+    ['1234567', 'en-IN', '12,34,567'],
+    ['1234.5', 'ar-EG', '1,234.5'],
+  ])('%j in %s shows %j', (value, locale, shown) => {
+    expect(formatAmountInput(value, locale)).toBe(shown)
+  })
+
+  it('keeps every digit of a value past the float range', () => {
+    expect(formatAmountInput('123456789012345678901234.567891')).toBe(
+      '123,456,789,012,345,678,901,234.567891'
+    )
+  })
+
+  it.each(['1,234', '-5', '007', '.5', 'abc'])(
+    'shows %j, which is not a field value, as given',
+    (value) => {
+      expect(isAmountInputValue(value)).toBe(false)
+      expect(formatAmountInput(value)).toBe(value)
+    }
+  )
+})
+
+/** Types each character at the end of the value, as a person would. */
+function typeAll(keys: string, maxDecimals: number, start = '') {
+  let value = start
+  for (const key of keys) {
+    value =
+      typeAmount(value, value.length, value.length, key, maxDecimals) ?? value
+  }
+  return value
+}
+
+describe('typeAmount', () => {
+  it.each([
+    ['10,50', 2, '10.50'],
+    ['10.50', 2, '10.50'],
+    // A typed mark is the decimal point, never grouping
+    ['1,234.56', 2, '1.23'],
+    ['1,234.56', 6, '1.23456'],
+    ['1.234,56', 2, '1.23'],
+    ['1.234,56', 6, '1.23456'],
+    // With no decimals the mark stays at the end and stops the digits
+    ['10,5', 0, '10.'],
+    ['10.5', 0, '10.'],
+    ['1234', 0, '1234'],
+    ['0.999', 2, '0.99'],
+    ['1.12345678', 6, '1.123456'],
+    ['-1a2.3.4e', 2, '12.34'],
+    ["1 234'5", 2, '12345'],
+    [',5', 2, '0.5'],
+    ['007', 2, '7'],
+    ['0', 2, '0'],
+  ])('typing %j with %i decimals gives %j', (keys, decimals, value) => {
+    expect(typeAll(keys, decimals)).toBe(value)
+  })
+
+  it('places a mark where it is typed', () => {
+    expect(typeAmount('1234', 2, 2, ',', 2)).toBe('12.34')
+    expect(typeAmount('1234', 1, 1, ',', 6)).toBe('1.234')
+    expect(typeAmount('12.5', 0, 4, ',', 2)).toBe('0.')
+    expect(typeAmount('1.5', 1, 2, ',', 2)).toBe('1.5')
+  })
+
+  it('refuses a mark that would push digits past the decimals allowed', () => {
+    expect(typeAmount('1234', 1, 1, ',', 2)).toBeNull()
+    expect(typeAmount('10', 1, 1, '.', 0)).toBeNull()
+  })
+
+  it('refuses a second mark', () => {
+    expect(typeAmount('12.34', 2, 2, '.', 2)).toBeNull()
+    expect(typeAmount('12.3', 4, 4, ',', 2)).toBeNull()
+  })
+
+  it('refuses a digit instead of cutting one the person did not touch', () => {
+    expect(typeAmount('0.99', 3, 3, '1', 2)).toBeNull()
+    expect(typeAmount('10.', 3, 3, '5', 0)).toBeNull()
+  })
+
+  it('takes a run of digits', () => {
+    expect(typeAmount('12', 2, 2, '345', 2)).toBe('12345')
+    expect(typeAmount('1.2', 3, 3, '34', 2)).toBeNull()
+  })
+
+  it.each(['-', '+', 'a', 'e', ' ', "'", '1,2'])('refuses %j', (text) => {
+    expect(typeAmount('12', 2, 2, text, 2)).toBeNull()
+  })
+
+  it('gives the typed amount, cut to the decimals, whichever mark is used', () => {
+    fc.assert(
+      fc.property(
+        fc.stringMatching(/^[1-9]\d{0,24}$/),
+        fc.stringMatching(/^\d{0,8}$/),
+        fc.constantFrom(',', '.'),
+        fc.constantFrom(0, 2, 6),
+        (whole, fraction, mark, decimals) => {
+          expect(typeAll(whole + mark + fraction, decimals)).toBe(
+            `${whole}.${fraction.slice(0, decimals)}`
+          )
+        }
+      )
+    )
+  })
+})
+
+describe('deleteAmount', () => {
+  it.each<[string, number, number, string]>([
+    ['10.50', 2, 3, '1050'],
+    ['1234', 3, 4, '123'],
+    ['0.5', 0, 1, '0.5'],
+    ['1.5', 0, 1, '0.5'],
+    ['1000', 0, 1, '0'],
+    ['5', 0, 1, ''],
+  ])('removing %j from %i to %i gives %j', (value, start, end, next) => {
+    expect(deleteAmount(value, start, end)).toBe(next)
+  })
+})
+
+describe('finishAmount', () => {
+  it.each([
+    ['12.', '12'],
+    ['0.', '0'],
+    ['12.5', '12.5'],
+    ['', ''],
+  ])('%j becomes %j', (value, finished) => {
+    expect(finishAmount(value)).toBe(finished)
+  })
+})
+
+describe('readPastedAmount', () => {
+  it.each([
+    ['1.234,56', 2, '1234.56'],
+    ['1,234.56', 2, '1234.56'],
+    ['1 234,56', 2, '1234.56'],
+    ['1\u00a0234,56', 2, '1234.56'],
+    ['1\u202f234,56', 2, '1234.56'],
+    ['1\u2009234,56', 2, '1234.56'],
+    ["1'234.56", 2, '1234.56'],
+    ['1\u2019234.56', 2, '1234.56'],
+    ['1,234,567', 2, '1234567'],
+    ['1.234.567', 0, '1234567'],
+    ['1.234.567,891', 2, '1234567.89'],
+    ['12,34,567.5', 2, '1234567.5'],
+    ['10,50', 2, '10.50'],
+    ['10,5', 0, '10'],
+    ['0,123', 6, '0.123'],
+    ['1234,567', 2, '1234.56'],
+    ['12.3456', 2, '12.34'],
+    ['€ 1.234,56', 2, '1234.56'],
+    ['1.234,56 EUR', 2, '1234.56'],
+    ['CHF 1\u2019234.56', 2, '1234.56'],
+    ['$1,234.567 USD', 2, '1234.56'],
+    ['123456789012345678901234.567891', 6, '123456789012345678901234.567891'],
+  ])('%j with %i decimals is %j', (text, decimals, value) => {
+    expect(readPastedAmount(text, decimals)).toEqual({ ok: true, value })
+  })
+
+  it.each([
+    ['1,234', 2],
+    ['1.234', 2],
+    ['1,234', 6],
+    ['1.234', 6],
+    ['1,234', 0],
+    ['100,000', 2],
+    ['12.349', 2],
+    ['999.999', 6],
+  ])('refuses %j with %i decimals as ambiguous', (text, decimals) => {
+    expect(readPastedAmount(text, decimals)).toEqual({
+      ok: false,
+      reason: 'ambiguous',
+    })
+  })
+
+  it.each([
+    '1.2.3',
+    '1,234.567.8',
+    '1,23,45',
+    '1 234,56 7',
+    '1e3',
+    '-5',
+    '+5',
+    'abc',
+    '',
+    ',',
+  ])('refuses %j as not an amount', (text) => {
+    expect(readPastedAmount(text, 2)).toEqual({ ok: false, reason: 'invalid' })
+  })
+
+  const locales = [
+    'en-US',
+    'en-GB',
+    'en-IN',
+    'de-DE',
+    'de-CH',
+    'fr-FR',
+    'fr-CH',
+    'pt-PT',
+    'pt-BR',
+    'es-ES',
+    'es-MX',
+    'it-IT',
+    'nl-NL',
+    'sv-SE',
+    'pl-PL',
+    'ru-RU',
+    'ja-JP',
+  ]
+  const styles: Intl.NumberFormatOptions[] = [
+    {},
+    { style: 'currency', currency: 'EUR' },
+    { style: 'currency', currency: 'CHF', currencyDisplay: 'code' },
+  ]
+
+  it('reads an amount Intl wrote exactly, or refuses it as ambiguous', () => {
+    fc.assert(
+      fc.property(
+        fc.bigInt({ min: 0n, max: 10n ** 20n }),
+        fc.constantFrom(0, 2, 6),
+        fc.constantFrom(...locales),
+        fc.constantFrom(...styles),
+        (units, decimals, locale, style) => {
+          const digits = units.toString().padStart(decimals + 1, '0')
+          const whole = digits.slice(0, digits.length - decimals)
+          const fraction = digits
+            .slice(digits.length - decimals)
+            .replace(/0+$/, '')
+          const value = fraction ? `${whole}.${fraction}` : whole
+          const written = new Intl.NumberFormat(locale, {
+            ...style,
+            numberingSystem: 'latn',
+            minimumFractionDigits: fraction.length,
+            maximumFractionDigits: fraction.length,
+          }).format(value as Intl.StringNumericLiteral)
+          const read = readPastedAmount(written, decimals)
+          if (read.ok) expect(read.value).toBe(value)
+          else expect(read.reason).toBe('ambiguous')
+        }
+      ),
+      { numRuns: 1000 }
+    )
+  })
+})
+
 describe('truncateDecimals', () => {
   it('cuts toward zero', () => {
     expect(truncateDecimals('2500.759', 2)).toBe('2500.75')
@@ -136,6 +397,20 @@ describe('formatAmount', () => {
 
   it('returns null for text that is not a decimal', () => {
     expect(formatAmount('n/a')).toBeNull()
+  })
+
+  it('follows the locale for grouping and the decimal mark', () => {
+    const value = '1234567.5'
+    expect(
+      formatAmount(value, { minDecimals: 2, locale: 'de-DE' })?.digits
+    ).toBe('1.234.567,50')
+    expect(
+      formatAmount(value, { minDecimals: 2, locale: 'pt-PT' })?.digits
+    ).toBe('1\u00a0234\u00a0567,50')
+    // The digits stay 0 to 9, as in the amount field
+    expect(
+      formatAmount(value, { minDecimals: 2, locale: 'ar-EG' })?.digits
+    ).toBe('1,234,567.50')
   })
 })
 

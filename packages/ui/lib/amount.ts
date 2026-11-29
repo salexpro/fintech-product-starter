@@ -5,8 +5,13 @@
  * "1234567.891234". Turning one into a number would round large or
  * precise values, so the helpers below group, cut, round and compare the
  * digits as text, with bigint where arithmetic is needed.
+ *
+ * A value is always written with "." as the decimal point and no
+ * grouping, whatever a locale shows. That is the form the API takes.
  */
 export const MINUS_SIGN = '−'
+
+const DEFAULT_LOCALE = 'en-US'
 
 export interface DecimalParts {
   negative: boolean
@@ -33,6 +38,180 @@ export function splitDecimal(value: string): DecimalParts | null {
 /** "1234567" becomes "1,234,567". */
 export function groupDigits(whole: string): string {
   return whole.replace(/\B(?=(\d{3})+(?!\d))/g, ',')
+}
+
+export interface AmountLocale {
+  /** The decimal mark the locale writes, such as "." or ",". */
+  decimal: string
+  /** Groups the digits of a whole number: "1234567" to "1,234,567". */
+  group: (digits: string) => string
+}
+
+const amountLocales = new Map<string, AmountLocale>()
+
+/**
+ * How a locale writes an amount, always with the digits 0 to 9. It comes
+ * from Intl, so it knows a locale that groups only from five digits
+ * (pt-PT) or in lakhs (en-IN). The whole part is grouped from a bigint.
+ */
+export function amountLocale(locale: string = DEFAULT_LOCALE): AmountLocale {
+  let found = amountLocales.get(locale)
+  if (!found) {
+    const whole = new Intl.NumberFormat(locale, {
+      numberingSystem: 'latn',
+      maximumFractionDigits: 0,
+    })
+    const decimal =
+      new Intl.NumberFormat(locale, {
+        numberingSystem: 'latn',
+        minimumFractionDigits: 1,
+      })
+        .formatToParts(0n)
+        .find((part) => part.type === 'decimal')?.value ?? '.'
+    found = { decimal, group: (digits) => whole.format(BigInt(digits)) }
+    amountLocales.set(locale, found)
+  }
+  return found
+}
+
+/** A value an amount field holds: "", "0", "12", "12." or "12.5". */
+const FIELD_VALUE = /^(0|[1-9]\d*)(?:\.(\d*))?$/
+
+/**
+ * The text an amount field shows for its value: the whole part grouped
+ * and the locale's decimal mark, such as "1,234.5" in en-US or "1.234,5"
+ * in de-DE. A half typed "12." keeps its mark. Anything that is not a
+ * field value is shown as given.
+ */
+export function formatAmountInput(value: string, locale?: string): string {
+  const match = FIELD_VALUE.exec(value)
+  if (!match) return value
+  const [, whole, fraction] = match
+  const { decimal, group } = amountLocale(locale)
+  return group(whole) + (fraction === undefined ? '' : decimal + fraction)
+}
+
+/** Whether `value` is one an amount field holds, such as "12." or "". */
+export function isAmountInputValue(value: string): boolean {
+  return value === '' || FIELD_VALUE.test(value)
+}
+
+/** Drops leading zeros and puts a 0 before a leading point. */
+function tidyAmount(text: string): string {
+  const point = text.indexOf('.')
+  const whole = (point === -1 ? text : text.slice(0, point)).replace(
+    /^0+(?=\d)/,
+    ''
+  )
+  return point === -1 ? whole : `${whole || '0'}${text.slice(point)}`
+}
+
+/**
+ * Applies typed text to the value of an amount field. `start` and `end`
+ * mark the part of `value` the text replaces; they count digits and the
+ * point, not group marks. `text` is one "," or "." or a run of digits.
+ *
+ * - "," and "." both mean the decimal point, whatever the locale. A typed
+ *   mark is never read as grouping: the field adds grouping itself.
+ * - A second point is refused.
+ * - A digit that would make more than `maxDecimals` decimals is refused,
+ *   and so is a point that would. Digits already there are never cut.
+ * - With no decimals allowed, a point is taken only at the end and no
+ *   digit after it, so "10,5" cannot become 105.
+ * - Anything else, such as a letter, a sign or a space, is refused.
+ *
+ * Returns the new value, or null when the edit is refused.
+ */
+export function typeAmount(
+  value: string,
+  start: number,
+  end: number,
+  text: string,
+  maxDecimals: number
+): string | null {
+  const head = value.slice(0, start)
+  const tail = value.slice(end)
+  let next: string
+  if (/^\d+$/.test(text)) {
+    next = head + text + tail
+  } else if (text === '.' || text === ',') {
+    if (head.includes('.') || tail.includes('.')) return null
+    next = `${head}.${tail}`
+  } else {
+    return null
+  }
+  const point = next.indexOf('.')
+  if (point !== -1 && next.length - point - 1 > Math.max(0, maxDecimals)) {
+    return null
+  }
+  return tidyAmount(next)
+}
+
+/**
+ * Removes the part of an amount field's value between `start` and `end`.
+ * Removing the point joins the digits on either side of it.
+ */
+export function deleteAmount(value: string, start: number, end: number) {
+  return tidyAmount(value.slice(0, start) + value.slice(end))
+}
+
+/** The value to keep once the field loses focus: "12." becomes "12". */
+export function finishAmount(value: string): string {
+  return value.endsWith('.') ? value.slice(0, -1) : value
+}
+
+export type PastedAmount =
+  { ok: true; value: string } | { ok: false; reason: 'ambiguous' | 'invalid' }
+
+// A whole part grouped by threes with one group character, or not at all
+const GROUPED = /^\d{1,3}(?:(?<group>[.,' ])\d{3})?(?:\k<group>\d{3})*$/
+// Indian grouping: 12,34,567
+const LAKH = /^\d{1,2}(?:,\d{2})*,\d{3}$/
+
+/**
+ * Reads an amount that was pasted, dropped or filled in, in any common
+ * style: "1,234.56", "1.234,56", "1 234,56", "1'234.56", "$1,234.56 USD".
+ *
+ * - A currency symbol, a code or spaces at either end are dropped.
+ * - Spaces (also no-break and thin ones) and apostrophes are grouping.
+ * - The last "." or "," is the decimal point when that character occurs
+ *   once. Otherwise every "." and "," is grouping.
+ * - One mark with exactly three digits after it and one to three before
+ *   it, such as "1,234" or "1.234", could be either. It is refused, at
+ *   any number of decimals, rather than guessed.
+ * - Groups must agree: one group character, groups of three, or the
+ *   Indian 12,34,567 form.
+ * - Extra decimals are cut, never rounded.
+ * - Signs, exponents and other text are refused.
+ */
+export function readPastedAmount(
+  text: string,
+  maxDecimals: number
+): PastedAmount {
+  const body = text
+    .trim()
+    .replace(/^[\p{Sc}\p{L}\s]+|[\p{Sc}\p{L}\s]+$/gu, '')
+    .replace(/[\u0020\u00a0\u2009\u202f]/g, ' ')
+    .replace(/\u2019/g, "'")
+  if (!/^[\d.,' ]+$/.test(body) || !/\d/.test(body)) {
+    return { ok: false, reason: 'invalid' }
+  }
+  const at = Math.max(body.lastIndexOf('.'), body.lastIndexOf(','))
+  const single = at !== -1 && body.indexOf(body[at]) === at
+  const whole = single ? body.slice(0, at) : body
+  const fraction = single ? body.slice(at + 1) : ''
+  if (single && /^[1-9]\d{0,2}$/.test(whole) && /^\d{3}$/.test(fraction)) {
+    return { ok: false, reason: 'ambiguous' }
+  }
+  if (
+    !/^\d*$/.test(fraction) ||
+    (whole !== '' && !GROUPED.test(whole) && !LAKH.test(whole))
+  ) {
+    return { ok: false, reason: 'invalid' }
+  }
+  const digits = whole.replace(/\D/g, '').replace(/^0+(?=\d)/, '') || '0'
+  const kept = fraction.slice(0, Math.max(0, maxDecimals))
+  return { ok: true, value: kept ? `${digits}.${kept}` : digits }
 }
 
 /**
@@ -93,6 +272,11 @@ export interface FormatAmountOptions {
   minDecimals?: number
   /** Most decimals shown; the rest is rounded half up. Defaults to all. */
   maxDecimals?: number
+  /**
+   * BCP 47 locale for the grouping and the decimal mark. The digits stay
+   * 0 to 9. Defaults to en-US.
+   */
+  locale?: string
 }
 
 export interface FormattedAmount {
@@ -105,7 +289,7 @@ export interface FormattedAmount {
 /** Groups and rounds a decimal string for display. */
 export function formatAmount(
   value: string,
-  { minDecimals = 0, maxDecimals }: FormatAmountOptions = {}
+  { minDecimals = 0, maxDecimals, locale }: FormatAmountOptions = {}
 ): FormattedAmount | null {
   const parts = splitDecimal(value)
   if (!parts) return null
@@ -124,9 +308,10 @@ export function formatAmount(
   fraction = fraction.replace(/0+$/, '').padEnd(minDecimals, '0')
 
   const isZero = !/[1-9]/.test(whole + fraction)
+  const { decimal, group } = amountLocale(locale)
   return {
     sign: isZero ? 0 : parts.negative ? -1 : 1,
-    digits: groupDigits(whole) + (fraction ? `.${fraction}` : ''),
+    digits: group(whole) + (fraction ? decimal + fraction : ''),
   }
 }
 
