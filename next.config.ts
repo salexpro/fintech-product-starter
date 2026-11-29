@@ -1,6 +1,8 @@
 import type { NextConfig } from 'next'
 
 const nextConfig: NextConfig = {
+  // next dev would otherwise write an AGENTS.md into the repo
+  agentRules: false,
   trailingSlash: false,
   // Workspace packages ship TypeScript source
   transpilePackages: ['@acme/ui'],
