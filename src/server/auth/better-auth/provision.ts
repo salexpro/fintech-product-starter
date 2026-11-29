@@ -6,24 +6,11 @@ import { and, eq } from 'drizzle-orm'
 import type { Executor } from '~server/db/client'
 import { authAccount, authTwoFactor, authUser } from '~server/db/schema'
 
-import type { AuthUser } from '../adapter'
+import type { AuthUser, ProvisionUserInput } from '../adapter'
 import type { BetterAuth } from './auth'
 
 /** The provider id Better Auth gives email and password accounts. */
 const CREDENTIAL_PROVIDER = 'credential'
-
-export interface ProvisionUserInput {
-  /** A fixed id, so provisioning the same user again updates it. */
-  id: string
-  email: string
-  name: string
-  password: string
-  /**
-   * Gives the user a confirmed authenticator with this secret. Left
-   * out, the user's second factor is not touched.
-   */
-  totpSecret?: string
-}
 
 /**
  * Creates a user who can sign in, or brings an existing one in line with

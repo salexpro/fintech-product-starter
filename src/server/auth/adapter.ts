@@ -121,6 +121,29 @@ export interface AuthAdapter {
   }
 }
 
+export interface ProvisionUserInput {
+  /** A fixed id, so provisioning the same user again updates it. */
+  id: string
+  email: string
+  name: string
+  password: string
+  /**
+   * Gives the user a confirmed authenticator with this secret. Left
+   * out, the user's second factor is not touched.
+   */
+  totpSecret?: string
+}
+
+/**
+ * Creates a user who can sign in, or brings an existing one in line
+ * with the input. For the seed and the tests: real users come in
+ * through the provider's own sign-up.
+ */
+export type UserProvisioner = (
+  db: Executor,
+  input: ProvisionUserInput
+) => Promise<AuthUser>
+
 /** An adapter that exists but has not been wired to its provider yet. */
 export class AuthNotConfiguredError extends Error {
   override name = 'AuthNotConfiguredError'

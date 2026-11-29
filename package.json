@@ -47,6 +47,7 @@
     "db:migrate": "tsx --conditions=react-server scripts/db/migrate.ts",
     "db:seed": "tsx --conditions=react-server scripts/db/seed.ts",
     "db:studio": "drizzle-kit studio",
+    "persona:code": "tsx --conditions=react-server scripts/dev/persona-code.ts",
     "api:generate": "tsx --conditions=react-server scripts/api/generate.ts",
     "api:check": "tsx --conditions=react-server scripts/api/generate.ts --check",
     "leak-scan": "node scripts/leak-scan.mjs",

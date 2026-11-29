@@ -1,15 +1,55 @@
 // Writes reference data (assets, instruments and platform ledger
-// accounts) to the database in DATABASE_URL. It adds no customers and no
-// balances. Run it with: pnpm db:seed
+// accounts) to the database in DATABASE_URL, and the five demo personas
+// with their roles. It adds no balances. Run it with: pnpm db:seed
+//
+// The personas have a public password and public authenticator secrets.
+// In production they are left out unless you pass --personas, which is
+// for a demo deployment and nothing else.
 import '../load-env'
 
+import { getUserProvisioner } from '~server/auth'
 import { closeDb, getDb } from '~server/db/client'
-import { seedReferenceData } from '~server/db/seed'
+import {
+  PERSONA_PASSWORD,
+  PERSONAS,
+  seedPersonas,
+  seedReferenceData,
+} from '~server/db/seed'
+import { serverEnv } from '~server/env'
 
 async function main() {
+  const production = serverEnv().NODE_ENV === 'production'
+  const withPersonas = !production || process.argv.includes('--personas')
+
   try {
-    await seedReferenceData(getDb())
+    const db = getDb()
+    await seedReferenceData(db)
     console.log('Reference data is in place.')
+
+    if (!withPersonas) {
+      console.log(
+        'Skipped the demo personas: this is production. Pass --personas to add them to a demo deployment.'
+      )
+      return
+    }
+    if (production) {
+      console.warn(
+        'Adding the demo personas in production. Their password and authenticator secrets are public.'
+      )
+    }
+    await seedPersonas(db, getUserProvisioner())
+    console.log(
+      `The demo personas are in place. They all sign in with the password "${PERSONA_PASSWORD}".`
+    )
+    for (const persona of PERSONAS) {
+      console.log(
+        `  ${persona.email.padEnd(26)} ${persona.roles.join(', ').padEnd(13)} ${
+          persona.authenticator
+            ? `code: pnpm persona:code ${persona.key}`
+            : 'no authenticator yet'
+        }`
+      )
+    }
   } finally {
     await closeDb()
   }

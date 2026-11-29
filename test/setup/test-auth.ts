@@ -1,14 +1,11 @@
-import type { AuthAdapter } from '~server/auth/adapter'
+import type { AuthAdapter, ProvisionUserInput } from '~server/auth/adapter'
 import { createBetterAuthAdapter } from '~server/auth/better-auth/adapter'
 import {
   AUTH_BASE_PATH,
   createBetterAuth,
   type BetterAuth,
 } from '~server/auth/better-auth/auth'
-import {
-  provisionUser,
-  type ProvisionUserInput,
-} from '~server/auth/better-auth/provision'
+import { provisionUser } from '~server/auth/better-auth/provision'
 import { totpCode, totpStep } from '~server/auth/better-auth/totp'
 
 import type { TestDb } from './test-db'

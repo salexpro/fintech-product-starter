@@ -3,11 +3,16 @@ import 'server-only'
 import { getDb } from '~server/db/client'
 import { serverEnv } from '~server/env'
 
-import type { AuthAdapter } from './adapter'
+import {
+  AuthNotConfiguredError,
+  type AuthAdapter,
+  type UserProvisioner,
+} from './adapter'
 import { createAuth0Adapter } from './adapters/auth0'
 import { createClerkAdapter } from './adapters/clerk'
 import { createBetterAuthAdapter } from './better-auth/adapter'
 import { getBetterAuth } from './better-auth/auth'
+import { provisionUser } from './better-auth/provision'
 import type { AuthProvider } from './provider'
 
 export * from './adapter'
@@ -33,4 +38,18 @@ export function getAuthAdapter(
     cached = { provider, adapter: adapters[provider]() }
   }
   return cached.adapter
+}
+
+/**
+ * How the seed creates its users with the selected provider. A hosted
+ * provider keeps its users elsewhere, so there the demo users are made
+ * in its dashboard and this throws.
+ */
+export function getUserProvisioner(
+  provider: AuthProvider = serverEnv().AUTH_PROVIDER
+): UserProvisioner {
+  if (provider !== 'better-auth') {
+    throw new AuthNotConfiguredError(provider, 'provisionUser')
+  }
+  return (db, input) => provisionUser(getBetterAuth(), db, input)
 }

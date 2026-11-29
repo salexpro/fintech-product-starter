@@ -2,12 +2,14 @@ import 'server-only'
 
 import { sql } from 'drizzle-orm'
 
+import type { Role } from '~domain/authz/roles'
 import { ASSETS, INSTRUMENTS } from '~domain/money/assets'
 import { OUTBOX_PAUSED_SWITCH } from '~domain/outbox/events'
-
+import type { UserProvisioner } from '~server/auth/adapter'
+import { setRoles } from '~server/authz/roles'
 import { ensurePlatformAccounts } from '~server/ledger/accounts'
 
-import type { Executor } from './client'
+import { withTx, type Db, type Executor } from './client'
 import { assets, instruments, systemSwitches } from './schema'
 
 /**
@@ -65,4 +67,108 @@ export async function seedReferenceData(db: Executor) {
     .insert(systemSwitches)
     .values({ key: OUTBOX_PAUSED_SWITCH, value: false })
     .onConflictDoNothing()
+}
+
+/**
+ * The people of the demo. All five are made up, and so are their
+ * credentials: one public password, and authenticator secrets anyone
+ * can work out from this file. They exist so that every role can be
+ * tried on a laptop. Never seed them into a database that holds real
+ * accounts.
+ */
+export interface Persona {
+  /** Short name, for `pnpm persona:code <key>`. */
+  key: string
+  id: string
+  name: string
+  email: string
+  roles: readonly Role[]
+  /** Whether the persona starts with an authenticator app set up. */
+  authenticator: boolean
+  about: string
+}
+
+export const PERSONAS: readonly Persona[] = [
+  {
+    key: 'jordan',
+    id: 'persona_jordan_lee',
+    name: 'Jordan Lee',
+    email: 'jordan.lee@example.org',
+    roles: ['customer'],
+    authenticator: true,
+    about: 'A customer with an authenticator app',
+  },
+  {
+    key: 'sam',
+    id: 'persona_sam_patel',
+    name: 'Sam Patel',
+    email: 'sam.patel@example.org',
+    roles: ['customer'],
+    authenticator: false,
+    about: 'A new customer who has not set up a second factor',
+  },
+  {
+    key: 'riley',
+    id: 'persona_riley_chen',
+    name: 'Riley Chen',
+    email: 'riley.chen@example.org',
+    roles: ['ops_reviewer'],
+    authenticator: true,
+    about: 'Ops staff who review',
+  },
+  {
+    key: 'morgan',
+    id: 'persona_morgan_diaz',
+    name: 'Morgan Diaz',
+    email: 'morgan.diaz@example.org',
+    roles: ['ops_admin'],
+    authenticator: true,
+    about: 'Ops staff who can also change roles',
+  },
+  {
+    key: 'avery',
+    id: 'persona_avery_kim',
+    name: 'Avery Kim',
+    email: 'avery.kim@example.org',
+    roles: ['auditor'],
+    authenticator: true,
+    about: 'An auditor with read-only access',
+  },
+]
+
+/** The password of every persona. Public on purpose. */
+export const PERSONA_PASSWORD = 'demo-demo-demo-demo'
+
+/** The authenticator secret of a persona. Public on purpose. */
+export function personaTotpSecret(persona: Pick<Persona, 'key'>): string {
+  return `demo-authenticator-${persona.key}`
+}
+
+/**
+ * Creates the personas with their roles, or puts existing ones back in
+ * line. Safe to run again: the same input gives the same users, and a
+ * run that finds everything in place writes nothing new.
+ *
+ * A persona that starts without an authenticator keeps whatever second
+ * factor it has, so trying the enrolment by hand survives a re-seed.
+ */
+export async function seedPersonas(db: Db, provision: UserProvisioner) {
+  for (const persona of PERSONAS) {
+    await withTx(db, async (tx) => {
+      await provision(tx, {
+        id: persona.id,
+        email: persona.email,
+        name: persona.name,
+        password: PERSONA_PASSWORD,
+        ...(persona.authenticator
+          ? { totpSecret: personaTotpSecret(persona) }
+          : {}),
+      })
+      await setRoles(tx, {
+        userId: persona.id,
+        roles: persona.roles,
+        grantedBy: 'system',
+      })
+    })
+  }
 }
