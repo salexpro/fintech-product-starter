@@ -18,6 +18,11 @@ type Story = StoryObj<typeof meta>
 export const Default: Story = {}
 
 export const AllStatuses: Story = {
+  parameters: {
+    percy: {
+      additionalSnapshots: [{ suffix: ' (dark)', globals: { theme: 'dark' } }],
+    },
+  },
   render: () => (
     <div className="flex flex-wrap items-center gap-2">
       {STATUS_PILL_STATUSES.map((status) => (

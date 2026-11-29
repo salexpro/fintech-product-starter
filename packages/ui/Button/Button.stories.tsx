@@ -23,6 +23,11 @@ type Story = StoryObj<typeof meta>
 export const Primary: Story = {}
 
 export const Variants: Story = {
+  parameters: {
+    percy: {
+      additionalSnapshots: [{ suffix: ' (dark)', globals: { theme: 'dark' } }],
+    },
+  },
   render: (args) => (
     <div className="flex flex-wrap items-center gap-3">
       <Button {...args} variant="primary">

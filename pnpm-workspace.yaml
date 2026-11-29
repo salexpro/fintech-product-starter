@@ -70,3 +70,9 @@ ignoredBuiltDependencies:
   # Its postinstall only checks and caches the native binary; esbuild finds
   # the binary from its platform package without it.
   - esbuild
+  # Downloads a browser at install time; Percy fetches it on first use
+  # instead, and only in the Percy workflow.
+  - '@percy/core'
+  # Print a setup banner and a version warning; nothing to build
+  - '@percy/storybook'
+  - protobufjs

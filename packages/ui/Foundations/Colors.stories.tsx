@@ -88,4 +88,11 @@ type Story = StoryObj<typeof meta>
 export const PrimitiveRamps: Story = { render: () => <Ramps /> }
 
 /** Semantic tokens. These switch with the theme toolbar. */
-export const SemanticTokens: Story = { render: () => <Semantic /> }
+export const SemanticTokens: Story = {
+  render: () => <Semantic />,
+  parameters: {
+    percy: {
+      additionalSnapshots: [{ suffix: ' (dark)', globals: { theme: 'dark' } }],
+    },
+  },
+}

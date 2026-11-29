@@ -57,7 +57,12 @@ export const Default: Story = {
 
 /** Open on load, as it looks on screen. */
 export const Open: Story = {
-  parameters: { layout: 'fullscreen' },
+  parameters: {
+    layout: 'fullscreen',
+    percy: {
+      additionalSnapshots: [{ suffix: ' (dark)', globals: { theme: 'dark' } }],
+    },
+  },
   render: () => (
     <div className="min-h-[32rem]">
       <Dialog defaultOpen>

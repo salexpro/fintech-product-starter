@@ -1,3 +1,12 @@
+# Landing page snapshots (percy snapshot snapshots.yml)
 version: 2
 snapshot:
   widths: [375, 768, 1440]
+  # Capture the server-rendered HTML without running the page's JavaScript.
+  # A hydrated Next.js page prefetches every visible link, and those
+  # streaming requests stall Percy's capture. Percy renders snapshots with
+  # JavaScript off anyway, so the screenshots are the same.
+  cliEnableJavaScript: false
+discovery:
+  # The runner has 2 cores
+  concurrency: 2

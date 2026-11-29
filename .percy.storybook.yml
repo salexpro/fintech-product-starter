@@ -1,0 +1,19 @@
+# Storybook snapshots (percy storybook)
+version: 2
+snapshot:
+  # Components are not page layouts, so one width is enough. Stories that
+  # need a phone width set it themselves.
+  widths: [1280]
+discovery:
+  concurrency: 2
+storybook:
+  # Stories that only show a trigger button; their open versions are
+  # snapshotted as separate stories.
+  exclude:
+    - 'Components/Dialog: Default'
+    - 'Components/Popover: Default'
+    - 'Components/Tooltip: Default'
+    - 'Components/Toast: Kinds'
+    - 'Components/ConfirmDialog: Slow Confirm'
+    - 'Components/ConfirmDialog: Failed Confirm'
+    - 'Components/Pagination: Interactive'

@@ -31,6 +31,11 @@ type Story = StoryObj<typeof meta>
 export const Info: Story = {}
 
 export const Tones: Story = {
+  parameters: {
+    percy: {
+      additionalSnapshots: [{ suffix: ' (dark)', globals: { theme: 'dark' } }],
+    },
+  },
   render: () => (
     <div className="flex flex-col gap-3">
       <InfoCard tone="neutral" title="Neutral">
