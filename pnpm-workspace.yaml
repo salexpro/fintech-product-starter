@@ -1,3 +1,20 @@
+# The Next.js app lives at the root. Shared code lives in packages/*.
+packages:
+  - 'packages/*'
+
+# One version of each shared dependency for the whole workspace. Packages
+# refer to these with "catalog:" instead of a version range.
+catalog:
+  # Framework
+  react: ^19.3.1
+  react-dom: ^19.3.1
+  '@types/react': ^19.3.0
+  '@types/react-dom': ^19.3.0
+
+  # Language
+  typescript: ^6.0.3
+  '@types/node': ^24.10.0
+
 # Supply-chain settings. pnpm reads these for every install, locally and
 # in CI.
 
