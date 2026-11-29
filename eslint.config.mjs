@@ -1,16 +1,18 @@
-import globals from 'globals'
-import reactPlugin from 'eslint-plugin-react'
+import { defineConfig, globalIgnores } from 'eslint/config'
+import { fixupConfigRules, fixupPluginRules } from '@eslint/compat'
+import eslint from '@eslint/js'
 import nextPlugin from '@next/eslint-plugin-next'
-import hooksPlugin from 'eslint-plugin-react-hooks'
 import eslintConfigPrettier from 'eslint-config-prettier'
 import jsxA11y from 'eslint-plugin-jsx-a11y'
-import eslint from '@eslint/js'
+import reactPlugin from 'eslint-plugin-react'
+import hooksPlugin from 'eslint-plugin-react-hooks'
+import globals from 'globals'
 import tseslint from 'typescript-eslint'
 
-export default tseslint.config(
-  // Global
+export default defineConfig(
+  globalIgnores(['.next/', 'next-env.d.ts', 'coverage/']),
   {
-    files: ['**/*.{js,jsx,ts,tsx}'],
+    files: ['**/*.{js,mjs,cjs,jsx,ts,tsx}'],
     languageOptions: {
       globals: {
         ...globals.browser,
@@ -23,22 +25,13 @@ export default tseslint.config(
       },
     },
   },
-  {
-    ignores: [
-      '**/node_modules',
-      'eslint.config.mjs',
-      '.nano-staged.js',
-      '**/next.config.js',
-      'commitlint.config.js',
-    ],
-  },
   eslint.configs.recommended,
-  ...tseslint.configs.recommended,
-  reactPlugin.configs.flat.recommended,
-  eslintConfigPrettier,
+  tseslint.configs.recommended,
+  // eslint-plugin-react still calls context APIs that ESLint 10 removed
+  fixupConfigRules(reactPlugin.configs.flat.recommended),
   {
     plugins: {
-      react: reactPlugin,
+      react: fixupPluginRules(reactPlugin),
     },
     rules: {
       ...reactPlugin.configs['jsx-runtime'].rules,
@@ -50,7 +43,7 @@ export default tseslint.config(
     },
   },
   {
-    files: ['**/*.{js,jsx,ts,tsx}'],
+    files: ['**/*.{js,mjs,cjs,jsx,ts,tsx}'],
     plugins: {
       'react-hooks': hooksPlugin,
     },
@@ -58,6 +51,7 @@ export default tseslint.config(
   },
   jsxA11y.flatConfigs.recommended,
   {
+    files: ['**/*.{js,mjs,cjs,jsx,ts,tsx}'],
     plugins: {
       '@next/next': nextPlugin,
     },
@@ -66,6 +60,7 @@ export default tseslint.config(
       ...nextPlugin.configs['core-web-vitals'].rules,
     },
   },
+  eslintConfigPrettier,
   {
     rules: {
       'jsx-a11y/anchor-is-valid': [
@@ -82,7 +77,6 @@ export default tseslint.config(
       'react/prop-types': 0,
       'react/no-unescaped-entities': 0,
       '@typescript-eslint/explicit-module-boundary-types': 'off',
-      '@typescript-eslint/no-var-requires': 'off',
       '@typescript-eslint/no-require-imports': 'off',
       '@typescript-eslint/ban-ts-comment': [
         'error',
@@ -91,7 +85,6 @@ export default tseslint.config(
           'ts-ignore': false,
         },
       ],
-      'import/prefer-default-export': 'off',
 
       '@typescript-eslint/naming-convention': [
         'warn',

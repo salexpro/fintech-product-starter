@@ -41,6 +41,11 @@
     {
       "groupName": "stylelint packages",
       "matchPackageNames": ["stylelint{/,}**"]
+    },
+    {
+      "description": "TypeScript 7 (the native compiler) lacks the JS API that next build calls. Lift this once Next.js supports it.",
+      "matchPackageNames": ["typescript"],
+      "allowedVersions": "<7"
     }
   ]
 }

@@ -1,10 +1,18 @@
-/**
- * @type {import('next').NextConfig}
- **/
+import type { NextConfig } from 'next'
+import bundleAnalyzer from '@next/bundle-analyzer'
 
-const withBundleAnalyzer = require('@next/bundle-analyzer')
+const withBundleAnalyzer = bundleAnalyzer({
+  enabled: process.env.ANALYZE === 'true',
+})
 
-const nextConfig = {
+type Rule = {
+  test?: RegExp
+  issuer?: unknown
+  resourceQuery?: { not: RegExp[] }
+  exclude?: RegExp
+}
+
+const nextConfig: NextConfig = {
   trailingSlash: false,
   images: {
     formats: ['image/avif', 'image/webp'],
@@ -38,9 +46,9 @@ const nextConfig = {
 
   webpack(config) {
     // Grab the existing rule that handles SVG imports
-    const fileLoaderRule = config.module.rules.find((rule) =>
+    const fileLoaderRule = config.module.rules.find((rule: Rule) =>
       rule.test?.test?.('.svg')
-    )
+    ) as Rule
 
     config.module.rules.push(
       // Reapply the existing rule, but only for svg imports ending in ?url
@@ -53,7 +61,9 @@ const nextConfig = {
       {
         test: /\.svg$/i,
         issuer: fileLoaderRule.issuer,
-        resourceQuery: { not: [...fileLoaderRule.resourceQuery.not, /url/] }, // exclude if *.svg?url
+        resourceQuery: {
+          not: [...(fileLoaderRule.resourceQuery?.not ?? []), /url/],
+        },
         use: [
           {
             loader: '@svgr/webpack',
@@ -75,6 +85,4 @@ const nextConfig = {
   },
 }
 
-module.exports = withBundleAnalyzer({
-  enabled: process.env.ANALYZE === 'true',
-})(nextConfig)
+export default withBundleAnalyzer(nextConfig)
