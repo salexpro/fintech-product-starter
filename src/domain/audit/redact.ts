@@ -7,6 +7,10 @@
  * of separators, it contains one of the words below or equals one of the
  * short ones. `accessToken`, `access_token` and `x-api-key` all match.
  */
+import type { Json } from '../shared/json'
+
+export type { Json }
+
 export const REDACTED = '[redacted]'
 
 // A key that contains any of these is redacted
@@ -56,10 +60,6 @@ export function isSensitiveKey(key: string): boolean {
     SENSITIVE_PARTS.some((part) => normal.includes(part))
   )
 }
-
-/** JSON values, which is what redact returns. */
-export type Json =
-  string | number | boolean | null | Json[] | { [key: string]: Json }
 
 function walk(value: unknown, depth: number, seen: WeakSet<object>): Json {
   if (value === null || value === undefined) return null

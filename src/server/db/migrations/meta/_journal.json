@@ -43,6 +43,13 @@
       "when": 1795925623854,
       "tag": "0005_outbox",
       "breakpoints": true
+    },
+    {
+      "idx": 6,
+      "version": "7",
+      "when": 1795927832736,
+      "tag": "0006_idempotency",
+      "breakpoints": true
     }
   ]
 }

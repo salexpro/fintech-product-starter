@@ -248,6 +248,9 @@ Consequences:
 - **Journals on the same rows queue up.** They lock balance rows in one
   fixed order, so they wait for each other instead of deadlocking.
 
+The ledger hash is the last of four idempotency layers. See
+[ADR 0005](adr/0005-four-layer-idempotency.md).
+
 ## Checking the ledger
 
 `health(db)` compares the ledger with its own history and returns three
