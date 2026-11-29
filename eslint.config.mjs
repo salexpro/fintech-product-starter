@@ -1,15 +1,22 @@
 import { defineConfig, globalIgnores } from 'eslint/config'
-import { fixupConfigRules, fixupPluginRules } from '@eslint/compat'
+import {
+  fixupConfigRules,
+  fixupPluginRules,
+  includeIgnoreFile,
+} from '@eslint/compat'
 import eslint from '@eslint/js'
 import nextPlugin from '@next/eslint-plugin-next'
 import eslintConfigPrettier from 'eslint-config-prettier'
 import jsxA11y from 'eslint-plugin-jsx-a11y'
 import reactPlugin from 'eslint-plugin-react'
 import hooksPlugin from 'eslint-plugin-react-hooks'
+import storybook from 'eslint-plugin-storybook'
 import globals from 'globals'
 import tseslint from 'typescript-eslint'
+import { fileURLToPath } from 'node:url'
 
 export default defineConfig(
+  includeIgnoreFile(fileURLToPath(new URL('.gitignore', import.meta.url))),
   globalIgnores(['.next/', 'next-env.d.ts', 'coverage/']),
   {
     files: ['**/*.{js,mjs,cjs,jsx,ts,tsx}'],
@@ -60,6 +67,7 @@ export default defineConfig(
       ...nextPlugin.configs['core-web-vitals'].rules,
     },
   },
+  storybook.configs['flat/recommended'],
   eslintConfigPrettier,
   {
     rules: {

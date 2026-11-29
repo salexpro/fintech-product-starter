@@ -1,2 +1,6 @@
 @import 'tailwindcss';
 @import '@acme/design-tokens';
+
+/* Generate the classes the UI kit uses, but not the ones only its stories use */
+@source '../../packages/ui';
+@source not '../../packages/ui/**/*.stories.tsx';

@@ -2,6 +2,8 @@ import type { NextConfig } from 'next'
 
 const nextConfig: NextConfig = {
   trailingSlash: false,
+  // Workspace packages ship TypeScript source
+  transpilePackages: ['@acme/ui'],
   images: {
     formats: ['image/avif', 'image/webp'],
   },

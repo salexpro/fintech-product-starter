@@ -1,0 +1,40 @@
+# @acme/ui
+
+React components for Acme products, built on `@acme/design-tokens`.
+
+```tsx
+import { Button, Field, Input } from '@acme/ui'
+```
+
+Run Storybook with `pnpm storybook` from the repo root (port 6006), or
+build it with `pnpm build-storybook`.
+
+## Conventions
+
+- **One folder per component.** `Button/Button.tsx`, `Button/Button.stories.tsx`
+  and `Button/index.ts`. Tests sit next to them as `Button.test.tsx`. The
+  root `index.ts` re-exports every folder.
+- **Variants through CVA.** Visual options (`variant`, `size`, `tone`) are
+  `class-variance-authority` variants, and the variants object is exported
+  for reuse (`buttonVariants`).
+- **Tokens only.** Use semantic token classes such as `bg-surface`,
+  `text-fg-muted`, `border-border-strong`, `bg-brand` and `text-danger-100`.
+  No hex values, no primitive ramps (`primary-60`) and no Tailwind default
+  colours, which are switched off anyway. A colour that is missing is a
+  token to add in `@acme/design-tokens`, not a one-off in a component.
+- **Class names through `cn`.** It merges `className` overrides and knows
+  the custom type, radius and shadow scales.
+- **Radix for behaviour.** Dialog, Popover, Tooltip, Select, Switch,
+  Checkbox, Tabs, RadioGroup and Avatar wrap Radix primitives, which bring
+  focus management, keyboard support and ARIA.
+- **Icons from `lucide-react`.**
+- **Accessible by default.** Icon-only buttons require `aria-label`; form
+  controls inside `Field` get their label, hint and error wired through
+  `id` and `aria-describedby`; motion uses the `motion-safe:` variant.
+- **Stories are required.** Every component has stories for each variant
+  and state (default, hover-free states such as disabled, loading, error,
+  empty). Storybook's accessibility panel fails on violations, and Percy
+  snapshots the built Storybook.
+- **No app or domain imports.** The kit knows nothing about Next.js, the
+  API or money rules. Money and security components (AmountInput,
+  StepUpButton and the like) arrive with the features that need them.

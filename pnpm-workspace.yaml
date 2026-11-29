@@ -19,6 +19,32 @@ catalog:
   tailwindcss: ^4.3.5
   '@tailwindcss/postcss': ^4.3.5
   '@tailwindcss/vite': ^4.3.5
+  class-variance-authority: ^0.7.1
+  clsx: ^2.1.1
+  tailwind-merge: ^3.7.1
+
+  # UI primitives and icons
+  '@radix-ui/react-avatar': ^1.3.1
+  '@radix-ui/react-checkbox': ^1.4.1
+  '@radix-ui/react-dialog': ^1.3.1
+  '@radix-ui/react-popover': ^1.3.1
+  '@radix-ui/react-radio-group': ^1.5.1
+  '@radix-ui/react-select': ^2.4.1
+  '@radix-ui/react-slot': ^1.5.0
+  '@radix-ui/react-switch': ^1.4.1
+  '@radix-ui/react-tabs': ^1.2.1
+  '@radix-ui/react-tooltip': ^1.4.1
+  lucide-react: ^1.77.0
+  sonner: ^2.0.8
+
+  # Storybook and its build
+  storybook: ^10.6.8
+  '@storybook/react-vite': ^10.6.8
+  '@storybook/addon-a11y': ^10.6.8
+  '@storybook/addon-docs': ^10.6.8
+  '@storybook/addon-themes': ^10.6.8
+  eslint-plugin-storybook: ^10.6.8
+  vite: ^8.3.8
 
 # Supply-chain settings. pnpm reads these for every install, locally and
 # in CI.
@@ -34,4 +60,7 @@ minimumReleaseAge: 10080
 # ignoredBuiltDependencies instead.
 strictDepBuilds: true
 onlyBuiltDependencies: []
-ignoredBuiltDependencies: []
+ignoredBuiltDependencies:
+  # Its postinstall only checks and caches the native binary; esbuild finds
+  # the binary from its platform package without it.
+  - esbuild
