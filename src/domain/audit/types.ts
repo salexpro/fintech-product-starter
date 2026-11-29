@@ -46,6 +46,11 @@ export type AuditTrigger = (typeof AUDIT_TRIGGERS)[number]
  * here, so the full list of audited operations is in one place.
  */
 export const AUDIT_ACTIONS = [
+  'auth.sessions.revoked',
+  'auth.step_up.bypassed',
+  'auth.step_up.failed',
+  'auth.step_up.verified',
+  'authz.roles.changed',
   'ledger.account.opened',
   'ledger.journal.posted',
   'ledger.journal.reverted',
@@ -57,10 +62,13 @@ export type AuditAction = (typeof AUDIT_ACTIONS)[number]
 
 /** The kind of record the action touched. */
 export const AUDIT_ENTITY_TYPES = [
+  'api_operation',
   'ledger_account',
   'ledger_journal',
   'outbox_event',
+  'step_up_grant',
   'system_switch',
+  'user',
 ] as const
 export type AuditEntityType = (typeof AUDIT_ENTITY_TYPES)[number]
 
