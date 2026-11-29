@@ -1,4 +1,4 @@
-import { render, screen } from '@testing-library/react'
+import { fireEvent, render, screen } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { describe, expect, it, vi } from 'vitest'
 
@@ -39,5 +39,30 @@ describe('Button', () => {
     render(<Button onClick={onClick}>Send money</Button>)
     await userEvent.click(screen.getByRole('button', { name: 'Send money' }))
     expect(onClick).toHaveBeenCalledOnce()
+  })
+
+  it('passes onClick and loading on to a child rendered with asChild', async () => {
+    const onClick = vi.fn()
+    const link = () => screen.getByRole('link', { name: 'See pricing' })
+    const { rerender } = render(
+      <Button asChild onClick={onClick}>
+        <a href="#pricing">See pricing</a>
+      </Button>
+    )
+    await userEvent.click(link())
+    expect(onClick).toHaveBeenCalledOnce()
+    expect(link()).not.toHaveAttribute('aria-busy')
+
+    rerender(
+      <Button asChild loading onClick={onClick}>
+        <a href="#pricing">See pricing</a>
+      </Button>
+    )
+    expect(link()).toHaveAttribute('aria-busy', 'true')
+    expect(link()).toHaveAttribute('aria-disabled', 'true')
+    await userEvent.click(link())
+    expect(onClick).toHaveBeenCalledOnce()
+    // fireEvent returns false when the default action was prevented
+    expect(fireEvent.click(link())).toBe(false)
   })
 })

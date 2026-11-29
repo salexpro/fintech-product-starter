@@ -49,9 +49,19 @@ export interface ButtonProps
    * Shows a spinner, keeps the button's width and ignores clicks. Use it
    * while a request is in flight so a second click cannot submit twice.
    * The button stays focusable and keeps its accessible name.
+   *
+   * With `asChild` there is no spinner, and the child keeps its own
+   * content. It still gets aria-busy and aria-disabled, the Button's
+   * onClick is not called, and the click's default action (following a
+   * link, for example) is prevented.
    */
   loading?: boolean
-  /** Render the child element (a link, for example) with button styles. */
+  /**
+   * Render the child element (a link, for example) with button styles.
+   * The Button's onClick and loading apply to it. Pass onClick to the
+   * Button, not to the child: a handler on the child runs first, so
+   * loading cannot hold it back.
+   */
   asChild?: boolean
 }
 
@@ -67,16 +77,6 @@ export function Button({
   children,
   ...props
 }: ButtonProps) {
-  const classes = cn(buttonVariants({ variant, size, fullWidth }), className)
-
-  if (asChild) {
-    return (
-      <Slot className={classes} {...props}>
-        {children}
-      </Slot>
-    )
-  }
-
   const handleClick = (event: MouseEvent<HTMLButtonElement>) => {
     if (loading) {
       event.preventDefault()
@@ -85,15 +85,25 @@ export function Button({
     onClick?.(event)
   }
 
+  // The same state on a button and on a child rendered with asChild
+  const state = {
+    className: cn(buttonVariants({ variant, size, fullWidth }), className),
+    'aria-busy': loading || undefined,
+    'aria-disabled': loading || props['aria-disabled'],
+    onClick: handleClick,
+  }
+
+  if (asChild) {
+    // Slot takes a single child, so there is no room for the spinner
+    return (
+      <Slot {...props} {...state}>
+        {children}
+      </Slot>
+    )
+  }
+
   return (
-    <button
-      {...props}
-      type={type}
-      className={classes}
-      aria-busy={loading || undefined}
-      aria-disabled={loading || props['aria-disabled']}
-      onClick={handleClick}
-    >
+    <button {...props} {...state} type={type}>
       <span
         className={cn(
           'inline-flex items-center gap-[inherit]',
