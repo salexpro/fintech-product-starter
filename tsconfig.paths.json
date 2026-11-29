@@ -2,6 +2,7 @@
   "compilerOptions": {
     "paths": {
       "~icons/*": ["./src/assets/icons/*"],
+      "~test/*": ["./test/*"],
       "~*": ["./src/*"]
     }
   }

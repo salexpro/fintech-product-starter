@@ -76,6 +76,10 @@ ignoredBuiltDependencies:
   # Print a setup banner and a version warning; nothing to build
   - '@percy/storybook'
   - protobufjs
+  # Optional native speed-ups for the SSH client inside testcontainers.
+  # It falls back to JavaScript, and only Docker over SSH would use it.
+  - cpu-features
+  - ssh2
 
 # Patched versions of transitive dev dependencies with known advisories.
 # All come from tooling (the Percy CLI, Storybook's docgen plugin and
