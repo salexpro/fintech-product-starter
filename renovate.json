@@ -17,10 +17,16 @@
       "matchPackageNames": [
         "next",
         "better-auth",
+        "@better-auth/**",
         "drizzle-orm",
         "drizzle-kit"
       ],
       "automerge": false
+    },
+    {
+      "description": "The step-up check uses the same OTP code as Better Auth, so the two move together.",
+      "matchPackageNames": ["better-auth", "@better-auth/**"],
+      "groupName": "better-auth"
     },
     {
       "matchPackageNames": ["@types/react", "@types/react-dom", "react{/,}**"],
