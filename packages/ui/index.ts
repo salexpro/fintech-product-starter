@@ -33,3 +33,11 @@ export * from './ContentState'
 export * from './EmptyState'
 export * from './Skeleton'
 export * from './Toast'
+
+// Navigation and overlays
+export * from './ConfirmDialog'
+export * from './Dialog'
+export * from './Pagination'
+export * from './Popover'
+export * from './Tabs'
+export * from './Tooltip'
