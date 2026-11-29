@@ -134,7 +134,10 @@ device does not inherit it.
   or another, is refused. Two protected actions inside the same 30
   seconds therefore need two codes.
 - A user can try ten times in ten minutes. Each failed try writes an
-  audit row.
+  audit row. This route is the only place a signed-in user can try a
+  code: the auth provider's own endpoints for checking a code, showing
+  the authenticator secret or turning the second factor off are not
+  served (see [ADR 0008](adr/0008-auth-behind-an-adapter.md)).
 - Evidence from a hosted provider can be minutes old when it arrives. A
   grant counts from the verification, so evidence that is older than the
   window of the scope gives nothing.

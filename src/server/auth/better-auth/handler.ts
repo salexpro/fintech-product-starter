@@ -11,6 +11,8 @@ import { getBetterAuth } from './auth'
  * Serves Better Auth's own endpoints under /api/auth: sign-in, sign-out,
  * the second factor at sign-in and enrolment. These are the only routes
  * not built with defineRoute, because Better Auth owns their contract.
+ * Better Auth has many more endpoints. The closed list in
+ * served-endpoints.ts keeps every other one unreachable.
  *
  * With another provider selected they do not exist. Without a database
  * they answer 503, like every route that needs one.

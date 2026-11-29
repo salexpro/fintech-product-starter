@@ -2,7 +2,7 @@ import { eq } from 'drizzle-orm'
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 
 import { SESSION_COOKIE_NAMES } from '~lib/auth/session-cookie'
-import { authSession, authTwoFactor, authUser } from '~server/db/schema'
+import { authSession, authUser } from '~server/db/schema'
 import {
   callAuth,
   cookiesOf,
@@ -18,8 +18,12 @@ import { createTestDb, type TestDb } from '~test/setup/test-db'
 // /two-factor/verify-totp do when the caller already has a session, and
 // can step-up use it as a plain "is this code right" check?
 //
-// These tests pin what the installed version does. If an upgrade changes
-// one of them, read the ADR again before changing the test.
+// It cannot. For a user with a confirmed authenticator it answered right
+// or wrong with no count of wrong tries and no memory of used codes. The
+// app now refuses that caller (served-endpoints.ts and its test), so
+// what is left to pin here is the one in-session use the app keeps:
+// confirming enrolment. If an upgrade changes it, read the ADR again
+// before changing the test.
 
 let t: TestDb
 let testAuth: TestAuth
@@ -43,72 +47,6 @@ const setsSessionCookie = (response: Response) =>
     .some((cookie) =>
       SESSION_COOKIE_NAMES.some((name) => cookie.startsWith(`${name}=`))
     )
-
-describe('verify-totp inside a session, for an enrolled user', () => {
-  it('keeps the session: no new row, no new cookie', async () => {
-    const user = await createTestUser(testAuth, t, { totpSecret: 'spike-a' })
-    const cookie = await signIn(testAuth, user)
-    const before = await sessionsOf(user.id)
-    expect(before).toHaveLength(1)
-
-    const response = await callAuth(testAuth, '/two-factor/verify-totp', {
-      cookie,
-      body: { code: await currentTotp('spike-a') },
-    })
-
-    expect(response.status).toBe(200)
-    expect(setsSessionCookie(response)).toBe(false)
-    expect(await sessionsOf(user.id)).toEqual(before)
-  })
-
-  it('answers with the session token, which a check has no need to send', async () => {
-    const user = await createTestUser(testAuth, t, { totpSecret: 'spike-b' })
-    const cookie = await signIn(testAuth, user)
-    const [session] = await sessionsOf(user.id)
-
-    const response = await callAuth(testAuth, '/two-factor/verify-totp', {
-      cookie,
-      body: { code: await currentTotp('spike-b') },
-    })
-
-    expect(await response.json()).toMatchObject({ token: session.token })
-  })
-
-  it('accepts the same code a second time', async () => {
-    const user = await createTestUser(testAuth, t, { totpSecret: 'spike-c' })
-    const cookie = await signIn(testAuth, user)
-    const code = await currentTotp('spike-c')
-
-    for (let attempt = 0; attempt < 2; attempt += 1) {
-      const response = await callAuth(testAuth, '/two-factor/verify-totp', {
-        cookie,
-        body: { code },
-      })
-      expect(response.status).toBe(200)
-    }
-  })
-
-  it('does not count wrong codes toward the lockout', async () => {
-    const user = await createTestUser(testAuth, t, { totpSecret: 'spike-d' })
-    const cookie = await signIn(testAuth, user)
-
-    // More than the ten failures that lock an account at sign-in
-    for (let attempt = 0; attempt < 12; attempt += 1) {
-      const response = await callAuth(testAuth, '/two-factor/verify-totp', {
-        cookie,
-        body: { code: '000000' },
-      })
-      expect(response.status).toBe(401)
-    }
-
-    const [row] = await t.db
-      .select()
-      .from(authTwoFactor)
-      .where(eq(authTwoFactor.userId, user.id))
-    expect(row.failedVerificationCount).toBe(0)
-    expect(row.lockedUntil).toBeNull()
-  })
-})
 
 describe('verify-totp inside a session, for a user who is enrolling', () => {
   it('finishes the enrolment and replaces the session', async () => {

@@ -22,16 +22,17 @@ verification. Better Auth supports all four.
 
 ## Where it lives
 
-| File                                       | What it does                                               |
-| ------------------------------------------ | ---------------------------------------------------------- |
-| `src/server/auth/better-auth/auth.ts`      | The configuration                                          |
-| `src/server/auth/better-auth/adapter.ts`   | The `AuthAdapter` over it                                  |
-| `src/server/auth/better-auth/totp.ts`      | The app's own check of a step-up code                      |
-| `src/server/auth/better-auth/provision.ts` | Creates users for the seed and the tests                   |
-| `src/server/auth/better-auth/handler.ts`   | Serves its endpoints, with a 503 when there is no database |
-| `src/app/api/auth/[...all]/route.ts`       | The route for those endpoints                              |
-| `src/lib/auth/better-auth-client.ts`       | The one file in the browser that calls them                |
-| `src/server/db/schema/auth.ts`             | Its tables, under the `auth_` prefix                       |
+| File                                              | What it does                                               |
+| ------------------------------------------------- | ---------------------------------------------------------- |
+| `src/server/auth/better-auth/auth.ts`             | The configuration                                          |
+| `src/server/auth/better-auth/adapter.ts`          | The `AuthAdapter` over it                                  |
+| `src/server/auth/better-auth/totp.ts`             | The app's own check of a step-up code                      |
+| `src/server/auth/better-auth/provision.ts`        | Creates users for the seed and the tests                   |
+| `src/server/auth/better-auth/handler.ts`          | Serves its endpoints, with a 503 when there is no database |
+| `src/server/auth/better-auth/served-endpoints.ts` | The closed list of its endpoints that are served           |
+| `src/app/api/auth/[...all]/route.ts`              | The route for those endpoints                              |
+| `src/lib/auth/better-auth-client.ts`              | The one file in the browser that calls them                |
+| `src/server/db/schema/auth.ts`                    | Its tables, under the `auth_` prefix                       |
 
 ## Settings
 
@@ -92,8 +93,14 @@ These tests are the ones to watch:
 - `schema.test.ts` asks the installed version which tables and fields it
   expects and compares them with `src/server/db/schema/auth.ts`. A field
   that an upgrade adds fails here, by name.
-- `two-factor-spike.integration.test.ts` pins what the plugin does with
-  a code inside a session. If it changes, read ADR 0008 again.
+- `two-factor-spike.integration.test.ts` pins what the plugin does when
+  enrolment is confirmed inside a session. If it changes, read ADR 0008
+  again.
+- `served-endpoints.integration.test.ts` asks the installed version for
+  every endpoint it has and checks that each one off the closed list
+  answers 404. An endpoint that an upgrade adds is refused until it is
+  listed. If the test fails because a listed endpoint was renamed,
+  update the list in `served-endpoints.ts`.
 - `adapter.integration.test.ts` runs the adapter contract suite and
   signs in through the real endpoints. A new or renamed column shows up
   here as a failed query.

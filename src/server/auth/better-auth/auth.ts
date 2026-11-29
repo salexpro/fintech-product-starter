@@ -19,6 +19,7 @@ import {
 import { authSecret, serverEnv } from '~server/env'
 
 import { localOriginOf } from './local-origin'
+import { servedEndpoints } from './served-endpoints'
 import { TOTP_DIGITS, TOTP_PERIOD_SECONDS } from './totp'
 
 /** Where the Better Auth endpoints are served. */
@@ -56,7 +57,8 @@ export interface BetterAuthConfig {
  * Postgres, tables under the auth_ prefix.
  *
  * It handles sign-in, sign-out and enrolment through its own endpoints
- * (src/app/api/auth). Step-up is not its job: see adapter.ts.
+ * (src/app/api/auth), and serves only those: see served-endpoints.ts.
+ * Step-up is not its job: see adapter.ts.
  */
 export function createBetterAuth(config: BetterAuthConfig) {
   return betterAuth({
@@ -109,6 +111,12 @@ export function createBetterAuth(config: BetterAuthConfig) {
     },
     telemetry: { enabled: false },
     plugins: [
+      // First, so a request for anything the app does not serve stops
+      // before another plugin sees it
+      servedEndpoints({
+        basePath: AUTH_BASE_PATH,
+        signUpEnabled: config.signUpEnabled,
+      }),
       twoFactor({
         issuer: siteConfig.brand,
         totpOptions: { digits: TOTP_DIGITS, period: TOTP_PERIOD_SECONDS },

@@ -62,7 +62,7 @@ caller already has a session, and whether step-up can call it as a plain
 "is this code right" check.
 
 Answered against the installed version (1.7.27) by reading its source
-and by `two-factor-spike.integration.test.ts`, which pins each point:
+and by running each case against it:
 
 | Called inside a session                        | What it does                                 |
 | ---------------------------------------------- | -------------------------------------------- |
@@ -88,12 +88,45 @@ Better Auth stores and compares the code itself
 - It has no effect on the session.
 - Guesses are limited by the route: ten tries per user in ten minutes.
 
+That limit only holds if the route is the only place a code can be
+tried. So the app refuses `/two-factor/verify-totp` for a caller who has
+a session and a confirmed authenticator, with the same answer for a
+right and a wrong code. The endpoint keeps its two real jobs: the code
+at sign-in, where there is no session yet and Better Auth counts wrong
+tries, and the code that confirms enrolment.
+
 The code generator is `@better-auth/utils/otp`, the function Better Auth
 itself calls, so the two can never disagree about what a valid code is.
 It is checked against the test vectors of RFC 6238.
 
 The plan named `@oslojs/otp` for this. npm marks that package and its
 three dependencies as no longer supported, so it was not added.
+
+### Only the endpoints the app uses are served
+
+Better Auth registers many more endpoints than sign-in and enrolment
+need: listing and ending sessions, changing the password, showing the
+authenticator secret again, turning the second factor off, making backup
+codes. Each asks for the session, or the session and the password, and
+nothing more. Served as they are, they are ways around step-up that
+leave no audit row:
+
+- A stolen session could end the owner's other sessions, the one
+  customer action this version puts behind step-up.
+- A stolen session with the password could read the authenticator
+  secret back, or replace the authenticator, and then pass every
+  step-up check.
+
+**Decision: a closed list.** `served-endpoints.ts` names the five
+endpoints the app serves (six with sign-up on), and everything else
+answers 404. A test asks Better Auth for every endpoint it registered
+and checks that each one off the list is refused, so an endpoint that
+an upgrade or a new plugin adds stays closed until someone lists it on
+purpose.
+
+A feature that needs one of the others, such as replacing an
+authenticator, gets its own route behind step-up that calls Better Auth
+on the server. Server calls are not affected by the list.
 
 ## Consequences
 
@@ -111,4 +144,13 @@ three dependencies as no longer supported, so it was not added.
   upgrade that changes how the secret is stored breaks step-up, and the
   contract suite and the spike test are there to say so first.
 - Backup codes, passkeys, password reset and email verification are not
-  wired. Better Auth has them, and they are the next things to add.
+  wired. Better Auth has them, and they are the next things to add. Each
+  one starts by adding its endpoints to the closed list, or by putting
+  them behind a route of the app.
+- A user cannot remove or replace an authenticator yet. Better Auth's
+  own endpoint for it is closed, because the password alone would be
+  enough. It needs a route behind the `security:change` step-up.
+- Better Auth limits its own endpoints by client address, read from
+  `x-forwarded-for`. That is right behind a proxy that overwrites the
+  header, as Vercel does. Behind any other proxy, set
+  `advanced.ipAddress` in `auth.ts` to the header that proxy controls.
