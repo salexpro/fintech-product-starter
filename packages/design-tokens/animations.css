@@ -1,0 +1,60 @@
+/*
+ * Entry and exit animations for overlays, plus a shake for rejected input.
+ * Components apply them with the motion-safe: variant, so people who ask
+ * for reduced motion do not get them.
+ */
+@theme static {
+  --animate-fade-in: fade-in var(--duration-base) var(--ease-enter);
+  --animate-fade-out: fade-out var(--duration-fast) var(--ease-exit);
+  --animate-zoom-in: zoom-in var(--duration-base) var(--ease-enter);
+  --animate-zoom-out: zoom-out var(--duration-fast) var(--ease-exit);
+  --animate-slide-up: slide-up var(--duration-base) var(--ease-enter);
+  --animate-shake: shake 400ms var(--ease-standard);
+
+  @keyframes fade-in {
+    from {
+      opacity: 0;
+    }
+  }
+
+  @keyframes fade-out {
+    to {
+      opacity: 0;
+    }
+  }
+
+  @keyframes zoom-in {
+    from {
+      opacity: 0;
+      transform: scale(0.96);
+    }
+  }
+
+  @keyframes zoom-out {
+    to {
+      opacity: 0;
+      transform: scale(0.96);
+    }
+  }
+
+  @keyframes slide-up {
+    from {
+      opacity: 0;
+      transform: translateY(0.5rem);
+    }
+  }
+
+  @keyframes shake {
+    0%,
+    100% {
+      transform: translateX(0);
+    }
+    25%,
+    75% {
+      transform: translateX(3px);
+    }
+    50% {
+      transform: translateX(-3px);
+    }
+  }
+}

@@ -8,6 +8,7 @@
     "node": ">=24"
   },
   "dependencies": {
+    "@acme/design-tokens": "workspace:*",
     "@vercel/analytics": "^2.0.1",
     "next": "^16.4.6",
     "react": "catalog:",
@@ -32,6 +33,7 @@
     "@eslint/js": "^10.0.1",
     "@next/eslint-plugin-next": "^16.4.6",
     "@svgr/webpack": "^8.1.0",
+    "@tailwindcss/postcss": "catalog:",
     "@types/node": "catalog:",
     "@types/react": "catalog:",
     "@types/react-dom": "catalog:",
@@ -43,7 +45,10 @@
     "globals": "^17.14.0",
     "husky": "^9.1.7",
     "nano-staged": "^1.0.2",
+    "postcss": "^8.5.6",
     "prettier": "^3.10.1",
+    "prettier-plugin-tailwindcss": "^0.8.0",
+    "tailwindcss": "catalog:",
     "typescript": "catalog:",
     "typescript-eslint": "^8.73.0"
   },

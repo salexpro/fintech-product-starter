@@ -1,0 +1,363 @@
+/*
+ * Acme design tokens for Tailwind CSS v4.
+ *
+ * Three layers:
+ *
+ * 1. Primitive ramps: primary (indigo), secondary (gold) and neutral
+ *    (slate). Steps run from 10 (lightest) to 100 (darkest). They exist to
+ *    build the semantic tokens; components do not use them directly.
+ * 2. Semantic tokens: surfaces, text, borders, brand, accent, status and
+ *    money. These are what components use, and they switch with the theme.
+ * 3. Scales: type, radius, shadow and motion.
+ *
+ * Tailwind's default palette is switched off, so a colour that is not a
+ * token has no utility class.
+ *
+ * Themes: light by default and dark when the system prefers it.
+ * data-theme="light" or data-theme="dark" on <html> forces a theme, and
+ * data-theme="dark" on any other element renders that part dark. The dark
+ * values appear twice below (system preference and forced); a test keeps
+ * the two blocks in sync.
+ */
+
+@custom-variant dark {
+  &:where([data-theme='dark'], [data-theme='dark'] *) {
+    @slot;
+  }
+  @media (prefers-color-scheme: dark) {
+    &:where(:not([data-theme='light'], [data-theme='light'] *)) {
+      @slot;
+    }
+  }
+}
+
+/* 1. Primitive ramps */
+@theme static {
+  --color-*: initial;
+
+  --color-white: oklch(1 0 0);
+  --color-black: oklch(0 0 0);
+
+  --color-primary-10: oklch(0.97 0.02 275);
+  --color-primary-20: oklch(0.93 0.045 275);
+  --color-primary-30: oklch(0.87 0.08 275);
+  --color-primary-40: oklch(0.78 0.12 275);
+  --color-primary-50: oklch(0.66 0.17 275);
+  --color-primary-60: oklch(0.52 0.2 275);
+  --color-primary-70: oklch(0.45 0.19 275);
+  --color-primary-80: oklch(0.38 0.16 275);
+  --color-primary-90: oklch(0.3 0.12 275);
+  --color-primary-100: oklch(0.23 0.08 275);
+
+  --color-secondary-10: oklch(0.98 0.025 85);
+  --color-secondary-20: oklch(0.95 0.05 85);
+  --color-secondary-30: oklch(0.91 0.09 82);
+  --color-secondary-40: oklch(0.86 0.13 80);
+  --color-secondary-50: oklch(0.81 0.15 77);
+  --color-secondary-60: oklch(0.76 0.15 75);
+  --color-secondary-70: oklch(0.66 0.14 70);
+  --color-secondary-80: oklch(0.55 0.12 65);
+  --color-secondary-90: oklch(0.44 0.09 62);
+  --color-secondary-100: oklch(0.33 0.06 60);
+
+  --color-neutral-10: oklch(0.985 0.003 260);
+  --color-neutral-20: oklch(0.965 0.006 260);
+  --color-neutral-30: oklch(0.925 0.01 260);
+  --color-neutral-40: oklch(0.87 0.014 260);
+  --color-neutral-50: oklch(0.66 0.02 260);
+  --color-neutral-60: oklch(0.52 0.024 260);
+  --color-neutral-70: oklch(0.44 0.026 260);
+  --color-neutral-80: oklch(0.32 0.026 260);
+  --color-neutral-90: oklch(0.21 0.02 260);
+  --color-neutral-100: oklch(0.15 0.015 260);
+}
+
+/* 2. Semantic tokens, light theme */
+@theme static {
+  /* Surfaces */
+  --color-canvas: var(--color-neutral-10);
+  --color-surface: var(--color-white);
+  --color-surface-muted: var(--color-neutral-20);
+  --color-surface-hover: color-mix(
+    in oklab,
+    var(--color-neutral-100) 5%,
+    transparent
+  );
+  --color-surface-inverse: var(--color-neutral-100);
+  --color-overlay: color-mix(
+    in oklab,
+    var(--color-neutral-100) 48%,
+    transparent
+  );
+
+  /* Text and icons */
+  --color-fg: var(--color-neutral-100);
+  --color-fg-muted: var(--color-neutral-70);
+  --color-fg-subtle: var(--color-neutral-60);
+  --color-fg-disabled: var(--color-neutral-50);
+  --color-fg-inverse: var(--color-neutral-10);
+
+  /* Lines. border-strong meets 3:1 against surfaces, for form controls. */
+  --color-border: var(--color-neutral-30);
+  --color-border-strong: var(--color-neutral-50);
+  --color-ring: var(--color-primary-50);
+
+  /* Brand (primary ramp): main actions, links, selection */
+  --color-brand: var(--color-primary-60);
+  --color-brand-hover: var(--color-primary-70);
+  --color-brand-subtle: var(--color-primary-10);
+  --color-brand-fg: var(--color-primary-60);
+  --color-fg-on-brand: var(--color-white);
+
+  /* Accent (secondary ramp): highlights, used sparingly */
+  --color-accent: var(--color-secondary-60);
+  --color-accent-subtle: var(--color-secondary-10);
+  --color-accent-fg: var(--color-secondary-80);
+  --color-fg-on-accent: var(--color-neutral-100);
+
+  /* Status. -10 is the light step (backgrounds), -100 the strong step
+     (text, icons, solid fills). */
+  --color-success-10: oklch(0.96 0.04 155);
+  --color-success-100: oklch(0.5 0.12 155);
+  --color-warning-10: oklch(0.965 0.04 80);
+  --color-warning-100: oklch(0.55 0.13 60);
+  --color-danger-10: oklch(0.96 0.03 20);
+  --color-danger-100: oklch(0.53 0.2 25);
+  --color-fg-on-danger: var(--color-white);
+  --color-info-10: oklch(0.96 0.03 240);
+  --color-info-100: oklch(0.52 0.13 245);
+
+  /* Money: gains and losses, never reused for status */
+  --color-positive: oklch(0.5 0.12 160);
+  --color-positive-10: oklch(0.96 0.035 160);
+  --color-negative: oklch(0.53 0.2 25);
+  --color-negative-10: oklch(0.96 0.03 20);
+
+  /* Shadow colours, so shadows follow the theme */
+  --color-shadow-soft: color-mix(
+    in oklab,
+    var(--color-neutral-100) 6%,
+    transparent
+  );
+  --color-shadow-strong: color-mix(
+    in oklab,
+    var(--color-neutral-100) 14%,
+    transparent
+  );
+}
+
+:root,
+[data-theme='light'] {
+  color-scheme: light;
+}
+
+/* Dark theme, following the system. Keep in sync with the block below. */
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme='light']) {
+    color-scheme: dark;
+    --color-canvas: var(--color-neutral-100);
+    --color-surface: var(--color-neutral-90);
+    --color-surface-muted: color-mix(
+      in oklab,
+      var(--color-white) 5%,
+      var(--color-neutral-90)
+    );
+    --color-surface-hover: color-mix(
+      in oklab,
+      var(--color-white) 7%,
+      transparent
+    );
+    --color-surface-inverse: var(--color-neutral-10);
+    --color-overlay: color-mix(in oklab, var(--color-black) 64%, transparent);
+    --color-fg: var(--color-neutral-10);
+    --color-fg-muted: var(--color-neutral-40);
+    --color-fg-subtle: var(--color-neutral-50);
+    --color-fg-disabled: var(--color-neutral-70);
+    --color-fg-inverse: var(--color-neutral-100);
+    --color-border: color-mix(in oklab, var(--color-white) 10%, transparent);
+    --color-border-strong: var(--color-neutral-60);
+    --color-ring: var(--color-primary-40);
+    --color-brand: var(--color-primary-60);
+    --color-brand-hover: var(--color-primary-70);
+    --color-brand-subtle: color-mix(
+      in oklab,
+      var(--color-primary-60) 24%,
+      var(--color-neutral-90)
+    );
+    --color-brand-fg: var(--color-primary-40);
+    --color-fg-on-brand: var(--color-white);
+    --color-accent: var(--color-secondary-60);
+    --color-accent-subtle: color-mix(
+      in oklab,
+      var(--color-secondary-60) 18%,
+      var(--color-neutral-90)
+    );
+    --color-accent-fg: var(--color-secondary-40);
+    --color-fg-on-accent: var(--color-neutral-100);
+    --color-success-10: oklch(0.3 0.06 155);
+    --color-success-100: oklch(0.76 0.15 155);
+    --color-warning-10: oklch(0.31 0.06 70);
+    --color-warning-100: oklch(0.8 0.14 75);
+    --color-danger-10: oklch(0.3 0.07 22);
+    --color-danger-100: oklch(0.71 0.17 22);
+    --color-fg-on-danger: var(--color-neutral-100);
+    --color-info-10: oklch(0.3 0.06 240);
+    --color-info-100: oklch(0.74 0.12 240);
+    --color-positive: oklch(0.77 0.15 160);
+    --color-positive-10: oklch(0.3 0.06 160);
+    --color-negative: oklch(0.71 0.17 22);
+    --color-negative-10: oklch(0.3 0.07 22);
+    --color-shadow-soft: color-mix(
+      in oklab,
+      var(--color-black) 32%,
+      transparent
+    );
+    --color-shadow-strong: color-mix(
+      in oklab,
+      var(--color-black) 56%,
+      transparent
+    );
+  }
+}
+
+/* Dark theme, forced. Keep in sync with the block above. */
+[data-theme='dark'] {
+  color-scheme: dark;
+  --color-canvas: var(--color-neutral-100);
+  --color-surface: var(--color-neutral-90);
+  --color-surface-muted: color-mix(
+    in oklab,
+    var(--color-white) 5%,
+    var(--color-neutral-90)
+  );
+  --color-surface-hover: color-mix(
+    in oklab,
+    var(--color-white) 7%,
+    transparent
+  );
+  --color-surface-inverse: var(--color-neutral-10);
+  --color-overlay: color-mix(in oklab, var(--color-black) 64%, transparent);
+  --color-fg: var(--color-neutral-10);
+  --color-fg-muted: var(--color-neutral-40);
+  --color-fg-subtle: var(--color-neutral-50);
+  --color-fg-disabled: var(--color-neutral-70);
+  --color-fg-inverse: var(--color-neutral-100);
+  --color-border: color-mix(in oklab, var(--color-white) 10%, transparent);
+  --color-border-strong: var(--color-neutral-60);
+  --color-ring: var(--color-primary-40);
+  --color-brand: var(--color-primary-60);
+  --color-brand-hover: var(--color-primary-70);
+  --color-brand-subtle: color-mix(
+    in oklab,
+    var(--color-primary-60) 24%,
+    var(--color-neutral-90)
+  );
+  --color-brand-fg: var(--color-primary-40);
+  --color-fg-on-brand: var(--color-white);
+  --color-accent: var(--color-secondary-60);
+  --color-accent-subtle: color-mix(
+    in oklab,
+    var(--color-secondary-60) 18%,
+    var(--color-neutral-90)
+  );
+  --color-accent-fg: var(--color-secondary-40);
+  --color-fg-on-accent: var(--color-neutral-100);
+  --color-success-10: oklch(0.3 0.06 155);
+  --color-success-100: oklch(0.76 0.15 155);
+  --color-warning-10: oklch(0.31 0.06 70);
+  --color-warning-100: oklch(0.8 0.14 75);
+  --color-danger-10: oklch(0.3 0.07 22);
+  --color-danger-100: oklch(0.71 0.17 22);
+  --color-fg-on-danger: var(--color-neutral-100);
+  --color-info-10: oklch(0.3 0.06 240);
+  --color-info-100: oklch(0.74 0.12 240);
+  --color-positive: oklch(0.77 0.15 160);
+  --color-positive-10: oklch(0.3 0.06 160);
+  --color-negative: oklch(0.71 0.17 22);
+  --color-negative-10: oklch(0.3 0.07 22);
+  --color-shadow-soft: color-mix(in oklab, var(--color-black) 32%, transparent);
+  --color-shadow-strong: color-mix(
+    in oklab,
+    var(--color-black) 56%,
+    transparent
+  );
+}
+
+/* 3. Scales */
+@theme static {
+  /* Type. Each size carries its line height and weight. */
+  --text-display: 3rem;
+  --text-display--line-height: 3.5rem;
+  --text-display--font-weight: 600;
+  --text-display--letter-spacing: -0.025em;
+  --text-h1: 2.25rem;
+  --text-h1--line-height: 2.75rem;
+  --text-h1--font-weight: 600;
+  --text-h1--letter-spacing: -0.02em;
+  --text-h2: 1.75rem;
+  --text-h2--line-height: 2.25rem;
+  --text-h2--font-weight: 600;
+  --text-h2--letter-spacing: -0.015em;
+  --text-h3: 1.375rem;
+  --text-h3--line-height: 1.875rem;
+  --text-h3--font-weight: 600;
+  --text-h4: 1.125rem;
+  --text-h4--line-height: 1.625rem;
+  --text-h4--font-weight: 600;
+  --text-body-lg: 1.125rem;
+  --text-body-lg--line-height: 1.75rem;
+  --text-body: 1rem;
+  --text-body--line-height: 1.5rem;
+  --text-body-sm: 0.875rem;
+  --text-body-sm--line-height: 1.25rem;
+  --text-label: 0.875rem;
+  --text-label--line-height: 1.25rem;
+  --text-label--font-weight: 500;
+  --text-caption: 0.75rem;
+  --text-caption--line-height: 1rem;
+
+  /* Radius */
+  --radius-control: 0.625rem;
+  --radius-card: 1rem;
+  --radius-overlay: 1.25rem;
+  --radius-pill: 9999px;
+
+  /* Shadows */
+  --shadow-card:
+    0 1px 2px var(--color-shadow-soft), 0 1px 3px var(--color-shadow-soft);
+  --shadow-raised:
+    0 2px 4px var(--color-shadow-soft), 0 6px 16px var(--color-shadow-soft);
+  --shadow-overlay:
+    0 8px 24px var(--color-shadow-strong), 0 2px 6px var(--color-shadow-soft);
+
+  /* Motion */
+  --ease-standard: cubic-bezier(0.2, 0, 0, 1);
+  --ease-enter: cubic-bezier(0, 0, 0.2, 1);
+  --ease-exit: cubic-bezier(0.4, 0, 1, 1);
+  --duration-fast: 120ms;
+  --duration-base: 200ms;
+  --duration-slow: 320ms;
+}
+
+/* Smaller headings on narrow screens */
+@media (width < 48rem) {
+  :root {
+    --text-display: 2.25rem;
+    --text-display--line-height: 2.75rem;
+    --text-h1: 1.875rem;
+    --text-h1--line-height: 2.375rem;
+    --text-h2: 1.5rem;
+    --text-h2--line-height: 2rem;
+  }
+}
+
+@layer base {
+  body {
+    background-color: var(--color-canvas);
+    color: var(--color-fg);
+  }
+
+  ::selection {
+    background-color: var(--color-brand-subtle);
+  }
+}

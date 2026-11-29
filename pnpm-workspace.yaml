@@ -15,6 +15,11 @@ catalog:
   typescript: ^6.0.3
   '@types/node': ^24.10.0
 
+  # Styling
+  tailwindcss: ^4.3.5
+  '@tailwindcss/postcss': ^4.3.5
+  '@tailwindcss/vite': ^4.3.5
+
 # Supply-chain settings. pnpm reads these for every install, locally and
 # in CI.
 

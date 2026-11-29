@@ -1,0 +1,25 @@
+/*
+ * Type families: Geist for text and Geist Mono for figures and code.
+ *
+ * The host loads the font files and these tokens pick them up:
+ * - The Next.js app uses next/font, which self-hosts the files and sets
+ *   --font-geist-sans and --font-geist-mono on <html>.
+ * - Storybook imports @fontsource-variable/geist and geist-mono, whose
+ *   families are the fallbacks below.
+ */
+@theme inline {
+  --font-sans:
+    var(--font-geist-sans, 'Geist Variable'), ui-sans-serif, system-ui,
+    sans-serif;
+  --font-mono:
+    var(--font-geist-mono, 'Geist Mono Variable'), ui-monospace, SFMono-Regular,
+    Menlo, monospace;
+}
+
+@layer base {
+  html {
+    -webkit-font-smoothing: antialiased;
+    -moz-osx-font-smoothing: grayscale;
+    text-rendering: optimizeLegibility;
+  }
+}

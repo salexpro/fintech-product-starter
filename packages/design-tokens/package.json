@@ -1,0 +1,19 @@
+{
+  "name": "@acme/design-tokens",
+  "version": "0.0.0",
+  "private": true,
+  "description": "Colour, type, radius, shadow and motion tokens for Tailwind CSS v4",
+  "license": "MIT",
+  "exports": {
+    ".": {
+      "style": "./index.css",
+      "default": "./index.css"
+    },
+    "./theme.css": "./theme.css",
+    "./fonts.css": "./fonts.css",
+    "./animations.css": "./animations.css"
+  },
+  "peerDependencies": {
+    "tailwindcss": "^4.3.0"
+  }
+}
