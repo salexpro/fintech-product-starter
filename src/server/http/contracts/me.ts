@@ -30,6 +30,10 @@ export const getMeContract = defineContract({
         permissions: z.array(permissionSchema),
         credentialKind: z.enum(CREDENTIAL_KINDS),
         sessionExpiresAt: z.iso.datetime(),
+        stepUpEnforced: z.boolean().meta({
+          description:
+            'False while the step-up kill switch is on. Protected routes then ask for no grant, so the interface should not ask for a code before it sends.',
+        }),
       }),
     },
   },

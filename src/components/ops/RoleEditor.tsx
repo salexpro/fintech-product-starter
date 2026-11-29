@@ -14,7 +14,7 @@ import {
   StepUpButton,
 } from '@acme/ui'
 import { ROLE_LABELS, ROLES, roleSchema, type Role } from '~domain/authz/roles'
-import { meQueryKey } from '~components/auth/use-me'
+import { meQueryKey, useMe } from '~components/auth/use-me'
 import { api } from '~lib/api/client'
 import {
   createIdempotencyKeys,
@@ -60,9 +60,13 @@ export function RoleEditor({ user }: { user: UserWithRoles }) {
     stepUpStore.getSnapshot
   )
 
+  const me = useMe()
   const form = useStepUpForm({
     schema: formSchema,
     scope,
+    // While the kill switch is on the server asks for no grant, so the
+    // form does not ask for a code either
+    enforced: me.data?.stepUpEnforced ?? true,
     submit: ({ role }) => {
       const request = { roles: role === NO_ROLE ? [] : [role] }
       return sendWithIdempotencyKey(keys, request, async (header) => {

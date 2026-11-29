@@ -418,7 +418,49 @@ describe('GET /api/v1/me', () => {
       permissions: ['ops:console:access', 'ops:users:read', 'ops:roles:assign'],
       credentialKind: 'session',
       sessionExpiresAt: expect.stringMatching(/^\d{4}-\d{2}-\d{2}T/),
+      stepUpEnforced: true,
     })
+  })
+
+  it('says so while the step-up kill switch is on, and the routes stop asking', async () => {
+    const admin = await person(['ops_admin'])
+    const target = await person()
+    const runtime = {
+      databaseConfigured: true,
+      db: t.db,
+      auth: testAuth.adapter,
+      now: () => clock,
+    }
+    setRouteRuntime({ ...runtime, stepUpEnforcement: 'off' })
+    try {
+      const me = await call('getMe', { cookie: admin.cookie })
+      expect(await me.json()).toMatchObject({ stepUpEnforced: false })
+
+      // No grant, and the change goes through, with a critical audit row
+      const changed = await call('assignRoles', {
+        cookie: admin.cookie,
+        params: { userId: target.id },
+        body: { roles: ['auditor'] },
+      })
+      expect(changed.status).toBe(200)
+      const [bypass] = await t.db
+        .select()
+        .from(auditLog)
+        .where(
+          and(
+            eq(auditLog.action, 'auth.step_up.bypassed'),
+            eq(auditLog.actorId, admin.id)
+          )
+        )
+      expect(bypass).toMatchObject({
+        severity: 'critical',
+        actorType: 'operator',
+        entityId: 'assignRoles',
+        after: { scope: 'ops:role:assign' },
+      })
+    } finally {
+      setRouteRuntime({ ...runtime, stepUpEnforcement: 'on' })
+    }
   })
 
   it('works for a user with no roles', async () => {

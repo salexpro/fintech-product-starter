@@ -102,6 +102,8 @@ export interface RouteInput<Contract extends RouteContract> {
   permissions: Permission[]
   /** The identity provider, for the few routes that are about it. */
   auth: AuthAdapter
+  /** `off` while the step-up kill switch is on. */
+  stepUpEnforcement: 'on' | 'off'
   params: Parsed<Contract['request']['params']>
   query: Parsed<Contract['request']['query']>
   body: Parsed<Contract['request']['body']>
@@ -475,6 +477,7 @@ function buildRoute<Contract extends RouteContract>(
         get auth() {
           return runtime.auth
         },
+        stepUpEnforcement: runtime.stepUpEnforcement,
         params: input.params as RouteInput<Contract>['params'],
         query: input.query as RouteInput<Contract>['query'],
         body: input.body as RouteInput<Contract>['body'],

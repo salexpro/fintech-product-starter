@@ -3,8 +3,17 @@ import { defineRoute } from '~server/http/define-route'
 import { meOf } from '~server/pages/access'
 
 export const GET = defineRoute(getMeContract)(
-  async ({ session, roles, permissions, credentialKind }) => ({
+  async ({
+    session,
+    roles,
+    permissions,
+    credentialKind,
+    stepUpEnforcement,
+  }) => ({
     status: 200,
-    body: meOf({ session, roles, permissions, credentialKind }),
+    body: meOf(
+      { session, roles, permissions, credentialKind },
+      stepUpEnforcement
+    ),
   })
 )

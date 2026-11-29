@@ -420,6 +420,8 @@ export interface operations {
             credentialKind: 'session' | 'api_key'
             /** Format: date-time */
             sessionExpiresAt: string
+            /** @description False while the step-up kill switch is on. Protected routes then ask for no grant, so the interface should not ask for a code before it sends. */
+            stepUpEnforced: boolean
           }
         }
       }

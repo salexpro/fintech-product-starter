@@ -29,6 +29,12 @@ export interface StepUpFormOptions<
   scope: StepUpScope
   /** Sends the request. It runs after validation and verification. */
   submit: (values: z.output<Schema>) => Promise<Result>
+  /**
+   * Pass false while the server's step-up kill switch is on (`/me` says
+   * so). The form then sends without asking first, because the server
+   * will not ask either, and the person may have no way to verify.
+   */
+  enforced?: boolean
   onSuccess?: (result: Result) => void
 }
 
@@ -50,7 +56,8 @@ export interface StepUpForm<Result> {
  * 1. Validate. A form with a mistake in it stops here, with field
  *    errors and no prompt.
  * 2. Verify. If this tab knows of no live grant, the person is asked
- *    now. Closing the prompt stops here, and nothing was sent.
+ *    now. Closing the prompt stops here, and nothing was sent. This
+ *    step is skipped while the server's kill switch is on.
  * 3. Submit. If the server still asks for verification (the grant ran
  *    out, or was spent in another tab), the person is asked once more
  *    and the request is sent again.
@@ -75,7 +82,15 @@ export function useStepUpForm<Schema extends z.ZodType, Result>(
 
   const submit = useCallback(async (values: unknown) => {
     if (running.current) return undefined
-    const { schema, scope, submit: send, onSuccess, ui, store } = latest.current
+    const {
+      schema,
+      scope,
+      submit: send,
+      onSuccess,
+      enforced = true,
+      ui,
+      store,
+    } = latest.current
     const deps = { ui, store }
 
     const parsed = schema.safeParse(values)
@@ -95,8 +110,10 @@ export function useStepUpForm<Schema extends z.ZodType, Result>(
     setFieldErrors({})
     setFormError(null)
     try {
-      setStatus('verifying')
-      await ensureStepUp(scope, deps)
+      if (enforced) {
+        setStatus('verifying')
+        await ensureStepUp(scope, deps)
+      }
 
       setStatus('submitting')
       const result = await withStepUp(() => send(parsed.data), {

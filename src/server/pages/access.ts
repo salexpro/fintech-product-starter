@@ -19,7 +19,7 @@ import {
 import { accessOf } from '~server/authz/roles'
 import { getDb, type Db } from '~server/db/client'
 import { isDatabaseUnavailable } from '~server/db/errors'
-import { isDatabaseConfigured } from '~server/env'
+import { isDatabaseConfigured, serverEnv } from '~server/env'
 
 /** A signed-in person, as the pages see them. */
 export interface PageViewer {
@@ -30,13 +30,17 @@ export interface PageViewer {
 }
 
 /** The viewer in the shape of GET /api/v1/me, which is what the browser caches. */
-export function meOf(viewer: PageViewer): Me {
+export function meOf(
+  viewer: PageViewer,
+  stepUpEnforcement: 'on' | 'off' = serverEnv().STEP_UP_ENFORCEMENT
+): Me {
   return {
     user: viewer.session.user,
     roles: viewer.roles,
     permissions: viewer.permissions,
     credentialKind: viewer.credentialKind,
     sessionExpiresAt: viewer.session.expiresAt.toISOString(),
+    stepUpEnforced: stepUpEnforcement === 'on',
   }
 }
 

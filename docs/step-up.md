@@ -151,6 +151,9 @@ verify.
   `critical` and the action `auth.step_up.bypassed`.
 - The server prints a warning at boot, and the ops console shows a
   banner on every page, for as long as it is off.
+- `GET /api/v1/me` reports it as `stepUpEnforced: false`. A form built
+  with `useStepUpForm` then sends without asking for a code first, since
+  the person may have no way to give one.
 - An API key is still refused.
 
 To find out what went through while it was off:

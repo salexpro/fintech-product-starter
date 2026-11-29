@@ -86,6 +86,29 @@ describe('useStepUpForm', () => {
     expect(events).toEqual(['prompt', 'submit', 'submit'])
   })
 
+  it('sends without asking first while the kill switch is on', async () => {
+    const prompt = vi.fn(async () => verified)
+    const submit = vi.fn(async () => 'saved')
+    const { result } = renderHook(() =>
+      useStepUpForm({
+        schema,
+        scope,
+        submit,
+        enforced: false,
+        ui: { prompt },
+        store: createStepUpStore(),
+      })
+    )
+
+    await act(async () => {
+      expect(await result.current.submit({ role: 'auditor' })).toBe('saved')
+    })
+
+    expect(prompt).not.toHaveBeenCalled()
+    expect(submit).toHaveBeenCalledOnce()
+    expect(result.current.status).toBe('success')
+  })
+
   it('sends nothing when the person closes the prompt', async () => {
     const { result, submit } = setup({ outcome: { status: 'cancelled' } })
 

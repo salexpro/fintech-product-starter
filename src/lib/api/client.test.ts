@@ -46,6 +46,7 @@ const me = {
   permissions: [],
   credentialKind: 'session',
   sessionExpiresAt: '2026-01-01T00:00:00.000Z',
+  stepUpEnforced: true,
 }
 
 describe('the API client', () => {
