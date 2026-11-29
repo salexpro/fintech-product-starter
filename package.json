@@ -19,18 +19,25 @@
     "zod": "catalog:"
   },
   "scripts": {
+    "dev": "next dev",
     "build": "next build",
+    "start": "next start",
+    "serve": "next start",
     "analyze": "next analyze",
     "storybook": "pnpm --filter @acme/ui storybook",
     "build-storybook": "pnpm --filter @acme/ui build-storybook",
-    "dev": "next dev",
-    "start": "NODE_OPTIONS='--no-network-family-autoselection' next dev",
-    "serve": "next start",
-    "format": "prettier --ignore-path .gitignore --write \"**/*.{js,jsx,ts,tsx,mdx,md,css}\"",
     "lint": "eslint .",
+    "typecheck": "next typegen && tsc --noEmit && pnpm --filter @acme/ui typecheck",
+    "test": "vitest run",
+    "test:unit": "vitest run --project unit",
+    "test:components": "vitest run --project components",
+    "test:watch": "vitest",
+    "format": "prettier --write .",
+    "format:check": "prettier --check .",
+    "check": "pnpm lint && pnpm typecheck && pnpm test",
+    "leak-scan": "node scripts/leak-scan.mjs",
     "preinstall": "npx only-allow pnpm",
-    "prepare": "husky",
-    "leak-scan": "node scripts/leak-scan.mjs"
+    "prepare": "husky"
   },
   "devDependencies": {
     "@commitlint/cli": "^21.2.4",
@@ -40,9 +47,14 @@
     "@next/eslint-plugin-next": "^16.4.6",
     "@svgr/webpack": "^8.1.0",
     "@tailwindcss/postcss": "catalog:",
+    "@testing-library/dom": "^10.4.2",
+    "@testing-library/jest-dom": "^8.0.0",
+    "@testing-library/react": "^16.3.3",
+    "@testing-library/user-event": "^14.6.13",
     "@types/node": "catalog:",
     "@types/react": "catalog:",
     "@types/react-dom": "catalog:",
+    "@vitejs/plugin-react": "^6.3.0",
     "eslint": "^10.15.0",
     "eslint-config-prettier": "^10.1.8",
     "eslint-plugin-jsx-a11y": "^6.10.2",
@@ -50,6 +62,7 @@
     "eslint-plugin-react-hooks": "^7.1.1",
     "eslint-plugin-storybook": "catalog:",
     "globals": "^17.14.0",
+    "happy-dom": "^21.0.4",
     "husky": "^9.1.7",
     "nano-staged": "^1.0.2",
     "postcss": "^8.5.6",
@@ -57,7 +70,9 @@
     "prettier-plugin-tailwindcss": "^0.8.0",
     "tailwindcss": "catalog:",
     "typescript": "catalog:",
-    "typescript-eslint": "^8.73.0"
+    "typescript-eslint": "^8.73.0",
+    "vite": "catalog:",
+    "vitest": "catalog:"
   },
   "packageManager": "pnpm@10.34.9"
 }

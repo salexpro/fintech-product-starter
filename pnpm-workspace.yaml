@@ -49,6 +49,9 @@ catalog:
   eslint-plugin-storybook: ^10.6.8
   vite: ^8.3.8
 
+  # Tests
+  vitest: ^5.1.1
+
 # Supply-chain settings. pnpm reads these for every install, locally and
 # in CI.
 
