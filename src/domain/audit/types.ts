@@ -1,0 +1,79 @@
+/**
+ * The vocabulary of the audit log. Every list here is also a CHECK in
+ * the database, so a row cannot carry a value the code does not know.
+ */
+
+/** Who did it. */
+export const AUDIT_ACTOR_TYPES = [
+  /** A customer, through the product. */
+  'user',
+  /** A member of staff, through the ops console. */
+  'operator',
+  /** An API key acting for a partner. */
+  'api_key',
+  /** The platform itself: a worker, a schedule, a migration. */
+  'system',
+] as const
+export type AuditActorType = (typeof AUDIT_ACTOR_TYPES)[number]
+
+/** How much attention a row deserves when someone reviews the log. */
+export const AUDIT_SEVERITIES = [
+  'info',
+  'low',
+  'medium',
+  'high',
+  'critical',
+] as const
+export type AuditSeverity = (typeof AUDIT_SEVERITIES)[number]
+
+/** What set the change in motion. */
+export const AUDIT_TRIGGERS = [
+  /** A request to the API. */
+  'api',
+  /** A person acting by hand, outside the normal flow. */
+  'manual',
+  /** A callback from a provider. */
+  'webhook',
+  /** A scheduled job. */
+  'schedule',
+  /** Background work that follows from an earlier change. */
+  'system',
+] as const
+export type AuditTrigger = (typeof AUDIT_TRIGGERS)[number]
+
+/**
+ * What was done, as `area.thing.verb`. Each feature adds its actions
+ * here, so the full list of audited operations is in one place.
+ */
+export const AUDIT_ACTIONS = [
+  'ledger.account.opened',
+  'ledger.journal.posted',
+  'ledger.journal.reverted',
+  'outbox.event.dead',
+  'outbox.event.requeued',
+  'system.switch.changed',
+] as const
+export type AuditAction = (typeof AUDIT_ACTIONS)[number]
+
+/** The kind of record the action touched. */
+export const AUDIT_ENTITY_TYPES = [
+  'ledger_account',
+  'ledger_journal',
+  'outbox_event',
+  'system_switch',
+] as const
+export type AuditEntityType = (typeof AUDIT_ENTITY_TYPES)[number]
+
+export interface AuditEntry {
+  actor: { type: AuditActorType; id?: string }
+  action: AuditAction
+  entity: { type: AuditEntityType; id: string }
+  /** Defaults to `info`. */
+  severity?: AuditSeverity
+  trigger: AuditTrigger
+  /** Ties the row to a request and its log lines. */
+  requestId?: string
+  /** The record before and after, or just the fields that changed. */
+  before?: unknown
+  after?: unknown
+}
