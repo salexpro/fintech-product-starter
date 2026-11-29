@@ -31,9 +31,17 @@ handler to the database row.
   division, and `divide` takes the rounding mode as a required argument.
 - `allocateUnits` splits an amount by weights with the largest remainder
   method, so the parts always add up to the total.
-- Display formatting groups digits with `Intl.NumberFormat` from a
-  `bigint` and places the decimals as text. A loss shows a true minus sign
+- Display formatting rounds the amount as a `bigint` first, then hands
+  `Intl.NumberFormat` the result as an exact decimal string. The digits,
+  the grouping and the decimal mark follow the locale, and Intl has
+  nothing left to round. The compact form, such as "$22.3K", is rounded
+  once by Intl from the exact amount. A loss shows a true minus sign
   (U+2212), and a value that shows as zero has no sign.
+- Amount entry keeps the value a plain decimal string with "." from the
+  first keystroke. A typed "," or "." is always the decimal point,
+  whatever the locale, and the field adds grouping itself. A pasted
+  amount that could be read two ways, such as "1,234", is refused rather
+  than guessed.
 
 ### Rounding rule
 
@@ -57,6 +65,11 @@ by accident.
 
 - No float can reach a balance. A test reads the money sources and fails
   on `Number(`, `parseFloat`, `Math.` and decimal literals.
+- Intl reads a decimal string exactly only from Intl.NumberFormat v3
+  (ES2023). An older engine would turn it into a float, so the formatters
+  check once at load and keep a `bigint` path for such an engine. That
+  path writes the decimals as ASCII digits and rounds the compact form
+  to whole units first.
 - `bigint` does not survive `JSON.stringify`. Amounts cross every
   boundary as decimal strings, and the conversion happens in one place.
 - Mixing scales is a bug the type system does not catch. The `Money` type
