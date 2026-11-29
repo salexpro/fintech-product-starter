@@ -1,0 +1,15 @@
+# Supply-chain settings. pnpm reads these for every install, locally and
+# in CI.
+
+# Install only versions that have been public for at least 7 days (the
+# value is in minutes). Most malicious releases are found and pulled
+# within that window.
+minimumReleaseAge: 10080
+
+# Install scripts run only for the packages listed here. Any other package
+# that ships one fails the install, so each new one gets a review before
+# it lands. Packages whose scripts are not needed go under
+# ignoredBuiltDependencies instead.
+strictDepBuilds: true
+onlyBuiltDependencies: []
+ignoredBuiltDependencies: []

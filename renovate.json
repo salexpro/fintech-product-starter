@@ -1,46 +1,49 @@
 {
+  "$schema": "https://docs.renovatebot.com/renovate-schema.json",
   "enabled": false,
-  "extends": ["config:recommended"],
+  "extends": ["config:recommended", "helpers:pinGitHubActionDigests"],
   "semanticCommits": "enabled",
-  "minimumReleaseAge": "3 days",
+  "minimumReleaseAge": "7 days",
   "prCreation": "not-pending",
   "labels": ["type: dependencies"],
-  "baseBranches": ["main"],
+  "baseBranchPatterns": ["main"],
   "packageRules": [
     {
       "matchUpdateTypes": ["minor", "patch", "pin", "digest"],
       "automerge": true
     },
     {
+      "description": "Framework, auth and database updates always get a human review.",
+      "matchPackageNames": [
+        "next",
+        "better-auth",
+        "drizzle-orm",
+        "drizzle-kit"
+      ],
+      "automerge": false
+    },
+    {
       "matchPackageNames": ["@types/react", "@types/react-dom", "react{/,}**"],
       "groupName": "react"
     },
     {
-      "groupName": "babel",
-      "matchPackageNames": ["/@babel/"]
-    },
-    {
-      "matchPackageNames": ["bootstrap", "react-bootstrap"],
-      "groupName": "bootstrap packages"
+      "matchPackageNames": ["next", "@next/**"],
+      "groupName": "next"
     },
     {
       "matchPackageNames": [
-        "@types/eslint",
-        "babel-eslint",
-        "@babel/eslint-parser",
+        "eslint",
+        "eslint-*",
         "@eslint/**",
         "@eslint-community/**",
-        "@stylistic/eslint-plugin**",
-        "@types/eslint__**",
         "@typescript-eslint/**",
-        "typescript-eslint",
-        "eslint**"
+        "typescript-eslint"
       ],
       "groupName": "eslint packages"
     },
     {
-      "groupName": "stylelint packages",
-      "matchPackageNames": ["stylelint{/,}**"]
+      "matchPackageNames": ["@commitlint/**"],
+      "groupName": "commitlint"
     },
     {
       "description": "TypeScript 7 (the native compiler) lacks the JS API that next build calls. Lift this once Next.js supports it.",
