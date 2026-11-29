@@ -1,0 +1,188 @@
+import { describe, expect, it } from 'vitest'
+
+import {
+  can,
+  isPermission,
+  PERMISSIONS,
+  permissionsFor,
+  ROLE_PERMISSIONS,
+  WRITE_PERMISSIONS,
+  type Permission,
+} from './permissions'
+import { decideRoleChange } from './role-change'
+import {
+  isRole,
+  normalizeRoles,
+  ROLE_LABELS,
+  ROLES,
+  roleSetSchema,
+  type Role,
+} from './roles'
+
+describe('roles', () => {
+  it('knows the four roles and labels each one', () => {
+    expect(ROLES).toEqual(['customer', 'ops_reviewer', 'ops_admin', 'auditor'])
+    expect(Object.keys(ROLE_LABELS).sort()).toEqual([...ROLES].sort())
+  })
+
+  it('tells a role from anything else', () => {
+    expect(isRole('ops_admin')).toBe(true)
+    for (const value of ['admin', 'OPS_ADMIN', '', 1, null, undefined]) {
+      expect(isRole(value)).toBe(false)
+    }
+  })
+
+  it('puts a set of roles in one order without duplicates', () => {
+    expect(normalizeRoles(['auditor', 'customer', 'auditor'])).toEqual([
+      'customer',
+      'auditor',
+    ])
+  })
+
+  it('parses a role set and refuses unknown or repeated roles', () => {
+    expect(roleSetSchema.parse(['ops_admin', 'customer'])).toEqual([
+      'customer',
+      'ops_admin',
+    ])
+    expect(roleSetSchema.parse([])).toEqual([])
+    expect(roleSetSchema.safeParse(['root']).success).toBe(false)
+    expect(roleSetSchema.safeParse(['auditor', 'auditor']).success).toBe(false)
+  })
+})
+
+describe('the permission matrix', () => {
+  // The whole matrix, spelled out. A change to ROLE_PERMISSIONS has to
+  // change this table too, which is the point.
+  const expected: Record<Permission, Record<Role, boolean>> = {
+    'ops:console:access': {
+      customer: false,
+      ops_reviewer: true,
+      ops_admin: true,
+      auditor: true,
+    },
+    'ops:users:read': {
+      customer: false,
+      ops_reviewer: true,
+      ops_admin: true,
+      auditor: true,
+    },
+    'ops:roles:assign': {
+      customer: false,
+      ops_reviewer: false,
+      ops_admin: true,
+      auditor: false,
+    },
+  }
+
+  it('covers every permission and every role', () => {
+    expect(Object.keys(expected).sort()).toEqual([...PERMISSIONS].sort())
+    expect(Object.keys(ROLE_PERMISSIONS).sort()).toEqual([...ROLES].sort())
+  })
+
+  it.each(
+    PERMISSIONS.flatMap((permission) =>
+      ROLES.map((role) => [role, permission, expected[permission][role]])
+    ) as [Role, Permission, boolean][]
+  )('%s and %s: %s', (role, permission, allowed) => {
+    expect(can([role], permission)).toBe(allowed)
+  })
+
+  it('lists only known permissions, each once per role', () => {
+    for (const role of ROLES) {
+      const held = ROLE_PERMISSIONS[role]
+      expect(held.every(isPermission)).toBe(true)
+      expect(new Set(held).size).toBe(held.length)
+    }
+  })
+
+  it('gives a customer nothing in the ops console', () => {
+    expect(permissionsFor(['customer'])).toEqual([])
+  })
+
+  it('never gives an auditor a permission that writes', () => {
+    for (const permission of WRITE_PERMISSIONS) {
+      expect(can(['auditor'], permission)).toBe(false)
+    }
+  })
+
+  it('gives an admin everything a reviewer has', () => {
+    for (const permission of ROLE_PERMISSIONS.ops_reviewer) {
+      expect(can(['ops_admin'], permission)).toBe(true)
+    }
+  })
+
+  it('adds up the permissions of several roles', () => {
+    expect(permissionsFor(['customer', 'auditor'])).toEqual([
+      'ops:console:access',
+      'ops:users:read',
+    ])
+    expect(permissionsFor(['auditor', 'ops_admin'])).toEqual([...PERMISSIONS])
+  })
+
+  it('gives no roles no permissions', () => {
+    expect(permissionsFor([])).toEqual([])
+    expect(can([], 'ops:users:read')).toBe(false)
+  })
+
+  it('ignores a role it does not know', () => {
+    expect(permissionsFor(['root' as Role])).toEqual([])
+    expect(can(['root' as Role], 'ops:roles:assign')).toBe(false)
+  })
+})
+
+describe('decideRoleChange', () => {
+  it('says what a change adds and removes', () => {
+    expect(
+      decideRoleChange({
+        actorId: 'admin',
+        targetId: 'someone',
+        current: ['customer', 'auditor'],
+        next: ['ops_reviewer', 'auditor'],
+      })
+    ).toEqual({ allowed: true, added: ['ops_reviewer'], removed: ['customer'] })
+  })
+
+  it('allows a change that changes nothing', () => {
+    expect(
+      decideRoleChange({
+        actorId: 'admin',
+        targetId: 'someone',
+        current: ['auditor'],
+        next: ['auditor'],
+      })
+    ).toEqual({ allowed: true, added: [], removed: [] })
+  })
+
+  it('stops an admin from removing their own admin role', () => {
+    expect(
+      decideRoleChange({
+        actorId: 'admin',
+        targetId: 'admin',
+        current: ['ops_admin'],
+        next: ['auditor'],
+      })
+    ).toMatchObject({ allowed: false, code: 'ROLE_CHANGE_OWN_ADMIN' })
+  })
+
+  it('lets an admin change their other roles', () => {
+    expect(
+      decideRoleChange({
+        actorId: 'admin',
+        targetId: 'admin',
+        current: ['ops_admin'],
+        next: ['ops_admin', 'auditor'],
+      })
+    ).toEqual({ allowed: true, added: ['auditor'], removed: [] })
+  })
+
+  it('lets one admin remove the admin role of another', () => {
+    expect(
+      decideRoleChange({
+        actorId: 'admin',
+        targetId: 'other-admin',
+        current: ['ops_admin'],
+        next: [],
+      })
+    ).toEqual({ allowed: true, added: [], removed: ['ops_admin'] })
+  })
+})
