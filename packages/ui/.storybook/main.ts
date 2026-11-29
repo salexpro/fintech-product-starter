@@ -2,7 +2,10 @@ import type { StorybookConfig } from '@storybook/react-vite'
 import tailwindcss from '@tailwindcss/vite'
 import { mergeConfig } from 'vite'
 
-const config: StorybookConfig = {
+// `title` names the built page ("Acme UI - Storybook"). Storybook reads
+// it like any other option, but its config type does not list it.
+const config: StorybookConfig & { title: string } = {
+  title: 'Acme UI',
   stories: ['../*/*.stories.@(ts|tsx)'],
   addons: [
     '@storybook/addon-docs',
