@@ -81,7 +81,10 @@ export function SelectTrigger({
   return (
     <SelectPrimitive.Trigger
       className={cn(selectTriggerVariants({ size }), className)}
-      aria-required={required || undefined}
+      // Only when true. Radix sets aria-required from <Select required>
+      // and then spreads these props over it, so even an undefined
+      // value would erase its own.
+      {...(required ? { 'aria-required': true } : {})}
       {...props}
       // While the list is open, Radix hides the rest of the page from
       // screen readers and keeps the focus in the list. The trigger is

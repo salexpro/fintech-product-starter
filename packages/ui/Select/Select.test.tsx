@@ -67,6 +67,33 @@ describe('Select', () => {
     await waitFor(() => expect(trigger()).toHaveFocus())
   })
 
+  it('is required from the Select or from its Field', () => {
+    render(
+      <>
+        <Select required>
+          <SelectTrigger aria-label="Currency">
+            <SelectValue />
+          </SelectTrigger>
+        </Select>
+        <Field label="Country" required>
+          <Select>
+            <SelectTrigger>
+              <SelectValue />
+            </SelectTrigger>
+          </Select>
+        </Field>
+      </>
+    )
+    expect(screen.getByRole('combobox', { name: 'Currency' })).toHaveAttribute(
+      'aria-required',
+      'true'
+    )
+    expect(screen.getByRole('combobox', { name: /Country/ })).toHaveAttribute(
+      'aria-required',
+      'true'
+    )
+  })
+
   it('follows a list that starts open', async () => {
     render(<Currency defaultOpen />)
     await screen.findByRole('listbox')
