@@ -8,7 +8,7 @@ export function SiteFooter() {
           {siteConfig.name}. MIT licensed.{' '}
           <a
             href={siteConfig.repoUrl}
-            className="text-brand-fg underline-offset-4 hover:underline"
+            className="text-brand-fg underline underline-offset-4 hover:no-underline"
           >
             Source on GitHub
           </a>

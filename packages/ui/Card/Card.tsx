@@ -38,15 +38,21 @@ export function CardHeader({ className, ...props }: ComponentProps<'div'>) {
   return <div className={cn('flex flex-col gap-1', className)} {...props} />
 }
 
+export interface CardTitleProps extends ComponentProps<'h3'> {
+  /** Heading level. Pick the one that follows the heading above the card. */
+  as?: 'h2' | 'h3' | 'h4' | 'h5' | 'h6'
+}
+
 export function CardTitle({
+  as: Heading = 'h3',
   className,
   children,
   ...props
-}: ComponentProps<'h3'>) {
+}: CardTitleProps) {
   return (
-    <h3 className={cn('text-h4 text-fg', className)} {...props}>
+    <Heading className={cn('text-h4 text-fg', className)} {...props}>
       {children}
-    </h3>
+    </Heading>
   )
 }
 

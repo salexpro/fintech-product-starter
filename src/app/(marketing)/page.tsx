@@ -202,7 +202,7 @@ function ActivityPreview() {
   return (
     <Card className="w-full max-w-md" padding="md">
       <CardHeader>
-        <CardTitle>Recent activity</CardTitle>
+        <CardTitle as="h2">Recent activity</CardTitle>
         <CardDescription>
           Each line shows what the server knows, never more.
         </CardDescription>
