@@ -6,6 +6,11 @@ declare namespace NodeJS {
     ANALYTICS_ENABLED?: 'true' | 'false'
     DATABASE_URL?: string
     DATABASE_POOL_MAX?: string
+    AUTH_PROVIDER?: 'better-auth' | 'auth0' | 'clerk'
+    AUTH_SECRET?: string
+    AUTH_SIGN_UP_ENABLED?: 'true' | 'false'
+    STEP_UP_ENFORCEMENT?: 'on' | 'off'
+    VERCEL_GIT_COMMIT_SHA?: string
     NEXT_PUBLIC_SITE_URL?: string
   }
 }

@@ -1,13 +1,21 @@
-import { describe, expect, it } from 'vitest'
+import { describe, expect, it, vi } from 'vitest'
 
 import { EnvError, isPlaceholder } from '~lib/env'
 
 import {
+  authSecret,
   databaseUrl,
+  isDatabaseConfigured,
+  LOCAL_AUTH_SECRET,
   LOCAL_DATABASE_URL,
   parseServerEnv,
+  STEP_UP_OFF_WARNING,
   validateEnv,
+  validateEnvOrExit,
 } from './env'
+
+// Long enough to pass, and plainly not a real one
+const configured = 'test-only-test-only-test-only-test-only'
 
 describe('parseServerEnv', () => {
   it('applies defaults', () => {
@@ -15,7 +23,62 @@ describe('parseServerEnv', () => {
       NODE_ENV: 'development',
       ANALYTICS_ENABLED: false,
       DATABASE_POOL_MAX: 5,
+      AUTH_PROVIDER: 'better-auth',
+      AUTH_SIGN_UP_ENABLED: false,
+      STEP_UP_ENFORCEMENT: 'on',
     })
+  })
+
+  it('reads the auth provider and refuses one it does not know', () => {
+    for (const provider of ['better-auth', 'auth0', 'clerk'] as const) {
+      expect(parseServerEnv({ AUTH_PROVIDER: provider }).AUTH_PROVIDER).toBe(
+        provider
+      )
+    }
+    expect(() => parseServerEnv({ AUTH_PROVIDER: 'ldap' })).toThrow(
+      /AUTH_PROVIDER/
+    )
+  })
+
+  it('refuses a short auth secret without printing it', () => {
+    const attempt = () => parseServerEnv({ AUTH_SECRET: 'hunter2hunter2' })
+    expect(attempt).toThrow(/AUTH_SECRET: must be at least 32 characters/)
+    expect(attempt).not.toThrow(/hunter2/)
+    expect(parseServerEnv({ AUTH_SECRET: configured }).AUTH_SECRET).toBe(
+      configured
+    )
+  })
+
+  it('keeps sign-up off unless it is turned on', () => {
+    expect(parseServerEnv({}).AUTH_SIGN_UP_ENABLED).toBe(false)
+    expect(
+      parseServerEnv({ AUTH_SIGN_UP_ENABLED: 'true' }).AUTH_SIGN_UP_ENABLED
+    ).toBe(true)
+    expect(() => parseServerEnv({ AUTH_SIGN_UP_ENABLED: 'yes' })).toThrow(
+      /AUTH_SIGN_UP_ENABLED/
+    )
+  })
+
+  it('enforces step-up unless the kill switch says off', () => {
+    expect(parseServerEnv({}).STEP_UP_ENFORCEMENT).toBe('on')
+    expect(
+      parseServerEnv({ STEP_UP_ENFORCEMENT: 'off' }).STEP_UP_ENFORCEMENT
+    ).toBe('off')
+    // Anything unclear is an error, not "off"
+    for (const value of ['false', '0', 'disabled', 'OFF']) {
+      expect(() => parseServerEnv({ STEP_UP_ENFORCEMENT: value })).toThrow(
+        /STEP_UP_ENFORCEMENT/
+      )
+    }
+  })
+
+  it('reads the commit hash and refuses anything else', () => {
+    expect(
+      parseServerEnv({ VERCEL_GIT_COMMIT_SHA: '355a482' }).VERCEL_GIT_COMMIT_SHA
+    ).toBe('355a482')
+    expect(() =>
+      parseServerEnv({ VERCEL_GIT_COMMIT_SHA: 'main; rm -rf' })
+    ).toThrow(/VERCEL_GIT_COMMIT_SHA/)
   })
 
   it('accepts a postgres connection string', () => {
@@ -77,8 +140,62 @@ describe('validateEnv', () => {
       NODE_ENV: 'production',
       ANALYTICS_ENABLED: false,
       DATABASE_POOL_MAX: 5,
+      AUTH_PROVIDER: 'better-auth',
+      AUTH_SIGN_UP_ENABLED: false,
+      STEP_UP_ENFORCEMENT: 'on',
       NEXT_PUBLIC_SITE_URL: 'https://starter.example.org',
     })
+  })
+
+  it('starts in production with no database and no auth secret', () => {
+    // The marketing site runs before the database exists
+    expect(() => validateEnv({ NODE_ENV: 'production' })).not.toThrow()
+  })
+
+  it('refuses a database without an auth secret in production', () => {
+    const attempt = () =>
+      validateEnv({
+        NODE_ENV: 'production',
+        DATABASE_URL: 'postgres://app:s3cret@db.internal:5432/app',
+      })
+    expect(attempt).toThrow(/DATABASE_URL is set but AUTH_SECRET is not/)
+    expect(attempt).not.toThrow(/s3cret/)
+  })
+
+  it('accepts a database and an auth secret in production', () => {
+    expect(() =>
+      validateEnv({
+        NODE_ENV: 'production',
+        DATABASE_URL: 'postgres://app:s3cret@db.internal:5432/app',
+        AUTH_SECRET: configured,
+      })
+    ).not.toThrow()
+  })
+
+  it('does not ask another provider for the Better Auth secret', () => {
+    expect(() =>
+      validateEnv({
+        NODE_ENV: 'production',
+        DATABASE_URL: 'postgres://app:s3cret@db.internal:5432/app',
+        AUTH_PROVIDER: 'auth0',
+      })
+    ).not.toThrow()
+  })
+
+  it('refuses the development auth secret in production', () => {
+    const attempt = () =>
+      validateEnv({ NODE_ENV: 'production', AUTH_SECRET: LOCAL_AUTH_SECRET })
+    expect(attempt).toThrow(/AUTH_SECRET is the public development value/)
+    expect(attempt).not.toThrow(new RegExp(LOCAL_AUTH_SECRET))
+  })
+
+  it('refuses a placeholder auth secret in production', () => {
+    const attempt = () =>
+      validateEnv({
+        NODE_ENV: 'production',
+        AUTH_SECRET: 'changeme-changeme-changeme-changeme',
+      })
+    expect(attempt).toThrow(/AUTH_SECRET still looks like a placeholder/)
   })
 
   it('refuses a placeholder database URL in production', () => {
@@ -137,6 +254,76 @@ describe('databaseUrl', () => {
   it('never guesses in production', () => {
     expect(() =>
       databaseUrl(parseServerEnv({ NODE_ENV: 'production' }))
+    ).toThrow(EnvError)
+  })
+})
+
+describe('validateEnvOrExit', () => {
+  it('starts quietly with step-up on', () => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {})
+    validateEnvOrExit({})
+    expect(warn).not.toHaveBeenCalled()
+    warn.mockRestore()
+  })
+
+  it('says so at boot when the step-up kill switch is on', () => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {})
+    validateEnvOrExit({ STEP_UP_ENFORCEMENT: 'off' })
+    expect(warn).toHaveBeenCalledExactlyOnceWith(STEP_UP_OFF_WARNING)
+    warn.mockRestore()
+  })
+
+  it('prints the reason and stops on a bad setting', () => {
+    const error = vi.spyOn(console, 'error').mockImplementation(() => {})
+    const exit = vi
+      .spyOn(process, 'exit')
+      .mockImplementation((() => undefined) as never)
+    validateEnvOrExit({ AUTH_PROVIDER: 'ldap' })
+    expect(error.mock.calls[0][0]).toMatch(/AUTH_PROVIDER/)
+    expect(exit).toHaveBeenCalledWith(1)
+    error.mockRestore()
+    exit.mockRestore()
+  })
+})
+
+describe('isDatabaseConfigured', () => {
+  it('is true outside production, where the local database is the default', () => {
+    expect(isDatabaseConfigured(parseServerEnv({}))).toBe(true)
+    expect(isDatabaseConfigured(parseServerEnv({ NODE_ENV: 'test' }))).toBe(
+      true
+    )
+  })
+
+  it('follows DATABASE_URL in production', () => {
+    expect(
+      isDatabaseConfigured(parseServerEnv({ NODE_ENV: 'production' }))
+    ).toBe(false)
+    expect(
+      isDatabaseConfigured(
+        parseServerEnv({
+          NODE_ENV: 'production',
+          DATABASE_URL: 'postgres://app:s3cret@db.internal:5432/app',
+        })
+      )
+    ).toBe(true)
+  })
+})
+
+describe('authSecret', () => {
+  it('returns the configured secret', () => {
+    expect(authSecret(parseServerEnv({ AUTH_SECRET: configured }))).toBe(
+      configured
+    )
+  })
+
+  it('falls back to the development value outside production', () => {
+    expect(authSecret(parseServerEnv({}))).toBe(LOCAL_AUTH_SECRET)
+    expect(LOCAL_AUTH_SECRET.length).toBeGreaterThanOrEqual(32)
+  })
+
+  it('never guesses in production', () => {
+    expect(() =>
+      authSecret(parseServerEnv({ NODE_ENV: 'production' }))
     ).toThrow(EnvError)
   })
 })

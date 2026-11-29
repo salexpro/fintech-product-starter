@@ -11,9 +11,22 @@ import {
   withoutEmpty,
   type PublicEnv,
 } from '~lib/env'
+import { AUTH_PROVIDERS } from '~server/auth/provider'
 
 /** The database docker-compose.yml starts, for local development. */
 export const LOCAL_DATABASE_URL = 'postgres://acme:acme@localhost:5432/acme'
+
+/**
+ * Signs session cookies in development and tests, so the app runs
+ * without setup. It is public, and production refuses to start with it.
+ */
+export const LOCAL_AUTH_SECRET = 'local-development-only-not-a-secret'
+
+const flag = (fallback: 'true' | 'false') =>
+  z
+    .enum(['true', 'false'])
+    .default(fallback)
+    .transform((value) => value === 'true')
 
 /** Server settings. Read them through serverEnv(), never process.env. */
 export const serverEnvSchema = z.object({
@@ -21,10 +34,7 @@ export const serverEnvSchema = z.object({
     .enum(['development', 'test', 'production'])
     .default('development'),
   /** Vercel Web Analytics on the marketing pages. */
-  ANALYTICS_ENABLED: z
-    .enum(['true', 'false'])
-    .default('false')
-    .transform((value) => value === 'true'),
+  ANALYTICS_ENABLED: flag('false'),
   /**
    * Postgres connection string. Read it through databaseUrl(), which
    * falls back to the local database outside production.
@@ -45,6 +55,29 @@ export const serverEnvSchema = z.object({
     .min(1, { error: 'must be a whole number from 1 to 50' })
     .max(50, { error: 'must be a whole number from 1 to 50' })
     .default(5),
+  /** The identity provider behind the AuthAdapter. */
+  AUTH_PROVIDER: z.enum(AUTH_PROVIDERS).default('better-auth'),
+  /**
+   * Signs session cookies and encrypts authenticator secrets. Read it
+   * through authSecret(), which falls back to a public value outside
+   * production.
+   */
+  AUTH_SECRET: z
+    .string()
+    .min(32, { error: 'must be at least 32 characters' })
+    .optional(),
+  /** Lets visitors create an account. Off unless turned on. */
+  AUTH_SIGN_UP_ENABLED: flag('false'),
+  /**
+   * The kill switch for step-up checks. `off` lets protected requests
+   * through without a grant and writes a critical audit row for each.
+   */
+  STEP_UP_ENFORCEMENT: z.enum(['on', 'off']).default('on'),
+  /** The commit this build was made from. Vercel sets it. */
+  VERCEL_GIT_COMMIT_SHA: z
+    .string()
+    .regex(/^[0-9a-f]{7,40}$/, { error: 'must be a git commit hash' })
+    .optional(),
 })
 
 export type ServerEnv = z.infer<typeof serverEnvSchema>
@@ -87,6 +120,23 @@ export function validateEnv(
         } like a placeholder. Set real values.`
       )
     }
+    if (server.AUTH_SECRET === LOCAL_AUTH_SECRET) {
+      throw new EnvError(
+        'Refusing to start in production: AUTH_SECRET is the public development value. Generate a new one.'
+      )
+    }
+    // A database without a secret is half a setup: sign-in would fail
+    // on the first request. No database at all is fine, and the pages
+    // that need one say so.
+    if (
+      server.DATABASE_URL &&
+      server.AUTH_PROVIDER === 'better-auth' &&
+      !server.AUTH_SECRET
+    ) {
+      throw new EnvError(
+        'Refusing to start in production: DATABASE_URL is set but AUTH_SECRET is not. Sign-in needs both.'
+      )
+    }
   }
 
   return { ...server, ...pub }
@@ -114,12 +164,43 @@ export function databaseUrl(env: ServerEnv = serverEnv()): string {
 }
 
 /**
+ * Whether there is a database to talk to. Outside production there
+ * always is one to try, the local database. In production it has to be
+ * configured, and until it is, the pages and routes that need it answer
+ * "not configured" instead of failing.
+ */
+export function isDatabaseConfigured(env: ServerEnv = serverEnv()): boolean {
+  return env.NODE_ENV !== 'production' || Boolean(env.DATABASE_URL)
+}
+
+/**
+ * The secret for session cookies and authenticator secrets. Like the
+ * database, development and tests get a default and production never
+ * guesses.
+ */
+export function authSecret(env: ServerEnv = serverEnv()): string {
+  if (env.AUTH_SECRET) return env.AUTH_SECRET
+  if (env.NODE_ENV === 'production') {
+    throw new EnvError('AUTH_SECRET is not set')
+  }
+  return LOCAL_AUTH_SECRET
+}
+
+/** What the server prints at boot while the step-up kill switch is on. */
+export const STEP_UP_OFF_WARNING =
+  'STEP_UP_ENFORCEMENT is off. Protected requests pass without a fresh second factor, and each one is written to the audit log as critical. Turn it back on as soon as the second factor works again.'
+
+/**
  * validateEnv() for server boot: on a bad setting it prints the reason
  * and stops the process, so the server never starts half configured.
+ * A setting that is valid and dangerous is said out loud.
  */
-export function validateEnvOrExit() {
+export function validateEnvOrExit(
+  source: Record<string, string | undefined> = process.env
+) {
   try {
-    validateEnv()
+    const env = validateEnv(source)
+    if (env.STEP_UP_ENFORCEMENT === 'off') console.warn(STEP_UP_OFF_WARNING)
   } catch (error) {
     console.error(error instanceof Error ? error.message : error)
     process.exit(1)
