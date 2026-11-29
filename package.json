@@ -11,6 +11,7 @@
     "@acme/design-tokens": "workspace:*",
     "@acme/ui": "workspace:*",
     "@vercel/analytics": "^2.0.1",
+    "lucide-react": "catalog:",
     "next": "^16.4.6",
     "react": "catalog:",
     "react-dom": "catalog:"

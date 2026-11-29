@@ -1,7 +1,9 @@
-import React from 'react'
 import type { Metadata, Viewport } from 'next'
 import { Geist, Geist_Mono } from 'next/font/google'
-import { Analytics } from '@vercel/analytics/react'
+import type { ReactNode } from 'react'
+
+import { getMeta } from '~lib/metadata'
+import { siteConfig } from '~lib/site'
 
 import '~styles/globals.css'
 
@@ -15,23 +17,14 @@ const geistMono = Geist_Mono({
   variable: '--font-geist-mono',
 })
 
-const title = 'Fintech Product Starter'
-
 export const metadata: Metadata = {
+  ...getMeta(),
+  metadataBase: new URL(siteConfig.url),
   title: {
-    template: `%s | ${title}`,
-    default: title,
+    template: `%s | ${siteConfig.name}`,
+    default: siteConfig.name,
   },
-  description:
-    'A Next.js starter with TypeScript, linting and CI set up from the first commit',
-  keywords: 'Next.js, React, TypeScript, starter',
-  openGraph: {
-    locale: 'en-US',
-    type: 'website',
-  },
-  twitter: {
-    card: 'summary_large_image',
-  },
+  applicationName: siteConfig.name,
 }
 
 export const viewport: Viewport = {
@@ -43,15 +36,10 @@ export const viewport: Viewport = {
   initialScale: 1,
 }
 
-const RootLayout = ({ children }: { children: React.ReactNode }) => {
+export default function RootLayout({ children }: { children: ReactNode }) {
   return (
     <html lang="en" className={`${geistSans.variable} ${geistMono.variable}`}>
-      <body>
-        <main>{children}</main>
-        <Analytics />
-      </body>
+      <body className="min-h-dvh">{children}</body>
     </html>
   )
 }
-
-export default RootLayout
