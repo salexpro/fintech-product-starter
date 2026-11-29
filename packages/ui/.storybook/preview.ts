@@ -53,8 +53,9 @@ const preview: Preview = {
   decorators: [
     withThemeByDataAttribute({
       themes: { light: 'light', dark: 'dark' },
-      // Dark first, like the product
-      defaultTheme: 'dark',
+      // Stories start in the light theme. Storybook's own interface
+      // stays dark (theme.ts).
+      defaultTheme: 'light',
       attributeName: 'data-theme',
     }),
   ],

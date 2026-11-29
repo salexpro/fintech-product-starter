@@ -92,9 +92,7 @@ export const SemanticTokens: Story = {
   render: () => <Semantic />,
   parameters: {
     percy: {
-      additionalSnapshots: [
-        { suffix: ' (light)', globals: { theme: 'light' } },
-      ],
+      additionalSnapshots: [{ suffix: ' (dark)', globals: { theme: 'dark' } }],
     },
   },
 }

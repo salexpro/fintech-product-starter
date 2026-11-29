@@ -21,9 +21,9 @@ const primary = {
 }
 
 /**
- * The look of Storybook's own interface and its docs pages. Dark, like
- * the product. The stories themselves take their colours from the
- * tokens and follow the theme switch in the toolbar.
+ * The look of Storybook's own interface and its docs pages: dark. The
+ * stories themselves take their colours from the tokens. They start in
+ * the light theme and follow the theme switch in the toolbar.
  */
 export const acmeTheme = create({
   base: 'dark',

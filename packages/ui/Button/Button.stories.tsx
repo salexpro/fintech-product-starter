@@ -25,9 +25,7 @@ export const Primary: Story = {}
 export const Variants: Story = {
   parameters: {
     percy: {
-      additionalSnapshots: [
-        { suffix: ' (light)', globals: { theme: 'light' } },
-      ],
+      additionalSnapshots: [{ suffix: ' (dark)', globals: { theme: 'dark' } }],
     },
   },
   render: (args) => (

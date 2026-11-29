@@ -28,9 +28,7 @@ type Story = StoryObj<typeof meta>
 export const Default: Story = {
   parameters: {
     percy: {
-      additionalSnapshots: [
-        { suffix: ' (light)', globals: { theme: 'light' } },
-      ],
+      additionalSnapshots: [{ suffix: ' (dark)', globals: { theme: 'dark' } }],
     },
   },
   render: (args) => (

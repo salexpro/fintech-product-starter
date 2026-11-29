@@ -20,9 +20,7 @@ export const Default: Story = {}
 export const AllStatuses: Story = {
   parameters: {
     percy: {
-      additionalSnapshots: [
-        { suffix: ' (light)', globals: { theme: 'light' } },
-      ],
+      additionalSnapshots: [{ suffix: ' (dark)', globals: { theme: 'dark' } }],
     },
   },
   render: () => (

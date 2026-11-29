@@ -86,9 +86,7 @@ export const Empty: Story = {
 export const Error: Story = {
   parameters: {
     percy: {
-      additionalSnapshots: [
-        { suffix: ' (light)', globals: { theme: 'light' } },
-      ],
+      additionalSnapshots: [{ suffix: ' (dark)', globals: { theme: 'dark' } }],
     },
   },
   args: {

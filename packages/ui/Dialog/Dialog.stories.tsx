@@ -60,9 +60,7 @@ export const Open: Story = {
   parameters: {
     layout: 'fullscreen',
     percy: {
-      additionalSnapshots: [
-        { suffix: ' (light)', globals: { theme: 'light' } },
-      ],
+      additionalSnapshots: [{ suffix: ' (dark)', globals: { theme: 'dark' } }],
     },
   },
   render: () => (
