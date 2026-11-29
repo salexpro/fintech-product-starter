@@ -24,8 +24,12 @@ export type RoleChangeDecision =
  * Whether a role change may go ahead, and what it adds and removes.
  *
  * One rule on top of the permission check: an admin cannot remove their
- * own admin role. Another admin has to do it, so the console can never
- * be left without one.
+ * own admin role. Another admin has to do it.
+ *
+ * Together with the route, which lets one role change run at a time and
+ * checks the actor again inside its transaction, this keeps at least one
+ * admin: every change is made by someone who is an admin at that moment
+ * and who stays one afterwards.
  */
 export function decideRoleChange(change: RoleChange): RoleChangeDecision {
   const current = normalizeRoles(change.current)

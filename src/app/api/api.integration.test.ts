@@ -9,7 +9,7 @@ import type { Problem } from '~lib/api/problem'
 import { EnvError } from '~lib/env'
 import { stepUpRoutes } from '~lib/api/step-up-routes.gen'
 import { issueGrant } from '~server/auth/step-up-grants'
-import { rolesOf, setRoles } from '~server/authz/roles'
+import { lockRoleChanges, rolesOf, setRoles } from '~server/authz/roles'
 import { withTx } from '~server/db/client'
 import {
   auditLog,
@@ -806,6 +806,54 @@ describe('POST /api/ops/v1/users/{userId}/roles', () => {
       detail: expect.stringContaining('another admin'),
     })
     expect(await rolesOf(t.db, admin.id)).toEqual(['ops_admin'])
+  })
+
+  it('looks at the actor again once it is their turn', async () => {
+    const first = await verifiedAdmin()
+    const second = await verifiedAdmin()
+
+    // The first admin's change is under way: it holds the lock and has
+    // removed the second admin's role, but has not committed yet
+    let settled = false
+    const { request: pending } = await withTx(t.db, async (tx) => {
+      await lockRoleChanges(tx)
+      await setRoles(tx, { userId: second.id, roles: [], grantedBy: first.id })
+
+      // The second admin still passes the check made before the
+      // transaction, then waits for the lock
+      const request = assign(second, first.id, []).finally(() => {
+        settled = true
+      })
+      await new Promise((resolve) => setTimeout(resolve, 300))
+      expect(settled).toBe(false)
+      // In an object, so the transaction does not wait for the request
+      return { request }
+    })
+
+    const response = await pending
+    expect(response.status).toBe(403)
+    expect((await problemOf(response)).code).toBe('FORBIDDEN')
+    expect(await rolesOf(t.db, first.id)).toEqual(['ops_admin'])
+    expect(await rolesOf(t.db, second.id)).toEqual([])
+  })
+
+  it('keeps an admin when two admins remove each other at once', async () => {
+    const first = await verifiedAdmin()
+    const second = await verifiedAdmin()
+
+    const responses = await Promise.all([
+      assign(first, second.id, []),
+      assign(second, first.id, []),
+    ])
+
+    expect(responses.map((response) => response.status).sort()).toEqual([
+      200, 403,
+    ])
+    const left = [
+      ...(await rolesOf(t.db, first.id)),
+      ...(await rolesOf(t.db, second.id)),
+    ]
+    expect(left).toEqual(['ops_admin'])
   })
 
   it('answers 404 for a user that does not exist', async () => {

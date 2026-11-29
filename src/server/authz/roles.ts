@@ -1,6 +1,6 @@
 import 'server-only'
 
-import { and, eq, inArray } from 'drizzle-orm'
+import { and, eq, inArray, sql } from 'drizzle-orm'
 
 import { permissionsFor, type Permission } from '~domain/authz/permissions'
 import { normalizeRoles, type Role } from '~domain/authz/roles'
@@ -43,6 +43,23 @@ export async function accessOf(
 ): Promise<{ roles: Role[]; permissions: Permission[] }> {
   const roles = await rolesOf(db, userId)
   return { roles, permissions: permissionsFor(roles) }
+}
+
+/**
+ * Makes role changes happen one at a time, across all users. Take it
+ * first in the transaction that changes roles, then read the roles the
+ * decision depends on: the actor's own, and the target's.
+ *
+ * The permission of the actor is first checked before this transaction
+ * starts. Without the lock and a second look, two admins who remove
+ * each other's admin role at the same moment would both pass that check
+ * and both commit, and nobody could assign roles any more. The lock
+ * ends with the transaction, so it is safe behind a pooler.
+ */
+export async function lockRoleChanges(tx: Tx): Promise<void> {
+  await tx.execute(
+    sql`SELECT pg_advisory_xact_lock(hashtextextended('authz:roles', 0))`
+  )
 }
 
 export interface RoleSetChange {

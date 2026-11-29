@@ -1,6 +1,11 @@
 import { decideRoleChange } from '~domain/authz/role-change'
 import { API_ERROR_CODES } from '~lib/api/problem'
-import { rolesOf, setRoles } from '~server/authz/roles'
+import {
+  accessOf,
+  lockRoleChanges,
+  rolesOf,
+  setRoles,
+} from '~server/authz/roles'
 import type { Tx } from '~server/db/client'
 import { assignRolesContract } from '~server/http/contracts'
 import { defineRoute } from '~server/http/define-route'
@@ -14,6 +19,23 @@ export const POST = defineRoute(assignRolesContract)(async ({
   db,
   audit,
 }) => {
+  // A write route always runs in a transaction
+  const tx = db as Tx
+
+  // One role change at a time, and a second look at the actor once it is
+  // this request's turn. The permission was checked before the
+  // transaction began, and another admin may have taken it away since.
+  await lockRoleChanges(tx)
+  const actor = await accessOf(tx, session.user.id)
+  const { permission } = assignRolesContract
+  if (!permission || !actor.permissions.includes(permission)) {
+    throw new ApiProblem({
+      status: 403,
+      code: API_ERROR_CODES.forbidden,
+      detail: 'Your role does not allow this.',
+    })
+  }
+
   const target = await auth.users.find(db, params.userId)
   if (!target) {
     throw new ApiProblem({
@@ -37,8 +59,7 @@ export const POST = defineRoute(assignRolesContract)(async ({
     })
   }
 
-  // A write route always runs in a transaction
-  const { before, after } = await setRoles(db as Tx, {
+  const { before, after } = await setRoles(tx, {
     userId: target.id,
     roles: body.roles,
     grantedBy: session.user.id,
