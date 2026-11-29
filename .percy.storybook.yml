@@ -1,6 +1,9 @@
 # Storybook snapshots (percy storybook)
 version: 2
 snapshot:
+  # Render in Chrome only. The project has four browsers on, and every
+  # browser multiplies the screenshots a build uses.
+  browsers: [chrome]
   # Components are not page layouts, so one width is enough. Stories that
   # need a phone width set it themselves.
   widths: [1280]

@@ -2,6 +2,9 @@
 version: 2
 snapshot:
   widths: [375, 768, 1440]
+  # Render in Chrome only. The project has four browsers on, and every
+  # browser multiplies the screenshots a build uses.
+  browsers: [chrome]
   # Capture the server-rendered HTML without running the page's JavaScript.
   # A hydrated Next.js page prefetches every visible link, and those
   # streaming requests stall Percy's capture. Percy renders snapshots with
