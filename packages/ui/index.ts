@@ -1,5 +1,13 @@
 // Acme UI kit. One export block per component folder.
 export { cn } from './lib/cn'
+export {
+  compareDecimals,
+  formatAmount,
+  formatCompactAmount,
+  groupDigits,
+  sanitizeAmount,
+  truncateDecimals,
+} from './lib/amount'
 
 // Actions and text
 export * from './Button'
@@ -8,6 +16,7 @@ export * from './LoadingSpinner'
 export * from './Typography'
 
 // Forms
+export * from './AmountInput'
 export * from './Checkbox'
 export * from './CopyableField'
 export * from './Field'
@@ -19,9 +28,11 @@ export * from './Select'
 export * from './Switch'
 
 // Layout and data display
+export * from './AmountDisplay'
 export * from './Avatar'
 export * from './Badge'
 export * from './Card'
+export * from './CurrencyBadge'
 export * from './Divider'
 export * from './InfoCard'
 export * from './InfoRow'

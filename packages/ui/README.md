@@ -35,6 +35,12 @@ build it with `pnpm build-storybook`.
   and state (default, hover-free states such as disabled, loading, error,
   empty). Storybook's accessibility panel fails on violations, and Percy
   snapshots the built Storybook.
+- **Amounts are decimal strings.** `AmountInput` and `AmountDisplay` take
+  and return plain decimal strings such as `"1234.50"`. They group, cut
+  and round the digits as text (`lib/amount.ts`) and never turn a value
+  into a number, so large and precise amounts stay exact. Compare two
+  amounts with `compareDecimals`.
 - **No app or domain imports.** The kit knows nothing about Next.js, the
-  API or money rules. Money and security components (AmountInput,
-  StepUpButton and the like) arrive with the features that need them.
+  API or the ledger. The app passes in the asset's code, symbol and
+  decimals. Security components (StepUpButton and the like) arrive with
+  the features that need them.
