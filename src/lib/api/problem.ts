@@ -1,0 +1,113 @@
+import { IDEMPOTENCY_ERROR_CODES } from '~domain/idempotency/outcome'
+import { STEP_UP_ERROR_CODES } from '~domain/step-up/policy'
+
+/**
+ * How the API reports an error: a problem document (RFC 9457) with one
+ * extra field the client can rely on, `code`. Messages are for people
+ * and may change. Codes are for programs and do not.
+ */
+export const PROBLEM_CONTENT_TYPE = 'application/problem+json'
+
+/** The codes that are not specific to one feature. */
+export const API_ERROR_CODES = {
+  /** No session, or one that has ended. Sign in again. */
+  unauthenticated: 'UNAUTHENTICATED',
+  /** Signed in, but the role does not allow this. */
+  forbidden: 'FORBIDDEN',
+  /** A write that came from another site. Browsers only. */
+  cross_site_request: 'CROSS_SITE_REQUEST',
+  not_found: 'NOT_FOUND',
+  /** The request body is not JSON. */
+  invalid_json: 'INVALID_JSON',
+  unsupported_media_type: 'UNSUPPORTED_MEDIA_TYPE',
+  payload_too_large: 'PAYLOAD_TOO_LARGE',
+  /** A field is missing or wrong. `errors` says which. */
+  validation_failed: 'VALIDATION_FAILED',
+  rate_limited: 'RATE_LIMITED',
+  idempotency_key_required: 'IDEMPOTENCY_KEY_REQUIRED',
+  idempotency_key_invalid: 'IDEMPOTENCY_KEY_INVALID',
+  /** This deployment has no database yet. */
+  database_not_configured: 'DATABASE_NOT_CONFIGURED',
+  /** The selected auth provider is a stub. */
+  auth_not_configured: 'AUTH_NOT_CONFIGURED',
+  /** Something the request needs is down. Try again later. */
+  service_unavailable: 'SERVICE_UNAVAILABLE',
+  internal_error: 'INTERNAL_ERROR',
+} as const
+
+/** Every code the API can answer with. */
+export const PROBLEM_CODES = [
+  ...Object.values(API_ERROR_CODES),
+  ...Object.values(IDEMPOTENCY_ERROR_CODES),
+  ...Object.values(STEP_UP_ERROR_CODES),
+  'ROLE_CHANGE_OWN_ADMIN',
+] as const
+export type ProblemCode = (typeof PROBLEM_CODES)[number]
+
+/** One thing wrong with one field. */
+export interface FieldProblem {
+  /** Dotted path into the request, such as `roles.0`. Empty for the whole body. */
+  path: string
+  message: string
+}
+
+export interface Problem {
+  /** Always `about:blank`: the code carries the meaning. */
+  type: string
+  /** The HTTP status in words. */
+  title: string
+  status: number
+  /** Stable and machine readable. */
+  code: string
+  /** What went wrong, in a sentence a person can read. */
+  detail?: string
+  /** Ties the response to the server's log lines and audit rows. */
+  requestId?: string
+  /** Field errors, with VALIDATION_FAILED. */
+  errors?: FieldProblem[]
+  /** The step-up scope to verify for, with STEP_UP_REQUIRED. */
+  scope?: string
+  /** How long to wait before trying again. */
+  retryAfterSeconds?: number
+}
+
+const isRecord = (value: unknown): value is Record<string, unknown> =>
+  typeof value === 'object' && value !== null && !Array.isArray(value)
+
+/**
+ * Reads a problem document from a parsed response body. Returns null for
+ * anything else, such as an HTML error page from a proxy. Unknown fields
+ * are dropped and wrong types are ignored, so a caller can trust every
+ * field it gets.
+ */
+export function parseProblem(body: unknown): Problem | null {
+  if (!isRecord(body)) return null
+  const { status, code } = body
+  if (typeof status !== 'number' || typeof code !== 'string') return null
+
+  const errors = Array.isArray(body.errors)
+    ? body.errors.flatMap((entry): FieldProblem[] =>
+        isRecord(entry) &&
+        typeof entry.path === 'string' &&
+        typeof entry.message === 'string'
+          ? [{ path: entry.path, message: entry.message }]
+          : []
+      )
+    : []
+
+  return {
+    type: typeof body.type === 'string' ? body.type : 'about:blank',
+    title: typeof body.title === 'string' ? body.title : '',
+    status,
+    code,
+    ...(typeof body.detail === 'string' ? { detail: body.detail } : {}),
+    ...(typeof body.requestId === 'string'
+      ? { requestId: body.requestId }
+      : {}),
+    ...(errors.length > 0 ? { errors } : {}),
+    ...(typeof body.scope === 'string' ? { scope: body.scope } : {}),
+    ...(typeof body.retryAfterSeconds === 'number'
+      ? { retryAfterSeconds: body.retryAfterSeconds }
+      : {}),
+  }
+}
