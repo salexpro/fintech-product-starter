@@ -19,6 +19,7 @@ export const getMeContract = defineContract({
   permission: null,
   stepUp: null,
   idempotent: false,
+  resource: null,
   rateLimit: { limit: 120, windowSeconds: 60 },
   request: {},
   responses: {
@@ -51,6 +52,7 @@ export const revokeOtherSessionsContract = defineContract({
   permission: null,
   stepUp: 'security:change',
   idempotent: true,
+  resource: null,
   rateLimit: { limit: 10, windowSeconds: 60 },
   request: {},
   responses: {

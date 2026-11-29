@@ -26,7 +26,7 @@ import {
 import { createTestDb, type TestDb } from '~test/setup/test-db'
 import { createMemoryAuth, type MemoryAuth } from '~test/support/memory-auth'
 
-import { defineContract } from './contract'
+import { ContractError, defineContract } from './contract'
 import { defineRoute, type RouteContext } from './define-route'
 import { ApiProblem } from './problem'
 import { setRouteRuntime, type RouteRuntime } from './runtime'
@@ -43,6 +43,10 @@ let runtime: Partial<RouteRuntime>
 
 beforeAll(async () => {
   t = await createTestDb({ poolMax: 20 })
+  // A record that can fail after it was made, for the replay check
+  await t.db.execute(
+    sql`CREATE TABLE test_parcels (id text PRIMARY KEY, status text NOT NULL)`
+  )
 })
 
 afterAll(() => t.close())
@@ -65,7 +69,7 @@ afterEach(() => setRouteRuntime(undefined))
 const noParams: RouteContext = { params: Promise.resolve({}) }
 
 /** How often each test route's handler ran. */
-const calls = { write: 0, read: 0, publicRead: 0 }
+const calls = { write: 0, read: 0, publicRead: 0, parcel: 0 }
 
 const noteBody = z.object({
   note: z.string().min(1).max(80),
@@ -83,6 +87,7 @@ const writeContract = defineContract({
   permission: 'ops:roles:assign',
   stepUp: 'withdrawal:create',
   idempotent: true,
+  resource: null,
   rateLimit: { limit: 1000, windowSeconds: 60 },
   request: { body: noteBody },
   responses: {
@@ -128,6 +133,7 @@ const limitedContract = defineContract({
   permission: null,
   stepUp: null,
   idempotent: false,
+  resource: null,
   rateLimit: { limit: 2, windowSeconds: 60 },
   request: { query: z.object({ page: z.coerce.number().int().min(1) }) },
   responses: {
@@ -150,6 +156,7 @@ const publicContract = defineContract({
   permission: null,
   stepUp: null,
   idempotent: false,
+  resource: null,
   rateLimit: null,
   request: {},
   responses: {
@@ -162,10 +169,46 @@ const publicRoute = defineRoute(publicContract)(async ({ session }) => {
   return { status: 200, body: { signedIn: session !== null } }
 })
 
+// A write that makes a record which can fail later
+const parcelContract = defineContract({
+  operationId: 'testSendParcel',
+  method: 'POST',
+  path: '/api/test/parcels',
+  summary: 'An idempotent write that makes a record',
+  tag: 'Test',
+  auth: 'session',
+  permission: null,
+  stepUp: null,
+  idempotent: true,
+  resource: 'test_parcel',
+  rateLimit: null,
+  request: { body: z.object({ label: z.string() }) },
+  responses: {
+    201: { description: 'Made.', body: z.object({ id: z.string() }) },
+  },
+})
+
+const parcelRoute = defineRoute(parcelContract, {
+  isResourceClosed: async (tx, id) => {
+    const found = await tx.execute<{ status: string }>(
+      sql`SELECT status FROM test_parcels WHERE id = ${id}`
+    )
+    return ['failed', 'cancelled'].includes(found.rows[0]?.status ?? '')
+  },
+})(async ({ db }) => {
+  calls.parcel += 1
+  const id = `parcel_${crypto.randomUUID()}`
+  await db.execute(
+    sql`INSERT INTO test_parcels (id, status) VALUES (${id}, 'pending')`
+  )
+  return { status: 201, body: { id }, resource: { type: 'test_parcel', id } }
+})
+
 beforeEach(() => {
   calls.write = 0
   calls.read = 0
   calls.publicRead = 0
+  calls.parcel = 0
 })
 
 interface Caller {
@@ -738,5 +781,86 @@ describe('routes and the database', () => {
       .from(rateLimitBuckets)
       .where(sql`${rateLimitBuckets.key} like 'testPublic:%'`)
     expect(rows).toHaveLength(0)
+  })
+})
+
+describe('a replay and the record it points at', () => {
+  const send = (caller: Caller, key: string) => {
+    const headers = new Headers(caller.headers)
+    headers.set('content-type', 'application/json')
+    headers.set(IDEMPOTENCY_KEY_HEADER, key)
+    return parcelRoute(
+      new Request(`${ORIGIN}/api/test/parcels`, {
+        method: 'POST',
+        headers,
+        body: JSON.stringify({ label: 'fragile' }),
+      }),
+      noParams
+    )
+  }
+
+  it('gives the stored answer again while the record is still good', async () => {
+    const caller = await admin()
+    const key = crypto.randomUUID()
+
+    const first = await send(caller, key)
+    const again = await send(caller, key)
+
+    expect(first.status).toBe(201)
+    expect(again.status).toBe(201)
+    expect(again.headers.get('idempotent-replayed')).toBe('true')
+    expect(await again.json()).toEqual(await first.json())
+    expect(calls.parcel).toBe(1)
+  })
+
+  it.each(['failed', 'cancelled'])(
+    'answers 409 instead of an old success once the record has %s',
+    async (status) => {
+      const caller = await admin()
+      const key = crypto.randomUUID()
+      const { id } = (await (await send(caller, key)).json()) as { id: string }
+
+      await t.db.execute(
+        sql`UPDATE test_parcels SET status = ${status} WHERE id = ${id}`
+      )
+
+      // Every later try gets the same refusal, and the work never runs again
+      for (let attempt = 0; attempt < 2; attempt += 1) {
+        const replay = await send(caller, key)
+        expect(replay.status).toBe(409)
+        expect((await problemOf(replay)).code).toBe(
+          'IDEMPOTENCY_RESOURCE_CLOSED'
+        )
+      }
+      expect(calls.parcel).toBe(1)
+    }
+  )
+
+  it('cannot be defined without its check', () => {
+    // @ts-expect-error a contract with a resource needs isResourceClosed
+    expect(() => defineRoute(parcelContract)).toThrow(ContractError)
+  })
+
+  it('has to return the record it made', async () => {
+    const forgetful = defineRoute(parcelContract, {
+      isResourceClosed: async () => false,
+      // @ts-expect-error the handler of a resource route returns the resource
+    })(async () => ({ status: 201, body: { id: 'none' } }))
+
+    const caller = await admin()
+    const headers = new Headers(caller.headers)
+    headers.set('content-type', 'application/json')
+    headers.set(IDEMPOTENCY_KEY_HEADER, crypto.randomUUID())
+    const response = await forgetful(
+      new Request(`${ORIGIN}/api/test/parcels`, {
+        method: 'POST',
+        headers,
+        body: JSON.stringify({ label: 'fragile' }),
+      }),
+      noParams
+    )
+
+    // A bug in the route, so a 500, and nothing is stored
+    expect(response.status).toBe(500)
   })
 })

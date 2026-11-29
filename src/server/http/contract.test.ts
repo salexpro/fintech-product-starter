@@ -19,6 +19,7 @@ const base = {
   permission: null,
   stepUp: null,
   idempotent: false,
+  resource: null,
   rateLimit: null,
   request: {},
   responses: { 200: { description: 'Done.', body: z.object({}) } },
@@ -49,6 +50,11 @@ describe('defineContract', () => {
       { auth: 'public', stepUp: 'security:change' },
     ],
     ['a public route with a key', { auth: 'public', idempotent: true }],
+    ['a resource on a route without a key', { resource: 'thing' }],
+    [
+      'a resource name that is not snake_case',
+      { idempotent: true, resource: 'Thing-1' },
+    ],
     ['no responses', { responses: {} }],
     [
       'an error status among the responses',
@@ -109,6 +115,7 @@ describe('problemsOf', () => {
       permission: 'ops:roles:assign',
       stepUp: 'ops:role:assign',
       idempotent: true,
+      resource: 'thing',
       rateLimit: { limit: 1, windowSeconds: 1 },
       request: { body: z.object({}) },
       problems: [{ status: 404, code: 'NOT_FOUND', description: 'Gone.' }],
@@ -134,5 +141,13 @@ describe('problemsOf', () => {
       expect(all).toContain(expected)
     }
     expect(new Set(all).size).toBe(all.length)
+  })
+
+  it('lists the closed-resource answer only for a route that names a resource', () => {
+    const closed = '409 IDEMPOTENCY_RESOURCE_CLOSED'
+    const idempotent = { ...base, idempotent: true } as RouteContract
+
+    expect(codes(idempotent)).not.toContain(closed)
+    expect(codes({ ...idempotent, resource: 'thing' })).toContain(closed)
   })
 })

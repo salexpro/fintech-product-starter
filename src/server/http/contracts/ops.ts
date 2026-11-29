@@ -23,6 +23,7 @@ export const listUsersContract = defineContract({
   permission: 'ops:users:read',
   stepUp: null,
   idempotent: false,
+  resource: null,
   rateLimit: { limit: 60, windowSeconds: 60 },
   request: {},
   responses: {
@@ -45,6 +46,7 @@ export const assignRolesContract = defineContract({
   permission: 'ops:roles:assign',
   stepUp: 'ops:role:assign',
   idempotent: true,
+  resource: null,
   rateLimit: { limit: 30, windowSeconds: 60 },
   request: {
     params: z.object({ userId: z.string().min(1).max(128) }),

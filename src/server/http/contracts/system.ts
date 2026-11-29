@@ -18,6 +18,7 @@ export const getHealthContract = defineContract({
   permission: null,
   stepUp: null,
   idempotent: false,
+  resource: null,
   rateLimit: null,
   request: {},
   responses: {
@@ -48,6 +49,7 @@ export const getVersionContract = defineContract({
   permission: null,
   stepUp: null,
   idempotent: false,
+  resource: null,
   rateLimit: null,
   request: {},
   responses: {
@@ -74,6 +76,7 @@ export const getOpenApiContract = defineContract({
   permission: null,
   stepUp: null,
   idempotent: false,
+  resource: null,
   rateLimit: null,
   request: {},
   responses: {

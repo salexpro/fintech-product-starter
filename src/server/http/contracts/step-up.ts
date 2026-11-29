@@ -19,6 +19,7 @@ export const listStepUpMethodsContract = defineContract({
   permission: null,
   stepUp: null,
   idempotent: false,
+  resource: null,
   rateLimit: { limit: 60, windowSeconds: 60 },
   request: {},
   responses: {
@@ -43,6 +44,7 @@ export const verifyStepUpContract = defineContract({
   // Each proof makes one grant, so a key would add nothing: a code that
   // is sent twice is refused the second time.
   idempotent: false,
+  resource: null,
   // Per user. Tight, because every try is a guess at a six-digit code.
   rateLimit: { limit: 10, windowSeconds: 600 },
   request: {

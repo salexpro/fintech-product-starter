@@ -88,6 +88,7 @@ export const createNoteContract = defineContract({
   permission: null,
   stepUp: null,
   idempotent: true,
+  resource: null,
   rateLimit: { limit: 30, windowSeconds: 60 },
   request: {
     body: z.object({ text: z.string().min(1).max(500) }),
@@ -111,6 +112,13 @@ each one:
   write, or `null`.
 - `idempotent`: `true` for a write that must not happen twice. Then the
   route needs an `Idempotency-Key` header.
+- `resource`: the kind of record the route creates, such as
+  `'transfer'`, when that record can fail or be cancelled later.
+  Otherwise `null`. A route that names one passes a check to
+  `defineRoute(contract, { isResourceClosed })` and returns
+  `resource: { type, id }` from its handler. A replay then answers 409
+  `IDEMPOTENCY_RESOURCE_CLOSED` instead of an old success for a record
+  that has since gone bad. TypeScript asks for both parts.
 - `rateLimit`: a limit per caller, or `null`. Every route that needs a
   session has one.
 

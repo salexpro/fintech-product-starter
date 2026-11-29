@@ -121,10 +121,14 @@ No row of that table is empty, which is why there are four.
   replayed returns it as a response.
 - The route builder, `defineRoute`, reads the `Idempotency-Key` header,
   hashes the request and maps each outcome to HTTP: the stored answer
-  for a replay, and a 409 for a conflict, a closed resource or a request
-  still in progress, with `Retry-After` where it applies. A route asks
-  for all of it with `idempotent: true` in its contract
-  ([docs/api.md](../api.md)).
+  for a replay, and a 409 for a conflict or a request still in progress,
+  with `Retry-After` where it applies. A route asks for it with
+  `idempotent: true` in its contract ([docs/api.md](../api.md)).
+- The closed-resource check is per route. A route whose record can fail
+  later names it with `resource` in its contract, gives `defineRoute`
+  the check and returns the record's id. Only such a route can answer
+  409 for a closed resource, and only such a route lists it in the API
+  reference. A route with `resource: null` replays as stored.
 - The replay is answered before the step-up check. A retry of a request
   that already succeeded gets its stored answer even though the grant
   that let it through is gone (ADR 0009).

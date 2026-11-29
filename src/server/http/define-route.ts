@@ -34,7 +34,7 @@ import {
   runIdempotent,
 } from '~server/idempotency/store'
 
-import type { RouteContract } from './contract'
+import { ContractError, type RouteContract } from './contract'
 import { ApiProblem, problemResponse } from './problem'
 import { clientAddress, hitRateLimit } from './rate-limit'
 import { getRouteRuntime } from './runtime'
@@ -72,23 +72,48 @@ import { getRouteRuntime } from './runtime'
 /** Marks a function as built by defineRoute. The contract tests read it. */
 export const ROUTE_CONTRACT = Symbol.for('acme.route.contract')
 
+interface StoredResource {
+  type: string
+  id: string
+}
+
 const MAX_BODY_BYTES = 64 * 1024
 
 type Parsed<Schema> = Schema extends z.ZodType ? z.output<Schema> : undefined
+
+/**
+ * The record a handler made, for a route whose contract names a
+ * resource. It is stored with the idempotency record, and a replay asks
+ * the route's check about it. A route without a resource returns none.
+ */
+type ResourceOf<Contract extends RouteContract> =
+  Contract['resource'] extends string
+    ? { resource: { type: Contract['resource']; id: string } }
+    : { resource?: never }
 
 /** What a successful handler returns: one of the contract's responses. */
 export type RouteResult<Contract extends RouteContract> = {
   [Status in keyof Contract['responses'] & number]: {
     status: Status
     body: z.input<Contract['responses'][Status]['body']>
-    /**
-     * The record the work created. A replay checks that it has not
-     * failed or been cancelled since (see ADR 0005).
-     */
-    resource?: { type: string; id: string }
     headers?: Record<string, string>
-  }
+  } & ResourceOf<Contract>
 }[keyof Contract['responses'] & number]
+
+/** What a route gives defineRoute besides its contract. */
+export interface RouteOptions {
+  /**
+   * Whether a record this route made has since failed or been
+   * cancelled. Asked on a replay, in the replay's transaction, with the
+   * id the handler returned. True turns the replay into a 409, so an
+   * old "created" is never sent for something that did not happen.
+   */
+  isResourceClosed: (tx: Tx, resourceId: string) => Promise<boolean>
+}
+
+/** Required for a contract that names a resource, absent otherwise. */
+type OptionsFor<Contract extends RouteContract> =
+  Contract['resource'] extends string ? [options: RouteOptions] : []
 
 export interface RouteInput<Contract extends RouteContract> {
   request: Request
@@ -354,17 +379,26 @@ function errorResponse(
 }
 
 export function defineRoute<const Contract extends RouteContract>(
-  contract: Contract
+  contract: Contract,
+  ...options: OptionsFor<Contract>
 ): (handler: RouteHandler<Contract>) => DefinedRoute<Contract> {
+  const [routeOptions] = options as [RouteOptions?]
+  // The types ask for the check. This is for a caller that got past them.
+  if (contract.resource !== null && !routeOptions?.isResourceClosed) {
+    throw new ContractError(
+      `${contract.operationId}: a route with a resource needs isResourceClosed`
+    )
+  }
   // Two calls on purpose. TypeScript settles the contract's type in the
   // first, so the handler in the second is checked against the exact
   // responses: `status: 200` stays 200 and a wrong body is an error.
-  return (handler) => buildRoute(contract, handler)
+  return (handler) => buildRoute(contract, handler, routeOptions)
 }
 
 function buildRoute<Contract extends RouteContract>(
   contract: Contract,
-  handler: RouteHandler<Contract>
+  handler: RouteHandler<Contract>,
+  options: RouteOptions | undefined
 ): DefinedRoute<Contract> {
   const stepUpGuard = contract.stepUp ? requireStepUp(contract.stepUp) : null
   const isWrite = contract.method !== 'GET'
@@ -497,7 +531,15 @@ function buildRoute<Contract extends RouteContract>(
       const body: unknown = contract.responses[result.status].body.parse(
         result.body
       )
-      return { ...result, body }
+      // The types already ask for this. A handler that got past them
+      // would store nothing for the replay check to ask about.
+      const { resource } = result as { resource?: StoredResource }
+      if (contract.resource !== null && resource?.type !== contract.resource) {
+        throw new Error(
+          `${contract.operationId} has to return the ${contract.resource} it made`
+        )
+      }
+      return { ...result, body, resource }
     }
 
     // 4 to 6, for a route that takes an idempotency key
@@ -530,6 +572,13 @@ function buildRoute<Contract extends RouteContract>(
             body: { query: input.query ?? null, body: input.body ?? null },
           }),
           now: () => now,
+          // Only this route's own kind of record, with this route's check
+          isResourceClosed: options
+            ? (tx, type, id) =>
+                type === contract.resource
+                  ? options.isResourceClosed(tx, id)
+                  : Promise.resolve(false)
+            : undefined,
         },
         async (tx) => {
           const result = await work(tx)

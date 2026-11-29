@@ -534,8 +534,6 @@ export interface operations {
        * @description `IDEMPOTENCY_CONFLICT`: The key was used for a different request.
        *
        *     `IDEMPOTENCY_IN_PROGRESS`: The first request with this key is still running.
-       *
-       *     `IDEMPOTENCY_RESOURCE_CLOSED`: The stored result is for a record that has since failed or been cancelled.
        */
       409: {
         headers: {
@@ -955,8 +953,6 @@ export interface operations {
        * @description `IDEMPOTENCY_CONFLICT`: The key was used for a different request.
        *
        *     `IDEMPOTENCY_IN_PROGRESS`: The first request with this key is still running.
-       *
-       *     `IDEMPOTENCY_RESOURCE_CLOSED`: The stored result is for a record that has since failed or been cancelled.
        *
        *     `ROLE_CHANGE_OWN_ADMIN`: An admin tried to remove their own admin role.
        */

@@ -46,6 +46,7 @@ export interface RouteContract<
   Request extends RequestSpec = RequestSpec,
   Responses extends Record<number, ResponseSpec> = Record<number, ResponseSpec>,
   Auth extends 'public' | 'session' = 'public' | 'session',
+  Resource extends string | null = string | null,
 > {
   /** The name of the operation in the client: camelCase and unique. */
   operationId: string
@@ -64,6 +65,17 @@ export interface RouteContract<
   stepUp: StepUpScope | null
   /** Whether the route takes an Idempotency-Key and runs its work once. */
   idempotent: boolean
+  /**
+   * The kind of record the route creates, such as `transfer`, when that
+   * record can later fail or be cancelled. Null for a route whose result
+   * cannot go bad afterwards.
+   *
+   * A route that names one hands defineRoute a check for it, and its
+   * handler says which record it made. A replay then asks the check
+   * first, and answers 409 instead of an old success for a record that
+   * has since failed or been cancelled (see ADR 0005).
+   */
+  resource: Resource
   /** Requests allowed per caller and window, if limited. */
   rateLimit: RateLimitRule | null
   request: Request
@@ -94,9 +106,10 @@ export function defineContract<
   const Request extends RequestSpec,
   const Responses extends Record<number, ResponseSpec>,
   const Auth extends 'public' | 'session',
+  const Resource extends string | null,
 >(
-  contract: RouteContract<Request, Responses, Auth>
-): RouteContract<Request, Responses, Auth> {
+  contract: RouteContract<Request, Responses, Auth, Resource>
+): RouteContract<Request, Responses, Auth, Resource> {
   const { method, path, request } = contract
 
   check(
@@ -127,6 +140,16 @@ export function defineContract<
     contract,
     !contract.idempotent || method !== 'GET',
     'a GET needs no idempotency key'
+  )
+  check(
+    contract,
+    contract.resource === null || contract.idempotent,
+    'a resource check is asked on a replay, so the route has to be idempotent'
+  )
+  check(
+    contract,
+    contract.resource === null || /^[a-z][a-z0-9_]*$/.test(contract.resource),
+    'resource must be a name in snake_case'
   )
 
   if (contract.auth === 'public') {
@@ -255,13 +278,14 @@ export function problemsOf(contract: RouteContract): RouteProblem[] {
             code: 'IDEMPOTENCY_IN_PROGRESS',
             description: describe.keyInProgress,
           },
-          {
-            status: 409,
-            code: 'IDEMPOTENCY_RESOURCE_CLOSED',
-            description: describe.keyClosed,
-          },
         ] as const)
       : []),
+    // Only a route that names a resource has a check that can say so
+    contract.resource !== null && {
+      status: 409,
+      code: 'IDEMPOTENCY_RESOURCE_CLOSED',
+      description: describe.keyClosed,
+    },
     ...(contract.stepUp
       ? ([
           {
