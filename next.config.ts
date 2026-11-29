@@ -1,9 +1,50 @@
 import type { NextConfig } from 'next'
 
+const isDev = process.env.NODE_ENV !== 'production'
+
+const securityHeaders = [
+  // HTTPS only for two years, subdomains included. Add preload once the
+  // domain is ready for the browser preload lists.
+  {
+    key: 'Strict-Transport-Security',
+    value: 'max-age=63072000; includeSubDomains',
+  },
+  { key: 'X-Content-Type-Options', value: 'nosniff' },
+  { key: 'Referrer-Policy', value: 'strict-origin-when-cross-origin' },
+  {
+    key: 'Permissions-Policy',
+    value:
+      'camera=(), microphone=(), geolocation=(), payment=(), usb=(), browsing-topics=()',
+  },
+  { key: 'X-Frame-Options', value: 'DENY' },
+  { key: 'Cross-Origin-Opener-Policy', value: 'same-origin' },
+]
+
+// Report-only for now: violations are logged by /api/csp-report and
+// nothing is blocked. Marketing pages are static, so they cannot carry a
+// per-request nonce, and inline scripts are allowed.
+// TODO: /app and /ops get an enforced, nonce-based policy from
+// src/proxy.ts when those areas land.
+const marketingCsp = [
+  "default-src 'self'",
+  `script-src 'self' 'unsafe-inline'${isDev ? " 'unsafe-eval'" : ''} https://va.vercel-scripts.com`,
+  "style-src 'self' 'unsafe-inline'",
+  "img-src 'self' data: blob:",
+  "font-src 'self'",
+  "connect-src 'self'",
+  "frame-ancestors 'none'",
+  "base-uri 'self'",
+  "form-action 'self'",
+  "object-src 'none'",
+  'report-uri /api/csp-report',
+  'report-to csp',
+].join('; ')
+
 const nextConfig: NextConfig = {
   // next dev would otherwise write an AGENTS.md into the repo
   agentRules: false,
   trailingSlash: false,
+  poweredByHeader: false,
   // Workspace packages ship TypeScript source
   transpilePackages: ['@acme/ui'],
   images: {
@@ -33,25 +74,14 @@ const nextConfig: NextConfig = {
 
   async headers() {
     return [
+      { source: '/:path*', headers: securityHeaders },
+      // Marketing pages: everything except the product, the ops console,
+      // the API and build assets.
       {
-        source: '/(.*)',
+        source: '/((?!app(?:/|$)|ops(?:/|$)|api/|_next/).*)',
         headers: [
-          {
-            key: 'Referrer-Policy',
-            value: 'no-referrer-when-downgrade',
-          },
-          {
-            key: 'X-Content-Type-Options',
-            value: 'nosniff',
-          },
-          {
-            key: 'X-Frame-Options',
-            value: 'DENY',
-          },
-          {
-            key: 'X-XSS-Protection',
-            value: '1; mode=block',
-          },
+          { key: 'Content-Security-Policy-Report-Only', value: marketingCsp },
+          { key: 'Reporting-Endpoints', value: 'csp="/api/csp-report"' },
         ],
       },
     ]
