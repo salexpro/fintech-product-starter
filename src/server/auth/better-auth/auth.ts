@@ -42,6 +42,12 @@ export interface BetterAuthConfig {
   trustLocalOrigin?: boolean
   /** Counts requests to the auth endpoints in Postgres. On by default. */
   rateLimit?: boolean
+  /**
+   * Better Auth's own log lines. On by default. The tests turn them
+   * off: they send wrong passwords and foreign origins on purpose, and
+   * each refusal would print an error into the log of a passing run.
+   */
+  log?: boolean
 }
 
 /**
@@ -58,6 +64,7 @@ export function createBetterAuth(config: BetterAuthConfig) {
     baseURL: config.baseUrl,
     basePath: AUTH_BASE_PATH,
     trustedOrigins: config.trustLocalOrigin ? localOriginOf : undefined,
+    logger: { disabled: config.log === false },
     secret: config.secret,
     database: drizzleAdapter(config.db, {
       provider: 'pg',

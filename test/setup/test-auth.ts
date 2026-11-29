@@ -36,6 +36,7 @@ export function createTestAuth(
     signUpEnabled: options.signUpEnabled ?? false,
     rateLimit: options.rateLimit ?? false,
     trustLocalOrigin: options.trustLocalOrigin ?? false,
+    log: false,
   })
   return { auth, adapter: createBetterAuthAdapter({ auth, db: t.db }) }
 }
