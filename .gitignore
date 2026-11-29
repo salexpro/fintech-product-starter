@@ -78,9 +78,6 @@ yarn-error.log
 # JetBrains WebStorm
 .idea
 
-# Stylelint cache
-.stylelintcache
-
 # vercel
 .vercel
 

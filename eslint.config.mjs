@@ -6,18 +6,6 @@ import eslintConfigPrettier from 'eslint-config-prettier'
 import jsxA11y from 'eslint-plugin-jsx-a11y'
 import eslint from '@eslint/js'
 import tseslint from 'typescript-eslint'
-// import path from 'node:path'
-// import { fileURLToPath } from 'node:url'
-// import js from '@eslint/js'
-// import { FlatCompat } from '@eslint/eslintrc'
-
-// const __filename = fileURLToPath(import.meta.url)
-// const __dirname = path.dirname(__filename)
-// const compat = new FlatCompat({
-//   baseDirectory: __dirname,
-//   recommendedConfig: js.configs.recommended,
-//   allConfig: js.configs.all,
-// })
 
 export default tseslint.config(
   // Global
@@ -40,13 +28,8 @@ export default tseslint.config(
       '**/node_modules',
       'eslint.config.mjs',
       '.nano-staged.js',
-      // '**/package.json',
-      // '**/tsconfig.json',
-      // '**/tsconfig.paths.json',
       '**/next.config.js',
-      // '**/renovate.json',
       'commitlint.config.js',
-      'src/gql',
     ],
   },
   eslint.configs.recommended,
@@ -62,7 +45,7 @@ export default tseslint.config(
     },
     settings: {
       react: {
-        version: 'detect', // You can add this if you get a warning about the React version when you lint
+        version: 'detect',
       },
     },
   },
@@ -85,8 +68,6 @@ export default tseslint.config(
   },
   {
     rules: {
-      // 'react/react-in-jsx-scope': 'off',
-
       'jsx-a11y/anchor-is-valid': [
         'error',
         {

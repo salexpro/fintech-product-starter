@@ -8,10 +8,3 @@ declare module '*.svg?url' {
   }
   export default content
 }
-
-// declare module '*.module.scss' {
-//   const value: Record<string, string>
-//   export default value
-// }
-
-declare module 'react-middle-ellipsis'
