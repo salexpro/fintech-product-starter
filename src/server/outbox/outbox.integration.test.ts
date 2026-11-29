@@ -111,6 +111,34 @@ const makeDueNow = (eventId: string) =>
     .set({ nextAttemptAt: sql`now()` })
     .where(eq(outboxEvents.eventId, eventId))
 
+/**
+ * A drain that only takes back stale claims. It has no handler for the
+ * events the tests append, so it claims none of them, and with a stale
+ * age of zero every claim that no running handler holds is stale to it.
+ */
+const sweeper = (worker: string): DrainOptions =>
+  options(worker, record(worker), {
+    handlers: createHandlerRegistry().register('test.unused', record(worker)),
+    staleClaimMs: 0,
+  })
+
+/** Waits until a session of this database is queued for an advisory lock. */
+const untilSomeoneWaitsForALock = async () => {
+  for (let tries = 0; tries < 500; tries += 1) {
+    const { rows } = await t.db.execute<{ waiting: number }>(sql`
+      SELECT count(*)::int AS waiting
+        FROM pg_locks l
+        JOIN pg_database d ON d.oid = l.database
+       WHERE l.locktype = 'advisory'
+         AND NOT l.granted
+         AND d.datname = current_database()
+    `)
+    if (rows[0].waiting > 0) return
+    await new Promise((resolve) => setTimeout(resolve, 10))
+  }
+  throw new Error('No session is waiting for an advisory lock')
+}
+
 describe('append', () => {
   it('derives a stable version 5 id from aggregate, type and key', () => {
     const input = {
@@ -453,6 +481,37 @@ describe('drain', () => {
     release()
     expect(await slow).toMatchObject({ done: 1 })
     expect(await handled()).toHaveLength(1)
+    expect(await eventRow(eventId)).toMatchObject({
+      status: 'done',
+      attempts: 1,
+    })
+  })
+
+  it('does not reclaim a claim whose worker is waiting for the aggregate lock', async () => {
+    const { eventId } = await step('a', 1)
+    let unlock!: () => void
+    const held = new Promise<void>((resolve) => (unlock = resolve))
+    let locked!: () => void
+    const holding = new Promise<void>((resolve) => (locked = resolve))
+
+    // A request that changes the aggregate holds its lock for a while
+    const request = withTx(t.db, async (tx) => {
+      await lockAggregate(tx, 'thing', 'a')
+      locked()
+      await held
+    })
+    await holding
+
+    // w1 takes the event and waits for the aggregate
+    const waiting = drain(t.db, options('w1'))
+    await untilSomeoneWaitsForALock()
+
+    // w1 holds the row lock while it waits, which shows it is alive
+    expect(await drain(t.db, sweeper('w2'))).toMatchObject({ reclaimed: 0 })
+
+    unlock()
+    await request
+    expect(await waiting).toMatchObject({ done: 1, lost: 0 })
     expect(await eventRow(eventId)).toMatchObject({
       status: 'done',
       attempts: 1,

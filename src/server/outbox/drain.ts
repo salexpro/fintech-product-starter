@@ -335,8 +335,6 @@ async function handle(
 
   try {
     return await withTx(db, async (tx) => {
-      await lockAggregate(tx, row.aggregateType, row.aggregateId)
-
       // Lock the row and check the claim is still this worker's. If the
       // claim went stale and someone else took the event, leave it.
       const [current] = await tx
@@ -345,6 +343,10 @@ async function handle(
         .where(stillMine(row, workerId))
         .for('update')
       if (!current) return 'lost'
+
+      // Then wait for the aggregate. The row lock is held while this
+      // worker waits, so the reclaim does not take it for a dead one.
+      await lockAggregate(tx, row.aggregateType, row.aggregateId)
 
       await handler(tx, toEvent(row))
 
