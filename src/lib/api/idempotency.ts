@@ -4,6 +4,9 @@ import { SPENT_KEY_CODES } from '~domain/idempotency/outcome'
 /** The request header the API reads the key from. */
 export const IDEMPOTENCY_KEY_HEADER = 'Idempotency-Key'
 
+/** The headers of a keyed request, as the typed client wants them. */
+export type IdempotencyHeaders = { [IDEMPOTENCY_KEY_HEADER]: string }
+
 const spentCodes: ReadonlySet<string> = new Set(SPENT_KEY_CODES)
 
 export interface IdempotencyKeys<Request> {
@@ -104,7 +107,7 @@ export function isSpentIdempotencyKeyError(error: unknown): boolean {
 export async function sendWithIdempotencyKey<Request, Response>(
   keys: IdempotencyKeys<Request>,
   request: Request,
-  send: (headers: Record<string, string>) => Promise<Response>
+  send: (headers: IdempotencyHeaders) => Promise<Response>
 ): Promise<Response> {
   const key = keys.keyFor(request)
   try {

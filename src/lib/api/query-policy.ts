@@ -1,0 +1,97 @@
+import { QueryClient, type DefaultOptions } from '@tanstack/react-query'
+
+import { isApiError } from './errors'
+import type { OperationId } from './operations.gen'
+
+/**
+ * How reads are cached and how writes are sent, in one place.
+ *
+ * Reads may be retried and may be a little stale. Writes may not: a
+ * write is sent once, and whether it worked is whatever the server
+ * said. Nothing here shows a success before the server confirms it.
+ */
+
+const SECOND = 1000
+const MINUTE = 60 * SECOND
+
+/** Reads are retried twice, and only when trying again can help. */
+export function retryRead(failureCount: number, error: unknown): boolean {
+  if (failureCount >= 2) return false
+  if (isApiError(error)) {
+    // A 4xx is an answer. Asking again gets the same one.
+    return error.status >= 500 || error.status === 408
+  }
+  // No response at all: the network, most likely
+  return true
+}
+
+export interface ReadPolicy {
+  /** How long a result counts as fresh and is not fetched again. */
+  staleTime: number
+  /** How long an unused result stays in memory. */
+  gcTime?: number
+}
+
+const DEFAULT_READ: ReadPolicy = { staleTime: 30 * SECOND, gcTime: 5 * MINUTE }
+
+/**
+ * Per-operation overrides, keyed by operationId. The type is the list
+ * of operations the API has, so a renamed operation fails the build
+ * here instead of losing its policy without a sound.
+ */
+export const READ_POLICY: Partial<Record<OperationId, ReadPolicy>> = {
+  // Roles change rarely, and the server checks them on every request
+  getMe: { staleTime: MINUTE },
+  // Changes only when the person adds or removes a factor
+  listStepUpMethods: { staleTime: 5 * MINUTE },
+  // Staff look at this to act on it, so keep it close to live
+  listUsers: { staleTime: 15 * SECOND },
+  // Asked to learn the state right now
+  getHealth: { staleTime: 0, gcTime: 0 },
+}
+
+export function readPolicy(operationId: OperationId): ReadPolicy {
+  return READ_POLICY[operationId] ?? DEFAULT_READ
+}
+
+/**
+ * Options for a mutation that calls a write operation.
+ *
+ * - `retry: 0`. A write is never sent again on its own. A failed write
+ *   may have reached the server, so only the person, or a retry under
+ *   the same idempotency key, may repeat it.
+ * - `scope`. Mutations in one scope run one after the other. A double
+ *   click then cannot put two copies of a write in flight at once: the
+ *   second waits for the first, goes out under the same idempotency
+ *   key, and gets the first one's answer.
+ *
+ * Give `parts` to tell apart writes that may run side by side, such as
+ * role changes for two different users.
+ */
+export function writePolicy(
+  operationId: OperationId,
+  ...parts: readonly string[]
+) {
+  const mutationKey = [operationId, ...parts] as const
+  return {
+    mutationKey,
+    retry: 0,
+    scope: { id: mutationKey.join(':') },
+  } as const
+}
+
+export const QUERY_DEFAULTS: DefaultOptions = {
+  queries: {
+    ...DEFAULT_READ,
+    retry: retryRead,
+    retryDelay: (attempt) => Math.min(1000 * 2 ** attempt, 8 * SECOND),
+    refetchOnWindowFocus: true,
+  },
+  // Also for a mutation that forgot to ask for writePolicy
+  mutations: { retry: 0 },
+}
+
+/** A query client with the defaults above. One per browser tab. */
+export function createQueryClient(): QueryClient {
+  return new QueryClient({ defaultOptions: QUERY_DEFAULTS })
+}
