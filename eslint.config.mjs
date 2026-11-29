@@ -15,12 +15,16 @@ import globals from 'globals'
 import tseslint from 'typescript-eslint'
 import { fileURLToPath } from 'node:url'
 
-// Layer boundaries (see docs/adr/0002 and the README):
+// Layer boundaries (see docs/adr/0001 and the README):
 //
 //   src/domain  pure TypeScript. It imports itself and zod, nothing else.
 //   src/lib     code that may run in the browser. It never imports
 //               src/server.
 //   src/server  may import both.
+//
+// And one more seam (docs/adr/0008): the auth provider's packages are
+// imported in src/server/auth and in the one browser file that talks to
+// its endpoints. Everything else goes through the AuthAdapter.
 //
 // src/layers.test.ts checks the same rules by reading the files, in case
 // a file ever falls outside these globs.
@@ -40,8 +44,17 @@ const serverOnly = {
     'This layer cannot import server code, the database client or its driver.',
 }
 
+const authProviderOnly = {
+  // A regex, so that a path such as ~server/auth/better-auth does not
+  // count as the package
+  regex: '^(@better-auth/|better-auth(/|$))',
+  message:
+    'Only src/server/auth and src/lib/auth/better-auth-client.ts import Better Auth. Use the AuthAdapter.',
+}
+
 const domainPatterns = [
   serverOnly,
+  authProviderOnly,
   {
     group: [
       '~lib',
@@ -148,11 +161,40 @@ export default defineConfig(
   {
     files: ['src/lib/**/*.{ts,tsx}'],
     rules: {
+      'no-restricted-imports': [
+        'error',
+        { patterns: [serverOnly, authProviderOnly] },
+      ],
+    },
+  },
+  {
+    files: ['src/lib/auth/better-auth-client.ts'],
+    rules: {
       'no-restricted-imports': ['error', { patterns: [serverOnly] }],
+    },
+  },
+  {
+    files: [
+      'src/app/**/*.{ts,tsx}',
+      'src/components/**/*.{ts,tsx}',
+      'src/server/**/*.{ts,tsx}',
+      'src/*.{ts,tsx}',
+      'scripts/**/*.ts',
+    ],
+    ignores: ['src/server/auth/**'],
+    rules: {
+      'no-restricted-imports': ['error', { patterns: [authProviderOnly] }],
     },
   },
   eslintConfigPrettier,
   {
+    // Written by `pnpm api:generate`. The names follow the OpenAPI
+    // document, not this repo's conventions.
+    files: ['**/*.gen.ts'],
+    rules: { '@typescript-eslint/naming-convention': 'off' },
+  },
+  {
+    ignores: ['**/*.gen.ts'],
     rules: {
       'jsx-a11y/anchor-is-valid': [
         'error',

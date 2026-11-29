@@ -1,0 +1,325 @@
+import { describe, expect, it } from 'vitest'
+
+import { isEvidenceFresh, isStepUpMethod } from '~domain/step-up/policy'
+import {
+  AuthNotConfiguredError,
+  CREDENTIAL_KINDS,
+  type AuthAdapter,
+  type StepUpProof,
+} from '~server/auth/adapter'
+import type { AuthProvider } from '~server/auth/provider'
+import type { Executor } from '~server/db/client'
+
+/**
+ * The contract every AuthAdapter keeps, as one test suite. Each adapter
+ * runs it against its own way of making users and sessions:
+ *
+ *   describeAuthAdapter('better-auth', async () => harness)
+ *
+ * The app relies on exactly these behaviours, so an adapter that passes
+ * can replace another without a change anywhere else.
+ */
+export interface SignedInUser {
+  userId: string
+  /** Request headers that carry the session. */
+  headers: Headers
+  /** A proof the adapter accepts at `now`, for a user with a factor. */
+  validProof(now: Date): Promise<StepUpProof> | StepUpProof
+  /** A proof of the right shape that the adapter must refuse. */
+  wrongProof: StepUpProof
+}
+
+export interface AuthAdapterHarness {
+  adapter: AuthAdapter
+  /** What the adapter's database methods run on. */
+  db: Executor
+  /**
+   * Makes a new user, with a second factor when asked, and signs them
+   * in. Called again with `userId`, it opens another session for that
+   * user.
+   */
+  signIn(options: {
+    secondFactor: boolean
+    userId?: string
+  }): Promise<SignedInUser>
+}
+
+export function describeAuthAdapter(
+  name: string,
+  setup: () => Promise<AuthAdapterHarness> | AuthAdapterHarness
+) {
+  describe(`AuthAdapter contract: ${name}`, () => {
+    let cached: Promise<AuthAdapterHarness> | undefined
+    const harness = () => (cached ??= Promise.resolve(setup()))
+
+    describe('getSession', () => {
+      it('returns null for a request without credentials', async () => {
+        const { adapter } = await harness()
+        expect(await adapter.getSession(new Headers())).toBeNull()
+      })
+
+      it('returns null for credentials it does not know', async () => {
+        const { adapter } = await harness()
+        const headers = new Headers({
+          cookie: 'session=not-a-session',
+          authorization: 'Bearer not-a-token',
+        })
+        expect(await adapter.getSession(headers)).toBeNull()
+      })
+
+      it('returns the user and a session that has not expired', async () => {
+        const { adapter, signIn } = await harness()
+        const user = await signIn({ secondFactor: false })
+        const session = await adapter.getSession(user.headers)
+
+        expect(session).not.toBeNull()
+        expect(session!.id).toEqual(expect.any(String))
+        expect(session!.id).not.toBe('')
+        expect(session!.user.id).toBe(user.userId)
+        expect(session!.user.email).toMatch(/@/)
+        expect(session!.user.name).toEqual(expect.any(String))
+        expect(session!.user.twoFactorEnabled).toBe(false)
+        expect(session!.expiresAt.getTime()).toBeGreaterThan(Date.now())
+      })
+
+      it('gives two sessions of one user different ids', async () => {
+        const { adapter, signIn } = await harness()
+        const first = await signIn({ secondFactor: false })
+        const second = await signIn({
+          secondFactor: false,
+          userId: first.userId,
+        })
+        const [a, b] = await Promise.all([
+          adapter.getSession(first.headers),
+          adapter.getSession(second.headers),
+        ])
+        expect(a!.user.id).toBe(b!.user.id)
+        expect(a!.id).not.toBe(b!.id)
+      })
+    })
+
+    describe('credentialKind', () => {
+      it('names a known kind', async () => {
+        const { adapter, signIn } = await harness()
+        const user = await signIn({ secondFactor: false })
+        const session = await adapter.getSession(user.headers)
+        expect(CREDENTIAL_KINDS).toContain(adapter.credentialKind(session!))
+      })
+    })
+
+    describe('stepUp.methods', () => {
+      it('is empty for a user without a second factor', async () => {
+        const { adapter, signIn } = await harness()
+        const user = await signIn({ secondFactor: false })
+        const session = await adapter.getSession(user.headers)
+        expect(await adapter.stepUp.methods(session!)).toEqual([])
+      })
+
+      it('lists known methods for a user with one', async () => {
+        const { adapter, signIn } = await harness()
+        const user = await signIn({ secondFactor: true })
+        const session = await adapter.getSession(user.headers)
+        const methods = await adapter.stepUp.methods(session!)
+        expect(methods.length).toBeGreaterThan(0)
+        expect(methods.every(isStepUpMethod)).toBe(true)
+        expect(session!.user.twoFactorEnabled).toBe(true)
+      })
+    })
+
+    describe('stepUp.verify', () => {
+      it('accepts a valid proof and says how and when', async () => {
+        const { adapter, signIn } = await harness()
+        const user = await signIn({ secondFactor: true })
+        const session = await adapter.getSession(user.headers)
+        const now = new Date()
+
+        const result = await adapter.stepUp.verify(
+          session!,
+          await user.validProof(now),
+          { headers: user.headers, now }
+        )
+
+        expect(result.ok).toBe(true)
+        if (!result.ok) return
+        expect(await adapter.stepUp.methods(session!)).toContain(
+          result.evidence.method
+        )
+        // Fresh enough to become a grant for the tightest scope
+        expect(
+          isEvidenceFresh('withdrawal:create', result.evidence.verifiedAt, now)
+        ).toBe(true)
+        if (result.evidence.reference !== undefined) {
+          expect(result.evidence.reference).not.toBe('')
+        }
+      })
+
+      it('refuses a wrong proof', async () => {
+        const { adapter, signIn } = await harness()
+        const user = await signIn({ secondFactor: true })
+        const session = await adapter.getSession(user.headers)
+        expect(
+          await adapter.stepUp.verify(session!, user.wrongProof, {
+            headers: user.headers,
+            now: new Date(),
+          })
+        ).toEqual({ ok: false, reason: 'invalid_proof' })
+      })
+
+      it('refuses a user who has no second factor', async () => {
+        const { adapter, signIn } = await harness()
+        const user = await signIn({ secondFactor: false })
+        const session = await adapter.getSession(user.headers)
+        const result = await adapter.stepUp.verify(session!, user.wrongProof, {
+          headers: user.headers,
+          now: new Date(),
+        })
+        expect(result.ok).toBe(false)
+      })
+
+      it('names the same proof the same way twice, so a replay can be refused', async () => {
+        const { adapter, signIn } = await harness()
+        const user = await signIn({ secondFactor: true })
+        const session = await adapter.getSession(user.headers)
+        const now = new Date()
+        const proof = await user.validProof(now)
+        const context = { headers: user.headers, now }
+
+        const first = await adapter.stepUp.verify(session!, proof, context)
+        const second = await adapter.stepUp.verify(session!, proof, context)
+
+        expect(first.ok && second.ok).toBe(true)
+        if (!first.ok || !second.ok) return
+        expect(first.evidence.reference).toBeDefined()
+        expect(second.evidence.reference).toBe(first.evidence.reference)
+      })
+
+      it('leaves the session as it was', async () => {
+        const { adapter, signIn } = await harness()
+        const user = await signIn({ secondFactor: true })
+        const before = await adapter.getSession(user.headers)
+        const now = new Date()
+
+        await adapter.stepUp.verify(before!, await user.validProof(now), {
+          headers: user.headers,
+          now,
+        })
+        await adapter.stepUp.verify(before!, user.wrongProof, {
+          headers: user.headers,
+          now,
+        })
+
+        const after = await adapter.getSession(user.headers)
+        expect(after?.id).toBe(before!.id)
+      })
+    })
+
+    describe('sessions.revokeOthers', () => {
+      it('ends the other sessions of the user and nothing else', async () => {
+        const { adapter, db, signIn } = await harness()
+        const current = await signIn({ secondFactor: false })
+        const other = await signIn({
+          secondFactor: false,
+          userId: current.userId,
+        })
+        const stranger = await signIn({ secondFactor: false })
+        const session = await adapter.getSession(current.headers)
+
+        expect(await adapter.sessions.revokeOthers(db, session!)).toBe(1)
+
+        expect(await adapter.getSession(other.headers)).toBeNull()
+        expect((await adapter.getSession(current.headers))?.id).toBe(
+          session!.id
+        )
+        expect(await adapter.getSession(stranger.headers)).not.toBeNull()
+      })
+
+      it('returns zero when there is nothing to end', async () => {
+        const { adapter, db, signIn } = await harness()
+        const only = await signIn({ secondFactor: false })
+        const session = await adapter.getSession(only.headers)
+        expect(await adapter.sessions.revokeOthers(db, session!)).toBe(0)
+      })
+    })
+
+    describe('users', () => {
+      it('finds a user by id and returns null for an unknown id', async () => {
+        const { adapter, db, signIn } = await harness()
+        const user = await signIn({ secondFactor: true })
+        expect(await adapter.users.find(db, user.userId)).toMatchObject({
+          id: user.userId,
+          twoFactorEnabled: true,
+        })
+        expect(await adapter.users.find(db, 'no-such-user')).toBeNull()
+      })
+
+      it('lists users, a page at a time', async () => {
+        const { adapter, db, signIn } = await harness()
+        const user = await signIn({ secondFactor: false })
+        await signIn({ secondFactor: false })
+
+        const all = await adapter.users.list(db, { limit: 200 })
+        expect(all.map((entry) => entry.id)).toContain(user.userId)
+        expect(await adapter.users.list(db, { limit: 1 })).toHaveLength(1)
+        const [first] = await adapter.users.list(db, { limit: 1 })
+        const [second] = await adapter.users.list(db, { limit: 1, offset: 1 })
+        expect(second.id).not.toBe(first.id)
+      })
+    })
+  })
+}
+
+/**
+ * The contract of an adapter that is not wired yet: it says so, by
+ * name, from every method. Nothing may half work. When you wire a
+ * provider, move its test from this suite to describeAuthAdapter.
+ */
+export function describeUnwiredAuthAdapter(
+  provider: AuthProvider,
+  create: () => AuthAdapter
+) {
+  describe(`AuthAdapter contract: ${provider} (not wired)`, () => {
+    const adapter = create()
+    const session = {
+      id: 'session',
+      expiresAt: new Date(Date.now() + 60_000),
+      user: {
+        id: 'user',
+        email: 'user@example.org',
+        name: 'User',
+        twoFactorEnabled: true,
+      },
+    }
+    const db = {} as Executor
+    const context = { headers: new Headers(), now: new Date() }
+
+    it('names its provider', () => {
+      expect(adapter.provider).toBe(provider)
+    })
+
+    it.each<[string, () => unknown]>([
+      ['getSession', () => adapter.getSession(new Headers())],
+      ['credentialKind', async () => adapter.credentialKind(session)],
+      ['stepUp.methods', () => adapter.stepUp.methods(session)],
+      [
+        'stepUp.verify',
+        () => adapter.stepUp.verify(session, { method: 'provider' }, context),
+      ],
+      [
+        'sessions.revokeOthers',
+        () => adapter.sessions.revokeOthers(db, session),
+      ],
+      ['users.find', () => adapter.users.find(db, 'user')],
+      ['users.list', () => adapter.users.list(db)],
+    ])('%s throws AuthNotConfiguredError', async (operation, call) => {
+      const error = await Promise.resolve()
+        .then(call)
+        .then(
+          () => null,
+          (thrown: unknown) => thrown
+        )
+      expect(error).toBeInstanceOf(AuthNotConfiguredError)
+      expect(error).toMatchObject({ provider, operation })
+      expect((error as Error).message).toContain(`docs/auth/${provider}.md`)
+    })
+  })
+}

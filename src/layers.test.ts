@@ -1,5 +1,5 @@
 import { readdirSync, readFileSync } from 'node:fs'
-import { dirname, join, relative, resolve } from 'node:path'
+import { dirname, join, relative, resolve, sep } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { describe, expect, it } from 'vitest'
 
@@ -96,6 +96,21 @@ describe('layer boundaries', () => {
           )
       )
     ).toEqual([])
+  })
+
+  it('only the auth adapter and its browser client import Better Auth', () => {
+    const allowed = (file: string) =>
+      file.startsWith(join('server', 'auth') + sep) ||
+      file === join('lib', 'auth', 'better-auth-client.ts')
+    const importers = sourceFiles(src)
+      .filter((file) =>
+        importsOf(file).some((specifier) =>
+          /^(@better-auth\/|better-auth(\/|$))/.test(specifier)
+        )
+      )
+      .map((file) => relative(src, file))
+    expect(importers.length).toBeGreaterThan(0)
+    expect(importers.filter((file) => !allowed(file))).toEqual([])
   })
 
   it('every module in src/server that the app can import is server-only', () => {

@@ -1,0 +1,46 @@
+import 'server-only'
+
+// Node and driver errors that mean "could not reach the database"
+const CONNECTION_CODES = new Set([
+  'ECONNREFUSED',
+  'ECONNRESET',
+  'ENOTFOUND',
+  'ETIMEDOUT',
+  'EPIPE',
+  'EAI_AGAIN',
+])
+
+// SQLSTATE classes: 08 connection exception, 53 insufficient resources,
+// 57 operator intervention (shutdown, cannot connect now), 58 system error
+const UNAVAILABLE_CLASSES = ['08', '53', '57', '58']
+
+const CONNECTION_MESSAGES =
+  /connection terminated|timeout exceeded when trying to connect|the database system is (starting up|shutting down)/i
+
+/**
+ * Whether an error means the database is unreachable or unable to
+ * answer, as opposed to a query that is wrong. Drizzle and Better Auth
+ * wrap driver errors, so this walks the `cause` chain.
+ */
+export function isDatabaseUnavailable(error: unknown): boolean {
+  for (let current = error; current instanceof Error; current = current.cause) {
+    const { code } = current as { code?: unknown }
+    if (typeof code === 'string') {
+      if (CONNECTION_CODES.has(code)) return true
+      if (
+        /^[0-9A-Z]{5}$/.test(code) &&
+        UNAVAILABLE_CLASSES.includes(code.slice(0, 2))
+      ) {
+        return true
+      }
+    }
+    if (CONNECTION_MESSAGES.test(current.message)) return true
+    // An AggregateError from a failed connect holds one error per address
+    if (current instanceof AggregateError) {
+      if (current.errors.some((inner) => isDatabaseUnavailable(inner))) {
+        return true
+      }
+    }
+  }
+  return false
+}
