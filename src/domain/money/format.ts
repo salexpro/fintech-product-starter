@@ -7,15 +7,17 @@ import { formatDecimal, rescale } from './decimal'
  *
  * - A loss carries a real minus sign (U+2212), not a hyphen.
  * - A value that shows as zero has no sign: "$0.00", never "−$0.00".
- * - Digits are grouped by Intl from a bigint, and the decimals are
- *   placed as text, so no value passes through the number type.
+ * - The amount is rounded as a bigint first. Intl then gets the result as
+ *   an exact decimal string and writes it in the locale's digits,
+ *   grouping and decimal mark. It has nothing left to round, and no
+ *   value passes through the number type.
  *
  * For the plain decimal strings the API sends, use toDecimalString.
  */
 export const MINUS_SIGN = '−'
 
 export interface FormatMoneyOptions {
-  /** BCP 47 locale for digit grouping and the decimal mark. */
+  /** BCP 47 locale for the digits, the grouping and the decimal mark. */
   locale?: string
   /**
    * `negative` (default) marks losses only, `always` also marks gains
@@ -32,41 +34,40 @@ export interface FormatMoneyOptions {
 
 const DEFAULT_LOCALE = 'en-US'
 
-const groupers = new Map<string, Intl.NumberFormat>()
-const compacters = new Map<string, Intl.NumberFormat>()
-const decimalMarks = new Map<string, string>()
+/**
+ * Intl reads a numeric string as an exact decimal only in engines that
+ * have Intl.NumberFormat v3 (ES2023). Older engines turn the string into
+ * a float first, which would lose digits. Such an engine fails this check
+ * and gets the bigint path, which writes the decimals as ASCII text.
+ */
+const PAST_FLOAT_RANGE = '9007199254740993'
 
-function grouper(locale: string) {
-  let format = groupers.get(locale)
+const intlTakesExactDecimals =
+  new Intl.NumberFormat('en-US', { useGrouping: false }).format(
+    PAST_FLOAT_RANGE
+  ) === PAST_FLOAT_RANGE
+
+const formats = new Map<string, Intl.NumberFormat>()
+
+function numberFormat(locale: string, options: Intl.NumberFormatOptions) {
+  const key = `${locale} ${JSON.stringify(options)}`
+  let format = formats.get(key)
   if (!format) {
-    format = new Intl.NumberFormat(locale, { maximumFractionDigits: 0 })
-    groupers.set(locale, format)
+    format = new Intl.NumberFormat(locale, options)
+    formats.set(key, format)
   }
   return format
 }
 
-function compacter(locale: string) {
-  let format = compacters.get(locale)
-  if (!format) {
-    format = new Intl.NumberFormat(locale, {
-      notation: 'compact',
-      maximumFractionDigits: 1,
-    })
-    compacters.set(locale, format)
-  }
-  return format
-}
+/** Intl types a numeric string this way. The text is a plain decimal. */
+const exact = (text: string) => text as Intl.StringNumericLiteral
 
 function decimalMark(locale: string) {
-  let mark = decimalMarks.get(locale)
-  if (!mark) {
-    mark =
-      new Intl.NumberFormat(locale, { minimumFractionDigits: 1 })
-        .formatToParts(0n)
-        .find((part) => part.type === 'decimal')?.value ?? '.'
-    decimalMarks.set(locale, mark)
-  }
-  return mark
+  return (
+    numberFormat(locale, { minimumFractionDigits: 1 })
+      .formatToParts(0n)
+      .find((part) => part.type === 'decimal')?.value ?? '.'
+  )
 }
 
 const least = (a: number, b: number) => (a < b ? a : b)
@@ -87,6 +88,32 @@ function withUnit(asset: AssetDefinition, sign: string, digits: string) {
     : `${sign}${digits} ${asset.code}`
 }
 
+/**
+ * Writes an already rounded magnitude with `maxDecimals` decimals, with
+ * trailing zeros dropped down to `minDecimals`.
+ */
+function plainDigits(
+  locale: string,
+  shown: bigint,
+  minDecimals: number,
+  maxDecimals: number
+) {
+  const text = formatDecimal(shown, maxDecimals)
+  if (intlTakesExactDecimals) {
+    // The text has exactly maxDecimals decimals, so Intl rounds nothing
+    return numberFormat(locale, {
+      minimumFractionDigits: minDecimals,
+      maximumFractionDigits: maxDecimals,
+    }).format(exact(text))
+  }
+  const [whole, fraction = ''] = text.split('.')
+  const kept = fraction.replace(/0+$/, '').padEnd(minDecimals, '0')
+  return (
+    numberFormat(locale, { maximumFractionDigits: 0 }).format(BigInt(whole)) +
+    (kept ? decimalMark(locale) + kept : '')
+  )
+}
+
 export function formatMoney(
   amount: bigint,
   asset: string | AssetDefinition,
@@ -102,7 +129,10 @@ export function formatMoney(
     return withUnit(
       definition,
       signFor(negative, whole === 0n, options.sign),
-      compacter(locale).format(whole)
+      numberFormat(locale, {
+        notation: 'compact',
+        maximumFractionDigits: 1,
+      }).format(whole)
     )
   }
 
@@ -115,15 +145,10 @@ export function formatMoney(
     maxDecimals
   )
   const shown = rescale(magnitude, definition.scale, maxDecimals, 'half-up')
-  const [whole, fraction = ''] = formatDecimal(shown, maxDecimals).split('.')
-  const kept = fraction.replace(/0+$/, '').padEnd(minDecimals, '0')
-  const digits =
-    grouper(locale).format(BigInt(whole)) +
-    (kept ? decimalMark(locale) + kept : '')
 
   return withUnit(
     definition,
     signFor(negative, shown === 0n, options.sign),
-    digits
+    plainDigits(locale, shown, minDecimals, maxDecimals)
   )
 }

@@ -1,5 +1,5 @@
 import fc from 'fast-check'
-import { describe, expect, it } from 'vitest'
+import { afterEach, describe, expect, it, vi } from 'vitest'
 
 import { ASSET_CODES } from './assets'
 import { formatMoney, MINUS_SIGN } from './format'
@@ -73,6 +73,40 @@ describe('formatMoney', () => {
     expect(formatMoney(123456n, 'USD', { locale: 'de-DE' })).toBe('$1.234,56')
   })
 
+  it('writes the whole amount in the locale digits', () => {
+    const arabic = { locale: 'ar-EG' }
+    expect(formatMoney(123456n, 'USD', arabic)).toBe('$١٬٢٣٤٫٥٦')
+    expect(formatMoney(1_234_567n, 'ACUSD', arabic)).toBe('١٫٢٣٤٥٦٧ ACUSD')
+    expect(formatMoney(1_500_000n, 'ACUSD', arabic)).toBe('١٫٥٠ ACUSD')
+    expect(formatMoney(-17350n, 'USD', arabic)).toBe('−$١٧٣٫٥٠')
+    expect(formatMoney(0n, 'USD', arabic)).toBe('$٠٫٠٠')
+    expect(formatMoney(-1000n, 'ACUSD', { ...arabic, maxDecimals: 2 })).toBe(
+      '٠٫٠٠ ACUSD'
+    )
+    expect(formatMoney(123456789012345678901234567n, 'USD', arabic)).toBe(
+      '$١٬٢٣٤٬٥٦٧٬٨٩٠٬١٢٣٬٤٥٦٬٧٨٩٬٠١٢٬٣٤٥٫٦٧'
+    )
+  })
+
+  it('writes digits of one numeral system only', () => {
+    fc.assert(
+      fc.property(
+        fc.bigInt({ min: -(10n ** 24n), max: 10n ** 24n }),
+        fc.constantFrom(...ASSET_CODES),
+        fc.boolean(),
+        (amount, asset, compact) => {
+          const latin = formatMoney(amount, asset, { compact })
+          const arabic = formatMoney(amount, asset, {
+            compact,
+            locale: 'ar-EG',
+          })
+          expect(latin).not.toMatch(/[٠-٩]/)
+          expect(arabic).not.toMatch(/[0-9]/)
+        }
+      )
+    )
+  })
+
   it('accepts an asset definition', () => {
     const points = {
       code: 'PTS',
@@ -116,5 +150,49 @@ describe('formatMoney', () => {
         expect(shown).toBe(`${digits.slice(0, -2)}.${digits.slice(-2)}`)
       })
     )
+  })
+})
+
+describe('formatMoney on an engine that reads decimal strings as floats', () => {
+  // Intl before Intl.NumberFormat v3 turned a numeric string into a float
+  function floatingIntl() {
+    type Input = number | bigint | Intl.StringNumericLiteral
+    const read = (value: Input) =>
+      typeof value === 'string' ? Number(value) : value
+    class FloatingNumberFormat extends Intl.NumberFormat {
+      format(value: Input) {
+        return super.format(read(value))
+      }
+      formatToParts(value?: Input) {
+        return super.formatToParts(value === undefined ? value : read(value))
+      }
+    }
+    return Object.create(Intl, {
+      NumberFormat: { value: FloatingNumberFormat },
+    })
+  }
+
+  afterEach(() => {
+    vi.unstubAllGlobals()
+    vi.resetModules()
+  })
+
+  it('this engine reads them exactly', () => {
+    expect(new Intl.NumberFormat('en-US').format('9007199254740993')).toBe(
+      '9,007,199,254,740,993'
+    )
+  })
+
+  it('keeps the bigint path and every digit', async () => {
+    vi.stubGlobal('Intl', floatingIntl())
+    vi.resetModules()
+    const { formatMoney: format } = await import('./format')
+    expect(format(123456789012345678901234567n, 'USD')).toBe(
+      '$1,234,567,890,123,456,789,012,345.67'
+    )
+    expect(format(1_234_567n, 'ACUSD')).toBe('1.234567 ACUSD')
+    expect(format(-17350n, 'USD')).toBe('−$173.50')
+    expect(format(0n, 'USD', { sign: 'always' })).toBe('$0.00')
+    expect(format(123456n, 'USD', { locale: 'de-DE' })).toBe('$1.234,56')
   })
 })
