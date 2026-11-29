@@ -4,10 +4,41 @@ A Next.js starter for fintech products, with money movement, compliance
 and security worked out from the first commit.
 
 > **Work in progress:** being rebuilt into a fintech product starter.
-> Version 0.2 adds the money core. Sign-in, the API and the product flows
-> come next, and this README grows with them.
+> Version 0.3 adds sign-in, roles, step-up and a typed API. The product
+> flows come next, and this README grows with them.
 
 ## What works today
+
+**Auth and API**
+
+- **Sign-in behind an adapter.** Email, password and an authenticator
+  app, on Better Auth by default, with users and sessions in Postgres.
+  The app only knows an `AuthAdapter` interface. Auth0 and Clerk have
+  stubs with their claim mapping written and tested.
+  [ADR 0008](docs/adr/0008-auth-behind-an-adapter.md)
+- **Step-up.** Sensitive actions ask for a fresh code, even when you
+  are signed in. Passing the check stores a grant on the server for one
+  scope and one session. A single-use grant is spent in the transaction
+  of the write it unlocks, and the browser never holds a token.
+  [docs/step-up.md](docs/step-up.md)
+- **Roles and permissions.** Four roles and a permission matrix as plain
+  data. The server checks the permission on every route, and a test
+  calls every route as every role.
+- **One contract per route.** A route declares its schemas, permission,
+  step-up scope, idempotency and rate limit. `defineRoute` enforces them
+  in one order, and a test fails for a route without a contract.
+  [docs/api.md](docs/api.md)
+- **OpenAPI and a typed client.** The API document, the client types
+  and the list of step-up routes are generated from the contracts and
+  committed. CI fails when they fall behind.
+  [ADR 0010](docs/adr/0010-openapi-from-zod-contracts.md)
+- **Errors with stable codes.** Every error is a problem document
+  (RFC 9457) with a `code` for programs, a message for people and field
+  errors for forms.
+- **Rate limits in Postgres.** Requests are counted per caller and
+  operation, so every instance of the app shares the count.
+- **Security components.** `OTPInput`, `StepUpDialog` and
+  `StepUpButton`, with stories for every state.
 
 **Money core**
 
@@ -38,13 +69,56 @@ and security worked out from the first commit.
 - Security headers and a report-only Content Security Policy.
 - Environment validation at boot. Production refuses placeholder values.
 - Lint, type checks, unit tests, integration tests against a real
-  Postgres and a production build on every change.
+  Postgres, an API drift check and a production build on every change.
 - Supply-chain guards: new package versions wait 7 days, install scripts
   need approval, and a leak scan runs before every push.
 
-The app itself is still the landing page. Nothing it serves reads the
-database yet: the money core is a tested library that the next versions
-put behind an API and screens.
+### What you can try
+
+Run it locally (see the quickstart), then:
+
+1. Sign in at `/sign-in` as one of the demo users below.
+2. Open `/app/settings/security` and press **Sign out other sessions**.
+   The request is refused with `STEP_UP_REQUIRED`, a dialog asks for
+   your authenticator code, and the same request goes out again.
+3. As Sam Patel, set up an authenticator app first: scan the QR code or
+   type the key.
+4. As Morgan Diaz, open `/ops/users` and change a role. It asks for a
+   code before anything is sent, and the change lands in the audit log.
+
+The money core is still a tested library. Balances, transfers and
+orders get their API and screens in the next versions.
+
+### Demo users
+
+`pnpm db:seed` adds five made-up people, one for each kind of user.
+They share one public password, which the seed prints.
+
+| Person      | Email                     | Role         | Authenticator                  |
+| ----------- | ------------------------- | ------------ | ------------------------------ |
+| Jordan Lee  | `jordan.lee@example.org`  | Customer     | `pnpm persona:code jordan`     |
+| Sam Patel   | `sam.patel@example.org`   | Customer     | None yet. Set one up to try it |
+| Riley Chen  | `riley.chen@example.org`  | Ops reviewer | `pnpm persona:code riley`      |
+| Morgan Diaz | `morgan.diaz@example.org` | Ops admin    | `pnpm persona:code morgan`     |
+| Avery Kim   | `avery.kim@example.org`   | Auditor      | `pnpm persona:code avery`      |
+
+`pnpm persona:code` prints the code that person's authenticator app
+would show right now. Their credentials are public, so the seed leaves
+them out in production unless it is run with `--personas`.
+
+### Without a database
+
+`DATABASE_URL` is optional. The marketing pages build and run without
+one, and the public deployment of this repo runs that way for now. On a
+deployment without a database:
+
+- `/sign-in`, `/app` and `/ops` show a page that says the area is not
+  set up.
+- API routes that need the database answer 503 with the code
+  `DATABASE_NOT_CONFIGURED`. `/api/health` answers 200 and reports
+  `not_configured`.
+
+In production, a database without an `AUTH_SECRET` is refused at boot.
 
 ## Quickstart
 
@@ -55,14 +129,18 @@ Docker for the database.
 pnpm i
 docker compose up -d   # Postgres 17 on localhost:5432
 pnpm db:migrate        # create the tables
-pnpm db:seed           # assets, instruments, platform ledger accounts
+pnpm db:seed           # reference data and the five demo users
 pnpm dev
 ```
 
-Open http://localhost:3000. Copy `.env.example` to `.env.local` to change
-settings; the defaults work for local development. Without a
-`DATABASE_URL`, development uses the database that `docker compose`
-starts.
+Open http://localhost:3000, or http://localhost:3000/sign-in to sign in
+as a demo user. Copy `.env.example` to `.env.local` to change settings.
+The defaults work for local development: without a `DATABASE_URL`,
+development uses the database that `docker compose` starts, and without
+an `AUTH_SECRET` it signs sessions with a public development value.
+
+If you run the app on another port, set `NEXT_PUBLIC_SITE_URL` to that
+address. Sign-in refuses requests from an origin it does not expect.
 
 Stop the database with `docker compose down`. Add `-v` to delete its
 data.
@@ -72,7 +150,7 @@ data.
 ```bash
 pnpm test               # unit and component tests, no database
 pnpm test:integration   # against a real Postgres 17, needs Docker
-pnpm check              # lint, types and both of the above
+pnpm check              # lint, types, API drift and both of the above
 ```
 
 The integration tests do not use the `docker compose` database. They
@@ -86,6 +164,12 @@ run their work once, four outbox workers handle each event once and in
 order, parallel postings to one account add up, and the database refuses
 a negative balance or an unbalanced journal even when the application
 code is bypassed.
+
+For this version they also show that 12 requests racing for one
+single-use step-up grant produce one write, that a write which fails
+does not spend its grant, that an authenticator code cannot be used
+twice, and what every role gets from every route. Sessions in these
+tests are real: users sign in through the auth endpoints.
 
 ## Scripts
 
@@ -101,46 +185,67 @@ code is bypassed.
 | `pnpm test`             | Runs the unit and component tests once               |
 | `pnpm test:integration` | Runs the integration tests against Postgres (Docker) |
 | `pnpm test:watch`       | Runs the unit and component tests on every change    |
-| `pnpm check`            | Lint, typecheck and every test, as CI runs them      |
+| `pnpm check`            | Lint, types, API drift and every test, as CI does    |
 | `pnpm db:generate`      | Writes a migration from changes to the schema        |
 | `pnpm db:migrate`       | Applies migrations that have not run yet             |
-| `pnpm db:seed`          | Writes reference data. Safe to run again             |
+| `pnpm db:seed`          | Writes reference data and demo users. Safe to rerun  |
 | `pnpm db:studio`        | Opens Drizzle Studio on the database                 |
+| `pnpm persona:code`     | Prints a demo user's current authenticator code      |
+| `pnpm api:generate`     | Writes the OpenAPI document and the client types     |
+| `pnpm api:check`        | Fails when those files do not match the contracts    |
 | `pnpm format`           | Formats the code with Prettier                       |
 | `pnpm leak-scan`        | Checks files and commits against a private denylist  |
 | `pnpm analyze`          | Opens the production bundle analyzer                 |
 
 ## Layout
 
-- `src/app`: the Next.js app. Marketing pages sit in `(marketing)`.
+- `src/app`: the Next.js app. Marketing pages sit in `(marketing)`,
+  sign-in in `(auth)`, the customer's side in `(customer)/app`, the ops
+  console in `(ops)/ops` and the API in `api`.
 - `src/domain`: the rules, as pure TypeScript: money, ledger, audit,
-  outbox and idempotency. It imports nothing but itself and zod, so it
-  can move to another service unchanged.
+  outbox, idempotency, roles and permissions, and the step-up policy. It
+  imports nothing but itself and zod, so it can move to another service
+  unchanged.
 - `src/server`: code that runs on the server only: environment, the
-  database (schema, migrations, seed), and the ledger, audit, outbox and
-  idempotency stores.
-- `src/lib`: code that may run in the browser. It never imports
+  database (schema, migrations, seed), the ledger, audit, outbox and
+  idempotency stores, auth behind its adapter (`auth`), and the route
+  builder with its contracts (`http`).
+- `src/lib`: code that may run in the browser: the typed API client,
+  its error and query policy, and the step-up flow. It never imports
   `src/server`.
+- `src/components`: the app's own components, built from the UI kit.
+- `openapi`: the API document, generated from the contracts.
 - `packages/design-tokens`: colour, type, radius, shadow and motion
   tokens for Tailwind CSS v4, with light and dark themes.
 - `packages/ui`: the component kit, one folder per component with its
   stories. See its [README](packages/ui/README.md) for the conventions.
-- `docs`: the ledger guide and the decision records.
+- `docs`: the guides and the decision records.
 
 ESLint and a unit test enforce the import rules between `src/domain`,
-`src/lib` and `src/server`.
+`src/lib` and `src/server`, and keep the auth provider's packages inside
+`src/server/auth`.
 
 ## Docs
 
+- [The API](docs/api.md): what a request goes through, how errors look
+  and how to add a route.
+- [Step-up](docs/step-up.md): the flow from the click to the write, on
+  the server and in the browser.
 - [The ledger](docs/ledger.md): accounts, buckets, the journal each flow
   posts, and the rules the database enforces.
+- Auth providers: [Better Auth](docs/auth/better-auth.md),
+  [Auth0](docs/auth/auth0.md) and [Clerk](docs/auth/clerk.md).
 - Decision records:
+  - [0001: One app with a pure domain](docs/adr/0001-one-app-with-a-pure-domain.md)
   - [0002: Postgres through Drizzle and node-postgres](docs/adr/0002-drizzle-and-postgres.md)
   - [0003: Money is a bigint count of minor units](docs/adr/0003-money-as-bigint.md)
   - [0004: A double-entry ledger with balance buckets](docs/adr/0004-ledger-buckets.md)
   - [0005: Idempotency in four layers](docs/adr/0005-four-layer-idempotency.md)
   - [0006: A transactional outbox in Postgres](docs/adr/0006-postgres-outbox.md)
   - [0007: Background work without a worker process](docs/adr/0007-background-work-on-serverless.md)
+  - [0008: Auth behind an adapter, with Better Auth as the default](docs/adr/0008-auth-behind-an-adapter.md)
+  - [0009: Step-up grants are kept on the server](docs/adr/0009-step-up-grants-on-the-server.md)
+  - [0010: OpenAPI from zod contracts, with a drift gate](docs/adr/0010-openapi-from-zod-contracts.md)
 
 ## License
 
