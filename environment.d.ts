@@ -4,6 +4,8 @@
 declare namespace NodeJS {
   interface ProcessEnv {
     ANALYTICS_ENABLED?: 'true' | 'false'
+    DATABASE_URL?: string
+    DATABASE_POOL_MAX?: string
     NEXT_PUBLIC_SITE_URL?: string
   }
 }

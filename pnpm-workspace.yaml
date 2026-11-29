@@ -78,11 +78,13 @@ ignoredBuiltDependencies:
   - protobufjs
 
 # Patched versions of transitive dev dependencies with known advisories.
-# All come from tooling (the Percy CLI and Storybook's docgen plugin) and
-# none ship to the browser or the server. Drop each one once the package
-# that pulls it in moves to a fixed version.
+# All come from tooling (the Percy CLI, Storybook's docgen plugin and
+# drizzle-kit) and none ship to the browser or the server. Drop each one
+# once the package that pulls it in moves to a fixed version.
 overrides:
   basic-ftp@<6.2.4: ^6.2.4
+  # drizzle-kit lists an old loader it no longer calls
+  esbuild@<0.25.0: ^0.25.12
   fast-xml-parser@<5.12.0: ^5.12.0
   glob@>=9.0.0 <14.0.2: ^14.0.2
   minimatch@>=7.0.0 <11.0.1: ^11.0.1

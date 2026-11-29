@@ -1,0 +1,30 @@
+# Postgres for local development.
+#
+#   docker compose up -d      start it
+#   pnpm db:migrate           create the tables
+#   pnpm db:seed              add reference data
+#   docker compose down       stop it (add -v to delete the data)
+#
+# The integration tests do not use this database. They start their own
+# container.
+services:
+  postgres:
+    image: postgres:17-alpine
+    environment:
+      POSTGRES_USER: acme
+      POSTGRES_PASSWORD: acme
+      POSTGRES_DB: acme
+    ports:
+      # Local only. Set POSTGRES_PORT when 5432 is taken, and use the same
+      # port in DATABASE_URL.
+      - '127.0.0.1:${POSTGRES_PORT:-5432}:5432'
+    volumes:
+      - postgres-data:/var/lib/postgresql/data
+    healthcheck:
+      test: ['CMD-SHELL', 'pg_isready -U acme -d acme']
+      interval: 2s
+      timeout: 3s
+      retries: 30
+
+volumes:
+  postgres-data:

@@ -12,6 +12,9 @@ import {
   type PublicEnv,
 } from '~lib/env'
 
+/** The database docker-compose.yml starts, for local development. */
+export const LOCAL_DATABASE_URL = 'postgres://acme:acme@localhost:5432/acme'
+
 /** Server settings. Read them through serverEnv(), never process.env. */
 export const serverEnvSchema = z.object({
   NODE_ENV: z
@@ -22,6 +25,26 @@ export const serverEnvSchema = z.object({
     .enum(['true', 'false'])
     .default('false')
     .transform((value) => value === 'true'),
+  /**
+   * Postgres connection string. Read it through databaseUrl(), which
+   * falls back to the local database outside production.
+   */
+  DATABASE_URL: z
+    .url({
+      protocol: /^postgres(ql)?$/,
+      error: 'must be a postgres:// connection string',
+    })
+    .optional(),
+  /**
+   * Most connections one instance of the app opens. Keep it small on
+   * serverless, where every instance has its own pool.
+   */
+  DATABASE_POOL_MAX: z.coerce
+    .number({ error: 'must be a whole number from 1 to 50' })
+    .int({ error: 'must be a whole number from 1 to 50' })
+    .min(1, { error: 'must be a whole number from 1 to 50' })
+    .max(50, { error: 'must be a whole number from 1 to 50' })
+    .default(5),
 })
 
 export type ServerEnv = z.infer<typeof serverEnvSchema>
@@ -75,6 +98,19 @@ let cached: ServerEnv | undefined
 export function serverEnv(): ServerEnv {
   cached ??= parseServerEnv(process.env)
   return cached
+}
+
+/**
+ * The database to connect to. Development and tests fall back to the
+ * local database, so the app runs after `docker compose up`. Production
+ * never guesses: a missing value is an error.
+ */
+export function databaseUrl(env: ServerEnv = serverEnv()): string {
+  if (env.DATABASE_URL) return env.DATABASE_URL
+  if (env.NODE_ENV === 'production') {
+    throw new EnvError('DATABASE_URL is not set')
+  }
+  return LOCAL_DATABASE_URL
 }
 
 /**
