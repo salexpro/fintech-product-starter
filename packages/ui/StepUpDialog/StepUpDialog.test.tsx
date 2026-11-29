@@ -1,0 +1,202 @@
+import { useState } from 'react'
+import { render, screen, waitFor } from '@testing-library/react'
+import userEvent from '@testing-library/user-event'
+import { describe, expect, it, vi } from 'vitest'
+
+import { StepUpDialog, type StepUpDialogProps } from './StepUpDialog'
+
+function Prompt(props: Partial<StepUpDialogProps>) {
+  const [open, setOpen] = useState(true)
+  return (
+    <>
+      <p>{open ? 'open' : 'closed'}</p>
+      <StepUpDialog
+        onVerify={async () => undefined}
+        {...props}
+        open={open}
+        onOpenChange={(next) => {
+          setOpen(next)
+          props.onOpenChange?.(next)
+        }}
+      />
+    </>
+  )
+}
+
+const code = () => screen.getByLabelText('Authenticator code')
+
+/** A promise the test settles by hand. */
+function deferred() {
+  let resolve: () => void = () => {}
+  let reject: (error: Error) => void = () => {}
+  const promise = new Promise<void>((yes, no) => {
+    resolve = yes
+    reject = no
+  })
+  return { promise, resolve, reject }
+}
+
+describe('StepUpDialog', () => {
+  it('is a named dialog that says what to do, with the code field focused', async () => {
+    render(<Prompt description="Enter the code to change a role." />)
+    const dialog = screen.getByRole('dialog', { name: 'Verify it is you' })
+    expect(dialog).toHaveAccessibleDescription(
+      'Enter the code to change a role.'
+    )
+    await waitFor(() => expect(code()).toHaveFocus())
+  })
+
+  it('sends the code as soon as the last digit is in, then closes', async () => {
+    const onVerify = vi.fn(async () => undefined)
+    render(<Prompt onVerify={onVerify} />)
+
+    await userEvent.type(code(), '418207')
+
+    expect(onVerify).toHaveBeenCalledExactlyOnceWith('418207')
+    await waitFor(() => expect(screen.getByText('closed')).toBeInTheDocument())
+  })
+
+  it('keeps Verify off until the code is complete', async () => {
+    const onVerify = vi.fn(async () => undefined)
+    render(<Prompt onVerify={onVerify} />)
+    const verify = screen.getByRole('button', { name: 'Verify' })
+
+    expect(verify).toBeDisabled()
+    await userEvent.type(code(), '41820')
+    expect(verify).toBeDisabled()
+    await userEvent.keyboard('{Enter}')
+    expect(onVerify).not.toHaveBeenCalled()
+  })
+
+  it('stays open and cannot be closed while the check runs', async () => {
+    const check = deferred()
+    const onOpenChange = vi.fn()
+    render(
+      <Prompt onVerify={() => check.promise} onOpenChange={onOpenChange} />
+    )
+
+    await userEvent.type(code(), '418207')
+
+    const verify = screen.getByRole('button', { name: 'Verify' })
+    expect(verify).toHaveAttribute('aria-busy', 'true')
+    expect(screen.getByRole('button', { name: 'Cancel' })).toBeDisabled()
+    expect(screen.queryByRole('button', { name: 'Close' })).toBeNull()
+    await userEvent.keyboard('{Escape}')
+    expect(onOpenChange).not.toHaveBeenCalled()
+    expect(screen.getByText('open')).toBeInTheDocument()
+
+    check.resolve()
+    await waitFor(() => expect(screen.getByText('closed')).toBeInTheDocument())
+  })
+
+  it('does not send a second check while the first one runs', async () => {
+    const check = deferred()
+    const onVerify = vi.fn(() => check.promise)
+    render(<Prompt onVerify={onVerify} />)
+
+    await userEvent.type(code(), '418207')
+    await userEvent.click(screen.getByRole('button', { name: 'Verify' }))
+    await userEvent.keyboard('{Enter}')
+
+    expect(onVerify).toHaveBeenCalledOnce()
+    check.resolve()
+  })
+
+  it('shows a wrong code as an error, clears the field and stays open', async () => {
+    const onVerify = vi.fn(async () => {
+      throw new Error('STEP_UP_FAILED')
+    })
+    render(<Prompt onVerify={onVerify} />)
+
+    await userEvent.type(code(), '000000')
+
+    const alert = await screen.findByRole('alert')
+    expect(alert).toHaveTextContent('That code is not right')
+    expect(code()).toHaveValue('')
+    expect(code()).toHaveAttribute('aria-invalid', 'true')
+    expect(code()).toHaveAccessibleDescription(/That code is not right/)
+    expect(screen.getByText('open')).toBeInTheDocument()
+    // Never a word of the raw error
+    expect(screen.queryByText(/STEP_UP_FAILED/)).toBeNull()
+  })
+
+  it('lets the caller word the error', async () => {
+    render(
+      <Prompt
+        onVerify={async () => {
+          throw new Error('replayed')
+        }}
+        describeError={() =>
+          'That code was already used. Wait for the next one.'
+        }
+      />
+    )
+    await userEvent.type(code(), '418207')
+    expect(await screen.findByRole('alert')).toHaveTextContent(
+      'That code was already used. Wait for the next one.'
+    )
+  })
+
+  it('clears the error when the person starts typing again, and accepts the next code', async () => {
+    const onVerify = vi
+      .fn<(code: string) => Promise<void>>()
+      .mockRejectedValueOnce(new Error('wrong'))
+      .mockResolvedValueOnce(undefined)
+    render(<Prompt onVerify={onVerify} />)
+
+    await userEvent.type(code(), '000000')
+    await screen.findByRole('alert')
+    await userEvent.type(code(), '4')
+    expect(screen.queryByRole('alert')).toBeNull()
+    await userEvent.type(code(), '18207')
+
+    expect(onVerify).toHaveBeenLastCalledWith('418207')
+    await waitFor(() => expect(screen.getByText('closed')).toBeInTheDocument())
+  })
+
+  it('closes on Cancel without checking anything', async () => {
+    const onVerify = vi.fn(async () => undefined)
+    render(<Prompt onVerify={onVerify} />)
+    await userEvent.type(code(), '418')
+    await userEvent.click(screen.getByRole('button', { name: 'Cancel' }))
+    expect(screen.getByText('closed')).toBeInTheDocument()
+    expect(onVerify).not.toHaveBeenCalled()
+  })
+
+  it('says so when the person has nothing to verify with', () => {
+    render(<Prompt state="unavailable" />)
+    expect(screen.getByRole('status')).toHaveTextContent(
+      'Set up an authenticator app first'
+    )
+    expect(screen.queryByLabelText('Authenticator code')).toBeNull()
+    expect(screen.queryByRole('button', { name: 'Verify' })).toBeNull()
+  })
+
+  it('moves the focus to the code field once it knows the person can verify', async () => {
+    const { rerender } = render(
+      <StepUpDialog
+        open
+        onOpenChange={() => {}}
+        onVerify={async () => undefined}
+        state="loading"
+      />
+    )
+    expect(screen.queryByLabelText('Authenticator code')).toBeNull()
+
+    rerender(
+      <StepUpDialog
+        open
+        onOpenChange={() => {}}
+        onVerify={async () => undefined}
+        state="ready"
+      />
+    )
+    await waitFor(() => expect(code()).toHaveFocus())
+  })
+
+  it('waits while it learns how the person can verify', () => {
+    render(<Prompt state="loading" />)
+    expect(screen.getByRole('status', { name: 'Loading' })).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Verify' })).toBeDisabled()
+  })
+})

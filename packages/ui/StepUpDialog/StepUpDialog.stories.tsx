@@ -1,0 +1,96 @@
+import { useState } from 'react'
+import type { Meta, StoryObj } from '@storybook/react-vite'
+
+import { inOwnFrame } from '../.storybook/own-frame'
+import { StepUpButton } from '../StepUpButton'
+import { StepUpDialog, type StepUpDialogProps } from './StepUpDialog'
+
+const meta = {
+  title: 'Components/StepUpDialog',
+  component: StepUpDialog,
+  parameters: { layout: 'fullscreen', docs: inOwnFrame('30rem') },
+  args: {
+    open: true,
+    onOpenChange: () => undefined,
+    onVerify: async () => undefined,
+    description:
+      'Enter the 6-digit code from your authenticator app to sign out your other sessions.',
+  },
+  decorators: [
+    (Story) => (
+      <div className="min-h-[30rem]">
+        <Story />
+      </div>
+    ),
+  ],
+} satisfies Meta<typeof StepUpDialog>
+
+export default meta
+type Story = StoryObj<typeof meta>
+
+const wait = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms))
+
+function Demo(props: Partial<StepUpDialogProps>) {
+  const [open, setOpen] = useState(false)
+  const [verified, setVerified] = useState(false)
+  return (
+    <div className="p-6">
+      <StepUpButton
+        variant="outline"
+        verified={verified}
+        verifying={open}
+        onClick={() => setOpen(true)}
+      >
+        Sign out other sessions
+      </StepUpButton>
+      <StepUpDialog
+        description="Enter the 6-digit code from your authenticator app to sign out your other sessions."
+        onVerify={async () => {
+          await wait(900)
+          setVerified(true)
+        }}
+        {...props}
+        open={open}
+        onOpenChange={setOpen}
+      />
+    </div>
+  )
+}
+
+/** Closed until the button is pressed. Any six digits pass. */
+export const Default: Story = {
+  parameters: { docs: { story: { inline: true } } },
+  render: () => <Demo />,
+}
+
+/** Open on load, as it looks on screen. */
+export const Open: Story = {
+  parameters: {
+    percy: {
+      additionalSnapshots: [{ suffix: ' (dark)', globals: { theme: 'dark' } }],
+    },
+  },
+}
+
+/** The person has no authenticator app yet. */
+export const Unavailable: Story = {
+  args: { state: 'unavailable' },
+}
+
+/** Waiting to learn how the person can verify. */
+export const Loading: Story = {
+  args: { state: 'loading' },
+}
+
+/** Every code is refused: the dialog stays open and says so. */
+export const WrongCode: Story = {
+  parameters: { docs: { story: { inline: true } } },
+  render: () => (
+    <Demo
+      onVerify={async () => {
+        await wait(600)
+        throw new Error('Refused')
+      }}
+    />
+  ),
+}

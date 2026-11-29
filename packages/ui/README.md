@@ -42,5 +42,12 @@ build it with `pnpm build-storybook`.
   amounts with `compareDecimals`.
 - **No app or domain imports.** The kit knows nothing about Next.js, the
   API or the ledger. The app passes in the asset's code, symbol and
-  decimals. Security components (StepUpButton and the like) arrive with
-  the features that need them.
+  decimals.
+- **Security components show, they do not decide.** `OTPInput`,
+  `StepUpDialog` and `StepUpButton` take a code and hand it to a
+  callback. Whether the code is right, and whether an action needs one,
+  is the server's answer. The dialog closes only after that answer, and
+  cannot be closed while it waits.
+- **A story that starts open gets its own frame.** Use `inOwnFrame`
+  from `.storybook/own-frame` on any story that opens a dialog, a list
+  or a toast on load, with a closed story before it.

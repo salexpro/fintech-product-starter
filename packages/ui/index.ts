@@ -22,6 +22,7 @@ export * from './CopyableField'
 export * from './Field'
 export * from './Input'
 export * from './Label'
+export * from './OTPInput'
 export * from './PasswordInput'
 export * from './RadioCard'
 export * from './Select'
@@ -44,6 +45,10 @@ export * from './ContentState'
 export * from './EmptyState'
 export * from './Skeleton'
 export * from './Toast'
+
+// Security
+export * from './StepUpButton'
+export * from './StepUpDialog'
 
 // Navigation and overlays
 export * from './ConfirmDialog'

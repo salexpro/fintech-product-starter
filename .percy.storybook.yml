@@ -19,4 +19,6 @@ storybook:
     - 'Components/Toast: Kinds'
     - 'Components/ConfirmDialog: Slow Confirm'
     - 'Components/ConfirmDialog: Failed Confirm'
+    - 'Components/StepUpDialog: Default'
+    - 'Components/StepUpDialog: Wrong Code'
     - 'Components/Pagination: Interactive'
