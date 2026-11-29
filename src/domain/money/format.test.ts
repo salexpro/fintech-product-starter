@@ -1,0 +1,120 @@
+import fc from 'fast-check'
+import { describe, expect, it } from 'vitest'
+
+import { ASSET_CODES } from './assets'
+import { formatMoney, MINUS_SIGN } from './format'
+
+describe('formatMoney', () => {
+  it('writes dollars with a symbol, grouping and two decimals', () => {
+    expect(formatMoney(44000n, 'USD')).toBe('$440.00')
+    expect(formatMoney(41873487n, 'USD')).toBe('$418,734.87')
+    expect(formatMoney(100000000n, 'USD')).toBe('$1,000,000.00')
+    expect(formatMoney(5n, 'USD')).toBe('$0.05')
+  })
+
+  it('marks a loss with a true minus sign before the symbol', () => {
+    expect(formatMoney(-17350n, 'USD')).toBe('−$173.50')
+    expect(MINUS_SIGN).toBe('−')
+    expect(formatMoney(-17350n, 'USD')).not.toContain('-')
+  })
+
+  it('leaves gains unsigned unless asked', () => {
+    expect(formatMoney(17350n, 'USD')).toBe('$173.50')
+    expect(formatMoney(17350n, 'USD', { sign: 'always' })).toBe('+$173.50')
+    expect(formatMoney(-17350n, 'USD', { sign: 'never' })).toBe('$173.50')
+  })
+
+  it('never signs a zero', () => {
+    expect(formatMoney(0n, 'USD')).toBe('$0.00')
+    expect(formatMoney(0n, 'USD', { sign: 'always' })).toBe('$0.00')
+  })
+
+  it('never signs a value that rounds to zero', () => {
+    // A tenth of a cent in ACUSD, shown with two decimals
+    expect(formatMoney(-1000n, 'ACUSD', { maxDecimals: 2 })).toBe('0.00 ACUSD')
+    expect(formatMoney(-4n, 'USD', { compact: true })).toBe('$0')
+  })
+
+  it('writes the code after assets that have no symbol', () => {
+    expect(formatMoney(1_500_000n, 'ACUSD')).toBe('1.50 ACUSD')
+    expect(formatMoney(1_234_567n, 'ACUSD')).toBe('1.234567 ACUSD')
+    expect(formatMoney(-480_000_000n, 'ACUSD')).toBe('−480.00 ACUSD')
+    expect(formatMoney(2_500_000n, 'ACME')).toBe('2.5 ACME')
+    expect(formatMoney(3_000_000n, 'ACME')).toBe('3 ACME')
+  })
+
+  it('rounds half up when it shows fewer decimals', () => {
+    expect(formatMoney(1_005_000n, 'ACUSD', { maxDecimals: 2 })).toBe(
+      '1.01 ACUSD'
+    )
+    expect(formatMoney(1_004_999n, 'ACUSD', { maxDecimals: 2 })).toBe(
+      '1.00 ACUSD'
+    )
+    expect(formatMoney(12345n, 'USD', { maxDecimals: 0 })).toBe('$123')
+  })
+
+  it('keeps every digit of a value past the float range', () => {
+    expect(formatMoney(123456789012345678901234567n, 'USD')).toBe(
+      '$1,234,567,890,123,456,789,012,345.67'
+    )
+  })
+
+  it('has a compact form', () => {
+    expect(formatMoney(48700n, 'USD', { compact: true })).toBe('$487')
+    expect(formatMoney(2234463n, 'USD', { compact: true })).toBe('$22.3K')
+    expect(formatMoney(-4394548n, 'USD', { compact: true })).toBe('−$43.9K')
+    expect(formatMoney(120000000n, 'USD', { compact: true })).toBe('$1.2M')
+    expect(formatMoney(2_500_000_000_000n, 'ACUSD', { compact: true })).toBe(
+      '2.5M ACUSD'
+    )
+  })
+
+  it('follows the locale for grouping and the decimal mark', () => {
+    expect(formatMoney(123456n, 'USD', { locale: 'de-DE' })).toBe('$1.234,56')
+  })
+
+  it('accepts an asset definition', () => {
+    const points = {
+      code: 'PTS',
+      kind: 'fiat',
+      name: 'Points',
+      scale: 0,
+      display: { minDecimals: 0, maxDecimals: 0 },
+    } as const
+    expect(formatMoney(1200n, points)).toBe('1,200 PTS')
+  })
+
+  it('never prints a hyphen minus or a signed zero', () => {
+    fc.assert(
+      fc.property(
+        fc.bigInt({ min: -(10n ** 24n), max: 10n ** 24n }),
+        fc.constantFrom(...ASSET_CODES),
+        fc.boolean(),
+        fc.constantFrom('negative', 'always', 'never') as fc.Arbitrary<
+          'negative' | 'always' | 'never'
+        >,
+        (amount, asset, compact, sign) => {
+          const text = formatMoney(amount, asset, { compact, sign })
+          expect(text).not.toContain('-')
+          const digits = text.replace(/[^0-9]/g, '')
+          if (/^0*$/.test(digits)) {
+            expect(text).not.toMatch(/[+−]/)
+          }
+          if (amount < 0n && sign !== 'never' && !/^0*$/.test(digits)) {
+            expect(text.startsWith('−')).toBe(true)
+          }
+        }
+      )
+    )
+  })
+
+  it('shows exactly the digits of the decimal string', () => {
+    fc.assert(
+      fc.property(fc.bigInt({ min: 0n, max: 10n ** 24n }), (amount) => {
+        const shown = formatMoney(amount, 'USD').replace(/[$,]/g, '')
+        const digits = amount.toString().padStart(3, '0')
+        expect(shown).toBe(`${digits.slice(0, -2)}.${digits.slice(-2)}`)
+      })
+    )
+  })
+})
