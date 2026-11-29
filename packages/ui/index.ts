@@ -3,10 +3,13 @@ export { cn } from './lib/cn'
 export {
   compareDecimals,
   formatAmount,
+  formatAmountInput,
   formatCompactAmount,
   groupDigits,
-  sanitizeAmount,
+  readPastedAmount,
   truncateDecimals,
+  typeAmount,
+  type PastedAmount,
 } from './lib/amount'
 
 // Actions and text

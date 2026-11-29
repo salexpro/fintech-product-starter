@@ -214,34 +214,6 @@ export function readPastedAmount(
   return { ok: true, value: kept ? `${digits}.${kept}` : digits }
 }
 
-/**
- * Cleans what a person typed or pasted into an amount field: keeps the
- * digits and the first decimal point, drops leading zeros and cuts the
- * decimals to `maxDecimals`. Extra decimals are cut, never rounded, so
- * the field cannot show more than was typed.
- */
-export function sanitizeAmount(text: string, maxDecimals: number): string {
-  const cleaned = text.replace(/[^\d.]/g, '')
-  const point = cleaned.indexOf('.')
-  if (point === -1 || maxDecimals <= 0) {
-    const whole = point === -1 ? cleaned : cleaned.slice(0, point)
-    return whole.replace(/^0+(?=\d)/, '')
-  }
-  const whole = cleaned.slice(0, point).replace(/^0+(?=\d)/, '') || '0'
-  const fraction = cleaned
-    .slice(point + 1)
-    .replace(/\./g, '')
-    .slice(0, maxDecimals)
-  return `${whole}.${fraction}`
-}
-
-/** Groups the digits of a value the person is still typing. */
-export function groupAmountInput(value: string): string {
-  const point = value.indexOf('.')
-  if (point === -1) return groupDigits(value)
-  return groupDigits(value.slice(0, point)) + value.slice(point)
-}
-
 /** Cuts a decimal string to at most `maxDecimals` decimals, rounding down. */
 export function truncateDecimals(value: string, maxDecimals: number): string {
   const parts = splitDecimal(value)

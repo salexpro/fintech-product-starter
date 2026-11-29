@@ -8,11 +8,9 @@ import {
   formatAmount,
   formatAmountInput,
   formatCompactAmount,
-  groupAmountInput,
   groupDigits,
   isAmountInputValue,
   readPastedAmount,
-  sanitizeAmount,
   splitDecimal,
   truncateDecimals,
   typeAmount,
@@ -52,38 +50,40 @@ describe('groupDigits', () => {
   })
 })
 
-describe('sanitizeAmount', () => {
+describe('readPastedAmount, on the cases sanitizeAmount had', () => {
   it.each([
     ['12.34', 2, '12.34'],
-    ['12.349', 2, '12.34'],
-    ['12.', 2, '12.'],
     ['.5', 2, '0.5'],
     ['1,234.5', 2, '1234.5'],
     ['$1,234.56 USD', 2, '1234.56'],
-    ['1.2.3', 2, '1.23'],
     ['007', 2, '7'],
     ['0', 2, '0'],
     ['0.50', 2, '0.50'],
-    ['-5', 2, '5'],
-    ['1e3', 2, '13'],
-    ['abc', 2, ''],
     ['12.5', 0, '12'],
     ['0.1234567', 6, '0.123456'],
-  ])('%j with %i decimals becomes %j', (text, decimals, expected) => {
-    expect(sanitizeAmount(text, decimals)).toBe(expected)
+    // sanitizeAmount kept the point: "12.". Typing still does
+    ['12.', 2, '12'],
+  ])('%j with %i decimals becomes %j', (text, decimals, value) => {
+    expect(readPastedAmount(text, decimals)).toEqual({ ok: true, value })
   })
 
   it('cuts extra decimals instead of rounding them', () => {
-    expect(sanitizeAmount('0.999', 2)).toBe('0.99')
+    expect(readPastedAmount('0.999', 2)).toEqual({ ok: true, value: '0.99' })
   })
-})
 
-describe('groupAmountInput', () => {
-  it('groups the whole part and keeps a half typed fraction', () => {
-    expect(groupAmountInput('1234567')).toBe('1,234,567')
-    expect(groupAmountInput('1234.')).toBe('1,234.')
-    expect(groupAmountInput('1234.50')).toBe('1,234.50')
-    expect(groupAmountInput('')).toBe('')
+  it('refuses what sanitizeAmount guessed at', () => {
+    // It gave 12.34, but in German this is 12349
+    expect(readPastedAmount('12.349', 2)).toEqual({
+      ok: false,
+      reason: 'ambiguous',
+    })
+    // It gave 1.23, 5, 13 and ""
+    for (const text of ['1.2.3', '-5', '1e3', 'abc']) {
+      expect(readPastedAmount(text, 2)).toEqual({
+        ok: false,
+        reason: 'invalid',
+      })
+    }
   })
 })
 

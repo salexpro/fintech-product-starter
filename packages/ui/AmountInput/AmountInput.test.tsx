@@ -128,3 +128,234 @@ describe('AmountInput', () => {
     expect(field()).toHaveAttribute('inputmode', 'numeric')
   })
 })
+
+describe('AmountInput, typing a comma or a point', () => {
+  it.each([
+    ['10,50', 2, '10.50'],
+    ['10.50', 2, '10.50'],
+    // A typed mark is the point, so the keys after it are refused
+    ['1,234.56', 2, '1.23'],
+    ['1,234.56', 6, '1.23456'],
+    ['1.234,56', 2, '1.23'],
+    ['1.234,56', 6, '1.23456'],
+  ])(
+    'typing %j with %i decimals shows and reports %j',
+    async (keys, decimals, value) => {
+      const onValue = vi.fn()
+      render(<Harness maxDecimals={decimals} onValue={onValue} />)
+      await userEvent.type(field(), keys)
+      expect(field()).toHaveValue(value)
+      expect(onValue).toHaveBeenLastCalledWith(value)
+    }
+  )
+
+  it('stops at a typed mark when the asset has no decimals', async () => {
+    const onValue = vi.fn()
+    render(<Harness maxDecimals={0} onValue={onValue} />)
+    await userEvent.type(field(), '10,5')
+    expect(field()).toHaveValue('10.')
+    expect(onValue).toHaveBeenLastCalledWith('10.')
+    await userEvent.tab()
+    expect(field()).toHaveValue('10')
+    expect(onValue).toHaveBeenLastCalledWith('10')
+  })
+
+  it('refuses a digit typed into a full fraction instead of cutting one', async () => {
+    const onValue = vi.fn()
+    render(<Harness initial="0.99" onValue={onValue} />)
+    const input = field()
+    await userEvent.type(input, '1', {
+      initialSelectionStart: 3,
+      initialSelectionEnd: 3,
+    })
+    expect(input).toHaveValue('0.99')
+    expect(onValue).not.toHaveBeenCalled()
+    expect(input.selectionStart).toBe(3)
+  })
+
+  it('keeps the caret after a mark typed between digits', async () => {
+    const onValue = vi.fn()
+    render(<Harness initial="1234" onValue={onValue} />)
+    const input = field()
+    // Caret after "1,2", then a comma: the value becomes 12.34
+    await userEvent.type(input, ',', {
+      initialSelectionStart: 3,
+      initialSelectionEnd: 3,
+    })
+    expect(input).toHaveValue('12.34')
+    expect(onValue).toHaveBeenLastCalledWith('12.34')
+    expect(input.selectionStart).toBe(3)
+  })
+
+  it('joins the digits when the point is deleted', async () => {
+    const onValue = vi.fn()
+    render(<Harness initial="10.50" onValue={onValue} />)
+    const input = field()
+    await userEvent.type(input, '{Backspace}', {
+      initialSelectionStart: 3,
+      initialSelectionEnd: 3,
+    })
+    expect(input).toHaveValue('1,050')
+    expect(onValue).toHaveBeenLastCalledWith('1050')
+  })
+
+  it('drops a trailing point on blur and still calls onBlur', async () => {
+    const onValue = vi.fn()
+    const onBlur = vi.fn()
+    render(<Harness onValue={onValue} onBlur={onBlur} />)
+    await userEvent.type(field(), '12,')
+    expect(onValue).toHaveBeenLastCalledWith('12.')
+    await userEvent.tab()
+    expect(onValue).toHaveBeenLastCalledWith('12')
+    expect(field()).toHaveValue('12')
+    expect(onBlur).toHaveBeenCalledOnce()
+  })
+})
+
+describe('AmountInput, pasting', () => {
+  it.each([
+    '1.234,56',
+    '1,234.56',
+    '1 234,56',
+    '1\u00a0234,56',
+    '1\u202f234,56',
+    "1'234.56",
+    '€ 1.234,56',
+  ])('reads a pasted %j as 1234.56', async (text) => {
+    const onValue = vi.fn()
+    render(<Harness onValue={onValue} />)
+    field().focus()
+    await userEvent.paste(text)
+    expect(field()).toHaveValue('1,234.56')
+    expect(onValue).toHaveBeenLastCalledWith('1234.56')
+  })
+
+  it.each([
+    ['1,234', 2],
+    ['1.234', 2],
+    ['1,234', 6],
+    ['1.234', 6],
+    ['1,234', 0],
+  ])(
+    'refuses a pasted %j with %i decimals, which could be read two ways',
+    async (text, decimals) => {
+      const onValue = vi.fn()
+      const onPasteRefused = vi.fn()
+      render(
+        <Harness
+          maxDecimals={decimals}
+          onValue={onValue}
+          onPasteRefused={onPasteRefused}
+        />
+      )
+      field().focus()
+      await userEvent.paste(text)
+      expect(field()).toHaveValue('')
+      expect(onValue).not.toHaveBeenCalled()
+      expect(onPasteRefused).toHaveBeenCalledWith('ambiguous', text)
+    }
+  )
+
+  it('keeps the value when a paste over it is refused', async () => {
+    const onValue = vi.fn()
+    const onPasteRefused = vi.fn()
+    render(
+      <Harness
+        initial="250"
+        onValue={onValue}
+        onPasteRefused={onPasteRefused}
+      />
+    )
+    const input = field()
+    input.focus()
+    input.setSelectionRange(0, 3)
+    await userEvent.paste('1e3')
+    expect(input).toHaveValue('250')
+    expect(onValue).not.toHaveBeenCalled()
+    expect(onPasteRefused).toHaveBeenCalledWith('invalid', '1e3')
+  })
+
+  it('cuts the decimals of a paste to the asset', async () => {
+    const onValue = vi.fn()
+    render(<Harness maxDecimals={0} onValue={onValue} />)
+    field().focus()
+    await userEvent.paste('10,5')
+    expect(field()).toHaveValue('10')
+    expect(onValue).toHaveBeenLastCalledWith('10')
+  })
+
+  it('takes digits pasted into part of the value, and nothing else', async () => {
+    const onValue = vi.fn()
+    const onPasteRefused = vi.fn()
+    render(
+      <Harness initial="12" onValue={onValue} onPasteRefused={onPasteRefused} />
+    )
+    const input = field()
+    input.focus()
+    input.setSelectionRange(2, 2)
+    await userEvent.paste('34')
+    expect(input).toHaveValue('1,234')
+    expect(onValue).toHaveBeenLastCalledWith('1234')
+    await userEvent.paste('5,6')
+    expect(input).toHaveValue('1,234')
+    expect(onPasteRefused).toHaveBeenCalledWith('partial', '5,6')
+  })
+})
+
+describe('AmountInput with a value it did not make', () => {
+  it('shows it as given and reads the text anew on the next edit', async () => {
+    const onValue = vi.fn()
+    render(<Harness initial="1,234.5" onValue={onValue} />)
+    expect(field()).toHaveValue('1,234.5')
+    await userEvent.type(field(), '6')
+    expect(onValue).toHaveBeenLastCalledWith('1234.56')
+    expect(field()).toHaveValue('1,234.56')
+  })
+})
+
+describe('AmountInput in another locale', () => {
+  it('shows the value and the balance in the locale', () => {
+    render(<Harness locale="de-DE" initial="1234567.89" available="2500.759" />)
+    expect(field()).toHaveValue('1.234.567,89')
+    expect(screen.getByText('2.500,759 USD')).toBeInTheDocument()
+  })
+
+  it('reads a typed point as the decimal mark and reports a plain value', async () => {
+    const onValue = vi.fn()
+    render(<Harness locale="de-DE" onValue={onValue} />)
+    await userEvent.type(field(), '1234.5')
+    expect(field()).toHaveValue('1.234,5')
+    expect(onValue).toHaveBeenLastCalledWith('1234.5')
+  })
+
+  it('keeps the caret in place when a digit regroups the value', async () => {
+    render(<Harness locale="de-DE" initial="1234" />)
+    const input = field()
+    expect(input).toHaveValue('1.234')
+    await userEvent.type(input, '9', {
+      initialSelectionStart: 2,
+      initialSelectionEnd: 2,
+    })
+    expect(input).toHaveValue('19.234')
+    expect(input.selectionStart).toBe(2)
+  })
+
+  it('groups as the locale does', async () => {
+    const onValue = vi.fn()
+    render(<Harness locale="pt-PT" onValue={onValue} />)
+    await userEvent.type(field(), '1234,5')
+    // Portuguese groups from five digits, with a no-break space
+    expect(field()).toHaveValue('1234,5')
+    await userEvent.type(field(), '0', {
+      initialSelectionStart: 0,
+      initialSelectionEnd: 0,
+    })
+    expect(field()).toHaveValue('1234,5')
+    await userEvent.type(field(), '9', {
+      initialSelectionStart: 0,
+      initialSelectionEnd: 0,
+    })
+    expect(field()).toHaveValue('91\u00a0234,5')
+    expect(onValue).toHaveBeenLastCalledWith('91234.5')
+  })
+})

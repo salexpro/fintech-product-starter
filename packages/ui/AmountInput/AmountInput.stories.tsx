@@ -3,7 +3,11 @@ import type { Meta, StoryObj } from '@storybook/react-vite'
 
 import { Field } from '../Field'
 import { compareDecimals } from '../lib/amount'
-import { AmountInput, type AmountInputProps } from './AmountInput'
+import {
+  AmountInput,
+  type AmountInputProps,
+  type PasteRefusal,
+} from './AmountInput'
 
 type DemoProps = Omit<AmountInputProps, 'value' | 'onValueChange'> & {
   initial?: string
@@ -87,6 +91,68 @@ export const Shares: Story = {
 export const Medium: Story = {
   name: 'Medium size',
   render: (args) => <Demo {...args} size="md" initial="250" />,
+}
+
+// The value stays "1234567.89". Only what the field shows follows the
+// locale, and a typed "," or "." both give the decimal point.
+export const CommaDecimal: Story = {
+  name: 'Comma decimal (pt-PT)',
+  render: (args) => (
+    <Demo
+      {...args}
+      locale="pt-PT"
+      currency="EUR"
+      currencySymbol="€"
+      initial="1234567.89"
+      available="2500.75"
+    />
+  ),
+}
+
+/** The message a form could give for each refused paste. */
+function pasteMessage(reason: PasteRefusal, text: string) {
+  if (reason === 'ambiguous') {
+    const digits = text.replace(/\D/g, '')
+    const decimal = `${digits.slice(0, -3)}.${digits.slice(-3)}`
+    return `"${text}" could mean ${digits} or ${decimal}. Type the amount instead.`
+  }
+  if (reason === 'partial') {
+    return 'Select the whole amount to paste over it, or paste digits only.'
+  }
+  return `"${text}" is not an amount.`
+}
+
+function WithRefusedPaste(props: DemoProps) {
+  const [value, setValue] = useState('')
+  // Starts as if "1,234" had just been pasted, so the message shows
+  const [message, setMessage] = useState<string | undefined>(
+    pasteMessage('ambiguous', '1,234')
+  )
+  return (
+    <Field
+      label="Amount"
+      hint="Paste 1,234 or 1.234 to see the field refuse it."
+      error={message}
+    >
+      <AmountInput
+        {...props}
+        aria-label={undefined}
+        value={value}
+        onValueChange={(next) => {
+          setValue(next)
+          setMessage(undefined)
+        }}
+        onPasteRefused={(reason, text) =>
+          setMessage(pasteMessage(reason, text))
+        }
+      />
+    </Field>
+  )
+}
+
+export const RefusedPaste: Story = {
+  name: 'A refused paste',
+  render: (args) => <WithRefusedPaste {...args} />,
 }
 
 function WithValidation(props: DemoProps) {

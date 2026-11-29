@@ -13,10 +13,15 @@ import { cva, type VariantProps } from 'class-variance-authority'
 import { CurrencyBadge, type CurrencyBadgeProps } from '../CurrencyBadge'
 import { useFieldControl } from '../Field'
 import {
+  amountLocale,
+  deleteAmount,
+  finishAmount,
   formatAmount,
-  groupAmountInput,
-  sanitizeAmount,
+  formatAmountInput,
+  isAmountInputValue,
+  readPastedAmount,
   truncateDecimals,
+  typeAmount,
 } from '../lib/amount'
 import { cn } from '../lib/cn'
 
@@ -53,12 +58,27 @@ export interface AmountInputProps
     >,
     Pick<VariantProps<typeof amountInputVariants>, 'size'> {
   /**
-   * The amount as a plain decimal string, such as "1234.5". The field
-   * shows it grouped ("1,234.5") but the value never holds separators.
+   * The amount as a plain decimal string, such as "1234.5", with "." as
+   * the point and no grouping. The field shows it grouped in `locale`
+   * ("1,234.5", "1.234,5"). While someone types it can end in a point
+   * ("12."), which the field drops when it loses focus.
    */
   value: string
-  /** Called with the cleaned decimal string on every edit. */
+  /** Called with the new decimal string on every edit. */
   onValueChange: (value: string) => void
+  /**
+   * BCP 47 locale for what the field and the balance show: the grouping
+   * and the decimal mark. The digits stay 0 to 9. Defaults to en-US.
+   * Typing does not depend on it: "," and "." both mean the point.
+   */
+  locale?: string
+  /**
+   * Called when the field refuses a paste, with the reason and the text.
+   * `ambiguous`: one mark with three digits after it, such as "1,234",
+   * which could be 1234 or 1.234. `invalid`: not an amount. `partial`:
+   * text other than digits pasted into part of the value.
+   */
+  onPasteRefused?: (reason: PasteRefusal, text: string) => void
   /** Asset code for the badge, such as USD. */
   currency: string
   /** Most decimals the asset allows. Extra digits are cut, not rounded. */
@@ -78,30 +98,133 @@ export interface AmountInputProps
   ref?: Ref<HTMLInputElement>
 }
 
-// Characters that are part of the value, as opposed to group separators
-const isSignificant = (char: string) => /[\d.]/.test(char)
+export type PasteRefusal = 'ambiguous' | 'invalid' | 'partial'
+
+/**
+ * Whether a character of the shown text stands for one of the value: a
+ * digit or the decimal mark. Group marks do not.
+ */
+const isSignificant = (char: string, decimal: string) =>
+  (char >= '0' && char <= '9') || char === decimal
 
 /** Where the caret lands in `text` after `count` significant characters. */
-function caretAfter(text: string, count: number) {
+function caretAfter(text: string, count: number, decimal: string) {
   if (count <= 0) return 0
   let seen = 0
   for (let index = 0; index < text.length; index += 1) {
-    if (isSignificant(text[index])) seen += 1
+    if (isSignificant(text[index], decimal)) seen += 1
     if (seen === count) return index + 1
   }
   return text.length
 }
 
+interface Edit {
+  /** The text the edit put in. Empty for a deletion. */
+  inserted: string
+  /** The part of the value it replaced, in significant characters. */
+  start: number
+  end: number
+}
+
+/**
+ * What one input event changed. `before` is the text the field showed,
+ * `after` the text in it now and `caret` the caret after the edit. The
+ * text after the caret is what the edit left alone.
+ */
+function readEdit(
+  before: string,
+  after: string,
+  caret: number,
+  decimal: string
+): Edit {
+  let suffix = after.length - caret
+  if (
+    suffix < 0 ||
+    suffix > before.length ||
+    before.slice(before.length - suffix) !== after.slice(caret)
+  ) {
+    // The caret does not mark the edit, so take the longest common end
+    suffix = 0
+    while (
+      suffix < before.length &&
+      suffix < after.length &&
+      before[before.length - 1 - suffix] === after[after.length - 1 - suffix]
+    ) {
+      suffix += 1
+    }
+  }
+  const limit = Math.min(after.length, before.length) - suffix
+  let prefix = 0
+  while (prefix < limit && before[prefix] === after[prefix]) prefix += 1
+  const count = (length: number) =>
+    [...before.slice(0, length)].filter((char) => isSignificant(char, decimal))
+      .length
+  return {
+    inserted: after.slice(prefix, after.length - suffix),
+    start: count(prefix),
+    end: count(before.length - suffix),
+  }
+}
+
+type Outcome =
+  { value: string } | { value: null; refusal?: PasteRefusal; text?: string }
+
+/**
+ * The value after an edit. One character is typing, more is a paste,
+ * a drop or autofill. A paste over the whole value is read as an amount
+ * in any common style; into part of the value it may only be digits.
+ */
+function applyEdit(
+  value: string,
+  { inserted, start, end }: Edit,
+  maxDecimals: number
+): Outcome {
+  if (inserted === '') return { value: deleteAmount(value, start, end) }
+  // One character, counted in code points so an emoji is typing too
+  if ([...inserted].length === 1) {
+    return { value: typeAmount(value, start, end, inserted, maxDecimals) }
+  }
+  if (start === 0 && end === value.length) {
+    const pasted = readPastedAmount(inserted, maxDecimals)
+    return pasted.ok
+      ? { value: pasted.value }
+      : { value: null, refusal: pasted.reason, text: inserted }
+  }
+  if (/^\d+$/.test(inserted)) {
+    return { value: typeAmount(value, start, end, inserted, maxDecimals) }
+  }
+  return { value: null, refusal: 'partial', text: inserted }
+}
+
+/** The whole text of the field read as a paste, or null if it is not one. */
+function readAnew(text: string, maxDecimals: number) {
+  const read = readPastedAmount(text, maxDecimals)
+  return read.ok ? read.value : null
+}
+
 /**
  * A field for money amounts. The value is a decimal string from the
- * first keystroke to the request body: digits are grouped as text and
- * extra decimals are cut, so nothing passes through the number type.
+ * first keystroke to the request body, so nothing passes through the
+ * number type.
+ *
+ * - A typed "," or "." is the decimal point, whatever the locale, so a
+ *   phone keypad with either key works. A typed mark is never taken as
+ *   grouping; the field groups the digits itself.
+ * - A second point, a digit past `maxDecimals` and any other character
+ *   are refused. Digits already typed are never cut.
+ * - A paste over the whole value may be in any common style, such as
+ *   "1.234,56" or "1 234,56". One that could be read two ways, such as
+ *   "1,234", is refused and reported through `onPasteRefused`.
+ * - On blur a trailing point is dropped: "12." becomes "12".
+ *
  * Validation (minimum, maximum, balance) belongs to the form; compare
  * with compareDecimals and pass the message to the Field around it.
  */
 export function AmountInput({
   value,
   onValueChange,
+  locale,
+  onPasteRefused,
   currency,
   maxDecimals,
   currencySymbol,
@@ -124,38 +247,57 @@ export function AmountInput({
   // changes the text under the caret, so it is put back after each render.
   const caret = useRef<number | null>(null)
 
-  const display = groupAmountInput(value)
+  const { decimal } = amountLocale(locale)
+  const display = formatAmountInput(value, locale)
 
   useLayoutEffect(() => {
     const input = inputRef.current
     if (caret.current === null || !input) return
-    const position = caretAfter(display, caret.current)
+    const position = caretAfter(display, caret.current, decimal)
     caret.current = null
     if (document.activeElement === input) {
       input.setSelectionRange(position, position)
     }
-  }, [display])
+  }, [display, decimal])
 
   const handleChange = (event: ChangeEvent<HTMLInputElement>) => {
     const input = event.currentTarget
-    const typed = input.value
-    const next = sanitizeAmount(typed, maxDecimals)
-    const before = typed.slice(0, input.selectionStart ?? typed.length)
-    caret.current = sanitizeAmount(before, maxDecimals).length
-    if (next === value) {
+    const text = input.value
+    const edit = readEdit(
+      display,
+      text,
+      input.selectionEnd ?? text.length,
+      decimal
+    )
+    // A value the field did not make, such as "1,234" from the parent,
+    // cannot be mapped to what is shown, so the whole text is read anew
+    const ownValue = isAmountInputValue(value)
+    const outcome: Outcome = ownValue
+      ? applyEdit(value, edit, maxDecimals)
+      : { value: readAnew(text, maxDecimals) }
+
+    if (outcome.value === null || outcome.value === value) {
       // Nothing to report (a refused character, for example), but React
       // still resets the text, so the caret has to be restored by hand.
-      const position = caretAfter(display, caret.current)
-      caret.current = null
+      const position = caretAfter(display, edit.start, decimal)
       input.value = display
       input.setSelectionRange(position, position)
+      if (outcome.value === null && outcome.refusal) {
+        onPasteRefused?.(outcome.refusal, outcome.text ?? '')
+      }
       return
     }
-    onValueChange(next)
+    // The characters after the edit are kept, so the caret goes before them
+    caret.current = ownValue
+      ? Math.max(0, outcome.value.length - (value.length - edit.end))
+      : outcome.value.length
+    onValueChange(outcome.value)
   }
 
   const balance =
-    available === undefined ? null : formatAmount(available, { minDecimals: 2 })
+    available === undefined
+      ? null
+      : formatAmount(available, { minDecimals: 2, locale })
 
   return (
     <div className={cn('flex flex-col gap-1.5', wrapperClassName)}>
@@ -178,6 +320,11 @@ export function AmountInput({
           placeholder={placeholder}
           value={display}
           onChange={handleChange}
+          onBlur={(event) => {
+            const finished = finishAmount(value)
+            if (finished !== value) onValueChange(finished)
+            props.onBlur?.(event)
+          }}
           className={cn(
             'h-full min-w-0 flex-1 bg-transparent tabular-nums outline-none placeholder:text-fg-subtle disabled:cursor-not-allowed',
             className
