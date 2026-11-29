@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest'
+import { afterEach, describe, expect, it, vi } from 'vitest'
 
 import {
   compareDecimals,
@@ -145,6 +145,17 @@ describe('formatCompactAmount', () => {
     ['22344.63', '22.3K'],
     ['1200000', '1.2M'],
     ['999.5', '1K'],
+    ['0.5', '1'],
+    ['487.5', '488'],
+    ['999.4', '999'],
+    // Rounded once: whole units first made these 22.4K and 1M
+    ['22349.99', '22.3K'],
+    ['22350', '22.4K'],
+    ['999949.50', '999.9K'],
+    ['999950', '1M'],
+    ['123456789012345678901234.567891', '123,456,789,012.3T'],
+    // As a float this is 5,123,456.75T, which rounds up
+    ['5123456749999999999', '5,123,456.7T'],
   ])('%s becomes %s', (value, digits) => {
     expect(formatCompactAmount(value)?.digits).toBe(digits)
   })
@@ -152,5 +163,42 @@ describe('formatCompactAmount', () => {
   it('reports no sign for a value that rounds to zero', () => {
     expect(formatCompactAmount('-0.4')?.sign).toBe(0)
     expect(formatCompactAmount('-0.5')?.sign).toBe(-1)
+    expect(formatCompactAmount('-0')?.sign).toBe(0)
+  })
+})
+
+describe('on an engine that reads decimal strings as floats', () => {
+  // Intl before Intl.NumberFormat v3 turned a numeric string into a float
+  function floatingIntl() {
+    type Input = number | bigint | Intl.StringNumericLiteral
+    const read = (value: Input) =>
+      typeof value === 'string' ? Number(value) : value
+    class FloatingNumberFormat extends Intl.NumberFormat {
+      format(value: Input) {
+        return super.format(read(value))
+      }
+      formatToParts(value?: Input) {
+        return super.formatToParts(value === undefined ? value : read(value))
+      }
+    }
+    return Object.create(Intl, {
+      NumberFormat: { value: FloatingNumberFormat },
+    })
+  }
+
+  afterEach(() => {
+    vi.unstubAllGlobals()
+    vi.resetModules()
+  })
+
+  it('formatCompactAmount rounds to whole units as a bigint first', async () => {
+    vi.stubGlobal('Intl', floatingIntl())
+    vi.resetModules()
+    const { formatCompactAmount: compact } = await import('./amount')
+    expect(compact('5123456749999999999')?.digits).toBe('5,123,456.7T')
+    expect(compact('22344.63')?.digits).toBe('22.3K')
+    expect(compact('999.5')?.digits).toBe('1K')
+    expect(compact('487.5')?.digits).toBe('488')
+    expect(compact('-0.4')?.sign).toBe(0)
   })
 })

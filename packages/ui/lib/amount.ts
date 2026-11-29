@@ -130,19 +130,58 @@ export function formatAmount(
   }
 }
 
-const compact = new Intl.NumberFormat('en-US', {
+/**
+ * Intl reads a numeric string as an exact decimal only in engines that
+ * have Intl.NumberFormat v3 (ES2023). Older engines turn the string into
+ * a float first. Such an engine fails this check, and the helpers that
+ * hand Intl a string keep a bigint path for it.
+ */
+const PAST_FLOAT_RANGE = '9007199254740993'
+
+const intlTakesExactDecimals =
+  new Intl.NumberFormat('en-US', { useGrouping: false }).format(
+    PAST_FLOAT_RANGE
+  ) === PAST_FLOAT_RANGE
+
+// halfExpand on a magnitude is half up, the rule for every amount shown
+const compactOne = new Intl.NumberFormat('en-US', {
   notation: 'compact',
   maximumFractionDigits: 1,
+  roundingMode: 'halfExpand',
+})
+const compactWhole = new Intl.NumberFormat('en-US', {
+  notation: 'compact',
+  maximumFractionDigits: 0,
+  roundingMode: 'halfExpand',
 })
 
-/** A short form such as "22.3K". It drops the decimals. */
+function compactDigits({ whole, fraction }: DecimalParts) {
+  if (!intlTakesExactDecimals) {
+    // Whole units as a bigint, then Intl shortens those
+    const roundUp = fraction.charCodeAt(0) >= 53 // '5'
+    return compactOne.format(BigInt(whole) + (roundUp ? 1n : 0n))
+  }
+  const exact = (
+    fraction ? `${whole}.${fraction}` : whole
+  ) as Intl.StringNumericLiteral
+  const parts = compactOne.formatToParts(exact)
+  if (parts.some((part) => part.type === 'compact')) {
+    return parts.map((part) => part.value).join('')
+  }
+  return compactWhole.format(exact)
+}
+
+/**
+ * A short form such as "22.3K", rounded once, half up, from the exact
+ * value. A value under a thousand shows in whole units, such as "487".
+ */
 export function formatCompactAmount(value: string): FormattedAmount | null {
   const parts = splitDecimal(value)
   if (!parts) return null
-  const roundUp = parts.fraction.charCodeAt(0) >= 53
-  const whole = BigInt(parts.whole) + (roundUp ? 1n : 0n)
+  // Under half a unit it shows as 0, which takes no sign
+  const isZero = parts.whole === '0' && !(parts.fraction.charCodeAt(0) >= 53)
   return {
-    sign: whole === 0n ? 0 : parts.negative ? -1 : 1,
-    digits: compact.format(whole),
+    sign: isZero ? 0 : parts.negative ? -1 : 1,
+    digits: compactDigits(parts),
   }
 }
