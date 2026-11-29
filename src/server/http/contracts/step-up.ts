@@ -83,7 +83,8 @@ export const verifyStepUpContract = defineContract({
     {
       status: 400,
       code: STEP_UP_ERROR_CODES.not_supported,
-      description: 'This credential cannot verify, such as an API key.',
+      description:
+        'This credential cannot verify, such as an API key, or the provider does not offer this method.',
     },
     {
       status: 409,

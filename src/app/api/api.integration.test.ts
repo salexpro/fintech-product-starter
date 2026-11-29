@@ -664,7 +664,8 @@ describe('the step-up loop', () => {
       cookie: who.cookie,
       body: { scope: 'security:change', method: 'provider' },
     })
-    expect(response.status).toBe(409)
+    expect(response.status).toBe(400)
+    expect((await problemOf(response)).code).toBe('STEP_UP_NOT_SUPPORTED')
   })
 
   it('limits how often a user can try', async () => {

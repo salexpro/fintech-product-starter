@@ -691,7 +691,7 @@ export interface operations {
       /**
        * @description `INVALID_JSON`: The body is not valid JSON.
        *
-       *     `STEP_UP_NOT_SUPPORTED`: This credential cannot verify, such as an API key.
+       *     `STEP_UP_NOT_SUPPORTED`: This credential cannot verify, such as an API key, or the provider does not offer this method.
        */
       400: {
         headers: {

@@ -581,7 +581,7 @@
             }
           },
           "400": {
-            "description": "`INVALID_JSON`: The body is not valid JSON.\n\n`STEP_UP_NOT_SUPPORTED`: This credential cannot verify, such as an API key.",
+            "description": "`INVALID_JSON`: The body is not valid JSON.\n\n`STEP_UP_NOT_SUPPORTED`: This credential cannot verify, such as an API key, or the provider does not offer this method.",
             "content": {
               "application/problem+json": {
                 "schema": {

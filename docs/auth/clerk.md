@@ -25,6 +25,15 @@ factor in whole minutes, so "3" can mean almost four minutes ago. The
 mapping reads it as the older end. A grant can then be up to a minute
 shorter than the policy allows, and never longer.
 
+One limit follows from the whole minutes. The evidence carries a
+reference so that one reverification makes one grant, and the mapping
+builds it from the rounded time. Two requests with the same
+reverification can therefore get references a minute apart. That is
+fine for a scope with a time window, where a second grant changes
+nothing. For a single-use scope such as `withdrawal:create`, record the
+reverification on the server when it happens and use the id of that
+record as the reference, before you rely on "spent once".
+
 ## Wiring it
 
 1. **Install the SDK** (`@clerk/nextjs`) and add its settings to

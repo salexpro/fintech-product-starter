@@ -46,21 +46,28 @@ export const POST = defineRoute(verifyStepUpContract)(async ({
     now,
   })
   if (!result.ok) {
-    throw await refuse(
-      result.reason,
-      result.reason === 'invalid_proof'
-        ? new ApiProblem({
-            status: 422,
-            code: STEP_UP_ERROR_CODES.failed,
-            detail: wrongCode,
-            errors: [{ path: 'code', message: wrongCode }],
-          })
-        : new ApiProblem({
-            status: 409,
-            code: STEP_UP_ERROR_CODES.not_enrolled,
-            detail: 'Set up an authenticator app first.',
-          })
-    )
+    const problems = {
+      invalid_proof: new ApiProblem({
+        status: 422,
+        code: STEP_UP_ERROR_CODES.failed,
+        detail: wrongCode,
+        errors: [{ path: 'code', message: wrongCode }],
+      }),
+      not_enrolled: new ApiProblem({
+        status: 409,
+        code: STEP_UP_ERROR_CODES.not_enrolled,
+        detail: 'Set up an authenticator app first.',
+      }),
+      // Not the user's fault and nothing to set up: the provider does not
+      // check a factor this way. The methods route says which ways work.
+      method_not_supported: new ApiProblem({
+        status: 400,
+        code: STEP_UP_ERROR_CODES.not_supported,
+        scope: body.scope,
+        detail: 'This way of verifying is not available here.',
+      }),
+    } satisfies Record<typeof result.reason, ApiProblem>
+    throw await refuse(result.reason, problems[result.reason])
   }
 
   const issued = await issueGrant(db, {

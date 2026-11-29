@@ -59,6 +59,13 @@ export function clerkReverificationFor(
  * The age is in whole minutes, so "3" means anything from three to just
  * under four minutes ago. It is read as the older end: a grant may then
  * be up to a minute shorter than the policy allows, and never longer.
+ *
+ * Read this before wiring a single-use scope. The reference is made
+ * from that rounded time, so two requests that carry the same
+ * reverification can get references one minute apart, and the unique
+ * index would then let one reverification make two grants. For a scope
+ * that must be spent once, record the reverification on the server when
+ * it happens and use the id of that record as the reference.
  */
 export function stepUpEvidenceFromClerk(
   claims: ClerkClaims,
