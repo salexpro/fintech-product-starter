@@ -15,7 +15,8 @@
 // start with re: are regular expressions (case insensitive).
 //
 // Reports name the rule number and the location only, never the matched
-// text, because CI logs of a public repo are public.
+// text, because CI logs of a public repo are public. A path that itself
+// matches a rule is shown as [redacted <hash>] instead.
 //
 // Usage:
 //   node scripts/leak-scan.mjs                 scan tracked files + unpushed commits
@@ -77,7 +78,14 @@ const main = () => {
   }
   const rules = compileRules(denylist)
   const findings = []
-  const report = (rule, where) => findings.push(`rule #${rule + 1} in ${where}`)
+  // A location that itself matches a rule, such as a path, would print the
+  // term. Show a hash of it instead.
+  const safe = (where) =>
+    rules.some((rule) => rule.test(where))
+      ? `[redacted ${sha256(where).slice(0, 12)}]`
+      : where
+  const report = (rule, where) =>
+    findings.push(`rule #${rule + 1} in ${safe(where)}`)
   const check = (text, where) => {
     rules.forEach((rule, i) => {
       if (rule.test(text)) report(i, where)
@@ -91,7 +99,7 @@ const main = () => {
     : {}
   const binaries = {}
   for (const file of files) {
-    check(file, `path ${file}`)
+    check(file, `path ${safe(file)}`)
     if (!existsSync(file)) continue
     const buf = readFileSync(file)
     if (isBinary(buf)) {
@@ -101,7 +109,7 @@ const main = () => {
     const lines = buf.toString('utf8').split('\n')
     lines.forEach((line, n) => {
       rules.forEach((rule, i) => {
-        if (rule.test(line)) report(i, `${file}:${n + 1}`)
+        if (rule.test(line)) report(i, `${safe(file)}:${n + 1}`)
       })
     })
   }
@@ -116,7 +124,7 @@ const main = () => {
     for (const [file, hash] of Object.entries(binaries)) {
       if (lock[file] !== hash)
         findings.push(
-          `unapproved binary ${file} (review it, then run pnpm leak-scan --approve-assets)`
+          `unapproved binary ${safe(file)} (review it, then run pnpm leak-scan --approve-assets)`
         )
     }
   }
