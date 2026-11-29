@@ -69,6 +69,35 @@ describe('formatMoney', () => {
     )
   })
 
+  it('rounds the compact form once, from the exact amount', () => {
+    const compact = { compact: true }
+    // 22,349.99 is 22.3K. Rounding to 22,350 first gave 22.4K
+    expect(formatMoney(2234999n, 'USD', compact)).toBe('$22.3K')
+    expect(formatMoney(2235000n, 'USD', compact)).toBe('$22.4K')
+    // 999,949.50 is 999.9K. Rounding to 999,950 first gave 1M
+    expect(formatMoney(99994950n, 'USD', compact)).toBe('$999.9K')
+    expect(formatMoney(-99994950n, 'USD', compact)).toBe('−$999.9K')
+    expect(formatMoney(99995000n, 'USD', compact)).toBe('$1M')
+    expect(formatMoney(999_949_500_000n, 'ACUSD', compact)).toBe('999.9K ACUSD')
+  })
+
+  it('shows whole units where the locale does not shorten', () => {
+    const compact = { compact: true }
+    expect(formatMoney(48750n, 'USD', compact)).toBe('$488')
+    expect(formatMoney(99949n, 'USD', compact)).toBe('$999')
+    expect(formatMoney(99950n, 'USD', compact)).toBe('$1K')
+    expect(formatMoney(49n, 'USD', compact)).toBe('$0')
+    expect(formatMoney(-50n, 'USD', compact)).toBe('−$1')
+    expect(formatMoney(0n, 'ACUSD', compact)).toBe('0 ACUSD')
+    // German shortens from a million
+    expect(formatMoney(2234463n, 'USD', { ...compact, locale: 'de-DE' })).toBe(
+      '$22.345'
+    )
+    expect(
+      formatMoney(120000000n, 'USD', { ...compact, locale: 'de-DE' })
+    ).toBe('$1,2\u00a0Mio.')
+  })
+
   it('follows the locale for grouping and the decimal mark', () => {
     expect(formatMoney(123456n, 'USD', { locale: 'de-DE' })).toBe('$1.234,56')
   })
@@ -76,6 +105,9 @@ describe('formatMoney', () => {
   it('writes the whole amount in the locale digits', () => {
     const arabic = { locale: 'ar-EG' }
     expect(formatMoney(123456n, 'USD', arabic)).toBe('$١٬٢٣٤٫٥٦')
+    expect(formatMoney(2234999n, 'USD', { ...arabic, compact: true })).toBe(
+      '$٢٢٫٣\u00a0ألف'
+    )
     expect(formatMoney(1_234_567n, 'ACUSD', arabic)).toBe('١٫٢٣٤٥٦٧ ACUSD')
     expect(formatMoney(1_500_000n, 'ACUSD', arabic)).toBe('١٫٥٠ ACUSD')
     expect(formatMoney(-17350n, 'USD', arabic)).toBe('−$١٧٣٫٥٠')
@@ -194,5 +226,7 @@ describe('formatMoney on an engine that reads decimal strings as floats', () => 
     expect(format(-17350n, 'USD')).toBe('−$173.50')
     expect(format(0n, 'USD', { sign: 'always' })).toBe('$0.00')
     expect(format(123456n, 'USD', { locale: 'de-DE' })).toBe('$1.234,56')
+    expect(format(2234463n, 'USD', { compact: true })).toBe('$22.3K')
+    expect(format(-4n, 'USD', { compact: true })).toBe('$0')
   })
 })

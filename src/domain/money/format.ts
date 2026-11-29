@@ -11,6 +11,7 @@ import { formatDecimal, rescale } from './decimal'
  *   an exact decimal string and writes it in the locale's digits,
  *   grouping and decimal mark. It has nothing left to round, and no
  *   value passes through the number type.
+ * - The compact form is rounded once, by Intl, from the exact value.
  *
  * For the plain decimal strings the API sends, use toDecimalString.
  */
@@ -24,7 +25,10 @@ export interface FormatMoneyOptions {
    * with a plus, and `never` shows the magnitude alone.
    */
   sign?: 'negative' | 'always' | 'never'
-  /** Short form such as $22.3K. It drops the decimals. */
+  /**
+   * Short form such as $22.3K, rounded once. An amount the locale does
+   * not shorten shows in whole units, such as $487.
+   */
   compact?: boolean
   /** Fewest decimals shown. Defaults to the asset's setting. */
   minDecimals?: number
@@ -114,6 +118,37 @@ function plainDigits(
   )
 }
 
+/**
+ * The short form of a magnitude, rounded once, half up. It has one
+ * decimal when Intl shortens it ("22.3K") and whole units when it does
+ * not ("487"). Where Intl starts to shorten depends on the locale.
+ */
+function compactDigits(locale: string, magnitude: bigint, scale: number) {
+  if (!intlTakesExactDecimals) {
+    // Whole units as a bigint, then Intl shortens those
+    return numberFormat(locale, {
+      notation: 'compact',
+      maximumFractionDigits: 1,
+    }).format(rescale(magnitude, scale, 0, 'half-up'))
+  }
+  // halfExpand on a magnitude is half up, the display rule of ADR 0003.
+  // It is the default; it is named so the rule shows here.
+  const text = exact(formatDecimal(magnitude, scale))
+  const parts = numberFormat(locale, {
+    notation: 'compact',
+    maximumFractionDigits: 1,
+    roundingMode: 'halfExpand',
+  }).formatToParts(text)
+  if (parts.some((part) => part.type === 'compact')) {
+    return parts.map((part) => part.value).join('')
+  }
+  return numberFormat(locale, {
+    notation: 'compact',
+    maximumFractionDigits: 0,
+    roundingMode: 'halfExpand',
+  }).format(text)
+}
+
 export function formatMoney(
   amount: bigint,
   asset: string | AssetDefinition,
@@ -125,14 +160,13 @@ export function formatMoney(
   const magnitude = negative ? -amount : amount
 
   if (options.compact) {
-    const whole = rescale(magnitude, definition.scale, 0, 'half-up')
+    // Shows as 0 when it is under half a unit, since a shortened value
+    // is at least a thousand
+    const isZero = rescale(magnitude, definition.scale, 0, 'half-up') === 0n
     return withUnit(
       definition,
-      signFor(negative, whole === 0n, options.sign),
-      numberFormat(locale, {
-        notation: 'compact',
-        maximumFractionDigits: 1,
-      }).format(whole)
+      signFor(negative, isZero, options.sign),
+      compactDigits(locale, magnitude, definition.scale)
     )
   }
 
