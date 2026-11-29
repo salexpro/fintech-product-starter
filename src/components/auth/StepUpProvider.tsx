@@ -1,0 +1,131 @@
+'use client'
+
+import { useQuery, useQueryClient } from '@tanstack/react-query'
+import Link from 'next/link'
+import { useEffect, useRef, useState, type ReactNode } from 'react'
+
+import { StepUpDialog } from '@acme/ui'
+import { STEP_UP_SCOPE_LABELS, type StepUpScope } from '~domain/step-up/policy'
+import { $api, api } from '~lib/api/client'
+import { errorMessage } from '~lib/api/errors'
+import { readPolicy } from '~lib/api/query-policy'
+import type { StepUpMethods } from '~lib/api/types'
+import { registerStepUpUi, type StepUpOutcome } from '~lib/auth/step-up-ui'
+
+const methodsQueryOptions = $api.queryOptions(
+  'get',
+  '/api/v1/step-up/methods',
+  {},
+  readPolicy('listStepUpMethods')
+)
+
+interface OpenPrompt {
+  scope: StepUpScope
+  settle: (outcome: StepUpOutcome) => void
+}
+
+/**
+ * The step-up prompt for Better Auth: this app's own dialog, and a code
+ * from an authenticator app.
+ *
+ * It registers itself as the page's StepUpUi. When some code asks for a
+ * verification, it opens the dialog, sends the code to
+ * POST /api/v1/step-up/verify and settles with what the server stored.
+ * Mount it once, around everything that can trigger step-up.
+ */
+export function StepUpProvider({ children }: { children: ReactNode }) {
+  const queryClient = useQueryClient()
+  const [prompt, setPrompt] = useState<OpenPrompt | null>(null)
+  // Kept after closing, so the text does not change while the dialog
+  // fades out
+  const [shownScope, setShownScope] = useState<StepUpScope | null>(null)
+  const current = useRef<OpenPrompt | null>(null)
+
+  useEffect(
+    () =>
+      registerStepUpUi({
+        prompt: ({ scope }) =>
+          new Promise<StepUpOutcome>((settle) => {
+            // "No way to verify" is not remembered: the person may have
+            // set up an authenticator since, here or in another tab
+            const known = queryClient.getQueryData<StepUpMethods>(
+              methodsQueryOptions.queryKey
+            )
+            if (known?.methods.length === 0) {
+              void queryClient.invalidateQueries({
+                queryKey: methodsQueryOptions.queryKey,
+              })
+            }
+            // One prompt at a time. A newer one replaces the older.
+            current.current?.settle({ status: 'cancelled' })
+            const next = { scope, settle }
+            current.current = next
+            setShownScope(scope)
+            setPrompt(next)
+          }),
+      }),
+    [queryClient]
+  )
+
+  const methods = useQuery({ ...methodsQueryOptions, enabled: prompt !== null })
+
+  const close = (outcome: StepUpOutcome) => {
+    // Settling twice is harmless: a promise keeps its first answer
+    current.current?.settle(outcome)
+    current.current = null
+    setPrompt(null)
+  }
+
+  const state = methods.isPending
+    ? 'loading'
+    : methods.data && !methods.data.methods.includes('totp')
+      ? 'unavailable'
+      : 'ready'
+
+  return (
+    <>
+      {children}
+      <StepUpDialog
+        open={prompt !== null}
+        onOpenChange={(open) => {
+          if (!open) close({ status: 'cancelled' })
+        }}
+        state={state}
+        description={
+          shownScope
+            ? `Enter the 6-digit code from your authenticator app to ${STEP_UP_SCOPE_LABELS[shownScope]}.`
+            : undefined
+        }
+        unavailable={
+          <>
+            You need an authenticator app for this.{' '}
+            <Link
+              href="/app/settings/security"
+              className="text-brand-fg underline underline-offset-4 hover:no-underline"
+              onClick={() => close({ status: 'cancelled' })}
+            >
+              Set one up in your security settings
+            </Link>
+            .
+          </>
+        }
+        describeError={(error) => errorMessage(error)}
+        onVerify={async (code) => {
+          if (!prompt) return
+          const { data } = await api.POST('/api/v1/step-up/verify', {
+            body: { scope: prompt.scope, method: 'totp', code },
+          })
+          if (!data) throw new Error('No answer')
+          prompt.settle({
+            status: 'verified',
+            grant: {
+              scope: prompt.scope,
+              expiresAt: new Date(data.expiresAt),
+              singleUse: data.singleUse,
+            },
+          })
+        }}
+      />
+    </>
+  )
+}
