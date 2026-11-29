@@ -1,0 +1,267 @@
+# The ledger
+
+Every balance in the product comes from a double-entry ledger. Nothing
+edits a balance directly: code posts a journal, and the journal moves the
+balances. This page describes the model, the journal each flow posts and
+the rules the database enforces.
+
+- Pure rules and posting templates: `src/domain/ledger`
+- Writing and reading: `src/server/ledger`
+- Tables: `src/server/db/schema/ledger.ts`
+- Triggers: `src/server/db/migrations/0002_ledger_guards.sql`
+
+## The model
+
+A **journal** records one business event, such as "deposit settled". It
+has a `kind`, a `reference` (the transfer, conversion, order or fill it
+belongs to) and two or more **entries**.
+
+An **entry** is one line: an amount of one asset, on the debit or credit
+side of one bucket of one account. Amounts are positive `bigint` minor
+units (see [ADR 0003](adr/0003-money-as-bigint.md)).
+
+A journal must **balance for each asset**: its debits equal its credits
+in USD, and separately in ACUSD, and so on. Dollars never balance
+against tokens.
+
+### Accounts
+
+| Code               | Normal side | May go negative | Holds                                                            |
+| ------------------ | ----------- | --------------- | ---------------------------------------------------------------- |
+| `cust:<id>`        | credit      | never           | What the platform owes one customer, in every asset              |
+| `plat:bank`        | debit       | no              | Dollars at the partner bank                                      |
+| `plat:reserve`     | credit      | no              | Dollars owed to holders of ACUSD                                 |
+| `plat:circulation` | debit       | no              | ACUSD that has been issued                                       |
+| `plat:external`    | credit      | no              | ACUSD held at addresses outside the platform                     |
+| `plat:broker`      | debit       | no              | Shares the broker holds for customers                            |
+| `plat:clearing`    | debit       | yes             | Dollars the broker owes the platform for fills, net of its debts |
+
+Every account has a **normal side**. An entry on that side makes the
+balance grow, and an entry on the other side makes it shrink. A healthy
+balance is therefore a positive number on any account: `plat:bank` shows
+the cash that is there, and a customer account shows what the customer
+has.
+
+`plat:clearing` is the one account that may go negative. It is a net
+position: positive when the broker owes the platform, negative when the
+platform owes the broker.
+
+Customer accounts are opened with `openCustomerAccount`. Platform
+accounts are created by `pnpm db:seed`.
+
+### Buckets
+
+A balance is split into buckets that say what state the value is in.
+
+| Bucket        | Meaning                                                               |
+| ------------- | --------------------------------------------------------------------- |
+| `available`   | Free to use now                                                       |
+| `locked`      | Set aside for a request in flight; returns to `available` if it fails |
+| `reserved`    | Held by the platform to back something, such as dollars behind ACUSD  |
+| `due`         | Owed and waiting to be delivered or paid                              |
+| `pending`     | On its way and not final: an unsettled deposit, an unconfirmed mint   |
+| `circulation` | Stablecoin that exists                                                |
+
+A balance row is one account, one asset and one bucket. Moving value
+between two buckets of the same account is a journal like any other, so
+each state change leaves a trail.
+
+## Postings by flow
+
+Each row is one entry. `Dr` is a debit and `Cr` a credit. `cust` is the
+customer's account. Templates live in `src/domain/ledger/templates`, and
+each one is a pure function from the event to its journal.
+
+### Deposit (bank transfer in, dollars)
+
+| Journal             | Side | Account     | Bucket      |
+| ------------------- | ---- | ----------- | ----------- |
+| `deposit.initiated` | Dr   | `plat:bank` | `pending`   |
+|                     | Cr   | `cust`      | `pending`   |
+| `deposit.settled`   | Dr   | `cust`      | `pending`   |
+|                     | Cr   | `cust`      | `available` |
+|                     | Dr   | `plat:bank` | `available` |
+|                     | Cr   | `plat:bank` | `pending`   |
+
+The customer sees the deposit as pending and cannot spend it until the
+bank reports it settled.
+
+### Withdrawal (dollars to a bank, or ACUSD to an outside address)
+
+| Journal                      | Side | Account         | Bucket        |
+| ---------------------------- | ---- | --------------- | ------------- |
+| `withdrawal.locked`          | Dr   | `cust`          | `available`   |
+|                              | Cr   | `cust`          | `locked`      |
+| `withdrawal.settled` (USD)   | Dr   | `cust`          | `locked`      |
+|                              | Cr   | `plat:bank`     | `available`   |
+| `withdrawal.settled` (ACUSD) | Dr   | `cust`          | `locked`      |
+|                              | Cr   | `plat:external` | `circulation` |
+
+The lock happens in the same transaction as the request, so the amount
+cannot be spent twice while screening and the payout run. An ACUSD
+withdrawal does not change the supply: the tokens still exist, at an
+address the platform does not hold.
+
+### Conversion, dollars to ACUSD (mint)
+
+| Step    | Journal                     | Side | Account            | Asset | Bucket        |
+| ------- | --------------------------- | ---- | ------------------ | ----- | ------------- |
+| Lock    | `conversion.mint.locked`    | Dr   | `cust`             | USD   | `available`   |
+|         |                             | Cr   | `cust`             | USD   | `locked`      |
+| Reserve | `conversion.mint.reserved`  | Dr   | `cust`             | USD   | `locked`      |
+|         |                             | Cr   | `plat:reserve`     | USD   | `reserved`    |
+| Submit  | `conversion.mint.submitted` | Dr   | `plat:circulation` | ACUSD | `pending`     |
+|         |                             | Cr   | `cust`             | ACUSD | `due`         |
+| Confirm | `conversion.mint.confirmed` | Dr   | `plat:circulation` | ACUSD | `circulation` |
+|         |                             | Cr   | `plat:circulation` | ACUSD | `pending`     |
+|         |                             | Dr   | `cust`             | ACUSD | `due`         |
+|         |                             | Cr   | `cust`             | ACUSD | `available`   |
+
+### Conversion, ACUSD to dollars (burn)
+
+| Step    | Journal                     | Side | Account            | Asset | Bucket        |
+| ------- | --------------------------- | ---- | ------------------ | ----- | ------------- |
+| Lock    | `conversion.burn.locked`    | Dr   | `cust`             | ACUSD | `available`   |
+|         |                             | Cr   | `cust`             | ACUSD | `locked`      |
+| Reserve | `conversion.burn.reserved`  | Dr   | `plat:reserve`     | USD   | `reserved`    |
+|         |                             | Cr   | `plat:reserve`     | USD   | `due`         |
+| Submit  | `conversion.burn.submitted` | Dr   | `plat:circulation` | ACUSD | `pending`     |
+|         |                             | Cr   | `plat:circulation` | ACUSD | `circulation` |
+| Confirm | `conversion.burn.confirmed` | Dr   | `cust`             | ACUSD | `locked`      |
+|         |                             | Cr   | `plat:circulation` | ACUSD | `pending`     |
+|         |                             | Dr   | `plat:reserve`     | USD   | `due`         |
+|         |                             | Cr   | `cust`             | USD   | `available`   |
+
+Conversions are priced in whole cents, one to one, so no step rounds.
+When no conversion is in flight, the dollars in `plat:reserve` equal the
+ACUSD in `plat:circulation`.
+
+The customer's new balance is `due`, not `available`, until the chain
+confirms. Nothing is shown as done before it is.
+
+### Trade (buy and sell shares)
+
+| Journal               | Side | Account         | Asset  | Bucket      |
+| --------------------- | ---- | --------------- | ------ | ----------- |
+| `trade.buy.locked`    | Dr   | `cust`          | USD    | `available` |
+|                       | Cr   | `cust`          | USD    | `locked`    |
+| `trade.buy.filled`    | Dr   | `cust`          | USD    | `locked`    |
+|                       | Cr   | `plat:clearing` | USD    | `due`       |
+|                       | Dr   | `plat:broker`   | shares | `available` |
+|                       | Cr   | `cust`          | shares | `available` |
+| `trade.buy.released`  | Dr   | `cust`          | USD    | `locked`    |
+|                       | Cr   | `cust`          | USD    | `available` |
+| `trade.sell.locked`   | Dr   | `cust`          | shares | `available` |
+|                       | Cr   | `cust`          | shares | `locked`    |
+| `trade.sell.filled`   | Dr   | `cust`          | shares | `locked`    |
+|                       | Cr   | `plat:broker`   | shares | `available` |
+|                       | Dr   | `plat:clearing` | USD    | `due`       |
+|                       | Cr   | `cust`          | USD    | `available` |
+| `trade.sell.released` | Dr   | `cust`          | shares | `locked`    |
+|                       | Cr   | `cust`          | shares | `available` |
+
+An order locks the most it could spend. Each fill is a journal of its
+own, with the fill id as its reference, and `released` frees whatever is
+left when the order ends. The dollar amount of a fill follows the
+rounding rule: a buy rounds up and a sell rounds down.
+
+### Reverts
+
+Every template has a `revert`: the same entries with debit and credit
+swapped, under the kind `<kind>.reverted`, linked to the original through
+`reverses_journal_id`. A failed flow is undone by reverting the steps it
+completed, last one first. For example, a mint that fails on chain after
+it was submitted posts:
+
+1. `conversion.mint.submitted.reverted`
+2. `conversion.mint.reserved.reverted`
+3. `conversion.mint.locked.reverted`
+
+The original journals stay. The ledger shows both what was attempted and
+that it was undone. A journal can be reversed once.
+
+## Invariants
+
+The domain code checks these before it writes, where the error can be
+specific. The database checks them again, where they cannot be skipped.
+
+| Rule                                                  | Domain               | Database                                                             |
+| ----------------------------------------------------- | -------------------- | -------------------------------------------------------------------- |
+| A journal balances for each asset                     | `buildJournal`       | Deferred constraint trigger `ledger_entries_balanced`                |
+| A journal has at least two entries                    | `buildJournal`       | Deferred constraint trigger `ledger_journals_has_entries`            |
+| An entry amount is above zero                         | `buildJournal`       | `CHECK ledger_entries_amount_check`                                  |
+| An account bucket appears once per journal            | `buildJournal`       | `UNIQUE ledger_entries_journal_line_key`                             |
+| A customer balance never goes below zero              | `post` (typed error) | `CHECK ledger_balances_customer_not_negative_check`                  |
+| A platform balance has a floor of zero, unless exempt | `post` (typed error) | `CHECK ledger_balances_platform_floor_check`                         |
+| A customer account cannot be exempt from the floor    |                      | `CHECK ledger_accounts_customer_rules_check`                         |
+| A balance row cannot misstate its account's rules     |                      | Foreign key `ledger_balances_account_rules_fk`                       |
+| Journals and entries are never changed or deleted     |                      | Triggers `ledger_journals_append_only`, `ledger_entries_append_only` |
+| A journal is posted once                              | `uniqHash`           | `UNIQUE` on `uniq_hash` and on `(kind, reference)`                   |
+| A journal is reversed at most once                    |                      | `UNIQUE` on `reverses_journal_id`                                    |
+
+The balance checks in the database are plain `CHECK` constraints, so they
+hold for a script, a migration or a query typed by hand as much as for
+the application.
+
+### What the database does not check
+
+- `TRUNCATE` and schema changes. Row triggers do not fire for them. The
+  role the application connects with should not have those privileges in
+  production.
+- That balances and entries agree. `post` keeps them in step, and
+  `health` verifies it.
+- Adding a balanced pair of entries to an old journal by hand. The
+  append-only triggers stop edits, not additions.
+
+## Idempotent posting
+
+A journal carries a `uniqHash`: the SHA-256 of its kind, its reference
+and its entries in a canonical order. The memo is not part of it, and
+the order the entries were listed in does not change it.
+
+`post(tx, journal)`:
+
+1. Inserts the journal row with `ON CONFLICT DO NOTHING`.
+2. If a row with that hash already exists, returns it with
+   `replayed: true` and stops. No entry is written and no balance moves.
+3. Otherwise looks up the accounts, creates any missing balance rows at
+   zero and locks the rows with `SELECT ... FOR UPDATE`, ordered by
+   account, asset and bucket.
+4. Refuses the journal with `InsufficientFundsError` if a balance would
+   go below its floor.
+5. Updates the balances and inserts the entries.
+
+All of it runs inside the caller's transaction, in a savepoint, so a
+refused journal leaves nothing behind and the caller can carry on.
+
+Consequences:
+
+- **A retry is safe.** A worker that crashes after posting and runs
+  again posts nothing the second time.
+- **Two writers resolve to one.** If two transactions post the same
+  journal at once, the second waits on the unique index and then
+  replays.
+- **The same event with other amounts is an error.** `(kind, reference)`
+  is unique too, so `deposit.settled` for one transfer cannot be posted
+  with a different amount. `post` throws `JournalConflictError`, because
+  that is a bug and not a retry.
+- **Journals on the same rows queue up.** They lock balance rows in one
+  fixed order, so they wait for each other instead of deadlocking.
+
+## Checking the ledger
+
+`health(db)` compares the ledger with its own history and returns three
+lists, all empty when it is healthy:
+
+- `assetImbalances`: assets whose entries, over the whole ledger, do not
+  sum to zero
+- `unbalancedJournals`: journals whose entries do not balance
+- `balanceMismatches`: balance rows that differ from the sum of their
+  entries
+
+It reads every entry, so run it from a scheduled job or an ops page.
+
+`createBook()` in `src/domain/ledger/book.ts` is the same model in
+memory. The integration tests post a random run of journals to Postgres
+and to a book, and require the two to agree on every outcome and every
+balance.

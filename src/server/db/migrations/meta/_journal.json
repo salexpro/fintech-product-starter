@@ -8,6 +8,20 @@
       "when": 1795924315150,
       "tag": "0000_assets",
       "breakpoints": true
+    },
+    {
+      "idx": 1,
+      "version": "7",
+      "when": 1795925033635,
+      "tag": "0001_ledger",
+      "breakpoints": true
+    },
+    {
+      "idx": 2,
+      "version": "7",
+      "when": 1795925046422,
+      "tag": "0002_ledger_guards",
+      "breakpoints": true
     }
   ]
 }

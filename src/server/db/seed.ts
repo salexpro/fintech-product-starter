@@ -4,13 +4,16 @@ import { sql } from 'drizzle-orm'
 
 import { ASSETS, INSTRUMENTS } from '~domain/money/assets'
 
+import { ensurePlatformAccounts } from '~server/ledger/accounts'
+
 import type { Executor } from './client'
 import { assets, instruments } from './schema'
 
 /**
- * Writes the reference data the rest of the schema points at. Safe to
- * run again: existing rows are updated in place. It adds no customers
- * and no balances.
+ * Writes the reference data the rest of the schema points at: assets,
+ * instruments and the platform's ledger accounts. Safe to run again:
+ * existing rows are updated in place. It adds no customers and no
+ * balances.
  */
 export async function seedReferenceData(db: Executor) {
   await db
@@ -52,4 +55,6 @@ export async function seedReferenceData(db: Executor) {
         priceScale: sql`excluded.price_scale`,
       },
     })
+
+  await ensurePlatformAccounts(db)
 }

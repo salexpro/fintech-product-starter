@@ -1,5 +1,6 @@
-// Writes reference data to the database in DATABASE_URL. It adds no
-// customers and no balances. Run it with: pnpm db:seed
+// Writes reference data (assets, instruments and platform ledger
+// accounts) to the database in DATABASE_URL. It adds no customers and no
+// balances. Run it with: pnpm db:seed
 import '../load-env'
 
 import { closeDb, getDb } from '~server/db/client'
