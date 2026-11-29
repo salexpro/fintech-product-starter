@@ -18,6 +18,7 @@ import {
 } from '~server/db/schema'
 import { authSecret, serverEnv } from '~server/env'
 
+import { localOriginOf } from './local-origin'
 import { TOTP_DIGITS, TOTP_PERIOD_SECONDS } from './totp'
 
 /** Where the Better Auth endpoints are served. */
@@ -33,6 +34,12 @@ export interface BetterAuthConfig {
   /** The public origin of the app. Requests from other origins are refused. */
   baseUrl: string
   signUpEnabled: boolean
+  /**
+   * Also accept requests from the local address they were sent to, for
+   * development on another port than `baseUrl` (see local-origin.ts).
+   * Off by default, and never on in production.
+   */
+  trustLocalOrigin?: boolean
   /** Counts requests to the auth endpoints in Postgres. On by default. */
   rateLimit?: boolean
 }
@@ -50,6 +57,7 @@ export function createBetterAuth(config: BetterAuthConfig) {
     appName: siteConfig.brand,
     baseURL: config.baseUrl,
     basePath: AUTH_BASE_PATH,
+    trustedOrigins: config.trustLocalOrigin ? localOriginOf : undefined,
     secret: config.secret,
     database: drizzleAdapter(config.db, {
       provider: 'pg',
@@ -119,6 +127,7 @@ export function getBetterAuth(): BetterAuth {
     secret: authSecret(),
     baseUrl: siteConfig.url,
     signUpEnabled: serverEnv().AUTH_SIGN_UP_ENABLED,
+    trustLocalOrigin: serverEnv().NODE_ENV !== 'production',
   })
   return store.__acmeAuth
 }

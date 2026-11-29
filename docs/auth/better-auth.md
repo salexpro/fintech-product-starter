@@ -53,9 +53,13 @@ everyone out and makes every stored authenticator secret unreadable, so
 people would have to set up their authenticator again. Rotate it with
 Better Auth's versioned `secrets` option instead of replacing it.
 
-`NEXT_PUBLIC_SITE_URL` has to match the address in the browser. When you
-run the app on another port, set it to that port, or sign-in is refused
-as a request from another origin.
+In production `NEXT_PUBLIC_SITE_URL` has to match the address in the
+browser, or sign-in is refused as a request from another origin.
+
+In development the app also accepts the local address a request was sent
+to, so sign-in works when the app runs on another port, for example when
+Next.js moves to 3001 because 3000 is taken. A page on any other origin
+is still refused. See `src/server/auth/better-auth/local-origin.ts`.
 
 ## Trying it locally
 

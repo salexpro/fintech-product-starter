@@ -23,7 +23,11 @@ export interface TestAuth {
 /** Better Auth and its adapter on a test database. */
 export function createTestAuth(
   t: TestDb,
-  options: { rateLimit?: boolean; signUpEnabled?: boolean } = {}
+  options: {
+    rateLimit?: boolean
+    signUpEnabled?: boolean
+    trustLocalOrigin?: boolean
+  } = {}
 ): TestAuth {
   const auth = createBetterAuth({
     db: t.db,
@@ -31,6 +35,7 @@ export function createTestAuth(
     baseUrl: TEST_ORIGIN,
     signUpEnabled: options.signUpEnabled ?? false,
     rateLimit: options.rateLimit ?? false,
+    trustLocalOrigin: options.trustLocalOrigin ?? false,
   })
   return { auth, adapter: createBetterAuthAdapter({ auth, db: t.db }) }
 }
@@ -65,14 +70,21 @@ export function currentTotp(secret: string, now: Date = new Date()) {
 export function callAuth(
   { auth }: TestAuth,
   path: string,
-  init: { body?: unknown; cookie?: string; headers?: HeadersInit } = {}
+  init: {
+    body?: unknown
+    cookie?: string
+    headers?: HeadersInit
+    /** The address the request is sent to. The site's own by default. */
+    sentTo?: string
+  } = {}
 ): Promise<Response> {
+  const sentTo = init.sentTo ?? TEST_ORIGIN
   const headers = new Headers(init.headers)
-  if (!headers.has('origin')) headers.set('origin', TEST_ORIGIN)
+  if (!headers.has('origin')) headers.set('origin', sentTo)
   if (init.cookie) headers.set('cookie', init.cookie)
   if (init.body !== undefined) headers.set('content-type', 'application/json')
   return auth.handler(
-    new Request(`${TEST_ORIGIN}${AUTH_BASE_PATH}${path}`, {
+    new Request(`${sentTo}${AUTH_BASE_PATH}${path}`, {
       method: init.body === undefined ? 'GET' : 'POST',
       headers,
       body: init.body === undefined ? undefined : JSON.stringify(init.body),

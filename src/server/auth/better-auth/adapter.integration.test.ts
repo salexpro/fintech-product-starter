@@ -161,6 +161,51 @@ describe('the Better Auth adapter', () => {
   })
 })
 
+describe('a local address other than the site URL', () => {
+  const otherPort = 'http://localhost:3111'
+
+  it('is refused by default', async () => {
+    const user = await createTestUser(testAuth, t)
+    const response = await callAuth(testAuth, '/sign-in/email', {
+      sentTo: otherPort,
+      body: { email: user.email, password: user.password },
+    })
+    expect(response.status).toBe(403)
+  })
+
+  it('can sign in when local origins are trusted, as in development', async () => {
+    const local = createTestAuth(t, { trustLocalOrigin: true })
+    const user = await createTestUser(local, t)
+    const response = await callAuth(local, '/sign-in/email', {
+      sentTo: otherPort,
+      body: { email: user.email, password: user.password },
+    })
+    expect(response.status).toBe(200)
+  })
+
+  it('still refuses another origin when local origins are trusted', async () => {
+    const local = createTestAuth(t, { trustLocalOrigin: true })
+    const user = await createTestUser(local, t)
+    const body = { email: user.email, password: user.password }
+
+    // Another site
+    const remote = await callAuth(local, '/sign-in/email', {
+      sentTo: otherPort,
+      body,
+      headers: { origin: 'https://attacker.example.org' },
+    })
+    expect(remote.status).toBe(403)
+
+    // Another app on this machine
+    const neighbour = await callAuth(local, '/sign-in/email', {
+      sentTo: otherPort,
+      body,
+      headers: { origin: 'http://localhost:4000' },
+    })
+    expect(neighbour.status).toBe(403)
+  })
+})
+
 describe('sign-up', () => {
   it('is refused while it is turned off', async () => {
     const response = await callAuth(testAuth, '/sign-up/email', {

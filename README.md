@@ -139,8 +139,10 @@ The defaults work for local development: without a `DATABASE_URL`,
 development uses the database that `docker compose` starts, and without
 an `AUTH_SECRET` it signs sessions with a public development value.
 
-If you run the app on another port, set `NEXT_PUBLIC_SITE_URL` to that
-address. Sign-in refuses requests from an origin it does not expect.
+Sign-in refuses requests from an origin it does not expect. In
+development that includes any port on this machine, so the app also
+works when Next.js moves to another port. In production it is the one
+address in `NEXT_PUBLIC_SITE_URL`.
 
 Stop the database with `docker compose down`. Add `-v` to delete its
 data.
