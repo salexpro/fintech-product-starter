@@ -76,11 +76,6 @@ export const Open: Story = {
   parameters: {
     layout: 'padded',
     docs: inOwnFrame('18rem'),
-    // While the list is open, Radix hides the rest of the page from screen
-    // readers, trigger included. That is intended, so the rule is off here.
-    a11y: {
-      config: { rules: [{ id: 'aria-hidden-focus', enabled: false }] },
-    },
   },
   render: () => (
     <div className="h-64">

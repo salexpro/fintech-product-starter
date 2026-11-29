@@ -1,6 +1,6 @@
 'use client'
 
-import type { ComponentProps } from 'react'
+import { createContext, useContext, useState, type ComponentProps } from 'react'
 import * as SelectPrimitive from '@radix-ui/react-select'
 import { cva, type VariantProps } from 'class-variance-authority'
 import { Check, ChevronDown, ChevronUp } from 'lucide-react'
@@ -8,7 +8,34 @@ import { Check, ChevronDown, ChevronUp } from 'lucide-react'
 import { useFieldControl } from '../Field'
 import { cn } from '../lib/cn'
 
-export const Select = SelectPrimitive.Root
+const SelectOpenContext = createContext(false)
+
+/**
+ * The root of a select. It also tells the trigger whether the list is
+ * open, which Radix keeps to itself.
+ */
+export function Select({
+  open: controlled,
+  defaultOpen = false,
+  onOpenChange,
+  ...props
+}: ComponentProps<typeof SelectPrimitive.Root>) {
+  const [uncontrolled, setUncontrolled] = useState(defaultOpen)
+  return (
+    <SelectOpenContext.Provider value={controlled ?? uncontrolled}>
+      <SelectPrimitive.Root
+        open={controlled}
+        defaultOpen={defaultOpen}
+        onOpenChange={(next) => {
+          setUncontrolled(next)
+          onOpenChange?.(next)
+        }}
+        {...props}
+      />
+    </SelectOpenContext.Provider>
+  )
+}
+
 export const SelectGroup = SelectPrimitive.Group
 export const SelectValue = SelectPrimitive.Value
 
@@ -50,11 +77,17 @@ export function SelectTrigger({
 }: SelectTriggerProps) {
   // A button has no required attribute, so it becomes aria-required
   const { required, ...props } = useFieldControl(rest)
+  const open = useContext(SelectOpenContext)
   return (
     <SelectPrimitive.Trigger
       className={cn(selectTriggerVariants({ size }), className)}
       aria-required={required || undefined}
       {...props}
+      // While the list is open, Radix hides the rest of the page from
+      // screen readers and keeps the focus in the list. The trigger is
+      // part of that hidden page, so it leaves the tab order too: a
+      // hidden element must not be one that Tab can land on.
+      tabIndex={open ? -1 : props.tabIndex}
     >
       {children}
       <SelectPrimitive.Icon asChild>

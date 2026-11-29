@@ -15,9 +15,15 @@ const meta = {
 export default meta
 type Story = StoryObj<typeof meta>
 
+// An open popover is a dialog to a screen reader, and a dialog needs a
+// name. Its own heading gives it one.
+const feeTitleId = 'fee-breakdown-title'
+
 const FeeBreakdown = () => (
   <div className="flex flex-col gap-3">
-    <p className="text-label">How the fee adds up</p>
+    <p id={feeTitleId} className="text-label">
+      How the fee adds up
+    </p>
     <InfoList>
       <InfoRow label="Network" value="0.40 USD" numeric />
       <InfoRow label="Acme" value="0.00 USD" numeric />
@@ -32,7 +38,7 @@ export const Default: Story = {
       <PopoverTrigger asChild>
         <Button variant="outline">Fee details</Button>
       </PopoverTrigger>
-      <PopoverContent>
+      <PopoverContent aria-labelledby={feeTitleId}>
         <FeeBreakdown />
       </PopoverContent>
     </Popover>
@@ -49,7 +55,7 @@ export const Open: Story = {
             <Info />
           </IconButton>
         </PopoverTrigger>
-        <PopoverContent>
+        <PopoverContent aria-labelledby={feeTitleId}>
           <FeeBreakdown />
         </PopoverContent>
       </Popover>

@@ -10,6 +10,10 @@ export const PopoverTrigger = PopoverPrimitive.Trigger
 export const PopoverAnchor = PopoverPrimitive.Anchor
 export const PopoverClose = PopoverPrimitive.Close
 
+/**
+ * The floating panel. It is announced as a dialog, so name it: point
+ * `aria-labelledby` at its heading, or give it an `aria-label`.
+ */
 export function PopoverContent({
   className,
   align = 'center',
