@@ -10,9 +10,14 @@
 // Without a denylist the scan fails closed.
 //
 // Denylist format: one term per line, # for comments. Plain terms match case
-// insensitively, and their words may be joined by - _ . / or a space, so
-// "acme corp" also matches "AcmeCorp", "acme-corp" and "acme_corp". Lines that
-// start with re: are regular expressions (case insensitive).
+// insensitively, and their words may be joined by up to 16 characters that
+// are not letters or digits, line breaks included. So "acme corp" also
+// matches "AcmeCorp", "acme-corp", "acme, corp", "acme -- corp" and a term
+// wrapped across two lines. Text is compared as it is and in NFKC form
+// without zero-width and other invisible format characters, so full-width
+// letters and a zero-width space inside a word do not hide a term. Lines
+// that start with re: are regular expressions (case insensitive; ^ and $
+// match at each line).
 //
 // Reports name the rule number and the location only, never the matched
 // text, because CI logs of a public repo are public. A path that itself
@@ -50,19 +55,31 @@ const loadDenylist = () => {
 
 const escape = (s) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
 
+// Text in NFKC form, so full-width letters and other compatibility forms
+// read as plain ones, and without zero-width and other invisible format
+// characters
+const normalise = (text) => text.normalize('NFKC').replace(/\p{Cf}/gu, '')
+
+// Between the words of a plain term: up to 16 characters that are not
+// letters or digits, line breaks included
+const GAP = '[^\\p{L}\\p{N}]{0,16}'
+
 const compileRules = (text) =>
   text
     .split(/\r?\n/)
     .map((line) => line.trim())
     .filter((line) => line && !line.startsWith('#'))
     .map((line) => {
-      if (line.startsWith('re:')) return new RegExp(line.slice(3), 'i')
-      const words = line
+      // Texts are tested whole, so m keeps ^ and $ matching at each line
+      if (line.startsWith('re:')) return new RegExp(line.slice(3), 'im')
+      const words = normalise(line)
         .split(/[\s\-_./]+/)
         .filter(Boolean)
         .map(escape)
-      return new RegExp(words.join('[\\s\\-_./]?'), 'i')
+      return new RegExp(words.join(GAP), 'iu')
     })
+
+const lineOf = (text, index) => text.slice(0, index).split('\n').length
 
 const isBinary = (buf) => buf.subarray(0, 8000).includes(0)
 
@@ -78,21 +95,35 @@ const main = () => {
   }
   const rules = compileRules(denylist)
   const findings = []
+  // The rules that match a text, each with the line of its first match
+  const matches = (text) => {
+    const texts = [text]
+    const normalised = normalise(text)
+    if (normalised !== text) texts.push(normalised)
+    const hits = []
+    rules.forEach((rule, i) => {
+      for (const t of texts) {
+        const match = rule.exec(t)
+        if (match) {
+          hits.push({ rule: i, line: lineOf(t, match.index) })
+          break
+        }
+      }
+    })
+    return hits
+  }
   // A location that itself matches a rule, such as a path, would print the
   // term. Show a hash of it instead.
   const safe = (where) =>
-    rules.some((rule) => rule.test(where))
-      ? `[redacted ${sha256(where).slice(0, 12)}]`
-      : where
+    matches(where).length ? `[redacted ${sha256(where).slice(0, 12)}]` : where
   const report = (rule, where) =>
     findings.push(`rule #${rule + 1} in ${safe(where)}`)
   const check = (text, where) => {
-    rules.forEach((rule, i) => {
-      if (rule.test(text)) report(i, where)
-    })
+    for (const { rule } of matches(text)) report(rule, where)
   }
 
-  // Tracked files: names and contents, line by line for text files
+  // Tracked files: names and contents. A text file is tested whole, so a
+  // term wrapped across lines still matches.
   const files = git('ls-files', '-z').split('\0').filter(Boolean)
   const lock = existsSync(ASSETS_LOCK)
     ? JSON.parse(readFileSync(ASSETS_LOCK, 'utf8'))
@@ -106,12 +137,8 @@ const main = () => {
       binaries[file] = sha256(buf)
       continue
     }
-    const lines = buf.toString('utf8').split('\n')
-    lines.forEach((line, n) => {
-      rules.forEach((rule, i) => {
-        if (rule.test(line)) report(i, `${safe(file)}:${n + 1}`)
-      })
-    })
+    for (const { rule, line } of matches(buf.toString('utf8')))
+      report(rule, `${safe(file)}:${line}`)
   }
 
   if (flag('--approve-assets')) {
