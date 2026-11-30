@@ -1,7 +1,7 @@
 'use client'
 
 import { useQuery, useQueryClient } from '@tanstack/react-query'
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 
 import {
   Card,
@@ -82,6 +82,14 @@ export function OnboardingFlow({ name, initial }: OnboardingFlowProps) {
   })
   const [startingAgain, setStartingAgain] = useState(false)
   const [note, setNote] = useState<string | null>(null)
+  // A save or a send can take away the control that had focus: the
+  // form closes, or comes back as a new one. Focus then moves to the
+  // heading of the status card, which says where the person stands.
+  const heading = useRef<HTMLHeadingElement>(null)
+  const [written, setWritten] = useState(0)
+  useEffect(() => {
+    if (written > 0) heading.current?.focus()
+  }, [written])
 
   // What the person may do follows from the verification. Read it again
   // once the server says it happened.
@@ -100,6 +108,7 @@ export function OnboardingFlow({ name, initial }: OnboardingFlowProps) {
       <OnboardingStatusCard
         view={view}
         formShown={showForm}
+        headingRef={heading}
         onStartAgain={() => setStartingAgain(true)}
       />
       <p aria-live="polite" className="sr-only">
@@ -126,8 +135,12 @@ export function OnboardingFlow({ name, initial }: OnboardingFlowProps) {
                 ? ((application?.requestedInfo ?? null) as InfoRequest | null)
                 : null
             }
+            // "Start again" is gone once the form is open: its first
+            // question takes focus
+            focusFirst={startingAgain}
             onDone={(next, how) => {
               queryClient.setQueryData(onboardingQueryKey, next)
+              setWritten((count) => count + 1)
               setStartingAgain(false)
               setNote(
                 how === 'saved'

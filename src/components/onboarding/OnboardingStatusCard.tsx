@@ -1,6 +1,6 @@
 import Link from 'next/link'
 import { ArrowRight } from 'lucide-react'
-import type { ReactNode } from 'react'
+import type { ReactNode, Ref } from 'react'
 
 import {
   Badge,
@@ -45,6 +45,11 @@ export interface OnboardingStatusCardProps {
   onStartAgain?: () => void
   /** Whether the form is on the page already, under the card. */
   formShown?: boolean
+  /**
+   * The card's heading, which takes focus from a script: the page moves
+   * focus there after a write takes away the control that had it.
+   */
+  headingRef?: Ref<HTMLHeadingElement>
 }
 
 /**
@@ -60,6 +65,7 @@ export function OnboardingStatusCard({
   view,
   onStartAgain,
   formShown = false,
+  headingRef,
 }: OnboardingStatusCardProps) {
   const copy = ONBOARDING_STATUS_COPY[view.status]
   const application = view.application
@@ -72,7 +78,14 @@ export function OnboardingStatusCard({
     <Card data-status={view.status}>
       <CardHeader>
         <div className="flex flex-wrap items-center justify-between gap-3">
-          <CardTitle as="h2">{copy.title}</CardTitle>
+          <CardTitle
+            as="h2"
+            ref={headingRef}
+            tabIndex={-1}
+            className="outline-none"
+          >
+            {copy.title}
+          </CardTitle>
           <Badge tone={ONBOARDING_BADGE_TONES[copy.tone]}>{copy.label}</Badge>
         </div>
         <CardDescription>{copy.body}</CardDescription>

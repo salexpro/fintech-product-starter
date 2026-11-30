@@ -148,6 +148,11 @@ export interface OnboardingFormProps {
   requestedInfo: InfoRequest | null
   /** Called with the server's answer after a save or a send. */
   onDone: (view: OnboardingData, how: 'saved' | 'sent') => void
+  /**
+   * Moves focus to the first question once the form is on the page,
+   * for a form the person opened with a button that is then gone.
+   */
+  focusFirst?: boolean
 }
 
 /**
@@ -170,6 +175,7 @@ export function OnboardingForm({
   answers,
   requestedInfo,
   onDone,
+  focusFirst = false,
 }: OnboardingFormProps) {
   const [values, setValues] = useState<Values>(() => valuesOf(answers))
   const [fieldErrors, setFieldErrors] = useState<Record<string, string>>({})
@@ -210,6 +216,12 @@ export function OnboardingForm({
   })
   const busy = save.isPending || send.isPending
   const failed = save.error ?? send.error
+
+  useEffect(() => {
+    if (!focusFirst) return
+    const first = requestedInfo ? 'expectedActivity' : 'residenceCountry'
+    document.getElementById(`${formId}-${first}`)?.focus()
+  }, [focusFirst, formId, requestedInfo])
 
   // Runs once the questions are enabled again, so a field can take focus
   useEffect(() => {
