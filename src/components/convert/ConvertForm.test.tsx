@@ -33,7 +33,12 @@ const verified: EligibilityFacts = {
 }
 
 function renderForm(
-  options: { facts?: EligibilityFacts; onCreated?: () => void } = {}
+  options: {
+    facts?: EligibilityFacts
+    onCreated?: () => void
+    /** Leave the balances out of the cache, for the form to load. */
+    noBalances?: boolean
+  } = {}
 ) {
   const client = new QueryClient({
     defaultOptions: { queries: { retry: false, staleTime: Infinity } },
@@ -41,32 +46,34 @@ function renderForm(
   client.setQueryData(capabilitiesQueryKey, {
     capabilities: capabilitiesFor(options.facts ?? verified),
   })
-  client.setQueryData(balancesQueryKey, {
-    balances: [
-      {
-        asset: { code: 'USD', name: 'US dollar', kind: 'fiat', scale: 2 },
-        available: '100.00',
-        pending: '0.00',
-        locked: '0.00',
-      },
-      {
-        asset: {
-          code: 'ACUSD',
-          name: 'Acme USD',
-          kind: 'stablecoin',
-          scale: 6,
-        },
-        available: '12.500000',
-        pending: '0.000000',
-        locked: '0.000000',
-      },
-    ],
-  })
+  if (!options.noBalances) client.setQueryData(balancesQueryKey, balances)
   return render(
     <QueryClientProvider client={client}>
       <ConvertForm onCreated={options.onCreated ?? (() => {})} />
     </QueryClientProvider>
   )
+}
+
+const balances = {
+  balances: [
+    {
+      asset: { code: 'USD', name: 'US dollar', kind: 'fiat', scale: 2 },
+      available: '100.00',
+      pending: '0.00',
+      locked: '0.00',
+    },
+    {
+      asset: {
+        code: 'ACUSD',
+        name: 'Acme USD',
+        kind: 'stablecoin',
+        scale: 6,
+      },
+      available: '12.500000',
+      pending: '0.000000',
+      locked: '0.000000',
+    },
+  ],
 }
 
 const amount = () => screen.getByRole('textbox', { name: 'Amount' })
@@ -97,6 +104,45 @@ describe('ConvertForm', () => {
     await userEvent.type(amount(), '12.50')
     expect(button()).toHaveTextContent('Convert to dollars')
     expect(button()).toBeEnabled()
+  })
+
+  it('says when the balance did not load, and loads it again on request', async () => {
+    let reads = 0
+    fetchMock.mockImplementation(async (input) => {
+      const request = input as Request
+      if (new URL(request.url).pathname !== '/api/v1/balances') return never()
+      reads += 1
+      return new Response(
+        JSON.stringify(
+          reads === 1
+            ? {
+                type: 'about:blank',
+                title: 'Error',
+                status: 503,
+                code: 'SERVICE_UNAVAILABLE',
+                detail: 'No.',
+              }
+            : balances
+        ),
+        {
+          status: reads === 1 ? 503 : 200,
+          headers: {
+            'content-type':
+              reads === 1 ? 'application/problem+json' : 'application/json',
+          },
+        }
+      )
+    })
+    renderForm({ noBalances: true })
+    await waitFor(() =>
+      expect(button()).toHaveAccessibleDescription('Your balance did not load.')
+    )
+    expect(button()).toBeDisabled()
+
+    await userEvent.click(screen.getByRole('button', { name: 'Try again' }))
+    await waitFor(() => expect(button()).toHaveTextContent('Enter an amount'))
+    expect(reads).toBe(2)
+    expect(screen.queryByRole('button', { name: 'Try again' })).toBeNull()
   })
 
   it('tells the smallest conversion', async () => {

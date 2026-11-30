@@ -132,11 +132,17 @@ export function OrderForm({ symbol }: { symbol: InstrumentSymbol }) {
   const quotePrice = quote.data
     ? readDecimal(quote.data.price, PRICE_SCALE)
     : null
+  // A load that failed with nothing to show is not a wait.
+  // TODO(shared): use showsLoadError from src/lib/api/polling.ts
+  const failed = [quote, balances].filter(
+    (query) => query.isError && query.data === undefined
+  )
   const facts = orderFacts(values, {
     symbol,
     quotePrice,
     balances: balances.data?.balances ?? null,
     mayTrade: trade.allowed ? true : trade.pending ? null : false,
+    loadFailed: failed.length > 0,
     // Still busy after success, while the page of the order opens
     submitting: place.isPending || place.isSuccess,
   })
@@ -278,7 +284,10 @@ export function OrderForm({ symbol }: { symbol: InstrumentSymbol }) {
         )}
 
         <ActionGate action="trade" hint="none">
-          <OrderButton view={view} />
+          <OrderButton
+            view={view}
+            onRetry={() => failed.forEach((query) => void query.refetch())}
+          />
         </ActionGate>
         {formError && (
           <p role="alert" className="text-body-sm text-danger-100">

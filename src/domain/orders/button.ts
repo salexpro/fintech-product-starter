@@ -26,6 +26,8 @@ export const ORDER_BUTTON_STATES = [
   'checking',
   /** The account may not trade. */
   'not_eligible',
+  /** The price or the balance failed to load. The person can ask again. */
+  'load_failed',
   /** The price or the balance has not arrived. */
   'loading',
   /** No quantity yet. */
@@ -56,6 +58,11 @@ export interface OrderButtonFacts {
    * route. Null while it is not known, which is not a yes.
    */
   mayTrade: boolean | null
+  /**
+   * Whether the price or the balances failed to load, with nothing to
+   * show. A wait that will not end is not "loading".
+   */
+  loadFailed: boolean
   /** Whether the price and the balances the form reads have arrived. */
   loaded: boolean
   /** The quantity entered, in share units. Null for an empty field. */
@@ -78,6 +85,7 @@ export function orderButtonState(facts: OrderButtonFacts): OrderButtonState {
   if (facts.submitting) return 'submitting'
   if (facts.mayTrade === null) return 'checking'
   if (!facts.mayTrade) return 'not_eligible'
+  if (facts.loadFailed) return 'load_failed'
   if (!facts.loaded) return 'loading'
   if (facts.quantity === null || facts.quantity <= 0n) return 'enter_quantity'
   if (
@@ -149,6 +157,8 @@ export function orderButtonView(
         action,
         context.ineligibleMessage || 'Your account cannot trade right now.'
       )
+    case 'load_failed':
+      return off(action, 'The price or your balance did not load.')
     case 'loading':
       return off(action, 'Loading the price and your balance.', true)
     case 'enter_quantity':

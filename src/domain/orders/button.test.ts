@@ -18,6 +18,7 @@ const ready: OrderButtonFacts = {
   side: 'buy',
   type: 'market',
   mayTrade: true,
+  loadFailed: false,
   loaded: true,
   quantity: 1_500_000n,
   limitPrice: null,
@@ -40,6 +41,11 @@ describe('orderButtonState', () => {
     ['submitting', 'a request is on its way', { submitting: true }],
     ['checking', 'the capability is not known', { mayTrade: null }],
     ['not_eligible', 'the account may not trade', { mayTrade: false }],
+    [
+      'load_failed',
+      'the price or the balance failed to load',
+      { loaded: false, loadFailed: true },
+    ],
     ['loading', 'the price has not arrived', { loaded: false }],
     ['enter_quantity', 'the field is empty', { quantity: null }],
     ['enter_quantity', 'the quantity is zero', { quantity: 0n }],
@@ -113,6 +119,7 @@ describe('orderButtonState', () => {
       side: 'buy',
       type: 'limit',
       mayTrade: null,
+      loadFailed: true,
       loaded: false,
       quantity: null,
       limitPrice: null,
@@ -124,7 +131,8 @@ describe('orderButtonState', () => {
       [{}, 'submitting'],
       [{ submitting: false }, 'checking'],
       [{ mayTrade: false }, 'not_eligible'],
-      [{ mayTrade: true }, 'loading'],
+      [{ mayTrade: true }, 'load_failed'],
+      [{ loadFailed: false }, 'loading'],
       [{ loaded: true }, 'enter_quantity'],
       [{ quantity: 1n }, 'enter_price'],
       [{ limitPrice: MAX_LIMIT_PRICE + 1n }, 'limit_price_too_high'],
@@ -170,21 +178,24 @@ describe('orderButtonState, the whole matrix', () => {
   const matrix: OrderButtonFacts[] = ORDER_SIDES.flatMap((side) =>
     ORDER_TYPES.flatMap((type) =>
       [true, false, null].flatMap((mayTrade) =>
-        [true, false].flatMap((loaded) =>
-          [true, false].flatMap((submitting) =>
-            quantities.flatMap((quantity) =>
-              limitPrices.flatMap((limitPrice) =>
-                balances.map(([needed, available]) => ({
-                  side,
-                  type,
-                  mayTrade,
-                  loaded,
-                  quantity,
-                  limitPrice,
-                  needed,
-                  available,
-                  submitting,
-                }))
+        [true, false].flatMap((loadFailed) =>
+          [true, false].flatMap((loaded) =>
+            [true, false].flatMap((submitting) =>
+              quantities.flatMap((quantity) =>
+                limitPrices.flatMap((limitPrice) =>
+                  balances.map(([needed, available]) => ({
+                    side,
+                    type,
+                    mayTrade,
+                    loadFailed,
+                    loaded,
+                    quantity,
+                    limitPrice,
+                    needed,
+                    available,
+                    submitting,
+                  }))
+                )
               )
             )
           )
@@ -204,6 +215,7 @@ describe('orderButtonState, the whole matrix', () => {
       ['submitting', facts.submitting],
       ['checking', facts.mayTrade === null],
       ['not_eligible', facts.mayTrade === false],
+      ['load_failed', facts.loadFailed],
       ['loading', !facts.loaded],
       ['enter_quantity', !hasQuantity],
       ['enter_price', !hasPrice],
@@ -227,7 +239,7 @@ describe('orderButtonState, the whole matrix', () => {
   }
 
   it('covers thousands of combinations', () => {
-    expect(matrix).toHaveLength(2 * 2 * 3 * 2 * 2 * 7 * 4 * 6)
+    expect(matrix).toHaveLength(2 * 2 * 3 * 2 * 2 * 2 * 7 * 4 * 6)
   })
 
   it('gives every combination the state the rules give it', () => {
@@ -248,6 +260,7 @@ describe('orderButtonState, the whole matrix', () => {
       if (orderButtonState(facts) !== 'ready') continue
       expect(facts.submitting).toBe(false)
       expect(facts.mayTrade).toBe(true)
+      expect(facts.loadFailed).toBe(false)
       expect(facts.loaded).toBe(true)
       expect(facts.quantity! >= MIN_ORDER_QUANTITY).toBe(true)
       expect(facts.quantity! <= MAX_ORDER_QUANTITY).toBe(true)
@@ -305,6 +318,12 @@ describe('orderButtonView', () => {
         ['submitting', 'checking', 'loading'].includes(view.state)
       )
     }
+  })
+
+  it('says a failed load is not a wait', () => {
+    const view = orderButtonView('load_failed', { side: 'buy', symbol: 'ACME' })
+    expect(view.reason).toBe('The price or your balance did not load.')
+    expect(view.busy).toBe(false)
   })
 
   it('says the highest limit price in dollars', () => {

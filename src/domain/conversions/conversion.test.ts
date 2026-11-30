@@ -144,6 +144,7 @@ describe('the conversion button', () => {
   const ready: ConversionButtonFacts = {
     direction: 'mint',
     mayConvert: true,
+    loadFailed: false,
     loaded: true,
     cents: 50_00n,
     available: 100_00n,
@@ -155,6 +156,7 @@ describe('the conversion button', () => {
     if (facts.submitting) return 'submitting'
     if (facts.mayConvert === null) return 'checking'
     if (facts.mayConvert === false) return 'not_eligible'
+    if (facts.loadFailed) return 'load_failed'
     if (!facts.loaded || facts.available === null) return 'loading'
     if (facts.cents === null || facts.cents <= 0n) return 'enter_amount'
     if (facts.cents < MIN_CONVERSION_CENTS) return 'below_minimum'
@@ -165,29 +167,31 @@ describe('the conversion button', () => {
   const combinations: ConversionButtonFacts[] = []
   for (const direction of CONVERSION_DIRECTIONS)
     for (const mayConvert of [true, false, null])
-      for (const loaded of [true, false])
-        for (const cents of [
-          null,
-          0n,
-          99n,
-          1_00n,
-          50_00n,
-          100_00n,
-          100_000_01n,
-        ])
-          for (const available of [null, 0n, 50_00n, 100_00n])
-            for (const submitting of [true, false])
-              combinations.push({
-                direction,
-                mayConvert,
-                loaded,
-                cents,
-                available,
-                submitting,
-              })
+      for (const loadFailed of [true, false])
+        for (const loaded of [true, false])
+          for (const cents of [
+            null,
+            0n,
+            99n,
+            1_00n,
+            50_00n,
+            100_00n,
+            100_000_01n,
+          ])
+            for (const available of [null, 0n, 50_00n, 100_00n])
+              for (const submitting of [true, false])
+                combinations.push({
+                  direction,
+                  mayConvert,
+                  loadFailed,
+                  loaded,
+                  cents,
+                  available,
+                  submitting,
+                })
 
   it('gives every combination of the facts the state the rules give it', () => {
-    expect(combinations.length).toBe(2 * 3 * 2 * 7 * 4 * 2)
+    expect(combinations.length).toBe(2 * 3 * 2 * 2 * 7 * 4 * 2)
     for (const facts of combinations) {
       expect(
         conversionButtonState(facts),
@@ -215,6 +219,12 @@ describe('the conversion button', () => {
       expect(view.reason === null).toBe(state === 'ready')
       expect(view.label).toBeTruthy()
     }
+  })
+
+  it('says a failed load is not a wait', () => {
+    expect(
+      conversionButtonView('load_failed', { direction: 'mint' }).reason
+    ).toBe('Your balance did not load.')
   })
 
   it('names the asset that is short, and the reason of the rules', () => {

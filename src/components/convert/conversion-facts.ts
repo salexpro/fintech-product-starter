@@ -59,12 +59,15 @@ export function conversionFacts(
   context: {
     balances: readonly FormBalance[] | null
     mayConvert: boolean | null
+    /** The balances failed to load, with nothing to show. */
+    loadFailed?: boolean
     submitting: boolean
   }
 ): ConversionButtonFacts {
   return {
     direction: values.direction,
     mayConvert: context.mayConvert,
+    loadFailed: context.loadFailed ?? false,
     loaded: context.balances !== null,
     cents: readCents(values.amount),
     available:

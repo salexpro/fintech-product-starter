@@ -274,9 +274,11 @@ shares or a missing price, and leaves nothing behind when it does.
 
 The button that places an order has one state at a time, worked out by
 `orderButtonState` from every fact that can stop the order: whether the
-account may trade, whether the price and the balance have loaded, the
-quantity, the limit price, the size limits, what the order sets aside
-against what is free, and a request in flight. `orderButtonView` gives
+account may trade, whether the price and the balance have loaded or
+failed to, the quantity, the limit price and its highest value, the
+size limits, what the order sets aside against what is free, and a
+request in flight. A load that failed is not a wait: the button says
+so and offers to load it again. `orderButtonView` gives
 each state its label, whether it can be pressed and the sentence under
 it, so they cannot disagree. A test walks every combination.
 

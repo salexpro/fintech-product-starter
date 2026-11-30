@@ -112,6 +112,9 @@ export function ConvertForm({
       conversionFacts(values, {
         balances: rows,
         mayConvert: convert.allowed ? true : convert.pending ? null : false,
+        // A load that failed with nothing to show is not a wait.
+        // TODO(shared): use showsLoadError from src/lib/api/polling.ts
+        loadFailed: balances.isError && balances.data === undefined,
         submitting: create.isPending,
       })
     ),
@@ -217,6 +220,15 @@ export function ConvertForm({
               >
                 {view.reason}
               </p>
+            )}
+            {view.state === 'load_failed' && (
+              <Button
+                type="button"
+                variant="outline"
+                onClick={() => void balances.refetch()}
+              >
+                Try again
+              </Button>
             )}
           </div>
         </ActionGate>

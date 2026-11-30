@@ -53,7 +53,13 @@ const acme = {
 } as const
 
 function renderForm(
-  options: { facts?: EligibilityFacts; dollars?: string; shares?: string } = {}
+  options: {
+    facts?: EligibilityFacts
+    dollars?: string
+    shares?: string
+    /** Leave the price out of the cache, for the form to load. */
+    noQuote?: boolean
+  } = {}
 ) {
   const client = new QueryClient({
     defaultOptions: { queries: { retry: false, staleTime: Infinity } },
@@ -77,17 +83,21 @@ function renderForm(
       },
     ],
   })
-  client.setQueryData(quoteQueryOptions('ACME').queryKey, {
-    symbol: 'ACME',
-    price: '128.4000',
-    asOf: '2026-03-01T10:00:00.000Z',
-    validUntil: '2026-03-01T10:00:05.000Z',
-  })
+  if (!options.noQuote) {
+    client.setQueryData(quoteQueryOptions('ACME').queryKey, quote)
+  }
   return render(
     <QueryClientProvider client={client}>
       <OrderForm symbol="ACME" />
     </QueryClientProvider>
   )
+}
+
+const quote = {
+  symbol: 'ACME',
+  price: '128.4000',
+  asOf: '2026-03-01T10:00:00.000Z',
+  validUntil: '2026-03-01T10:00:05.000Z',
 }
 
 const json = (body: unknown, status = 200) =>
@@ -102,6 +112,12 @@ const json = (body: unknown, status = 200) =>
 const sharesField = () => screen.getByRole('textbox', { name: 'Shares' })
 const button = () =>
   screen.getByRole('button', { name: /^(Buy|Sell|Enter|Placing)/ })
+
+const problem = (status: number, code: string) =>
+  json(
+    { type: 'about:blank', title: 'Error', status, code, detail: 'No.' },
+    status
+  )
 
 describe('OrderForm', () => {
   it('asks for a quantity first, then offers the order with its cost', async () => {
@@ -157,6 +173,31 @@ describe('OrderForm', () => {
     expect(screen.getByText('Your price').parentElement).toHaveTextContent(
       '$120.00'
     )
+  })
+
+  it('says when the price did not load, and loads it again on request', async () => {
+    let quoteReads = 0
+    fetchMock.mockImplementation(async (input) => {
+      const request = input as Request
+      if (new URL(request.url).pathname !== '/api/v1/instruments/ACME/quote') {
+        return never()
+      }
+      quoteReads += 1
+      return quoteReads === 1 ? problem(503, 'PRICE_UNAVAILABLE') : json(quote)
+    })
+    renderForm({ noQuote: true })
+    await waitFor(() =>
+      expect(button()).toHaveAccessibleDescription(
+        'The price or your balance did not load.'
+      )
+    )
+    expect(button()).toBeDisabled()
+    expect(button()).not.toHaveAttribute('aria-busy', 'true')
+
+    await userEvent.click(screen.getByRole('button', { name: 'Try again' }))
+    await waitFor(() => expect(button()).toHaveTextContent('Enter a quantity'))
+    expect(quoteReads).toBe(2)
+    expect(screen.queryByRole('button', { name: 'Try again' })).toBeNull()
   })
 
   it('is closed, with the reason, for an account that may not trade', async () => {

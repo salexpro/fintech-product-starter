@@ -215,6 +215,8 @@ export const CONVERSION_BUTTON_STATES = [
   'submitting',
   'checking',
   'not_eligible',
+  /** The balances failed to load. The person can ask again. */
+  'load_failed',
   'loading',
   'enter_amount',
   'below_minimum',
@@ -228,6 +230,8 @@ export interface ConversionButtonFacts {
   direction: ConversionDirection
   /** Whether the customer may convert. Null while it is not known. */
   mayConvert: boolean | null
+  /** Whether the balances failed to load, with nothing to show. */
+  loadFailed: boolean
   /** Whether the balances have arrived. */
   loaded: boolean
   /** The amount entered, in cents. Null for an empty field. */
@@ -243,6 +247,7 @@ export function conversionButtonState(
   if (facts.submitting) return 'submitting'
   if (facts.mayConvert === null) return 'checking'
   if (!facts.mayConvert) return 'not_eligible'
+  if (facts.loadFailed) return 'load_failed'
   if (!facts.loaded || facts.available === null) return 'loading'
   if (facts.cents === null || facts.cents <= 0n) return 'enter_amount'
   const size = checkConversionSize(facts.cents)
@@ -280,6 +285,8 @@ export function conversionButtonView(
         action,
         context.ineligibleMessage || 'Your account cannot convert right now.'
       )
+    case 'load_failed':
+      return off(action, 'Your balance did not load.')
     case 'loading':
       return off(action, 'Loading your balance.')
     case 'enter_amount':
