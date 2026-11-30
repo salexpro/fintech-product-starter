@@ -2,6 +2,7 @@ import 'server-only'
 
 import { OUTBOX_PAUSED_SWITCH } from '~domain/outbox/events'
 import type { Db } from '~server/db/client'
+import { getRouteRuntime } from '~server/http/runtime'
 import { drain, type DrainResult } from '~server/outbox/drain'
 import { outboxHandlers, type HandlerRegistry } from '~server/outbox/handlers'
 import { isSwitchOn } from '~server/system/switches'
@@ -22,7 +23,11 @@ export interface BackgroundWorkOptions {
   handlers?: HandlerRegistry
   /** Defaults to the app's sweepers. Tests pass their own. */
   sweepers?: SweeperRegistry
-  /** The app's clock, handed to each sweeper. */
+  /**
+   * The clock each sweeper is handed a reading of. Defaults to the
+   * app's own, the one routes use, so a test that moves that clock
+   * moves the sweepers with it.
+   */
   now?: () => Date
   /** Most outbox events claimed at a time. */
   batchSize?: number
@@ -66,6 +71,13 @@ export const OUTBOX_BUDGET_SHARE = 0.6
 const DEFAULT_BATCH_SIZE = 20
 
 /**
+ * The budget of a scheduled run. Well under the 60 seconds the cron
+ * routes ask their function for, so a handler that is slow to finish
+ * still fits.
+ */
+export const TICK_BUDGET_MS = 20_000
+
+/**
  * One run of everything that happens after a request: the outbox is
  * drained, then each sweeper moves along the rows of its flow that are
  * due. It returns what it did, as counts.
@@ -94,7 +106,7 @@ export async function runBackgroundWork(
   options: BackgroundWorkOptions
 ): Promise<BackgroundWorkResult> {
   const deadline = deadlineAfter(options.budgetMs)
-  const clock = options.now ?? (() => new Date())
+  const clock = options.now ?? (() => getRouteRuntime().now())
   const list = (options.sweepers ?? appSweepers).all()
 
   const outbox = await drain(db, {

@@ -1,0 +1,208 @@
+# Runbook: background work is stuck
+
+Use this when something that should have moved on has not: a transfer
+that stays pending, an order that never fills, a queue that grows.
+
+Background work is the outbox and the sweepers. How it is triggered and
+why is in [ADR 0007](../adr/0007-background-work-on-serverless.md). The
+outbox itself is in [ADR 0006](../adr/0006-postgres-outbox.md).
+
+## 1. Look before you touch
+
+### Ask a run what it did
+
+The tick route runs background work once and answers with counts:
+
+```bash
+curl --request POST \
+  --header "Authorization: Bearer $CRON_SECRET" \
+  https://app.example.org/api/cron/tick
+```
+
+```json
+{
+  "stopped": false,
+  "outOfTime": false,
+  "outbox": { "claimed": 3, "done": 2, "retried": 1, "dead": 0, "...": 0 },
+  "sweepers": [{ "name": "transfers.settle", "handled": 5, "status": "done" }],
+  "handled": 5,
+  "failed": 0
+}
+```
+
+| You see                            | It means                                                             |
+| ---------------------------------- | -------------------------------------------------------------------- |
+| `503 CRON_NOT_CONFIGURED`          | The deployment has no `CRON_SECRET`. Nothing scheduled can run       |
+| `401`                              | The secret you sent is not the deployment's                          |
+| `stopped: true`                    | The emergency stop is on. See step 2                                 |
+| `outOfTime: true`, again and again | There is more work than a run can do. Call the tick a few more times |
+| `retried` above zero               | A handler failed and will be tried again. Read `last_error` below    |
+| `dead` above zero                  | An event used its last attempt. See step 3                           |
+| A sweeper with `status: failed`    | It threw. Search the log for `work.sweeper.failed` and its name      |
+| All zeros, and the thing is stuck  | Nothing is due. Look at the record's own `next_attempt_at`           |
+
+### Read the queue
+
+```sql
+-- How much is waiting, and in what state
+SELECT status, count(*), min(next_attempt_at) AS next_due
+  FROM outbox_events
+ GROUP BY status;
+
+-- What is failing, and why
+SELECT event_id, type, aggregate_type, aggregate_id, attempts,
+       next_attempt_at, last_error
+  FROM outbox_events
+ WHERE status IN ('pending', 'dead') AND attempts > 0
+ ORDER BY id;
+
+-- Every event of one record, in order
+SELECT id, type, status, attempts, last_error, created_at, processed_at
+  FROM outbox_events
+ WHERE aggregate_type = 'transfer' AND aggregate_id = '<id>'
+ ORDER BY id;
+```
+
+A `dead` event holds back the later events of its record, on purpose: a
+flow never skips a step. So one dead event explains every event behind
+it that is still `pending`.
+
+### Read the record's story
+
+The transitions log has every move a record made, oldest first, and the
+audit log has a row for every event that died:
+
+```sql
+SELECT from_state, to_state, reason, actor_type, created_at
+  FROM state_transitions
+ WHERE aggregate_type = 'transfer' AND aggregate_id = '<id>'
+ ORDER BY id;
+
+SELECT at, entity_id, after
+  FROM audit_log
+ WHERE action = 'outbox.event.dead'
+ ORDER BY id DESC
+ LIMIT 20;
+```
+
+## 2. The emergency stop
+
+`outbox_paused` is a row in `system_switches`. While it is on:
+
+- No outbox event is handled and no sweeper runs, on any instance. A
+  run that is under way stops before its next batch or its next
+  sweeper. A handler that has started is finished.
+- Nothing is lost. Events are still appended and rows stay due. They
+  are handled, in order, once the switch is off.
+- Customers can still sign in, read and submit. What they submit waits.
+- The daily clean-up still runs. It moves no flow along.
+
+Turn it on when handlers are doing harm and you need them to stop now:
+a provider is answering nonsense, a release posts wrong journals. Turn
+it off when the cause is fixed.
+
+```sql
+SELECT key, value, updated_by, updated_at FROM system_switches;
+```
+
+Change it through `setSwitch`, never with an `UPDATE`. The function
+writes the switch and an audit row at high severity together, so there
+is a record of who stopped the system and when. The ops console does
+not have a screen for it yet. Until it does, run a short script:
+
+```ts
+// stop.ts, next to the other scripts. Not committed.
+import './load-env'
+
+import { OUTBOX_PAUSED_SWITCH } from '~domain/outbox/events'
+import { closeDb, getDb } from '~server/db/client'
+import { setSwitch } from '~server/system/switches'
+
+async function main() {
+  try {
+    await setSwitch(getDb(), {
+      key: OUTBOX_PAUSED_SWITCH,
+      value: true, // false to turn it off again
+      actor: { type: 'operator', id: '<your user id>' },
+    })
+  } finally {
+    await closeDb()
+  }
+}
+
+main().catch((error) => {
+  console.error(error)
+  process.exitCode = 1
+})
+```
+
+```bash
+pnpm exec tsx --conditions=react-server scripts/stop.ts
+```
+
+To stop one kind of event and leave the rest running, use the switch
+`outbox_handler_paused:<event type>` the same way.
+
+## 3. A dead event
+
+An event is marked `dead` after its last attempt, eight by default. It
+will not run again on its own.
+
+1. **Find out why.** `last_error` on the row has the last failure. The
+   log has every attempt.
+2. **Fix the cause.** A bug needs a release. A provider outage needs to
+   be over. Requeueing without a fix uses up eight more attempts and
+   ends in the same place.
+3. **Requeue it.** `requeueDead` puts the event back with a fresh set
+   of attempts and writes an audit row. It also frees the events that
+   were waiting behind it.
+
+```ts
+// requeue.ts, next to the other scripts. Not committed.
+import './load-env'
+
+import { closeDb, getDb } from '~server/db/client'
+import { requeueDead } from '~server/outbox/requeue'
+
+async function main() {
+  try {
+    const requeued = await requeueDead(getDb(), {
+      eventId: '<event_id of the dead event>',
+      actor: { type: 'operator', id: '<your user id>' },
+    })
+    console.log(requeued ? 'Requeued.' : 'That event is not dead.')
+  } finally {
+    await closeDb()
+  }
+}
+
+main().catch((error) => {
+  console.error(error)
+  process.exitCode = 1
+})
+```
+
+```bash
+pnpm exec tsx --conditions=react-server scripts/requeue.ts
+```
+
+4. **Run it.** Call the tick, and read the counts. The event should
+   show up under `done`.
+
+Handlers are written to be run again: database effects commit with the
+event, and a provider call carries the event id as its idempotency key.
+Requeueing an event that had in fact gone through at the provider is
+therefore safe.
+
+## 4. Nothing is dead and nothing moves
+
+- **Is anything calling the tick?** Check the last runs of the `Tick`
+  workflow, and that its `SITE_URL` variable and `CRON_SECRET` secret
+  are set. Without them the job passes and calls nothing. The
+  platform's daily cron is listed in `vercel.json`.
+- **Is the row due?** A flow that waits for a provider stores a
+  `next_attempt_at`. A sweeper only picks up rows whose time has come.
+- **Is a claim stale?** An event stuck in `processing` is taken back by
+  the next run once its claim is two minutes old. If it stays, a
+  connection is holding its row lock: look for a long transaction in
+  `pg_stat_activity`.

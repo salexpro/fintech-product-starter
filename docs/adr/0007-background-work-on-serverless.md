@@ -4,45 +4,110 @@ Status: accepted
 
 ## Context
 
-The outbox (ADR 0006) needs something to call `drain`. The usual answer
-is a worker process that loops forever. The default deployment for this
-starter is serverless, where there is no process that stays up: code
-runs when a request or a schedule invokes it and is frozen afterwards.
+The outbox (ADR 0006) needs something to call `drain`. So do the flows
+that wait for a provider: a submitted transfer has to be asked about
+again until it is final. The usual answer is a worker process that
+loops forever. The default deployment for this starter is serverless,
+where there is no process that stays up: code runs when a request or a
+schedule invokes it and is frozen afterwards.
 
-Scheduled invocations on a free or small plan are also coarse. A tick
-every 15 minutes is too slow for a customer watching a deposit.
+Scheduled invocations on a free or small plan are also coarse. The
+hosting plan this starter targets runs a cron job once a day at most. A
+tick every 15 minutes from elsewhere is still too slow for a customer
+watching a deposit.
 
 ## Decision
 
-`drain` is a plain function with a time budget, and several triggers
-call it. None of them is required to be reliable alone.
+Background work is one plain function with a time budget,
+`runBackgroundWork` in `src/server/work`, and several triggers call it.
+None of them is required to be reliable alone.
 
-1. **Inline, after a write.** A route that appends an event schedules a
-   drain to run after the response has been sent (`after()` in Next.js).
-   The common case is handled within the same invocation, a moment
-   after the customer gets their answer.
+### What a run does
+
+1. **It drains the outbox** with the handlers registered in
+   `src/server/outbox/handlers.ts`. This is work that follows from a
+   change: "this transfer was created, submit it".
+2. **It runs each sweeper** registered in `src/server/work/sweepers.ts`.
+   A sweeper picks up the rows of one flow whose `next_attempt_at` is
+   due and moves each a step. This is work that follows from time
+   passing: "this transfer was submitted a while ago, ask again". This
+   phase polls providers for status, so every flow that waits for one
+   has a sweeper. Inbound provider webhooks arrive in a later milestone.
+
+It answers with counts: what the drain did, what each sweeper handled,
+and how many sweepers failed.
+
+### The triggers
+
+1. **Inline, after a write.** A route that appends an event calls
+   `kickBackgroundWork()`. It schedules a short run, two and a half
+   seconds, for after the response has been sent (`after()` in Next.js).
+   The response is sent after the route's transaction has committed, so
+   the run sees the event. The common case is handled within the same
+   invocation, a moment after the customer gets their answer.
 2. **On status polls.** While a transfer or order is pending, the
-   interface polls its status. That endpoint runs a short drain when
-   something is pending. A customer who is waiting keeps the queue
-   moving.
-3. **From a scheduled tick.** A scheduled job calls `/api/cron/tick`
-   every few minutes, and a daily job does the same. This catches
-   retries whose wait has passed and work that no one is watching.
+   interface polls its status. That route calls `kickBackgroundWork()`
+   too while the thing it returns is pending. A customer who is waiting
+   keeps the queue moving.
+3. **From a scheduled tick.** `POST /api/cron/tick` runs once with a
+   budget of 20 seconds. A workflow, `.github/workflows/tick.yml`, calls
+   it every 15 minutes. This catches retries whose wait has passed and
+   work that no one is watching.
+4. **From the daily job.** The platform's own cron calls
+   `/api/cron/daily` once a day (`vercel.json`). It removes expired
+   step-up grants, rate limit counters and idempotency records, and
+   then does what the tick does. On a deployment where the workflow is
+   not set up, this is the one run that is certain to happen.
 
-Rules that make this safe:
+A kick does nothing, and does not throw, outside a request or on a
+deployment without a database. Tests, the seed and scripts call
+services directly and never notice it.
 
-- **Any number of drains may overlap.** Claims use `SKIP LOCKED`, and a
-  lock per aggregate serializes handlers, so concurrent triggers cost a
-  query or two and never apply an event twice. Each drain runs under a
-  worker id of its own.
-- **Every drain has a budget.** `budgetMs` is set below the platform's
-  function time limit. The budget is checked before each event, not
-  while a handler runs. A drain that runs out gives back the events it
-  claimed but had not started, and no attempt is counted for them. A
-  handler that runs on past the budget can outlast the two minutes of
-  the reclaim. Another drain has then taken over the events that were
-  waiting behind it. The slow drain counts them as lost, not released,
-  and they still used no attempt for the wait.
+### The cron routes
+
+Both routes are built by `defineRoute` from contracts with
+`auth: 'cron'` ([docs/api.md](../api.md)).
+
+- The caller sends `CRON_SECRET` as a bearer token, and the route
+  compares it in constant time. The platform's cron sends that header by
+  itself when the variable is set on the project. The workflow reads the
+  same value from a repository secret.
+- Without `CRON_SECRET` the routes answer 503 and run nothing. Nothing
+  is open by default.
+- The platform's cron calls with GET, so the daily route answers GET as
+  well as POST. The tick is POST only.
+- Each has a rate limit, counted after the secret was checked.
+
+### Rules that make this safe
+
+- **Any number of runs may overlap.** Outbox claims use `SKIP LOCKED`,
+  and a lock per aggregate serializes handlers, so concurrent triggers
+  cost a query or two and never apply an event twice. Sweepers claim
+  their rows with `FOR UPDATE SKIP LOCKED` for the same reason. Each run
+  has a worker id of its own.
+- **Every run has a budget.** `budgetMs` is set below the platform's
+  function time limit. The budget is checked before each event and
+  before each sweeper, not while a handler runs. A drain that runs out
+  gives back the events it claimed but had not started, and no attempt
+  is counted for them. A handler that runs on past the budget can
+  outlast the two minutes of the reclaim. Another drain has then taken
+  over the events that were waiting behind it. The slow drain counts
+  them as lost, not released, and they still used no attempt for the
+  wait.
+- **The budget is shared out.** With sweepers registered, the outbox
+  gets at most 60% of a run. The sweepers split what is left evenly:
+  each gets the remaining time divided by the sweepers still to run. A
+  busy outbox cannot keep the sweepers from running, and a slow first
+  sweeper cannot starve the last.
+- **One stop for everything.** The `outbox_paused` switch stops the
+  sweepers as well as the drain. It is read before every outbox batch
+  and before every sweeper. Events keep being appended and rows stay
+  due while it is on, and are handled when it is turned off. The daily
+  clean-up still runs: removing expired rows moves no flow along.
+- **A failure stays where it happened.** A sweeper that throws is
+  logged with its name and counted in the result, and the others still
+  run. A failed kick is logged and cannot fail the request, which has
+  been answered by then.
 - **A killed invocation is expected.** If the platform stops a function
   mid-handler, the connection drops and the transaction rolls back. The
   attempt was counted before the handler ran, so it stays counted. Two
@@ -58,8 +123,9 @@ Rules that make this safe:
   serverless Postgres needs.
 
 A long-running worker is optional. On a platform with processes, a loop
-that calls `drain` with a sleep when the queue is empty is a few lines,
-and it can run next to the triggers above without any change to them.
+that calls `runBackgroundWork` with a sleep when there was nothing to do
+is a few lines, and it can run next to the triggers above without any
+change to them.
 
 ## Consequences
 
@@ -68,9 +134,18 @@ and it can run next to the triggers above without any change to them.
   once. Work that only a schedule will notice waits for the next tick.
   Retries are therefore late by up to one tick, which the backoff
   already tolerates.
-- Drains run with the request's region and limits. Handlers must stay
-  short: a handler that needs minutes belongs on a platform with a real
-  worker.
-- The triggers themselves arrive with the HTTP layer and the flows in
-  later versions. This version provides `drain` and the tests that show
-  overlapping drains are safe.
+- The 15 minute tick depends on a second system. The workflow runs late
+  when its host is busy, and is turned off in a repository with no
+  activity for 60 days. With it off, a deployment falls back to kicks
+  and the daily run. A team on a plan with finer cron jobs should add
+  the tick to `vercel.json` and drop the workflow.
+- Runs share the request's region and limits. Handlers and sweepers
+  must stay short: one that needs minutes belongs on a platform with a
+  real worker.
+- A sweeper is trusted with its budget. Nothing interrupts one that
+  ignores it. It only takes the time of the ones after it.
+- The daily route changes data on a GET, because that is the method the
+  platform's cron uses. The secret is what keeps a crawler or a
+  prefetch from running it.
+- A stuck flow needs a person to look. See
+  [the runbook](../runbooks/stuck-background-work.md).

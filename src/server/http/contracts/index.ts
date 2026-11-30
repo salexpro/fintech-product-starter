@@ -1,6 +1,11 @@
 import 'server-only'
 
 import type { RouteContract } from '../contract'
+import {
+  runCronDailyContract,
+  runCronDailyGetContract,
+  runCronTickContract,
+} from './cron'
 import { getMeContract, revokeOtherSessionsContract } from './me'
 import { assignRolesContract, listUsersContract } from './ops'
 import { listStepUpMethodsContract, verifyStepUpContract } from './step-up'
@@ -10,6 +15,7 @@ import {
   getVersionContract,
 } from './system'
 
+export * from './cron'
 export * from './me'
 export * from './ops'
 export * from './step-up'
@@ -30,4 +36,7 @@ export const contracts: readonly RouteContract[] = [
   verifyStepUpContract,
   listUsersContract,
   assignRolesContract,
+  runCronTickContract,
+  runCronDailyContract,
+  runCronDailyGetContract,
 ]

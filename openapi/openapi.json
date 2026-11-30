@@ -17,6 +17,9 @@
     },
     {
       "name": "Ops"
+    },
+    {
+      "name": "Cron"
     }
   ],
   "paths": {
@@ -976,6 +979,286 @@
           }
         }
       }
+    },
+    "/api/cron/tick": {
+      "post": {
+        "operationId": "runCronTick",
+        "summary": "Run background work once",
+        "description": "Drains the outbox, then runs each sweeper, within a budget of 20 seconds, and answers with what it did. Safe to call at any time and from several callers at once. With the emergency stop on it runs nothing and says so.",
+        "tags": ["Cron"],
+        "security": [
+          {
+            "cron": []
+          }
+        ],
+        "x-rate-limit": {
+          "limit": 6,
+          "windowSeconds": 60
+        },
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": "What the run did.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BackgroundWork"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "`UNAUTHENTICATED`: The bearer token is missing or is not the CRON_SECRET.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "`RATE_LIMITED`: Too many requests. `Retry-After` says when to try again.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "`INTERNAL_ERROR`: Something went wrong on the server.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "`CRON_NOT_CONFIGURED`: This deployment has no CRON_SECRET, so its scheduled routes are off.\n\n`DATABASE_NOT_CONFIGURED`: This deployment has no database yet.\n\n`SERVICE_UNAVAILABLE`: The database cannot be reached.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/cron/daily": {
+      "post": {
+        "operationId": "runCronDaily",
+        "summary": "Run the daily clean-up",
+        "description": "Removes expired step-up grants, rate limit counters and idempotency records, then runs background work once, as the tick does. Nothing that is evidence is removed. Safe to call again.",
+        "tags": ["Cron"],
+        "security": [
+          {
+            "cron": []
+          }
+        ],
+        "x-rate-limit": {
+          "limit": 6,
+          "windowSeconds": 3600
+        },
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": "What was removed, and what the run of work did.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "purged": {
+                      "type": "object",
+                      "properties": {
+                        "stepUpGrants": {
+                          "type": "integer",
+                          "minimum": 0,
+                          "maximum": 9007199254740991,
+                          "description": "Step-up grants that expired more than a day ago."
+                        },
+                        "rateLimitBuckets": {
+                          "type": "integer",
+                          "minimum": 0,
+                          "maximum": 9007199254740991,
+                          "description": "Rate limit counters whose window has ended."
+                        },
+                        "idempotencyRecords": {
+                          "type": "integer",
+                          "minimum": 0,
+                          "maximum": 9007199254740991,
+                          "description": "Idempotency records whose key is free again."
+                        }
+                      },
+                      "required": [
+                        "stepUpGrants",
+                        "rateLimitBuckets",
+                        "idempotencyRecords"
+                      ],
+                      "additionalProperties": false
+                    },
+                    "work": {
+                      "$ref": "#/components/schemas/BackgroundWork"
+                    }
+                  },
+                  "required": ["purged", "work"],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "`UNAUTHENTICATED`: The bearer token is missing or is not the CRON_SECRET.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "`RATE_LIMITED`: Too many requests. `Retry-After` says when to try again.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "`INTERNAL_ERROR`: Something went wrong on the server.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "`CRON_NOT_CONFIGURED`: This deployment has no CRON_SECRET, so its scheduled routes are off.\n\n`DATABASE_NOT_CONFIGURED`: This deployment has no database yet.\n\n`SERVICE_UNAVAILABLE`: The database cannot be reached.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      },
+      "get": {
+        "operationId": "runCronDailyGet",
+        "summary": "Run the daily clean-up, for a scheduler that sends GET",
+        "description": "The same as the POST. It exists because the hosting platform calls its cron jobs with GET. It changes data all the same, so nothing but a scheduler should call it.",
+        "tags": ["Cron"],
+        "security": [
+          {
+            "cron": []
+          }
+        ],
+        "x-rate-limit": {
+          "limit": 6,
+          "windowSeconds": 3600
+        },
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": "What was removed, and what the run of work did.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "purged": {
+                      "type": "object",
+                      "properties": {
+                        "stepUpGrants": {
+                          "type": "integer",
+                          "minimum": 0,
+                          "maximum": 9007199254740991,
+                          "description": "Step-up grants that expired more than a day ago."
+                        },
+                        "rateLimitBuckets": {
+                          "type": "integer",
+                          "minimum": 0,
+                          "maximum": 9007199254740991,
+                          "description": "Rate limit counters whose window has ended."
+                        },
+                        "idempotencyRecords": {
+                          "type": "integer",
+                          "minimum": 0,
+                          "maximum": 9007199254740991,
+                          "description": "Idempotency records whose key is free again."
+                        }
+                      },
+                      "required": [
+                        "stepUpGrants",
+                        "rateLimitBuckets",
+                        "idempotencyRecords"
+                      ],
+                      "additionalProperties": false
+                    },
+                    "work": {
+                      "$ref": "#/components/schemas/BackgroundWork"
+                    }
+                  },
+                  "required": ["purged", "work"],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "`UNAUTHENTICATED`: The bearer token is missing or is not the CRON_SECRET.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "`RATE_LIMITED`: Too many requests. `Retry-After` says when to try again.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "`INTERNAL_ERROR`: Something went wrong on the server.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "`CRON_NOT_CONFIGURED`: This deployment has no CRON_SECRET, so its scheduled routes are off.\n\n`DATABASE_NOT_CONFIGURED`: This deployment has no database yet.\n\n`SERVICE_UNAVAILABLE`: The database cannot be reached.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      }
     }
   },
   "components": {
@@ -1140,6 +1423,135 @@
           }
         },
         "required": ["id", "name", "email", "twoFactorEnabled", "roles"],
+        "additionalProperties": false
+      },
+      "BackgroundWork": {
+        "type": "object",
+        "properties": {
+          "stopped": {
+            "type": "boolean",
+            "description": "Whether the emergency stop was on. Nothing ran from that point, and nothing is lost: it runs once the switch is off."
+          },
+          "outOfTime": {
+            "type": "boolean",
+            "description": "Whether work was left because the budget ran out. The next run picks it up."
+          },
+          "outbox": {
+            "$ref": "#/components/schemas/OutboxDrain"
+          },
+          "sweepers": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "name": {
+                  "type": "string"
+                },
+                "handled": {
+                  "type": "integer",
+                  "minimum": 0,
+                  "maximum": 9007199254740991,
+                  "description": "Rows it moved along."
+                },
+                "status": {
+                  "type": "string",
+                  "enum": ["done", "failed", "skipped"],
+                  "description": "`failed`: it threw, and the log has the error. `skipped`: the stop was on or no time was left."
+                }
+              },
+              "required": ["name", "handled", "status"],
+              "additionalProperties": false
+            }
+          },
+          "handled": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 9007199254740991,
+            "description": "Rows the sweepers moved along, all together."
+          },
+          "failed": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 9007199254740991,
+            "description": "Sweepers that threw."
+          }
+        },
+        "required": [
+          "stopped",
+          "outOfTime",
+          "outbox",
+          "sweepers",
+          "handled",
+          "failed"
+        ],
+        "additionalProperties": false,
+        "description": "What one run of background work did, as counts."
+      },
+      "OutboxDrain": {
+        "type": "object",
+        "properties": {
+          "claimed": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 9007199254740991,
+            "description": "Events this run claimed."
+          },
+          "done": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 9007199254740991,
+            "description": "Handled and marked done."
+          },
+          "retried": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 9007199254740991,
+            "description": "Failed and scheduled for another attempt."
+          },
+          "dead": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 9007199254740991,
+            "description": "Failed for the last time. These need a person."
+          },
+          "released": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 9007199254740991,
+            "description": "Claimed, then given back because the budget ran out."
+          },
+          "lost": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 9007199254740991,
+            "description": "Claims another run had taken over in the meantime."
+          },
+          "reclaimed": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 9007199254740991,
+            "description": "Stale claims of other runs that this one put back."
+          },
+          "stopped": {
+            "type": "boolean",
+            "description": "Whether the emergency stop was on."
+          },
+          "outOfTime": {
+            "type": "boolean",
+            "description": "Whether the drain ended because its budget ran out."
+          }
+        },
+        "required": [
+          "claimed",
+          "done",
+          "retried",
+          "dead",
+          "released",
+          "lost",
+          "reclaimed",
+          "stopped",
+          "outOfTime"
+        ],
         "additionalProperties": false
       }
     },

@@ -1,0 +1,38 @@
+import 'server-only'
+
+import { purgeExpiredGrants } from '~server/auth/step-up-grants'
+import type { Db } from '~server/db/client'
+import { purgeRateLimitBuckets } from '~server/http/rate-limit'
+import { purgeExpired as purgeIdempotencyRecords } from '~server/idempotency/store'
+
+/** How many rows a clean-up removed, by table. */
+export interface PurgeResult {
+  /** Step-up grants that expired more than a day ago. */
+  stepUpGrants: number
+  /** Rate limit counters whose window has ended. */
+  rateLimitBuckets: number
+  /** Idempotency records whose key is free again. */
+  idempotencyRecords: number
+}
+
+/**
+ * The daily clean-up: removes rows that have done their job and would
+ * otherwise pile up. Each table has its own rule for what is old, kept
+ * next to the code that writes it. This only calls them.
+ *
+ * It removes nothing that is evidence. The ledger, the audit log and
+ * the transitions log are append-only and stay whole.
+ *
+ * Safe to run at any time and any number of times. It is not held back
+ * by the emergency stop: clearing expired rows moves no flow along.
+ */
+export async function purgeExpiredRows(
+  db: Db,
+  now: Date
+): Promise<PurgeResult> {
+  return {
+    stepUpGrants: await purgeExpiredGrants(db, now),
+    rateLimitBuckets: await purgeRateLimitBuckets(db, now),
+    idempotencyRecords: await purgeIdempotencyRecords(db, { now }),
+  }
+}

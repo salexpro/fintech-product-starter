@@ -1,0 +1,54 @@
+name: Tick
+
+# Calls the app's tick route, which runs background work once: outbox
+# events whose retry is due, and flows that nobody is watching. The
+# hosting plan this starter targets runs a cron job once a day at most,
+# so the short interval comes from here. See
+# docs/adr/0007-background-work-on-serverless.md.
+#
+# To turn it on, set a repository variable SITE_URL to the address of
+# the deployment (for example https://app.example.org) and a repository
+# secret CRON_SECRET to the same value the deployment has. With either
+# one missing the job says so and passes.
+#
+# GitHub runs schedules late when it is busy, and turns them off in a
+# repository with no activity for 60 days. Neither matters much: every
+# request that writes also kicks a run of its own.
+
+on:
+  schedule:
+    - cron: '*/15 * * * *'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: tick
+  cancel-in-progress: false
+
+jobs:
+  tick:
+    name: Run background work
+    runs-on: ubuntu-latest
+    timeout-minutes: 3
+    steps:
+      - name: Call the tick route
+        env:
+          SITE_URL: ${{ vars.SITE_URL }}
+          CRON_SECRET: ${{ secrets.CRON_SECRET }}
+        run: |
+          if [ -z "$SITE_URL" ] || [ -z "$CRON_SECRET" ]; then
+            echo "SITE_URL or CRON_SECRET is not set. Nothing to call."
+            exit 0
+          fi
+          # The header is read from stdin, so the secret is never an
+          # argument another process could list
+          printf 'Authorization: Bearer %s\n' "$CRON_SECRET" |
+            curl --header @- \
+              --request POST \
+              --fail-with-body \
+              --silent --show-error \
+              --max-time 90 \
+              --retry 2 --retry-delay 5 \
+              "${SITE_URL%/}/api/cron/tick"

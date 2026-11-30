@@ -75,6 +75,30 @@ export const operations = {
     stepUp: 'ops:role:assign',
     idempotent: true,
   },
+  runCronTick: {
+    method: 'POST',
+    path: '/api/cron/tick',
+    auth: 'cron',
+    permission: null,
+    stepUp: null,
+    idempotent: false,
+  },
+  runCronDaily: {
+    method: 'POST',
+    path: '/api/cron/daily',
+    auth: 'cron',
+    permission: null,
+    stepUp: null,
+    idempotent: false,
+  },
+  runCronDailyGet: {
+    method: 'GET',
+    path: '/api/cron/daily',
+    auth: 'cron',
+    permission: null,
+    stepUp: null,
+    idempotent: false,
+  },
 } as const
 
 export type OperationId = keyof typeof operations

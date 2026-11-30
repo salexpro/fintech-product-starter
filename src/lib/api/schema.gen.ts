@@ -173,6 +173,50 @@ export interface paths {
     patch?: never
     trace?: never
   }
+  '/api/cron/tick': {
+    parameters: {
+      query?: never
+      header?: never
+      path?: never
+      cookie?: never
+    }
+    get?: never
+    put?: never
+    /**
+     * Run background work once
+     * @description Drains the outbox, then runs each sweeper, within a budget of 20 seconds, and answers with what it did. Safe to call at any time and from several callers at once. With the emergency stop on it runs nothing and says so.
+     */
+    post: operations['runCronTick']
+    delete?: never
+    options?: never
+    head?: never
+    patch?: never
+    trace?: never
+  }
+  '/api/cron/daily': {
+    parameters: {
+      query?: never
+      header?: never
+      path?: never
+      cookie?: never
+    }
+    /**
+     * Run the daily clean-up, for a scheduler that sends GET
+     * @description The same as the POST. It exists because the hosting platform calls its cron jobs with GET. It changes data all the same, so nothing but a scheduler should call it.
+     */
+    get: operations['runCronDailyGet']
+    put?: never
+    /**
+     * Run the daily clean-up
+     * @description Removes expired step-up grants, rate limit counters and idempotency records, then runs background work once, as the tick does. Nothing that is evidence is removed. Safe to call again.
+     */
+    post: operations['runCronDaily']
+    delete?: never
+    options?: never
+    head?: never
+    patch?: never
+    trace?: never
+  }
 }
 export type webhooks = Record<string, never>
 export interface components {
@@ -270,6 +314,48 @@ export interface components {
       /** @description Whether the user has a second factor set up. */
       twoFactorEnabled: boolean
       roles: components['schemas']['Role'][]
+    }
+    /** @description What one run of background work did, as counts. */
+    BackgroundWork: {
+      /** @description Whether the emergency stop was on. Nothing ran from that point, and nothing is lost: it runs once the switch is off. */
+      stopped: boolean
+      /** @description Whether work was left because the budget ran out. The next run picks it up. */
+      outOfTime: boolean
+      outbox: components['schemas']['OutboxDrain']
+      sweepers: {
+        name: string
+        /** @description Rows it moved along. */
+        handled: number
+        /**
+         * @description `failed`: it threw, and the log has the error. `skipped`: the stop was on or no time was left.
+         * @enum {string}
+         */
+        status: 'done' | 'failed' | 'skipped'
+      }[]
+      /** @description Rows the sweepers moved along, all together. */
+      handled: number
+      /** @description Sweepers that threw. */
+      failed: number
+    }
+    OutboxDrain: {
+      /** @description Events this run claimed. */
+      claimed: number
+      /** @description Handled and marked done. */
+      done: number
+      /** @description Failed and scheduled for another attempt. */
+      retried: number
+      /** @description Failed for the last time. These need a person. */
+      dead: number
+      /** @description Claimed, then given back because the budget ran out. */
+      released: number
+      /** @description Claims another run had taken over in the meantime. */
+      lost: number
+      /** @description Stale claims of other runs that this one put back. */
+      reclaimed: number
+      /** @description Whether the emergency stop was on. */
+      stopped: boolean
+      /** @description Whether the drain ended because its budget ran out. */
+      outOfTime: boolean
     }
   }
   responses: never
@@ -1019,6 +1105,212 @@ export interface operations {
        *     `SERVICE_UNAVAILABLE`: The database cannot be reached.
        *
        *     `AUTH_NOT_CONFIGURED`: The selected auth provider is not wired.
+       */
+      503: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/problem+json': components['schemas']['Problem']
+        }
+      }
+    }
+  }
+  runCronTick: {
+    parameters: {
+      query?: never
+      header?: never
+      path?: never
+      cookie?: never
+    }
+    requestBody?: never
+    responses: {
+      /** @description What the run did. */
+      200: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['BackgroundWork']
+        }
+      }
+      /** @description `UNAUTHENTICATED`: The bearer token is missing or is not the CRON_SECRET. */
+      401: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/problem+json': components['schemas']['Problem']
+        }
+      }
+      /** @description `RATE_LIMITED`: Too many requests. `Retry-After` says when to try again. */
+      429: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/problem+json': components['schemas']['Problem']
+        }
+      }
+      /** @description `INTERNAL_ERROR`: Something went wrong on the server. */
+      500: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/problem+json': components['schemas']['Problem']
+        }
+      }
+      /**
+       * @description `CRON_NOT_CONFIGURED`: This deployment has no CRON_SECRET, so its scheduled routes are off.
+       *
+       *     `DATABASE_NOT_CONFIGURED`: This deployment has no database yet.
+       *
+       *     `SERVICE_UNAVAILABLE`: The database cannot be reached.
+       */
+      503: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/problem+json': components['schemas']['Problem']
+        }
+      }
+    }
+  }
+  runCronDailyGet: {
+    parameters: {
+      query?: never
+      header?: never
+      path?: never
+      cookie?: never
+    }
+    requestBody?: never
+    responses: {
+      /** @description What was removed, and what the run of work did. */
+      200: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': {
+            purged: {
+              /** @description Step-up grants that expired more than a day ago. */
+              stepUpGrants: number
+              /** @description Rate limit counters whose window has ended. */
+              rateLimitBuckets: number
+              /** @description Idempotency records whose key is free again. */
+              idempotencyRecords: number
+            }
+            work: components['schemas']['BackgroundWork']
+          }
+        }
+      }
+      /** @description `UNAUTHENTICATED`: The bearer token is missing or is not the CRON_SECRET. */
+      401: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/problem+json': components['schemas']['Problem']
+        }
+      }
+      /** @description `RATE_LIMITED`: Too many requests. `Retry-After` says when to try again. */
+      429: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/problem+json': components['schemas']['Problem']
+        }
+      }
+      /** @description `INTERNAL_ERROR`: Something went wrong on the server. */
+      500: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/problem+json': components['schemas']['Problem']
+        }
+      }
+      /**
+       * @description `CRON_NOT_CONFIGURED`: This deployment has no CRON_SECRET, so its scheduled routes are off.
+       *
+       *     `DATABASE_NOT_CONFIGURED`: This deployment has no database yet.
+       *
+       *     `SERVICE_UNAVAILABLE`: The database cannot be reached.
+       */
+      503: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/problem+json': components['schemas']['Problem']
+        }
+      }
+    }
+  }
+  runCronDaily: {
+    parameters: {
+      query?: never
+      header?: never
+      path?: never
+      cookie?: never
+    }
+    requestBody?: never
+    responses: {
+      /** @description What was removed, and what the run of work did. */
+      200: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': {
+            purged: {
+              /** @description Step-up grants that expired more than a day ago. */
+              stepUpGrants: number
+              /** @description Rate limit counters whose window has ended. */
+              rateLimitBuckets: number
+              /** @description Idempotency records whose key is free again. */
+              idempotencyRecords: number
+            }
+            work: components['schemas']['BackgroundWork']
+          }
+        }
+      }
+      /** @description `UNAUTHENTICATED`: The bearer token is missing or is not the CRON_SECRET. */
+      401: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/problem+json': components['schemas']['Problem']
+        }
+      }
+      /** @description `RATE_LIMITED`: Too many requests. `Retry-After` says when to try again. */
+      429: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/problem+json': components['schemas']['Problem']
+        }
+      }
+      /** @description `INTERNAL_ERROR`: Something went wrong on the server. */
+      500: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/problem+json': components['schemas']['Problem']
+        }
+      }
+      /**
+       * @description `CRON_NOT_CONFIGURED`: This deployment has no CRON_SECRET, so its scheduled routes are off.
+       *
+       *     `DATABASE_NOT_CONFIGURED`: This deployment has no database yet.
+       *
+       *     `SERVICE_UNAVAILABLE`: The database cannot be reached.
        */
       503: {
         headers: {
