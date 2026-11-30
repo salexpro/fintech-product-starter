@@ -12,7 +12,8 @@ the port for one vendor. Every kind has a **mock** adapter that runs
 inside the app, and the mock is the default. A fresh clone runs every
 flow end to end with no account anywhere.
 
-- The kinds and their settings: `src/server/providers/kinds.ts`
+- The kinds: `src/domain/providers/kinds.ts`
+- Their adapters and settings: `src/server/providers/kinds.ts`
 - The wiring: `src/server/providers/registry.ts`
 - Errors: `src/server/providers/errors.ts`
 - Helpers for mocks: `src/server/providers/mock`
@@ -208,6 +209,51 @@ depositOutcomes.outcomeOf(amount) // 'returned', 'held' or null
   tail of another is refused when it is declared.
 - `toMarkdown()` prints the table, so each flow documents its edge
   cases from the same object the mock reads.
+
+### State
+
+A real vendor keeps what it was handed on its own side: the transfer it
+accepted, the check it started. A mock has no side of its own, so it
+keeps it in one table that every mock shares, `mock_provider_records`,
+through a store:
+
+```ts
+import { mockStore } from '~server/providers/mock'
+
+const transfers = mockStore<MockTransfer>('rails')
+
+const record = await transfers.create({
+  reference: `mock_tr_${crypto.randomUUID()}`,
+  idempotencyKey: input.key,
+  data: { amount: '120.50', submittedAt: now.toISOString() },
+})
+const found = await transfers.get(record.reference)
+await transfers.update(record.reference, { status: 'settled' })
+```
+
+- **A repeated call gets the first answer.** `create` with an
+  `idempotencyKey` that was seen before stores nothing. It returns the
+  first record as it is now, with `replayed: true`. That is how a
+  vendor answers a call it has already taken.
+- **It does not roll back with your transaction.** A call to a vendor
+  is a side effect outside the database. The store writes through the
+  app's own pool and commits at once, so a handler that fails after its
+  mock call leaves the record behind, and the retry meets it under the
+  same key. A real adapter has to survive that path, and the mocks walk
+  it on every run.
+- **It needs a second connection.** A mock call inside a transaction
+  uses one more connection while the first is held, so
+  `DATABASE_POOL_MAX` has to be at least 2. The environment check
+  refuses to boot on 1.
+- **The data is plain JSON.** An amount is a decimal string and a time
+  is an ISO string. Anything else is refused.
+- **In a test** the store reaches the database the route runtime points
+  at. Set it with `setRouteRuntime`, or pass
+  `mockStore(kind, { db: () => t.db })`.
+
+A mock does not add a table of its own. The table is only for mocks:
+nothing of the product reads it, and a deployment on real adapters
+leaves it empty.
 
 ## Adding a real adapter
 

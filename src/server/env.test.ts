@@ -221,6 +221,22 @@ describe('validateEnv', () => {
     expect(attempt).not.toThrow(new RegExp(LOCAL_AUTH_SECRET))
   })
 
+  it('refuses a pool of one while a mock provider is in use, and says why', () => {
+    const attempt = () => validateEnv({ DATABASE_POOL_MAX: '1' })
+    expect(attempt).toThrow(EnvError)
+    expect(attempt).toThrow(
+      /DATABASE_POOL_MAX is 1, and the mock providers need at least 2/
+    )
+    expect(() => validateEnv({ DATABASE_POOL_MAX: '2' })).not.toThrow()
+  })
+
+  it('lets a pool of one be on a deployment without a database', () => {
+    // Nothing connects, so there is nothing to wait for
+    expect(() =>
+      validateEnv({ NODE_ENV: 'production', DATABASE_POOL_MAX: '1' })
+    ).not.toThrow()
+  })
+
   it('refuses a placeholder cron secret in production', () => {
     expect(() =>
       validateEnv({

@@ -1,30 +1,14 @@
 import 'server-only'
 
-/**
- * The kinds of outside service the product talks to. Each kind sits
- * behind a port, an interface the app owns, with a mock adapter that
- * runs locally and is the default. See docs/providers/README.md.
- *
- * This file is data only, so the environment check can read it at boot
- * without loading any adapter.
- */
-export const PROVIDER_KINDS = [
-  /** Identity checks on a new customer. */
-  'kyc',
-  /** Sanctions and risk screening of a transfer. */
-  'screening',
-  /** Bank transfers in and out. */
-  'rails',
-  /** Sending stablecoin to an address on chain. */
-  'custody',
-  /** Minting and burning the stablecoin. */
-  'issuer',
-  /** Placing orders for shares. */
-  'broker',
-  /** Prices for the instruments. */
-  'marketData',
-] as const
-export type ProviderKind = (typeof PROVIDER_KINDS)[number]
+import type { ProviderKind } from '~domain/providers/kinds'
+
+// The list of kinds is in the domain, so the database schema can check
+// a column against it. This file adds what only the server needs: the
+// adapters of each kind and the setting that picks one. It is data
+// only, so the environment check can read it at boot without loading
+// any adapter.
+export { isProviderKind, PROVIDER_KINDS } from '~domain/providers/kinds'
+export type { ProviderKind } from '~domain/providers/kinds'
 
 /** The adapter every kind has, and the one a kind uses unless told otherwise. */
 export const MOCK_ADAPTER = 'mock'

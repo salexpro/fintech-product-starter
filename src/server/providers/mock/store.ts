@@ -1,0 +1,219 @@
+import 'server-only'
+
+import { and, eq, sql } from 'drizzle-orm'
+
+import type { ProviderKind } from '~domain/providers/kinds'
+import type { Json } from '~domain/shared/json'
+import type { Db } from '~server/db/client'
+import { mockProviderRecords } from '~server/db/schema'
+import { getRouteRuntime } from '~server/http/runtime'
+
+/** One thing a mock provider was handed and remembers. */
+export interface MockRecord<Data extends object> {
+  kind: ProviderKind
+  /** The mock's own id for the thing, as a vendor's would be. */
+  reference: string
+  /** The key the call that made it was sent with, if any. */
+  idempotencyKey: string | null
+  data: Data
+  createdAt: Date
+  updatedAt: Date
+}
+
+export interface MockStore<Data extends object> {
+  readonly kind: ProviderKind
+  /**
+   * Keeps a new record. When `idempotencyKey` was seen before for this
+   * kind, nothing is stored: the first record is returned as it is
+   * now, with `replayed: true`. That is how a vendor answers a call it
+   * has already taken.
+   */
+  create(input: {
+    reference: string
+    idempotencyKey?: string
+    data: Data
+  }): Promise<MockRecord<Data> & { replayed: boolean }>
+  /** The record with this reference, or null. */
+  get(reference: string): Promise<MockRecord<Data> | null>
+  /**
+   * Changes some fields of a record's data and leaves the others. The
+   * merge is one level deep: a field that holds an object is replaced
+   * whole.
+   */
+  update(reference: string, patch: Partial<Data>): Promise<MockRecord<Data>>
+}
+
+export interface MockStoreOptions {
+  /**
+   * The database to keep the records in. Defaults to the app's own
+   * pool, the one routes and background work use outside a
+   * transaction. A test that set its database with setRouteRuntime
+   * gets that one.
+   */
+  db?: () => Db
+}
+
+/** A mock asked its store for something that cannot be done. */
+export class MockStoreError extends Error {
+  override name = 'MockStoreError'
+}
+
+type Row = typeof mockProviderRecords.$inferSelect
+
+/** What goes in a jsonb column and comes back the same. */
+function assertPlainJson(value: unknown, path: string): void {
+  if (value === null) return
+  switch (typeof value) {
+    case 'string':
+    case 'boolean':
+      return
+    case 'number':
+      if (Number.isFinite(value)) return
+      break
+    case 'object':
+      if (Array.isArray(value)) {
+        value.forEach((item, index) =>
+          assertPlainJson(item, `${path}[${index}]`)
+        )
+        return
+      }
+      if (Object.getPrototypeOf(value) === Object.prototype) {
+        for (const [key, item] of Object.entries(value)) {
+          // Left out by JSON, as an optional field that was not given
+          if (item !== undefined) assertPlainJson(item, `${path}.${key}`)
+        }
+        return
+      }
+      break
+  }
+  throw new MockStoreError(
+    `${path} is not plain JSON. Keep an amount as a decimal string and a time as an ISO string.`
+  )
+}
+
+/**
+ * Where a mock provider keeps what it was handed: the transfer it
+ * accepted, the check it started. A real vendor keeps that on its own
+ * side. A mock has no side of its own, so it keeps it in one shared
+ * table, `mock_provider_records`, through this store.
+ *
+ *   const transfers = mockStore<MockTransfer>('rails')
+ *   const record = await transfers.create({
+ *     reference: `mock_tr_${crypto.randomUUID()}`,
+ *     idempotencyKey: input.key,
+ *     data: { amount: '120.50', submittedAt: now.toISOString() },
+ *   })
+ *
+ * **It does not use the caller's transaction, on purpose.** A call to a
+ * vendor is a side effect outside the database. When the transaction
+ * around it rolls back, the vendor has still taken the call, and the
+ * next attempt arrives as a repeat. The mocks behave the same way:
+ * every write here goes through the app's own pool and commits at
+ * once. An outbox handler that fails after its mock call leaves the
+ * mock's record behind, and the retry gets it back under the same
+ * idempotency key. That is the path a real adapter has to survive, and
+ * the mocks exercise it on every run.
+ *
+ * Two things follow:
+ *
+ * - A mock call made inside a transaction needs a second connection
+ *   while the first is held. The pool must allow at least two, and the
+ *   environment check refuses to boot on one.
+ * - In a test, the store reaches the database the route runtime points
+ *   at. Set it with setRouteRuntime, or pass `db`.
+ *
+ * `data` is plain JSON: an amount as a decimal string, a time as an ISO
+ * string. Anything else is refused, because it would not come back as
+ * it went in.
+ */
+export function mockStore<Data extends object>(
+  kind: ProviderKind,
+  options: MockStoreOptions = {}
+): MockStore<Data> {
+  const db = options.db ?? (() => getRouteRuntime().db)
+  const table = mockProviderRecords
+
+  const toRecord = (row: Row): MockRecord<Data> => ({
+    kind: row.kind,
+    reference: row.reference,
+    idempotencyKey: row.idempotencyKey,
+    data: row.data as Data,
+    createdAt: row.createdAt,
+    updatedAt: row.updatedAt,
+  })
+
+  const byReference = (reference: string) =>
+    and(eq(table.kind, kind), eq(table.reference, reference))
+
+  return {
+    kind,
+
+    async create({ reference, idempotencyKey, data }) {
+      if (!reference) {
+        throw new MockStoreError(`${kind}: a record needs a reference`)
+      }
+      if (idempotencyKey === '') {
+        throw new MockStoreError(
+          `${kind}: an idempotency key is not empty. Leave it out instead.`
+        )
+      }
+      assertPlainJson(data, 'data')
+
+      // One statement. Of two calls with one key at the same moment,
+      // the second waits on the unique index and then inserts nothing.
+      const [inserted] = await db()
+        .insert(table)
+        .values({
+          kind,
+          reference,
+          idempotencyKey: idempotencyKey ?? null,
+          data: data as { [key: string]: Json },
+        })
+        .onConflictDoNothing()
+        .returning()
+      if (inserted) return { ...toRecord(inserted), replayed: false }
+
+      if (idempotencyKey !== undefined) {
+        const [first] = await db()
+          .select()
+          .from(table)
+          .where(
+            and(eq(table.kind, kind), eq(table.idempotencyKey, idempotencyKey))
+          )
+        if (first) return { ...toRecord(first), replayed: true }
+      }
+      // Not the key, so it was the reference
+      throw new MockStoreError(
+        `${kind}: there is already a record with the reference ${reference}`
+      )
+    },
+
+    async get(reference) {
+      const [row] = await db()
+        .select()
+        .from(table)
+        .where(byReference(reference))
+      return row ? toRecord(row) : null
+    },
+
+    async update(reference, patch) {
+      assertPlainJson(patch, 'patch')
+      // Merged in the statement, so two updates of different fields at
+      // the same moment both land
+      const [row] = await db()
+        .update(table)
+        .set({
+          data: sql`${table.data} || ${JSON.stringify(patch)}::jsonb`,
+          updatedAt: sql`now()`,
+        })
+        .where(byReference(reference))
+        .returning()
+      if (!row) {
+        throw new MockStoreError(
+          `${kind}: there is no record with the reference ${reference}`
+        )
+      }
+      return toRecord(row)
+    },
+  }
+}
