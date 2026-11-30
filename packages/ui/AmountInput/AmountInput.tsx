@@ -1,6 +1,7 @@
 'use client'
 
 import {
+  useEffect,
   useLayoutEffect,
   useRef,
   type ChangeEvent,
@@ -119,6 +120,15 @@ function caretAfter(text: string, count: number, decimal: string) {
   return text.length
 }
 
+/** How many significant characters the first `length` of `text` holds. */
+function countSignificant(text: string, length: number, decimal: string) {
+  let count = 0
+  for (let index = 0; index < length; index += 1) {
+    if (isSignificant(text[index], decimal)) count += 1
+  }
+  return count
+}
+
 interface Edit {
   /** The text the edit put in. Empty for a deletion. */
   inserted: string
@@ -127,12 +137,51 @@ interface Edit {
   end: number
 }
 
+/** The selection a native beforeinput event found, before the change. */
+interface SelectedRange {
+  /** The text the field held then. */
+  text: string
+  start: number
+  end: number
+}
+
 /**
- * What one input event changed. `before` is the text the field showed,
- * `after` the text in it now and `caret` the caret after the edit. The
- * text after the caret is what the edit left alone.
+ * The edit, when the browser replaced the selected range of `before`
+ * with new text to give `after`. That is the case for typing, a paste, a
+ * drop and a deletion of a selection. Returns null when the texts do not
+ * fit that range, as for a deletion from a collapsed caret.
  */
-function readEdit(
+function editOfSelection(
+  before: string,
+  after: string,
+  { start, end }: SelectedRange,
+  decimal: string
+): Edit | null {
+  const insertedEnd = after.length - (before.length - end)
+  if (
+    insertedEnd < start ||
+    after.slice(0, start) !== before.slice(0, start) ||
+    after.slice(insertedEnd) !== before.slice(end)
+  ) {
+    return null
+  }
+  return {
+    inserted: after.slice(start, insertedEnd),
+    start: countSignificant(before, start, decimal),
+    end: countSignificant(before, end, decimal),
+  }
+}
+
+/**
+ * The edit worked out from the texts alone, for a browser or test that
+ * fires no beforeinput, and for a deletion from a collapsed caret.
+ * `before` is the text the field showed, `after` the text in it now and
+ * `caret` the caret after the edit; the text after the caret is what the
+ * edit left alone. It cannot see where a replaced selection began: text
+ * that starts like the selection it replaced looks like an insertion
+ * after those characters. A deletion is always found exactly.
+ */
+function compareTexts(
   before: string,
   after: string,
   caret: number,
@@ -157,13 +206,10 @@ function readEdit(
   const limit = Math.min(after.length, before.length) - suffix
   let prefix = 0
   while (prefix < limit && before[prefix] === after[prefix]) prefix += 1
-  const count = (length: number) =>
-    [...before.slice(0, length)].filter((char) => isSignificant(char, decimal))
-      .length
   return {
     inserted: after.slice(prefix, after.length - suffix),
-    start: count(prefix),
-    end: count(before.length - suffix),
+    start: countSignificant(before, prefix, decimal),
+    end: countSignificant(before, before.length - suffix, decimal),
   }
 }
 
@@ -172,8 +218,9 @@ type Outcome =
 
 /**
  * The value after an edit. One character is typing, more is a paste,
- * a drop or autofill. A paste over the whole value is read as an amount
- * in any common style; into part of the value it may only be digits.
+ * a drop or autofill. A paste that replaces every significant character
+ * of the value, or goes into an empty field, is read as an amount in any
+ * common style; into part of the value it may only be digits.
  */
 function applyEdit(
   value: string,
@@ -247,6 +294,31 @@ export function AmountInput({
   // Significant characters left of the caret after the last edit. Grouping
   // changes the text under the caret, so it is put back after each render.
   const caret = useRef<number | null>(null)
+  // The selection the browser is about to replace, from beforeinput
+  const selection = useRef<SelectedRange | null>(null)
+
+  useEffect(() => {
+    const input = inputRef.current
+    if (!input) return
+    // The native event, which fires before the text changes and while
+    // the selection still marks what the edit replaces. React's
+    // onBeforeInput is a different, older event without that guarantee.
+    const record = () => {
+      const found: SelectedRange = {
+        text: input.value,
+        start: input.selectionStart ?? input.value.length,
+        end: input.selectionEnd ?? input.value.length,
+      }
+      selection.current = found
+      // The input event follows in the same task. If it never comes,
+      // the record must not be applied to a later edit.
+      setTimeout(() => {
+        if (selection.current === found) selection.current = null
+      }, 0)
+    }
+    input.addEventListener('beforeinput', record)
+    return () => input.removeEventListener('beforeinput', record)
+  }, [])
 
   const { decimal } = amountLocale(locale)
   const display = formatAmountInput(value, locale)
@@ -264,12 +336,12 @@ export function AmountInput({
   const handleChange = (event: ChangeEvent<HTMLInputElement>) => {
     const input = event.currentTarget
     const text = input.value
-    const edit = readEdit(
-      display,
-      text,
-      input.selectionEnd ?? text.length,
-      decimal
-    )
+    const selected = selection.current
+    selection.current = null
+    const edit =
+      (selected?.text === display &&
+        editOfSelection(display, text, selected, decimal)) ||
+      compareTexts(display, text, input.selectionEnd ?? text.length, decimal)
     // A value the field did not make, such as "1,234" from the parent,
     // cannot be mapped to what is shown, so the whole text is read anew
     const ownValue = isAmountInputValue(value)

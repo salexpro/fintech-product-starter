@@ -1,5 +1,5 @@
 import { useState } from 'react'
-import { render, screen } from '@testing-library/react'
+import { fireEvent, render, screen } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { describe, expect, it, vi } from 'vitest'
 
@@ -299,6 +299,129 @@ describe('AmountInput, pasting', () => {
     await userEvent.paste('5,6')
     expect(input).toHaveValue('1,234')
     expect(onPasteRefused).toHaveBeenCalledWith('partial', '5,6')
+  })
+})
+
+// user-event fires a native beforeinput with the inputType and the
+// selection about to be replaced, as a browser does, then the input event
+describe('AmountInput, replacing a selection', () => {
+  /** Renders the field with `initial`, focused, with `start` to `end` selected. */
+  function select(initial: string, start: number, end?: number, props = {}) {
+    const onValue = vi.fn()
+    const onPasteRefused = vi.fn()
+    render(
+      <Harness
+        initial={initial}
+        onValue={onValue}
+        onPasteRefused={onPasteRefused}
+        {...props}
+      />
+    )
+    const input = field()
+    input.focus()
+    input.setSelectionRange(start, end ?? input.value.length)
+    return { input, onValue, onPasteRefused }
+  }
+
+  it('reads a paste over the whole value that starts like it', async () => {
+    const { input, onValue } = select('10.50', 0)
+    await userEvent.paste('1.234,56')
+    expect(input).toHaveValue('1,234.56')
+    expect(onValue).toHaveBeenLastCalledWith('1234.56')
+  })
+
+  it.each([
+    ['1.234,56', '1,234.56'],
+    ['1,234.56', '1,234.56'],
+    ['1.284,56', '1,284.56'],
+    ['1\u202f239,56', '1,239.56'],
+  ])(
+    'reads %j pasted over 1,234.56, which shares its start and end',
+    async (text, shown) => {
+      const { input, onPasteRefused } = select('1234.56', 0)
+      expect(input).toHaveValue('1,234.56')
+      await userEvent.paste(text)
+      expect(onPasteRefused).not.toHaveBeenCalled()
+      expect(input).toHaveValue(shown)
+    }
+  )
+
+  it('reports the value of a paste over the whole value', async () => {
+    const { onValue } = select('1234.56', 0)
+    await userEvent.paste('1.284,56')
+    expect(onValue).toHaveBeenLastCalledWith('1284.56')
+  })
+
+  it('refuses an ambiguous paste over the whole value as ambiguous', async () => {
+    const { input, onValue, onPasteRefused } = select('10.50', 0)
+    await userEvent.paste('1,234')
+    expect(input).toHaveValue('10.50')
+    expect(onValue).not.toHaveBeenCalled()
+    expect(onPasteRefused).toHaveBeenCalledWith('ambiguous', '1,234')
+  })
+
+  it('takes only digits pasted over part of the value', async () => {
+    // "0.5" selected in "10.50"
+    const digits = select('10.50', 1, 4)
+    await userEvent.paste('99')
+    expect(digits.input).toHaveValue('1,990')
+    expect(digits.onValue).toHaveBeenLastCalledWith('1990')
+  })
+
+  it('refuses a mark pasted over part of the value as partial', async () => {
+    const { input, onValue, onPasteRefused } = select('10.50', 1, 4)
+    await userEvent.paste('9,9')
+    expect(input).toHaveValue('10.50')
+    expect(onValue).not.toHaveBeenCalled()
+    expect(onPasteRefused).toHaveBeenCalledWith('partial', '9,9')
+  })
+
+  it('types over a whole value that starts with the typed digit', async () => {
+    const { input, onValue } = select('11', 0)
+    await userEvent.keyboard('1')
+    expect(input).toHaveValue('1')
+    expect(onValue).toHaveBeenLastCalledWith('1')
+  })
+
+  it('types over a selection that starts with the typed digit', async () => {
+    // "234" selected in "1,234.56"
+    const { input, onValue } = select('1234.56', 2, 5)
+    await userEvent.keyboard('2')
+    expect(input).toHaveValue('12.56')
+    expect(onValue).toHaveBeenLastCalledWith('12.56')
+  })
+
+  it('reads a comma typed over a group mark as the decimal point', async () => {
+    // ",2" selected in "1,234"
+    const { input, onValue } = select('1234', 1, 3)
+    await userEvent.keyboard(',')
+    expect(input).toHaveValue('1.34')
+    expect(onValue).toHaveBeenLastCalledWith('1.34')
+  })
+
+  it('deletes a selection', async () => {
+    const { input, onValue } = select('1234.56', 1, 5)
+    await userEvent.keyboard('{Backspace}')
+    expect(input).toHaveValue('1.56')
+    expect(onValue).toHaveBeenLastCalledWith('1.56')
+  })
+})
+
+// Without beforeinput the field compares the texts around the caret
+describe('AmountInput, where no beforeinput fires', () => {
+  it('reads a character added at the end', () => {
+    const onValue = vi.fn()
+    render(<Harness initial="10" onValue={onValue} />)
+    fireEvent.change(field(), { target: { value: '10,' } })
+    expect(onValue).toHaveBeenLastCalledWith('10.')
+    expect(field()).toHaveValue('10.')
+  })
+
+  it('reads text put into an empty field', () => {
+    const onValue = vi.fn()
+    render(<Harness onValue={onValue} />)
+    fireEvent.change(field(), { target: { value: '1.234,56' } })
+    expect(onValue).toHaveBeenLastCalledWith('1234.56')
   })
 })
 
