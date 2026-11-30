@@ -149,8 +149,10 @@
 //     characters, or a tag written escaped (\u003c/b\u003e, &lt;/b&gt;).
 //     Also more than 16 tags between two words. Tags on lines of their
 //     own, and a line break right after a tag's name, are read.
-//   - A word alone on a line of what has the shape of a signature at the
-//     end of a tag, since base64 can spell a word.
+//   - Text on the base64 lines of what has the shape of a signature (at
+//     the end of a tag, or in a gpgsig header), since base64 can spell
+//     words: a single word, a term written without spaces (ZebraCrossing,
+//     zebra/crossing, pike+perch), or words spread over several lines.
 //   - A term written some other way: split inside a word ("zeb ra"),
 //     spelled with look-alike letters from another script, encoded (base64,
 //     hex, rot13) or escaped in a form not listed above, or built from parts
@@ -474,11 +476,17 @@ const commitsOf = (revs) => [
   ),
 ]
 
-// Header lines of a commit or tag that hold object ids or signatures. A
-// commit keeps its signature in gpgsig. Its message is read whole, even
-// the commented copy of a signed tag's signature that git writes into the
-// message of a merge of that tag (see the header).
-const NOT_TEXT = ['tree', 'parent', 'object', 'gpgsig', 'gpgsig-sha256']
+// Header lines of a commit or tag that hold an object id. One is left
+// out only when its value is exactly an object id; anything else on it
+// is text git would show.
+const OBJECT_ID_HEADERS = ['tree', 'parent', 'object']
+
+// Header lines that hold a signature. A commit keeps its signature in
+// gpgsig. Its value is left out only when it has the shape of a
+// signature, as the end of a tag is. The message of a commit is read
+// whole, even the commented copy of a signed tag's signature that git
+// writes into the message of a merge of that tag (see the header).
+const SIGNATURE_HEADERS = ['gpgsig', 'gpgsig-sha256']
 
 // The lines git starts a signature with
 const SIGNATURE_STARTS = [
@@ -532,26 +540,32 @@ const writtenParts = (raw, type) => {
   const headers = end === -1 ? raw : raw.slice(0, end)
   const message = end === -1 ? '' : raw.slice(end + 2)
   const kept = []
-  let skip = false
+  // A header whose value runs on over the lines that follow
   let mergetag = null
-  const closeMergetag = () => {
+  let signature = null
+  const closeHeld = () => {
     if (mergetag) kept.push(writtenParts(mergetag.join('\n'), 'tag'))
+    if (signature) kept.push(withoutTagSignature(signature.join('\n')))
     mergetag = null
+    signature = null
   }
   for (const line of headers.split('\n')) {
     // A line that starts with a space continues the header above it
     if (line.startsWith(' ')) {
       if (mergetag) mergetag.push(line.slice(1))
-      else if (!skip) kept.push(withoutTime(line))
+      else if (signature) signature.push(line.slice(1))
+      else kept.push(withoutTime(line))
       continue
     }
-    closeMergetag()
+    closeHeld()
     const key = line.split(' ')[0]
-    skip = NOT_TEXT.includes(key)
-    if (key === 'mergetag') mergetag = [line.slice(key.length + 1)]
-    else if (!skip) kept.push(withoutTime(line))
+    const value = line.slice(key.length + 1)
+    if (key === 'mergetag') mergetag = [value]
+    else if (SIGNATURE_HEADERS.includes(key)) signature = [value]
+    else if (!(OBJECT_ID_HEADERS.includes(key) && isSha(value)))
+      kept.push(withoutTime(line))
   }
-  closeMergetag()
+  closeHeld()
   const body = type === 'tag' ? withoutTagSignature(message) : message
   return `${kept.join('\n')}\n\n${body}`
 }

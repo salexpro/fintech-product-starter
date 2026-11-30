@@ -697,6 +697,71 @@ describe('leak scan', () => {
       expect(output).not.toContain(`rule #2 in commit ${short(merge)}`)
     })
 
+    // A commit object written by hand, with header lines git never writes
+    const commitWithHeaders = (name: string, headers: string[]) => {
+      const head = git('rev-parse', 'HEAD')
+      const id = gitIn(
+        [
+          `tree ${git('rev-parse', 'HEAD^{tree}')}`,
+          `parent ${head}`,
+          `author ${stamp}`,
+          `committer ${stamp}`,
+          ...headers,
+          '',
+          'Merge',
+          '',
+        ].join('\n'),
+        'hash-object',
+        '-t',
+        'commit',
+        '-w',
+        '--stdin'
+      )
+      git('update-ref', `refs/heads/${name}`, id)
+      return id
+    }
+
+    it('reads a header line that holds more than an object id or a signature', () => {
+      const head = commit('docs: add a readme', { 'README.md': 'Hello\n' })
+      const held = (line: string) => [
+        `mergetag ${line}`,
+        ' type commit',
+        ' tag v1',
+        ` tagger ${stamp}`,
+        ' ',
+        ' msg',
+      ]
+      const commits = [
+        commitWithHeaders('a', held('object zebra crossing')),
+        commitWithHeaders('b', held(`object ${head} zebra crossing`)),
+        commitWithHeaders('c', [
+          `mergetag object ${head}`,
+          ' type commit',
+          ' tag v1',
+          ' gpgsig zebra crossing',
+          ' ',
+          ' msg',
+        ]),
+        commitWithHeaders('d', ['gpgsig zebra crossing']),
+        commitWithHeaders('e', ['gpgsig-sha256 zebra', ' crossing']),
+      ]
+      const { output } = scan(['--history'])
+      for (const id of commits)
+        expect(output).toContain(`rule #1 in commit ${short(id)}`)
+    })
+
+    it('leaves out a gpgsig header that has the shape of a signature', () => {
+      commit('docs: add a readme', { 'README.md': 'Hello\n' })
+      const signed = commitWithHeaders(
+        'signed',
+        block('PGP SIGNATURE', 'quokka')
+          .split('\n')
+          .map((line, index) => (index === 0 ? `gpgsig ${line}` : ` ${line}`))
+      )
+      const { output } = scan(['--history'])
+      expect(output).not.toContain(`commit ${short(signed)}`)
+    })
+
     it('leaves out a real signature that a merge commit holds', () => {
       denylist(PROBES)
       const head = commit('docs: add a readme', { 'README.md': 'Hello\n' })
