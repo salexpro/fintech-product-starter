@@ -142,8 +142,13 @@
 //     only in the weekly --history run.
 //   - Text inside compressed data (most images, PDF streams, zip-based
 //     documents) or drawn in an image. That is why binaries need a review.
-//   - Markup between the words of a term that spans lines, or more than
-//     16 tags between them.
+//   - Markup between the words of a term that is not read as a tag: a tag
+//     broken across lines inside its attributes (as Prettier writes a JSX
+//     element with its props on lines of their own), a tag whose
+//     attributes hold > (onClick={() => go()}) or run past 256
+//     characters, or a tag written escaped (\u003c/b\u003e, &lt;/b&gt;).
+//     Also more than 16 tags between two words. Tags on lines of their
+//     own, and a line break right after a tag's name, are read.
 //   - A word alone on a line of what has the shape of a signature at the
 //     end of a tag, since base64 can spell a word.
 //   - A term written some other way: split inside a word ("zeb ra"),
