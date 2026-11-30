@@ -1,0 +1,123 @@
+import type { TimelineDescription } from '../shared/timeline'
+import type { TransferDisplayState } from './display'
+import { TRANSFER_REASONS } from './reasons'
+import type { TransferKind, TransferRail } from './transfer'
+
+/**
+ * The story of a transfer in words for the customer: what to show for
+ * each move in the transitions log, and what to leave out.
+ *
+ * The log is written for staff. It holds reason codes, hold ids and
+ * what a provider answered. So a move is shown only when this file has
+ * words for it, and the words say nothing the customer should not
+ * read. A state this file does not know is left out.
+ */
+export interface TransferMove {
+  kind: TransferKind
+  rail: TransferRail
+  /** The state the transfer entered. */
+  toState: string
+  /** The reason code of the move, if any. */
+  reason: string | null
+}
+
+const step = (title: string, description?: string): TimelineDescription => ({
+  title,
+  ...(description ? { description } : {}),
+  tone: 'done',
+})
+
+const stopped = (title: string, description?: string): TimelineDescription => ({
+  ...step(title, description),
+  tone: 'failed',
+})
+
+// The same two words wherever a person is looking at a transfer
+const IN_REVIEW = step('In review')
+
+function describeDeposit(move: TransferMove): TimelineDescription | null {
+  switch (move.toState) {
+    case 'created':
+      return step('Deposit requested')
+    case 'submitted':
+      return step('Requested from your bank')
+    case 'pending':
+      return step('Your bank is moving the money')
+    case 'settled':
+      return step('Money arrived', 'It is in your available balance.')
+    case 'returned':
+      return stopped('Sent back by your bank')
+    case 'failed':
+      return stopped('Deposit not completed')
+    case 'parked':
+      // Parked is the product's own business, with one exception: a
+      // deposit the customer saw complete is now being looked at
+      return move.reason === TRANSFER_REASONS.late_return_uncovered
+        ? IN_REVIEW
+        : null
+    default:
+      return null
+  }
+}
+
+function describeWithdrawal(move: TransferMove): TimelineDescription | null {
+  switch (move.toState) {
+    case 'created':
+      return step(
+        'Withdrawal requested',
+        'The amount is set aside in your balance.'
+      )
+    case 'held':
+      return IN_REVIEW
+    case 'submitted':
+      return step(move.rail === 'bank' ? 'Sent to the bank' : 'Sent')
+    case 'settled':
+      return step('Money sent')
+    case 'returned':
+      return stopped(
+        'Sent back by the receiving bank',
+        'The money is in your available balance again.'
+      )
+    // One entry for both. A transfer a person refused after a hold
+    // reads the same as one a provider failed.
+    case 'rejected':
+    case 'failed':
+      return stopped(
+        'Withdrawal not completed',
+        'The money is in your available balance again.'
+      )
+    // `submitting` is a hand-over inside the product, and `parked` is
+    // for staff. Neither is the customer's to read.
+    default:
+      return null
+  }
+}
+
+/**
+ * What to show for one move, or null to leave it out. The tone is
+ * `done` for a step that went well and `failed` for one that ended the
+ * transfer. toneOfLatestStep then marks the step the transfer is at.
+ */
+export function describeTransferMove(
+  move: TransferMove
+): TimelineDescription | null {
+  return move.kind === 'deposit'
+    ? describeDeposit(move)
+    : describeWithdrawal(move)
+}
+
+/**
+ * The tone of the last step shown, given where the transfer stands.
+ * While it is under way that step is the one in progress. While a
+ * person is looking it waits for someone. Once the customer has their
+ * answer the step keeps the tone it has.
+ */
+export function toneOfLatestStep(
+  described: TimelineDescription,
+  shown: TransferDisplayState
+): TimelineDescription {
+  if (described.tone !== 'done') return described
+  if (shown === 'processing') return { ...described, tone: 'current' }
+  if (shown === 'in_review') return { ...described, tone: 'attention' }
+  return described
+}

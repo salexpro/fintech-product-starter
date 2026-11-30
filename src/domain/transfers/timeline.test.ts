@@ -1,0 +1,88 @@
+import { describe, expect, it } from 'vitest'
+
+import { TRANSFER_DISPLAY_STATES } from './display'
+import { TRANSFER_REASONS } from './reasons'
+import { STATES_BY_KIND } from './states'
+import { describeTransferMove, toneOfLatestStep } from './timeline'
+import { TRANSFER_KINDS, type TransferKind } from './transfer'
+
+const move = (
+  kind: TransferKind,
+  toState: string,
+  reason: string | null = null
+) => describeTransferMove({ kind, rail: 'bank', toState, reason })
+
+describe('the words for each move', () => {
+  it('cover the path a customer waits through', () => {
+    for (const state of ['created', 'submitted', 'pending', 'settled']) {
+      expect(move('deposit', state)).not.toBeNull()
+    }
+    for (const state of ['created', 'submitted', 'settled']) {
+      expect(move('withdrawal', state)).not.toBeNull()
+    }
+  })
+
+  it('leave out the hand-overs and the retry lane', () => {
+    expect(move('withdrawal', 'submitting')).toBeNull()
+    expect(
+      move('withdrawal', 'parked', 'PROVIDER_RETRIES_EXHAUSTED')
+    ).toBeNull()
+    expect(move('deposit', 'parked', 'STATUS_CHECKS_EXHAUSTED')).toBeNull()
+  })
+
+  it('say a held withdrawal is in review, and nothing about why', () => {
+    expect(move('withdrawal', 'held', 'SCREENING_AMOUNT_LIMIT')).toEqual({
+      title: 'In review',
+      tone: 'done',
+    })
+  })
+
+  it('tell a refusal after a review the same as any failure', () => {
+    expect(move('withdrawal', 'rejected', 'SCREENING_REJECTED')).toEqual(
+      move('withdrawal', 'failed', 'PROVIDER_REJECTED')
+    )
+  })
+
+  it('show a deposit that came back after it was spent as in review', () => {
+    expect(
+      move('deposit', 'parked', TRANSFER_REASONS.late_return_uncovered)
+    ).toMatchObject({ title: 'In review' })
+  })
+
+  it('leave out a state they do not know', () => {
+    for (const kind of TRANSFER_KINDS) {
+      expect(move(kind, 'a_state_added_next_year')).toBeNull()
+    }
+  })
+
+  it('never put a reason code into the words', () => {
+    for (const kind of TRANSFER_KINDS) {
+      for (const state of STATES_BY_KIND[kind]) {
+        const described = move(kind, state, 'SCREENING_RULE_17')
+        if (!described) continue
+        expect(JSON.stringify(described)).not.toMatch(/SCREENING|RULE|_/)
+      }
+    }
+  })
+})
+
+describe('the tone of the last step shown', () => {
+  const done = { title: 'Requested from your bank', tone: 'done' } as const
+
+  it('is under way while the transfer is processing', () => {
+    expect(toneOfLatestStep(done, 'processing').tone).toBe('current')
+  })
+
+  it('waits for someone while a person looks', () => {
+    expect(toneOfLatestStep(done, 'in_review').tone).toBe('attention')
+  })
+
+  it('stays as it is once the customer has their answer', () => {
+    for (const shown of TRANSFER_DISPLAY_STATES) {
+      if (shown === 'processing' || shown === 'in_review') continue
+      expect(toneOfLatestStep(done, shown).tone).toBe('done')
+    }
+    const failed = { title: 'Deposit not completed', tone: 'failed' } as const
+    expect(toneOfLatestStep(failed, 'processing').tone).toBe('failed')
+  })
+})

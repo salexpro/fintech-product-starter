@@ -1,0 +1,141 @@
+import { displayStateOf, type DisplayFacts } from './display'
+import type { TransferKind, TransferRail } from './transfer'
+
+/**
+ * What a customer is told when a transfer did not go through, and what
+ * they can do about it.
+ *
+ * The product stores a reason code for staff (reasons.ts). A customer
+ * gets one of a few public codes instead, and the interface turns the
+ * code into words with failureCopyFor. Two steps, so that a new
+ * internal reason can never reach a customer by accident: a reason
+ * this file does not know becomes the plainest code there is.
+ */
+export const TRANSFER_FAILURE_CODES = [
+  /** The bank sent the transfer back. */
+  'RETURNED',
+  /** The provider looked at the transfer and said no. */
+  'DECLINED',
+  /**
+   * It did not happen, and there is nothing more to say. Used for a
+   * transfer refused after a review, and for any reason not listed.
+   */
+  'NOT_COMPLETED',
+] as const
+export type TransferFailureCode = (typeof TRANSFER_FAILURE_CODES)[number]
+
+/** Stored reasons that have words of their own for the customer. */
+const PUBLIC_CODE_BY_REASON: Readonly<Record<string, TransferFailureCode>> = {
+  PROVIDER_REJECTED: 'DECLINED',
+}
+
+/**
+ * The code to send a customer for a transfer, or null when it has not
+ * failed.
+ *
+ * A returned transfer is always RETURNED. A failed one is DECLINED
+ * when the provider said no, and NOT_COMPLETED otherwise. A transfer a
+ * person refused after a hold is NOT_COMPLETED too, the same as a
+ * failure nobody can explain, so the words do not give the review
+ * away.
+ */
+export function failureCodeOf(facts: DisplayFacts): TransferFailureCode | null {
+  const shown = displayStateOf(facts)
+  if (shown === 'returned') return 'RETURNED'
+  if (shown !== 'failed') return null
+  if (facts.state === 'rejected') return 'NOT_COMPLETED'
+  const reason = facts.failureReason ?? ''
+  return Object.hasOwn(PUBLIC_CODE_BY_REASON, reason)
+    ? PUBLIC_CODE_BY_REASON[reason]
+    : 'NOT_COMPLETED'
+}
+
+/** What the customer can do next. */
+export const FAILURE_ACTIONS = [
+  /** Start the same kind of transfer again. */
+  'try_again',
+  /** Ask the people who can look at the account. */
+  'contact_support',
+] as const
+export type FailureAction = (typeof FAILURE_ACTIONS)[number]
+
+export interface FailureCopy {
+  /** What happened, in a few words. */
+  title: string
+  /** What it means for their money, and what to do. */
+  message: string
+  action: FailureAction
+}
+
+/** The words on the control for each action. */
+export const FAILURE_ACTION_LABELS: Record<
+  FailureAction,
+  Record<TransferKind, string>
+> = {
+  try_again: {
+    deposit: 'Start a new deposit',
+    withdrawal: 'Start a new withdrawal',
+  },
+  contact_support: {
+    deposit: 'Contact support',
+    withdrawal: 'Contact support',
+  },
+}
+
+// A deposit that fails leaves the balance as it was. A withdrawal that
+// fails gives back what it had set aside. Each message says so first,
+// because that is the question a person has.
+const NOTHING_ADDED = 'Nothing was added to your balance.'
+const MONEY_BACK = 'The money is in your available balance again.'
+
+const BANK_COPY: Record<
+  TransferKind,
+  Record<TransferFailureCode, FailureCopy>
+> = {
+  deposit: {
+    RETURNED: {
+      title: 'Your bank sent this deposit back',
+      message: `${NOTHING_ADDED} Your bank can tell you why. You can start a new deposit when you are ready.`,
+      action: 'try_again',
+    },
+    DECLINED: {
+      title: 'The bank did not accept this deposit',
+      message: `${NOTHING_ADDED} You can try again, or use another account.`,
+      action: 'try_again',
+    },
+    NOT_COMPLETED: {
+      title: 'This deposit could not be completed',
+      message: `${NOTHING_ADDED} Contact support if you would like to know more.`,
+      action: 'contact_support',
+    },
+  },
+  withdrawal: {
+    RETURNED: {
+      title: 'The receiving bank sent this withdrawal back',
+      message: `${MONEY_BACK} Check the account with your bank, then start a new withdrawal.`,
+      action: 'try_again',
+    },
+    DECLINED: {
+      title: 'The bank did not accept this withdrawal',
+      message: `${MONEY_BACK} You can try again, or use another account.`,
+      action: 'try_again',
+    },
+    NOT_COMPLETED: {
+      title: 'This withdrawal could not be completed',
+      message: `${MONEY_BACK} Contact support if you would like to know more.`,
+      action: 'contact_support',
+    },
+  },
+}
+
+/**
+ * The words for a failure. Every kind and code has an entry, and a
+ * test checks that none is missing.
+ */
+export function failureCopyFor(failure: {
+  kind: TransferKind
+  rail: TransferRail
+  code: TransferFailureCode
+}): FailureCopy {
+  return BANK_COPY[failure.kind][failure.code]
+}
