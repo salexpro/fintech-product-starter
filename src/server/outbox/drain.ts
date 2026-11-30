@@ -1,6 +1,6 @@
 import 'server-only'
 
-import { and, asc, eq, inArray, sql } from 'drizzle-orm'
+import { and, asc, eq, inArray, isNotNull, isNull, sql } from 'drizzle-orm'
 
 import {
   backoffDelayMs,
@@ -26,12 +26,21 @@ export interface DrainOptions {
   budgetMs: number
   /** Most events claimed at a time. */
   batchSize: number
-  /** A name for this worker, recorded on the events it claims. */
+  /**
+   * A name for this worker, recorded on the events it claims. Give each
+   * run its own. Two drains that run at once under one name can start
+   * each other's claims: only one of them gets to start an event, so
+   * nothing runs twice, but their counts are wrong.
+   */
   workerId: string
   handlers: HandlerRegistry
-  /** Attempts before an event is marked dead. */
+  /** Handler runs before an event is marked dead. */
   maxAttempts?: number
-  /** Age at which a claim is taken to be abandoned. */
+  /**
+   * How long a claim can go without a running handler holding its row
+   * before another drain takes it back. Counted from the claim while
+   * the handler has not started, and from the start of the run after.
+   */
   staleClaimMs?: number
   backoff?: BackoffOptions
   /** Source of jitter, from 0 to 1. Tests pass a fixed value. */
@@ -51,7 +60,11 @@ export interface DrainResult {
   released: number
   /** Claims another worker had taken over by the time this one got there. */
   lost: number
-  /** Stale claims of other workers that this run put back in the queue. */
+  /**
+   * Stale claims of other workers that this run put back in the queue:
+   * runs whose worker stopped responding, and claims whose handler never
+   * started.
+   */
   reclaimed: number
   /** True when the emergency stop was on. */
   stopped: boolean
@@ -85,12 +98,15 @@ const describeError = (error: unknown) =>
   ).slice(0, 500)
 
 /**
- * Puts back claims whose worker has gone quiet, then claims a batch.
+ * Puts back stale claims, then claims a batch.
  *
  * Only the first unfinished event of an aggregate can be claimed, which
  * is what keeps an aggregate's events in order across workers. FOR
  * UPDATE SKIP LOCKED lets several drains run this at once without
  * waiting on each other or claiming the same row.
+ *
+ * Claiming is not an attempt. The attempt is counted by start(), when
+ * the handler of the event is about to run.
  */
 async function claim(
   db: Db,
@@ -104,22 +120,38 @@ async function claim(
 ) {
   return withTx(db, async (tx) => {
     // A handler that is still running holds a lock on its event row, so
-    // SKIP LOCKED leaves its claim alone however old it is.
+    // SKIP LOCKED leaves its claim alone however old it is. The other
+    // claims of its batch are not locked while they wait their turn.
+    //
+    // - A claim whose handler never started goes back as it was. No
+    //   attempt was counted for it, so it is never marked dead here.
+    // - A run that started and then lost its worker has used its
+    //   attempt, and the event is dead if that was the last one.
+    //
+    // A run starts after its claim, so the claimed_at test holds for
+    // started runs too, and it lets the claimed index do the work.
     const reclaimed = await tx.execute<{ id: string; status: string }>(sql`
+      WITH stale AS (
+        SELECT s.id, s.started_at IS NOT NULL AS started
+          FROM outbox_events s
+         WHERE s.status = 'processing'
+           AND s.claimed_at < now() - ${options.staleClaimMs} * interval '1 millisecond'
+           AND (s.started_at IS NULL
+                OR s.started_at < now() - ${options.staleClaimMs} * interval '1 millisecond')
+           FOR UPDATE SKIP LOCKED
+      )
       UPDATE outbox_events e
-         SET status = CASE WHEN e.attempts >= ${options.maxAttempts}
+         SET status = CASE WHEN stale.started AND e.attempts >= ${options.maxAttempts}
                            THEN 'dead' ELSE 'pending' END,
              next_attempt_at = now(),
-             last_error = 'The worker ' || e.claimed_by || ' stopped responding',
+             last_error = CASE WHEN stale.started
+                               THEN 'The worker ' || e.claimed_by || ' stopped responding'
+                               ELSE e.last_error END,
              claimed_by = NULL,
-             claimed_at = NULL
-       WHERE e.id IN (
-               SELECT s.id
-                 FROM outbox_events s
-                WHERE s.status = 'processing'
-                  AND s.claimed_at < now() - ${options.staleClaimMs} * interval '1 millisecond'
-                  FOR UPDATE SKIP LOCKED
-             )
+             claimed_at = NULL,
+             started_at = NULL
+        FROM stale
+       WHERE e.id = stale.id
       RETURNING e.id::text AS id, e.status
     `)
     for (const row of reclaimed.rows) {
@@ -156,8 +188,7 @@ async function claim(
       UPDATE outbox_events e
          SET status = 'processing',
              claimed_by = ${options.workerId},
-             claimed_at = now(),
-             attempts = e.attempts + 1
+             claimed_at = now()
         FROM due
        WHERE e.id = due.id
       RETURNING e.id::text AS id
@@ -197,15 +228,53 @@ async function auditDead(tx: Tx, id: bigint) {
   })
 }
 
-/** This worker's claim on a row, as a WHERE clause. */
+/**
+ * This worker's claim on a row whose handler has not started, as a
+ * WHERE clause. start() sets started_at, so a claim can start once.
+ */
+const waitingForMe = (row: ClaimedRow, workerId: string) =>
+  and(
+    eq(outboxEvents.id, row.id),
+    eq(outboxEvents.status, 'processing'),
+    eq(outboxEvents.claimedBy, workerId),
+    isNull(outboxEvents.startedAt)
+  )
+
+/** This worker's run of a row, once start() has counted it, as a WHERE clause. */
 const stillMine = (row: ClaimedRow, workerId: string) =>
   and(
     eq(outboxEvents.id, row.id),
     eq(outboxEvents.status, 'processing'),
     eq(outboxEvents.claimedBy, workerId),
-    // The attempt count changes when someone else claims it again
+    isNotNull(outboxEvents.startedAt),
+    // The attempt count changes each time a run starts, so this no
+    // longer matches once someone else has started the event again
     eq(outboxEvents.attempts, row.attempts)
   )
+
+/**
+ * Counts the attempt and marks the run started, in a statement of its
+ * own that commits before the handler's transaction opens. A handler
+ * that kills its worker rolls back only its own transaction, so its
+ * attempt stays counted, and an event that kills every worker that runs
+ * it still ends up dead. Returns the row as it now is, or nothing when
+ * the claim is no longer this worker's.
+ */
+async function start(
+  db: Db,
+  row: ClaimedRow,
+  workerId: string
+): Promise<ClaimedRow | undefined> {
+  const [started] = await db
+    .update(outboxEvents)
+    .set({
+      attempts: sql`${outboxEvents.attempts} + 1`,
+      startedAt: sql`now()`,
+    })
+    .where(waitingForMe(row, workerId))
+    .returning()
+  return started
+}
 
 const toEvent = (row: ClaimedRow): OutboxEvent => ({
   id: row.id,
@@ -227,12 +296,16 @@ const toEvent = (row: ClaimedRow): OutboxEvent => ({
  * event being marked done commit together, so an event's effects are
  * applied once even when two workers end up with the same event.
  *
+ * - An attempt is counted when its handler starts, in a commit of its
+ *   own, not when the event is claimed.
  * - A handler that throws is retried later, with a wait that grows per
  *   attempt, and the event is marked `dead` after `maxAttempts`.
  * - A dead event holds back the later events of its aggregate until an
  *   operator requeues it, so steps never run out of order.
- * - A claim older than `staleClaimMs` whose worker is gone is put back
- *   in the queue.
+ * - A claim that no running handler has held for `staleClaimMs` is put
+ *   back in the queue. If its handler never started, it goes back with
+ *   no attempt used and is never marked dead for it. If the handler
+ *   started and its worker stopped responding, the attempt counts.
  * - The `outbox_paused` switch stops every drain. A switch per event
  *   type stops one handler.
  * - Event types with no registered handler are left alone.
@@ -293,25 +366,31 @@ export async function drain(
 
     for (const [index, row] of batch.rows.entries()) {
       if (Date.now() >= deadline) {
-        result.released += await release(
-          db,
-          batch.rows.slice(index),
-          settings.workerId
-        )
+        const rest = batch.rows.slice(index)
+        const released = await release(db, rest, settings.workerId)
+        result.released += released
+        // The others were taken over while a slow handler ran
+        result.lost += rest.length - released
         result.outOfTime = true
         break
       }
 
-      const outcome = await handle(db, row, options, settings.workerId)
+      const started = await start(db, row, settings.workerId)
+      if (!started) {
+        result.lost += 1
+        continue
+      }
+
+      const outcome = await handle(db, started, options, settings.workerId)
       if (outcome === 'done') {
         result.done += 1
       } else if (outcome === 'lost') {
         result.lost += 1
       } else {
-        const next = await fail(db, row, outcome.error, {
+        const next = await fail(db, started, outcome.error, {
           workerId: settings.workerId,
           maxAttempts: settings.maxAttempts,
-          delayMs: backoffDelayMs(row.attempts, random(), backoff),
+          delayMs: backoffDelayMs(started.attempts, random(), backoff),
         })
         if (next === 'dead') result.dead += 1
         else if (next === 'retry') result.retried += 1
@@ -335,8 +414,8 @@ async function handle(
 
   try {
     return await withTx(db, async (tx) => {
-      // Lock the row and check the claim is still this worker's. If the
-      // claim went stale and someone else took the event, leave it.
+      // Lock the row and check the run is still this worker's. If the
+      // run went stale and someone else took the event, leave it.
       const [current] = await tx
         .select({ id: outboxEvents.id })
         .from(outboxEvents)
@@ -357,6 +436,7 @@ async function handle(
           processedAt: new Date(),
           claimedBy: null,
           claimedAt: null,
+          startedAt: null,
           lastError: null,
         })
         .where(eq(outboxEvents.id, row.id))
@@ -384,6 +464,7 @@ async function fail(
         lastError: describeError(error),
         claimedBy: null,
         claimedAt: null,
+        startedAt: null,
       })
       .where(stillMine(row, options.workerId))
       .returning({ id: outboxEvents.id })
@@ -394,7 +475,11 @@ async function fail(
   })
 }
 
-/** Gives claimed events back without counting the claim as an attempt. */
+/**
+ * Gives back claims whose handler has not started. No attempt was
+ * counted for them, so there is nothing to undo. Returns how many were
+ * still this worker's to give back.
+ */
 async function release(db: Db, rows: ClaimedRow[], workerId: string) {
   let released = 0
   for (const row of rows) {
@@ -402,11 +487,10 @@ async function release(db: Db, rows: ClaimedRow[], workerId: string) {
       .update(outboxEvents)
       .set({
         status: 'pending',
-        attempts: sql`${outboxEvents.attempts} - 1`,
         claimedBy: null,
         claimedAt: null,
       })
-      .where(stillMine(row, workerId))
+      .where(waitingForMe(row, workerId))
       .returning({ id: outboxEvents.id })
     released += updated.length
   }

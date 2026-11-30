@@ -1,18 +1,25 @@
 import { asc, eq, inArray, sql } from 'drizzle-orm'
 import { randomUUID } from 'node:crypto'
+import type { PoolClient } from 'pg'
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest'
 
 import {
+  DEFAULT_MAX_ATTEMPTS,
   handlerPausedSwitch,
   OUTBOX_PAUSED_SWITCH,
 } from '~domain/outbox/events'
-import { withTx, type Tx } from '~server/db/client'
+import { createDb, createPool, withTx, type Tx } from '~server/db/client'
 import { auditLog, outboxEvents, systemSwitches } from '~server/db/schema'
 import { isSwitchOn, setSwitch } from '~server/system/switches'
 import { createTestDb, type TestDb } from '~test/setup/test-db'
 
 import { append } from './append'
-import { drain, lockAggregate, type DrainOptions } from './drain'
+import {
+  drain,
+  lockAggregate,
+  type DrainOptions,
+  type DrainResult,
+} from './drain'
 import { eventIdFor, uuidV5 } from './event-id'
 import {
   createHandlerRegistry,
@@ -137,6 +144,48 @@ const untilSomeoneWaitsForALock = async () => {
     await new Promise((resolve) => setTimeout(resolve, 10))
   }
   throw new Error('No session is waiting for an advisory lock')
+}
+
+/** Sets how many runs an event has used, as if earlier ones had failed. */
+const setAttempts = (eventId: string, attempts: number) =>
+  t.db
+    .update(outboxEvents)
+    .set({ attempts })
+    .where(eq(outboxEvents.eventId, eventId))
+
+/** The audit rows about one event. */
+const auditsOf = (eventId: string) =>
+  t.db.select().from(auditLog).where(eq(auditLog.entityId, eventId))
+
+/**
+ * A pool of its own for a worker the test will stop. Errors on its
+ * connections are expected once the test ends them, so they are ignored
+ * instead of failing the run.
+ */
+const workerPool = (max: number) => {
+  const pool = createPool(t.url, { max, connectionTimeoutMillis: 10_000 })
+  pool.on('connect', (client) => client.on('error', () => {}))
+  return { pool, db: createDb(pool) }
+}
+
+const backendPid = async (tx: Tx) => {
+  const { rows } = await tx.execute<{ pid: number }>(
+    sql`SELECT pg_backend_pid() AS pid`
+  )
+  return rows[0].pid
+}
+
+/**
+ * Ends a worker's connection the way a platform that stops a function
+ * does: the session goes away and its transaction rolls back. Waits
+ * until the session has ended.
+ */
+const kill = async (pid: number) => {
+  const { rows } = await t.pool.query<{ ended: boolean }>(
+    'SELECT pg_terminate_backend($1, 5000) AS ended',
+    [pid]
+  )
+  expect(rows[0].ended).toBe(true)
 }
 
 describe('append', () => {
@@ -518,14 +567,216 @@ describe('drain', () => {
     })
   })
 
+  it('does not cost a waiting batch-mate an attempt while its worker is slow', async () => {
+    await step('slow', 1)
+    const mate = await step('mate', 1)
+    await setAttempts(mate.eventId, 7)
+    let release!: () => void
+    const gate = new Promise<void>((resolve) => (release = resolve))
+    let started!: () => void
+    const running = new Promise<void>((resolve) => (started = resolve))
+
+    // w1 claims both and its first handler hangs. The other event waits
+    // for its turn, and nothing holds its row
+    const slow = drain(
+      t.db,
+      options(
+        'w1',
+        async (tx, event) => {
+          if (event.aggregateId === 'slow') {
+            started()
+            await gate
+          }
+          await record('w1')(tx, event)
+        },
+        { batchSize: 2 }
+      )
+    )
+    await running
+
+    // Every claim is stale to w2. The running handler holds its row. The
+    // waiting event never started, so it comes back with its last
+    // attempt unused, and w2 runs it
+    const other = await drain(
+      t.db,
+      options('w2', record('w2'), { staleClaimMs: 0 })
+    )
+    expect(other).toMatchObject({ reclaimed: 1, claimed: 1, done: 1 })
+    expect(await eventRow(mate.eventId)).toMatchObject({
+      status: 'done',
+      attempts: 8,
+    })
+    expect(await auditsOf(mate.eventId)).toEqual([])
+
+    // w1 finishes its handler, then finds the other event taken over
+    release()
+    expect(await slow).toMatchObject({ claimed: 2, done: 1, lost: 1 })
+    expect((await handled()).map((row) => row.aggregate_id)).toEqual([
+      'mate',
+      'slow',
+    ])
+  })
+
+  it('does not cost a batch-mate an attempt when a slow handler outlasts the budget', async () => {
+    await step('overrun', 1)
+    const mate = await step('left', 1)
+    let release!: () => void
+    const gate = new Promise<void>((resolve) => (release = resolve))
+    let started!: () => void
+    const running = new Promise<void>((resolve) => (started = resolve))
+
+    const slow = drain(
+      t.db,
+      options(
+        'w1',
+        async (tx, event) => {
+          if (event.aggregateId === 'overrun') {
+            started()
+            await gate
+          }
+          await record('w1')(tx, event)
+        },
+        { batchSize: 2, budgetMs: 300 }
+      )
+    )
+    await running
+
+    // w2 takes over the event that w1 has not started
+    expect(
+      await drain(t.db, options('w2', record('w2'), { staleClaimMs: 0 }))
+    ).toMatchObject({ reclaimed: 1, done: 1 })
+
+    // w1's budget runs out while its handler hangs. When the handler
+    // returns there is nothing left to give back
+    await new Promise((resolve) => setTimeout(resolve, 400))
+    release()
+    expect(await slow).toMatchObject({
+      claimed: 2,
+      done: 1,
+      released: 0,
+      lost: 1,
+      outOfTime: true,
+    })
+    expect(await eventRow(mate.eventId)).toMatchObject({
+      status: 'done',
+      attempts: 1,
+    })
+  })
+
+  it('gives back the untouched claims of a worker stopped between events', async () => {
+    await step('first', 1)
+    const mate = await step('second', 1)
+    await setAttempts(mate.eventId, 7)
+
+    // w1 has one connection, and the test takes it as soon as w1 is done
+    // with the first event. So w1 stops before it starts the second, as
+    // an invocation frozen or killed there would
+    const w1 = workerPool(1)
+    let stopped!: (client: PoolClient) => void
+    const between = new Promise<PoolClient>((resolve) => (stopped = resolve))
+    const frozen = drain(
+      w1.db,
+      options(
+        'w1',
+        async (tx, event) => {
+          await record('w1')(tx, event)
+          if (event.aggregateId === 'first')
+            void w1.pool.connect().then(stopped)
+        },
+        { batchSize: 2 }
+      )
+    )
+    const held = await between
+
+    // The second event never started, so it comes back with its last
+    // attempt unused
+    expect(
+      await drain(t.db, options('w2', record('w2'), { staleClaimMs: 0 }))
+    ).toMatchObject({ reclaimed: 1, claimed: 1, done: 1 })
+    expect(await eventRow(mate.eventId)).toMatchObject({
+      status: 'done',
+      attempts: 8,
+    })
+    expect(await auditsOf(mate.eventId)).toEqual([])
+
+    // If w1 comes back, the second event is no longer its own
+    held.release()
+    expect(await frozen).toMatchObject({ claimed: 2, done: 1, lost: 1 })
+    expect((await handled()).map((row) => row.aggregate_id)).toEqual([
+      'first',
+      'second',
+    ])
+    await w1.pool.end()
+  })
+
+  it('counts the run of a worker killed mid-handler, and not its batch-mate', async () => {
+    const crashed = await step('crash', 1)
+    const mate = await step('behind', 1)
+    const w1 = workerPool(2)
+    let wake!: () => void
+    const gate = new Promise<void>((resolve) => (wake = resolve))
+    let started!: (pid: number) => void
+    const running = new Promise<number>((resolve) => (started = resolve))
+
+    const doomed = drain(
+      w1.db,
+      options(
+        'w1',
+        async (tx, event) => {
+          if (event.aggregateId === 'crash') {
+            started(await backendPid(tx))
+            await gate
+          }
+          await record('w1')(tx, event)
+        },
+        { batchSize: 2 }
+      )
+    )
+
+    // The platform stops w1 in the middle of the handler: its connection
+    // drops and the handler's transaction rolls back
+    await kill(await running)
+
+    expect(await drain(t.db, sweeper('w2'))).toMatchObject({
+      reclaimed: 2,
+      claimed: 0,
+    })
+    // The run that started counts. The event behind it never started
+    expect(await eventRow(crashed.eventId)).toMatchObject({
+      status: 'pending',
+      attempts: 1,
+      lastError: 'The worker w1 stopped responding',
+    })
+    expect(await eventRow(mate.eventId)).toMatchObject({
+      status: 'pending',
+      attempts: 0,
+      lastError: null,
+    })
+
+    expect(await drain(t.db, options('w3'))).toMatchObject({ done: 2 })
+    expect(await eventRow(crashed.eventId)).toMatchObject({ attempts: 2 })
+    expect(await eventRow(mate.eventId)).toMatchObject({ attempts: 1 })
+
+    // Had w1 only been frozen, it wakes up to find both events gone
+    wake()
+    expect(await doomed).toMatchObject({ claimed: 2, done: 0, lost: 2 })
+    expect((await handled()).map((row) => row.aggregate_id)).toEqual([
+      'crash',
+      'behind',
+    ])
+    await w1.pool.end()
+  })
+
   it('marks a reclaimed event dead when its attempts are used up', async () => {
     const { eventId } = await step('a', 1)
+    // w-crashed died while its handler ran
     await t.db
       .update(outboxEvents)
       .set({
         status: 'processing',
         claimedBy: 'w-crashed',
         claimedAt: sql`now() - interval '10 minutes'`,
+        startedAt: sql`now() - interval '10 minutes'`,
         attempts: 3,
       })
       .where(eq(outboxEvents.eventId, eventId))
@@ -541,6 +792,82 @@ describe('drain', () => {
       lastError: 'The worker w-crashed stopped responding',
     })
     expect(await handled()).toEqual([])
+  })
+
+  it('marks an event that kills every worker dead, and not the event behind it', async () => {
+    const poison = await step('poison', 1)
+    const mate = await step('bystander', 1)
+    const workers = workerPool(12)
+    const wake: Array<() => void> = []
+    const frozen: Array<Promise<DrainResult>> = []
+
+    // Each worker takes back what the one before it left, claims both
+    // events again and is killed in the handler of the first
+    for (let attempt = 1; attempt <= DEFAULT_MAX_ATTEMPTS; attempt += 1) {
+      const worker = `w${attempt}`
+      let started!: (pid: number) => void
+      const running = new Promise<number>((resolve) => (started = resolve))
+      const gate = new Promise<void>((resolve) => wake.push(resolve))
+      frozen.push(
+        drain(
+          workers.db,
+          options(
+            worker,
+            async (tx, event) => {
+              if (event.aggregateId === 'poison') {
+                started(await backendPid(tx))
+                await gate
+              }
+              await record(worker)(tx, event)
+            },
+            { batchSize: 2, staleClaimMs: 0 }
+          )
+        )
+      )
+      await kill(await running)
+      expect(await eventRow(poison.eventId)).toMatchObject({
+        attempts: attempt,
+      })
+    }
+
+    // The last run used the last attempt
+    expect(await drain(t.db, sweeper('w-sweep'))).toMatchObject({
+      reclaimed: 2,
+    })
+    expect(await eventRow(poison.eventId)).toMatchObject({
+      status: 'dead',
+      attempts: DEFAULT_MAX_ATTEMPTS,
+      lastError: `The worker w${DEFAULT_MAX_ATTEMPTS} stopped responding`,
+    })
+    const audit = await auditsOf(poison.eventId)
+    expect(audit).toHaveLength(1)
+    expect(audit[0]).toMatchObject({
+      action: 'outbox.event.dead',
+      severity: 'high',
+    })
+
+    // The event behind it never started, so it has every attempt left
+    expect(await eventRow(mate.eventId)).toMatchObject({
+      status: 'pending',
+      attempts: 0,
+    })
+    expect(await auditsOf(mate.eventId)).toEqual([])
+    expect(await drain(t.db, options('w-next'))).toMatchObject({ done: 1 })
+    expect(await eventRow(mate.eventId)).toMatchObject({
+      status: 'done',
+      attempts: 1,
+    })
+
+    // Workers that were only frozen wake up and find nothing of theirs
+    for (const resolve of wake) resolve()
+    const results = await Promise.all(frozen)
+    expect(
+      results.every((result) => result.done === 0 && result.lost === 2)
+    ).toBe(true)
+    expect((await handled()).map((row) => row.aggregate_id)).toEqual([
+      'bystander',
+    ])
+    await workers.pool.end()
   })
 
   it('applies an event once when a slow worker and its replacement both have it', async () => {

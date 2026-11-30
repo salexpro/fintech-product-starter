@@ -38,11 +38,20 @@ export const outboxEvents = pgTable(
       .notNull()
       .default({}),
     status: text('status').$type<OutboxStatus>().notNull().default('pending'),
-    /** Times a worker has claimed it. */
+    /**
+     * Times a handler run has started. A run is counted just before its
+     * transaction opens, in a commit of its own, so a run that kills its
+     * worker still counts. Being claimed is not an attempt.
+     */
     attempts: integer('attempts').notNull().default(0),
     nextAttemptAt: timestamptz('next_attempt_at').notNull().defaultNow(),
     claimedBy: text('claimed_by'),
     claimedAt: timestamptz('claimed_at'),
+    /**
+     * When the handler run of the current claim started. Null while the
+     * event is claimed but its handler has not started yet.
+     */
+    startedAt: timestamptz('started_at'),
     lastError: text('last_error'),
     createdAt: timestamptz('created_at').notNull().defaultNow(),
     processedAt: timestamptz('processed_at'),
@@ -54,6 +63,11 @@ export const outboxEvents = pgTable(
     check(
       'outbox_events_claim_check',
       sql`(${table.status} = 'processing') = (${table.claimedBy} is not null and ${table.claimedAt} is not null)`
+    ),
+    // A handler run can only be under way for a claimed event
+    check(
+      'outbox_events_started_check',
+      sql`${table.startedAt} is null or ${table.status} = 'processing'`
     ),
     // What a drain scans for work
     index('outbox_events_due_idx')

@@ -5,7 +5,7 @@
 export const OUTBOX_STATUSES = [
   /** Waiting for a drain, or for its next attempt. */
   'pending',
-  /** Claimed by a worker. */
+  /** Claimed by a worker, waiting for its handler or in its handler. */
   'processing',
   /** Handled. */
   'done',
@@ -14,10 +14,18 @@ export const OUTBOX_STATUSES = [
 ] as const
 export type OutboxStatus = (typeof OUTBOX_STATUSES)[number]
 
-/** A failing event is tried this many times before it is marked dead. */
+/**
+ * A failing event is tried this many times before it is marked dead. An
+ * attempt is a handler run that started, whether it failed or its worker
+ * stopped during it.
+ */
 export const DEFAULT_MAX_ATTEMPTS = 8
 
-/** A claim older than this belongs to a worker that is presumed gone. */
+/**
+ * How long a claim can go without a running handler holding it before
+ * another drain takes it back. Its attempt counts only if its handler
+ * had started.
+ */
 export const STALE_CLAIM_MS = 2 * 60_000
 
 /** Turns every drain off. */

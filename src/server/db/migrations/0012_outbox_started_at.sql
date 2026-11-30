@@ -1,0 +1,8 @@
+-- An attempt is counted when its handler run starts, not when the event
+-- is claimed. started_at tells the two apart: null while a claimed event
+-- waits for its turn, set once its handler has started.
+-- Claims made before this migration have no started_at, so the reclaim
+-- treats them as never started. The old claim had already counted their
+-- attempt, so nothing is lost and no row needs to be filled in.
+ALTER TABLE "outbox_events" ADD COLUMN "started_at" timestamp with time zone;--> statement-breakpoint
+ALTER TABLE "outbox_events" ADD CONSTRAINT "outbox_events_started_check" CHECK ("outbox_events"."started_at" is null or "outbox_events"."status" = 'processing');
