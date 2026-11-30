@@ -1,0 +1,404 @@
+import { spawnSync } from 'node:child_process'
+import {
+  mkdirSync,
+  mkdtempSync,
+  rmSync,
+  symlinkSync,
+  writeFileSync,
+} from 'node:fs'
+import { tmpdir } from 'node:os'
+import { dirname, join } from 'node:path'
+import { fileURLToPath } from 'node:url'
+import { afterEach, beforeEach, describe, expect, it } from 'vitest'
+
+// Runs scripts/leak-scan.mjs against throwaway repositories with a
+// made-up denylist. The real denylist is never read: LEAK_DENYLIST_FILE
+// points at the fake one, and HOME at the temporary directory too.
+
+const SCRIPT = fileURLToPath(new URL('./leak-scan.mjs', import.meta.url))
+const ZERO = '0'.repeat(40)
+
+// Invented terms: rule #1, rule #2 and rule #3
+const DENYLIST = [
+  '# terms for the tests',
+  'zebra crossing',
+  'quokka',
+  're:^wombat-[0-9]{3}$',
+].join('\n')
+
+type Files = Record<string, string | Buffer | null>
+
+let root: string
+let repo: string
+let env: NodeJS.ProcessEnv
+
+const run = (cmd: string, args: string[], input = '') =>
+  spawnSync(cmd, args, { cwd: repo, env, input })
+
+const git = (...args: string[]) => {
+  const result = run('git', args)
+  if (result.status !== 0)
+    throw new Error(`git ${args[0]} failed: ${result.stderr}`)
+  return result.stdout.toString().trim()
+}
+
+const write = (files: Files) => {
+  for (const [path, content] of Object.entries(files)) {
+    const file = join(repo, path)
+    if (content === null) {
+      rmSync(file)
+      continue
+    }
+    mkdirSync(dirname(file), { recursive: true })
+    writeFileSync(file, content)
+  }
+}
+
+const commit = (message: string, files: Files = {}, ...extra: string[]) => {
+  write(files)
+  git('add', '-A')
+  git(
+    'commit',
+    '-q',
+    '--allow-empty',
+    '--cleanup=verbatim',
+    '-m',
+    message,
+    ...extra
+  )
+  return git('rev-parse', 'HEAD')
+}
+
+const scan = (args: string[] = [], stdin = '') => {
+  const result = run(process.execPath, [SCRIPT, ...args], stdin)
+  return {
+    status: result.status,
+    output: `${result.stdout}${result.stderr}`,
+  }
+}
+
+// One line of what git writes to a pre-push hook
+const push = (
+  localRef: string,
+  local: string,
+  remoteRef: string,
+  remote: string
+) => `${localRef} ${local} ${remoteRef} ${remote}\n`
+
+const short = (sha: string) => sha.slice(0, 10)
+
+// Starts with a NUL byte, so the scan treats it as binary
+const image = (text = '') =>
+  Buffer.concat([
+    Buffer.from([0x89, 0x50, 0x4e, 0x47, 0, 0, 0, 0x0d]),
+    Buffer.from(text),
+  ])
+
+beforeEach(() => {
+  root = mkdtempSync(join(tmpdir(), 'leak-scan-'))
+  repo = join(root, 'repo')
+  mkdirSync(repo)
+  writeFileSync(join(root, 'denylist.txt'), DENYLIST)
+  // Only what the scan and git need, so nothing from the shell running the
+  // tests (a real denylist, GIT_DIR in a hook) reaches them
+  env = {
+    NODE_ENV: 'test',
+    PATH: process.env.PATH,
+    HOME: root,
+    LEAK_DENYLIST: '',
+    LEAK_DENYLIST_FILE: join(root, 'denylist.txt'),
+    GIT_CONFIG_GLOBAL: join(root, 'gitconfig'),
+    GIT_CONFIG_NOSYSTEM: '1',
+    GIT_AUTHOR_NAME: 'Test',
+    GIT_AUTHOR_EMAIL: 'test@example.com',
+    GIT_COMMITTER_NAME: 'Test',
+    GIT_COMMITTER_EMAIL: 'test@example.com',
+  }
+  git('init', '-q', '-b', 'main')
+})
+
+afterEach(() => {
+  rmSync(root, { recursive: true, force: true })
+})
+
+describe('leak scan', () => {
+  it('passes a clean repository', () => {
+    commit('docs: add a readme', { 'README.md': 'Hello\n' })
+    const { status, output } = scan()
+    expect(status).toBe(0)
+    expect(output).toMatch(/leak-scan: clean \(1 commits/)
+  })
+
+  it('fails closed without a denylist', () => {
+    commit('docs: add a readme', { 'README.md': 'Hello\n' })
+    rmSync(join(root, 'denylist.txt'))
+    const { status, output } = scan()
+    expect(status).toBe(2)
+    expect(output).toMatch(/no denylist found/)
+  })
+
+  it('scans what is committed, not the copy on disk', () => {
+    const sha = commit('docs: add notes', { 'notes.md': 'zebra crossing\n' })
+    write({ 'notes.md': 'nothing to see\n' })
+    const { status, output } = scan()
+    expect(status).toBe(1)
+    expect(output).toContain(`rule #1 in notes.md:1 in commit ${short(sha)}`)
+  })
+
+  it('scans a branch pushed while another one is checked out', () => {
+    const base = commit('docs: add a readme', { 'README.md': 'Hello\n' })
+    git('remote', 'add', 'origin', 'https://example.invalid/repo.git')
+    git('update-ref', 'refs/remotes/origin/main', base)
+    git('checkout', '-q', '-b', 'feature')
+    const feature = commit('docs: add notes', { 'notes.md': 'quokka\n' })
+    git('checkout', '-q', 'main')
+
+    // main has nothing to push and a clean tree
+    expect(scan().status).toBe(0)
+
+    const { status, output } = scan(
+      ['--pre-push', 'origin'],
+      push('refs/heads/feature', feature, 'refs/heads/feature', ZERO)
+    )
+    expect(status).toBe(1)
+    expect(output).toContain(
+      `rule #2 in notes.md:1 in commit ${short(feature)}`
+    )
+  })
+
+  it("finds a term that only an older commit's blob holds", () => {
+    const base = commit('docs: add a readme', { 'README.md': 'Hello\n' })
+    const added = commit('docs: add notes', { 'notes.md': 'quokka\n' })
+    commit('docs: remove notes', { 'notes.md': null })
+
+    const range = scan(['--range', `${base}..HEAD`])
+    expect(range.status).toBe(1)
+    expect(range.output).toContain(
+      `rule #2 in notes.md:1 in commit ${short(added)}`
+    )
+    expect(scan(['--history']).status).toBe(1)
+  })
+
+  it("finds a term in an older commit's path and keeps the path out of the output", () => {
+    const base = commit('docs: add a readme', { 'README.md': 'Hello\n' })
+    const added = commit('docs: add notes', {
+      'docs/Zebra-Crossing.md': 'Hello\n',
+    })
+    commit('docs: rename the notes', {
+      'docs/Zebra-Crossing.md': null,
+      'docs/notes.md': 'Hello\n',
+    })
+
+    const { status, output } = scan(['--range', `${base}..HEAD`])
+    expect(status).toBe(1)
+    expect(output).toMatch(
+      new RegExp(
+        `rule #1 in path \\[redacted [0-9a-f]{12}\\] in commit ${short(added)}`
+      )
+    )
+    expect(output).not.toMatch(/zebra/i)
+  })
+
+  it('matches a term wrapped across lines or split by several separators', () => {
+    commit('docs: add notes', {
+      'wrapped.md': 'We met at the zebra\ncrossing on Monday.\n',
+      'dashes.md': 'zebra -- crossing\n',
+      'comma.md': 'zebra,  crossing\n',
+      'far.md': 'A zebra, and much later on the road, a crossing.\n',
+    })
+    const { status, output } = scan()
+    expect(status).toBe(1)
+    expect(output).toContain('rule #1 in wrapped.md:1')
+    expect(output).toContain('rule #1 in dashes.md:1')
+    expect(output).toContain('rule #1 in comma.md:1')
+    expect(output).not.toContain('far.md')
+  })
+
+  it('reads full-width letters and ignores zero-width characters', () => {
+    commit('docs: add notes', {
+      'wide.md': 'ｚｅｂｒａ crossing\n',
+      'hidden.md': 'quo​kka\n',
+    })
+    const { output } = scan()
+    expect(output).toContain('rule #1 in wide.md:1')
+    expect(output).toContain('rule #2 in hidden.md:1')
+  })
+
+  it('anchors a regex rule at each line', () => {
+    commit('docs: add notes', {
+      'own-line.md': 'Intro\nwombat-123\n',
+      'inline.md': 'a wombat-123 here\n',
+    })
+    const { output } = scan()
+    expect(output).toContain('rule #3 in own-line.md:2')
+    expect(output).not.toContain('inline.md')
+  })
+
+  it('reads a whole message, even after a 0x1E byte', () => {
+    const sha = commit('docs: add a readme\n\nSee\x1ethe quokka', {
+      'README.md': 'Hello\n',
+    })
+    const { status, output } = scan()
+    expect(status).toBe(1)
+    expect(output).toContain(`rule #2 in commit ${short(sha)}`)
+  })
+
+  it("checks a commit's author", () => {
+    const sha = commit(
+      'docs: add a readme',
+      { 'README.md': 'Hello\n' },
+      '--author=Quokka Fan <fan@example.com>'
+    )
+    expect(scan().output).toContain(`rule #2 in commit ${short(sha)}`)
+  })
+
+  it('reads the target of a symlink', () => {
+    write({ 'README.md': 'Hello\n' })
+    symlinkSync('zebra-crossing/notes.md', join(repo, 'link'))
+    const sha = commit('docs: add a link')
+    expect(scan().output).toContain(`rule #1 in link:1 in commit ${short(sha)}`)
+  })
+
+  it('checks the message of a pushed tag', () => {
+    commit('docs: add a readme', { 'README.md': 'Hello\n' })
+    git('tag', '-a', 'v1.0.0', '-m', 'Release for the quokka')
+    const tag = git('rev-parse', 'refs/tags/v1.0.0')
+
+    const { status, output } = scan(
+      ['--pre-push', 'origin'],
+      push('refs/tags/v1.0.0', tag, 'refs/tags/v1.0.0', ZERO)
+    )
+    expect(status).toBe(1)
+    expect(output).toContain(`rule #2 in tag ${short(tag)}`)
+    expect(scan(['--history']).output).toContain(`rule #2 in tag ${short(tag)}`)
+  })
+
+  it('checks the name of a pushed ref and keeps it out of the output', () => {
+    const sha = commit('docs: add a readme', { 'README.md': 'Hello\n' })
+    const { status, output } = scan(
+      ['--pre-push', 'origin'],
+      push('refs/heads/main', sha, 'refs/heads/quokka-notes', ZERO)
+    )
+    expect(status).toBe(1)
+    expect(output).toMatch(/rule #2 in ref \[redacted [0-9a-f]{12}\]/)
+    expect(output).not.toMatch(/quokka/i)
+  })
+
+  describe('pre-push input', () => {
+    it('scans a new branch down to what the remote already has', () => {
+      commit('docs: add notes', { 'notes.md': 'quokka\n' })
+      const published = commit('docs: remove notes', { 'notes.md': null })
+      git('remote', 'add', 'origin', 'https://example.invalid/repo.git')
+      git('update-ref', 'refs/remotes/origin/main', published)
+      const topic = commit('docs: add a readme', { 'README.md': 'Hello\n' })
+
+      const { status } = scan(
+        ['--pre-push', 'origin'],
+        push('refs/heads/topic', topic, 'refs/heads/topic', ZERO)
+      )
+      expect(status).toBe(0)
+    })
+
+    it('scans an update from the remote sha on', () => {
+      commit('docs: add notes', { 'notes.md': 'quokka\n' })
+      const published = commit('docs: remove notes', { 'notes.md': null })
+      const next = commit('docs: add a readme', { 'README.md': 'Hello\n' })
+
+      const update = scan(
+        ['--pre-push', 'origin'],
+        push('refs/heads/main', next, 'refs/heads/main', published)
+      )
+      expect(update.status).toBe(0)
+
+      // To a remote that has nothing yet, the older commit goes out too
+      const fresh = scan(
+        ['--pre-push', 'origin'],
+        push('refs/heads/main', next, 'refs/heads/main', ZERO)
+      )
+      expect(fresh.status).toBe(1)
+    })
+
+    it('skips a deletion', () => {
+      const sha = commit('docs: add notes', { 'notes.md': 'quokka\n' })
+      const { status } = scan(
+        ['--pre-push', 'origin'],
+        push('(delete)', ZERO, 'refs/heads/old', sha)
+      )
+      expect(status).toBe(0)
+    })
+  })
+
+  describe('binaries', () => {
+    const approve = () => {
+      git('add', '-A')
+      expect(scan(['--approve-assets']).status).toBe(0)
+    }
+
+    it('asks for a review of a new binary', () => {
+      commit('feat: add a logo', { 'logo.png': image() })
+      const { status, output } = scan()
+      expect(status).toBe(1)
+      expect(output).toMatch(/unapproved binary logo\.png at/)
+    })
+
+    it('accepts a binary once it is approved', () => {
+      write({ 'logo.png': image() })
+      approve()
+      commit('feat: add a logo')
+      expect(scan().status).toBe(0)
+    })
+
+    it('gates an older version that a later commit replaced', () => {
+      const base = commit('chore: add the asset lock', {
+        'assets.lock.json': '{}\n',
+      })
+      const first = commit('feat: add a logo', { 'logo.png': image('one') })
+      write({ 'logo.png': image('two') })
+      approve()
+      commit('feat: change the logo')
+
+      const { status, output } = scan(['--range', `${base}..HEAD`])
+      expect(status).toBe(1)
+      expect(output).toContain(
+        `unapproved binary logo.png in commit ${short(first)}`
+      )
+    })
+
+    it('accepts an older version approved in its own commit', () => {
+      const base = commit('chore: add the asset lock', {
+        'assets.lock.json': '{}\n',
+      })
+      write({ 'logo.png': image('one') })
+      approve()
+      commit('feat: add a logo')
+      write({ 'logo.png': image('two') })
+      approve()
+      commit('feat: change the logo')
+
+      expect(scan(['--range', `${base}..HEAD`]).status).toBe(0)
+    })
+
+    it('does not gate a binary from before the lock in --history', () => {
+      commit('feat: add a photo', { 'photo.png': image() })
+      commit('feat: remove the photo', { 'photo.png': null })
+      commit('chore: add the asset lock', { 'assets.lock.json': '{}\n' })
+
+      expect(scan(['--history']).status).toBe(0)
+    })
+
+    it('reads the text inside a binary', () => {
+      write({ 'logo.png': image('tEXtAuthor\0quokka\0') })
+      approve()
+      const sha = commit('feat: add a logo')
+      expect(scan().output).toContain(
+        `rule #2 in logo.png in commit ${short(sha)}`
+      )
+    })
+  })
+
+  it('fails closed when the base of a range is not here', () => {
+    commit('docs: add a readme', { 'README.md': 'Hello\n' })
+    const { status } = scan(['--range', `${'1'.repeat(40)}..HEAD`])
+    expect(status).toBe(2)
+  })
+})
