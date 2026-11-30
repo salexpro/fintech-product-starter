@@ -2,6 +2,7 @@
 export { cn } from './lib/cn'
 export {
   compareDecimals,
+  finishAmount,
   formatAmount,
   formatAmountInput,
   formatCompactAmount,

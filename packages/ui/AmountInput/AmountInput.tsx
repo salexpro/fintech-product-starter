@@ -61,7 +61,8 @@ export interface AmountInputProps
    * The amount as a plain decimal string, such as "1234.5", with "." as
    * the point and no grouping. The field shows it grouped in `locale`
    * ("1,234.5", "1.234,5"). While someone types it can end in a point
-   * ("12."), which the field drops when it loses focus.
+   * ("12."), which the field drops when it loses focus. A form that can
+   * submit before that, on Enter, should pass it through finishAmount.
    */
   value: string
   /** Called with the new decimal string on every edit. */
