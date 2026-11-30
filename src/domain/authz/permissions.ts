@@ -20,6 +20,10 @@ export const PERMISSIONS = [
   'ops:kyc:read',
   /** Approve or reject an identity application that is in review. */
   'ops:kyc:decide',
+  /** See screening holds: what was held, why, and what was decided. */
+  'ops:holds:read',
+  /** Release or reject a screening hold. */
+  'ops:holds:decide',
 ] as const
 export type Permission = (typeof PERMISSIONS)[number]
 
@@ -27,6 +31,7 @@ export type Permission = (typeof PERMISSIONS)[number]
 export const WRITE_PERMISSIONS: readonly Permission[] = [
   'ops:roles:assign',
   'ops:kyc:decide',
+  'ops:holds:decide',
 ]
 
 /**
@@ -40,6 +45,8 @@ export const ROLE_PERMISSIONS: Record<Role, readonly Permission[]> = {
     'ops:users:read',
     'ops:kyc:read',
     'ops:kyc:decide',
+    'ops:holds:read',
+    'ops:holds:decide',
   ],
   ops_admin: [
     'ops:console:access',
@@ -47,8 +54,15 @@ export const ROLE_PERMISSIONS: Record<Role, readonly Permission[]> = {
     'ops:roles:assign',
     'ops:kyc:read',
     'ops:kyc:decide',
+    'ops:holds:read',
+    'ops:holds:decide',
   ],
-  auditor: ['ops:console:access', 'ops:users:read', 'ops:kyc:read'],
+  auditor: [
+    'ops:console:access',
+    'ops:users:read',
+    'ops:kyc:read',
+    'ops:holds:read',
+  ],
 }
 
 export function isPermission(value: unknown): value is Permission {

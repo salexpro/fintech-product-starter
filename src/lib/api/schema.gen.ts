@@ -350,6 +350,86 @@ export interface paths {
     patch?: never
     trace?: never
   }
+  '/api/ops/v1/holds': {
+    parameters: {
+      query?: never
+      header?: never
+      path?: never
+      cookie?: never
+    }
+    /**
+     * Screening holds, a page at a time
+     * @description Open holds come oldest first, so the one that has waited longest is on top. Decided holds come newest decision first. Pass `nextCursor` back as `cursor` for the next page.
+     */
+    get: operations['listHolds']
+    put?: never
+    post?: never
+    delete?: never
+    options?: never
+    head?: never
+    patch?: never
+    trace?: never
+  }
+  '/api/ops/v1/holds/{holdId}': {
+    parameters: {
+      query?: never
+      header?: never
+      path?: never
+      cookie?: never
+    }
+    /**
+     * One screening hold
+     * @description The movement as it was screened, the customer, the moves of the hold and, for each action, whether the caller may take it now.
+     */
+    get: operations['getHold']
+    put?: never
+    post?: never
+    delete?: never
+    options?: never
+    head?: never
+    patch?: never
+    trace?: never
+  }
+  '/api/ops/v1/holds/{holdId}/release': {
+    parameters: {
+      query?: never
+      header?: never
+      path?: never
+      cookie?: never
+    }
+    get?: never
+    put?: never
+    /**
+     * Release a screening hold
+     * @description Lets the held movement go ahead. Send the `version` you looked at as `expectedVersion`. Needs a fresh step-up, and is refused for a hold about your own customer account.
+     */
+    post: operations['releaseHold']
+    delete?: never
+    options?: never
+    head?: never
+    patch?: never
+    trace?: never
+  }
+  '/api/ops/v1/holds/{holdId}/reject': {
+    parameters: {
+      query?: never
+      header?: never
+      path?: never
+      cookie?: never
+    }
+    get?: never
+    put?: never
+    /**
+     * Reject a screening hold
+     * @description Refuses the held movement, and its flow gives back what it set aside. Send the `version` you looked at as `expectedVersion`, and why, as a note from the fixed list. Refused for a hold about your own customer account.
+     */
+    post: operations['rejectHold']
+    delete?: never
+    options?: never
+    head?: never
+    patch?: never
+    trace?: never
+  }
   '/api/cron/tick': {
     parameters: {
       query?: never
@@ -439,6 +519,16 @@ export interface components {
       | 'INFORMATION_INCOMPLETE'
       | 'OUTSIDE_RISK_POLICY'
       | 'SUSPECTED_FRAUD'
+    /**
+     * @description Why a person rejected a hold, from a fixed list.
+     * @enum {string}
+     */
+    HoldRejectNote:
+      | 'CONFIRMED_MATCH'
+      | 'SUSPECTED_FRAUD'
+      | 'COUNTERPARTY_NOT_VERIFIED'
+      | 'CUSTOMER_REQUEST'
+      | 'OUTSIDE_POLICY'
     /** @description A problem document (RFC 9457) with a stable code. */
     Problem: {
       /** @description Always about:blank. */
@@ -490,6 +580,8 @@ export interface components {
         | 'KYC_APPLICATION_NOT_IN_REVIEW'
         | 'KYC_OWN_APPLICATION'
         | 'KYC_CHECK_NOT_OPEN'
+        | 'HOLD_DECIDED'
+        | 'HOLD_OWN_CUSTOMER'
       /** @description What went wrong, for a person to read. */
       detail?: string
       requestId?: string
@@ -525,6 +617,8 @@ export interface components {
       | 'ops:roles:assign'
       | 'ops:kyc:read'
       | 'ops:kyc:decide'
+      | 'ops:holds:read'
+      | 'ops:holds:decide'
     Capabilities: {
       deposit: components['schemas']['Capability']
       withdraw: components['schemas']['Capability']
@@ -745,6 +839,134 @@ export interface components {
       /** Format: date-time */
       at: string
     }
+    /** @description A hold, as a list shows it. */
+    HoldSummary: {
+      id: string
+      state: components['schemas']['HoldState']
+      /** @description Why it was opened, as a code such as SCREENING_AMOUNT_LIMIT. For staff only. */
+      reason: string
+      /** @description The reason in a few words. */
+      reasonLabel: string
+      /** @description The record that is held, such as a transfer. */
+      subject: {
+        /** @enum {string} */
+        type: 'transfer'
+        id: string
+      }
+      customerId: string
+      /**
+       * @description `in` for money coming to the customer, `out` for leaving.
+       * @enum {string}
+       */
+      direction: 'in' | 'out'
+      /** @description Such as USD or ACUSD. */
+      asset: string
+      amount: components['schemas']['Amount']
+      counterparty: {
+        /** @enum {string} */
+        kind: 'bank_account' | 'chain_address'
+        /** @description Masked: enough to recognise it, never all of it. */
+        reference: string
+      } | null
+      /** Format: date-time */
+      openedAt: string
+      decidedAt: string | null
+      /** @description Goes up by one every time the record changes. Send it back as `expectedVersion` when you act on the record. */
+      version: number
+    }
+    /**
+     * @description `open` while it waits for a person, then `released` or `rejected`. A hold is decided once.
+     * @enum {string}
+     */
+    HoldState: 'open' | 'released' | 'rejected'
+    /** @description A hold, with what ops needs to decide. */
+    Hold: {
+      id: string
+      state: components['schemas']['HoldState']
+      /** @description Why it was opened, as a code such as SCREENING_AMOUNT_LIMIT. For staff only. */
+      reason: string
+      /** @description The reason in a few words. */
+      reasonLabel: string
+      /** @description The record that is held, such as a transfer. */
+      subject: {
+        /** @enum {string} */
+        type: 'transfer'
+        id: string
+      }
+      customerId: string
+      /**
+       * @description `in` for money coming to the customer, `out` for leaving.
+       * @enum {string}
+       */
+      direction: 'in' | 'out'
+      /** @description Such as USD or ACUSD. */
+      asset: string
+      amount: components['schemas']['Amount']
+      counterparty: {
+        /** @enum {string} */
+        kind: 'bank_account' | 'chain_address'
+        /** @description Masked: enough to recognise it, never all of it. */
+        reference: string
+      } | null
+      /** Format: date-time */
+      openedAt: string
+      decidedAt: string | null
+      /** @description Goes up by one every time the record changes. Send it back as `expectedVersion` when you act on the record. */
+      version: number
+      /** @description What the reason means, and what to look at. */
+      reasonMeaning: string
+      /** @description The screening provider's id for its check. Null when a house rule held it. */
+      providerReference: string | null
+      /** @description What the rule or the provider found, as plain JSON. */
+      details: {
+        [key: string]: unknown
+      }
+      customer: {
+        id: string
+        userId: string
+        name: string | null
+        email: string | null
+        /** @enum {string} */
+        status: 'active' | 'restricted' | 'closed'
+        verified: boolean
+      }
+      /** @description Who decided and why. Null while it is open. */
+      decision: {
+        by: {
+          id: string
+          name: string | null
+        }
+        /** Format: date-time */
+        at: string
+        note: components['schemas']['HoldRejectNote'] | null
+        noteLabel: string | null
+      } | null
+      /** @description The moves of the hold, oldest first, in words for ops. */
+      timeline: components['schemas']['TimelineEntry'][]
+      actions: components['schemas']['HoldActions']
+    }
+    HoldActions: {
+      release: components['schemas']['HoldActionAnswer']
+      reject: components['schemas']['HoldActionAnswer']
+    }
+    /** @description Whether the caller may take one action on the hold now, and if not, why. The server asks the same rules when the action is sent. */
+    HoldActionAnswer:
+      | {
+          /** @constant */
+          allowed: true
+        }
+      | {
+          /** @constant */
+          allowed: false
+          /**
+           * @description Why not, as a stable code: HOLD_DECIDED, HOLD_DECIDE_NOT_PERMITTED or HOLD_OWN_CUSTOMER.
+           * @enum {string}
+           */
+          reason:
+            'HOLD_DECIDED' | 'HOLD_DECIDE_NOT_PERMITTED' | 'HOLD_OWN_CUSTOMER'
+          /** @description The same, in a sentence. */
+          message: string
+        }
     /** @description What one run of background work did, as counts. */
     BackgroundWork: {
       /** @description Whether the emergency stop was on. Nothing ran from that point, and nothing is lost: it runs once the switch is off. */
@@ -2477,6 +2699,512 @@ export interface operations {
        *     `STALE_RECORD`: The record changed since it was loaded. Nothing was changed. Load it again and decide again.
        *
        *     `KYC_APPLICATION_NOT_IN_REVIEW`: The application is not waiting for a reviewer.
+       */
+      409: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/problem+json': components['schemas']['Problem']
+        }
+      }
+      /** @description `PAYLOAD_TOO_LARGE`: The body is larger than 64 KiB. */
+      413: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/problem+json': components['schemas']['Problem']
+        }
+      }
+      /** @description `UNSUPPORTED_MEDIA_TYPE`: The body is not application/json. */
+      415: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/problem+json': components['schemas']['Problem']
+        }
+      }
+      /** @description `VALIDATION_FAILED`: A field is missing or wrong. `errors` says which. */
+      422: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/problem+json': components['schemas']['Problem']
+        }
+      }
+      /** @description `RATE_LIMITED`: Too many requests. `Retry-After` says when to try again. */
+      429: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/problem+json': components['schemas']['Problem']
+        }
+      }
+      /** @description `INTERNAL_ERROR`: Something went wrong on the server. */
+      500: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/problem+json': components['schemas']['Problem']
+        }
+      }
+      /**
+       * @description `DATABASE_NOT_CONFIGURED`: This deployment has no database yet.
+       *
+       *     `SERVICE_UNAVAILABLE`: The database cannot be reached.
+       *
+       *     `AUTH_NOT_CONFIGURED`: The selected auth provider is not wired.
+       */
+      503: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/problem+json': components['schemas']['Problem']
+        }
+      }
+    }
+  }
+  listHolds: {
+    parameters: {
+      query?: {
+        /** @description Which holds: `open` (the default), `released`, `rejected`, or `decided` for both. */
+        state?: 'open' | 'released' | 'rejected' | 'decided'
+        /** @description The `nextCursor` of the page before, for the same state. */
+        cursor?: string
+        /** @description Holds per page, 25 by default. */
+        limit?: number
+      }
+      header?: never
+      path?: never
+      cookie?: never
+    }
+    requestBody?: never
+    responses: {
+      /** @description One page of holds. */
+      200: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': {
+            holds: components['schemas']['HoldSummary'][]
+            /** @description Null on the last page. */
+            nextCursor: string | null
+          }
+        }
+      }
+      /** @description `UNAUTHENTICATED`: There is no session, or it has ended. */
+      401: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/problem+json': components['schemas']['Problem']
+        }
+      }
+      /** @description `FORBIDDEN`: The caller's role does not hold the permission. */
+      403: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/problem+json': components['schemas']['Problem']
+        }
+      }
+      /** @description `VALIDATION_FAILED`: A field is missing or wrong. `errors` says which. */
+      422: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/problem+json': components['schemas']['Problem']
+        }
+      }
+      /** @description `RATE_LIMITED`: Too many requests. `Retry-After` says when to try again. */
+      429: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/problem+json': components['schemas']['Problem']
+        }
+      }
+      /** @description `INTERNAL_ERROR`: Something went wrong on the server. */
+      500: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/problem+json': components['schemas']['Problem']
+        }
+      }
+      /**
+       * @description `DATABASE_NOT_CONFIGURED`: This deployment has no database yet.
+       *
+       *     `SERVICE_UNAVAILABLE`: The database cannot be reached.
+       *
+       *     `AUTH_NOT_CONFIGURED`: The selected auth provider is not wired.
+       */
+      503: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/problem+json': components['schemas']['Problem']
+        }
+      }
+    }
+  }
+  getHold: {
+    parameters: {
+      query?: never
+      header?: never
+      path: {
+        /** @description The id of the hold. */
+        holdId: string
+      }
+      cookie?: never
+    }
+    requestBody?: never
+    responses: {
+      /** @description The hold. */
+      200: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['Hold']
+        }
+      }
+      /** @description `UNAUTHENTICATED`: There is no session, or it has ended. */
+      401: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/problem+json': components['schemas']['Problem']
+        }
+      }
+      /** @description `FORBIDDEN`: The caller's role does not hold the permission. */
+      403: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/problem+json': components['schemas']['Problem']
+        }
+      }
+      /** @description `NOT_FOUND`: There is no hold with this id. */
+      404: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/problem+json': components['schemas']['Problem']
+        }
+      }
+      /** @description `VALIDATION_FAILED`: A field is missing or wrong. `errors` says which. */
+      422: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/problem+json': components['schemas']['Problem']
+        }
+      }
+      /** @description `RATE_LIMITED`: Too many requests. `Retry-After` says when to try again. */
+      429: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/problem+json': components['schemas']['Problem']
+        }
+      }
+      /** @description `INTERNAL_ERROR`: Something went wrong on the server. */
+      500: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/problem+json': components['schemas']['Problem']
+        }
+      }
+      /**
+       * @description `DATABASE_NOT_CONFIGURED`: This deployment has no database yet.
+       *
+       *     `SERVICE_UNAVAILABLE`: The database cannot be reached.
+       *
+       *     `AUTH_NOT_CONFIGURED`: The selected auth provider is not wired.
+       */
+      503: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/problem+json': components['schemas']['Problem']
+        }
+      }
+    }
+  }
+  releaseHold: {
+    parameters: {
+      query?: never
+      header: {
+        /** @description A version 4 or version 7 UUID made by the client for this request. Sending the same request again with the same key returns the first result instead of running the work twice. */
+        'Idempotency-Key': string
+      }
+      path: {
+        /** @description The id of the hold. */
+        holdId: string
+      }
+      cookie?: never
+    }
+    requestBody: {
+      content: {
+        'application/json': {
+          /** @description The `version` the record had when it was loaded. If it has changed since, the request is refused with STALE_RECORD and nothing is changed. */
+          expectedVersion: number
+        }
+      }
+    }
+    responses: {
+      /** @description The hold, released. */
+      200: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['Hold']
+        }
+      }
+      /**
+       * @description `INVALID_JSON`: The body is not valid JSON.
+       *
+       *     `IDEMPOTENCY_KEY_REQUIRED`: The Idempotency-Key header is missing.
+       *
+       *     `IDEMPOTENCY_KEY_INVALID`: The Idempotency-Key is not a version 4 or 7 UUID.
+       *
+       *     `STEP_UP_NOT_SUPPORTED`: The credential cannot show a prompt, so it can never verify.
+       */
+      400: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/problem+json': components['schemas']['Problem']
+        }
+      }
+      /** @description `UNAUTHENTICATED`: There is no session, or it has ended. */
+      401: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/problem+json': components['schemas']['Problem']
+        }
+      }
+      /**
+       * @description `CROSS_SITE_REQUEST`: A browser sent this write from another site.
+       *
+       *     `FORBIDDEN`: The caller's role does not hold the permission.
+       *
+       *     `STEP_UP_REQUIRED`: There is no usable step-up grant. Verify for `scope`, then send the request again with the same key.
+       *
+       *     `HOLD_OWN_CUSTOMER`: The hold is about the caller's own customer account. Someone else has to decide it.
+       */
+      403: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/problem+json': components['schemas']['Problem']
+        }
+      }
+      /** @description `NOT_FOUND`: There is no hold with this id. */
+      404: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/problem+json': components['schemas']['Problem']
+        }
+      }
+      /**
+       * @description `IDEMPOTENCY_CONFLICT`: The key was used before: for a different request, or for one whose answer is no longer kept. Use a new key.
+       *
+       *     `IDEMPOTENCY_IN_PROGRESS`: The first request with this key is still running.
+       *
+       *     `STALE_RECORD`: The record changed since it was loaded. Nothing was changed. Load it again and decide again.
+       *
+       *     `HOLD_DECIDED`: The hold was released or rejected already. A hold is decided once, and loading it again does not change that.
+       */
+      409: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/problem+json': components['schemas']['Problem']
+        }
+      }
+      /** @description `PAYLOAD_TOO_LARGE`: The body is larger than 64 KiB. */
+      413: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/problem+json': components['schemas']['Problem']
+        }
+      }
+      /** @description `UNSUPPORTED_MEDIA_TYPE`: The body is not application/json. */
+      415: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/problem+json': components['schemas']['Problem']
+        }
+      }
+      /** @description `VALIDATION_FAILED`: A field is missing or wrong. `errors` says which. */
+      422: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/problem+json': components['schemas']['Problem']
+        }
+      }
+      /** @description `RATE_LIMITED`: Too many requests. `Retry-After` says when to try again. */
+      429: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/problem+json': components['schemas']['Problem']
+        }
+      }
+      /** @description `INTERNAL_ERROR`: Something went wrong on the server. */
+      500: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/problem+json': components['schemas']['Problem']
+        }
+      }
+      /**
+       * @description `STEP_UP_UNAVAILABLE`: The grant could not be checked. Nothing was changed.
+       *
+       *     `DATABASE_NOT_CONFIGURED`: This deployment has no database yet.
+       *
+       *     `SERVICE_UNAVAILABLE`: The database cannot be reached.
+       *
+       *     `AUTH_NOT_CONFIGURED`: The selected auth provider is not wired.
+       */
+      503: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/problem+json': components['schemas']['Problem']
+        }
+      }
+    }
+  }
+  rejectHold: {
+    parameters: {
+      query?: never
+      header: {
+        /** @description A version 4 or version 7 UUID made by the client for this request. Sending the same request again with the same key returns the first result instead of running the work twice. */
+        'Idempotency-Key': string
+      }
+      path: {
+        /** @description The id of the hold. */
+        holdId: string
+      }
+      cookie?: never
+    }
+    requestBody: {
+      content: {
+        'application/json': {
+          /** @description The `version` the record had when it was loaded. If it has changed since, the request is refused with STALE_RECORD and nothing is changed. */
+          expectedVersion: number
+          note: components['schemas']['HoldRejectNote']
+        }
+      }
+    }
+    responses: {
+      /** @description The hold, rejected. */
+      200: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['Hold']
+        }
+      }
+      /**
+       * @description `INVALID_JSON`: The body is not valid JSON.
+       *
+       *     `IDEMPOTENCY_KEY_REQUIRED`: The Idempotency-Key header is missing.
+       *
+       *     `IDEMPOTENCY_KEY_INVALID`: The Idempotency-Key is not a version 4 or 7 UUID.
+       */
+      400: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/problem+json': components['schemas']['Problem']
+        }
+      }
+      /** @description `UNAUTHENTICATED`: There is no session, or it has ended. */
+      401: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/problem+json': components['schemas']['Problem']
+        }
+      }
+      /**
+       * @description `CROSS_SITE_REQUEST`: A browser sent this write from another site.
+       *
+       *     `FORBIDDEN`: The caller's role does not hold the permission.
+       *
+       *     `HOLD_OWN_CUSTOMER`: The hold is about the caller's own customer account. Someone else has to decide it.
+       */
+      403: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/problem+json': components['schemas']['Problem']
+        }
+      }
+      /** @description `NOT_FOUND`: There is no hold with this id. */
+      404: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/problem+json': components['schemas']['Problem']
+        }
+      }
+      /**
+       * @description `IDEMPOTENCY_CONFLICT`: The key was used before: for a different request, or for one whose answer is no longer kept. Use a new key.
+       *
+       *     `IDEMPOTENCY_IN_PROGRESS`: The first request with this key is still running.
+       *
+       *     `STALE_RECORD`: The record changed since it was loaded. Nothing was changed. Load it again and decide again.
+       *
+       *     `HOLD_DECIDED`: The hold was released or rejected already. A hold is decided once, and loading it again does not change that.
        */
       409: {
         headers: {

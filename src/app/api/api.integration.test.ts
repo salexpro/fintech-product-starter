@@ -47,9 +47,14 @@ import {
 } from '~test/setup/test-auth'
 import { fundTestCustomer } from '~test/setup/test-customer'
 import { createTestDb, type TestDb } from '~test/setup/test-db'
+import { openTestHold } from '~test/setup/test-hold'
 
 import { GET as getHealth } from './health/route'
 import { GET as getOpenApi } from './openapi.json/route'
+import { POST as rejectHold } from './ops/v1/holds/[holdId]/reject/route'
+import { POST as releaseHold } from './ops/v1/holds/[holdId]/release/route'
+import { GET as getHold } from './ops/v1/holds/[holdId]/route'
+import { GET as listHolds } from './ops/v1/holds/route'
 import { POST as decideKycApplication } from './ops/v1/kyc/applications/[applicationId]/decision/route'
 import { GET as getKycApplication } from './ops/v1/kyc/applications/[applicationId]/route'
 import { GET as listKycReviewQueue } from './ops/v1/kyc/applications/route'
@@ -91,6 +96,10 @@ const handlers: Record<string, Handler> = {
   listKycReviewQueue,
   getKycApplication,
   decideKycApplication,
+  listHolds,
+  getHold,
+  releaseHold,
+  rejectHold,
 }
 
 let t: TestDb
@@ -113,6 +122,21 @@ afterAll(async () => {
   setRouteRuntime(undefined)
   await t.close()
 })
+
+// Open holds for the samples of the routes that decide one. Each call
+// takes a hold of its own, so a decision in one test leaves the next
+// one an open hold to work on.
+const openHolds: string[] = []
+let readHoldId = ''
+beforeAll(async () => {
+  readHoldId = (await openTestHold(t)).id
+  for (let i = 0; i < 24; i += 1) openHolds.push((await openTestHold(t)).id)
+})
+const nextOpenHold = () => {
+  const holdId = openHolds.shift()
+  if (!holdId) throw new Error('Open more holds for the samples')
+  return holdId
+}
 
 /** Moves the clock to the next authenticator code. */
 const nextCode = () => {
@@ -237,6 +261,16 @@ const samples: Record<string, (target: Person) => CallOptions> = {
   decideKycApplication: () => ({
     params: { applicationId: crypto.randomUUID() },
     body: { decision: 'approve', expectedVersion: 1 },
+  }),
+  listHolds: () => ({}),
+  getHold: () => ({ params: { holdId: readHoldId } }),
+  releaseHold: () => ({
+    params: { holdId: nextOpenHold() },
+    body: { expectedVersion: 1 },
+  }),
+  rejectHold: () => ({
+    params: { holdId: nextOpenHold() },
+    body: { expectedVersion: 1, note: 'OUTSIDE_POLICY' },
   }),
 }
 
@@ -526,6 +560,8 @@ describe('GET /api/v1/me', () => {
         'ops:roles:assign',
         'ops:kyc:read',
         'ops:kyc:decide',
+        'ops:holds:read',
+        'ops:holds:decide',
       ],
       credentialKind: 'session',
       sessionExpiresAt: expect.stringMatching(/^\d{4}-\d{2}-\d{2}T/),

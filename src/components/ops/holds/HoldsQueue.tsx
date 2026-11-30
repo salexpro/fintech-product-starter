@@ -1,0 +1,178 @@
+'use client'
+
+import { useInfiniteQuery } from '@tanstack/react-query'
+import Link from 'next/link'
+import { useState } from 'react'
+
+import {
+  AmountDisplay,
+  Button,
+  ContentState,
+  Skeleton,
+  StatusPill,
+  Tabs,
+  TabsList,
+  TabsTrigger,
+} from '@acme/ui'
+import { errorMessage } from '~lib/api/errors'
+
+import {
+  amountDisplayOf,
+  DIRECTION_LABELS,
+  formatTime,
+  HOLD_STATE_PILLS,
+  holdListQueryOptions,
+  type HoldListFilter,
+} from './holds-query'
+
+const cell = 'px-4 py-3 align-top'
+const heading =
+  'px-4 py-2.5 text-left text-caption font-medium whitespace-nowrap text-fg-muted'
+
+const VIEWS = {
+  open: {
+    label: 'Open',
+    caption: 'Open holds, the one that has waited longest first',
+    empty: {
+      title: 'Nothing is waiting',
+      description: 'A movement that a check flags shows up here.',
+    },
+  },
+  decided: {
+    label: 'Decided',
+    caption: 'Decided holds, the latest decision first',
+    empty: {
+      title: 'Nothing was decided yet',
+      description: 'Holds that were released or rejected show up here.',
+    },
+  },
+} as const satisfies Partial<Record<HoldListFilter, unknown>>
+
+type View = keyof typeof VIEWS
+
+/**
+ * The holds that wait for a person, and the ones that were decided, a
+ * page at a time. Each row links to the hold, where it is decided.
+ */
+export function HoldsQueue() {
+  const [view, setView] = useState<View>('open')
+  const holds = useInfiniteQuery(holdListQueryOptions(view))
+  const rows = holds.data?.pages.flatMap((page) => page.holds) ?? []
+  const { caption, empty } = VIEWS[view]
+
+  return (
+    <div className="flex flex-col gap-2">
+      <Tabs
+        className="px-4 pt-4"
+        value={view}
+        onValueChange={(value) => setView(value as View)}
+      >
+        <TabsList aria-label="Which holds">
+          {Object.entries(VIEWS).map(([value, { label }]) => (
+            <TabsTrigger key={value} value={value}>
+              {label}
+            </TabsTrigger>
+          ))}
+        </TabsList>
+      </Tabs>
+
+      <ContentState
+        status={
+          holds.isPending
+            ? 'loading'
+            : holds.isError
+              ? 'error'
+              : rows.length === 0
+                ? 'empty'
+                : 'ready'
+        }
+        minHeight="12rem"
+        loadingLabel="Loading holds"
+        loading={
+          <div className="flex flex-col gap-3 p-4">
+            {Array.from({ length: 4 }, (_, index) => (
+              <Skeleton key={index} className="h-10 w-full" />
+            ))}
+          </div>
+        }
+        error={{
+          title: 'The holds did not load',
+          description: errorMessage(holds.error, 'Try again in a moment.'),
+          onRetry: () => void holds.refetch(),
+        }}
+        empty={empty}
+      >
+        <div className="relative overflow-x-auto">
+          <table className="w-full min-w-xl border-collapse text-body-sm">
+            <caption className="sr-only">{caption}</caption>
+            <thead>
+              <tr className="border-b border-border">
+                <th scope="col" className={heading}>
+                  Amount
+                </th>
+                <th scope="col" className={heading}>
+                  Why
+                </th>
+                <th scope="col" className={heading}>
+                  {view === 'open' ? 'Waiting since' : 'Decided'}
+                </th>
+                <th scope="col" className={heading}>
+                  State
+                </th>
+              </tr>
+            </thead>
+            <tbody>
+              {rows.map((hold) => {
+                const pill = HOLD_STATE_PILLS[hold.state]
+                return (
+                  <tr
+                    key={hold.id}
+                    className="border-b border-border last:border-b-0"
+                  >
+                    <th scope="row" className={`${cell} text-left font-normal`}>
+                      <Link
+                        href={`/ops/holds/${hold.id}`}
+                        className="rounded-control font-medium text-fg underline-offset-4 outline-none hover:underline focus-visible:ring-2 focus-visible:ring-ring"
+                      >
+                        <AmountDisplay
+                          value={hold.amount}
+                          {...amountDisplayOf(hold.asset)}
+                        />
+                      </Link>
+                      <span className="block text-fg-muted">
+                        {DIRECTION_LABELS[hold.direction]}
+                      </span>
+                    </th>
+                    <td className={cell}>{hold.reasonLabel}</td>
+                    <td className={`${cell} whitespace-nowrap text-fg-muted`}>
+                      {formatTime(
+                        view === 'open'
+                          ? hold.openedAt
+                          : (hold.decidedAt ?? hold.openedAt)
+                      )}
+                    </td>
+                    <td className={cell}>
+                      <StatusPill status={pill.status} label={pill.label} />
+                    </td>
+                  </tr>
+                )
+              })}
+            </tbody>
+          </table>
+        </div>
+        {holds.hasNextPage && (
+          <div className="border-t border-border p-4">
+            <Button
+              variant="outline"
+              size="sm"
+              loading={holds.isFetchingNextPage}
+              onClick={() => void holds.fetchNextPage()}
+            >
+              Show more
+            </Button>
+          </div>
+        )}
+      </ContentState>
+    </div>
+  )
+}

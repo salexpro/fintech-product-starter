@@ -1,0 +1,31 @@
+import { decideHoldRequest } from '~server/compliance/ops'
+import type { Tx } from '~server/db/client'
+import { releaseHoldContract } from '~server/http/contracts'
+import { defineRoute } from '~server/http/define-route'
+import { kickBackgroundWork } from '~server/work/kick'
+
+export const POST = defineRoute(releaseHoldContract)(async ({
+  auth,
+  body,
+  db,
+  now,
+  params,
+  permissions,
+  requestId,
+  session,
+}) => {
+  // A write route always runs in a transaction
+  const hold = await decideHoldRequest(db as Tx, {
+    holdId: params.holdId,
+    action: 'release',
+    expectedVersion: body.expectedVersion,
+    note: null,
+    viewer: { id: session.user.id, permissions },
+    auth,
+    now,
+    requestId,
+  })
+  // The flow learns of it from the event, as soon as this commits
+  kickBackgroundWork()
+  return { status: 200, body: hold }
+})

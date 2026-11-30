@@ -44,6 +44,7 @@ export default async function OpsLayout({ children }: { children: ReactNode }) {
         area="Ops"
         links={[
           { href: '/ops/users', label: 'Users' },
+          { href: '/ops/holds', label: 'Holds' },
           { href: '/app', label: 'Your account', exact: true },
         ]}
         user={access.session.user}

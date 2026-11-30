@@ -1,3 +1,4 @@
+import { HOLD_ERROR_CODES } from '~domain/compliance/holds'
 import { CUSTOMER_STATUS_ERROR_CODES } from '~domain/customers/status-change'
 import { INELIGIBLE_REASONS } from '~domain/eligibility/capabilities'
 import { IDEMPOTENCY_ERROR_CODES } from '~domain/idempotency/outcome'
@@ -55,6 +56,7 @@ export const PROBLEM_CODES = [
   ...Object.values(CUSTOMER_STATUS_ERROR_CODES),
   'ROLE_CHANGE_OWN_ADMIN',
   ...Object.values(ONBOARDING_ERROR_CODES),
+  ...Object.values(HOLD_ERROR_CODES),
 ] as const
 export type ProblemCode = (typeof PROBLEM_CODES)[number]
 

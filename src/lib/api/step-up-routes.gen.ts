@@ -16,6 +16,7 @@ type Method = 'get' | 'post' | 'put' | 'patch' | 'delete'
 export const stepUpRoutes = {
   '/api/v1/me/sessions/revoke-others': { post: 'security:change' },
   '/api/ops/v1/users/{userId}/roles': { post: 'ops:role:assign' },
+  '/api/ops/v1/holds/{holdId}/release': { post: 'ops:hold:release' },
 } as const satisfies Partial<
   Record<keyof paths, Partial<Record<Method, StepUpScope>>>
 >
