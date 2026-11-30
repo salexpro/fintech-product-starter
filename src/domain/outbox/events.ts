@@ -18,8 +18,14 @@ export type OutboxStatus = (typeof OUTBOX_STATUSES)[number]
  * A failing event is tried this many times before it is marked dead. An
  * attempt is a handler run that started, whether it failed or its worker
  * stopped during it.
+ *
+ * With the default backoff the waits between them add up to between
+ * about one hour and two hours (retryWindowMs in backoff.ts), so a
+ * provider outage of an hour does not end in a dead event and money
+ * held in place until a person requeues it. A handler can ask for
+ * another number when it registers.
  */
-export const DEFAULT_MAX_ATTEMPTS = 8
+export const DEFAULT_MAX_ATTEMPTS = 33
 
 /**
  * How old a claim that no running handler holds must be before another

@@ -49,3 +49,22 @@ export function backoffDelayMs(
   const jitter = Math.min(Math.max(random, 0), 1)
   return Math.floor(ceiling / 2 + (ceiling / 2) * jitter)
 }
+
+/**
+ * How long an event waits in all, from its first failed attempt until
+ * its last attempt starts, given how many attempts it has: the waits
+ * after each attempt but the last, added up. Jitter puts the total
+ * between the two bounds. Handler run time comes on top.
+ */
+export function retryWindowMs(
+  maxAttempts: number,
+  options: BackoffOptions = DEFAULT_BACKOFF
+): { shortestMs: number; longestMs: number } {
+  let shortestMs = 0
+  let longestMs = 0
+  for (let attempts = 1; attempts < maxAttempts; attempts += 1) {
+    shortestMs += backoffDelayMs(attempts, 0, options)
+    longestMs += backoffCeilingMs(attempts, options)
+  }
+  return { shortestMs, longestMs }
+}

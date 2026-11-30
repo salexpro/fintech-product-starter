@@ -82,7 +82,7 @@ for every failed attempt, with the event `outbox.handler.failed`:
   "aggregateId": "...",
   "workerId": "tick:...",
   "attempt": 3,
-  "maxAttempts": 8,
+  "maxAttempts": 33,
   "outcome": "retry",
   "retryInMs": 38000,
   "error": "error: division by zero [22012]; via Error: Failed query: select ..."
@@ -188,14 +188,15 @@ To stop one kind of event and leave the rest running, use the switch
 
 ## 3. A dead event
 
-An event is marked `dead` after its last attempt, eight by default. It
-will not run again on its own.
+An event is marked `dead` after its last attempt: 33 by default, which
+is between about one and two hours of retries (ADR 0006), or the number
+its handler was registered with. It will not run again on its own.
 
 1. **Find out why.** `last_error` on the row has the last failure. The
    log has a line for every attempt (see "Read the failures").
 2. **Fix the cause.** A bug needs a release. A provider outage needs to
-   be over. Requeueing without a fix uses up eight more attempts and
-   ends in the same place.
+   be over. Requeueing without a fix uses up another hour or two of
+   attempts and ends in the same place.
 3. **Requeue it.** `requeueDead` puts the event back with a fresh set
    of attempts and writes an audit row. It also frees the events that
    were waiting behind it.

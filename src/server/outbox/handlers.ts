@@ -30,24 +30,54 @@ export interface OutboxEvent {
  */
 export type OutboxHandler = (tx: Tx, event: OutboxEvent) => Promise<void>
 
+/** How one type of event is retried, when it differs from the default. */
+export interface HandlerOptions {
+  /**
+   * Handler runs before an event of this type is marked dead. The
+   * default, DEFAULT_MAX_ATTEMPTS, keeps a failing event alive for an
+   * hour or more. Set a number for a shorter or a longer window:
+   * retryWindowMs in src/domain/outbox/backoff.ts says how long a
+   * number gives.
+   */
+  maxAttempts?: number
+}
+
 export interface HandlerRegistry {
   /** Adds the handler for an event type. One handler per type. */
-  register(type: string, handler: OutboxHandler): HandlerRegistry
+  register(
+    type: string,
+    handler: OutboxHandler,
+    options?: HandlerOptions
+  ): HandlerRegistry
   get(type: string): OutboxHandler | undefined
+  /** What the type was registered with. Empty when nothing was given. */
+  optionsOf(type: string): HandlerOptions
   types(): string[]
 }
 
 export function createHandlerRegistry(): HandlerRegistry {
   const handlers = new Map<string, OutboxHandler>()
+  const settings = new Map<string, HandlerOptions>()
   const registry: HandlerRegistry = {
-    register(type, handler) {
+    register(type, handler, options = {}) {
       if (handlers.has(type)) {
         throw new Error(`A handler for ${type} is already registered`)
       }
+      const { maxAttempts } = options
+      if (
+        maxAttempts !== undefined &&
+        !(Number.isInteger(maxAttempts) && maxAttempts >= 1)
+      ) {
+        throw new RangeError(
+          `${type}: maxAttempts is a whole number of at least 1`
+        )
+      }
       handlers.set(type, handler)
+      settings.set(type, { ...options })
       return registry
     },
     get: (type) => handlers.get(type),
+    optionsOf: (type) => settings.get(type) ?? {},
     types: () => [...handlers.keys()],
   }
   return registry

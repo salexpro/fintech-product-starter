@@ -13,7 +13,6 @@ import {
 } from 'vitest'
 
 import {
-  DEFAULT_MAX_ATTEMPTS,
   handlerPausedSwitch,
   OUTBOX_PAUSED_SWITCH,
 } from '~domain/outbox/events'
@@ -856,6 +855,64 @@ describe('drain', () => {
     await w1.pool.end()
   })
 
+  it('gives a handler registered with attempts of its own that many, whatever the default', async () => {
+    vi.spyOn(console, 'error').mockImplementation(() => {})
+    const { eventId } = await step('a', 1)
+    const quick = createHandlerRegistry().register(
+      'test.step',
+      async () => {
+        throw new TypeError('provider is down')
+      },
+      { maxAttempts: 2 }
+    )
+    // The run's own setting is the default for types that set none
+    const run = () =>
+      drain(t.db, { ...options('w1'), handlers: quick, maxAttempts: 30 })
+
+    expect(await run()).toMatchObject({ retried: 1, dead: 0 })
+    await makeDueNow(eventId)
+    expect(await run()).toMatchObject({ retried: 0, dead: 1 })
+    expect(await eventRow(eventId)).toMatchObject({
+      status: 'dead',
+      attempts: 2,
+    })
+    vi.restoreAllMocks()
+  })
+
+  it('marks a reclaimed event dead after the attempts of its own handler', async () => {
+    const { eventId } = await step('a', 1)
+    await t.db
+      .update(outboxEvents)
+      .set({
+        status: 'processing',
+        claimedBy: 'w-crashed',
+        claimedAt: sql`now() - interval '10 minutes'`,
+        startedAt: sql`now() - interval '10 minutes'`,
+        attempts: 2,
+      })
+      .where(eq(outboxEvents.eventId, eventId))
+
+    const handlers = createHandlerRegistry().register(
+      'test.step',
+      record('w2'),
+      { maxAttempts: 2 }
+    )
+    expect(
+      await drain(t.db, { ...options('w2'), handlers, maxAttempts: 30 })
+    ).toMatchObject({ reclaimed: 1 })
+    expect(await eventRow(eventId)).toMatchObject({ status: 'dead' })
+  })
+
+  it('refuses a handler with attempts it cannot use', () => {
+    for (const maxAttempts of [0, -1, 1.5, Number.NaN]) {
+      expect(() =>
+        createHandlerRegistry().register('test.step', record('w'), {
+          maxAttempts,
+        })
+      ).toThrow(RangeError)
+    }
+  })
+
   it('marks a reclaimed event dead when its attempts are used up', async () => {
     const { eventId } = await step('a', 1)
     // w-crashed died while its handler ran
@@ -891,8 +948,10 @@ describe('drain', () => {
     const frozen: Array<Promise<DrainResult>> = []
 
     // Each worker takes back what the one before it left, claims both
-    // events again and is killed in the handler of the first
-    for (let attempt = 1; attempt <= DEFAULT_MAX_ATTEMPTS; attempt += 1) {
+    // events again and is killed in the handler of the first. Fewer
+    // attempts than the default, so the workers fit in their pool.
+    const allowed = 6
+    for (let attempt = 1; attempt <= allowed; attempt += 1) {
       const worker = `w${attempt}`
       let started!: (pid: number) => void
       const running = new Promise<number>((resolve) => (started = resolve))
@@ -909,7 +968,7 @@ describe('drain', () => {
               }
               await record(worker)(tx, event)
             },
-            { batchSize: 2, staleClaimMs: 0 }
+            { batchSize: 2, staleClaimMs: 0, maxAttempts: allowed }
           )
         )
       )
@@ -920,13 +979,15 @@ describe('drain', () => {
     }
 
     // The last run used the last attempt
-    expect(await drain(t.db, sweeper('w-sweep'))).toMatchObject({
+    expect(
+      await drain(t.db, { ...sweeper('w-sweep'), maxAttempts: allowed })
+    ).toMatchObject({
       reclaimed: 2,
     })
     expect(await eventRow(poison.eventId)).toMatchObject({
       status: 'dead',
-      attempts: DEFAULT_MAX_ATTEMPTS,
-      lastError: `The worker w${DEFAULT_MAX_ATTEMPTS} stopped responding`,
+      attempts: allowed,
+      lastError: `The worker w${allowed} stopped responding`,
     })
     const audit = await auditsOf(poison.eventId)
     expect(audit).toHaveLength(1)

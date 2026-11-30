@@ -158,7 +158,10 @@ change to them.
 - Latency depends on activity. Work started by a request is handled at
   once. Work that only a schedule will notice waits for the next tick.
   Retries are therefore late by up to one tick, which the backoff
-  already tolerates.
+  already tolerates. An event is retried 33 times by default, over an
+  hour or two of waits (ADR 0006). On a deployment that only the tick
+  wakes, each attempt waits for the next tick as well, so the window is
+  longer, never shorter.
 - The 15 minute tick depends on a second system. The workflow runs late
   when its host is busy, and is turned off in a repository with no
   activity for 60 days. With it off, a deployment falls back to kicks

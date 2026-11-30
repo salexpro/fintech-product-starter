@@ -9,6 +9,7 @@ import {
   isNotNull,
   isNull,
   sql,
+  type SQL,
 } from 'drizzle-orm'
 
 import {
@@ -43,7 +44,11 @@ export interface DrainOptions {
    */
   workerId: string
   handlers: HandlerRegistry
-  /** Handler runs before an event is marked dead. */
+  /**
+   * Handler runs before an event is marked dead, for the types whose
+   * registration does not set its own. DEFAULT_MAX_ATTEMPTS when left
+   * out.
+   */
   maxAttempts?: number
   /**
    * How long a claim can go without a running handler holding its row
@@ -192,11 +197,8 @@ export function describeError(error: unknown): string {
 async function claim(
   db: Db,
   options: Required<
-    Pick<
-      DrainOptions,
-      'batchSize' | 'workerId' | 'maxAttempts' | 'staleClaimMs'
-    >
-  >,
+    Pick<DrainOptions, 'batchSize' | 'workerId' | 'staleClaimMs'>
+  > & { maxAttemptsSql: SQL },
   types: string[]
 ) {
   return withTx(db, async (tx) => {
@@ -222,7 +224,7 @@ async function claim(
            FOR UPDATE SKIP LOCKED
       )
       UPDATE outbox_events e
-         SET status = CASE WHEN stale.started AND e.attempts >= ${options.maxAttempts}
+         SET status = CASE WHEN stale.started AND e.attempts >= ${options.maxAttemptsSql}
                            THEN 'dead' ELSE 'pending' END,
              next_attempt_at = now(),
              last_error = CASE WHEN stale.started
@@ -403,11 +405,29 @@ export async function drain(
   db: Db,
   options: DrainOptions
 ): Promise<DrainResult> {
+  const defaultAttempts = options.maxAttempts ?? DEFAULT_MAX_ATTEMPTS
+  // A type registered with attempts of its own keeps them, on a run and
+  // when a stale run of it is taken back
+  const maxAttemptsOf = (type: string) =>
+    options.handlers.optionsOf(type).maxAttempts ?? defaultAttempts
+  const ownAttempts = options.handlers
+    .types()
+    .filter(
+      (type) => options.handlers.optionsOf(type).maxAttempts !== undefined
+    )
   const settings = {
     batchSize: options.batchSize,
     workerId: options.workerId,
-    maxAttempts: options.maxAttempts ?? DEFAULT_MAX_ATTEMPTS,
     staleClaimMs: options.staleClaimMs ?? STALE_CLAIM_MS,
+    maxAttemptsSql:
+      ownAttempts.length === 0
+        ? sql`${defaultAttempts}`
+        : sql`(case e.type ${sql.join(
+            ownAttempts.map(
+              (type) => sql`when ${type} then ${maxAttemptsOf(type)}::integer`
+            ),
+            sql` `
+          )} else ${defaultAttempts}::integer end)`,
   }
   const backoff = options.backoff ?? DEFAULT_BACKOFF
   const random = options.random ?? Math.random
@@ -469,7 +489,7 @@ export async function drain(
 
       const onFailure = {
         workerId: settings.workerId,
-        maxAttempts: settings.maxAttempts,
+        maxAttempts: maxAttemptsOf(started.type),
         delayMs: backoffDelayMs(started.attempts, random(), backoff),
       }
       let outcome = await handle(db, started, options, onFailure)

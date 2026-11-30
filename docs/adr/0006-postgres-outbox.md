@@ -47,8 +47,16 @@ does.
   stays counted, and an event that kills every worker that runs it
   still ends up dead.
 - **Retries.** A failed attempt schedules the next one with a wait that
-  doubles up to a cap, half of it random. The calculation is a pure
-  function in `src/domain/outbox/backoff.ts`.
+  doubles from one second up to a cap of five minutes, half of it
+  random. The calculation is a pure function in
+  `src/domain/outbox/backoff.ts`.
+- **How long an event is retried.** 33 attempts by default
+  (`DEFAULT_MAX_ATTEMPTS`). The waits between them add up to between
+  62 minutes and just over two hours (`retryWindowMs`), so an outage of a
+  provider that lasts an hour does not end in a dead event, with the
+  money its flow set aside held until a person steps in. A handler that
+  needs a shorter or a longer window registers with its own number:
+  `register(type, handler, { maxAttempts })`.
 - **Dead events.** After the last attempt the event is marked `dead` and
   an audit row is written. A dead event holds back the later events of
   its aggregate, so a flow never skips a step. An operator fixes the
