@@ -152,9 +152,12 @@ interface Person {
 }
 
 /** A signed-in user with an authenticator and the given roles. */
-async function person(roles: Role[] = []): Promise<Person> {
+async function person(
+  roles: Role[] = [],
+  options: { name?: string } = {}
+): Promise<Person> {
   const totpSecret = `api-test-${crypto.randomUUID()}`
-  const user = await createTestUser(testAuth, t, { totpSecret })
+  const user = await createTestUser(testAuth, t, { totpSecret, ...options })
   if (roles.length > 0) {
     await withTx(t.db, (tx) =>
       setRoles(tx, { userId: user.id, roles, grantedBy: 'test' })
@@ -1353,8 +1356,10 @@ describe('POST /api/ops/v1/users/{userId}/roles', () => {
 
 describe('GET /api/ops/v1/users', () => {
   it('lists users with their roles', async () => {
-    const auditor = await person(['auditor'])
-    const customer = await person(['customer'])
+    // The list is one page, by name. The routes above have made more
+    // people than a page holds, so these two have names that come first.
+    const auditor = await person(['auditor'], { name: 'Aa listed auditor' })
+    const customer = await person(['customer'], { name: 'Aa listed customer' })
     const response = await call('listUsers', { cookie: auditor.cookie })
     const { users } = (await response.json()) as {
       users: { id: string; roles: Role[]; twoFactorEnabled: boolean }[]
