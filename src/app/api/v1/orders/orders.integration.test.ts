@@ -951,6 +951,38 @@ describe('idempotency', () => {
     expect(replay.status).toBe(409)
     expect((await problemOf(replay)).code).toBe('IDEMPOTENCY_RESOURCE_CLOSED')
   })
+
+  it('answers a replay of an order that filled in part and was cancelled since with its order, not 409', async () => {
+    const who = await trader(1_000_00n)
+    const key = crypto.randomUUID()
+    const body: OrderBody = {
+      symbol: 'ORBT',
+      side: 'buy',
+      type: 'market',
+      quantity: '2.77',
+    }
+    const first = await place(who, body, key)
+    expect(first.status).toBe(201)
+    const { order } = (await first.json()) as { order: ApiOrder }
+    await work()
+    await advance(DELAY_SECONDS + 5)
+    expect((await cancel(who, order.id)).status).toBe(202)
+    await work()
+    expect((await show(who, order.id)).order).toMatchObject({
+      state: 'cancelled',
+      group: 'closed',
+      filledQuantity: '1.385000',
+    })
+
+    // Part of it went through: "start again with a new key" would invite
+    // a second buy of that part. The replay names the order instead.
+    const replay = await place(who, body, key)
+    expect(replay.status).toBe(201)
+    expect(replay.headers.get('idempotent-replayed')).toBe('true')
+    expect(((await replay.json()) as { order: ApiOrder }).order.id).toBe(
+      order.id
+    )
+  })
 })
 
 describe('reading orders and prices', () => {

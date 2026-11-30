@@ -178,8 +178,11 @@ The four layers of [ADR 0005](../adr/0005-four-layer-idempotency.md):
 
 1. The order form sends each request under the key of its content.
 2. `placeOrder` is `idempotent` with `resource: 'order'`. A replay after
-   the order was cancelled, rejected or expired answers 409
-   `IDEMPOTENCY_RESOURCE_CLOSED`, never the old 201.
+   the order was cancelled, rejected or expired with nothing filled
+   answers 409 `IDEMPOTENCY_RESOURCE_CLOSED`, never the old 201. An
+   order that filled in part before it ended replays its 201: "start
+   again with a new key" would invite a second buy of the part that
+   went through, so the answer names the order instead.
 3. `orders` keeps the key, unique per customer.
 4. Every journal is posted once by its kind and reference. A fill is
    kept once per order and broker fill id.
