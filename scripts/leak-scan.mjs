@@ -72,13 +72,17 @@
 //     Records each binary in the index, with its hash, in assets.lock.json
 //
 // Binaries cannot be read like text, so each one needs a person's review,
-// recorded in assets.lock.json:
-//   - In every mode, each binary in a tip tree must be in that tip's lock
-//     with its hash. In --history the tip is HEAD.
-//   - With --pre-push, --range and no argument, each binary a scanned commit
-//     adds or changes must also be in a lock with the same path and hash:
-//     the lock of that commit or of a tip. A commit without a lock is older
-//     than the gate and is skipped.
+// recorded with its SHA-256 in assets.lock.json. A binary is approved when
+// its hash is in a reviewed lock: the lock of a tip being scanned, of HEAD,
+// or of what the target has already (each remote sha in --pre-push, A in
+// --range). The path does not matter, since the same bytes were reviewed,
+// so an old tip from before the lock passes when its binaries were approved
+// later. A binary that no reviewed lock lists is refused.
+//   - In every mode, each binary in a tip tree must be approved. In
+//     --history the tip is HEAD.
+//   - With --pre-push, --range and no argument, so must each binary a
+//     scanned commit adds or changes, unless that commit's own lock lists
+//     it. A commit without a lock is older than the gate and is skipped.
 //   - --history does not gate older binaries. History still holds images
 //     from before the gate that went public long ago, and every commit since
 //     was gated when it was pushed. They are still read as text.
@@ -230,6 +234,16 @@ const readObjects = (names) => {
   })
 }
 
+// The commits that revs point to, once each. A rev that is not here, or not
+// a commit, is left out.
+const commitsOf = (revs) => [
+  ...new Set(
+    readObjects(revs.map((rev) => `${rev}^{commit}`))
+      .filter(({ type }) => type === 'commit')
+      .map(({ id }) => id)
+  ),
+]
+
 // Header lines of a commit or tag that hold object ids or signatures
 const NOT_TEXT = ['tree', 'parent', 'object', 'gpgsig', 'gpgsig-sha256']
 const SIGNATURE =
@@ -376,13 +390,7 @@ const main = () => {
         ? fromHistory()
         : manual()
   const walk = [...target.positives, '--not', ...target.negatives]
-  const tips = [
-    ...new Set(
-      readObjects(target.tips.map((tip) => `${tip}^{commit}`))
-        .filter(({ type }) => type === 'commit')
-        .map(({ id }) => id)
-    ),
-  ]
+  const tips = commitsOf(target.tips)
 
   for (const ref of target.refs) check(ref, `ref ${safe(ref)}`)
 
@@ -485,10 +493,12 @@ const main = () => {
     }
   }
 
-  // The binary gate (see the header)
+  // The binary gate (see the header). The reviewed locks are those of the
+  // tips, of HEAD and of what the target has already.
   const gated = target.gate ? added.filter(({ id }) => binaries.has(id)) : []
+  const reviewed = commitsOf([...tips, 'HEAD', ...target.negatives])
   const lockNames = [
-    ...new Set([...tips, ...gated.map(({ commit }) => commit)]),
+    ...new Set([...reviewed, ...gated.map(({ commit }) => commit)]),
   ]
   const locks = new Map(
     readObjects(lockNames.map((name) => `${name}:${ASSETS_LOCK}`)).map(
@@ -498,8 +508,12 @@ const main = () => {
       ]
     )
   )
-  const approve = (path, id, where, candidates) => {
-    if (!candidates.some((lock) => lock?.[path] === binaries.get(id)))
+  const approved = new Set(
+    reviewed.flatMap((commit) => Object.values(locks.get(commit) ?? {}))
+  )
+  const approve = (path, id, where, own = {}) => {
+    const hash = binaries.get(id)
+    if (!approved.has(hash) && !Object.values(own).includes(hash))
       findings.push(
         `unapproved binary ${safe(path)} ${where} (review it, then run pnpm leak-scan --approve-assets)`
       )
@@ -508,14 +522,13 @@ const main = () => {
   for (const { tip, path, id } of tipFiles) {
     if (!binaries.has(id)) continue
     atTips.add(`${path}\0${id}`)
-    approve(path, id, `at ${short(tip)}`, [locks.get(tip)])
+    approve(path, id, `at ${short(tip)}`)
   }
-  const tipLocks = tips.map((tip) => locks.get(tip))
   for (const { commit, path, id } of gated) {
     const own = locks.get(commit)
     // Checked at the tip already, or older than the gate
     if (atTips.has(`${path}\0${id}`) || own === null) continue
-    approve(path, id, `in commit ${short(commit)}`, [own, ...tipLocks])
+    approve(path, id, `in commit ${short(commit)}`, own)
   }
 
   const unique = [...new Set(findings)]

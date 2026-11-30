@@ -500,12 +500,77 @@ describe('leak scan', () => {
       expect(scan(['--range', `${base}..HEAD`]).status).toBe(0)
     })
 
-    it('does not gate a binary from before the lock in --history', () => {
-      commit('feat: add a photo', { 'photo.png': image() })
-      commit('feat: remove the photo', { 'photo.png': null })
+    it('does not gate older binaries in --history, where the push modes do', () => {
+      // The commit has a lock, so it is not skipped as older than the gate
       commit('chore: add the asset lock', { 'assets.lock.json': '{}\n' })
+      const added = commit('feat: add a photo', { 'photo.png': image() })
+      commit('feat: remove the photo', { 'photo.png': null })
 
       expect(scan(['--history']).status).toBe(0)
+      const manual = scan()
+      expect(manual.status).toBe(1)
+      expect(manual.output).toContain(
+        `unapproved binary photo.png in commit ${short(added)}`
+      )
+    })
+
+    it('gates binaries in the pre-push mode the hook uses', () => {
+      const base = commit('chore: add the asset lock', {
+        'assets.lock.json': '{}\n',
+      })
+      const added = commit('feat: add a logo', { 'logo.png': image() })
+      const refused = scan(
+        ['--pre-push'],
+        push('refs/heads/main', added, 'refs/heads/main', base)
+      )
+      expect(refused.status).toBe(1)
+      expect(refused.output).toMatch(/unapproved binary logo\.png at/)
+
+      approve()
+      const approved = commit('chore: approve the logo')
+      const passed = scan(
+        ['--pre-push'],
+        push('refs/heads/main', approved, 'refs/heads/main', base)
+      )
+      expect(passed.status).toBe(0)
+    })
+
+    it('passes an old tip whose binary was approved later, by its hash', () => {
+      const old = commit('feat: add a logo', { 'logo.png': image('one') })
+      git('tag', '-a', 'v1.0.0', '-m', 'First release')
+      const tag = git('rev-parse', 'refs/tags/v1.0.0')
+      approve()
+      const main = commit('chore: add the asset lock')
+
+      // The tag's commit has no lock. HEAD's lock has the same bytes.
+      const asTag = scan(
+        ['--pre-push'],
+        push('refs/tags/v1.0.0', tag, 'refs/tags/v1.0.0', ZERO)
+      )
+      expect(asTag.status).toBe(0)
+      const asBranch = scan(
+        ['--pre-push'],
+        push('refs/heads/old', old, 'refs/heads/old', ZERO)
+      )
+      expect(asBranch.status).toBe(0)
+
+      // CI checks the tag out and scans it from the default branch
+      git('checkout', '-q', '--detach', 'v1.0.0')
+      expect(scan(['--range', `${main}..refs/tags/v1.0.0`]).status).toBe(0)
+    })
+
+    it('still refuses an old tip whose binary nobody approved', () => {
+      const old = commit('feat: add a logo', { 'logo.png': image('one') })
+      write({ 'logo.png': image('two') })
+      approve()
+      commit('feat: change the logo')
+
+      const { status, output } = scan(
+        ['--pre-push'],
+        push('refs/heads/old', old, 'refs/heads/old', ZERO)
+      )
+      expect(status).toBe(1)
+      expect(output).toContain(`unapproved binary logo.png at ${short(old)}`)
     })
 
     it('reads the text inside a binary', () => {
