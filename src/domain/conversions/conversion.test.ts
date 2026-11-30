@@ -15,6 +15,7 @@ import {
   conversionButtonView,
   conversionDisplayState,
   conversionMachine,
+  conversionPollDelayMs,
   conversionReasonCopy,
   describeConversionMove,
   MAX_CONVERSION_CENTS,
@@ -240,4 +241,13 @@ it('keeps the states in the order of the flow', () => {
     'failed',
   ]
   expect([...CONVERSION_STATES]).toEqual(order)
+})
+
+describe('conversionPollDelayMs', () => {
+  it('asks quickly at first, then once a minute', () => {
+    expect([1, 2, 3, 9, 10, 50].map(conversionPollDelayMs)).toEqual([
+      2_000, 2_000, 3_000, 45_000, 60_000, 60_000,
+    ])
+    expect(() => conversionPollDelayMs(0)).toThrow(RangeError)
+  })
 })

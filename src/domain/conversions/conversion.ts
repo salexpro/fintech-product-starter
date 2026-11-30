@@ -68,6 +68,22 @@ export const CONVERSION_STEPS_POSTED: Record<
   confirmed: ['locked', 'reserved', 'submitted', 'confirmed'],
 }
 
+/**
+ * How long to wait before asking the issuer about a conversion again.
+ * Quickly at first, since most confirm within seconds, then once a
+ * minute.
+ */
+const POLL_DELAYS_SECONDS = [2, 2, 3, 5, 8, 12, 20, 30, 45, 60] as const
+
+/** The wait before attempt number `attempt` (1 is the first). */
+export function conversionPollDelayMs(attempt: number): number {
+  if (!Number.isInteger(attempt) || attempt < 1) {
+    throw new RangeError('An attempt is a whole number, one or more')
+  }
+  const last = POLL_DELAYS_SECONDS.length - 1
+  return POLL_DELAYS_SECONDS[attempt - 1 < last ? attempt - 1 : last] * 1000
+}
+
 /** What a customer is told: a short fixed list. */
 export const CONVERSION_DISPLAY_STATES = [
   'in_progress',
