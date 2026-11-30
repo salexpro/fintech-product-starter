@@ -179,4 +179,17 @@ describe('Timeline', () => {
     expect(list).toHaveClass('max-w-sm', 'flex')
     expect(list).toHaveAttribute('id', 'progress')
   })
+
+  it('lets a long word wrap, so a phone screen does not scroll sideways', () => {
+    // A chain address and a title with no place to break
+    const address = `0x${'a1b2c3d4e5'.repeat(4)}`
+    const title = `Withdrawal${'0123456789'.repeat(7)}`
+    renderTimeline({
+      steps: [
+        { id: 'sent', title, description: `To ${address}`, tone: 'done' },
+      ],
+    })
+    expect(screen.getByText(title).closest('p')).toHaveClass('wrap-anywhere')
+    expect(screen.getByText(`To ${address}`)).toHaveClass('wrap-anywhere')
+  })
 })

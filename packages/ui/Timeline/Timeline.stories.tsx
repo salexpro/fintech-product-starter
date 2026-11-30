@@ -158,6 +158,34 @@ export const LongText: Story = {
   },
 }
 
+/**
+ * In a column 320 pixels wide, the width of a small phone. A chain
+ * address and a title with no place to break wrap inside it instead of
+ * widening it.
+ */
+export const LongWordsOnAPhone: Story = {
+  decorators: [
+    (Story) => (
+      <div className="w-[320px]">
+        <Story />
+      </div>
+    ),
+  ],
+  args: {
+    'aria-label': 'Withdrawal progress',
+    steps: [
+      {
+        id: 'sent',
+        title: `Withdrawal${'0123456789'.repeat(7)}`,
+        description: `Sent to 0x${'a1b2c3d4e5'.repeat(4)}`,
+        at: '2026-03-01T10:00:00.000Z',
+        tone: 'done',
+      },
+      { id: 'confirmed', title: 'Confirmed on chain', tone: 'current' },
+    ],
+  },
+}
+
 /** Times in another language and zone. */
 export const AnotherLocale: Story = {
   args: { locale: 'pt-PT', timeZone: 'Europe/Lisbon' },

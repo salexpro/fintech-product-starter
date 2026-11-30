@@ -155,7 +155,9 @@ export function Timeline({
             <div className="flex min-w-0 flex-col gap-0.5 pt-0.5">
               <p
                 className={cn(
-                  'text-label',
+                  // A long word, such as a chain address, breaks
+                  // anywhere rather than widen a phone screen
+                  'text-label wrap-anywhere',
                   step.tone === 'upcoming' ? 'text-fg-muted' : 'text-fg'
                 )}
               >
@@ -165,7 +167,9 @@ export function Timeline({
                 {step.title}
               </p>
               {step.description && (
-                <p className="text-body-sm text-fg-muted">{step.description}</p>
+                <p className="text-body-sm wrap-anywhere text-fg-muted">
+                  {step.description}
+                </p>
               )}
               {validTime ? (
                 // The zone of the server and of the browser can differ.
