@@ -165,9 +165,9 @@ async function rejectWith(note: string) {
 describe('HoldDetail: the snapshot', () => {
   it('shows the movement, the customer, what was found and the moves', () => {
     renderDetail(openHold)
-    expect(
-      screen.getByRole('heading', { level: 1, name: /held for review/ })
-    ).toHaveTextContent('$250.66 held for review')
+    expect(screen.getByRole('heading', { level: 1 })).toHaveTextContent(
+      'Withdrawal of $250.66'
+    )
     expect(screen.getByText('Open')).toBeVisible()
     expect(screen.getByText('Jordan Lee')).toBeVisible()
     expect(screen.getByText('Bank account ****4321')).toBeVisible()
@@ -203,7 +203,8 @@ describe('HoldDetail: actions the gate does not allow', () => {
           expect.stringContaining(message)
         )
       }
-      expect(screen.getAllByText(message)).toHaveLength(2)
+      // One sentence for both, not one each
+      expect(screen.getAllByText(message)).toHaveLength(1)
     }
   )
 

@@ -1,7 +1,7 @@
 'use client'
 
 import { useMutation, useQueryClient } from '@tanstack/react-query'
-import { useId, useState, useSyncExternalStore, type ReactNode } from 'react'
+import { useId, useState, useSyncExternalStore } from 'react'
 
 import {
   Button,
@@ -54,33 +54,29 @@ const NOTICE_STYLES: Record<Notice['tone'], string> = {
   danger: 'border-danger-100 bg-danger-10 text-danger-100',
 }
 
-/** A button with the gate's answer: disabled, and why, when it is not open. */
-function Gated({
-  answer,
-  children,
-}: {
-  answer: HoldActionAnswer
-  children: (props: { disabled: boolean; describedBy?: string }) => ReactNode
-}) {
-  const id = useId()
-  const refused = answer.allowed ? null : answer
-  return (
-    <div
-      className="flex flex-col gap-1.5"
-      data-allowed={answer.allowed}
-      data-reason={refused?.reason}
-    >
-      {children({
-        disabled: refused !== null,
-        describedBy: refused ? id : undefined,
-      })}
-      {refused && (
-        <p id={id} className="text-body-sm text-fg-muted">
-          {refused.message}
-        </p>
-      )}
-    </div>
-  )
+/**
+ * Why each refused action is closed, as sentences to show under the
+ * buttons. Two actions closed for the same reason share one sentence,
+ * and each button is described by the sentence that applies to it.
+ */
+function useRefusals(actions: Record<'release' | 'reject', HoldActionAnswer>) {
+  const base = useId()
+  const messages: string[] = []
+  const describedBy: Partial<Record<'release' | 'reject', string>> = {}
+  for (const action of ['release', 'reject'] as const) {
+    const answer = actions[action]
+    if (answer.allowed) continue
+    let index = messages.indexOf(answer.message)
+    if (index === -1) index = messages.push(answer.message) - 1
+    describedBy[action] = `${base}-${index}`
+  }
+  return {
+    describedBy,
+    sentences: messages.map((message, index) => ({
+      id: `${base}-${index}`,
+      message,
+    })),
+  }
 }
 
 /**
@@ -116,6 +112,7 @@ export function HoldActions({ hold }: { hold: Hold }) {
     stepUpStore.getSnapshot
   )
 
+  const refusals = useRefusals(hold.actions)
   const detail = holdQueryOptions(hold.id)
   const refetch = () =>
     queryClient.refetchQueries({ queryKey: detail.queryKey })
@@ -241,37 +238,36 @@ export function HoldActions({ hold }: { hold: Hold }) {
           </p>
         }
       >
-        <div className="flex flex-col gap-4 sm:flex-row sm:items-start">
-          <Gated answer={hold.actions.release}>
-            {({ disabled, describedBy }) => (
-              <StepUpButton
-                verified={stepUpStore.has(releaseScope)}
-                verifying={verifying}
-                loading={release.isPending}
-                disabled={disabled}
-                aria-describedby={describedBy}
-                onClick={() => void onRelease()}
-              >
-                Release
-              </StepUpButton>
-            )}
-          </Gated>
-          <Gated answer={hold.actions.reject}>
-            {({ disabled, describedBy }) => (
-              <Button
-                variant="outline"
-                disabled={disabled}
-                aria-describedby={describedBy}
-                onClick={() => {
-                  setNotice(null)
-                  setRejectError(undefined)
-                  setRejecting(true)
-                }}
-              >
-                Reject
-              </Button>
-            )}
-          </Gated>
+        <div className="flex flex-col gap-2">
+          <div className="flex flex-wrap items-center gap-3">
+            <StepUpButton
+              verified={stepUpStore.has(releaseScope)}
+              verifying={verifying}
+              loading={release.isPending}
+              disabled={!hold.actions.release.allowed}
+              aria-describedby={refusals.describedBy.release}
+              onClick={() => void onRelease()}
+            >
+              Release
+            </StepUpButton>
+            <Button
+              variant="outline"
+              disabled={!hold.actions.reject.allowed}
+              aria-describedby={refusals.describedBy.reject}
+              onClick={() => {
+                setNotice(null)
+                setRejectError(undefined)
+                setRejecting(true)
+              }}
+            >
+              Reject
+            </Button>
+          </div>
+          {refusals.sentences.map(({ id, message }) => (
+            <p key={id} id={id} className="text-body-sm text-fg-muted">
+              {message}
+            </p>
+          ))}
         </div>
       </PermissionGate>
 

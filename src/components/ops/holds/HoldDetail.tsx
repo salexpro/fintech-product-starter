@@ -33,6 +33,9 @@ import {
 
 const SUBJECT_LABELS = { transfer: 'Transfer' } as const
 
+/** What the held movement is, for the heading. */
+const MOVEMENT_TITLES = { out: 'Withdrawal of', in: 'Deposit of' } as const
+
 const CUSTOMER_STATUS_LABELS = {
   active: 'Active',
   restricted: 'Restricted',
@@ -63,11 +66,11 @@ function HoldView({ hold }: { hold: Hold }) {
       <div className="flex flex-col gap-2">
         <div className="flex flex-wrap items-center gap-3">
           <Typography variant="h2" as="h1">
+            {MOVEMENT_TITLES[hold.direction]}{' '}
             <AmountDisplay
               value={hold.amount}
               {...amountDisplayOf(hold.asset)}
-            />{' '}
-            held for review
+            />
           </Typography>
           <StatusPill status={pill.status} label={pill.label} />
         </div>
