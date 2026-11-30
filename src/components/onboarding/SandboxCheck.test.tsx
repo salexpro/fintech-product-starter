@@ -95,4 +95,25 @@ describe('SandboxCheck', () => {
     // that still offers to finish the check
     expect(heldOnTheWay).toBeUndefined()
   })
+
+  it('keeps its button, and asks for a pick when there is none', async () => {
+    renderCheck()
+    const finish = screen.getByRole('button', { name: 'Finish the check' })
+    expect(finish).toBeEnabled()
+
+    await userEvent.click(finish)
+    expect(screen.getByRole('alert')).toHaveTextContent(
+      'Pick how the check ends'
+    )
+    const group = screen.getByRole('radiogroup')
+    expect(group).toHaveAttribute('aria-invalid', 'true')
+    expect(group.getAttribute('aria-describedby')).toBe(
+      screen.getByRole('alert').id
+    )
+    expect(fetchMock).not.toHaveBeenCalled()
+
+    // Picking clears it
+    await userEvent.click(screen.getByRole('radio', { name: /Approve/ }))
+    expect(screen.queryByRole('alert')).toBeNull()
+  })
 })

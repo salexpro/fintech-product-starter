@@ -41,10 +41,13 @@ export function SandboxCheck({ reference, phase, outcome }: SandboxCheckProps) {
   const router = useRouter()
   const queryClient = useQueryClient()
   const [choice, setChoice] = useState<SandboxCheckOutcome | ''>('')
+  // Set when the person presses the button before they picked
+  const [unpicked, setUnpicked] = useState(false)
   const [keys] = useState(() =>
     createIdempotencyKeys<{ outcome: SandboxCheckOutcome }>()
   )
   const heading = useId()
+  const unpickedId = useId()
 
   const pick = useMutation({
     ...writePolicy('chooseSandboxOutcome', reference),
@@ -104,7 +107,12 @@ export function SandboxCheck({ reference, phase, outcome }: SandboxCheckProps) {
           className="flex flex-col gap-4"
           onSubmit={(event) => {
             event.preventDefault()
-            if (choice && !pick.isPending) pick.mutate({ outcome: choice })
+            if (pick.isPending) return
+            if (!choice) {
+              setUnpicked(true)
+              return
+            }
+            pick.mutate({ outcome: choice })
           }}
         >
           <p id={heading} className="text-label text-fg">
@@ -112,8 +120,15 @@ export function SandboxCheck({ reference, phase, outcome }: SandboxCheckProps) {
           </p>
           <RadioCardGroup
             aria-labelledby={heading}
+            aria-required
+            className="aria-invalid:[&_[role=radio]]:border-danger-100"
+            aria-invalid={unpicked || undefined}
+            aria-describedby={unpicked ? unpickedId : undefined}
             value={choice}
-            onValueChange={(value) => setChoice(value as SandboxCheckOutcome)}
+            onValueChange={(value) => {
+              setChoice(value as SandboxCheckOutcome)
+              setUnpicked(false)
+            }}
             disabled={pick.isPending || pick.isSuccess}
           >
             {SANDBOX_CHECK_OUTCOMES.map((entry) => (
@@ -125,6 +140,15 @@ export function SandboxCheck({ reference, phase, outcome }: SandboxCheckProps) {
               />
             ))}
           </RadioCardGroup>
+          {unpicked && (
+            <p
+              id={unpickedId}
+              role="alert"
+              className="text-body-sm text-danger-100"
+            >
+              Pick how the check ends
+            </p>
+          )}
           {pick.isError && (
             <p role="alert" className="text-body-sm text-danger-100">
               {errorMessage(pick.error)}
@@ -133,8 +157,9 @@ export function SandboxCheck({ reference, phase, outcome }: SandboxCheckProps) {
           <Button
             type="submit"
             className="self-start"
+            // Never disabled for a missing pick: pressed, it says what
+            // is missing, and it stays in the tab order
             loading={pick.isPending || pick.isSuccess}
-            disabled={!choice}
           >
             Finish the check
           </Button>
