@@ -31,7 +31,8 @@
 // "acme, corp", "acme -- corp" and a term wrapped across lines, even onto
 // an indented line that starts with //, *, #, > or --. Inside a term, an
 // apostrophe is optional and may be written any common way (' ‘ ’ ʼ ` ´ ′),
-// so "acme's" also matches "Acme’s" and "Acmes". & and the word "and" stand
+// escaped with a backslash or doubled, so "acme's" also matches "Acme’s",
+// "Acme\'s", "Acme''s" and "Acmes". & and the word "and" stand
 // for each other, and + for either: "smith & jones" also matches "Smith and
 // Jones", "Smith&Jones" and "Smith + Jones", but not "Smith Jones". Other
 // punctuation inside a word is matched as it is. Lines that start with re:
@@ -44,8 +45,9 @@
 //     word do not hide a term
 //   - with the usual written forms of a space or line break turned into a
 //     space: HTML entities (&nbsp;, &#160;, &#xA0;), backslash escapes (\n,
-//     \r, \t, \u00a0, \u{20}, \xa0) and %20 in a URL. A + in a URL is a
-//     separator already.
+//     \r, \t, \u00a0, \u{20}, \xa0) and %20 in a URL. Other %XX escapes that
+//     stand for a printable character (%26 for &, %27 for ') are decoded
+//     too. A + in a URL is a separator already.
 // Each reading of a binary is compared as it is and decoded, without NFKC,
 // which on binary data would only add chance matches. So XMP or other XML
 // metadata that writes & as &amp; is read the way it is meant.
@@ -212,7 +214,12 @@ const decode = (text) =>
         return hex ? decoded(parseInt(hex, 16)) : ' '
       }
     )
-    .replace(/%(?:20|09|0a|0d|c2%a0)/gi, ' ')
+    .replace(/%c2%a0/gi, ' ')
+    .replace(/%([0-9a-f]{2})/gi, (escaped, hex) => {
+      const code = parseInt(hex, 16)
+      if (code >= 0x20 && code < 0x7f) return String.fromCharCode(code)
+      return [0x09, 0x0a, 0x0d].includes(code) ? ' ' : escaped
+    })
 
 // Between the words of a plain term: any whitespace, and up to 16 other
 // characters that are not letters or digits. Each repeat starts with one of
@@ -227,6 +234,10 @@ const AND = '(?:&|\\+|and)'
 // letter, the grave and acute accents, and the prime
 const APOSTROPHE = `[${String.fromCodePoint(0x27, 0x2018, 0x2019, 0x2bc, 0x60, 0xb4, 0x2032)}]`
 
+// An apostrophe in a term: left out, written any of those ways, escaped
+// with a backslash (Heron\'s) or doubled as SQL does (Heron''s)
+const OPTIONAL_APOSTROPHE = `(?:\\\\?${APOSTROPHE}){0,2}`
+
 // A plain term as a pattern (see the header)
 const plainTerm = (line) =>
   normalise(line)
@@ -236,7 +247,10 @@ const plainTerm = (line) =>
     .map((token) =>
       token === '&' || token.toLowerCase() === 'and'
         ? AND
-        : escape(token).replace(new RegExp(APOSTROPHE, 'gu'), `${APOSTROPHE}?`)
+        : escape(token).replace(
+            new RegExp(APOSTROPHE, 'gu'),
+            OPTIONAL_APOSTROPHE
+          )
     )
     .join(GAP)
 

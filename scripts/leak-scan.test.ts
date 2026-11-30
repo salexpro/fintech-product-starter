@@ -302,6 +302,21 @@ describe('leak scan', () => {
     expect(output).not.toContain('other.md')
   })
 
+  it('reads an escaped or doubled apostrophe and percent-encoded text', () => {
+    const files = {
+      'backslash.ts': "const place = 'Dinner at Heron\\'s Nest'\n",
+      'doubled.sql': "INSERT INTO places VALUES ('Heron''s Nest');\n",
+      'apostrophe.txt': 'https://example.com/?q=Heron%27s%20Nest\n',
+      'ampersand.txt': 'https://example.com/?q=Pike%20%26%20Perch\n',
+    }
+    commit('docs: add notes', files)
+    const { output } = scan()
+    expect(output).toContain('rule #4 in backslash.ts:1')
+    expect(output).toContain('rule #4 in doubled.sql:1')
+    expect(output).toContain('rule #4 in apostrophe.txt:1')
+    expect(output).toContain('rule #5 in ampersand.txt:1')
+  })
+
   it('reads & and the word and as the same, and + as either', () => {
     commit('docs: add notes', {
       'amp.md': 'Lunch at Pike & Perch\n',
