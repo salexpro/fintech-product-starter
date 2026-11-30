@@ -1,0 +1,171 @@
+import 'server-only'
+
+import { asc, eq } from 'drizzle-orm'
+
+import {
+  DECLINE_REASONS,
+  type DeclineReason,
+} from '~domain/onboarding/application'
+import { ONBOARDING_ERROR_CODES } from '~domain/onboarding/errors'
+import { API_ERROR_CODES } from '~lib/api/problem'
+import { verifyCustomer } from '~server/customers/changes'
+import type { Executor, Tx } from '~server/db/client'
+import { customers, kycApplications } from '~server/db/schema'
+import type { RouteAuditEntry } from '~server/http/define-route'
+import { assertFresh } from '~server/http/fresh'
+import { ApiProblem } from '~server/http/problem'
+
+import {
+  applicationById,
+  moveApplication,
+  type Application,
+} from './applications'
+
+/** How many applications the queue shows at most. */
+export const REVIEW_QUEUE_LIMIT = 100
+
+/** An application with the user it belongs to, for staff. */
+export interface ApplicationWithUser {
+  application: Application
+  userId: string
+}
+
+/**
+ * The applications waiting for a reviewer, the longest waiting first.
+ * Nothing else moves an application in review, so the time of its last
+ * change is when it got there.
+ */
+export async function reviewQueue(
+  db: Executor
+): Promise<ApplicationWithUser[]> {
+  const rows = await db
+    .select({ application: kycApplications, userId: customers.userId })
+    .from(kycApplications)
+    .innerJoin(customers, eq(customers.id, kycApplications.customerId))
+    .where(eq(kycApplications.state, 'in_review'))
+    .orderBy(asc(kycApplications.updatedAt))
+    .limit(REVIEW_QUEUE_LIMIT)
+  return rows
+}
+
+/** One application with its user, or null. */
+export async function applicationWithUser(
+  db: Executor,
+  id: string
+): Promise<ApplicationWithUser | null> {
+  const [row] = await db
+    .select({ application: kycApplications, userId: customers.userId })
+    .from(kycApplications)
+    .innerJoin(customers, eq(customers.id, kycApplications.customerId))
+    .where(eq(kycApplications.id, id))
+  return row ?? null
+}
+
+export type Decision =
+  { decision: 'approve' } | { decision: 'reject'; reason: DeclineReason }
+
+export interface DecideInput {
+  applicationId: string
+  decision: Decision
+  /** The version the reviewer was looking at. */
+  expectedVersion: number
+  /** The member of staff who decides. */
+  reviewerId: string
+  audit: (entry: RouteAuditEntry) => Promise<unknown>
+  requestId: string
+  now: Date
+}
+
+const notFound = () =>
+  new ApiProblem({
+    status: 404,
+    code: API_ERROR_CODES.not_found,
+    detail: 'There is no application with this id.',
+  })
+
+/**
+ * A reviewer approves or rejects an application the provider passed to
+ * staff. The checks, in order:
+ *
+ * 1. The application is locked, so two reviewers deciding at once
+ *    decide one after the other.
+ * 2. A reviewer never decides their own application (403).
+ * 3. The reviewer saw the version the row has now (409 STALE_RECORD).
+ * 4. The application waits for a reviewer (409, a code of its own).
+ *
+ * An approval verifies the customer in the same transaction, so what
+ * they may do changes with the decision.
+ */
+export async function decideApplication(
+  tx: Tx,
+  input: DecideInput
+): Promise<ApplicationWithUser> {
+  const application = await applicationById(tx, input.applicationId, {
+    lock: true,
+  })
+  if (!application) throw notFound()
+  const [owner] = await tx
+    .select({ userId: customers.userId })
+    .from(customers)
+    .where(eq(customers.id, application.customerId))
+  if (!owner) throw notFound()
+
+  if (owner.userId === input.reviewerId) {
+    throw new ApiProblem({
+      status: 403,
+      code: ONBOARDING_ERROR_CODES.own_application,
+      detail: 'You cannot decide your own application.',
+    })
+  }
+  assertFresh(application.version, input.expectedVersion)
+  if (application.state !== 'in_review') {
+    throw new ApiProblem({
+      status: 409,
+      code: ONBOARDING_ERROR_CODES.not_in_review,
+      detail: 'This application is not waiting for a reviewer.',
+    })
+  }
+
+  const reviewer = { type: 'operator', id: input.reviewerId } as const
+  const { decision } = input
+  let decided: Application
+  if (decision.decision === 'approve') {
+    decided = await moveApplication(tx, application, {
+      to: 'approved',
+      changes: { outcomeReason: null, decidedAt: input.now },
+      actor: reviewer,
+      requestId: input.requestId,
+    })
+    await verifyCustomer(tx, {
+      customerId: application.customerId,
+      actor: reviewer,
+      at: input.now,
+      requestId: input.requestId,
+    })
+  } else {
+    decided = await moveApplication(tx, application, {
+      to: 'rejected',
+      changes: {
+        outcomeReason: decision.reason,
+        retryAllowed: DECLINE_REASONS[decision.reason].retryAllowed,
+        decidedAt: input.now,
+      },
+      reason: decision.reason,
+      actor: reviewer,
+      requestId: input.requestId,
+    })
+  }
+
+  await input.audit({
+    action: 'onboarding.application.decided',
+    entity: { type: 'kyc_application', id: application.id },
+    severity: 'high',
+    before: { state: application.state, version: application.version },
+    after: {
+      state: decided.state,
+      reason: decided.outcomeReason,
+      retryAllowed: decided.retryAllowed,
+    },
+  })
+  return { application: decided, userId: owner.userId }
+}

@@ -1,6 +1,8 @@
 import 'server-only'
 
 import type { Tx } from '~server/db/client'
+import { askForResult, openCheck } from '~server/onboarding/checks'
+import { APPLICATION_EVENTS } from '~server/onboarding/events'
 
 /** An event as its handler sees it. */
 export interface OutboxEvent {
@@ -58,7 +60,7 @@ export function createHandlerRegistry(): HandlerRegistry {
  * one below does nothing and shows the shape; later versions add the
  * handlers that move transfers and orders along.
  */
-export const outboxHandlers = createHandlerRegistry().register(
-  'example.noop',
-  async () => {}
-)
+export const outboxHandlers = createHandlerRegistry()
+  .register('example.noop', async () => {})
+  .register(APPLICATION_EVENTS.submitted, openCheck)
+  .register(APPLICATION_EVENTS.checkDue, askForResult)

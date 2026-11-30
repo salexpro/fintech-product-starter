@@ -24,6 +24,7 @@ import { createTestDb, type TestDb } from '~test/setup/test-db'
 import { kickBackgroundWork } from './kick'
 import { OUTBOX_BUDGET_SHARE, runBackgroundWork } from './run'
 import {
+  sweepers as appSweepers,
   createSweeperRegistry,
   type SweepContext,
   type Sweeper,
@@ -227,7 +228,9 @@ describe('runBackgroundWork', () => {
       workerId: 'test:defaults',
     })
     expect(result.outbox.done).toBe(1)
-    expect(result.sweepers).toEqual([])
+    expect(result.sweepers.map((sweeper) => sweeper.name)).toEqual(
+      appSweepers.all().map((sweeper) => sweeper.name)
+    )
     expect(await statusOf(event.eventId)).toBe('done')
   })
 
