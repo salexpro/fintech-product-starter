@@ -85,7 +85,7 @@ export function OnboardingStatusCard({
       {waiting && (
         <div className="flex items-center gap-2 text-body-sm text-fg-muted">
           <LoadingSpinner size="sm" label={null} />
-          <span>Waiting for the next step. This page updates by itself.</span>
+          <span>Waiting for the next step</span>
         </div>
       )}
       <NextStep

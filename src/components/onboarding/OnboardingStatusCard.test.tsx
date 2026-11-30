@@ -87,18 +87,14 @@ describe('OnboardingStatusCard', () => {
     expect(
       screen.getByRole('link', { name: /Finish the identity check/ })
     ).toHaveAttribute('href', '/app/onboarding/check/mock_kyc_1')
-    expect(screen.queryByText(/updates by itself/)).toBeNull()
+    expect(screen.queryByText('Waiting for the next step')).toBeNull()
   })
 
   it.each(['being_checked', 'with_reviewer'] as const)(
     'says the page is waiting while it is %s, and offers nothing to press',
     (status) => {
       render(<OnboardingStatusCard view={viewOf(status)} />)
-      expect(
-        screen.getByText(
-          /Waiting for the next step\. This page updates by itself/
-        )
-      ).toBeInTheDocument()
+      expect(screen.getByText('Waiting for the next step')).toBeInTheDocument()
       expect(screen.queryByRole('button')).toBeNull()
       expect(screen.queryByRole('link')).toBeNull()
     }
