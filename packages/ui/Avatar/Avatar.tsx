@@ -34,7 +34,10 @@ export interface AvatarProps
   extends
     Omit<ComponentProps<typeof AvatarPrimitive.Root>, 'children'>,
     VariantProps<typeof avatarVariants> {
-  /** The person's name: the image's alt text and the source of the initials. */
+  /**
+   * The person's name: the avatar's accessible name and the source of
+   * the initials.
+   */
   name: string
   src?: string
 }
@@ -43,20 +46,24 @@ export interface AvatarProps
 export function Avatar({ name, src, size, className, ...props }: AvatarProps) {
   return (
     <AvatarPrimitive.Root
+      // The name sits on the root, which stays while the photo loads,
+      // once it has loaded and after it fails. Radix swaps the photo and
+      // the initials inside it, and both only show the name.
+      role="img"
+      aria-label={name}
       className={cn(avatarVariants({ size }), className)}
       {...props}
     >
       {src && (
         <AvatarPrimitive.Image
           src={src}
-          alt={name}
+          alt=""
           className="size-full object-cover"
         />
       )}
       <AvatarPrimitive.Fallback
+        aria-hidden
         className="flex size-full items-center justify-center"
-        aria-label={src ? undefined : name}
-        role={src ? undefined : 'img'}
       >
         {getInitials(name)}
       </AvatarPrimitive.Fallback>
