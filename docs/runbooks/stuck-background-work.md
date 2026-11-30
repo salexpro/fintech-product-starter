@@ -93,7 +93,8 @@ for every failed attempt, with the event `outbox.handler.failed`:
   when that was the last attempt, and `lost` when another run had
   taken the event over by the time this one failed.
 - The error reads the same in both places. The cause comes first, with
-  the Postgres error code in brackets when there is one, then what it
+  its code in brackets when there is one, from Postgres (`22012`) or
+  from Node (`ECONNREFUSED` for a database it could not reach), then what it
   came through. A failed query shows a short form of its statement and
   never its parameters, since those can hold anything a flow stored.
   So the values of the row a query was writing are not there: find

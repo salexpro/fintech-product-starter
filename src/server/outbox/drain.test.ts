@@ -92,6 +92,37 @@ describe('describeError', () => {
     expect(describeError(deep).split('; ')).toHaveLength(5)
   })
 
+  it('names a database it could not reach, by the error under the AggregateError', () => {
+    // What pg and Node throw when no address of the host answers
+    const refused = (port: number) =>
+      Object.assign(new Error(`connect ECONNREFUSED 127.0.0.1:${port}`), {
+        code: 'ECONNREFUSED',
+        syscall: 'connect',
+      })
+    const unreachable = new AggregateError([refused(5432), refused(5433)], '')
+    const query = new DrizzleQueryError('select 1', [], unreachable)
+
+    expect(describeError(query)).toBe(
+      'Error: connect ECONNREFUSED 127.0.0.1:5432 [ECONNREFUSED]; via Error: Failed query: select 1'
+    )
+  })
+
+  it('keeps a Node system code, and a message an AggregateError has', () => {
+    const timeout = Object.assign(new Error('getaddrinfo EAI_AGAIN db'), {
+      code: 'EAI_AGAIN',
+    })
+    expect(describeError(timeout)).toBe(
+      'Error: getaddrinfo EAI_AGAIN db [EAI_AGAIN]'
+    )
+    // A code that is neither kind is left out
+    expect(
+      describeError(Object.assign(new Error('odd'), { code: 'not-a-code' }))
+    ).toBe('Error: odd')
+    expect(
+      describeError(new AggregateError([new Error('one')], 'Both failed'))
+    ).toBe('AggregateError: Both failed')
+  })
+
   it('holds nothing a text column refuses', () => {
     const described = describeError(new Error('bad\u0000input, cut \ud83d'))
     expect(described).toBe('Error: bad�input, cut �')

@@ -112,6 +112,8 @@ const MAX_CAUSES = 5
 
 /** A Postgres error code, such as 22012 for a division by zero. */
 const SQLSTATE = /^[0-9A-Z]{5}$/
+/** A Node system error code, such as ECONNREFUSED or EAI_AGAIN. */
+const SYSTEM_CODE = /^E[A-Z0-9_]+$/
 
 const shorten = (text: string, length: number) =>
   text.length > length ? `${text.slice(0, length - 3)}...` : text
@@ -122,7 +124,7 @@ const shorten = (text: string, length: number) =>
  * Postgres repeats a value it could not read at the end of its message,
  * as in `invalid input syntax for type uuid: "..."`, so that part goes.
  */
-function messageOf(error: Error, code: string | undefined): string {
+function messageOf(error: Error, sqlState: string | undefined): string {
   if (error instanceof DrizzleQueryError) {
     const statement = error.query.replace(/\s+/g, ' ').trim()
     return `Failed query: ${shorten(statement, MAX_STATEMENT_LENGTH)}`
@@ -132,7 +134,7 @@ function messageOf(error: Error, code: string | undefined): string {
   let message = (cut === -1 ? error.message : error.message.slice(0, cut))
     .replace(/\s+/g, ' ')
     .trim()
-  if (code !== undefined) {
+  if (sqlState !== undefined) {
     message = message
       .replace(/: ".*"$/, '')
       .replace(/^value ".*" is out of range/, 'value is out of range')
@@ -142,14 +144,30 @@ function messageOf(error: Error, code: string | undefined): string {
 
 function describeOne(error: unknown): string {
   if (!(error instanceof Error)) return String(error)
+  const raw = (error as { code?: unknown }).code
   const code =
-    'code' in error &&
-    typeof error.code === 'string' &&
-    SQLSTATE.test(error.code)
-      ? error.code
+    typeof raw === 'string' && (SQLSTATE.test(raw) || SYSTEM_CODE.test(raw))
+      ? raw
       : undefined
-  const message = messageOf(error, code)
+  const sqlState = code !== undefined && SQLSTATE.test(code) ? code : undefined
+  const message = messageOf(error, sqlState)
   return `${error.name}: ${message}${code ? ` [${code}]` : ''}`
+}
+
+/**
+ * The error that says what happened. An AggregateError with no message
+ * of its own, as Node throws when no address of a host answers, says
+ * it through the first of the errors it holds.
+ */
+function speaking(error: unknown): unknown {
+  if (
+    error instanceof AggregateError &&
+    error.message === '' &&
+    error.errors.length > 0
+  ) {
+    return error.errors[0]
+  }
+  return error
 }
 
 /**
@@ -158,7 +176,10 @@ function describeOne(error: unknown): string {
  * `error: division by zero [22012]; via Error: Failed query: select 1/0`.
  *
  * It follows `error.cause` down to the error that started it, because a
- * query error's own message says only which statement failed. It never
+ * query error's own message says only which statement failed. Each
+ * error keeps its code, a Postgres one such as 22012 or a Node one such
+ * as ECONNREFUSED, and an AggregateError with no message of its own is
+ * read through the first error it holds. It never
  * holds the parameters of a query: they can be anything a flow stored,
  * and the column is read by people and kept with the event. It stays
  * within MAX_ERROR_LENGTH, with the cause at the front so a long
@@ -171,6 +192,7 @@ export function describeError(error: unknown): string {
     current !== undefined && current !== null && chain.length < MAX_CAUSES;
     current = current instanceof Error ? current.cause : undefined
   ) {
+    current = speaking(current)
     if (chain.includes(current)) break
     chain.push(current)
   }
