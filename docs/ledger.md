@@ -114,14 +114,30 @@ address the platform does not hold.
 | ------- | --------------------------- | ---- | ------------------ | ----- | ------------- |
 | Lock    | `conversion.mint.locked`    | Dr   | `cust`             | USD   | `available`   |
 |         |                             | Cr   | `cust`             | USD   | `locked`      |
-| Reserve | `conversion.mint.reserved`  | Dr   | `cust`             | USD   | `locked`      |
+| Accept  | `conversion.mint.reserved`  | Dr   | `cust`             | USD   | `locked`      |
 |         |                             | Cr   | `plat:reserve`     | USD   | `reserved`    |
-| Submit  | `conversion.mint.submitted` | Dr   | `plat:circulation` | ACUSD | `pending`     |
+|         | `conversion.mint.submitted` | Dr   | `plat:circulation` | ACUSD | `pending`     |
 |         |                             | Cr   | `cust`             | ACUSD | `due`         |
 | Confirm | `conversion.mint.confirmed` | Dr   | `plat:circulation` | ACUSD | `circulation` |
 |         |                             | Cr   | `plat:circulation` | ACUSD | `pending`     |
 |         |                             | Dr   | `cust`             | ACUSD | `due`         |
 |         |                             | Cr   | `cust`             | ACUSD | `available`   |
+
+**Reserve and submit are one step.** When the issuer accepts the mint,
+`conversion.mint.reserved` and `conversion.mint.submitted` are posted
+together, in one transaction, through `mintAccepted` in
+`src/domain/ledger/templates/conversion.ts`. They are never posted
+apart:
+
+- Reserved alone takes the dollars out of the customer's `locked` while
+  no ACUSD is `due` to them yet. For that moment their balances show
+  the money nowhere.
+- Submitted alone, before the reserve, puts ACUSD in the supply with no
+  dollars behind it.
+
+Together, the dollars stay locked until the ACUSD is due, and the
+reserve never backs less than the supply. A mint that fails on chain is
+undone the same way, with `mintAccepted.revert`.
 
 ### Conversion, ACUSD to dollars (burn)
 
@@ -177,11 +193,12 @@ Every template has a `revert`: the same entries with debit and credit
 swapped, under the kind `<kind>.reverted`, linked to the original through
 `reverses_journal_id`. A failed flow is undone by reverting the steps it
 completed, last one first. For example, a mint that fails on chain after
-it was submitted posts:
+the issuer accepted it posts:
 
-1. `conversion.mint.submitted.reverted`
-2. `conversion.mint.reserved.reverted`
-3. `conversion.mint.locked.reverted`
+1. `conversion.mint.submitted.reverted` and
+   `conversion.mint.reserved.reverted`, together in one transaction
+   (`mintAccepted.revert`)
+2. `conversion.mint.locked.reverted`
 
 The original journals stay. The ledger shows both what was attempted and
 that it was undone. A journal can be reversed once.
@@ -218,6 +235,11 @@ the application.
   `health` verifies it.
 - Adding a balanced pair of entries to an old journal by hand. The
   append-only triggers stop edits, not additions.
+- That a customer never sees less than they are owed while a flow is
+  under way. That depends on which journals are posted together, such
+  as the two of `mintAccepted`. `src/server/ledger/flows.integration.test.ts`
+  walks every flow's journals, revert paths included, and checks it
+  after each commit.
 
 ## Idempotent posting
 

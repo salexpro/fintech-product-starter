@@ -5,10 +5,9 @@ import {
   acusdFor,
   depositInitiated,
   depositSettled,
+  mintAccepted,
   mintConfirmed,
   mintLocked,
-  mintReserved,
-  mintSubmitted,
 } from '~domain/ledger/templates'
 import { ASSETS, isAssetCode } from '~domain/money/assets'
 import { MoneyError, parseDecimal } from '~domain/money/decimal'
@@ -141,9 +140,9 @@ export function refuseInProduction(options: FundPersonaOptions): void {
  * Posts a settled balance for a persona and says what it posted.
  *
  * - Dollars go through the deposit templates: initiated, then settled.
- * - ACUSD is dollars deposited and then converted, through the four
- *   mint templates, so the reserve backs every token as it does for a
- *   real conversion.
+ * - ACUSD is dollars deposited and then converted, through the mint
+ *   templates (locked, then mintAccepted, then confirmed), so the
+ *   reserve backs every token as it does for a real conversion.
  *
  * Every run uses a new reference, so running it twice adds twice.
  *
@@ -194,12 +193,7 @@ export async function fundPersona(
       customerId: customer.id,
       usdAmount: cents,
     }
-    journals.push(
-      mintLocked(mint),
-      mintReserved(mint),
-      mintSubmitted(mint),
-      mintConfirmed(mint)
-    )
+    journals.push(mintLocked(mint), ...mintAccepted(mint), mintConfirmed(mint))
   }
 
   // Together or not at all: half a conversion would leave dollars locked

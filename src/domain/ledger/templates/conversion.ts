@@ -1,16 +1,18 @@
 import { ASSETS } from '../../money/assets'
 import { rescale } from '../../money/decimal'
 import { customerAccountCode, PLATFORM_ACCOUNTS } from '../accounts'
-import { credit, debit } from '../journal'
+import { credit, debit, type Journal } from '../journal'
 import { defineTemplate } from './template'
 
 /**
  * Conversion between dollars and ACUSD, one to one.
  *
  * Buying ACUSD mints it, and selling ACUSD burns it. Both run in four
- * steps so a failure at any point has a journal to undo:
+ * journals so a failure at any point has a journal to undo:
  *
  *   lock -> reserve -> submit -> confirm
+ *
+ * A mint posts its middle two together, as one step: see mintAccepted.
  *
  * Conversions are priced in whole cents. The ACUSD amount is the dollar
  * amount at six decimals, so no step rounds, and when nothing is in
@@ -48,7 +50,14 @@ export const mintLocked = defineTemplate(
   }
 )
 
-/** The locked dollars move into the reserve that will back the new ACUSD. */
+/**
+ * The locked dollars move into the reserve that will back the new ACUSD.
+ *
+ * Never posted apart from mintSubmitted: post both through mintAccepted,
+ * in one transaction. On its own it takes the dollars out of the
+ * customer's locked balance while no ACUSD is due to them yet, and for
+ * that moment their balances show the money nowhere.
+ */
 export const mintReserved = defineTemplate(
   'conversion.mint.reserved',
   ({ conversionId, customerId, usdAmount }: ConversionInput) => ({
@@ -60,7 +69,14 @@ export const mintReserved = defineTemplate(
   })
 )
 
-/** The mint was sent to the chain: the ACUSD is pending and due to the customer. */
+/**
+ * The mint was sent to the chain: the ACUSD is pending and due to the
+ * customer.
+ *
+ * Never posted apart from mintReserved: post both through mintAccepted,
+ * in one transaction. On its own, before the reserve, it would put
+ * ACUSD in the supply with no dollars behind it.
+ */
 export const mintSubmitted = defineTemplate(
   'conversion.mint.submitted',
   ({ conversionId, customerId, usdAmount }: ConversionInput) => {
@@ -72,6 +88,33 @@ export const mintSubmitted = defineTemplate(
         credit(customerAccountCode(customerId), 'ACUSD', 'due', acusd),
       ],
     }
+  }
+)
+
+/**
+ * The issuer accepted the mint: the customer's locked dollars go into
+ * the reserve, and the ACUSD becomes due to them. Two journals,
+ * mintReserved then mintSubmitted, that are one step and are posted in
+ * one transaction:
+ *
+ *   for (const journal of mintAccepted(input)) await post(tx, journal)
+ *
+ * Together they keep both sides whole. The dollars stay locked until
+ * the ACUSD is due, so the customer never sees the money disappear,
+ * and the reserve never backs less than the supply. `revert` gives the
+ * two journals that undo it, last first, posted together in the same
+ * way when a mint fails on chain.
+ */
+export const mintAccepted = Object.assign(
+  (input: ConversionInput): readonly [Journal, Journal] => [
+    mintReserved(input),
+    mintSubmitted(input),
+  ],
+  {
+    revert: (input: ConversionInput): readonly [Journal, Journal] => [
+      mintSubmitted.revert(input),
+      mintReserved.revert(input),
+    ],
   }
 )
 

@@ -17,6 +17,7 @@ import {
   buyReleased,
   depositInitiated,
   depositSettled,
+  mintAccepted,
   mintConfirmed,
   mintLocked,
   mintReserved,
@@ -632,6 +633,41 @@ describe('any sequence of journals', () => {
           }
         }
       })
+    )
+  })
+})
+
+describe('mintAccepted', () => {
+  const mint = { conversionId: 'cnv_1', customerId, usdAmount: 4_000n }
+
+  it('is the reserve and the submit, in that order, as one step', () => {
+    expect(mintAccepted(mint)).toEqual([
+      mintReserved(mint),
+      mintSubmitted(mint),
+    ])
+  })
+
+  it('is undone by the two reverts, last first', () => {
+    expect(mintAccepted.revert(mint)).toEqual([
+      mintSubmitted.revert(mint),
+      mintReserved.revert(mint),
+    ])
+  })
+
+  it('keeps the customer whole and the reserve level with the supply', () => {
+    const book = createBook()
+    book.apply(
+      depositInitiated({ transferId: 'd', customerId, amount: 4_000n })
+    )
+    book.apply(depositSettled({ transferId: 'd', customerId, amount: 4_000n }))
+    book.apply(mintLocked(mint))
+    for (const journal of mintAccepted(mint)) book.apply(journal)
+
+    expect(book.balance(customer, 'USD', 'locked')).toBe(0n)
+    expect(book.balance(customer, 'ACUSD', 'due')).toBe(acusdFor(4_000n))
+    expect(book.balance(reserve.code, 'USD', 'reserved')).toBe(4_000n)
+    expect(book.balance(circulation.code, 'ACUSD', 'pending')).toBe(
+      acusdFor(4_000n)
     )
   })
 })

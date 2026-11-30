@@ -1,0 +1,631 @@
+import { afterAll, beforeAll, describe, expect, it } from 'vitest'
+
+import type { Journal } from '~domain/ledger/journal'
+import {
+  acusdFor,
+  burnConfirmed,
+  burnLocked,
+  burnReserved,
+  burnSubmitted,
+  buyFilled,
+  buyLocked,
+  buyReleased,
+  depositInitiated,
+  depositSettled,
+  mintAccepted,
+  mintConfirmed,
+  mintLocked,
+  mintReserved,
+  mintSubmitted,
+  sellFilled,
+  sellLocked,
+  sellReleased,
+  withdrawalLocked,
+  withdrawalSettled,
+} from '~domain/ledger/templates'
+import { getInstrument } from '~domain/money/assets'
+import { notional } from '~domain/money/notional'
+import { withTx } from '~server/db/client'
+import { createTestCustomer } from '~test/setup/test-customer'
+import { createTestDb, type TestDb } from '~test/setup/test-db'
+
+import { customerBalances } from './balances'
+import { post } from './post'
+
+// Every sequence of templates a flow posts, walked through post() on a
+// real database. After every commit the customer must see at least
+// what they are owed: available, pending and locked together, per
+// asset. Dollars and ACUSD count as one, one to one, because a
+// conversion turns one into the other. A step that hides money, even
+// for a moment, is a customer who opens the app and finds it gone.
+
+let t: TestDb
+
+beforeAll(async () => {
+  t = await createTestDb()
+})
+
+afterAll(() => t.close())
+
+/** ACUSD minor units in a cent. Dollars are counted in ACUSD units. */
+const PER_CENT = 10_000n
+
+/** What a customer is owed, or sees: dollars, and shares by symbol. */
+interface Holding {
+  dollars: bigint
+  shares?: Partial<Record<'ACME' | 'NOVA' | 'ORBT', bigint>>
+}
+
+interface Step {
+  /** What happened, for the message when the check fails. */
+  name: string
+  /** Posted together, in one transaction: one commit point. */
+  journals: readonly Journal[]
+  /** What the customer is owed once the step has committed. */
+  owed: Holding
+}
+
+async function visibleTo(customerId: string): Promise<Holding> {
+  const seen: Holding = { dollars: 0n, shares: {} }
+  for (const balance of await customerBalances(t.db, customerId)) {
+    const total = balance.available + balance.pending + balance.locked
+    const code = balance.asset.code
+    if (code === 'USD') seen.dollars += total * PER_CENT
+    else if (code === 'ACUSD') seen.dollars += total
+    else if (total !== 0n) seen.shares![code as 'ACME'] = total
+  }
+  return seen
+}
+
+/** Where the customer sees less than they are owed. Empty when fine. */
+function shortfalls(seen: Holding, owed: Holding): string[] {
+  const short: string[] = []
+  if (seen.dollars < owed.dollars) {
+    short.push(`dollars: sees ${seen.dollars}, owed ${owed.dollars}`)
+  }
+  for (const [symbol, quantity] of Object.entries(owed.shares ?? {})) {
+    const has = seen.shares?.[symbol as 'ACME'] ?? 0n
+    if (has < quantity!) short.push(`${symbol}: sees ${has}, owed ${quantity}`)
+  }
+  return short
+}
+
+/**
+ * Posts each step in a transaction of its own and checks what the
+ * customer sees after it. Returns every shortfall, by step.
+ */
+async function walk(customerId: string, steps: readonly Step[]) {
+  const problems: string[] = []
+  for (const step of steps) {
+    await withTx(t.db, async (tx) => {
+      for (const journal of step.journals) await post(tx, journal)
+    })
+    for (const short of shortfalls(await visibleTo(customerId), step.owed)) {
+      problems.push(`after ${step.name}: ${short}`)
+    }
+  }
+  return { problems, end: await visibleTo(customerId) }
+}
+
+let count = 0
+const ref = (prefix: string) => {
+  count += 1
+  return `${prefix}_${count}`
+}
+
+const usd = (cents: bigint) => cents * PER_CENT
+
+/** Dollars in, settled: where most walks start. */
+function deposited(customerId: string, cents: bigint): Step[] {
+  const deposit = { transferId: ref('dep'), customerId, amount: cents }
+  return [
+    {
+      name: 'deposit.initiated',
+      journals: [depositInitiated(deposit)],
+      owed: { dollars: usd(cents) },
+    },
+    {
+      name: 'deposit.settled',
+      journals: [depositSettled(deposit)],
+      owed: { dollars: usd(cents) },
+    },
+  ]
+}
+
+/** Dollars turned into ACUSD, the whole way. */
+function minted(customerId: string, cents: bigint, owed: bigint): Step[] {
+  const mint = { conversionId: ref('mint'), customerId, usdAmount: cents }
+  return [
+    {
+      name: 'mint.locked',
+      journals: [mintLocked(mint)],
+      owed: { dollars: owed },
+    },
+    {
+      name: 'mint.accepted',
+      journals: mintAccepted(mint),
+      owed: { dollars: owed },
+    },
+    {
+      name: 'mint.confirmed',
+      journals: [mintConfirmed(mint)],
+      owed: { dollars: owed },
+    },
+  ]
+}
+
+const ACME = getInstrument('ACME')
+const SHARE = 1_000_000n
+// 125.5000 dollars a share
+const PRICE = 1_255_000n
+
+/** Two shares of ACME bought at PRICE, from an order of 300 dollars. */
+function bought(customerId: string, owedDollars: bigint) {
+  const order = { orderId: ref('ord'), customerId, amount: 30_000n }
+  const fill = {
+    fillId: ref('fil'),
+    customerId,
+    symbol: 'ACME' as const,
+    quantity: 2n * SHARE,
+    price: PRICE,
+  }
+  const cost = notional({
+    instrument: ACME,
+    side: 'buy',
+    quantity: fill.quantity,
+    price: PRICE,
+  })
+  const after = {
+    dollars: owedDollars - usd(cost),
+    shares: { ACME: 2n * SHARE },
+  }
+  return {
+    order,
+    fill,
+    cost,
+    after,
+    steps: [
+      {
+        name: 'buy.locked',
+        journals: [buyLocked(order)],
+        owed: { dollars: owedDollars },
+      },
+      { name: 'buy.filled', journals: [buyFilled(fill)], owed: after },
+      {
+        name: 'buy.released',
+        journals: [buyReleased({ ...order, amount: order.amount - cost })],
+        owed: after,
+      },
+    ] satisfies Step[],
+  }
+}
+
+type Walk = (customerId: string) => Step[]
+
+const walks: Record<string, Walk> = {
+  'a deposit': (customerId) => deposited(customerId, 50_000n),
+
+  'a deposit the bank returns before it settles': (customerId) => {
+    const deposit = { transferId: ref('dep'), customerId, amount: 50_000n }
+    return [
+      {
+        name: 'deposit.initiated',
+        journals: [depositInitiated(deposit)],
+        owed: { dollars: usd(50_000n) },
+      },
+      {
+        name: 'deposit.initiated.reverted',
+        journals: [depositInitiated.revert(deposit)],
+        owed: { dollars: 0n },
+      },
+    ]
+  },
+
+  'a deposit the bank returns after it settled': (customerId) => {
+    const deposit = { transferId: ref('dep'), customerId, amount: 50_000n }
+    return [
+      {
+        name: 'deposit.initiated',
+        journals: [depositInitiated(deposit)],
+        owed: { dollars: usd(50_000n) },
+      },
+      {
+        name: 'deposit.settled',
+        journals: [depositSettled(deposit)],
+        owed: { dollars: usd(50_000n) },
+      },
+      {
+        name: 'deposit.settled.reverted',
+        journals: [depositSettled.revert(deposit)],
+        owed: { dollars: 0n },
+      },
+      {
+        name: 'deposit.initiated.reverted',
+        journals: [depositInitiated.revert(deposit)],
+        owed: { dollars: 0n },
+      },
+    ]
+  },
+
+  'a withdrawal of dollars': (customerId) => {
+    const withdrawal = {
+      transferId: ref('wd'),
+      customerId,
+      asset: 'USD' as const,
+      amount: 20_000n,
+    }
+    return [
+      ...deposited(customerId, 50_000n),
+      {
+        name: 'withdrawal.locked',
+        journals: [withdrawalLocked(withdrawal)],
+        owed: { dollars: usd(50_000n) },
+      },
+      {
+        name: 'withdrawal.settled',
+        journals: [withdrawalSettled(withdrawal)],
+        owed: { dollars: usd(30_000n) },
+      },
+    ]
+  },
+
+  'a withdrawal of dollars that is rejected, and one whose payout comes back': (
+    customerId
+  ) => {
+    const rejected = {
+      transferId: ref('wd'),
+      customerId,
+      asset: 'USD' as const,
+      amount: 20_000n,
+    }
+    const returned = { ...rejected, transferId: ref('wd') }
+    const all = { dollars: usd(50_000n) }
+    return [
+      ...deposited(customerId, 50_000n),
+      {
+        name: 'withdrawal.locked',
+        journals: [withdrawalLocked(rejected)],
+        owed: all,
+      },
+      {
+        name: 'withdrawal.locked.reverted',
+        journals: [withdrawalLocked.revert(rejected)],
+        owed: all,
+      },
+      {
+        name: 'withdrawal.locked',
+        journals: [withdrawalLocked(returned)],
+        owed: all,
+      },
+      {
+        name: 'withdrawal.settled',
+        journals: [withdrawalSettled(returned)],
+        owed: { dollars: usd(30_000n) },
+      },
+      {
+        name: 'withdrawal.settled.reverted',
+        journals: [withdrawalSettled.revert(returned)],
+        owed: all,
+      },
+      {
+        name: 'withdrawal.locked.reverted',
+        journals: [withdrawalLocked.revert(returned)],
+        owed: all,
+      },
+    ]
+  },
+
+  'a withdrawal of ACUSD, one rejected, and one whose payout comes back': (
+    customerId
+  ) => {
+    const all = { dollars: usd(50_000n) }
+    const make = () => ({
+      transferId: ref('wd'),
+      customerId,
+      asset: 'ACUSD' as const,
+      amount: acusdFor(10_000n),
+    })
+    const [settles, rejected, returned] = [make(), make(), make()]
+    return [
+      ...deposited(customerId, 50_000n),
+      ...minted(customerId, 40_000n, usd(50_000n)),
+      {
+        name: 'withdrawal.locked',
+        journals: [withdrawalLocked(settles)],
+        owed: all,
+      },
+      {
+        name: 'withdrawal.settled',
+        journals: [withdrawalSettled(settles)],
+        owed: { dollars: usd(40_000n) },
+      },
+      {
+        name: 'withdrawal.locked',
+        journals: [withdrawalLocked(rejected)],
+        owed: { dollars: usd(40_000n) },
+      },
+      {
+        name: 'withdrawal.locked.reverted',
+        journals: [withdrawalLocked.revert(rejected)],
+        owed: { dollars: usd(40_000n) },
+      },
+      {
+        name: 'withdrawal.locked',
+        journals: [withdrawalLocked(returned)],
+        owed: { dollars: usd(40_000n) },
+      },
+      {
+        name: 'withdrawal.settled',
+        journals: [withdrawalSettled(returned)],
+        owed: { dollars: usd(30_000n) },
+      },
+      {
+        name: 'withdrawal.settled.reverted',
+        journals: [withdrawalSettled.revert(returned)],
+        owed: { dollars: usd(40_000n) },
+      },
+      {
+        name: 'withdrawal.locked.reverted',
+        journals: [withdrawalLocked.revert(returned)],
+        owed: { dollars: usd(40_000n) },
+      },
+    ]
+  },
+
+  'a mint': (customerId) => [
+    ...deposited(customerId, 50_000n),
+    ...minted(customerId, 40_000n, usd(50_000n)),
+  ],
+
+  'a mint that fails before the issuer accepts it': (customerId) => {
+    const mint = {
+      conversionId: ref('mint'),
+      customerId,
+      usdAmount: 40_000n,
+    }
+    const all = { dollars: usd(50_000n) }
+    return [
+      ...deposited(customerId, 50_000n),
+      { name: 'mint.locked', journals: [mintLocked(mint)], owed: all },
+      {
+        name: 'mint.locked.reverted',
+        journals: [mintLocked.revert(mint)],
+        owed: all,
+      },
+    ]
+  },
+
+  'a mint that fails on chain after the issuer accepted it': (customerId) => {
+    const mint = {
+      conversionId: ref('mint'),
+      customerId,
+      usdAmount: 40_000n,
+    }
+    const all = { dollars: usd(50_000n) }
+    return [
+      ...deposited(customerId, 50_000n),
+      { name: 'mint.locked', journals: [mintLocked(mint)], owed: all },
+      { name: 'mint.accepted', journals: mintAccepted(mint), owed: all },
+      {
+        name: 'mint.accepted.reverted',
+        journals: mintAccepted.revert(mint),
+        owed: all,
+      },
+      {
+        name: 'mint.locked.reverted',
+        journals: [mintLocked.revert(mint)],
+        owed: all,
+      },
+    ]
+  },
+
+  'a burn': (customerId) => {
+    const burn = {
+      conversionId: ref('burn'),
+      customerId,
+      usdAmount: 15_000n,
+    }
+    const all = { dollars: usd(50_000n) }
+    return [
+      ...deposited(customerId, 50_000n),
+      ...minted(customerId, 40_000n, usd(50_000n)),
+      { name: 'burn.locked', journals: [burnLocked(burn)], owed: all },
+      { name: 'burn.reserved', journals: [burnReserved(burn)], owed: all },
+      { name: 'burn.submitted', journals: [burnSubmitted(burn)], owed: all },
+      { name: 'burn.confirmed', journals: [burnConfirmed(burn)], owed: all },
+    ]
+  },
+
+  'a burn that fails on chain, undone step by step': (customerId) => {
+    const burn = {
+      conversionId: ref('burn'),
+      customerId,
+      usdAmount: 15_000n,
+    }
+    const all = { dollars: usd(50_000n) }
+    return [
+      ...deposited(customerId, 50_000n),
+      ...minted(customerId, 40_000n, usd(50_000n)),
+      { name: 'burn.locked', journals: [burnLocked(burn)], owed: all },
+      { name: 'burn.reserved', journals: [burnReserved(burn)], owed: all },
+      { name: 'burn.submitted', journals: [burnSubmitted(burn)], owed: all },
+      {
+        name: 'burn.submitted.reverted',
+        journals: [burnSubmitted.revert(burn)],
+        owed: all,
+      },
+      {
+        name: 'burn.reserved.reverted',
+        journals: [burnReserved.revert(burn)],
+        owed: all,
+      },
+      {
+        name: 'burn.locked.reverted',
+        journals: [burnLocked.revert(burn)],
+        owed: all,
+      },
+    ]
+  },
+
+  'a buy': (customerId) => [
+    ...deposited(customerId, 50_000n),
+    ...bought(customerId, usd(50_000n)).steps,
+  ],
+
+  'a buy that is rejected, and one whose fill is broken': (customerId) => {
+    const all = { dollars: usd(50_000n) }
+    const rejected = { orderId: ref('ord'), customerId, amount: 30_000n }
+    const { order, fill, steps } = bought(customerId, usd(50_000n))
+    return [
+      ...deposited(customerId, 50_000n),
+      { name: 'buy.locked', journals: [buyLocked(rejected)], owed: all },
+      {
+        name: 'buy.locked.reverted',
+        journals: [buyLocked.revert(rejected)],
+        owed: all,
+      },
+      ...steps.slice(0, 2),
+      {
+        name: 'buy.filled.reverted',
+        journals: [buyFilled.revert(fill)],
+        owed: all,
+      },
+      {
+        name: 'buy.released',
+        journals: [buyReleased(order)],
+        owed: all,
+      },
+    ]
+  },
+
+  'a sell': (customerId) => {
+    const { after, steps } = bought(customerId, usd(50_000n))
+    const order = {
+      orderId: ref('ord'),
+      customerId,
+      symbol: 'ACME' as const,
+      quantity: 2n * SHARE,
+    }
+    const fill = {
+      fillId: ref('fil'),
+      customerId,
+      symbol: 'ACME' as const,
+      quantity: SHARE,
+      price: PRICE,
+    }
+    const proceeds = notional({
+      instrument: ACME,
+      side: 'sell',
+      quantity: SHARE,
+      price: PRICE,
+    })
+    const sold = {
+      dollars: after.dollars + usd(proceeds),
+      shares: { ACME: SHARE },
+    }
+    return [
+      ...deposited(customerId, 50_000n),
+      ...steps,
+      { name: 'sell.locked', journals: [sellLocked(order)], owed: after },
+      { name: 'sell.filled', journals: [sellFilled(fill)], owed: sold },
+      {
+        name: 'sell.released',
+        journals: [sellReleased({ ...order, quantity: SHARE })],
+        owed: sold,
+      },
+    ]
+  },
+
+  'a sell that is rejected, and one whose fill is broken': (customerId) => {
+    const { after, steps } = bought(customerId, usd(50_000n))
+    const make = () => ({
+      orderId: ref('ord'),
+      customerId,
+      symbol: 'ACME' as const,
+      quantity: 2n * SHARE,
+    })
+    const [rejected, broken] = [make(), make()]
+    const fill = {
+      fillId: ref('fil'),
+      customerId,
+      symbol: 'ACME' as const,
+      quantity: SHARE,
+      price: PRICE,
+    }
+    const proceeds = notional({
+      instrument: ACME,
+      side: 'sell',
+      quantity: SHARE,
+      price: PRICE,
+    })
+    return [
+      ...deposited(customerId, 50_000n),
+      ...steps,
+      { name: 'sell.locked', journals: [sellLocked(rejected)], owed: after },
+      {
+        name: 'sell.locked.reverted',
+        journals: [sellLocked.revert(rejected)],
+        owed: after,
+      },
+      { name: 'sell.locked', journals: [sellLocked(broken)], owed: after },
+      {
+        name: 'sell.filled',
+        journals: [sellFilled(fill)],
+        owed: {
+          dollars: after.dollars + usd(proceeds),
+          shares: { ACME: SHARE },
+        },
+      },
+      {
+        name: 'sell.filled.reverted',
+        journals: [sellFilled.revert(fill)],
+        owed: after,
+      },
+      {
+        name: 'sell.released',
+        journals: [sellReleased(broken)],
+        owed: after,
+      },
+    ]
+  },
+}
+
+describe('every flow, through post()', () => {
+  it.each(Object.entries(walks))(
+    'never shows the customer less than they are owed: %s',
+    async (_, steps) => {
+      const customer = await createTestCustomer(t)
+      const plan = steps(customer.id)
+
+      const { problems, end } = await walk(customer.id, plan)
+
+      expect(problems).toEqual([])
+      // And it ends where it should, to the unit
+      const owed = plan.at(-1)!.owed
+      expect(end.dollars).toBe(owed.dollars)
+      expect(end.shares).toEqual(owed.shares ?? {})
+    }
+  )
+
+  it('catches a mint whose reserve is posted on its own', async () => {
+    const customer = await createTestCustomer(t)
+    const mint = {
+      conversionId: ref('mint'),
+      customerId: customer.id,
+      usdAmount: 40_000n,
+    }
+    const all = { dollars: usd(50_000n) }
+
+    const { problems } = await walk(customer.id, [
+      ...deposited(customer.id, 50_000n),
+      { name: 'mint.locked', journals: [mintLocked(mint)], owed: all },
+      // What mintAccepted exists to prevent
+      { name: 'mint.reserved', journals: [mintReserved(mint)], owed: all },
+      { name: 'mint.submitted', journals: [mintSubmitted(mint)], owed: all },
+    ])
+
+    expect(problems).toEqual([
+      `after mint.reserved: dollars: sees ${usd(10_000n)}, owed ${usd(50_000n)}`,
+    ])
+  })
+})
