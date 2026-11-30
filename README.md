@@ -11,6 +11,17 @@ and security worked out from the first commit.
 
 ## What works today
 
+**Flows**
+
+- **Onboarding with identity checks.** A new customer answers a few
+  questions, each a choice from a list, and finishes a check with the
+  identity provider. They are shown one of nine plain statuses, and the
+  page updates by itself while someone else has the next step. An
+  approval verifies the customer in the same transaction, and staff
+  decide what the provider cannot. With the mock provider, the check is
+  a sandbox page where the visitor picks the outcome.
+  [docs/flows/onboarding.md](docs/flows/onboarding.md)
+
 **Auth and API**
 
 - **Sign-in behind an adapter.** Email, password and an authenticator
@@ -134,6 +145,10 @@ Run it locally (see the quickstart), then:
    type the key.
 4. As Morgan Diaz, open `/ops/users` and change a role. It asks for a
    code before anything is sent, and the change lands in the audit log.
+5. As Sam Patel, open `/app/onboarding`, answer the questions and send
+   them. Finish the sandbox identity check by picking an outcome, and
+   watch the page move on by itself. Pick "Approve" and Sam can move
+   money.
 
 As Jordan Lee, `/app` shows your balances. They are empty until money
 comes in, and the flows that bring it in (transfers, conversions and
@@ -329,6 +344,10 @@ ESLint and a unit test enforce the import rules between `src/domain`,
 - [Providers](docs/providers/README.md): how a kind of outside service
   is wired behind a port, how mocks behave and how to add a real
   adapter.
+- [Onboarding](docs/flows/onboarding.md): the states of an identity
+  application, what a person is shown, and what a real product has to
+  collect and protect. Its provider:
+  [identity checks](docs/providers/kyc.md).
 - [Runbook: background work is stuck](docs/runbooks/stuck-background-work.md):
   reading the counts, the emergency stop and requeueing a dead event.
 - Auth providers: [Better Auth](docs/auth/better-auth.md),
