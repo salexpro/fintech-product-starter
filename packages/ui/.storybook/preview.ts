@@ -3,10 +3,18 @@ import { withThemeByDataAttribute } from '@storybook/addon-themes'
 
 import '@fontsource-variable/geist'
 import '@fontsource-variable/geist-mono'
-import { followDocsPageTheme } from './own-frame'
+import { followDocsPageTheme, followToolbarTheme } from './own-frame'
 import './preview.css'
 import { acmeTheme } from './theme'
 
+// Stories start in the light theme. Storybook's own interface stays
+// dark (theme.ts).
+const themes = { light: 'light', dark: 'dark' }
+const defaultTheme = 'light'
+
+// A docs page takes its theme from the toolbar, and a story in its own
+// frame takes it from the docs page
+followToolbarTheme(themes, defaultTheme)
 followDocsPageTheme()
 
 const preview: Preview = {
@@ -55,10 +63,8 @@ const preview: Preview = {
   },
   decorators: [
     withThemeByDataAttribute({
-      themes: { light: 'light', dark: 'dark' },
-      // Stories start in the light theme. Storybook's own interface
-      // stays dark (theme.ts).
-      defaultTheme: 'light',
+      themes,
+      defaultTheme,
       attributeName: 'data-theme',
     }),
   ],
