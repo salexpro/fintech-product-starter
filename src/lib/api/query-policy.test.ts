@@ -2,6 +2,11 @@ import { MutationObserver } from '@tanstack/react-query'
 import { describe, expect, it } from 'vitest'
 
 import { ApiError } from './errors'
+import {
+  createIdempotencyKeys,
+  IDEMPOTENCY_KEY_HEADER,
+  sendWithIdempotencyKey,
+} from './idempotency'
 import { operations, type OperationId } from './operations.gen'
 import {
   createQueryClient,
@@ -102,6 +107,26 @@ describe('writePolicy', () => {
       'start second',
       'end second',
     ])
+  })
+
+  it('does not make a double click one request: the second gets a new key', async () => {
+    // Why a money form needs useSubmitGuard as well as the scope
+    const client = createQueryClient()
+    const keys = createIdempotencyKeys<{ amount: string }>()
+    const sent: string[] = []
+    const write = () =>
+      new MutationObserver(client, {
+        ...writePolicy('createDeposit'),
+        mutationFn: () =>
+          sendWithIdempotencyKey(keys, { amount: '10.00' }, async (headers) => {
+            sent.push(headers[IDEMPOTENCY_KEY_HEADER])
+            await new Promise((resolve) => setTimeout(resolve, 5))
+          }),
+      }).mutate()
+
+    await Promise.all([write(), write()])
+    expect(sent).toHaveLength(2)
+    expect(sent[0]).not.toBe(sent[1])
   })
 
   it('lets writes in different scopes run side by side', async () => {

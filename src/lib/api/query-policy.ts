@@ -66,10 +66,13 @@ export function readPolicy(operationId: OperationId): ReadPolicy {
  * - `retry: 0`. A write is never sent again on its own. A failed write
  *   may have reached the server, so only the person, or a retry under
  *   the same idempotency key, may repeat it.
- * - `scope`. Mutations in one scope run one after the other. A double
- *   click then cannot put two copies of a write in flight at once: the
- *   second waits for the first, goes out under the same idempotency
- *   key, and gets the first one's answer.
+ * - `scope`. Mutations in one scope run one after the other, so two
+ *   copies of a write are never in flight at once. That does not make a
+ *   double click send once. The second waits for the first, and when
+ *   the first succeeds its idempotency key is released, so the second
+ *   goes out under a new key and is a second request. A money form
+ *   guards its submit with useSubmitGuard (submit-guard.ts), which
+ *   drops the second click before anything is sent.
  *
  * Give `parts` to tell apart writes that may run side by side, such as
  * role changes for two different users.

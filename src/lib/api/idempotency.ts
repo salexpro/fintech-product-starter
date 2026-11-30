@@ -103,6 +103,11 @@ export function isSpentIdempotencyKeyError(error: unknown): boolean {
  *   challenge, "still in progress"): the key is kept. The request may
  *   have reached the server, and the next submit of the same content
  *   must be the same request.
+ *
+ * So the key is held for one attempt until it has a final answer. It
+ * does not stop a double click: a second send that starts after the
+ * first succeeded finds the key released and is a new request. The
+ * form's submit guard (useSubmitGuard) is what sends once.
  */
 export async function sendWithIdempotencyKey<Request, Response>(
   keys: IdempotencyKeys<Request>,
