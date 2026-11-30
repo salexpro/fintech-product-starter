@@ -14,8 +14,11 @@ import {
   Typography,
 } from '@acme/ui'
 import { BalancesCard } from '~components/balances/BalancesCard'
+import { SetupCard } from '~components/onboarding/SetupCard'
 import { ROLE_LABELS } from '~domain/authz/roles'
 import { getMeta } from '~lib/metadata'
+import { getDb } from '~server/db/client'
+import { onboardingStatusOfCustomer } from '~server/onboarding/view'
 import { getPageAccess } from '~server/pages/access'
 import { getPageCustomer } from '~server/pages/customer'
 
@@ -34,6 +37,11 @@ export default async function OverviewPage() {
   // Staff sign in here too, and have no customer record and no balances
   const customer = await getPageCustomer(user.id)
   const opsAccess = access.permissions.includes('ops:console:access')
+  // Until the identity checks pass, the next step is to finish them
+  const setup =
+    customer && !customer.verifiedAt
+      ? await onboardingStatusOfCustomer(getDb(), customer)
+      : null
 
   return (
     <div className="flex flex-col gap-8">
@@ -49,6 +57,7 @@ export default async function OverviewPage() {
       </div>
 
       <div className="flex flex-col gap-4">
+        {setup && <SetupCard status={setup} />}
         {customer ? (
           <BalancesCard />
         ) : (
