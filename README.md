@@ -90,6 +90,10 @@ and security worked out from the first commit.
   the broker in the background and stays open until a fill is posted
   to the ledger. A cancel waits for the broker, which may fill first.
   [docs/flows/orders.md](docs/flows/orders.md)
+- **Converting dollars and ACUSD.** One to one, in whole cents. The
+  money stays locked until the issuer accepts, the new balance is
+  pending until the chain confirms, and a failure undoes every step.
+  [docs/flows/conversion.md](docs/flows/conversion.md)
 
 **Money core**
 
@@ -337,10 +341,13 @@ ESLint and a unit test enforce the import rules between `src/domain`,
   posts, and the rules the database enforces.
 - [Providers](docs/providers/README.md): how a kind of outside service
   is wired behind a port, how mocks behave and how to add a real
-  adapter. [Market data](docs/providers/market-data.md) and
-  [the broker](docs/providers/broker.md) have pages of their own.
+  adapter. [Market data](docs/providers/market-data.md),
+  [the broker](docs/providers/broker.md) and
+  [the issuer](docs/providers/issuer.md) have pages of their own.
 - [Orders](docs/flows/orders.md): the states of an order, what it sets
   aside, how it moves along and the routes.
+- [Conversion](docs/flows/conversion.md): dollars to ACUSD and back,
+  the four ledger steps and why two of them are posted together.
 - [Runbook: background work is stuck](docs/runbooks/stuck-background-work.md):
   reading the counts, the emergency stop and requeueing a dead event.
 - Auth providers: [Better Auth](docs/auth/better-auth.md),
