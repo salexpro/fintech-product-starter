@@ -24,14 +24,23 @@
 // Without a denylist the scan fails closed.
 //
 // Denylist format: one term per line, # for comments. Plain terms match case
-// insensitively, and their words may be joined by up to 16 characters that
-// are not letters or digits, line breaks included. So "acme corp" also
-// matches "AcmeCorp", "acme-corp", "acme, corp", "acme -- corp" and a term
-// wrapped across two lines. Text is compared as it is and in NFKC form
-// without zero-width and other invisible format characters, so full-width
-// letters and a zero-width space inside a word do not hide a term. Lines
-// that start with re: are regular expressions (case insensitive; ^ and $
-// match at each line).
+// insensitively. Between their words may come any amount of whitespace,
+// line breaks included, and up to 16 other characters that are not letters
+// or digits. So "acme corp" also matches "AcmeCorp", "acme-corp",
+// "acme, corp", "acme -- corp" and a term wrapped across lines, even onto
+// an indented line that starts with //, *, #, > or --. Lines that start
+// with re: are regular expressions (case insensitive; ^ and $ match at each
+// line).
+//
+// Each text is compared three ways:
+//   - as it is
+//   - in NFKC form without zero-width and other invisible format
+//     characters, so full-width letters and a zero-width space inside a
+//     word do not hide a term
+//   - with the usual written forms of a space or line break turned into a
+//     space: HTML entities (&nbsp;, &#160;, &#xA0;), backslash escapes (\n,
+//     \r, \t, \u00a0, \u{20}, \xa0) and %20 in a URL. A + in a URL is a
+//     separator already.
 //
 // Reports name the rule number and the location only, never the matched
 // text, because CI logs of a public repo are public. A path or ref name that
@@ -120,9 +129,46 @@ const escape = (s) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
 // characters
 const normalise = (text) => text.normalize('NFKC').replace(/\p{Cf}/gu, '')
 
-// Between the words of a plain term: up to 16 characters that are not
-// letters or digits, line breaks included
-const GAP = '[^\\p{L}\\p{N}]{0,16}'
+// What an entity or an escape stands for in the decoded copy of a text. A
+// space, a line break or a control character becomes one space, so that
+// line numbers stay right.
+const decoded = (codePoint) => {
+  if (!(codePoint <= 0x10ffff)) return ' '
+  const char = String.fromCodePoint(codePoint)
+  return /[\s\p{Cc}]/u.test(char) ? ' ' : char
+}
+
+// Named entities that stand for something other than a space
+const ENTITIES = { amp: '&', apos: "'", lsquo: '‘', rsquo: '’', quot: '"' }
+
+// The text with the written forms of a space or line break turned into a
+// space (see the header). Each pattern is a plain alternation of bounded
+// parts, so it runs in one pass.
+const decode = (text) =>
+  text
+    .replace(
+      /&(?:#(\d{1,7})|#x([0-9a-f]{1,6})|([a-z][a-z0-9]{1,31}));/gi,
+      (_, decimal, hex, name) =>
+        decimal
+          ? decoded(Number(decimal))
+          : hex
+            ? decoded(parseInt(hex, 16))
+            : (ENTITIES[name.toLowerCase()] ?? ' ')
+    )
+    .replace(
+      /\\+(?:u\{([0-9a-f]{1,6})\}|u([0-9a-f]{4})|x([0-9a-f]{2})|[nrtfv0])/gi,
+      (_, braces, unicode, byte) => {
+        const hex = braces ?? unicode ?? byte
+        return hex ? decoded(parseInt(hex, 16)) : ' '
+      }
+    )
+    .replace(/%(?:20|09|0a|0d|c2%a0)/gi, ' ')
+
+// Between the words of a plain term: any whitespace, and up to 16 other
+// characters that are not letters or digits. Each repeat starts with one of
+// those characters, so a run of whitespace can be split only one way and a
+// failed match cannot backtrack badly.
+const GAP = '\\s*(?:[^\\p{L}\\p{N}\\s]\\s*){0,16}'
 
 const compileRules = (text) =>
   text
@@ -273,13 +319,13 @@ const main = () => {
   }
   const rules = compileRules(denylist)
   const findings = []
-  // The rules that match a text, each with the line of its first match
+  // The rules that match a text, each with the line of its first match. The
+  // text is tried as it is, normalised, and normalised after decoding.
   const matches = (text, { normalised = true } = {}) => {
     const texts = [text]
-    if (normalised) {
-      const plain = normalise(text)
-      if (plain !== text) texts.push(plain)
-    }
+    if (normalised)
+      for (const copy of [normalise(text), normalise(decode(text))])
+        if (!texts.includes(copy)) texts.push(copy)
     const hits = []
     rules.forEach((rule, i) => {
       for (const t of texts) {

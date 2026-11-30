@@ -217,11 +217,54 @@ describe('leak scan', () => {
   it('reads full-width letters and ignores zero-width characters', () => {
     commit('docs: add notes', {
       'wide.md': 'ｚｅｂｒａ crossing\n',
-      'hidden.md': 'quo​kka\n',
+      'hidden.md': 'quo\u200bkka\n',
     })
     const { output } = scan()
     expect(output).toContain('rule #1 in wide.md:1')
     expect(output).toContain('rule #2 in hidden.md:1')
+  })
+
+  it('reads a space or line break written as an entity or an escape', () => {
+    const files = {
+      'nbsp.html': '<p>Zebra&nbsp;Crossing</p>\n',
+      'decimal.html': '<p>Zebra&#160;Crossing</p>\n',
+      'hex.html': '<p>Zebra&#xA0;Crossing</p>\n',
+      'newline.json': '{ "text": "Zebra\\nCrossing" }\n',
+      'crlf.json': '{ "text": "Zebra\\r\\nCrossing" }\n',
+      'tab.json': '{ "text": "Zebra\\tCrossing" }\n',
+      'unicode.ts': "const text = 'Zebra\\u00a0Crossing'\n",
+      'braces.ts': "const text = 'Zebra\\u{20}Crossing'\n",
+      'byte.ts': "const text = 'Zebra\\xa0Crossing'\n",
+      'url.txt': 'https://example.com/?q=zebra%20crossing\n',
+      'form.txt': 'https://example.com/?q=zebra+crossing\n',
+      'jsx.tsx': "<p>Zebra{' '}Crossing</p>\n",
+    }
+    commit('docs: add notes', files)
+    const { output } = scan()
+    for (const file of Object.keys(files))
+      expect(output).toContain(`rule #1 in ${file}:1`)
+  })
+
+  it('lets any amount of whitespace and a comment marker join two lines', () => {
+    const indent = ' '.repeat(24)
+    commit('docs: add notes', {
+      'indented.md': `The zebra\n${indent}crossing\n`,
+      'slashes.ts': `// the zebra\n${indent}// crossing\n`,
+      'stars.ts': `/**\n * the zebra\n${indent}* crossing\n */\n`,
+      'hash.sh': `# the zebra\n${indent}# crossing\n`,
+      'quote.md': `> the zebra\n${indent}> crossing\n`,
+      'dashes.sql': `-- the zebra\n${indent}-- crossing\n`,
+      'too-far.md': `zebra ${'-'.repeat(17)} crossing\n`,
+    })
+    const { output } = scan()
+    expect(output).toContain('rule #1 in indented.md:1')
+    expect(output).toContain('rule #1 in slashes.ts:1')
+    expect(output).toContain('rule #1 in stars.ts:2')
+    expect(output).toContain('rule #1 in hash.sh:1')
+    expect(output).toContain('rule #1 in quote.md:1')
+    expect(output).toContain('rule #1 in dashes.sql:1')
+    // Other characters still count, up to 16
+    expect(output).not.toContain('too-far.md')
   })
 
   it('anchors a regex rule at each line', () => {
