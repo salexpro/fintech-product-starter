@@ -32,8 +32,9 @@
 //      never read
 //   3. ~/.config/leak-scan/denylist.txt
 // Without a denylist, or with one that has no rules, the scan fails closed.
-// It also fails closed on a denylist that is not UTF-8 (a NUL byte, or the
-// UTF-16 byte order mark that Windows PowerShell's > writes), and on a rule
+// It also fails closed on a denylist that is not valid UTF-8 (a NUL byte,
+// the UTF-16 byte order mark that Windows PowerShell's > writes, or the
+// single-byte accented letters of Latin-1 or cp1252), and on a rule
 // that would flag every file: a plain term with no letter or digit (---, &,
 // and) or a re: pattern that matches an empty text. Lines may end in \n,
 // \r\n or \r.
@@ -216,6 +217,8 @@ const isZero = (sha) => /^0+$/.test(sha)
 const isSha = (text) => /^[0-9a-f]{40}(?:[0-9a-f]{24})?$/.test(text)
 const short = (sha) => sha.slice(0, 10)
 
+const NOT_UTF8 = 'the denylist is not UTF-8 text. Save it as UTF-8'
+
 const loadDenylist = () => {
   const file =
     process.env.LEAK_DENYLIST_FILE ??
@@ -232,11 +235,15 @@ const loadDenylist = () => {
   const utf16 =
     (bytes[0] === 0xff && bytes[1] === 0xfe) ||
     (bytes[0] === 0xfe && bytes[1] === 0xff)
-  if (utf16 || bytes.includes(0))
-    fail('the denylist is not UTF-8 text. Save it as UTF-8')
-  const text = bytes.toString('utf8')
-  // A UTF-8 byte order mark would stick to the first rule
-  return text.charCodeAt(0) === 0xfeff ? text.slice(1) : text
+  if (utf16 || bytes.includes(0)) fail(NOT_UTF8)
+  // Latin-1 or cp1252 writes an accented letter as one byte that is not
+  // valid UTF-8. Replaced, the rule would match nothing. The decoder also
+  // drops a UTF-8 byte order mark, which would stick to the first rule.
+  try {
+    return new TextDecoder('utf-8', { fatal: true }).decode(bytes)
+  } catch {
+    return fail(NOT_UTF8)
+  }
 }
 
 const escape = (s) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')

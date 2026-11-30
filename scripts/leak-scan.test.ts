@@ -1107,6 +1107,29 @@ describe('leak scan', () => {
       }
     })
 
+    it('fails closed on a denylist that is not valid UTF-8', () => {
+      // Saved as Latin-1 or cp1252, the accented letter is one byte that
+      // UTF-8 cannot read, so the rule would match nothing
+      const term = 'caf\u00e9 cr\u00e8me'
+      denylist(Buffer.from(`${term}\nquokka\n`, 'latin1'))
+      commit('docs: add notes', { 'notes.md': `A ${term}\n` })
+      const { status, output } = scan()
+      expect(status).toBe(2)
+      expect(output).toContain('the denylist is not UTF-8 text')
+      expect(output).not.toMatch(/caf|quokka/i)
+    })
+
+    it('drops a UTF-8 byte order mark before the first rule', () => {
+      denylist(
+        Buffer.concat([
+          Buffer.from([0xef, 0xbb, 0xbf]),
+          Buffer.from('re:^wombat-[0-9]{3}$\n'),
+        ])
+      )
+      commit('docs: add notes', { 'notes.md': 'wombat-123\n' })
+      expect(scan().output).toContain('rule #1 in notes.md:1')
+    })
+
     it('splits a denylist on any line ending', () => {
       denylist('zebra crossing\rquokka\r')
       commit('docs: add notes', { 'notes.md': 'A quokka\n' })
