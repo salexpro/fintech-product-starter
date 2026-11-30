@@ -171,7 +171,7 @@ describe('OrderForm', () => {
     )
     expect(button()).toHaveTextContent('Buy ACME')
     expect(screen.getByText('Your price').parentElement).toHaveTextContent(
-      '$120.00'
+      '$120.0000'
     )
   })
 

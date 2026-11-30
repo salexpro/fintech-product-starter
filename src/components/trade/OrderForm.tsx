@@ -42,6 +42,7 @@ import { writePolicy } from '~lib/api/query-policy'
 import { sendWrite } from '~lib/api/write'
 
 import { OrderButton } from './OrderButton'
+import { Price } from './Price'
 import {
   orderEstimate,
   orderFacts,
@@ -245,16 +246,7 @@ export function OrderForm({ symbol }: { symbol: InstrumentSymbol }) {
             label={values.type === 'limit' ? 'Your price' : 'Price now'}
             numeric
             value={
-              estimate.price ? (
-                <AmountDisplay
-                  value={estimate.price}
-                  symbol="$"
-                  minDecimals={2}
-                  maxDecimals={PRICE_SCALE}
-                />
-              ) : (
-                'None yet'
-              )
+              estimate.price ? <Price value={estimate.price} /> : 'None yet'
             }
           />
           <InfoRow

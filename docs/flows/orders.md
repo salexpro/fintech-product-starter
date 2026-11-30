@@ -66,6 +66,11 @@ starter does not have.
 
 A request outside them is answered 422 with the field that is wrong.
 
+Prices are shown on screen with every decimal of the price scale, four,
+as `$128.4000` (`Price` in `src/components/trade`). A quote that
+refreshes then keeps its width, and a limit price such as `$10.0001` is
+never shown rounded. Dollar amounts, such as a cost, keep two decimals.
+
 ## What a buy and a sell set aside
 
 An order locks the most it could spend.

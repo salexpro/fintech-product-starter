@@ -19,7 +19,7 @@ import {
   type TimelineStep,
 } from '@acme/ui'
 import { balancesQueryKey } from '~components/balances/balances-query'
-import { PRICE_SCALE, SHARE_SCALE } from '~domain/money/assets'
+import { SHARE_SCALE } from '~domain/money/assets'
 import { isOrderFinal } from '~domain/orders/order'
 import { api } from '~lib/api/client'
 import { errorMessage } from '~lib/api/errors'
@@ -28,20 +28,14 @@ import { writePolicy } from '~lib/api/query-policy'
 import { sendWrite } from '~lib/api/write'
 
 import { orderPill, orderStatusText } from './order-status'
+import { Price } from './Price'
 import { ORDERS_LIST_KEY, orderQueryOptions } from './queries'
 import type { ApiOrder, ApiOrderFill, ApiTimelineEntry } from './types'
 
 const dollars = (value: string) => (
   <AmountDisplay value={value} symbol="$" minDecimals={2} maxDecimals={2} />
 )
-const price = (value: string) => (
-  <AmountDisplay
-    value={value}
-    symbol="$"
-    minDecimals={2}
-    maxDecimals={PRICE_SCALE}
-  />
-)
+const price = (value: string) => <Price value={value} />
 const shares = (value: string, symbol: string) => (
   <AmountDisplay
     value={value}

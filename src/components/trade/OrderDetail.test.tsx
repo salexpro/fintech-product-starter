@@ -193,7 +193,7 @@ describe('OrderDetail', () => {
     expect(screen.queryByRole('button', { name: 'Cancel order' })).toBeNull()
     const [, row] = within(screen.getByRole('table')).getAllByRole('row')
     expect(row).toHaveTextContent('2 ACME')
-    expect(row).toHaveTextContent('$128.50')
+    expect(row).toHaveTextContent('$128.5000')
     expect(row).toHaveTextContent('$257.00')
     // Ended: the total, and nothing set aside any more
     expect(screen.getByText('Cost').parentElement).toHaveTextContent('$257.00')
