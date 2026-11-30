@@ -28,9 +28,13 @@
 // line breaks included, and up to 16 other characters that are not letters
 // or digits. So "acme corp" also matches "AcmeCorp", "acme-corp",
 // "acme, corp", "acme -- corp" and a term wrapped across lines, even onto
-// an indented line that starts with //, *, #, > or --. Lines that start
-// with re: are regular expressions (case insensitive; ^ and $ match at each
-// line).
+// an indented line that starts with //, *, #, > or --. Inside a term, an
+// apostrophe is optional and may be written any common way (' ‘ ’ ʼ ` ´ ′),
+// so "acme's" also matches "Acme’s" and "Acmes". & and the word "and" stand
+// for each other, and + for either: "smith & jones" also matches "Smith and
+// Jones", "Smith&Jones" and "Smith + Jones", but not "Smith Jones". Other
+// punctuation inside a word is matched as it is. Lines that start with re:
+// are regular expressions (case insensitive; ^ and $ match at each line).
 //
 // Each text is compared three ways:
 //   - as it is
@@ -170,6 +174,26 @@ const decode = (text) =>
 // failed match cannot backtrack badly.
 const GAP = '\\s*(?:[^\\p{L}\\p{N}\\s]\\s*){0,16}'
 
+// & and the word "and" in a term, written either way or as +
+const AND = '(?:&|\\+|and)'
+
+// The ways an apostrophe is written: ' and the curly ones, the modifier
+// letter, the grave and acute accents, and the prime
+const APOSTROPHE = `[${String.fromCodePoint(0x27, 0x2018, 0x2019, 0x2bc, 0x60, 0xb4, 0x2032)}]`
+
+// A plain term as a pattern (see the header)
+const plainTerm = (line) =>
+  normalise(line)
+    .split(/[\s\-_./]+/)
+    .flatMap((word) => word.split(/(&)/))
+    .filter(Boolean)
+    .map((token) =>
+      token === '&' || token.toLowerCase() === 'and'
+        ? AND
+        : escape(token).replace(new RegExp(APOSTROPHE, 'gu'), `${APOSTROPHE}?`)
+    )
+    .join(GAP)
+
 const compileRules = (text) =>
   text
     .split(/\r?\n/)
@@ -178,11 +202,7 @@ const compileRules = (text) =>
     .map((line) => {
       // Texts are tested whole, so m keeps ^ and $ matching at each line
       if (line.startsWith('re:')) return new RegExp(line.slice(3), 'im')
-      const words = normalise(line)
-        .split(/[\s\-_./]+/)
-        .filter(Boolean)
-        .map(escape)
-      return new RegExp(words.join(GAP), 'iu')
+      return new RegExp(plainTerm(line), 'iu')
     })
 
 const lineOf = (text, index) => text.slice(0, index).split('\n').length

@@ -18,12 +18,15 @@ import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 const SCRIPT = fileURLToPath(new URL('./leak-scan.mjs', import.meta.url))
 const ZERO = '0'.repeat(40)
 
-// Invented terms: rule #1, rule #2 and rule #3
+// Invented terms, rule #1 to rule #6
 const DENYLIST = [
   '# terms for the tests',
   'zebra crossing',
   'quokka',
   're:^wombat-[0-9]{3}$',
+  "heron's nest",
+  'pike & perch',
+  'otter and badger',
 ].join('\n')
 
 type Files = Record<string, string | Buffer | null>
@@ -265,6 +268,56 @@ describe('leak scan', () => {
     expect(output).toContain('rule #1 in dashes.sql:1')
     // Other characters still count, up to 16
     expect(output).not.toContain('too-far.md')
+  })
+
+  it('treats an apostrophe inside a term as optional, in any form', () => {
+    const [curly, modifier] = [0x2019, 0x2bc].map((c) =>
+      String.fromCodePoint(c)
+    )
+    commit('docs: add notes', {
+      'straight.md': "Dinner at Heron's Nest\n",
+      'curly.md': `Dinner at Heron${curly}s Nest\n`,
+      'modifier.md': `Dinner at Heron${modifier}s Nest\n`,
+      'none.md': 'Dinner at Herons Nest\n',
+      'named.html': 'Dinner at Heron&rsquo;s Nest\n',
+      'numeric.html': 'Dinner at Heron&#39;s Nest\n',
+      'other.md': 'The heron sat on its nest\n',
+    })
+    const { output } = scan()
+    for (const file of [
+      'straight.md',
+      'curly.md',
+      'modifier.md',
+      'none.md',
+      'named.html',
+      'numeric.html',
+    ])
+      expect(output).toContain(`rule #4 in ${file}:1`)
+    expect(output).not.toContain('other.md')
+  })
+
+  it('reads & and the word and as the same, and + as either', () => {
+    commit('docs: add notes', {
+      'amp.md': 'Lunch at Pike & Perch\n',
+      'tight.md': 'Lunch at Pike&Perch\n',
+      'and.md': 'Lunch at Pike and Perch\n',
+      'plus.md': 'Lunch at Pike + Perch\n',
+      'entity.html': 'Lunch at Pike &amp; Perch\n',
+      'written.md': 'Otter & Badger\n',
+      'apart.md': 'A pike, a perch\n',
+    })
+    const { output } = scan()
+    for (const file of [
+      'amp.md',
+      'tight.md',
+      'and.md',
+      'plus.md',
+      'entity.html',
+    ])
+      expect(output).toContain(`rule #5 in ${file}:1`)
+    // The rule says "and", the text "&"
+    expect(output).toContain('rule #6 in written.md:1')
+    expect(output).not.toContain('apart.md')
   })
 
   it('anchors a regex rule at each line', () => {
