@@ -47,9 +47,14 @@ import {
 } from '~test/setup/test-auth'
 import { fundTestCustomer } from '~test/setup/test-customer'
 import { createTestDb, type TestDb } from '~test/setup/test-db'
+import { openTestHold } from '~test/setup/test-hold'
 
 import { GET as getHealth } from './health/route'
 import { GET as getOpenApi } from './openapi.json/route'
+import { POST as rejectHold } from './ops/v1/holds/[holdId]/reject/route'
+import { POST as releaseHold } from './ops/v1/holds/[holdId]/release/route'
+import { GET as getHold } from './ops/v1/holds/[holdId]/route'
+import { GET as listHolds } from './ops/v1/holds/route'
 import { POST as assignRoles } from './ops/v1/users/[userId]/roles/route'
 import { GET as listUsers } from './ops/v1/users/route'
 import { GET as listBalances } from './v1/balances/route'
@@ -77,6 +82,10 @@ const handlers: Record<string, Handler> = {
   listBalances,
   listUsers,
   assignRoles,
+  listHolds,
+  getHold,
+  releaseHold,
+  rejectHold,
 }
 
 let t: TestDb
@@ -99,6 +108,21 @@ afterAll(async () => {
   setRouteRuntime(undefined)
   await t.close()
 })
+
+// Open holds for the samples of the routes that decide one. Each call
+// takes a hold of its own, so a decision in one test leaves the next
+// one an open hold to work on.
+const openHolds: string[] = []
+let readHoldId = ''
+beforeAll(async () => {
+  readHoldId = (await openTestHold(t)).id
+  for (let i = 0; i < 24; i += 1) openHolds.push((await openTestHold(t)).id)
+})
+const nextOpenHold = () => {
+  const holdId = openHolds.shift()
+  if (!holdId) throw new Error('Open more holds for the samples')
+  return holdId
+}
 
 /** Moves the clock to the next authenticator code. */
 const nextCode = () => {
@@ -201,6 +225,16 @@ const samples: Record<string, (target: Person) => CallOptions> = {
   assignRoles: (target) => ({
     params: { userId: target.id },
     body: { roles: ['auditor'] },
+  }),
+  listHolds: () => ({}),
+  getHold: () => ({ params: { holdId: readHoldId } }),
+  releaseHold: () => ({
+    params: { holdId: nextOpenHold() },
+    body: { expectedVersion: 1 },
+  }),
+  rejectHold: () => ({
+    params: { holdId: nextOpenHold() },
+    body: { expectedVersion: 1, note: 'OUTSIDE_POLICY' },
   }),
 }
 

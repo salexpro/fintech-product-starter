@@ -1,0 +1,368 @@
+import 'server-only'
+
+import { and, asc, desc, eq, inArray, sql, type SQL } from 'drizzle-orm'
+import type { z } from 'zod'
+
+import type { Permission } from '~domain/authz/permissions'
+import { holdActionGate, type HoldActionAnswer } from '~domain/compliance/gate'
+import { holdOpsCopy } from '~domain/compliance/hold-copy'
+import {
+  HOLD_AGGREGATE,
+  HOLD_ERROR_CODES,
+  HOLD_REJECT_NOTE_LABELS,
+  type HoldAction,
+  type HoldRejectNote,
+  type HoldState,
+} from '~domain/compliance/holds'
+import type { TimelineDescription } from '~domain/shared/timeline'
+import { API_ERROR_CODES } from '~lib/api/problem'
+import type { AuthAdapter, AuthUser } from '~server/auth/adapter'
+import type { Executor, Tx } from '~server/db/client'
+import { customers, screeningHolds } from '~server/db/schema'
+import type {
+  HoldListFilter,
+  holdSchema,
+  holdSummarySchema,
+} from '~server/http/contracts/holds'
+import { assertFresh } from '~server/http/fresh'
+import { ApiProblem } from '~server/http/problem'
+import { timelineOf, toTimeline } from '~server/transitions'
+
+import { decideHold, holdAmount, lockHold, type ScreeningHold } from './holds'
+
+/**
+ * What the ops console reads and does with holds, for the routes under
+ * /api/ops/v1/holds. The rules of a decision are in decideHold and in
+ * the action gate. This file adds the shapes the API sends, the paging
+ * of the list, and the order of the checks a request goes through.
+ */
+
+export type HoldSummaryBody = z.input<typeof holdSummarySchema>
+export type HoldBody = z.input<typeof holdSchema>
+
+/** The person asking, as the gate needs them. */
+export interface HoldViewer {
+  id: string
+  permissions: readonly Permission[]
+}
+
+export const HOLD_PAGE_SIZE = 25
+
+export function holdSummaryOf(hold: ScreeningHold): HoldSummaryBody {
+  return {
+    id: hold.id,
+    state: hold.state,
+    reason: hold.reason,
+    reasonLabel: holdOpsCopy(hold.reason).label,
+    subject: { type: hold.subjectType, id: hold.subjectId },
+    customerId: hold.customerId,
+    direction: hold.direction,
+    asset: hold.asset,
+    amount: holdAmount(hold),
+    counterparty:
+      hold.counterpartyKind && hold.counterpartyReference
+        ? { kind: hold.counterpartyKind, reference: hold.counterpartyReference }
+        : null,
+    openedAt: hold.createdAt.toISOString(),
+    decidedAt: hold.decidedAt?.toISOString() ?? null,
+    version: hold.version,
+  }
+}
+
+// The list
+
+/** Where a page ends: the sort time and id of its last hold. */
+interface HoldCursor {
+  filter: HoldListFilter
+  at: string
+  id: string
+}
+
+export function encodeHoldCursor(cursor: HoldCursor): string {
+  return Buffer.from(
+    JSON.stringify([cursor.filter, cursor.at, cursor.id])
+  ).toString('base64url')
+}
+
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
+
+/** The cursor, or null for one this server did not write for this list. */
+export function decodeHoldCursor(
+  text: string,
+  filter: HoldListFilter
+): HoldCursor | null {
+  try {
+    const value: unknown = JSON.parse(
+      Buffer.from(text, 'base64url').toString('utf8')
+    )
+    if (!Array.isArray(value) || value.length !== 3) return null
+    const [given, at, id] = value as unknown[]
+    if (given !== filter || typeof at !== 'string' || typeof id !== 'string') {
+      return null
+    }
+    if (!UUID.test(id) || Number.isNaN(Date.parse(at))) return null
+    return { filter, at: new Date(at).toISOString(), id }
+  } catch {
+    return null
+  }
+}
+
+const DECIDED_STATES: Record<
+  Exclude<HoldListFilter, 'open'>,
+  Exclude<HoldState, 'open'>[]
+> = {
+  released: ['released'],
+  rejected: ['rejected'],
+  decided: ['released', 'rejected'],
+}
+
+export interface HoldPage {
+  holds: ScreeningHold[]
+  nextCursor: string | null
+}
+
+/**
+ * One page of holds. Open holds come oldest first, so the one that has
+ * waited longest is on top. Decided holds come newest decision first.
+ *
+ * The cursor is the sort time and the id of the last hold of the page,
+ * and the next page starts after it. Times are kept to the millisecond,
+ * so the time in the cursor names a row exactly.
+ */
+export async function listHolds(
+  db: Executor,
+  input: { filter: HoldListFilter; cursor: HoldCursor | null; limit: number }
+): Promise<HoldPage> {
+  const { filter, cursor, limit } = input
+  const t = screeningHolds
+  const open = filter === 'open'
+  const sortAt = open ? t.createdAt : t.decidedAt
+
+  const conditions: SQL[] = [
+    open ? eq(t.state, 'open') : inArray(t.state, DECIDED_STATES[filter]),
+  ]
+  if (cursor) {
+    const after = sql`(${cursor.at}::timestamptz, ${cursor.id}::uuid)`
+    conditions.push(
+      open
+        ? sql`(${sortAt}, ${t.id}) > ${after}`
+        : sql`(${sortAt}, ${t.id}) < ${after}`
+    )
+  }
+
+  const rows = await db
+    .select()
+    .from(t)
+    .where(and(...conditions))
+    .orderBy(...(open ? [asc(sortAt), asc(t.id)] : [desc(sortAt), desc(t.id)]))
+    .limit(limit + 1)
+
+  const holds = rows.slice(0, limit)
+  const last = holds.at(-1)
+  const lastAt = last && (open ? last.createdAt : last.decidedAt)
+  return {
+    holds,
+    nextCursor:
+      rows.length > limit && last && lastAt
+        ? encodeHoldCursor({ filter, at: lastAt.toISOString(), id: last.id })
+        : null,
+  }
+}
+
+// One hold
+
+/** The users with these ids, by id. A user the provider no longer has is null. */
+async function usersOf(
+  db: Executor,
+  auth: AuthAdapter,
+  ids: readonly string[]
+): Promise<Map<string, AuthUser | null>> {
+  const unique = [...new Set(ids)]
+  const users = await Promise.all(unique.map((id) => auth.users.find(db, id)))
+  return new Map(unique.map((id, index) => [id, users[index]]))
+}
+
+/**
+ * Everything the detail screen shows of a hold: the movement as it was
+ * screened, the customer, the moves in words for ops, and for each
+ * action whether this viewer may take it now.
+ */
+export async function holdView(
+  db: Executor,
+  input: { hold: ScreeningHold; auth: AuthAdapter; viewer: HoldViewer }
+): Promise<HoldBody> {
+  const { hold, auth, viewer } = input
+  const [customer] = await db
+    .select()
+    .from(customers)
+    .where(eq(customers.id, hold.customerId))
+  if (!customer) {
+    // A foreign key keeps the customer of every hold
+    throw new Error(`Hold ${hold.id} points at a customer that is missing`)
+  }
+
+  const moves = await timelineOf(db, HOLD_AGGREGATE, hold.id)
+  const users = await usersOf(db, auth, [
+    customer.userId,
+    ...(hold.decidedBy ? [hold.decidedBy] : []),
+    ...moves.flatMap((move) =>
+      move.actorType === 'operator' && move.actorId ? [move.actorId] : []
+    ),
+  ])
+  const user = users.get(customer.userId) ?? null
+  const nameOf = (id: string) => users.get(id)?.name ?? null
+  const reason = holdOpsCopy(hold.reason)
+  const by = (id: string | null) => (id ? `By ${nameOf(id) ?? id}.` : undefined)
+
+  const timeline = toTimeline(moves, (move): TimelineDescription | null => {
+    switch (move.toState) {
+      case 'open':
+        return {
+          title: 'Held for review',
+          description: `${reason.label}.`,
+          tone: hold.state === 'open' ? 'attention' : 'done',
+        }
+      case 'released':
+        return {
+          title: 'Released',
+          description: by(move.actorId),
+          tone: 'done',
+        }
+      case 'rejected': {
+        const note = move.reason as HoldRejectNote | null
+        const label = note ? HOLD_REJECT_NOTE_LABELS[note] : undefined
+        return {
+          title: 'Rejected',
+          description: [label && `${label}.`, by(move.actorId)]
+            .filter(Boolean)
+            .join(' '),
+          tone: 'failed',
+        }
+      }
+      default:
+        return null
+    }
+  })
+
+  return {
+    ...holdSummaryOf(hold),
+    reasonMeaning: reason.meaning,
+    providerReference: hold.providerReference,
+    details: hold.details,
+    customer: {
+      id: customer.id,
+      userId: customer.userId,
+      name: user?.name ?? null,
+      email: user?.email ?? null,
+      status: customer.status,
+      verified: customer.verifiedAt !== null,
+    },
+    decision:
+      hold.decidedBy && hold.decidedAt
+        ? {
+            by: { id: hold.decidedBy, name: nameOf(hold.decidedBy) },
+            at: hold.decidedAt.toISOString(),
+            note: hold.note,
+            noteLabel: hold.note ? HOLD_REJECT_NOTE_LABELS[hold.note] : null,
+          }
+        : null,
+    timeline,
+    actions: holdActionGate({
+      hold,
+      permissions: viewer.permissions,
+      actorId: viewer.id,
+      customerUserId: customer.userId,
+    }),
+  }
+}
+
+/** A hold by id, or 404. */
+export function holdOr404<T>(hold: T | null): T {
+  if (!hold) {
+    throw new ApiProblem({
+      status: 404,
+      code: API_ERROR_CODES.not_found,
+      detail: 'There is no hold with this id.',
+    })
+  }
+  return hold
+}
+
+/** The refusal the API sends for an action the gate does not allow. */
+function refusalOf(answer: Exclude<HoldActionAnswer, { allowed: true }>) {
+  switch (answer.reason) {
+    case 'HOLD_DECIDED':
+      return new ApiProblem({
+        status: 409,
+        code: HOLD_ERROR_CODES.decided,
+        detail: answer.message,
+      })
+    case 'HOLD_OWN_CUSTOMER':
+      return new ApiProblem({
+        status: 403,
+        code: HOLD_ERROR_CODES.own_customer,
+        detail: answer.message,
+      })
+    case 'HOLD_DECIDE_NOT_PERMITTED':
+      return new ApiProblem({
+        status: 403,
+        code: API_ERROR_CODES.forbidden,
+        detail: 'Your role does not allow this.',
+      })
+  }
+}
+
+export interface DecideRequest {
+  holdId: string
+  action: HoldAction
+  expectedVersion: number
+  note: HoldRejectNote | null
+  viewer: HoldViewer
+  auth: AuthAdapter
+  now: Date
+  requestId: string
+}
+
+/**
+ * A person's decision on a hold, as the release and reject routes take
+ * it, in the route's transaction:
+ *
+ * 1. Lock the row, so two decisions happen one after the other.
+ * 2. Compare the version the person looked at. An old copy is 409
+ *    STALE_RECORD: reloading shows them what changed.
+ * 3. Ask the action gate. A decided hold is 409 HOLD_DECIDED, a hold
+ *    about the person's own account is 403 HOLD_OWN_CUSTOMER.
+ * 4. Decide: the state, the transitions log, an audit row at high
+ *    severity and the event for the flow, all in this transaction.
+ *
+ * The caller starts the background work once this returns.
+ */
+export async function decideHoldRequest(
+  tx: Tx,
+  input: DecideRequest
+): Promise<HoldBody> {
+  const hold = holdOr404(await lockHold(tx, input.holdId))
+  assertFresh(hold.version, input.expectedVersion)
+
+  const [customer] = await tx
+    .select({ userId: customers.userId })
+    .from(customers)
+    .where(eq(customers.id, hold.customerId))
+  const answer = holdActionGate({
+    hold,
+    permissions: input.viewer.permissions,
+    actorId: input.viewer.id,
+    customerUserId: customer.userId,
+  })[input.action]
+  if (!answer.allowed) throw refusalOf(answer)
+
+  const decided = await decideHold(tx, {
+    hold,
+    action: input.action,
+    note: input.note,
+    actorId: input.viewer.id,
+    at: input.now,
+    requestId: input.requestId,
+  })
+  return holdView(tx, { hold: decided, auth: input.auth, viewer: input.viewer })
+}

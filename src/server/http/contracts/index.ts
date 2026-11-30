@@ -8,6 +8,12 @@ import {
   runCronTickContract,
 } from './cron'
 import {
+  getHoldContract,
+  listHoldsContract,
+  rejectHoldContract,
+  releaseHoldContract,
+} from './holds'
+import {
   getCapabilitiesContract,
   getMeContract,
   revokeOtherSessionsContract,
@@ -22,6 +28,7 @@ import {
 
 export * from './balances'
 export * from './cron'
+export * from './holds'
 export * from './me'
 export * from './ops'
 export * from './step-up'
@@ -44,6 +51,10 @@ export const contracts: readonly RouteContract[] = [
   listBalancesContract,
   listUsersContract,
   assignRolesContract,
+  listHoldsContract,
+  getHoldContract,
+  releaseHoldContract,
+  rejectHoldContract,
   runCronTickContract,
   runCronDailyContract,
   runCronDailyGetContract,
