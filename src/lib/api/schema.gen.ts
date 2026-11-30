@@ -347,7 +347,12 @@ export interface components {
      * @description Something a role allows, as area:thing:verb.
      * @enum {string}
      */
-    Permission: 'ops:console:access' | 'ops:users:read' | 'ops:roles:assign'
+    Permission:
+      | 'ops:console:access'
+      | 'ops:users:read'
+      | 'ops:roles:assign'
+      | 'ops:kyc:read'
+      | 'ops:kyc:decide'
     Capabilities: {
       deposit: components['schemas']['Capability']
       withdraw: components['schemas']['Capability']

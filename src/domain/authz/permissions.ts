@@ -16,11 +16,18 @@ export const PERMISSIONS = [
   'ops:users:read',
   /** Change the roles a user holds. */
   'ops:roles:assign',
+  /** See identity applications and the queue that waits for a reviewer. */
+  'ops:kyc:read',
+  /** Approve or reject an identity application that is in review. */
+  'ops:kyc:decide',
 ] as const
 export type Permission = (typeof PERMISSIONS)[number]
 
 /** Permissions that change something. An auditor never holds one. */
-export const WRITE_PERMISSIONS: readonly Permission[] = ['ops:roles:assign']
+export const WRITE_PERMISSIONS: readonly Permission[] = [
+  'ops:roles:assign',
+  'ops:kyc:decide',
+]
 
 /**
  * The matrix: every role and the permissions it holds. Pure data, so a
@@ -28,9 +35,20 @@ export const WRITE_PERMISSIONS: readonly Permission[] = ['ops:roles:assign']
  */
 export const ROLE_PERMISSIONS: Record<Role, readonly Permission[]> = {
   customer: [],
-  ops_reviewer: ['ops:console:access', 'ops:users:read'],
-  ops_admin: ['ops:console:access', 'ops:users:read', 'ops:roles:assign'],
-  auditor: ['ops:console:access', 'ops:users:read'],
+  ops_reviewer: [
+    'ops:console:access',
+    'ops:users:read',
+    'ops:kyc:read',
+    'ops:kyc:decide',
+  ],
+  ops_admin: [
+    'ops:console:access',
+    'ops:users:read',
+    'ops:roles:assign',
+    'ops:kyc:read',
+    'ops:kyc:decide',
+  ],
+  auditor: ['ops:console:access', 'ops:users:read', 'ops:kyc:read'],
 }
 
 export function isPermission(value: unknown): value is Permission {
