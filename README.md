@@ -70,8 +70,12 @@ and security worked out from the first commit.
 - Environment validation at boot. Production refuses placeholder values.
 - Lint, type checks, unit tests, integration tests against a real
   Postgres, an API drift check and a production build on every change.
-- Supply-chain guards: new package versions wait 7 days, install scripts
-  need approval, and a leak scan runs before every push.
+- Supply-chain guards: new package versions wait 7 days and install
+  scripts need approval.
+- A leak scan checks every commit, tag, file, path and ref name a push
+  would publish against a private denylist, and asks for a review of
+  each new binary. It runs before every push and again in CI. See
+  `scripts/leak-scan.mjs` for what it reads.
 
 ### What you can try
 
@@ -196,7 +200,7 @@ tests are real: users sign in through the auth endpoints.
 | `pnpm api:generate`     | Writes the OpenAPI document and the client types     |
 | `pnpm api:check`        | Fails when those files do not match the contracts    |
 | `pnpm format`           | Formats the code with Prettier                       |
-| `pnpm leak-scan`        | Checks files and commits against a private denylist  |
+| `pnpm leak-scan`        | Checks unpushed commits against a private denylist   |
 | `pnpm analyze`          | Opens the production bundle analyzer                 |
 
 ## Layout
