@@ -1,0 +1,272 @@
+'use client'
+
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
+import { useRouter } from 'next/navigation'
+import { useState, type FormEvent } from 'react'
+
+import {
+  AmountDisplay,
+  AmountInput,
+  Card,
+  Field,
+  InfoList,
+  InfoRow,
+  RadioCard,
+  RadioCardGroup,
+  Tabs,
+  TabsList,
+  TabsTrigger,
+} from '@acme/ui'
+import { ActionGate } from '~components/auth/ActionGate'
+import { useCapability } from '~components/auth/use-capabilities'
+import {
+  balancesQueryKey,
+  balancesQueryOptions,
+} from '~components/balances/balances-query'
+import {
+  PRICE_SCALE,
+  SHARE_SCALE,
+  type InstrumentSymbol,
+} from '~domain/money/assets'
+import { orderButtonState, orderButtonView } from '~domain/orders/button'
+import { MARKET_BUFFER_BPS } from '~domain/orders/limits'
+import type { OrderSide, OrderType } from '~domain/orders/order'
+import { api } from '~lib/api/client'
+import { errorMessage, isApiError } from '~lib/api/errors'
+import { createIdempotencyKeys } from '~lib/api/idempotency'
+import { writePolicy } from '~lib/api/query-policy'
+import { sendWrite } from '~lib/api/write'
+
+import { OrderButton } from './OrderButton'
+import {
+  orderEstimate,
+  orderFacts,
+  orderRequestOf,
+  readDecimal,
+  type OrderFormValues,
+} from './order-facts'
+import { ORDERS_LIST_KEY, quoteQueryOptions } from './queries'
+
+type PlaceOrderBody = ReturnType<typeof orderRequestOf>
+
+/** The buffer of a market buy, in whole percent, for the copy. */
+const BUFFER_PERCENT = (MARKET_BUFFER_BPS / 100n).toString()
+
+const EMPTY: OrderFormValues = {
+  side: 'buy',
+  type: 'market',
+  quantity: '',
+  limitPrice: '',
+}
+
+const dollars = (value: string) => (
+  <AmountDisplay value={value} symbol="$" minDecimals={2} maxDecimals={2} />
+)
+
+/**
+ * The form that buys or sells one instrument.
+ *
+ * - The button's label, whether it can be pressed and why not all come
+ *   from orderButtonState, worked out from what has loaded and what was
+ *   typed. It sits inside ActionGate, which disables it for an account
+ *   that may not trade.
+ * - Each request is sent under the idempotency key of its content, so
+ *   pressing again after a lost answer is the same request, and an
+ *   edited order is a new one.
+ * - Nothing is shown as done here. Once the server has the order, the
+ *   page of that order takes over and shows it as open until a fill.
+ */
+export function OrderForm({ symbol }: { symbol: InstrumentSymbol }) {
+  const router = useRouter()
+  const queryClient = useQueryClient()
+  const quote = useQuery(quoteQueryOptions(symbol))
+  const balances = useQuery(balancesQueryOptions)
+  const trade = useCapability('trade')
+  const [values, setValues] = useState<OrderFormValues>(EMPTY)
+  const [keys] = useState(() => createIdempotencyKeys<PlaceOrderBody>())
+
+  const place = useMutation({
+    ...writePolicy('placeOrder'),
+    mutationFn: (body: PlaceOrderBody) =>
+      sendWrite({
+        keys,
+        request: body,
+        send: async (header) => {
+          const { data } = await api.POST('/api/v1/orders', {
+            params: { header },
+            body,
+          })
+          // The client throws for every failure, so a body is always there
+          if (!data) throw new Error('The order response had no body')
+          return data
+        },
+      }),
+    onSuccess: ({ order }) => {
+      // The dollars or shares are locked now: show what the ledger says.
+      // In the background, so the page of the order opens at once.
+      void queryClient.invalidateQueries({ queryKey: balancesQueryKey })
+      void queryClient.invalidateQueries({ queryKey: ORDERS_LIST_KEY })
+      router.push(`/app/orders/${order.id}`)
+    },
+  })
+
+  const quotePrice = quote.data
+    ? readDecimal(quote.data.price, PRICE_SCALE)
+    : null
+  const facts = orderFacts(values, {
+    symbol,
+    quotePrice,
+    balances: balances.data?.balances ?? null,
+    mayTrade: trade.allowed ? true : trade.pending ? null : false,
+    // Still busy after success, while the page of the order opens
+    submitting: place.isPending || place.isSuccess,
+  })
+  const view = orderButtonView(orderButtonState(facts), {
+    side: values.side,
+    symbol,
+    ineligibleMessage: trade.message,
+  })
+  const estimate = orderEstimate(values, { symbol, quotePrice })
+  const fieldErrors = isApiError(place.error) ? place.error.fieldErrors : {}
+  const formError =
+    place.isError && Object.keys(fieldErrors).length === 0
+      ? errorMessage(place.error)
+      : null
+
+  const change = (patch: Partial<OrderFormValues>) => {
+    if (place.isError) place.reset()
+    setValues((current) => ({ ...current, ...patch }))
+  }
+
+  const submit = (event: FormEvent) => {
+    event.preventDefault()
+    if (view.disabled) return
+    place.mutate(orderRequestOf(symbol, values))
+  }
+
+  const held = balances.data?.balances.find(
+    (balance) => balance.asset.code === symbol
+  )
+
+  return (
+    <Card>
+      <form noValidate onSubmit={submit} className="flex flex-col gap-5">
+        <Tabs
+          value={values.side}
+          onValueChange={(side) => change({ side: side as OrderSide })}
+        >
+          <TabsList aria-label="Buy or sell" className="w-full">
+            <TabsTrigger value="buy" className="flex-1">
+              Buy
+            </TabsTrigger>
+            <TabsTrigger value="sell" className="flex-1">
+              Sell
+            </TabsTrigger>
+          </TabsList>
+        </Tabs>
+
+        <RadioCardGroup
+          aria-label="Order type"
+          value={values.type}
+          onValueChange={(type) => change({ type: type as OrderType })}
+          className="sm:grid-cols-2"
+        >
+          <RadioCard
+            value="market"
+            title="Market"
+            description={`At the price of the moment, within ${BUFFER_PERCENT} percent of the quote.`}
+          />
+          <RadioCard
+            value="limit"
+            title="Limit"
+            description="At your price or better. Open for one day."
+          />
+        </RadioCardGroup>
+
+        <Field label="Shares" error={fieldErrors.quantity}>
+          <AmountInput
+            value={values.quantity}
+            onValueChange={(quantity) => change({ quantity })}
+            currency={symbol}
+            currencyKind="equity"
+            maxDecimals={SHARE_SCALE}
+            available={values.side === 'sell' ? held?.available : undefined}
+            availableLabel="You hold"
+          />
+        </Field>
+
+        {values.type === 'limit' && (
+          <Field
+            label="Limit price"
+            hint={
+              values.side === 'buy'
+                ? 'The most you pay for one share.'
+                : 'The least you take for one share.'
+            }
+            error={fieldErrors.limitPrice}
+          >
+            <AmountInput
+              value={values.limitPrice}
+              onValueChange={(limitPrice) => change({ limitPrice })}
+              currency="USD"
+              currencySymbol="$"
+              maxDecimals={PRICE_SCALE}
+            />
+          </Field>
+        )}
+
+        <InfoList>
+          <InfoRow
+            label={values.type === 'limit' ? 'Your price' : 'Price now'}
+            numeric
+            value={
+              estimate.price ? (
+                <AmountDisplay
+                  value={estimate.price}
+                  symbol="$"
+                  minDecimals={2}
+                  maxDecimals={PRICE_SCALE}
+                />
+              ) : (
+                'None yet'
+              )
+            }
+          />
+          <InfoRow
+            label={
+              values.side === 'buy' ? 'Estimated cost' : 'Estimated proceeds'
+            }
+            numeric
+            value={estimate.amount ? dollars(estimate.amount) : 'None yet'}
+          />
+          {values.side === 'buy' && (
+            <InfoRow
+              label="Set aside until it ends"
+              numeric
+              emphasis
+              value={
+                estimate.setAside ? dollars(estimate.setAside) : 'None yet'
+              }
+            />
+          )}
+        </InfoList>
+        {values.side === 'buy' && values.type === 'market' && (
+          <p className="text-body-sm text-fg-muted">
+            A market buy sets aside {BUFFER_PERCENT} percent more than the
+            quote, in case the price moves before it fills. What it does not use
+            comes back when the order ends.
+          </p>
+        )}
+
+        <ActionGate action="trade" hint="none">
+          <OrderButton view={view} />
+        </ActionGate>
+        {formError && (
+          <p role="alert" className="text-body-sm text-danger-100">
+            {formError}
+          </p>
+        )}
+      </form>
+    </Card>
+  )
+}

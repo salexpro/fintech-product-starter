@@ -1,0 +1,226 @@
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
+import { render, screen, waitFor, within } from '@testing-library/react'
+import userEvent from '@testing-library/user-event'
+import { beforeEach, describe, expect, it, vi } from 'vitest'
+
+import { balancesQueryKey } from '~components/balances/balances-query'
+import {
+  ORDER_DISPLAY_LABELS,
+  ORDER_DISPLAY_STATES,
+} from '~domain/orders/order'
+
+import { OrderDetail, orderSteps, orderTitle } from './OrderDetail'
+import { orderPill } from './order-status'
+import { orderQueryOptions } from './queries'
+import type { ApiOrder, ApiOrderFill, ApiTimelineEntry } from './types'
+
+const never = () => new Promise<Response>(() => {})
+const fetchMock = vi.fn<typeof fetch>(never)
+vi.stubGlobal('fetch', fetchMock)
+
+beforeEach(() => {
+  fetchMock.mockReset()
+  fetchMock.mockImplementation(never)
+})
+
+const ORDER_ID = '0193a5b0-7c1e-7d3a-9f4e-2b6c8d0e1f2a'
+
+const order = (overrides: Partial<ApiOrder> = {}): ApiOrder => ({
+  id: ORDER_ID,
+  symbol: 'ACME',
+  side: 'buy',
+  type: 'market',
+  quantity: '2.000000',
+  filledQuantity: '0.000000',
+  limitPrice: null,
+  quotePrice: '128.4000',
+  worstPrice: '130.9680',
+  lockedAmount: '261.94',
+  filledAmount: '0.00',
+  state: 'submitted',
+  displayState: 'open',
+  group: 'open',
+  reasonCode: null,
+  reason: null,
+  cancelRequested: false,
+  expiresAt: null,
+  createdAt: '2026-03-01T10:00:00.000Z',
+  updatedAt: '2026-03-01T10:00:01.000Z',
+  version: 2,
+  ...overrides,
+})
+
+const placedStep: ApiTimelineEntry = {
+  id: '1',
+  state: 'created',
+  at: '2026-03-01T10:00:00.000Z',
+  title: 'Order placed',
+  description: 'The dollars for it are set aside.',
+  tone: 'done',
+}
+const sentStep: ApiTimelineEntry = {
+  id: '2',
+  state: 'submitted',
+  at: '2026-03-01T10:00:01.000Z',
+  title: 'Sent to the broker',
+  description: 'Waiting for it to fill.',
+  tone: 'current',
+}
+
+const fill: ApiOrderFill = {
+  id: '0193a5b0-7c1e-7d3a-9f4e-000000000001',
+  quantity: '2.000000',
+  price: '128.5000',
+  amount: '257.00',
+  executedAt: '2026-03-01T10:00:20.000Z',
+}
+
+function renderDetail(data: {
+  order: ApiOrder
+  fills?: ApiOrderFill[]
+  timeline?: ApiTimelineEntry[]
+}) {
+  const client = new QueryClient({
+    defaultOptions: { queries: { retry: false, staleTime: Infinity } },
+  })
+  client.setQueryData(orderQueryOptions(ORDER_ID).queryKey, {
+    fills: [],
+    timeline: [placedStep, sentStep],
+    ...data,
+  })
+  const invalidate = vi.spyOn(client, 'invalidateQueries')
+  const view = render(
+    <QueryClientProvider client={client}>
+      <OrderDetail orderId={ORDER_ID} />
+    </QueryClientProvider>
+  )
+  return { ...view, client, invalidate }
+}
+
+describe('the status of an order', () => {
+  it('has a pill for every state a customer is shown', () => {
+    for (const state of ORDER_DISPLAY_STATES) {
+      expect(orderPill(state).label).toBe(ORDER_DISPLAY_LABELS[state])
+    }
+    expect(orderPill('filled').status).toBe('settled')
+    expect(orderPill('rejected').status).toBe('failed')
+  })
+
+  it('names the order in a few words', () => {
+    expect(orderTitle(order())).toBe('Buy ACME')
+    expect(orderTitle(order({ side: 'sell', type: 'limit' }))).toBe(
+      'Limit sell ACME'
+    )
+  })
+
+  it('adds the fill still to come while the order is open, and only then', () => {
+    expect(orderSteps(order(), [placedStep]).at(-1)).toMatchObject({
+      title: 'Filled',
+      tone: 'upcoming',
+    })
+    expect(
+      orderSteps(order({ state: 'filled' }), [placedStep]).map((s) => s.title)
+    ).toEqual(['Order placed'])
+  })
+})
+
+describe('OrderDetail', () => {
+  it('shows an open order as open, with a way to cancel it and nothing filled', () => {
+    renderDetail({ order: order() })
+    expect(screen.getByRole('heading', { name: 'Buy ACME' })).toBeVisible()
+    expect(screen.getByText('Open', { selector: '*' })).toBeVisible()
+    expect(
+      screen.getByText('Open. It stays open until the broker reports a fill.')
+    ).toBeVisible()
+    expect(screen.getByRole('button', { name: 'Cancel order' })).toBeEnabled()
+    expect(screen.queryByRole('table')).toBeNull()
+
+    const steps = within(screen.getByRole('list')).getAllByRole('listitem')
+    expect(steps.map((step) => step.textContent)).toEqual([
+      expect.stringContaining('Order placed'),
+      expect.stringContaining('Sent to the broker'),
+      expect.stringContaining('Filled'),
+    ])
+  })
+
+  it('shows a filled order with its fill, and loads the balances again', () => {
+    const { invalidate } = renderDetail({
+      order: order({
+        state: 'filled',
+        displayState: 'filled',
+        group: 'done',
+        filledQuantity: '2.000000',
+        filledAmount: '257.00',
+      }),
+      fills: [fill],
+    })
+    expect(screen.getByText('Filled in full.')).toBeVisible()
+    expect(screen.queryByRole('button', { name: 'Cancel order' })).toBeNull()
+    const [, row] = within(screen.getByRole('table')).getAllByRole('row')
+    expect(row).toHaveTextContent('2 ACME')
+    expect(row).toHaveTextContent('$128.50')
+    expect(row).toHaveTextContent('$257.00')
+    expect(screen.getByText('Cost so far').parentElement).toHaveTextContent(
+      '$257.00'
+    )
+    expect(invalidate).toHaveBeenCalledWith({ queryKey: balancesQueryKey })
+  })
+
+  it('says why a rejected order ended, in words', () => {
+    renderDetail({
+      order: order({
+        state: 'rejected',
+        displayState: 'rejected',
+        group: 'closed',
+        reasonCode: 'BROKER_REJECTED',
+        reason: 'The broker did not accept this order.',
+      }),
+    })
+    expect(
+      screen.getByText('The broker did not accept this order.')
+    ).toBeVisible()
+    expect(screen.queryByText('BROKER_REJECTED')).toBeNull()
+  })
+
+  it('shows an order being cancelled as cancelling, without a second button', () => {
+    renderDetail({
+      order: order({ displayState: 'cancelling', cancelRequested: true }),
+    })
+    expect(
+      screen.getByText('Asked to cancel. The broker may still fill it first.')
+    ).toBeVisible()
+    expect(screen.queryByRole('button', { name: 'Cancel order' })).toBeNull()
+  })
+
+  it('asks to cancel, and shows only what the server answers', async () => {
+    fetchMock.mockImplementation(async (request) =>
+      (request as Request).method === 'POST'
+        ? new Response(
+            JSON.stringify({
+              order: order({
+                displayState: 'cancelling',
+                cancelRequested: true,
+              }),
+            }),
+            { status: 202, headers: { 'content-type': 'application/json' } }
+          )
+        : never()
+    )
+    renderDetail({ order: order() })
+    await userEvent.click(screen.getByRole('button', { name: 'Cancel order' }))
+    await waitFor(() =>
+      expect(
+        fetchMock.mock.calls.some(
+          ([request]) =>
+            (request as Request).method === 'POST' &&
+            new URL((request as Request).url).pathname ===
+              `/api/v1/orders/${ORDER_ID}/cancel`
+        )
+      ).toBe(true)
+    )
+    // The order on screen is still the one the server last sent
+    expect(
+      screen.getByText('Open. It stays open until the broker reports a fill.')
+    ).toBeVisible()
+  })
+})
