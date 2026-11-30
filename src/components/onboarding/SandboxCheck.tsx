@@ -4,9 +4,17 @@ import { useMutation, useQueryClient } from '@tanstack/react-query'
 import { CircleAlert } from 'lucide-react'
 import Link from 'next/link'
 import { useRouter } from 'next/navigation'
-import { useEffect, useId, useState } from 'react'
+import { useEffect, useId, useRef, useState } from 'react'
 
-import { Button, InfoCard, RadioCard, RadioCardGroup } from '@acme/ui'
+import {
+  Button,
+  firstInvalidField,
+  InfoCard,
+  RadioCard,
+  RadioCardGroup,
+  useAnnounce,
+  useFocusAfter,
+} from '@acme/ui'
 import {
   SANDBOX_CHECK_OUTCOMES,
   type SandboxCheckOutcome,
@@ -91,6 +99,19 @@ export function SandboxCheck({
   // One pick at a time, even for two presses in one frame
   const { guard, inFlight } = useSubmitGuard()
   const ready = useResultReady(resultAt, resultReady)
+  const announce = useAnnounce()
+  const focusAfter = useFocusAfter()
+  const form = useRef<HTMLFormElement>(null)
+
+  // The result arrives while the person looks at the page: say so
+  // through the screen's live region. Not on the first render, where
+  // the words are on the page already.
+  const said = useRef(ready)
+  useEffect(() => {
+    if (ready === said.current || !outcome) return
+    said.current = ready
+    announce(pickedText(outcome, ready))
+  }, [ready, outcome, announce])
   const heading = useId()
   const unpickedId = useId()
 
@@ -129,10 +150,7 @@ export function SandboxCheck({
 
       {phase === 'picked' && outcome && (
         <>
-          {/* Polite, so the change when the result is ready is read out */}
-          <p aria-live="polite" className="text-body text-fg">
-            {pickedText(outcome, ready)}
-          </p>
+          <p className="text-body text-fg">{pickedText(outcome, ready)}</p>
           {back}
         </>
       )}
@@ -148,12 +166,15 @@ export function SandboxCheck({
 
       {phase === 'open' && (
         <form
+          ref={form}
           noValidate
           className="flex flex-col gap-4"
           onSubmit={(event) => {
             event.preventDefault()
             if (!choice) {
               setUnpicked(true)
+              // To the choices, where the answer is missing
+              focusAfter(() => firstInvalidField(form.current))
               return
             }
             // A failure shows below, from the mutation's own state

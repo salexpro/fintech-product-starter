@@ -3,6 +3,8 @@ import { act, render, screen } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 
+import { LiveRegion } from '@acme/ui'
+
 import { onboardingQueryKey, type OnboardingData } from './onboarding-query'
 import { SandboxCheck, type SandboxCheckProps } from './SandboxCheck'
 
@@ -52,19 +54,25 @@ const before: OnboardingData = {
   timeline: [],
 }
 
+/** What the screen's live region says. */
+const announced = () =>
+  document.querySelector('[data-slot="live-region"]')?.textContent ?? ''
+
 function renderCheck(props: Partial<SandboxCheckProps> = {}) {
   const client = new QueryClient()
   client.setQueryData(onboardingQueryKey, before)
   render(
     <QueryClientProvider client={client}>
-      <SandboxCheck
-        reference={REFERENCE}
-        phase="open"
-        outcome={null}
-        resultAt={null}
-        resultReady={false}
-        {...props}
-      />
+      <LiveRegion>
+        <SandboxCheck
+          reference={REFERENCE}
+          phase="open"
+          outcome={null}
+          resultAt={null}
+          resultReady={false}
+          {...props}
+        />
+      </LiveRegion>
     </QueryClientProvider>
   )
   return { client }
@@ -139,6 +147,10 @@ describe('SandboxCheck', () => {
       document.getElementById(group.getAttribute('aria-describedby')!)
     ).toHaveTextContent('Pick how the check ends')
     expect(fetchMock).not.toHaveBeenCalled()
+    // Focus moves to the choices, where the answer is missing
+    await vi.waitFor(() =>
+      expect(screen.getByRole('radio', { name: /Approve/ })).toHaveFocus()
+    )
 
     // Picking clears it
     await userEvent.click(screen.getByRole('radio', { name: /Approve/ }))
@@ -155,9 +167,16 @@ describe('SandboxCheck', () => {
         expect(screen.getByText(/You picked: Approve/)).toBeInTheDocument()
         expect(screen.getByText(/in a few seconds/)).toBeInTheDocument()
 
+        expect(announced()).toBe('')
+
         act(() => vi.advanceTimersByTime(21_000))
         expect(screen.queryByText(/in a few seconds/)).toBeNull()
-        expect(screen.getByText(/The result is ready/)).toBeInTheDocument()
+        expect(
+          screen.getByText(/The result is ready/, { selector: 'p' })
+        ).toBeInTheDocument()
+        // Read out once, through the screen's one region
+        expect(announced()).toMatch(/The result is ready/)
+        expect(document.querySelectorAll('[aria-live]')).toHaveLength(1)
       } finally {
         vi.useRealTimers()
       }
@@ -183,8 +202,11 @@ describe('SandboxCheck', () => {
 
         act(() => vi.advanceTimersByTime(21_000))
         expect(
-          screen.getByText(/closed because it was not finished in time/)
+          screen.getByText(/closed because it was not finished in time/, {
+            selector: 'p',
+          })
         ).toBeInTheDocument()
+        expect(announced()).toMatch(/has closed/)
       } finally {
         vi.useRealTimers()
       }

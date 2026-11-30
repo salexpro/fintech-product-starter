@@ -3,6 +3,7 @@ import { act, render, screen } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 
+import { LiveRegion } from '@acme/ui'
 import type { OnboardingStatus } from '~domain/onboarding/status'
 
 import { onboardingQueryKey, type OnboardingData } from './onboarding-query'
@@ -53,17 +54,20 @@ function viewOf(
 
 function renderFlow(initial: OnboardingData) {
   const client = new QueryClient()
+  // The app's providers mount the one live region of a screen
   render(
     <QueryClientProvider client={client}>
-      <OnboardingFlow name="Sam Patel" initial={initial} />
+      <LiveRegion>
+        <OnboardingFlow name="Sam Patel" initial={initial} />
+      </LiveRegion>
     </QueryClientProvider>
   )
   return { client }
 }
 
-/** The page's one polite live region. */
+/** What the screen's live region says. */
 const announced = () =>
-  document.querySelector('[aria-live="polite"]')?.textContent ?? ''
+  document.querySelector('[data-slot="live-region"]')?.textContent ?? ''
 
 describe('OnboardingFlow', () => {
   it('moves focus to where the person stands after a sending', async () => {
@@ -107,7 +111,8 @@ describe('OnboardingFlow', () => {
 
   it('reads out a status that arrives by polling, and not the first one', async () => {
     const { client } = renderFlow(viewOf('being_checked', 'checking'))
-    expect(document.querySelectorAll('[aria-live="polite"]')).toHaveLength(1)
+    // The page speaks through the screen's region and adds none of its own
+    expect(document.querySelectorAll('[aria-live]')).toHaveLength(1)
     expect(announced()).toBe('')
 
     // As a poll would bring it

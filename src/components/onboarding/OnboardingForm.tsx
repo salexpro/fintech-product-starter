@@ -1,19 +1,13 @@
 'use client'
 
 import { useMutation } from '@tanstack/react-query'
-import {
-  useEffect,
-  useId,
-  useRef,
-  useState,
-  type FormEvent,
-  type ReactNode,
-} from 'react'
+import { useId, useRef, useState, type FormEvent, type ReactNode } from 'react'
 import { CircleAlert } from 'lucide-react'
 
 import {
   Button,
   Field,
+  firstInvalidField,
   Input,
   RadioCard,
   RadioCardGroup,
@@ -22,6 +16,7 @@ import {
   SelectItem,
   SelectTrigger,
   SelectValue,
+  useFocusAfter,
 } from '@acme/ui'
 import {
   EMPLOYMENT_STATUS_LABELS,
@@ -125,15 +120,6 @@ function requestOf(
   return { ok: true, request: parsed.data }
 }
 
-/** The questions in the order the form shows them, for focus. */
-const FIELD_ORDER: readonly (keyof Values)[] = [
-  'expectedActivity',
-  'residenceCountry',
-  'employmentStatus',
-  'sourceOfFunds',
-  'politicallyExposed',
-]
-
 /** The body of a success. The client throws for every failure. */
 function answered(data: OnboardingData | undefined): OnboardingData {
   if (!data) throw new Error('The server sent an empty answer')
@@ -149,11 +135,6 @@ export interface OnboardingFormProps {
   requestedInfo: InfoRequest | null
   /** Called with the server's answer after a save or a send. */
   onDone: (view: OnboardingData, how: 'saved' | 'sent') => void
-  /**
-   * Moves focus to the first question once the form is on the page,
-   * for a form the person opened with a button that is then gone.
-   */
-  focusFirst?: boolean
 }
 
 /**
@@ -176,7 +157,6 @@ export function OnboardingForm({
   answers,
   requestedInfo,
   onDone,
-  focusFirst = false,
 }: OnboardingFormProps) {
   const [values, setValues] = useState<Values>(() => valuesOf(answers))
   const [fieldErrors, setFieldErrors] = useState<Record<string, string>>({})
@@ -184,14 +164,11 @@ export function OnboardingForm({
     save: createIdempotencyKeys<OnboardingDraftInput>(),
     send: createIdempotencyKeys<OnboardingAnswersInput>(),
   }))
-  const formId = useId()
-  const idOf = (key: keyof Values) => `${formId}-${key}`
+  const form = useRef<HTMLFormElement>(null)
+  const focusAfter = useFocusAfter()
   const pepLabel = useId()
   const pepHint = useId()
   const pepError = useId()
-  // Set when an attempt failed on a question, so the next render moves
-  // focus to the first one the person has to fix
-  const focusInvalid = useRef(false)
 
   const save = useMutation({
     ...writePolicy('saveOnboardingDraft'),
@@ -220,33 +197,15 @@ export function OnboardingForm({
   const busy = inFlight || save.isPending || send.isPending
   const failed = save.error ?? send.error
 
-  useEffect(() => {
-    if (!focusFirst) return
-    const first = requestedInfo ? 'expectedActivity' : 'residenceCountry'
-    document.getElementById(`${formId}-${first}`)?.focus()
-  }, [focusFirst, formId, requestedInfo])
-
-  // Runs once the questions are enabled again, so a field can take focus
-  useEffect(() => {
-    if (!focusInvalid.current) return
-    focusInvalid.current = false
-    const first = FIELD_ORDER.find((key) => key in fieldErrors)
-    if (!first) return
-    const control = document.getElementById(idOf(first))
-    // A select's trigger, or the first choice of a group of choices
-    const target =
-      control?.getAttribute('role') === 'radiogroup'
-        ? control.querySelector<HTMLElement>(
-            '[role=radio][data-state=checked], [role=radio]'
-          )
-        : control
-    target?.focus()
-  })
-
-  /** Shows field errors, and moves focus to the first of them. */
+  /**
+   * Shows field errors, and moves focus to the first question that has
+   * one, in the order the form shows them, once it has rendered.
+   */
   const refuse = (errors: Record<string, string>) => {
-    focusInvalid.current = Object.keys(errors).length > 0
     setFieldErrors(errors)
+    if (Object.keys(errors).length > 0) {
+      focusAfter(() => firstInvalidField(form.current))
+    }
   }
 
   const set = <Key extends keyof Values>(key: Key, value: Values[Key]) => {
@@ -292,6 +251,7 @@ export function OnboardingForm({
 
   return (
     <form
+      ref={form}
       id={ANSWERS_ANCHOR}
       noValidate
       aria-label="Your answers"
@@ -311,7 +271,6 @@ export function OnboardingForm({
       {requestedInfo && (
         <Field
           label={INFO_REQUEST_COPY[requestedInfo].question}
-          controlId={idOf('expectedActivity')}
           hint={INFO_REQUEST_COPY[requestedInfo].hint}
           error={errorOf('expectedActivity')}
           required
@@ -337,7 +296,6 @@ export function OnboardingForm({
 
       <Field
         label="Country you live in"
-        controlId={idOf('residenceCountry')}
         error={errorOf('residenceCountry')}
         required
       >
@@ -361,7 +319,6 @@ export function OnboardingForm({
 
       <Field
         label="Employment status"
-        controlId={idOf('employmentStatus')}
         error={errorOf('employmentStatus')}
         required
       >
@@ -385,7 +342,6 @@ export function OnboardingForm({
 
       <Field
         label="Where your money comes from"
-        controlId={idOf('sourceOfFunds')}
         error={errorOf('sourceOfFunds')}
         required
       >
@@ -420,7 +376,6 @@ export function OnboardingForm({
           is what a politically exposed person means.
         </p>
         <RadioCardGroup
-          id={idOf('politicallyExposed')}
           aria-labelledby={pepLabel}
           aria-required
           aria-invalid={Boolean(fieldErrors.politicallyExposed) || undefined}

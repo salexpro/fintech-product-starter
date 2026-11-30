@@ -9,6 +9,8 @@ import {
   CardHeader,
   CardTitle,
   Timeline,
+  useAnnounce,
+  useFocusAfter,
   type TimelineStep,
 } from '@acme/ui'
 import { capabilitiesQueryKey } from '~components/auth/use-capabilities'
@@ -26,7 +28,7 @@ import {
   type OnboardingData,
 } from './onboarding-query'
 import { OnboardingForm } from './OnboardingForm'
-import { OnboardingStatusCard } from './OnboardingStatusCard'
+import { ANSWERS_ANCHOR, OnboardingStatusCard } from './OnboardingStatusCard'
 
 /** The steps so far, then the ones still ahead. */
 function stepsOf(view: OnboardingData): TimelineStep[] {
@@ -87,26 +89,23 @@ export function OnboardingFlow({ name, initial }: OnboardingFlowProps) {
   // Never without data: the page starts from the server's answer
   const view = query.data ?? initial
   const [startingAgain, setStartingAgain] = useState(false)
-  // What the page's live region reads out. One region, always on the
-  // page, whose text is replaced: a region that appears with its text
-  // is often not read at all.
-  const [note, setNote] = useState<string | null>(null)
+  const announce = useAnnounce()
+  const focusAfter = useFocusAfter()
+
   // A status that arrives by polling is read out by its title. Not the
   // first one, which is on the page already, and not one the person's
   // own save or send led to: that reads out what they did instead.
-  const [heard, setHeard] = useState(view.status)
-  if (view.status !== heard) {
-    setHeard(view.status)
-    setNote(ONBOARDING_STATUS_COPY[view.status].title)
-  }
+  const heard = useRef(view.status)
+  useEffect(() => {
+    if (view.status === heard.current) return
+    heard.current = view.status
+    announce(ONBOARDING_STATUS_COPY[view.status].title)
+  }, [view.status, announce])
+
   // A save or a send can take away the control that had focus: the
   // form closes, or comes back as a new one. Focus then moves to the
   // heading of the status card, which says where the person stands.
   const heading = useRef<HTMLHeadingElement>(null)
-  const [written, setWritten] = useState(0)
-  useEffect(() => {
-    if (written > 0) heading.current?.focus()
-  }, [written])
 
   // What the person may do follows from the verification. Read it again
   // once the server says it happened.
@@ -133,11 +132,17 @@ export function OnboardingFlow({ name, initial }: OnboardingFlowProps) {
         view={view}
         formShown={showForm}
         headingRef={heading}
-        onStartAgain={() => setStartingAgain(true)}
+        onStartAgain={() => {
+          setStartingAgain(true)
+          // The button is gone once the form is open: the form's first
+          // question takes focus
+          focusAfter(() =>
+            document
+              .getElementById(ANSWERS_ANCHOR)
+              ?.querySelector<HTMLElement>('[role="combobox"]')
+          )
+        }}
       />
-      <p aria-live="polite" className="sr-only">
-        {note}
-      </p>
 
       {showForm && (
         <Card>
@@ -159,15 +164,12 @@ export function OnboardingFlow({ name, initial }: OnboardingFlowProps) {
                 ? ((application?.requestedInfo ?? null) as InfoRequest | null)
                 : null
             }
-            // "Start again" is gone once the form is open: its first
-            // question takes focus
-            focusFirst={startingAgain}
             onDone={(next, how) => {
+              heard.current = next.status
               queryClient.setQueryData(onboardingQueryKey, next)
-              setHeard(next.status)
-              setWritten((count) => count + 1)
               setStartingAgain(false)
-              setNote(
+              focusAfter(heading)
+              announce(
                 how === 'saved'
                   ? 'Your answers are saved.'
                   : 'Your answers were sent.'
