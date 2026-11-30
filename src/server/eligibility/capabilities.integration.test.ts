@@ -7,10 +7,11 @@ import {
   INELIGIBLE_REASON_COPY,
   type Action,
 } from '~domain/eligibility/capabilities'
-import { openCustomer, type Customer } from '~server/customers/customers'
+import type { Customer } from '~server/customers/customers'
 import { withTx } from '~server/db/client'
 import { customers } from '~server/db/schema'
 import { ApiProblem } from '~server/http/problem'
+import { createTestCustomer } from '~test/setup/test-customer'
 import { createTestDb, type TestDb } from '~test/setup/test-db'
 
 import { capabilitiesOf, requireCapability } from './capabilities'
@@ -22,8 +23,6 @@ beforeAll(async () => {
 })
 
 afterAll(() => t.close())
-
-let counter = 0
 
 /** A signed-in user, as much of the session as the rules read. */
 const sessionOf = (id: string, twoFactorEnabled = true) => ({
@@ -38,20 +37,10 @@ async function customer(
     secondFactor?: boolean
   } = {}
 ) {
-  counter += 1
-  const userId = `elig_${counter}_${Date.now()}`
-  const opened = await withTx(t.db, (tx) => openCustomer(tx, userId))
-  const [row] = await t.db
-    .update(customers)
-    .set({
-      status: options.status ?? 'active',
-      verifiedAt: (options.verified ?? true) ? new Date() : null,
-    })
-    .where(eq(customers.id, opened.id))
-    .returning()
+  const row = await createTestCustomer(t, options)
   return {
     customer: row,
-    session: sessionOf(userId, options.secondFactor ?? true),
+    session: sessionOf(row.userId, options.secondFactor ?? true),
   }
 }
 

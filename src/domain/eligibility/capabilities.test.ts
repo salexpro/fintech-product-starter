@@ -33,8 +33,8 @@ const customerCases: [string, CustomerFacts | null][] = [
 ]
 
 /**
- * The matrix, written out by hand as the rules read in the product
- * brief, not worked out from the code under test.
+ * The matrix, written out by hand as the rules read, and not worked
+ * out from the code under test.
  */
 function expected(action: Action, facts: EligibilityFacts): Capability {
   if (facts.customer === null) return refused('CUSTOMER_REQUIRED')

@@ -45,6 +45,7 @@ import {
   TEST_ORIGIN,
   type TestAuth,
 } from '~test/setup/test-auth'
+import { fundTestCustomer } from '~test/setup/test-customer'
 import { createTestDb, type TestDb } from '~test/setup/test-db'
 
 import { GET as getHealth } from './health/route'
@@ -676,18 +677,13 @@ describe('GET /api/v1/balances', () => {
 
   it('shows what a withdrawal has locked, and takes it away once it is sent', async () => {
     const jordan = await customerPerson()
-    const funding = {
-      transferId: `fund_${jordan.customerId}`,
-      customerId: jordan.customerId,
-      amount: 500_00n,
-    }
     const withdrawal = {
       transferId: `wd_${jordan.customerId}`,
       customerId: jordan.customerId,
       asset: 'USD',
       amount: 120_50n,
     } as const
-    await postAll(depositInitiated(funding), depositSettled(funding))
+    await fundTestCustomer(t, jordan.customerId, 500_00n)
 
     await postAll(withdrawalLocked(withdrawal))
     expect(await balancesOf(jordan.cookie)).toEqual([
@@ -702,17 +698,12 @@ describe('GET /api/v1/balances', () => {
 
   it('shows stablecoin on its way as pending, with every decimal of the asset', async () => {
     const jordan = await customerPerson()
-    const funding = {
-      transferId: `fund_${jordan.customerId}`,
-      customerId: jordan.customerId,
-      amount: 200_00n,
-    }
     const mint = {
       conversionId: `mint_${jordan.customerId}`,
       customerId: jordan.customerId,
       usdAmount: 50_00n,
     }
-    await postAll(depositInitiated(funding), depositSettled(funding))
+    await fundTestCustomer(t, jordan.customerId, 200_00n)
 
     // Locked, reserved and submitted to the chain: not confirmed yet
     await postAll(mintLocked(mint), mintReserved(mint), mintSubmitted(mint))
@@ -737,11 +728,6 @@ describe('GET /api/v1/balances', () => {
 
   it('lists dollars, then the stablecoin, then shares, and keeps an emptied asset at zero', async () => {
     const jordan = await customerPerson()
-    const funding = {
-      transferId: `fund_${jordan.customerId}`,
-      customerId: jordan.customerId,
-      amount: 1_000_00n,
-    }
     const order = {
       orderId: `ord_${jordan.customerId}`,
       customerId: jordan.customerId,
@@ -760,7 +746,7 @@ describe('GET /api/v1/balances', () => {
       customerId: jordan.customerId,
       usdAmount: 700_00n,
     }
-    await postAll(depositInitiated(funding), depositSettled(funding))
+    await fundTestCustomer(t, jordan.customerId, 1_000_00n)
     await postAll(buyLocked(order), buyFilled(fill))
     await postAll(
       mintLocked(mint),
