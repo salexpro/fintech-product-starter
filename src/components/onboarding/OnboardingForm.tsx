@@ -22,12 +22,14 @@ import {
   EXPECTED_ACTIVITY_LABELS,
   INFO_REQUEST_COPY,
   onboardingAnswersSchema,
+  onboardingDraftSchema,
   RESIDENCE_COUNTRIES,
   RESIDENCE_COUNTRY_LABELS,
   SOURCE_OF_FUNDS_LABELS,
   SOURCES_OF_FUNDS,
   type InfoRequest,
   type OnboardingAnswersInput,
+  type OnboardingDraftInput,
 } from '~domain/onboarding/answers'
 import { api } from '~lib/api/client'
 import { errorMessage, isApiError } from '~lib/api/errors'
@@ -54,34 +56,57 @@ const valuesOf = (answers: OnboardingAnswersData | null): Values => ({
   employmentStatus: answers?.employmentStatus ?? '',
   sourceOfFunds: answers?.sourceOfFunds ?? '',
   politicallyExposed:
-    answers === null ? '' : answers.politicallyExposed ? 'yes' : 'no',
+    answers?.politicallyExposed == null
+      ? ''
+      : answers.politicallyExposed
+        ? 'yes'
+        : 'no',
   expectedActivity: answers?.expectedActivity ?? '',
 })
 
-/** The request body, or field errors when a question is not answered. */
+/** What the fields hold, with null for a question not answered yet. */
+const answersOf = (values: Values) => ({
+  residenceCountry: values.residenceCountry || null,
+  employmentStatus: values.employmentStatus || null,
+  sourceOfFunds: values.sourceOfFunds || null,
+  politicallyExposed:
+    values.politicallyExposed === ''
+      ? null
+      : values.politicallyExposed === 'yes',
+  expectedActivity: values.expectedActivity || null,
+})
+
+type Built<Request> =
+  { ok: true; request: Request } | { ok: false; errors: Record<string, string> }
+
+/** The issues of a parse, one message per field. */
+function errorsOf(issues: { path: PropertyKey[]; message: string }[]) {
+  const errors: Record<string, string> = {}
+  for (const issue of issues) {
+    const path = issue.path.map(String).join('.')
+    if (!(path in errors)) errors[path] = issue.message
+  }
+  return errors
+}
+
+/**
+ * The body of "save for later". A draft may be partial, so a question
+ * not answered yet is sent as null and is not an error.
+ */
+function draftOf(values: Values): Built<OnboardingDraftInput> {
+  const parsed = onboardingDraftSchema.safeParse(answersOf(values))
+  return parsed.success
+    ? { ok: true, request: answersOf(values) as OnboardingDraftInput }
+    : { ok: false, errors: errorsOf(parsed.error.issues) }
+}
+
+/** The body of a sending, or field errors when a question is not answered. */
 function requestOf(
   values: Values,
   requestedInfo: InfoRequest | null
-):
-  | { ok: true; request: OnboardingAnswersInput }
-  | { ok: false; errors: Record<string, string> } {
-  const parsed = onboardingAnswersSchema.safeParse({
-    residenceCountry: values.residenceCountry || undefined,
-    employmentStatus: values.employmentStatus || undefined,
-    sourceOfFunds: values.sourceOfFunds || undefined,
-    politicallyExposed:
-      values.politicallyExposed === ''
-        ? undefined
-        : values.politicallyExposed === 'yes',
-    expectedActivity: values.expectedActivity || null,
-  })
-  const errors: Record<string, string> = {}
-  if (!parsed.success) {
-    for (const issue of parsed.error.issues) {
-      const path = issue.path.join('.')
-      if (!(path in errors)) errors[path] = issue.message
-    }
-  }
+): Built<OnboardingAnswersInput> {
+  const parsed = onboardingAnswersSchema.safeParse(answersOf(values))
+  const errors = parsed.success ? {} : errorsOf(parsed.error.issues)
   if (requestedInfo === 'expected_activity' && !values.expectedActivity) {
     errors.expectedActivity = INFO_REQUEST_COPY[requestedInfo].missing
   }
@@ -116,8 +141,10 @@ export interface OnboardingFormProps {
  * the name is the one they signed in with. A real product asks for
  * much more (see docs/flows/onboarding.md).
  *
- * Two ways out: save and finish later, or send for checking. Both go
- * out under an idempotency key of their content, so a second press of
+ * Two ways out: save and finish later, or send for checking. A save
+ * takes the form as it is, answered in part or not at all. A sending
+ * needs every answer. Both go out under an idempotency key of their
+ * content, so a second press of
  * the same thing is the same request. What the page shows afterwards is
  * the server's answer, handed to `onDone`.
  */
@@ -130,14 +157,14 @@ export function OnboardingForm({
   const [values, setValues] = useState<Values>(() => valuesOf(answers))
   const [fieldErrors, setFieldErrors] = useState<Record<string, string>>({})
   const [keys] = useState(() => ({
-    save: createIdempotencyKeys<OnboardingAnswersInput>(),
+    save: createIdempotencyKeys<OnboardingDraftInput>(),
     send: createIdempotencyKeys<OnboardingAnswersInput>(),
   }))
   const pepLabel = useId()
 
   const save = useMutation({
     ...writePolicy('saveOnboardingDraft'),
-    mutationFn: (request: OnboardingAnswersInput) =>
+    mutationFn: (request: OnboardingDraftInput) =>
       sendWithIdempotencyKey(keys.save, request, async (header) => {
         const { data } = await api.PUT('/api/v1/onboarding/draft', {
           params: { header },
@@ -169,22 +196,30 @@ export function OnboardingForm({
     })
   }
 
-  const run = async (how: 'saved' | 'sent') => {
+  /** Sends a request that was built, or shows what is missing. */
+  async function attempt<Request>(
+    how: 'saved' | 'sent',
+    built: Built<Request>,
+    mutate: (request: Request) => Promise<OnboardingData>
+  ) {
     if (busy) return
-    const built = requestOf(values, requestedInfo)
     if (!built.ok) {
       setFieldErrors(built.errors)
       return
     }
     setFieldErrors({})
-    const mutation = how === 'saved' ? save : send
     ;(how === 'saved' ? send : save).reset()
     try {
-      onDone(await mutation.mutateAsync(built.request), how)
+      onDone(await mutate(built.request), how)
     } catch (error) {
       if (isApiError(error)) setFieldErrors({ ...error.fieldErrors })
     }
   }
+
+  const run = (how: 'saved' | 'sent') =>
+    how === 'saved'
+      ? attempt(how, draftOf(values), save.mutateAsync)
+      : attempt(how, requestOf(values, requestedInfo), send.mutateAsync)
 
   const errorOf = (key: keyof Values): ReactNode =>
     fieldErrors[key] ? <span role="alert">{fieldErrors[key]}</span> : undefined

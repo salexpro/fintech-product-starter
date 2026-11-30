@@ -1,6 +1,6 @@
 import 'server-only'
 
-import type { InfoRequest, OnboardingAnswers } from '~domain/onboarding/answers'
+import type { DraftAnswers, InfoRequest } from '~domain/onboarding/answers'
 import {
   APPLICATION_AGGREGATE,
   customerDeclineReason,
@@ -32,7 +32,8 @@ import type { ApplicationWithUser } from './review'
 export interface CustomerApplicationView {
   id: string
   state: ApplicationState
-  answers: OnboardingAnswers
+  /** Null for a question a draft has not answered yet. */
+  answers: DraftAnswers
   /** What a check asked for, while the application waits for it. */
   requestedInfo: InfoRequest | null
   /** Where to finish the provider's check, while it waits for the person. */
@@ -145,7 +146,7 @@ export interface StaffApplicationView {
   userId: string
   state: ApplicationState
   version: number
-  answers: OnboardingAnswers
+  answers: DraftAnswers
   requestedInfo: InfoRequest | null
   outcomeReason: string | null
   retryAllowed: boolean

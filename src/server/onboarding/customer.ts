@@ -7,6 +7,8 @@ import {
   INFO_REQUEST_COPY,
   INFO_REQUEST_FIELD,
   isInfoRequestMet,
+  missingAnswers,
+  type DraftAnswers,
   type OnboardingAnswers,
 } from '~domain/onboarding/answers'
 import {
@@ -16,6 +18,7 @@ import {
   OPEN_APPLICATION_STATES,
 } from '~domain/onboarding/application'
 import { ONBOARDING_ERROR_CODES } from '~domain/onboarding/errors'
+import { API_ERROR_CODES } from '~lib/api/problem'
 import type { Customer } from '~server/customers/customers'
 import type { Tx } from '~server/db/client'
 import { kycApplications } from '~server/db/schema'
@@ -34,10 +37,16 @@ import {
 } from './applications'
 import { APPLICATION_EVENTS } from './events'
 
-/** What the customer's two writes need from their route. */
-export interface CustomerWriteInput {
+/**
+ * What the customer's two writes need from their route. A save takes
+ * the answers of a draft, which may be partial. A sending takes all of
+ * them.
+ */
+export interface CustomerWriteInput<
+  Answers extends DraftAnswers = OnboardingAnswers,
+> {
   customer: Customer
-  answers: OnboardingAnswers
+  answers: Answers
   /** The person, as `{ type: 'user', id }`. */
   actor: ApplicationActor
   /** Writes an audit row in the route's transaction. */
@@ -60,7 +69,7 @@ const refuse = (
  */
 async function writableApplication(
   tx: Tx,
-  input: CustomerWriteInput
+  input: CustomerWriteInput<DraftAnswers>
 ): Promise<{ application: Application; started: boolean }> {
   const { customer } = input
   const verified = () =>
@@ -138,11 +147,24 @@ function assertEditable(application: Application) {
  */
 export async function saveDraft(
   tx: Tx,
-  input: CustomerWriteInput
+  input: CustomerWriteInput<DraftAnswers>
 ): Promise<Application> {
   const { application, started } = await writableApplication(tx, input)
   if (started) return application
   assertEditable(application)
+  // Only a draft may be partial. After a sending, the person changes
+  // their answers and leaves none out.
+  const missing =
+    application.state === 'draft' ? [] : missingAnswers(input.answers)
+  if (missing.length > 0) {
+    throw new ApiProblem({
+      status: 422,
+      code: API_ERROR_CODES.validation_failed,
+      detail:
+        'Your application was sent once, so every question needs an answer.',
+      errors: missing,
+    })
+  }
 
   const [saved] = await tx
     .update(kycApplications)

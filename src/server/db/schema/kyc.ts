@@ -39,7 +39,8 @@ import { customers } from './customers'
  *
  * The answers are columns with a CHECK each, not a JSON blob, so the
  * database itself holds them to the fixed lists. Nothing a visitor
- * typed can be stored here. A real product keeps more, and what it
+ * typed can be stored here. A draft may leave some of them null; an
+ * application that was sent has every one. A real product keeps more, and what it
  * keeps is personal data (docs/flows/onboarding.md).
  *
  * Staff act on a row that is in review, so it carries a version (see
@@ -68,14 +69,12 @@ export const kycApplications = pgTable(
     /** Where the person finishes the provider's check. */
     checkUrl: text('check_url'),
 
-    residenceCountry: text('residence_country')
-      .$type<ResidenceCountry>()
-      .notNull(),
-    employmentStatus: text('employment_status')
-      .$type<EmploymentStatus>()
-      .notNull(),
-    sourceOfFunds: text('source_of_funds').$type<SourceOfFunds>().notNull(),
-    politicallyExposed: boolean('politically_exposed').notNull(),
+    // The answers. Null only in a draft, for a question the person has
+    // not answered yet: kyc_applications_sent_answers_check
+    residenceCountry: text('residence_country').$type<ResidenceCountry>(),
+    employmentStatus: text('employment_status').$type<EmploymentStatus>(),
+    sourceOfFunds: text('source_of_funds').$type<SourceOfFunds>(),
+    politicallyExposed: boolean('politically_exposed'),
     /** Asked only when a check wants it. */
     expectedActivity: text('expected_activity').$type<ExpectedActivity>(),
     /** What a check asked for, while the application waits for it. */
@@ -113,6 +112,12 @@ export const kycApplications = pgTable(
     check(
       'kyc_applications_source_of_funds_check',
       oneOf(table.sourceOfFunds, SOURCES_OF_FUNDS)
+    ),
+    // A draft may be saved in part. Every state after it comes from a
+    // sending, which needs every answer of the first form.
+    check(
+      'kyc_applications_sent_answers_check',
+      sql`${table.state} = 'draft' or (${table.residenceCountry} is not null and ${table.employmentStatus} is not null and ${table.sourceOfFunds} is not null and ${table.politicallyExposed} is not null)`
     ),
     check(
       'kyc_applications_expected_activity_check',

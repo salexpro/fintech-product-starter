@@ -156,6 +156,38 @@ describe('OnboardingForm', () => {
     )
   })
 
+  it('saves a form answered in part, and sends only a complete one', async () => {
+    fetchMock.mockResolvedValueOnce(json({ ...answer, status: 'in_progress' }))
+    const partly: OnboardingAnswersData = {
+      residenceCountry: 'PT',
+      employmentStatus: null,
+      sourceOfFunds: null,
+      politicallyExposed: null,
+      expectedActivity: null,
+    }
+    const { onDone } = renderForm({ answers: partly })
+    await userEvent.click(
+      screen.getByRole('button', { name: 'Save for later' })
+    )
+    expect(await sent()).toMatchObject({
+      method: 'PUT',
+      path: '/api/v1/onboarding/draft',
+      body: partly,
+    })
+    await vi.waitFor(() => expect(onDone).toHaveBeenCalledOnce())
+    expect(screen.queryByRole('alert')).toBeNull()
+
+    // The same answers, sent: refused here, with what is missing named
+    await userEvent.click(
+      screen.getByRole('button', { name: 'Send for checking' })
+    )
+    expect(
+      await screen.findByText('Choose your employment status')
+    ).toBeInTheDocument()
+    expect(screen.queryByText('Choose the country you live in')).toBeNull()
+    expect(fetchMock).toHaveBeenCalledOnce()
+  })
+
   it('asks the question a check asked, and wants an answer to it', async () => {
     const { onDone } = renderForm({
       answers: saved,

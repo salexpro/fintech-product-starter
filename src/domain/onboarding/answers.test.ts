@@ -10,12 +10,15 @@ import {
   INFO_REQUESTS,
   isInfoRequest,
   isInfoRequestMet,
+  missingAnswers,
   onboardingAnswersSchema,
+  onboardingDraftSchema,
   RESIDENCE_COUNTRIES,
   RESIDENCE_COUNTRY_LABELS,
   SOURCE_OF_FUNDS_LABELS,
   SOURCES_OF_FUNDS,
   toAnswers,
+  toDraftAnswers,
 } from './answers'
 
 const complete = {
@@ -125,6 +128,56 @@ describe('toAnswers', () => {
         })
       ).expectedActivity
     ).toBe('over_10000')
+  })
+})
+
+describe('a draft', () => {
+  const empty = {
+    residenceCountry: null,
+    employmentStatus: null,
+    sourceOfFunds: null,
+    politicallyExposed: null,
+    expectedActivity: null,
+  }
+
+  it('takes any part of the answers, and stores the rest as null', () => {
+    expect(toDraftAnswers(onboardingDraftSchema.parse({}))).toEqual(empty)
+    expect(
+      toDraftAnswers(
+        onboardingDraftSchema.parse({
+          residenceCountry: 'PT',
+          politicallyExposed: false,
+          sourceOfFunds: null,
+        })
+      )
+    ).toEqual({ ...empty, residenceCountry: 'PT', politicallyExposed: false })
+  })
+
+  it('still refuses anything that is not on a list, and drops free text', () => {
+    for (const patch of [
+      { residenceCountry: 'Atlantis' },
+      { politicallyExposed: 'no' },
+      { expectedActivity: '5000' },
+    ]) {
+      expect(onboardingDraftSchema.safeParse(patch).success).toBe(false)
+    }
+    expect(onboardingDraftSchema.parse({ notes: 'anything' })).toEqual({})
+  })
+
+  it('names what a sending still needs, with the words of the full form', () => {
+    expect(missingAnswers({ ...complete, expectedActivity: null })).toEqual([])
+    expect(
+      missingAnswers({ ...empty, residenceCountry: 'PT' }).sort((a, b) =>
+        a.path.localeCompare(b.path)
+      )
+    ).toEqual([
+      { path: 'employmentStatus', message: 'Choose your employment status' },
+      { path: 'politicallyExposed', message: 'Choose yes or no' },
+      {
+        path: 'sourceOfFunds',
+        message: 'Choose the main source of your money',
+      },
+    ])
   })
 })
 

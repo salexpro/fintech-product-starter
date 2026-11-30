@@ -309,6 +309,79 @@ describe('one more thing is needed', () => {
   })
 })
 
+describe('a draft', () => {
+  const partial = { residenceCountry: 'PT', politicallyExposed: false }
+
+  it('is saved with only some of the answers, and sent only once it has them all', async () => {
+    const sam = await h.customer()
+    const saved = await h.call('saveOnboardingDraft', sam, { body: partial })
+    expect(saved.status).toBe(200)
+    expect(await saved.json()).toMatchObject({
+      status: 'in_progress',
+      application: {
+        state: 'draft',
+        answers: {
+          residenceCountry: 'PT',
+          employmentStatus: null,
+          sourceOfFunds: null,
+          politicallyExposed: false,
+          expectedActivity: null,
+        },
+      },
+    })
+
+    // Sent as it is: every answer still missing is named
+    const sent = await h.call('submitOnboarding', sam, { body: partial })
+    expect(sent.status).toBe(422)
+    const problem = await problemOf(sent)
+    expect(problem.code).toBe('VALIDATION_FAILED')
+    expect(problem.errors?.map((error) => error.path).sort()).toEqual([
+      'employmentStatus',
+      'sourceOfFunds',
+    ])
+
+    const complete = await h.call('submitOnboarding', sam, { body: ANSWERS })
+    expect(complete.status).toBe(200)
+    expect((await complete.json()).application.state).toBe('submitted')
+  })
+
+  it('keeps every answer once the application was sent', async () => {
+    const sam = await h.customer()
+    await h.submit(sam)
+    await h.pick(sam, 'request_info')
+    await h.until(sam, 'more_needed')
+
+    const save = await h.call('saveOnboardingDraft', sam, { body: partial })
+    expect(save.status).toBe(422)
+    const problem = await problemOf(save)
+    expect(problem.code).toBe('VALIDATION_FAILED')
+    expect(problem.errors?.map((error) => error.path).sort()).toEqual([
+      'employmentStatus',
+      'sourceOfFunds',
+    ])
+    expect((await h.view(sam)).application?.answers).toMatchObject(ANSWERS)
+  })
+
+  it('is the only state the database lets go without an answer', async () => {
+    const sam = await h.customer()
+    await h.call('saveOnboardingDraft', sam, { body: partial })
+    const [row] = await t.db
+      .select()
+      .from(kycApplications)
+      .where(eq(kycApplications.customerId, sam.customer.id))
+    const error = await pgError(
+      t.db
+        .update(kycApplications)
+        .set({ state: 'submitted' })
+        .where(eq(kycApplications.id, row.id))
+    )
+    expect(error).toMatchObject({
+      code: '23514',
+      constraint: 'kyc_applications_sent_answers_check',
+    })
+  })
+})
+
 describe('declined', () => {
   it('with another try: says why, and takes a new application', async () => {
     const sam = await h.customer()

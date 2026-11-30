@@ -952,7 +952,7 @@
       "put": {
         "operationId": "saveOnboardingDraft",
         "summary": "Start an application, or change its answers, without sending",
-        "description": "Starts an application when there is none open and one may be started, or saves the answers of the open one. The answers can change while the application is a draft, and after a check asked for one more thing. Nothing is sent to the provider.",
+        "description": "Starts an application when there is none open and one may be started, or saves the answers of the open one. The answers can change while the application is a draft, and after a check asked for one more thing. A draft may be saved in part. After a check asked for one more thing, every answer of the first form is needed. Nothing is sent to the provider.",
         "tags": ["Onboarding"],
         "security": [
           {
@@ -982,7 +982,7 @@
           "content": {
             "application/json": {
               "schema": {
-                "$ref": "#/components/schemas/OnboardingAnswersInput"
+                "$ref": "#/components/schemas/OnboardingDraftInput"
               }
             }
           }
@@ -5415,6 +5415,71 @@
         ],
         "description": "What a step-up verification is for."
       },
+      "OnboardingDraftInput": {
+        "type": "object",
+        "properties": {
+          "residenceCountry": {
+            "anyOf": [
+              {
+                "type": "string",
+                "enum": ["AU", "BR", "CA", "DE", "JP", "PT", "GB", "US"]
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "employmentStatus": {
+            "anyOf": [
+              {
+                "type": "string",
+                "enum": [
+                  "employed",
+                  "self_employed",
+                  "student",
+                  "retired",
+                  "not_working"
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "sourceOfFunds": {
+            "anyOf": [
+              {
+                "type": "string",
+                "enum": [
+                  "salary",
+                  "savings",
+                  "business_income",
+                  "investments",
+                  "gift_or_inheritance"
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "politicallyExposed": {
+            "type": ["boolean", "null"]
+          },
+          "expectedActivity": {
+            "anyOf": [
+              {
+                "type": "string",
+                "enum": ["under_1000", "from_1000_to_10000", "over_10000"]
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "description": "What the person has answered so far. A draft may be partial: an answer left out or null is a question not answered yet. After the application was sent, every answer of the first form is needed."
+      },
       "OnboardingAnswersInput": {
         "type": "object",
         "properties": {
@@ -5932,31 +5997,52 @@
         "type": "object",
         "properties": {
           "residenceCountry": {
-            "type": "string",
-            "enum": ["AU", "BR", "CA", "DE", "JP", "PT", "GB", "US"]
+            "anyOf": [
+              {
+                "type": "string",
+                "enum": ["AU", "BR", "CA", "DE", "JP", "PT", "GB", "US"]
+              },
+              {
+                "type": "null"
+              }
+            ]
           },
           "employmentStatus": {
-            "type": "string",
-            "enum": [
-              "employed",
-              "self_employed",
-              "student",
-              "retired",
-              "not_working"
+            "anyOf": [
+              {
+                "type": "string",
+                "enum": [
+                  "employed",
+                  "self_employed",
+                  "student",
+                  "retired",
+                  "not_working"
+                ]
+              },
+              {
+                "type": "null"
+              }
             ]
           },
           "sourceOfFunds": {
-            "type": "string",
-            "enum": [
-              "salary",
-              "savings",
-              "business_income",
-              "investments",
-              "gift_or_inheritance"
+            "anyOf": [
+              {
+                "type": "string",
+                "enum": [
+                  "salary",
+                  "savings",
+                  "business_income",
+                  "investments",
+                  "gift_or_inheritance"
+                ]
+              },
+              {
+                "type": "null"
+              }
             ]
           },
           "politicallyExposed": {
-            "type": "boolean"
+            "type": ["boolean", "null"]
           },
           "expectedActivity": {
             "anyOf": [
@@ -5977,7 +6063,8 @@
           "politicallyExposed",
           "expectedActivity"
         ],
-        "additionalProperties": false
+        "additionalProperties": false,
+        "description": "The answers on file. Null for a question a draft has not answered yet. An application that was sent has every answer but `expectedActivity`, which a check may ask for."
       },
       "KycInfoRequest": {
         "type": "string",

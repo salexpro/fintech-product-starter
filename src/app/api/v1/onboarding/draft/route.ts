@@ -1,4 +1,4 @@
-import { toAnswers } from '~domain/onboarding/answers'
+import { toDraftAnswers } from '~domain/onboarding/answers'
 import { requireCustomer } from '~server/customers/require'
 import type { Tx } from '~server/db/client'
 import { saveOnboardingDraftContract } from '~server/http/contracts'
@@ -19,7 +19,7 @@ export const PUT = defineRoute(saveOnboardingDraftContract)(async ({
   const customer = await requireCustomer(tx, session)
   await saveDraft(tx, {
     customer,
-    answers: toAnswers(body),
+    answers: toDraftAnswers(body),
     actor: { type: 'user', id: session.user.id },
     audit,
     requestId,

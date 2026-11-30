@@ -6,6 +6,7 @@ import {
   isPolledApplication,
   nextCheckDelayMs,
 } from '~domain/onboarding/application'
+import { completeAnswers } from '~domain/onboarding/answers'
 import { isReasonCode } from '~domain/shared/reason-code'
 import { verifyCustomer } from '~server/customers/changes'
 import type { Tx } from '~server/db/client'
@@ -133,13 +134,21 @@ export async function openCheck(tx: Tx, event: OutboxEvent): Promise<void> {
   )
   if (!application) return
 
+  // A sent application has every answer: the database holds it to that
+  const answers = completeAnswers(answersOf(application))
+  if (!answers) {
+    throw new Error(
+      `Application ${application.id} was sent without its answers`
+    )
+  }
+
   const now = getRouteRuntime().now()
   const call = await callProvider(() =>
     kycProvider.get().createSession({
       key: event.eventId,
       applicationId: application.id,
       customerId: application.customerId,
-      answers: answersOf(application),
+      answers,
       now,
     })
   )

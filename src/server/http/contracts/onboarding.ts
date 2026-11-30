@@ -7,6 +7,7 @@ import {
   EXPECTED_ACTIVITY,
   INFO_REQUESTS,
   onboardingAnswersSchema,
+  onboardingDraftSchema,
   RESIDENCE_COUNTRIES,
   SOURCES_OF_FUNDS,
 } from '~domain/onboarding/answers'
@@ -39,15 +40,25 @@ const answersInputSchema = onboardingAnswersSchema.meta({
     'What the person answers. Every answer is a choice from a fixed list. `expectedActivity` is asked only when a check wants it.',
 })
 
+const draftInputSchema = onboardingDraftSchema.meta({
+  id: 'OnboardingDraftInput',
+  description:
+    'What the person has answered so far. A draft may be partial: an answer left out or null is a question not answered yet. After the application was sent, every answer of the first form is needed.',
+})
+
 const answersSchema = z
   .object({
-    residenceCountry: z.enum(RESIDENCE_COUNTRIES),
-    employmentStatus: z.enum(EMPLOYMENT_STATUSES),
-    sourceOfFunds: z.enum(SOURCES_OF_FUNDS),
-    politicallyExposed: z.boolean(),
+    residenceCountry: z.enum(RESIDENCE_COUNTRIES).nullable(),
+    employmentStatus: z.enum(EMPLOYMENT_STATUSES).nullable(),
+    sourceOfFunds: z.enum(SOURCES_OF_FUNDS).nullable(),
+    politicallyExposed: z.boolean().nullable(),
     expectedActivity: z.enum(EXPECTED_ACTIVITY).nullable(),
   })
-  .meta({ id: 'OnboardingAnswers' })
+  .meta({
+    id: 'OnboardingAnswers',
+    description:
+      'The answers on file. Null for a question a draft has not answered yet. An application that was sent has every answer but `expectedActivity`, which a check may ask for.',
+  })
 
 const applicationStateSchema = z.enum(APPLICATION_STATES).meta({
   id: 'KycApplicationState',
@@ -147,7 +158,7 @@ export const saveOnboardingDraftContract = defineContract({
   path: '/api/v1/onboarding/draft',
   summary: 'Start an application, or change its answers, without sending',
   description:
-    'Starts an application when there is none open and one may be started, or saves the answers of the open one. The answers can change while the application is a draft, and after a check asked for one more thing. Nothing is sent to the provider.',
+    'Starts an application when there is none open and one may be started, or saves the answers of the open one. The answers can change while the application is a draft, and after a check asked for one more thing. A draft may be saved in part. After a check asked for one more thing, every answer of the first form is needed. Nothing is sent to the provider.',
   tag: 'Onboarding',
   auth: 'session',
   permission: null,
@@ -155,7 +166,7 @@ export const saveOnboardingDraftContract = defineContract({
   idempotent: true,
   resource: null,
   rateLimit: { limit: 30, windowSeconds: 60 },
-  request: { body: answersInputSchema },
+  request: { body: draftInputSchema },
   responses: {
     200: {
       description: 'The answers are saved. Where the caller stands now.',

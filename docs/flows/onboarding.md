@@ -146,6 +146,11 @@ polls GET      ->  approved
    outcome. It then kicks background work. Both take an idempotency
    key, and a replay of a send whose application has since been
    declined or has expired answers `IDEMPOTENCY_RESOURCE_CLOSED`.
+   A draft may be saved in part: a question not answered yet is
+   stored as null, and only a sending needs every answer. The
+   database holds every application past `draft` to that with
+   `kyc_applications_sent_answers_check`. After a check asked for one
+   more thing, a save needs every answer of the first form too.
 2. **Opening the check.** The handler of
    `kyc_application.submitted` locks the application, returns if it has
    moved on, and calls `createSession` with the event id as the key.
