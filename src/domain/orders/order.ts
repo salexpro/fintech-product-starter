@@ -1,0 +1,202 @@
+import { defineStateMachine } from '../shared/state-machine'
+
+/**
+ * An order to buy or sell shares, and the states it moves through.
+ *
+ * An order is open until the broker says otherwise. Nothing here, and
+ * nothing in the interface, treats an order as filled before a fill has
+ * been posted to the ledger.
+ */
+export const ORDER_SIDES = ['buy', 'sell'] as const
+export type OrderSide = (typeof ORDER_SIDES)[number]
+
+export const ORDER_TYPES = [
+  /** At the price the market gives, within a stated buffer. */
+  'market',
+  /** At the customer's price or better, until it expires. */
+  'limit',
+] as const
+export type OrderType = (typeof ORDER_TYPES)[number]
+
+export const ORDER_STATES = [
+  /** Accepted here. The dollars or shares it needs are locked. */
+  'created',
+  /** Handed to the broker, and waiting for it. */
+  'submitted',
+  /** Part of it has filled. The rest is still at the broker. */
+  'partially_filled',
+  /** All of it has filled. */
+  'filled',
+  /** Stopped at the customer's request. A part may have filled first. */
+  'cancelled',
+  /** The broker refused it. Nothing filled. */
+  'rejected',
+  /** Its time ran out. A part may have filled first. */
+  'expired',
+] as const
+export type OrderState = (typeof ORDER_STATES)[number]
+
+/**
+ * The moves an order can make.
+ *
+ * - `created` leaves only through the broker: accepted or refused.
+ * - `partially_filled` lists itself, for a second partial fill.
+ * - A partly filled order is never rejected: the broker refuses an
+ *   order whole, before it fills any of it.
+ */
+export const orderMachine = defineStateMachine({
+  name: 'order',
+  states: ORDER_STATES,
+  initial: 'created',
+  transitions: {
+    created: ['submitted', 'rejected'],
+    submitted: [
+      'partially_filled',
+      'filled',
+      'cancelled',
+      'rejected',
+      'expired',
+    ],
+    partially_filled: ['partially_filled', 'filled', 'cancelled', 'expired'],
+  },
+  terminal: ['filled', 'cancelled', 'rejected', 'expired'],
+})
+
+export function isOrderState(value: unknown): value is OrderState {
+  return orderMachine.isState(value)
+}
+
+/** Whether an order in this state will never change again. */
+export function isOrderFinal(state: OrderState): boolean {
+  return orderMachine.isTerminal(state)
+}
+
+/**
+ * The states in three groups, for lists and filters. Seven states are
+ * too many for a tab bar, and a customer asks one of three things:
+ * what is still working, what went through, and what did not.
+ */
+export const ORDER_GROUPS = [
+  /** Still working: it can fill, be cancelled or expire. */
+  'open',
+  /** Went through, all of it. */
+  'done',
+  /** Ended without filling all of it. */
+  'closed',
+] as const
+export type OrderGroup = (typeof ORDER_GROUPS)[number]
+
+const GROUP_OF: Record<OrderState, OrderGroup> = {
+  created: 'open',
+  submitted: 'open',
+  partially_filled: 'open',
+  filled: 'done',
+  cancelled: 'closed',
+  rejected: 'closed',
+  expired: 'closed',
+}
+
+export function orderGroupOf(state: OrderState): OrderGroup {
+  return GROUP_OF[state]
+}
+
+/** The states of a group, for a query that filters by it. */
+export function orderStatesIn(group: OrderGroup): OrderState[] {
+  return ORDER_STATES.filter((state) => GROUP_OF[state] === group)
+}
+
+/** The states in which the broker holds the order and may fill it. */
+export const ORDER_STATES_AT_BROKER = [
+  'submitted',
+  'partially_filled',
+] as const satisfies readonly OrderState[]
+
+/**
+ * What a customer is told about an order: a short fixed list, worked
+ * out from the state and from whether they asked to cancel.
+ *
+ * `created` and `submitted` are one thing to a customer: the order is
+ * open. And an order they asked to cancel is `cancelling` until the
+ * broker has answered, because a fill can still arrive first.
+ */
+export const ORDER_DISPLAY_STATES = [
+  'open',
+  'partially_filled',
+  'cancelling',
+  'filled',
+  'cancelled',
+  'rejected',
+  'expired',
+] as const
+export type OrderDisplayState = (typeof ORDER_DISPLAY_STATES)[number]
+
+export function orderDisplayState(order: {
+  state: OrderState
+  cancelRequested: boolean
+}): OrderDisplayState {
+  switch (order.state) {
+    case 'created':
+    case 'submitted':
+      return order.cancelRequested ? 'cancelling' : 'open'
+    case 'partially_filled':
+      return order.cancelRequested ? 'cancelling' : 'partially_filled'
+    default:
+      return order.state
+  }
+}
+
+export const ORDER_DISPLAY_LABELS: Record<OrderDisplayState, string> = {
+  open: 'Open',
+  partially_filled: 'Partly filled',
+  cancelling: 'Cancelling',
+  filled: 'Filled',
+  cancelled: 'Cancelled',
+  rejected: 'Rejected',
+  expired: 'Expired',
+}
+
+/**
+ * Why an order ended without filling, as stable codes. They are stored
+ * with the order and in the transitions log. A code of a provider that
+ * is not listed here is kept as it came and shown with the fallback
+ * sentence.
+ */
+export const ORDER_REASONS = {
+  /** The broker refused the order. */
+  broker_rejected: 'BROKER_REJECTED',
+  /** The price left the buffer before a market order could fill. */
+  price_moved: 'PRICE_MOVED',
+  /** The customer asked to cancel. */
+  cancelled_by_customer: 'CANCELLED_BY_CUSTOMER',
+  /** A limit order reached the end of its life. */
+  time_expired: 'TIME_EXPIRED',
+} as const
+export type OrderReason = (typeof ORDER_REASONS)[keyof typeof ORDER_REASONS]
+
+const REASON_COPY: Record<OrderReason, string> = {
+  BROKER_REJECTED: 'The broker did not accept this order.',
+  PRICE_MOVED:
+    'The price moved too far before the order could fill, so it was not placed.',
+  CANCELLED_BY_CUSTOMER: 'You cancelled this order.',
+  TIME_EXPIRED: 'The order reached the end of its time without filling.',
+}
+
+/** A sentence for a reason code. Never the code itself. */
+export function orderReasonCopy(reason: string | null): string | null {
+  if (reason === null) return null
+  return Object.hasOwn(REASON_COPY, reason)
+    ? REASON_COPY[reason as OrderReason]
+    : 'The order could not be completed.'
+}
+
+/** The codes the API answers with when it refuses something about an order. */
+export const ORDER_ERROR_CODES = {
+  /** A buy needs more dollars than are available. */
+  insufficient_funds: 'ORDER_INSUFFICIENT_FUNDS',
+  /** A sell needs more shares than are available. */
+  insufficient_shares: 'ORDER_INSUFFICIENT_SHARES',
+  /** The order is already filled, cancelled, rejected or expired. */
+  not_open: 'ORDER_NOT_OPEN',
+} as const
+export type OrderErrorCode =
+  (typeof ORDER_ERROR_CODES)[keyof typeof ORDER_ERROR_CODES]

@@ -64,7 +64,11 @@ async function handlersOf(file: string) {
 describe('route files', () => {
   it('are found', () => {
     expect(defined).toContain('v1/me/route.ts')
-    expect(defined.length).toBeGreaterThanOrEqual(contracts.length - 2)
+    // One file per path. A file can hold several methods, such as a GET
+    // that lists and a POST that creates
+    expect(defined.length).toBeGreaterThanOrEqual(
+      new Set(contracts.map((contract) => contract.path)).size
+    )
   })
 
   it('exempts only files that exist, and none under v1 or ops/v1', () => {

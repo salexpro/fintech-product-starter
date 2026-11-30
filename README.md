@@ -101,6 +101,19 @@ and security worked out from the first commit.
   a cron secret, and one switch stops all of it.
   [ADR 0007](docs/adr/0007-background-work-on-serverless.md)
 
+**Trading**
+
+- **Buying and selling shares.** Market and limit orders on made-up
+  instruments, with prices from a simulated walk that every instance
+  works out the same. An order locks what it could spend, is handed to
+  the broker in the background and stays open until a fill is posted
+  to the ledger. A cancel waits for the broker, which may fill first.
+  [docs/flows/orders.md](docs/flows/orders.md)
+- **Converting dollars and ACUSD.** One to one, in whole cents. The
+  money stays locked until the issuer accepts, the new balance is
+  pending until the chain confirms, and a failure undoes every step.
+  [docs/flows/conversion.md](docs/flows/conversion.md)
+
 **Money core**
 
 - **Exact money.** Amounts are `bigint` minor units from the form field
@@ -351,7 +364,9 @@ ESLint and a unit test enforce the import rules between `src/domain`,
   posts, and the rules the database enforces.
 - [Providers](docs/providers/README.md): how a kind of outside service
   is wired behind a port, how mocks behave and how to add a real
-  adapter.
+  adapter. [Market data](docs/providers/market-data.md),
+  [the broker](docs/providers/broker.md) and
+  [the issuer](docs/providers/issuer.md) have pages of their own.
 - [Onboarding](docs/flows/onboarding.md): the states of an identity
   application, what a person is shown, and what a real product has to
   collect and protect. Its provider:
@@ -360,6 +375,10 @@ ESLint and a unit test enforce the import rules between `src/domain`,
   movement waits for a person, who may decide it, and what the
   customer sees. The mock behind it is in
   [providers/screening.md](docs/providers/screening.md).
+- [Orders](docs/flows/orders.md): the states of an order, what it sets
+  aside, how it moves along and the routes.
+- [Conversion](docs/flows/conversion.md): dollars to ACUSD and back,
+  the four ledger steps and why two of them are posted together.
 - [Runbook: background work is stuck](docs/runbooks/stuck-background-work.md):
   reading the counts, the emergency stop and requeueing a dead event.
 - Auth providers: [Better Auth](docs/auth/better-auth.md),

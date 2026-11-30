@@ -1,7 +1,9 @@
 import 'server-only'
 
+import { conversionSweeper } from '~server/conversions/sweeper'
 import type { Db } from '~server/db/client'
 import { onboardingCheckSweeper } from '~server/onboarding/sweeper'
+import { orderSweeper } from '~server/orders/sweeper'
 
 export interface SweepContext {
   /**
@@ -129,4 +131,7 @@ export function createSweeperRegistry(): SweeperRegistry {
  * The sweepers the app runs. Each flow registers its own here, one
  * line each, next to its outbox handlers in src/server/outbox/handlers.ts.
  */
-export const sweepers = createSweeperRegistry().register(onboardingCheckSweeper)
+export const sweepers = createSweeperRegistry()
+  .register(onboardingCheckSweeper)
+  .register(orderSweeper)
+  .register(conversionSweeper)

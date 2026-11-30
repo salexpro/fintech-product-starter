@@ -1,0 +1,873 @@
+import { and, eq, like, lt, sql } from 'drizzle-orm'
+import {
+  afterAll,
+  afterEach,
+  beforeAll,
+  beforeEach,
+  describe,
+  expect,
+  it,
+} from 'vitest'
+
+import {
+  priceBand,
+  priceBucketOf,
+  priceBucketStart,
+  simulatedPrice,
+  simulatedPriceAt,
+} from '~domain/market/walk'
+import { PRICE_SCALE } from '~domain/money/assets'
+import { formatDecimal } from '~domain/money/decimal'
+import {
+  buyLockFor,
+  LIMIT_ORDER_LIFETIME_MS,
+  orderNotional,
+  worstPriceFor,
+} from '~domain/orders/limits'
+import { IDEMPOTENCY_KEY_HEADER } from '~lib/api/idempotency'
+import type { Problem } from '~lib/api/problem'
+import type { components } from '~lib/api/schema.gen'
+import { customerBalances } from '~server/ledger/balances'
+import { health } from '~server/ledger/health'
+import type { Customer } from '~server/customers/customers'
+import {
+  ledgerAccounts,
+  ledgerBalances,
+  ledgerJournals,
+  orders,
+  outboxEvents,
+} from '~server/db/schema'
+import type { RouteContext } from '~server/http/define-route'
+import { setRouteRuntime } from '~server/http/runtime'
+import { brokerProvider, createMockBroker } from '~server/providers/broker'
+import { runBackgroundWork } from '~server/work/run'
+import {
+  createTestAuth,
+  createTestUser,
+  signIn,
+  TEST_ORIGIN,
+  type TestAuth,
+} from '~test/setup/test-auth'
+import { createTestCustomer, fundTestCustomer } from '~test/setup/test-customer'
+import { createTestDb, type TestDb } from '~test/setup/test-db'
+
+import { GET as getQuoteRoute } from '../instruments/[symbol]/quote/route'
+import { GET as listInstrumentsRoute } from '../instruments/route'
+import { POST as cancelRoute } from './[orderId]/cancel/route'
+import { GET as getOrderRoute } from './[orderId]/route'
+import { GET as listOrdersRoute, POST as placeOrderRoute } from './route'
+
+// Orders end to end: the routes the way Next.js calls them, the real
+// outbox and sweepers, and the mock broker on a clock the test moves.
+
+type ApiOrder = components['schemas']['Order']
+type Handler = (request: Request, context: RouteContext) => Promise<Response>
+
+const DELAY_SECONDS = 20
+
+let t: TestDb
+let testAuth: TestAuth
+let clock = new Date('2026-03-02T14:00:00.000Z')
+
+beforeAll(async () => {
+  t = await createTestDb({ poolMax: 30 })
+  testAuth = createTestAuth(t)
+  setRouteRuntime({
+    databaseConfigured: true,
+    db: t.db,
+    auth: testAuth.adapter,
+    stepUpEnforcement: 'on',
+    now: () => clock,
+  })
+  brokerProvider.override(
+    createMockBroker({ delaySeconds: () => DELAY_SECONDS })
+  )
+})
+
+afterAll(async () => {
+  brokerProvider.override(undefined)
+  setRouteRuntime(undefined)
+  await t.close()
+})
+
+beforeEach(() => {
+  // Each test starts in a quiet minute of its own
+  clock = new Date(clock.getTime() + 2 * 24 * 60 * 60 * 1000)
+})
+
+afterEach(async () => {
+  await expectLedgerClean()
+})
+
+interface Trader {
+  customer: Customer
+  cookie: string
+}
+
+async function trader(dollars = 0n): Promise<Trader> {
+  const user = await createTestUser(testAuth, t)
+  const customer = await createTestCustomer(t, { userId: user.id })
+  if (dollars > 0n) await fundTestCustomer(t, customer.id, dollars)
+  return { customer, cookie: await signIn(testAuth, user) }
+}
+
+function request(
+  handler: Handler,
+  method: 'GET' | 'POST',
+  path: string,
+  options: {
+    cookie: string
+    body?: unknown
+    key?: string
+    params?: Record<string, string>
+  }
+) {
+  const headers = new Headers({ origin: TEST_ORIGIN, cookie: options.cookie })
+  if (options.body !== undefined)
+    headers.set('content-type', 'application/json')
+  if (method === 'POST') {
+    headers.set(IDEMPOTENCY_KEY_HEADER, options.key ?? crypto.randomUUID())
+  }
+  return handler(
+    new Request(`${TEST_ORIGIN}${path}`, {
+      method,
+      headers,
+      body:
+        options.body === undefined ? undefined : JSON.stringify(options.body),
+    }),
+    { params: Promise.resolve(options.params ?? {}) }
+  )
+}
+
+interface OrderBody {
+  symbol: string
+  side: 'buy' | 'sell'
+  type: 'market' | 'limit'
+  quantity: string
+  limitPrice?: string | null
+}
+
+const place = (who: Trader, body: OrderBody, key?: string) =>
+  request(placeOrderRoute, 'POST', '/api/v1/orders', {
+    cookie: who.cookie,
+    body,
+    key,
+  })
+
+async function placed(who: Trader, body: OrderBody): Promise<ApiOrder> {
+  const response = await place(who, body)
+  expect(response.status).toBe(201)
+  return ((await response.json()) as { order: ApiOrder }).order
+}
+
+async function show(who: Trader, orderId: string) {
+  const response = await request(
+    getOrderRoute,
+    'GET',
+    `/api/v1/orders/${orderId}`,
+    { cookie: who.cookie, params: { orderId } }
+  )
+  expect(response.status).toBe(200)
+  return (await response.json()) as {
+    order: ApiOrder
+    fills: components['schemas']['OrderFill'][]
+    timeline: components['schemas']['TimelineEntry'][]
+  }
+}
+
+const cancel = (who: Trader, orderId: string, key?: string) =>
+  request(cancelRoute, 'POST', `/api/v1/orders/${orderId}/cancel`, {
+    cookie: who.cookie,
+    params: { orderId },
+    key,
+  })
+
+const problemOf = async (response: Response) =>
+  (await response.json()) as Problem
+
+/** One run of background work, as a kick or the tick would start it. */
+const work = () =>
+  runBackgroundWork(t.db, {
+    budgetMs: 10_000,
+    workerId: `test:${crypto.randomUUID()}`,
+    now: () => clock,
+  })
+
+/**
+ * Moves the clock and lets background work catch up. A run drains the
+ * outbox before the sweepers append their polls, so it takes two runs
+ * for a poll to be asked and answered.
+ */
+async function advance(seconds: number) {
+  clock = new Date(clock.getTime() + seconds * 1000)
+  for (let run = 0; run < 3; run += 1) await work()
+}
+
+async function balancesOf(who: Trader) {
+  const rows = await customerBalances(t.db, who.customer.id)
+  return Object.fromEntries(
+    rows.map((row) => [
+      row.asset.code,
+      { available: row.available, pending: row.pending, locked: row.locked },
+    ])
+  )
+}
+
+/** After every scenario: balanced, nothing negative, nothing left locked. */
+async function expectLedgerClean() {
+  const report = await health(t.db)
+  expect(report).toMatchObject({ ok: true })
+
+  const negative = await t.db
+    .select({ code: ledgerAccounts.code })
+    .from(ledgerBalances)
+    .innerJoin(ledgerAccounts, eq(ledgerAccounts.id, ledgerBalances.accountId))
+    .where(
+      and(like(ledgerAccounts.code, 'cust:%'), lt(ledgerBalances.amount, 0n))
+    )
+  expect(negative).toEqual([])
+
+  const open = await t.db
+    .select({ id: orders.id, state: orders.state })
+    .from(orders)
+    .where(sql`${orders.state} in ('created', 'submitted', 'partially_filled')`)
+  expect(open).toEqual([])
+
+  const locked = await t.db
+    .select({ code: ledgerAccounts.code, amount: ledgerBalances.amount })
+    .from(ledgerBalances)
+    .innerJoin(ledgerAccounts, eq(ledgerAccounts.id, ledgerBalances.accountId))
+    .where(
+      and(
+        like(ledgerAccounts.code, 'cust:%'),
+        eq(ledgerBalances.bucket, 'locked'),
+        sql`${ledgerBalances.amount} <> 0`
+      )
+    )
+  expect(locked).toEqual([])
+
+  const dead = await t.db
+    .select({ id: outboxEvents.id })
+    .from(outboxEvents)
+    .where(eq(outboxEvents.status, 'dead'))
+  expect(dead).toEqual([])
+}
+
+const priceText = (units: bigint) => formatDecimal(units, PRICE_SCALE)
+
+describe('a market buy, then a sell', () => {
+  it('locks the quote and the buffer, fills after the delay, and gives back the rest', async () => {
+    const who = await trader(1_000_00n)
+    const quote = simulatedPriceAt('ACME', clock)
+    const worst = worstPriceFor({
+      side: 'buy',
+      type: 'market',
+      quotePrice: quote,
+      limitPrice: null,
+    })
+    const lock = buyLockFor({
+      symbol: 'ACME',
+      quantity: 2_000_000n,
+      price: worst,
+    })
+
+    const order = await placed(who, {
+      symbol: 'ACME',
+      side: 'buy',
+      type: 'market',
+      quantity: '2',
+    })
+    expect(order).toMatchObject({
+      state: 'created',
+      displayState: 'open',
+      group: 'open',
+      quantity: '2.000000',
+      filledQuantity: '0.000000',
+      quotePrice: priceText(quote),
+      worstPrice: priceText(worst),
+      lockedAmount: formatDecimal(lock, 2),
+      filledAmount: '0.00',
+    })
+    expect((await balancesOf(who)).USD).toEqual({
+      available: 1_000_00n - lock,
+      pending: 0n,
+      locked: lock,
+    })
+
+    // Handed to the broker, which takes its time
+    const submittedAt = clock
+    await work()
+    expect((await show(who, order.id)).order.state).toBe('submitted')
+    await advance(DELAY_SECONDS - 5)
+    expect((await show(who, order.id)).order.displayState).toBe('open')
+
+    await advance(10)
+    const done = await show(who, order.id)
+    const price = simulatedPriceAt(
+      'ACME',
+      new Date(submittedAt.getTime() + DELAY_SECONDS * 1000)
+    )
+    const cost = orderNotional('buy', {
+      symbol: 'ACME',
+      quantity: 2_000_000n,
+      price,
+    })
+    expect(done.order).toMatchObject({
+      state: 'filled',
+      displayState: 'filled',
+      group: 'done',
+      filledQuantity: '2.000000',
+      filledAmount: formatDecimal(cost, 2),
+    })
+    expect(done.fills).toEqual([
+      expect.objectContaining({
+        quantity: '2.000000',
+        price: priceText(price),
+        amount: formatDecimal(cost, 2),
+      }),
+    ])
+    expect(done.timeline.map((entry) => [entry.state, entry.tone])).toEqual([
+      ['created', 'done'],
+      ['submitted', 'done'],
+      ['filled', 'done'],
+    ])
+    expect(await balancesOf(who)).toEqual({
+      USD: { available: 1_000_00n - cost, pending: 0n, locked: 0n },
+      ACME: { available: 2_000_000n, pending: 0n, locked: 0n },
+    })
+
+    // Now sell half of it
+    const sell = await placed(who, {
+      symbol: 'ACME',
+      side: 'sell',
+      type: 'market',
+      quantity: '1',
+    })
+    expect(sell.lockedAmount).toBe('0.00')
+    expect((await balancesOf(who)).ACME).toEqual({
+      available: 1_000_000n,
+      pending: 0n,
+      locked: 1_000_000n,
+    })
+    const sentAt = clock
+    await work()
+    await advance(DELAY_SECONDS + 5)
+    const sold = await show(who, sell.id)
+    const sellPrice = simulatedPriceAt(
+      'ACME',
+      new Date(sentAt.getTime() + DELAY_SECONDS * 1000)
+    )
+    const proceeds = orderNotional('sell', {
+      symbol: 'ACME',
+      quantity: 1_000_000n,
+      price: sellPrice,
+    })
+    expect(sold.order).toMatchObject({
+      state: 'filled',
+      filledAmount: formatDecimal(proceeds, 2),
+    })
+    expect(await balancesOf(who)).toEqual({
+      USD: { available: 1_000_00n - cost + proceeds, pending: 0n, locked: 0n },
+      ACME: { available: 1_000_000n, pending: 0n, locked: 0n },
+    })
+  })
+})
+
+describe('a limit order', () => {
+  it('waits for the walk to reach its price, then fills at that price', async () => {
+    const who = await trader(1_000_00n)
+    const actsAt = new Date(clock.getTime() + DELAY_SECONDS * 1000)
+    const first = priceBucketOf(actsAt)
+    // The lowest price of the hour after the broker acts, and not at once
+    const prices = Array.from({ length: 720 }, (_, index) =>
+      simulatedPrice('NOVA', first + index)
+    )
+    const limit = prices.reduce((min, price) => (price < min ? price : min))
+    const hit = prices.indexOf(limit)
+    expect(hit).toBeGreaterThan(0)
+
+    const order = await placed(who, {
+      symbol: 'NOVA',
+      side: 'buy',
+      type: 'limit',
+      quantity: '1.5',
+      limitPrice: priceText(limit),
+    })
+    expect(order.expiresAt).toBe(
+      new Date(clock.getTime() + LIMIT_ORDER_LIFETIME_MS).toISOString()
+    )
+    const lock = buyLockFor({
+      symbol: 'NOVA',
+      quantity: 1_500_000n,
+      price: limit,
+    })
+    expect(order.lockedAmount).toBe(formatDecimal(lock, 2))
+
+    await work()
+    const fillsAt = priceBucketStart(first + hit)
+    // Up to the moment before, it is open
+    await advance((fillsAt.getTime() - clock.getTime()) / 1000 - 1)
+    expect((await show(who, order.id)).order.state).toBe('submitted')
+
+    await advance(61)
+    const done = await show(who, order.id)
+    const cost = orderNotional('buy', {
+      symbol: 'NOVA',
+      quantity: 1_500_000n,
+      price: limit,
+    })
+    expect(done.order).toMatchObject({
+      state: 'filled',
+      filledQuantity: '1.500000',
+    })
+    expect(done.fills).toEqual([
+      expect.objectContaining({
+        price: priceText(limit),
+        executedAt: fillsAt.toISOString(),
+      }),
+    ])
+    expect((await balancesOf(who)).USD).toEqual({
+      available: 1_000_00n - cost,
+      pending: 0n,
+      locked: 0n,
+    })
+  })
+
+  it('expires at the end of its day and gives the dollars back', async () => {
+    const who = await trader(500_00n)
+    const { low } = priceBand('ORBT')
+    const order = await placed(who, {
+      symbol: 'ORBT',
+      side: 'buy',
+      type: 'limit',
+      quantity: '1',
+      limitPrice: priceText(low - 1n),
+    })
+    await work()
+    await advance(60 * 60)
+    expect((await show(who, order.id)).order.state).toBe('submitted')
+    expect((await balancesOf(who)).USD.locked).toBeGreaterThan(0n)
+
+    await advance(LIMIT_ORDER_LIFETIME_MS / 1000)
+    const done = await show(who, order.id)
+    expect(done.order).toMatchObject({
+      state: 'expired',
+      group: 'closed',
+      reasonCode: 'TIME_EXPIRED',
+    })
+    expect(done.timeline.at(-1)).toMatchObject({
+      state: 'expired',
+      tone: 'failed',
+    })
+    expect((await balancesOf(who)).USD).toEqual({
+      available: 500_00n,
+      pending: 0n,
+      locked: 0n,
+    })
+  })
+})
+
+describe('the rare cases of the mock broker', () => {
+  it('fills part of an order, and a cancel gives the rest back', async () => {
+    const who = await trader(1_000_00n)
+    const order = await placed(who, {
+      symbol: 'ORBT',
+      side: 'buy',
+      type: 'market',
+      quantity: '2.77',
+    })
+    const sentAt = clock
+    await work()
+    await advance(DELAY_SECONDS + 5)
+    const partly = await show(who, order.id)
+    expect(partly.order).toMatchObject({
+      state: 'partially_filled',
+      displayState: 'partially_filled',
+      group: 'open',
+      filledQuantity: '1.385000',
+    })
+
+    const asked = await cancel(who, order.id)
+    expect(asked.status).toBe(202)
+    expect(((await asked.json()) as { order: ApiOrder }).order).toMatchObject({
+      state: 'partially_filled',
+      displayState: 'cancelling',
+      cancelRequested: true,
+    })
+    // Asking again changes nothing
+    expect((await cancel(who, order.id)).status).toBe(202)
+
+    await work()
+    const done = await show(who, order.id)
+    expect(done.order).toMatchObject({
+      state: 'cancelled',
+      displayState: 'cancelled',
+      group: 'closed',
+      reasonCode: 'CANCELLED_BY_CUSTOMER',
+      filledQuantity: '1.385000',
+    })
+    const cost = orderNotional('buy', {
+      symbol: 'ORBT',
+      quantity: 1_385_000n,
+      price: simulatedPriceAt(
+        'ORBT',
+        new Date(sentAt.getTime() + DELAY_SECONDS * 1000)
+      ),
+    })
+    expect(await balancesOf(who)).toEqual({
+      USD: { available: 1_000_00n - cost, pending: 0n, locked: 0n },
+      ORBT: { available: 1_385_000n, pending: 0n, locked: 0n },
+    })
+
+    // An order that has ended cannot be cancelled
+    const late = await cancel(who, order.id)
+    expect(late.status).toBe(409)
+    expect((await problemOf(late)).code).toBe('ORDER_NOT_OPEN')
+  })
+
+  it('rejects an order, and gives everything back', async () => {
+    const who = await trader(1_000_00n)
+    const order = await placed(who, {
+      symbol: 'ACME',
+      side: 'buy',
+      type: 'market',
+      quantity: '1.13',
+    })
+    await work()
+    await advance(DELAY_SECONDS + 5)
+    const done = await show(who, order.id)
+    expect(done.order).toMatchObject({
+      state: 'rejected',
+      reasonCode: 'BROKER_REJECTED',
+      reason: 'The broker did not accept this order.',
+      filledQuantity: '0.000000',
+    })
+    expect(done.fills).toEqual([])
+    expect(done.timeline.at(-1)).toMatchObject({
+      state: 'rejected',
+      tone: 'failed',
+    })
+    expect(await balancesOf(who)).toEqual({
+      USD: { available: 1_000_00n, pending: 0n, locked: 0n },
+    })
+  })
+
+  it('cancels an order before the broker acts on it, with nothing filled', async () => {
+    const who = await trader(1_000_00n)
+    const order = await placed(who, {
+      symbol: 'ACME',
+      side: 'buy',
+      type: 'market',
+      quantity: '1',
+    })
+    // Cancelled before it was even sent: the cancel waits its turn
+    expect((await cancel(who, order.id)).status).toBe(202)
+    await work()
+    await advance(DELAY_SECONDS + 5)
+    expect((await show(who, order.id)).order).toMatchObject({
+      state: 'cancelled',
+      filledQuantity: '0.000000',
+    })
+    expect((await balancesOf(who)).USD).toEqual({
+      available: 1_000_00n,
+      pending: 0n,
+      locked: 0n,
+    })
+  })
+})
+
+describe('refusals', () => {
+  it('refuses a buy for more dollars than are available, and keeps nothing', async () => {
+    const who = await trader(10_00n)
+    const response = await place(who, {
+      symbol: 'ACME',
+      side: 'buy',
+      type: 'market',
+      quantity: '1',
+    })
+    expect(response.status).toBe(409)
+    expect((await problemOf(response)).code).toBe('ORDER_INSUFFICIENT_FUNDS')
+    expect(
+      await t.db
+        .select()
+        .from(orders)
+        .where(eq(orders.customerId, who.customer.id))
+    ).toEqual([])
+    expect((await balancesOf(who)).USD).toEqual({
+      available: 10_00n,
+      pending: 0n,
+      locked: 0n,
+    })
+  })
+
+  it('refuses a sell of shares the customer does not have', async () => {
+    const who = await trader(10_00n)
+    const response = await place(who, {
+      symbol: 'NOVA',
+      side: 'sell',
+      type: 'market',
+      quantity: '1',
+    })
+    expect(response.status).toBe(409)
+    expect((await problemOf(response)).code).toBe('ORDER_INSUFFICIENT_SHARES')
+  })
+
+  it('refuses a size outside the limits and a limit order with no price', async () => {
+    const who = await trader(10_00n)
+    for (const [body, path] of [
+      [
+        { symbol: 'ACME', side: 'buy', type: 'market', quantity: '0.001' },
+        'quantity',
+      ],
+      [
+        { symbol: 'ACME', side: 'buy', type: 'market', quantity: '1000.01' },
+        'quantity',
+      ],
+      [
+        { symbol: 'ACME', side: 'buy', type: 'limit', quantity: '1' },
+        'limitPrice',
+      ],
+      [
+        {
+          symbol: 'ACME',
+          side: 'buy',
+          type: 'market',
+          quantity: '1',
+          limitPrice: '1.00',
+        },
+        'limitPrice',
+      ],
+      [
+        { symbol: 'ACME', side: 'buy', type: 'market', quantity: '1.0000001' },
+        'quantity',
+      ],
+    ] as const) {
+      const response = await place(who, body as OrderBody)
+      expect(response.status, JSON.stringify(body)).toBe(422)
+      const problem = await problemOf(response)
+      expect(problem.code).toBe('VALIDATION_FAILED')
+      expect(problem.errors?.map((error) => error.path)).toEqual([path])
+    }
+  })
+})
+
+describe('idempotency', () => {
+  it('makes one order and one lock of 20 requests sent at once with one key', async () => {
+    const who = await trader(1_000_00n)
+    const key = crypto.randomUUID()
+    const body: OrderBody = {
+      symbol: 'NOVA',
+      side: 'buy',
+      type: 'market',
+      quantity: '1',
+    }
+    const responses = await Promise.all(
+      Array.from({ length: 20 }, () => place(who, body, key))
+    )
+    const statuses = responses.map((response) => response.status)
+    for (const status of statuses) expect([201, 409]).toContain(status)
+    const ids = new Set<string>()
+    for (const response of responses) {
+      if (response.status === 201) {
+        ids.add(((await response.json()) as { order: ApiOrder }).order.id)
+      } else {
+        expect((await problemOf(response)).code).toBe('IDEMPOTENCY_IN_PROGRESS')
+      }
+    }
+    expect(ids.size).toBe(1)
+
+    const rows = await t.db
+      .select()
+      .from(orders)
+      .where(eq(orders.customerId, who.customer.id))
+    expect(rows).toHaveLength(1)
+    const locks = await t.db
+      .select()
+      .from(ledgerJournals)
+      .where(
+        and(
+          eq(ledgerJournals.kind, 'trade.buy.locked'),
+          eq(ledgerJournals.reference, rows[0].id)
+        )
+      )
+    expect(locks).toHaveLength(1)
+    expect((await balancesOf(who)).USD.locked).toBe(rows[0].lockedAmount)
+
+    await work()
+    await advance(DELAY_SECONDS + 5)
+  })
+
+  it('answers the same key with another body with a conflict', async () => {
+    const who = await trader(1_000_00n)
+    const key = crypto.randomUUID()
+    const body: OrderBody = {
+      symbol: 'ORBT',
+      side: 'buy',
+      type: 'market',
+      quantity: '1',
+    }
+    expect((await place(who, body, key)).status).toBe(201)
+    // The same request, written another way, is the same request
+    expect((await place(who, { ...body, quantity: '1.000' }, key)).status).toBe(
+      201
+    )
+    const other = await place(who, { ...body, quantity: '2' }, key)
+    expect(other.status).toBe(409)
+    expect((await problemOf(other)).code).toBe('IDEMPOTENCY_CONFLICT')
+
+    await work()
+    await advance(DELAY_SECONDS + 5)
+  })
+
+  it('answers a replay of an order that was rejected since with 409, not the old 201', async () => {
+    const who = await trader(1_000_00n)
+    const key = crypto.randomUUID()
+    const body: OrderBody = {
+      symbol: 'ACME',
+      side: 'buy',
+      type: 'market',
+      quantity: '1.13',
+    }
+    const first = await place(who, body, key)
+    expect(first.status).toBe(201)
+    // Before it fails, a replay gets the stored answer
+    const early = await place(who, body, key)
+    expect(early.status).toBe(201)
+    expect(early.headers.get('idempotent-replayed')).toBe('true')
+
+    await work()
+    await advance(DELAY_SECONDS + 5)
+    const replay = await place(who, body, key)
+    expect(replay.status).toBe(409)
+    expect((await problemOf(replay)).code).toBe('IDEMPOTENCY_RESOURCE_CLOSED')
+  })
+})
+
+describe('reading orders and prices', () => {
+  it('lists the orders of the customer by group, a page at a time', async () => {
+    const who = await trader(2_000_00n)
+    const other = await trader(2_000_00n)
+    const rejected = await placed(who, {
+      symbol: 'ACME',
+      side: 'buy',
+      type: 'market',
+      quantity: '1.13',
+    })
+    clock = new Date(clock.getTime() + 1)
+    const filled = await placed(who, {
+      symbol: 'ORBT',
+      side: 'buy',
+      type: 'market',
+      quantity: '1',
+    })
+    clock = new Date(clock.getTime() + 1)
+    const open = await placed(who, {
+      symbol: 'NOVA',
+      side: 'buy',
+      type: 'limit',
+      quantity: '1',
+      limitPrice: priceText(priceBand('NOVA').low - 1n),
+    })
+    await placed(other, {
+      symbol: 'NOVA',
+      side: 'buy',
+      type: 'market',
+      quantity: '1',
+    })
+    await work()
+    await advance(DELAY_SECONDS + 5)
+
+    const list = async (query: string) => {
+      const response = await request(
+        listOrdersRoute,
+        'GET',
+        `/api/v1/orders${query}`,
+        { cookie: who.cookie }
+      )
+      expect(response.status).toBe(200)
+      return (await response.json()) as {
+        orders: ApiOrder[]
+        nextCursor: string | null
+      }
+    }
+    const ids = (page: { orders: ApiOrder[] }) => page.orders.map((o) => o.id)
+
+    expect(ids(await list(''))).toEqual([open.id, filled.id, rejected.id])
+    expect(ids(await list('?group=open'))).toEqual([open.id])
+    expect(ids(await list('?group=done'))).toEqual([filled.id])
+    expect(ids(await list('?group=closed'))).toEqual([rejected.id])
+
+    const first = await list('?limit=2')
+    expect(ids(first)).toEqual([open.id, filled.id])
+    expect(first.nextCursor).not.toBeNull()
+    const second = await list(`?limit=2&cursor=${first.nextCursor}`)
+    expect(ids(second)).toEqual([rejected.id])
+    expect(second.nextCursor).toBeNull()
+
+    const bad = await request(
+      listOrdersRoute,
+      'GET',
+      '/api/v1/orders?cursor=nope',
+      {
+        cookie: who.cookie,
+      }
+    )
+    expect(bad.status).toBe(422)
+
+    // Another customer's order is not there for this one
+    const response = await request(
+      getOrderRoute,
+      'GET',
+      `/api/v1/orders/${open.id}`,
+      { cookie: other.cookie, params: { orderId: open.id } }
+    )
+    expect(response.status).toBe(404)
+    expect((await cancel(other, open.id)).status).toBe(404)
+
+    // Clean up: the open one ends at its day
+    await advance(LIMIT_ORDER_LIFETIME_MS / 1000 + 60)
+  })
+
+  it('lists the instruments with the price of the moment, and quotes one', async () => {
+    const who = await trader()
+    const response = await request(
+      listInstrumentsRoute,
+      'GET',
+      '/api/v1/instruments',
+      { cookie: who.cookie }
+    )
+    expect(response.status).toBe(200)
+    const { instruments } = (await response.json()) as {
+      instruments: components['schemas']['Instrument'][]
+    }
+    expect(instruments.map((instrument) => instrument.symbol)).toEqual([
+      'ACME',
+      'NOVA',
+      'ORBT',
+    ])
+    expect(instruments[0]).toMatchObject({
+      name: 'Acme Robotics',
+      priceScale: 4,
+      quantityScale: 6,
+      quote: { price: priceText(simulatedPriceAt('ACME', clock)) },
+    })
+
+    const quote = await request(
+      getQuoteRoute,
+      'GET',
+      '/api/v1/instruments/NOVA/quote',
+      { cookie: who.cookie, params: { symbol: 'NOVA' } }
+    )
+    expect(await quote.json()).toMatchObject({
+      symbol: 'NOVA',
+      price: priceText(simulatedPriceAt('NOVA', clock)),
+    })
+    const unknown = await request(
+      getQuoteRoute,
+      'GET',
+      '/api/v1/instruments/USD/quote',
+      { cookie: who.cookie, params: { symbol: 'USD' } }
+    )
+    expect(unknown.status).toBe(422)
+  })
+})

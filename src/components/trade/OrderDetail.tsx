@@ -1,0 +1,299 @@
+'use client'
+
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
+import { useEffect, useRef, useState } from 'react'
+
+import {
+  AmountDisplay,
+  Button,
+  Card,
+  CardDescription,
+  CardHeader,
+  CardTitle,
+  ContentState,
+  InfoList,
+  InfoRow,
+  Skeleton,
+  StatusPill,
+  Timeline,
+  type TimelineStep,
+} from '@acme/ui'
+import { balancesQueryKey } from '~components/balances/balances-query'
+import { PRICE_SCALE, SHARE_SCALE } from '~domain/money/assets'
+import { isOrderFinal } from '~domain/orders/order'
+import { api } from '~lib/api/client'
+import { errorMessage } from '~lib/api/errors'
+import { createIdempotencyKeys } from '~lib/api/idempotency'
+import { writePolicy } from '~lib/api/query-policy'
+import { sendWrite } from '~lib/api/write'
+
+import { orderPill } from './order-status'
+import { ORDERS_LIST_KEY, orderQueryOptions } from './queries'
+import type { ApiOrder, ApiOrderFill, ApiTimelineEntry } from './types'
+
+const dollars = (value: string) => (
+  <AmountDisplay value={value} symbol="$" minDecimals={2} maxDecimals={2} />
+)
+const price = (value: string) => (
+  <AmountDisplay
+    value={value}
+    symbol="$"
+    minDecimals={2}
+    maxDecimals={PRICE_SCALE}
+  />
+)
+const shares = (value: string, symbol: string) => (
+  <AmountDisplay
+    value={value}
+    currency={symbol}
+    minDecimals={0}
+    maxDecimals={SHARE_SCALE}
+  />
+)
+const when = (iso: string) =>
+  new Intl.DateTimeFormat('en-US', {
+    dateStyle: 'medium',
+    timeStyle: 'short',
+  }).format(new Date(iso))
+
+/** What the order is, in a few words: "Buy ACME", "Limit sell NOVA". */
+export function orderTitle(order: Pick<ApiOrder, 'side' | 'type' | 'symbol'>) {
+  const side = order.side === 'buy' ? 'Buy' : 'Sell'
+  return order.type === 'limit'
+    ? `Limit ${side.toLowerCase()} ${order.symbol}`
+    : `${side} ${order.symbol}`
+}
+
+/**
+ * The steps of the order for the Timeline: what happened, and while it
+ * is open the step still to come.
+ */
+export function orderSteps(
+  order: Pick<ApiOrder, 'state'>,
+  timeline: readonly ApiTimelineEntry[]
+): TimelineStep[] {
+  const steps: TimelineStep[] = timeline.map((entry) => ({
+    id: entry.id,
+    title: entry.title,
+    description: entry.description,
+    at: entry.at,
+    tone: entry.tone,
+  }))
+  if (!isOrderFinal(order.state)) {
+    steps.push({ id: 'upcoming-filled', title: 'Filled', tone: 'upcoming' })
+  }
+  return steps
+}
+
+function Fills({ fills, symbol }: { fills: ApiOrderFill[]; symbol: string }) {
+  return (
+    <div className="overflow-x-auto">
+      <table className="w-full border-collapse text-body-sm">
+        <caption className="sr-only">Fills of this order</caption>
+        <thead>
+          <tr className="text-caption text-fg-muted">
+            <th scope="col" className="py-2 pr-4 text-left font-medium">
+              When
+            </th>
+            <th scope="col" className="py-2 pr-4 text-right font-medium">
+              Shares
+            </th>
+            <th scope="col" className="py-2 pr-4 text-right font-medium">
+              Price
+            </th>
+            <th scope="col" className="py-2 text-right font-medium">
+              Amount
+            </th>
+          </tr>
+        </thead>
+        <tbody>
+          {fills.map((fill) => (
+            <tr key={fill.id} className="border-t border-border">
+              <td className="py-2 pr-4">{when(fill.executedAt)}</td>
+              <td className="py-2 pr-4 text-right">
+                {shares(fill.quantity, symbol)}
+              </td>
+              <td className="py-2 pr-4 text-right">{price(fill.price)}</td>
+              <td className="py-2 text-right">{dollars(fill.amount)}</td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
+    </div>
+  )
+}
+
+/** Asks to stop the order. The result is whatever the server answers. */
+function CancelButton({ order }: { order: ApiOrder }) {
+  const queryClient = useQueryClient()
+  const [keys] = useState(() => createIdempotencyKeys<{ orderId: string }>())
+  const cancel = useMutation({
+    ...writePolicy('cancelOrder', order.id),
+    mutationFn: () =>
+      sendWrite({
+        keys,
+        request: { orderId: order.id },
+        send: async (header) => {
+          const { data } = await api.POST('/api/v1/orders/{orderId}/cancel', {
+            params: { header, path: { orderId: order.id } },
+          })
+          return data
+        },
+      }),
+    onSuccess: () =>
+      queryClient.invalidateQueries({
+        queryKey: orderQueryOptions(order.id).queryKey,
+      }),
+  })
+
+  return (
+    <div className="flex flex-col items-start gap-2">
+      <Button
+        variant="outline"
+        loading={cancel.isPending}
+        disabled={cancel.isSuccess}
+        onClick={() => cancel.mutate()}
+      >
+        Cancel order
+      </Button>
+      {cancel.isError && (
+        <p role="alert" className="text-body-sm text-danger-100">
+          {errorMessage(cancel.error)}
+        </p>
+      )}
+    </div>
+  )
+}
+
+export function OrderSummary({
+  order,
+  fills,
+  timeline,
+}: {
+  order: ApiOrder
+  fills: ApiOrderFill[]
+  timeline: ApiTimelineEntry[]
+}) {
+  const pill = orderPill(order.displayState)
+  const open = order.group === 'open'
+  return (
+    <div className="flex flex-col gap-4">
+      <Card>
+        <CardHeader>
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <CardTitle as="h2">{orderTitle(order)}</CardTitle>
+            <StatusPill status={pill.status} label={pill.label} />
+          </div>
+          <CardDescription>
+            {open
+              ? order.cancelRequested
+                ? 'Asked to cancel. The broker may still fill it first.'
+                : 'Open. It stays open until the broker reports a fill.'
+              : (order.reason ??
+                (order.state === 'filled'
+                  ? 'Filled in full.'
+                  : 'This order has ended.'))}
+          </CardDescription>
+        </CardHeader>
+        <InfoList>
+          <InfoRow
+            label="Shares"
+            numeric
+            value={shares(order.quantity, order.symbol)}
+          />
+          <InfoRow
+            label="Filled"
+            numeric
+            value={shares(order.filledQuantity, order.symbol)}
+          />
+          {order.limitPrice && (
+            <InfoRow
+              label="Limit price"
+              numeric
+              value={price(order.limitPrice)}
+            />
+          )}
+          <InfoRow
+            label="Price when placed"
+            numeric
+            value={price(order.quotePrice)}
+          />
+          {order.side === 'buy' && (
+            <InfoRow
+              label="Set aside"
+              numeric
+              value={dollars(order.lockedAmount)}
+            />
+          )}
+          <InfoRow
+            label={order.side === 'buy' ? 'Cost so far' : 'Proceeds so far'}
+            numeric
+            emphasis
+            value={dollars(order.filledAmount)}
+          />
+          {order.expiresAt && open && (
+            <InfoRow label="Ends" value={when(order.expiresAt)} />
+          )}
+          <InfoRow label="Placed" value={when(order.createdAt)} />
+        </InfoList>
+        {open && !order.cancelRequested && (
+          <div className="mt-4">
+            <CancelButton order={order} />
+          </div>
+        )}
+      </Card>
+
+      {fills.length > 0 && (
+        <Card>
+          <CardHeader>
+            <CardTitle as="h2">Fills</CardTitle>
+          </CardHeader>
+          <Fills fills={fills} symbol={order.symbol} />
+        </Card>
+      )}
+
+      <Card>
+        <CardHeader>
+          <CardTitle as="h2">Timeline</CardTitle>
+        </CardHeader>
+        <Timeline steps={orderSteps(order, timeline)} />
+      </Card>
+    </div>
+  )
+}
+
+/**
+ * One order, asked for again until it is final. When it ends, the
+ * balances are loaded again, because the ledger has moved.
+ */
+export function OrderDetail({ orderId }: { orderId: string }) {
+  const queryClient = useQueryClient()
+  const order = useQuery(orderQueryOptions(orderId))
+  const state = order.data?.order.state
+  const final = state !== undefined && isOrderFinal(state)
+
+  // Once per order that ends while it is on screen
+  const refreshed = useRef(false)
+  useEffect(() => {
+    if (!final || refreshed.current) return
+    refreshed.current = true
+    void queryClient.invalidateQueries({ queryKey: balancesQueryKey })
+    void queryClient.invalidateQueries({ queryKey: ORDERS_LIST_KEY })
+  }, [final, queryClient])
+
+  return (
+    <ContentState
+      status={order.isPending ? 'loading' : order.isError ? 'error' : 'ready'}
+      minHeight="12rem"
+      loadingLabel="Loading the order"
+      loading={<Skeleton className="h-48 w-full" />}
+      error={{
+        title: 'The order did not load',
+        description: errorMessage(order.error, 'Try again in a moment.'),
+        onRetry: () => void order.refetch(),
+      }}
+    >
+      {order.data && <OrderSummary {...order.data} />}
+    </ContentState>
+  )
+}

@@ -1,0 +1,220 @@
+'use client'
+
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
+import { useId, useState, type FormEvent } from 'react'
+
+import {
+  AmountDisplay,
+  AmountInput,
+  Button,
+  Card,
+  Field,
+  InfoList,
+  InfoRow,
+  Tabs,
+  TabsList,
+  TabsTrigger,
+} from '@acme/ui'
+import { ActionGate } from '~components/auth/ActionGate'
+import { useCapability } from '~components/auth/use-capabilities'
+import {
+  balancesQueryKey,
+  balancesQueryOptions,
+} from '~components/balances/balances-query'
+import {
+  conversionButtonState,
+  conversionButtonView,
+  type ConversionDirection,
+} from '~domain/conversions/conversion'
+import { ASSETS } from '~domain/money/assets'
+import { api } from '~lib/api/client'
+import { errorMessage, isApiError } from '~lib/api/errors'
+import { createIdempotencyKeys } from '~lib/api/idempotency'
+import { writePolicy } from '~lib/api/query-policy'
+import { sendWrite } from '~lib/api/write'
+
+import {
+  availableText,
+  conversionFacts,
+  conversionRequestOf,
+  readCents,
+  type ConvertFormValues,
+} from './conversion-facts'
+import { recentConversionsQueryKey } from './queries'
+import type { ApiConversion } from './types'
+
+type ConversionBody = ReturnType<typeof conversionRequestOf>
+
+/**
+ * The form that converts between dollars and ACUSD, one to one.
+ *
+ * Its button takes its label, its state and its reason from
+ * conversionButtonState, inside the gate for converting. Each request
+ * goes out under the key of its content. Nothing is shown as done here:
+ * the conversion the server made is handed to `onCreated`, and its own
+ * card shows it as in progress until the chain confirms it.
+ */
+export function ConvertForm({
+  onCreated,
+}: {
+  onCreated: (conversion: ApiConversion) => void
+}) {
+  const queryClient = useQueryClient()
+  const balances = useQuery(balancesQueryOptions)
+  const convert = useCapability('convert')
+  const [values, setValues] = useState<ConvertFormValues>({
+    direction: 'mint',
+    amount: '',
+  })
+  const [keys] = useState(() => createIdempotencyKeys<ConversionBody>())
+  const reasonId = useId()
+
+  const create = useMutation({
+    ...writePolicy('createConversion'),
+    mutationFn: (body: ConversionBody) =>
+      sendWrite({
+        keys,
+        request: body,
+        send: async (header) => {
+          const { data } = await api.POST('/api/v1/conversions', {
+            params: { header },
+            body,
+          })
+          // The client throws for every failure, so a body is always there
+          if (!data) throw new Error('The conversion response had no body')
+          return data
+        },
+      }),
+    onSuccess: ({ conversion }) => {
+      void queryClient.invalidateQueries({ queryKey: balancesQueryKey })
+      void queryClient.invalidateQueries({
+        queryKey: recentConversionsQueryKey,
+      })
+      setValues((current) => ({ ...current, amount: '' }))
+      onCreated(conversion)
+    },
+  })
+
+  const rows = balances.data?.balances ?? null
+  const view = conversionButtonView(
+    conversionButtonState(
+      conversionFacts(values, {
+        balances: rows,
+        mayConvert: convert.allowed ? true : convert.pending ? null : false,
+        submitting: create.isPending,
+      })
+    ),
+    { direction: values.direction, ineligibleMessage: convert.message }
+  )
+  const fieldErrors = isApiError(create.error) ? create.error.fieldErrors : {}
+  const formError =
+    create.isError && Object.keys(fieldErrors).length === 0
+      ? errorMessage(create.error)
+      : null
+  const cents = readCents(values.amount)
+  const mint = values.direction === 'mint'
+
+  const change = (patch: Partial<ConvertFormValues>) => {
+    if (create.isError) create.reset()
+    setValues((current) => ({ ...current, ...patch }))
+  }
+
+  const submit = (event: FormEvent) => {
+    event.preventDefault()
+    if (view.disabled) return
+    create.mutate(conversionRequestOf(values))
+  }
+
+  return (
+    <Card>
+      <form noValidate onSubmit={submit} className="flex flex-col gap-5">
+        <Tabs
+          value={values.direction}
+          onValueChange={(direction) =>
+            change({ direction: direction as ConversionDirection })
+          }
+        >
+          <TabsList aria-label="What to convert" className="w-full">
+            <TabsTrigger value="mint" className="flex-1">
+              Dollars to ACUSD
+            </TabsTrigger>
+            <TabsTrigger value="burn" className="flex-1">
+              ACUSD to dollars
+            </TabsTrigger>
+          </TabsList>
+        </Tabs>
+
+        <Field
+          label="Amount"
+          hint="One dollar is one ACUSD. Whole cents only."
+          error={fieldErrors.amount}
+        >
+          <AmountInput
+            value={values.amount}
+            onValueChange={(amount) => change({ amount })}
+            currency={mint ? 'USD' : 'ACUSD'}
+            currencySymbol={mint ? '$' : undefined}
+            currencyKind={mint ? 'fiat' : 'stablecoin'}
+            maxDecimals={ASSETS.USD.scale}
+            available={availableText(values.direction, rows)}
+          />
+        </Field>
+
+        <InfoList>
+          <InfoRow
+            label="You get"
+            numeric
+            emphasis
+            value={
+              cents !== null && cents > 0n ? (
+                <AmountDisplay
+                  value={values.amount.replace(/\.$/, '')}
+                  currency={mint ? 'ACUSD' : undefined}
+                  symbol={mint ? undefined : '$'}
+                  minDecimals={2}
+                  maxDecimals={2}
+                />
+              ) : (
+                'None yet'
+              )
+            }
+          />
+        </InfoList>
+        <p className="text-body-sm text-fg-muted">
+          {mint
+            ? 'The ACUSD shows as pending once the issuer accepts it, and as available once the chain confirms it.'
+            : 'Your ACUSD stays locked until the chain confirms the burn. Then the dollars are available.'}
+        </p>
+
+        <ActionGate action="convert" hint="none">
+          <div className="flex flex-col gap-2" data-state={view.state}>
+            <Button
+              type="submit"
+              size="lg"
+              fullWidth
+              disabled={view.disabled}
+              loading={view.state === 'submitting'}
+              aria-describedby={view.reason ? reasonId : undefined}
+            >
+              {view.label}
+            </Button>
+            {view.reason && (
+              <p
+                id={reasonId}
+                aria-live="polite"
+                className="text-center text-body-sm text-fg-muted"
+              >
+                {view.reason}
+              </p>
+            )}
+          </div>
+        </ActionGate>
+        {formError && (
+          <p role="alert" className="text-body-sm text-danger-100">
+            {formError}
+          </p>
+        )}
+      </form>
+    </Card>
+  )
+}

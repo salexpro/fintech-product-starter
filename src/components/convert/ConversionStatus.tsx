@@ -1,0 +1,176 @@
+'use client'
+
+import { useQuery, useQueryClient } from '@tanstack/react-query'
+import { useEffect, useRef } from 'react'
+
+import {
+  AmountDisplay,
+  Card,
+  CardDescription,
+  CardHeader,
+  CardTitle,
+  ContentState,
+  InfoList,
+  InfoRow,
+  Skeleton,
+  StatusPill,
+  Timeline,
+  type StatusPillStatus,
+  type TimelineStep,
+} from '@acme/ui'
+import { balancesQueryKey } from '~components/balances/balances-query'
+import {
+  CONVERSION_DISPLAY_LABELS,
+  isConversionFinal,
+  type ConversionDisplayState,
+} from '~domain/conversions/conversion'
+import { errorMessage } from '~lib/api/errors'
+
+import { conversionQueryOptions, recentConversionsQueryKey } from './queries'
+import type { ApiConversion, ApiTimelineEntry } from './types'
+
+const PILL_OF: Record<ConversionDisplayState, StatusPillStatus> = {
+  in_progress: 'processing',
+  confirmed: 'settled',
+  failed: 'failed',
+}
+
+export function conversionPill(state: ConversionDisplayState) {
+  return { status: PILL_OF[state], label: CONVERSION_DISPLAY_LABELS[state] }
+}
+
+export function conversionTitle(conversion: Pick<ApiConversion, 'direction'>) {
+  return conversion.direction === 'mint'
+    ? 'Dollars to ACUSD'
+    : 'ACUSD to dollars'
+}
+
+/** The steps for the Timeline: what happened, and what is still to come. */
+export function conversionSteps(
+  conversion: Pick<ApiConversion, 'state'>,
+  timeline: readonly ApiTimelineEntry[]
+): TimelineStep[] {
+  const steps: TimelineStep[] = timeline.map((entry) => ({
+    id: entry.id,
+    title: entry.title,
+    description: entry.description,
+    at: entry.at,
+    tone: entry.tone,
+  }))
+  if (conversion.state === 'locked') {
+    steps.push({
+      id: 'upcoming-submitted',
+      title: 'Sent to the issuer',
+      tone: 'upcoming',
+    })
+  }
+  if (!isConversionFinal(conversion.state)) {
+    steps.push({ id: 'upcoming-confirmed', title: 'Done', tone: 'upcoming' })
+  }
+  return steps
+}
+
+export function ConversionSummary({
+  conversion,
+  timeline,
+}: {
+  conversion: ApiConversion
+  timeline: ApiTimelineEntry[]
+}) {
+  const pill = conversionPill(conversion.displayState)
+  const mint = conversion.direction === 'mint'
+  return (
+    <Card>
+      <CardHeader>
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <CardTitle as="h2">{conversionTitle(conversion)}</CardTitle>
+          <StatusPill status={pill.status} label={pill.label} />
+        </div>
+        <CardDescription>
+          {conversion.displayState === 'in_progress'
+            ? 'In progress. This page updates by itself.'
+            : conversion.displayState === 'confirmed'
+              ? 'Done.'
+              : `${conversion.reason ?? 'It did not go through.'} Everything that was set aside is back in your balance.`}
+        </CardDescription>
+      </CardHeader>
+      <InfoList>
+        <InfoRow
+          label="You give"
+          numeric
+          value={
+            mint ? (
+              <AmountDisplay value={conversion.usdAmount} symbol="$" />
+            ) : (
+              <AmountDisplay
+                value={conversion.acusdAmount}
+                currency="ACUSD"
+                minDecimals={2}
+              />
+            )
+          }
+        />
+        <InfoRow
+          label="You get"
+          numeric
+          emphasis
+          value={
+            mint ? (
+              <AmountDisplay
+                value={conversion.acusdAmount}
+                currency="ACUSD"
+                minDecimals={2}
+              />
+            ) : (
+              <AmountDisplay value={conversion.usdAmount} symbol="$" />
+            )
+          }
+        />
+      </InfoList>
+      <div className="mt-6">
+        <Timeline steps={conversionSteps(conversion, timeline)} />
+      </div>
+    </Card>
+  )
+}
+
+/**
+ * One conversion, asked for again until it is final. When it ends the
+ * balances are loaded again, because the ledger has moved.
+ */
+export function ConversionStatus({ conversionId }: { conversionId: string }) {
+  const queryClient = useQueryClient()
+  const conversion = useQuery(conversionQueryOptions(conversionId))
+  const state = conversion.data?.conversion.state
+  const final = state !== undefined && isConversionFinal(state)
+
+  const refreshed = useRef<string | null>(null)
+  useEffect(() => {
+    if (!final || refreshed.current === conversionId) return
+    refreshed.current = conversionId
+    void queryClient.invalidateQueries({ queryKey: balancesQueryKey })
+    void queryClient.invalidateQueries({ queryKey: recentConversionsQueryKey })
+  }, [final, conversionId, queryClient])
+
+  return (
+    <ContentState
+      status={
+        conversion.isPending
+          ? 'loading'
+          : conversion.isError
+            ? 'error'
+            : 'ready'
+      }
+      minHeight="10rem"
+      loadingLabel="Loading the conversion"
+      loading={<Skeleton className="h-40 w-full" />}
+      error={{
+        title: 'The conversion did not load',
+        description: errorMessage(conversion.error, 'Try again in a moment.'),
+        onRetry: () => void conversion.refetch(),
+      }}
+    >
+      {conversion.data && <ConversionSummary {...conversion.data} />}
+    </ContentState>
+  )
+}

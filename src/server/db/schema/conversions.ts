@@ -1,0 +1,94 @@
+import { sql } from 'drizzle-orm'
+import {
+  check,
+  index,
+  integer,
+  pgTable,
+  text,
+  uniqueIndex,
+  uuid,
+} from 'drizzle-orm/pg-core'
+
+import {
+  CONVERSION_DIRECTIONS,
+  CONVERSION_STATES,
+  type ConversionDirection,
+  type ConversionState,
+} from '../../../domain/conversions/conversion'
+import { REASON_CODE_SQL_PATTERN } from '../../../domain/shared/reason-code'
+import { minorUnits, oneOf, rowVersion, timestamptz } from './columns'
+import { customers } from './customers'
+
+/**
+ * One row per conversion between dollars and ACUSD. What it converts
+ * from is locked in the ledger in the transaction that inserts the row.
+ * Reserve and submit are posted together when the issuer accepts it,
+ * and a failure reverts every step that was posted (see
+ * docs/flows/conversion.md).
+ *
+ * The amount is in cents for both directions: ACUSD has six decimals,
+ * so the same value in ACUSD is exact (ADR 0003).
+ */
+export const conversions = pgTable(
+  'conversions',
+  {
+    id: uuid('id').primaryKey().defaultRandom(),
+    customerId: uuid('customer_id')
+      .notNull()
+      .references(() => customers.id),
+    direction: text('direction').$type<ConversionDirection>().notNull(),
+    /** The dollar amount, in cents. */
+    usdAmount: minorUnits('usd_amount').notNull(),
+    state: text('state').$type<ConversionState>().notNull().default('locked'),
+    /** How often the issuer has been asked about it. */
+    attempt: integer('attempt').notNull().default(0),
+    /** When to ask again. Null until it is submitted and once it is final. */
+    nextAttemptAt: timestamptz('next_attempt_at'),
+    /** The issuer's reference. Null until the issuer has accepted it. */
+    providerRef: text('provider_ref'),
+    /** Why it failed, as a stable code. */
+    reasonCode: text('reason_code'),
+    /**
+     * The Idempotency-Key of the request that made it. Unique per
+     * customer: the third of the four layers (ADR 0005).
+     */
+    idempotencyKey: text('idempotency_key'),
+    version: rowVersion(),
+    createdAt: timestamptz('created_at').notNull().defaultNow(),
+    updatedAt: timestamptz('updated_at')
+      .notNull()
+      .defaultNow()
+      .$onUpdate(() => new Date()),
+  },
+  (table) => [
+    check(
+      'conversions_direction_check',
+      oneOf(table.direction, CONVERSION_DIRECTIONS)
+    ),
+    check('conversions_state_check', oneOf(table.state, CONVERSION_STATES)),
+    check('conversions_usd_amount_check', sql`${table.usdAmount} > 0`),
+    check('conversions_attempt_check', sql`${table.attempt} >= 0`),
+    check(
+      'conversions_reason_code_check',
+      sql`${table.reasonCode} is null or ${table.reasonCode} ~ ${sql.raw(`'${REASON_CODE_SQL_PATTERN}'`)}`
+    ),
+    // Submitted means the issuer took it, under a reference
+    check(
+      'conversions_provider_ref_check',
+      sql`${table.state} not in ('submitted', 'confirmed') or ${table.providerRef} is not null`
+    ),
+    uniqueIndex('conversions_customer_idempotency_key')
+      .on(table.customerId, table.idempotencyKey)
+      .where(sql`${table.idempotencyKey} is not null`),
+    // A customer's conversions, newest first
+    index('conversions_customer_created_idx').on(
+      table.customerId,
+      table.createdAt.desc(),
+      table.id.desc()
+    ),
+    // What the sweeper scans
+    index('conversions_due_idx')
+      .on(table.nextAttemptAt)
+      .where(sql`${table.state} = 'submitted'`),
+  ]
+)

@@ -1,0 +1,241 @@
+# Orders: buying and selling shares
+
+A customer buys and sells shares of the made-up instruments with the
+dollars they hold. An order sets aside what it needs, is handed to the
+broker in the background, and is open until the broker reports a fill.
+Nothing shows an order as filled before a fill is posted to the ledger.
+
+- Rules: `src/domain/orders` (states, groups, limits, the button) and
+  `src/domain/market` (simulated prices)
+- Server: `src/server/orders`
+- Tables: `orders` and `order_fills` in `src/server/db/schema/orders.ts`
+- Routes: `src/app/api/v1/instruments` and `src/app/api/v1/orders`
+- Screens: `/app/trade`, `/app/trade/[symbol]`, `/app/orders` and
+  `/app/orders/[orderId]`, from `src/components/trade`
+- Providers: [market data](../providers/market-data.md) and
+  [the broker](../providers/broker.md)
+
+## States
+
+| State              | Meaning                                                          | Group    |
+| ------------------ | ---------------------------------------------------------------- | -------- |
+| `created`          | Accepted here. Its dollars or shares are locked                  | `open`   |
+| `submitted`        | Handed to the broker, and waiting for it                         | `open`   |
+| `partially_filled` | Part of it has filled. The rest is still at the broker           | `open`   |
+| `filled`           | All of it has filled                                             | `done`   |
+| `cancelled`        | Stopped at the customer's request. A part may have filled        | `closed` |
+| `rejected`         | The broker refused it. Nothing filled                            | `closed` |
+| `expired`          | A limit order reached the end of its day. A part may have filled | `closed` |
+
+The moves are declared in `orderMachine`:
+
+```
+created          -> submitted, rejected
+submitted        -> partially_filled, filled, cancelled, rejected, expired
+partially_filled -> partially_filled, filled, cancelled, expired
+```
+
+A partly filled order is never rejected: a broker refuses an order
+whole, before any of it fills. An order that was not sent yet is not
+cancelled on the spot either: an earlier attempt to send it may have
+reached the broker, and only the broker can say. The cancel waits its
+turn behind the send (see below).
+
+**Groups** (`orderGroupOf`) are what lists filter by: `open` is still
+working, `done` went through in full, `closed` ended without filling all
+of it. **Display states** (`orderDisplayState`) are what a customer
+reads: `created` and `submitted` are both `open`, and an open order the
+customer asked to cancel is `cancelling` until the broker answers,
+because a fill can still come first.
+
+## Size and price
+
+The limits are constants in `src/domain/orders/limits.ts`. A limit that
+depends on the customer or the day belongs in a risk engine, which this
+starter does not have.
+
+| Rule                  | Value                                        |
+| --------------------- | -------------------------------------------- |
+| Smallest order        | 0.01 shares                                  |
+| Largest order         | 1000 shares                                  |
+| Limit price           | More than zero, at most $1,000,000 a share   |
+| Market order buffer   | 2 percent of the quote, rounded away from it |
+| Life of a limit order | One day                                      |
+
+A request outside them is answered 422 with the field that is wrong.
+
+## What a buy and a sell set aside
+
+An order locks the most it could spend.
+
+- **A sell** locks its shares.
+- **A limit buy** locks what it costs at its limit price.
+- **A market buy** has no price yet when it is placed. It locks what it
+  costs at its **worst price**, the quote plus the buffer, and the
+  broker is told never to fill above it. What the fill does not use
+  comes back when the order ends. A market sell has a worst price too,
+  the quote minus the buffer.
+
+Each fill moves the filled part between the customer and the broker
+accounts, and the order's end releases the rest. Whatever happens, the
+locked amount of the order is zero once it is final. The journals are
+the trade templates of [the ledger](../ledger.md#trade-buy-and-sell-shares):
+
+| When                | Journal                                                         | Reference |
+| ------------------- | --------------------------------------------------------------- | --------- |
+| The order is placed | `trade.buy.locked` or `trade.sell.locked`                       | The order |
+| A fill is reported  | `trade.buy.filled` or `trade.sell.filled`                       | The fill  |
+| The order ends      | `trade.buy.released` or `trade.sell.released`, for what is left | The order |
+
+A fill's dollar amount follows the rounding rule: a buy rounds up and a
+sell rounds down, by less than a cent.
+
+One edge is left open on purpose. A buy locks its cost at the worst
+price rounded up once, and every fill rounds up on its own. A broker
+that split one order into several fills, all at exactly the worst
+price, could need a cent more than was set aside. The mock fills an
+order in one part, so this cannot happen with it. With a real broker
+that fill would be refused by the ledger, its event would end up dead,
+and a person would see it.
+
+## The flow
+
+```
+POST /api/v1/orders
+  requireCapability(trade)
+  quote from market data, worst price, amount to lock
+  post the lock                      trade.buy.locked or trade.sell.locked
+  insert the order                   created
+  transition, audit row
+  outbox: order.created
+  kickBackgroundWork()
+  201 with the order, created
+
+order.created handler                (outbox, under the order's lock)
+  broker.placeOrder, key = event id
+  submitted, next_attempt_at set     or rejected and released, on a final refusal
+
+orders.poll sweeper                  (each run of background work)
+  due orders, FOR UPDATE SKIP LOCKED
+  attempt + 1, next_attempt_at pushed forward
+  outbox: order.poll, key attempt:<n>
+
+order.poll handler                   (outbox, under the order's lock)
+  broker.getOrder
+  each new fill: order_fills row and its journal
+  partially_filled, or the final state and the release
+
+POST /api/v1/orders/{orderId}/cancel
+  cancel_requested_at set, audit row
+  outbox: order.cancel_requested
+  202 with the order, cancelling
+
+order.cancel_requested handler
+  broker.cancelOrder, key = event id
+  the same as a poll: a fill that came first stands
+```
+
+- Every handler locks the order row `FOR UPDATE` and returns quietly
+  when the order has already moved past its step, because an event can
+  be delivered again.
+- The events of one order run one at a time and in order, so a cancel
+  reaches the broker after the order did.
+- A broker failure marked retryable is thrown, and the outbox retries
+  with a growing wait. A final refusal of the first call rejects the
+  order with the provider's code as the reason and releases everything.
+  After that the broker holds the order and may fill it, so this side
+  never gives up on its own: a poll or a cancel that keeps failing ends
+  up dead, where a person sees it.
+- Waiting on the broker is polling. Polls come after 2, 2, 3, 5, 8, 12,
+  20, 30 and 45 seconds, and then once a minute (`orderPollDelayMs`).
+- Which orders are due is decided with the app's clock, the one the
+  time to ask again was worked out from and the one the broker is asked
+  with. The tests move that clock.
+- The read route calls `kickBackgroundWork()` while the order is open,
+  so an order someone watches keeps moving. The screen polls every two
+  seconds until the order is final, then loads the balances again.
+
+## Idempotency
+
+The four layers of [ADR 0005](../adr/0005-four-layer-idempotency.md):
+
+1. The order form sends each request under the key of its content.
+2. `placeOrder` is `idempotent` with `resource: 'order'`. A replay after
+   the order was cancelled, rejected or expired answers 409
+   `IDEMPOTENCY_RESOURCE_CLOSED`, never the old 201.
+3. `orders` keeps the key, unique per customer.
+4. Every journal is posted once by its kind and reference. A fill is
+   kept once per order and broker fill id.
+
+## API
+
+| Method | Path                                 | Operation         | Needs            |
+| ------ | ------------------------------------ | ----------------- | ---------------- |
+| GET    | `/api/v1/instruments`                | `listInstruments` | A session        |
+| GET    | `/api/v1/instruments/{symbol}/quote` | `getQuote`        | A session        |
+| POST   | `/api/v1/orders`                     | `placeOrder`      | Capability trade |
+| GET    | `/api/v1/orders`                     | `listOrders`      | A customer       |
+| GET    | `/api/v1/orders/{orderId}`           | `getOrder`        | A customer       |
+| POST   | `/api/v1/orders/{orderId}/cancel`    | `cancelOrder`     | A customer       |
+
+A cancel asks only for a customer record: stopping an order moves no
+money out, so a restricted account may still do it.
+
+| Code                        | Status | When                                         |
+| --------------------------- | ------ | -------------------------------------------- |
+| `ORDER_INSUFFICIENT_FUNDS`  | 409    | A buy needs more dollars than are available  |
+| `ORDER_INSUFFICIENT_SHARES` | 409    | A sell is for more shares than are available |
+| `ORDER_NOT_OPEN`            | 409    | A cancel of an order that has ended          |
+| `PRICE_UNAVAILABLE`         | 503    | Market data gave no price. Try again shortly |
+
+Outbox events: `order.created`, `order.poll`, `order.cancel_requested`.
+Sweeper: `orders.poll`. Audit actions: `orders.order.placed`,
+`orders.order.cancel_requested`, `orders.order.filled`,
+`orders.order.cancelled`, `orders.order.rejected`,
+`orders.order.expired`.
+
+## Placing an order from server code
+
+The demo seed, a script or a test places an order the way the route
+does, in a transaction of its own:
+
+```ts
+import { withTx } from '~server/db/client'
+import { OrderRefusedError, placeOrder } from '~server/orders'
+
+const order = await withTx(db, (tx) =>
+  placeOrder(tx, {
+    customerId: customer.id,
+    symbol: 'ACME',
+    side: 'buy',
+    type: 'market',
+    quantity: 2_000_000n, // 2 shares
+    limitPrice: null,
+    now: new Date(),
+    actor: { type: 'system' },
+    trigger: 'manual',
+  })
+)
+// Then run background work, or let the next kick or tick move it along
+```
+
+It throws `OrderRefusedError` with a `code` for missing dollars or
+shares or a missing price, and leaves nothing behind when it does.
+
+## The button
+
+The button that places an order has one state at a time, worked out by
+`orderButtonState` from every fact that can stop the order: whether the
+account may trade, whether the price and the balance have loaded, the
+quantity, the limit price, the size limits, what the order sets aside
+against what is free, and a request in flight. `orderButtonView` gives
+each state its label, whether it can be pressed and the sentence under
+it, so they cannot disagree. A test walks every combination.
+
+## Trying it
+
+As Jordan Lee, give yourself dollars with `pnpm persona:fund jordan
+1000`, open `/app/trade` and pick a share. A market buy shows as open
+for about 20 seconds, the delay of the mock broker, and then as filled.
+Use a quantity that ends in .13 to see a rejection, or .77 to see a
+partial fill that you can then cancel.

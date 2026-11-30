@@ -1,8 +1,10 @@
 import 'server-only'
 
+import { registerConversionHandlers } from '~server/conversions/handlers'
 import type { Tx } from '~server/db/client'
 import { askForResult, openCheck } from '~server/onboarding/checks'
 import { APPLICATION_EVENTS } from '~server/onboarding/events'
+import { registerOrderHandlers } from '~server/orders/handlers'
 
 /** An event as its handler sees it. */
 export interface OutboxEvent {
@@ -94,3 +96,9 @@ export const outboxHandlers = createHandlerRegistry()
   .register('example.noop', async () => {})
   .register(APPLICATION_EVENTS.submitted, openCheck)
   .register(APPLICATION_EVENTS.checkDue, askForResult)
+
+// Orders: order.created, order.poll, order.cancel_requested
+registerOrderHandlers(outboxHandlers)
+
+// Conversions: conversion.created, conversion.poll
+registerConversionHandlers(outboxHandlers)

@@ -228,8 +228,11 @@ describe('runBackgroundWork', () => {
       workerId: 'test:defaults',
     })
     expect(result.outbox.done).toBe(1)
-    expect(result.sweepers.map((sweeper) => sweeper.name)).toEqual(
-      appSweepers.all().map((sweeper) => sweeper.name)
+    // Every sweeper a flow registered ran, and found nothing due
+    expect(result.sweepers).toEqual(
+      appSweepers
+        .all()
+        .map(({ name }) => ({ name, handled: 0, stuck: 0, status: 'done' }))
     )
     expect(await statusOf(event.eventId)).toBe('done')
   })

@@ -3,6 +3,11 @@ import 'server-only'
 import type { RouteContract } from '../contract'
 import { listBalancesContract } from './balances'
 import {
+  createConversionContract,
+  getConversionContract,
+  listConversionsContract,
+} from './conversions'
+import {
   runCronDailyContract,
   runCronDailyGetContract,
   runCronTickContract,
@@ -18,6 +23,7 @@ import {
   getMeContract,
   revokeOtherSessionsContract,
 } from './me'
+import { getQuoteContract, listInstrumentsContract } from './market'
 import {
   chooseSandboxOutcomeContract,
   decideKycApplicationContract,
@@ -28,6 +34,12 @@ import {
   submitOnboardingContract,
 } from './onboarding'
 import { assignRolesContract, listUsersContract } from './ops'
+import {
+  cancelOrderContract,
+  getOrderContract,
+  listOrdersContract,
+  placeOrderContract,
+} from './orders'
 import { listStepUpMethodsContract, verifyStepUpContract } from './step-up'
 import {
   getHealthContract,
@@ -36,11 +48,14 @@ import {
 } from './system'
 
 export * from './balances'
+export * from './conversions'
 export * from './cron'
 export * from './holds'
+export * from './market'
 export * from './me'
 export * from './onboarding'
 export * from './ops'
+export * from './orders'
 export * from './step-up'
 export * from './system'
 
@@ -63,6 +78,15 @@ export const contracts: readonly RouteContract[] = [
   saveOnboardingDraftContract,
   submitOnboardingContract,
   chooseSandboxOutcomeContract,
+  listInstrumentsContract,
+  getQuoteContract,
+  placeOrderContract,
+  listOrdersContract,
+  getOrderContract,
+  cancelOrderContract,
+  createConversionContract,
+  listConversionsContract,
+  getConversionContract,
   listUsersContract,
   assignRolesContract,
   listKycReviewQueueContract,

@@ -61,6 +61,13 @@ import { GET as listKycReviewQueue } from './ops/v1/kyc/applications/route'
 import { POST as assignRoles } from './ops/v1/users/[userId]/roles/route'
 import { GET as listUsers } from './ops/v1/users/route'
 import { GET as listBalances } from './v1/balances/route'
+import { GET as getConversion } from './v1/conversions/[conversionId]/route'
+import {
+  GET as listConversions,
+  POST as createConversion,
+} from './v1/conversions/route'
+import { GET as getQuote } from './v1/instruments/[symbol]/quote/route'
+import { GET as listInstruments } from './v1/instruments/route'
 import { GET as getCapabilities } from './v1/me/capabilities/route'
 import { GET as getMe } from './v1/me/route'
 import { POST as revokeOtherSessions } from './v1/me/sessions/revoke-others/route'
@@ -68,6 +75,9 @@ import { PUT as saveOnboardingDraft } from './v1/onboarding/draft/route'
 import { GET as getOnboarding } from './v1/onboarding/route'
 import { POST as chooseSandboxOutcome } from './v1/onboarding/sandbox/[reference]/route'
 import { POST as submitOnboarding } from './v1/onboarding/submit/route'
+import { POST as cancelOrder } from './v1/orders/[orderId]/cancel/route'
+import { GET as getOrder } from './v1/orders/[orderId]/route'
+import { GET as listOrders, POST as placeOrder } from './v1/orders/route'
 import { GET as listStepUpMethods } from './v1/step-up/methods/route'
 import { POST as verifyStepUp } from './v1/step-up/verify/route'
 import { GET as getVersion } from './version/route'
@@ -87,6 +97,15 @@ const handlers: Record<string, Handler> = {
   listStepUpMethods,
   verifyStepUp,
   listBalances,
+  listInstruments,
+  getQuote,
+  placeOrder,
+  listOrders,
+  getOrder,
+  cancelOrder,
+  createConversion,
+  listConversions,
+  getConversion,
   listUsers,
   assignRoles,
   getOnboarding,
@@ -152,12 +171,12 @@ interface Person {
 }
 
 /** A signed-in user with an authenticator and the given roles. */
-async function person(
-  roles: Role[] = [],
-  options: { name?: string } = {}
-): Promise<Person> {
+async function person(roles: Role[] = [], name?: string): Promise<Person> {
   const totpSecret = `api-test-${crypto.randomUUID()}`
-  const user = await createTestUser(testAuth, t, { totpSecret, ...options })
+  const user = await createTestUser(testAuth, t, {
+    totpSecret,
+    ...(name ? { name } : {}),
+  })
   if (roles.length > 0) {
     await withTx(t.db, (tx) =>
       setRoles(tx, { userId: user.id, roles, grantedBy: 'test' })
@@ -245,6 +264,17 @@ const samples: Record<string, (target: Person) => CallOptions> = {
     body: { scope: 'security:change', method: 'totp', code: '000000' },
   }),
   listBalances: () => ({}),
+  listInstruments: () => ({}),
+  getQuote: () => ({ params: { symbol: 'ACME' } }),
+  placeOrder: () => ({
+    body: { symbol: 'ACME', side: 'buy', type: 'market', quantity: '1' },
+  }),
+  listOrders: () => ({}),
+  getOrder: () => ({ params: { orderId: crypto.randomUUID() } }),
+  cancelOrder: () => ({ params: { orderId: crypto.randomUUID() } }),
+  createConversion: () => ({ body: { direction: 'mint', amount: '10.00' } }),
+  listConversions: () => ({}),
+  getConversion: () => ({ params: { conversionId: crypto.randomUUID() } }),
   listUsers: () => ({}),
   assignRoles: (target) => ({
     params: { userId: target.id },
@@ -1356,10 +1386,10 @@ describe('POST /api/ops/v1/users/{userId}/roles', () => {
 
 describe('GET /api/ops/v1/users', () => {
   it('lists users with their roles', async () => {
-    // The list is one page, by name. The routes above have made more
-    // people than a page holds, so these two have names that come first.
-    const auditor = await person(['auditor'], { name: 'Aa listed auditor' })
-    const customer = await person(['customer'], { name: 'Aa listed customer' })
+    // The list holds the first 200 by name, and the tests above make
+    // hundreds of people: these two sort first
+    const auditor = await person(['auditor'], 'Aa auditor')
+    const customer = await person(['customer'], 'Aa customer')
     const response = await call('listUsers', { cookie: auditor.cookie })
     const { users } = (await response.json()) as {
       users: { id: string; roles: Role[]; twoFactorEnabled: boolean }[]
