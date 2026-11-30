@@ -7,6 +7,7 @@ import {
   describe,
   expect,
   it,
+  vi,
 } from 'vitest'
 
 import { PLATFORM_ACCOUNTS } from '~domain/ledger/accounts'
@@ -26,6 +27,7 @@ import type { RouteContext } from '~server/http/define-route'
 import { setRouteRuntime } from '~server/http/runtime'
 import { balanceOf, customerBalances } from '~server/ledger/balances'
 import { health } from '~server/ledger/health'
+import { requeueDead } from '~server/outbox/requeue'
 import { PROVIDER_ERROR_CODES, ProviderError } from '~server/providers/errors'
 import {
   createMockIssuer,
@@ -87,6 +89,7 @@ beforeEach(() => {
 })
 
 afterEach(async () => {
+  vi.restoreAllMocks()
   await expectLedgerClean()
 })
 
@@ -476,6 +479,70 @@ describe('failures', () => {
     await advance(DELAY_SECONDS + 5)
     expect((await show(who, conversion.id)).conversion.state).toBe('confirmed')
     expect(await visibleTotal(who)).toBe(owed)
+  })
+})
+
+describe('a poll that died', () => {
+  it('holds back every later poll of its conversion, and the next once it is requeued', async () => {
+    // The drain logs each failed attempt, and these fail on purpose
+    vi.spyOn(console, 'error').mockImplementation(() => {})
+    const real = mockIssuer()
+    let down = true
+    issuerProvider.override({
+      ...real,
+      status: async (ref, now) => {
+        if (down) {
+          throw new ProviderError({
+            code: PROVIDER_ERROR_CODES.unavailable,
+            retryable: true,
+            provider: 'issuer',
+          })
+        }
+        return real.status(ref, now)
+      },
+    })
+    const who = await holder(100_00n)
+    const conversion = await converted(who, { direction: 'mint', amount: '30' })
+    await work()
+    await advance(5)
+
+    const eventsOf = () =>
+      t.db
+        .select({
+          eventId: outboxEvents.eventId,
+          type: outboxEvents.type,
+          status: outboxEvents.status,
+        })
+        .from(outboxEvents)
+        .where(eq(outboxEvents.aggregateId, conversion.id))
+        .orderBy(outboxEvents.id)
+    // Its last attempt used up, as after an hour or two of failures
+    const poll = (await eventsOf()).at(-1)!
+    expect(poll.type).toBe('conversion.poll')
+    await t.db
+      .update(outboxEvents)
+      .set({ status: 'dead' })
+      .where(eq(outboxEvents.eventId, poll.eventId))
+
+    // Thirty sweeps later there is still one poll, the dead one
+    for (let sweep = 0; sweep < 30; sweep += 1) {
+      clock = new Date(clock.getTime() + 60_000)
+      await work()
+    }
+    expect(
+      (await eventsOf()).map((event) => [event.type, event.status])
+    ).toEqual([
+      ['conversion.created', 'done'],
+      ['conversion.poll', 'dead'],
+    ])
+
+    down = false
+    await requeueDead(t.db, {
+      eventId: poll.eventId,
+      actor: { type: 'operator', id: 'op_morgan' },
+    })
+    await advance(DELAY_SECONDS)
+    expect((await show(who, conversion.id)).conversion.state).toBe('confirmed')
   })
 })
 

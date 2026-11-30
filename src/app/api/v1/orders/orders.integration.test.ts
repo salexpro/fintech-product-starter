@@ -47,6 +47,7 @@ import {
   type BrokerOrderStatus,
   type BrokerPort,
 } from '~server/providers/broker'
+import { requeueDead } from '~server/outbox/requeue'
 import { runBackgroundWork } from '~server/work/run'
 import {
   createTestAuth,
@@ -312,6 +313,7 @@ const retryNow = () =>
 const eventsOf = (orderId: string) =>
   t.db
     .select({
+      eventId: outboxEvents.eventId,
       type: outboxEvents.type,
       status: outboxEvents.status,
       attempts: outboxEvents.attempts,
@@ -885,6 +887,55 @@ describe('a report from the broker that breaks the rules', () => {
       filledQuantity: '1.000000',
       filledAmount: '10.00',
     })
+  })
+})
+
+describe('a poll that died', () => {
+  it('holds back every later poll of its order, and the next once it is requeued', async () => {
+    // The drain logs each failed attempt, and these fail on purpose
+    vi.spyOn(console, 'error').mockImplementation(() => {})
+    const fill = { quantity: SHARE, price: 10_0000n }
+    // A rejection with a fill is refused, so every poll fails
+    const broker = scriptedBroker({ status: 'rejected', fills: [fill] })
+    brokerProvider.override(broker)
+    const who = await trader(100_00n)
+    const order = await placed(who, {
+      symbol: 'ACME',
+      side: 'buy',
+      type: 'limit',
+      quantity: '1',
+      limitPrice: '10.00',
+    })
+    await work()
+    await advance(5)
+
+    // Its last attempt used up, as after an hour or two of failures
+    const poll = (await eventsOf(order.id)).at(-1)!
+    expect(poll.type).toBe('order.poll')
+    await t.db
+      .update(outboxEvents)
+      .set({ status: 'dead' })
+      .where(eq(outboxEvents.eventId, poll.eventId))
+
+    // Thirty sweeps later there is still one poll, the dead one
+    for (let sweep = 0; sweep < 30; sweep += 1) {
+      clock = new Date(clock.getTime() + 60_000)
+      await work()
+    }
+    expect(
+      (await eventsOf(order.id)).map((event) => [event.type, event.status])
+    ).toEqual([
+      ['order.created', 'done'],
+      ['order.poll', 'dead'],
+    ])
+
+    broker.script = { status: 'filled', fills: [fill] }
+    await requeueDead(t.db, {
+      eventId: poll.eventId,
+      actor: { type: 'operator', id: 'op_morgan' },
+    })
+    await work()
+    expect((await show(who, order.id)).order.state).toBe('filled')
   })
 })
 
