@@ -1,4 +1,4 @@
-import { afterEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
 import {
   ScreeningError,
@@ -7,6 +7,7 @@ import {
 } from '~domain/compliance/screening'
 import type { Tx } from '~server/db/client'
 
+import { checkScreening } from './check'
 import {
   overrideScreening,
   screen,
@@ -14,8 +15,13 @@ import {
   type ScreeningContext,
 } from './screening'
 
-// No database here. The check the app runs today touches none, and the
-// transaction is handed to a check as it is.
+// No database here. This file is about the seam: what `screen` checks
+// on the way in and out, and how a test puts its own check in place.
+// The check the app runs is replaced by a stand-in, and has its own
+// tests against Postgres in screening.integration.test.ts.
+vi.mock('./check', () => ({ checkScreening: vi.fn() }))
+const appCheck = vi.mocked(checkScreening)
+
 const tx = { name: 'the transaction of the caller' } as unknown as Tx
 
 const request: ScreeningRequest = {
@@ -32,10 +38,15 @@ const context: ScreeningContext = {
   requestId: 'req_abc12345',
 }
 
+beforeEach(() => {
+  appCheck.mockReset()
+  appCheck.mockResolvedValue({ outcome: 'clear' })
+})
+
 afterEach(() => overrideScreening(undefined))
 
 describe('screen', () => {
-  it('clears everything until the holds module supplies its check', async () => {
+  it('runs the check of the holds module, with what the caller gave', async () => {
     const requests: ScreeningRequest[] = [
       request,
       { ...request, direction: 'in', counterparty: null },
@@ -47,7 +58,26 @@ describe('screen', () => {
     ]
     for (const each of requests) {
       expect(await screen(tx, each, context)).toEqual({ outcome: 'clear' })
+      expect(appCheck).toHaveBeenLastCalledWith(tx, each, context)
     }
+    expect(appCheck).toHaveBeenCalledTimes(requests.length)
+  })
+
+  it('returns the hold that check opened', async () => {
+    const hold: ScreeningDecision = {
+      outcome: 'hold',
+      holdId: 'hold_9',
+      reason: 'SCREENING_AMOUNT_LIMIT',
+    }
+    appCheck.mockResolvedValue(hold)
+    expect(await screen(tx, request, context)).toEqual(hold)
+  })
+
+  it('lets what that check throws reach the caller', async () => {
+    appCheck.mockRejectedValue(new Error('the provider is down'))
+    await expect(screen(tx, request, context)).rejects.toThrow(
+      'the provider is down'
+    )
   })
 
   it('refuses a request no check could answer, before any check runs', async () => {
@@ -58,6 +88,12 @@ describe('screen', () => {
       screen(tx, { ...request, amount: 0n }, context)
     ).rejects.toBeInstanceOf(ScreeningError)
     expect(check).not.toHaveBeenCalled()
+
+    overrideScreening(undefined)
+    await expect(
+      screen(tx, { ...request, customerId: '' }, context)
+    ).rejects.toBeInstanceOf(ScreeningError)
+    expect(appCheck).not.toHaveBeenCalled()
   })
 })
 
@@ -74,6 +110,8 @@ describe('overrideScreening', () => {
     expect(await screen(tx, request, context)).toEqual(hold)
     expect(check).toHaveBeenCalledOnce()
     expect(check).toHaveBeenCalledWith(tx, request, context)
+    // The app's own check stays out of it
+    expect(appCheck).not.toHaveBeenCalled()
   })
 
   it('lets a test decide per request', async () => {
@@ -100,6 +138,7 @@ describe('overrideScreening', () => {
     }))
     overrideScreening(undefined)
     expect(await screen(tx, request, context)).toEqual({ outcome: 'clear' })
+    expect(appCheck).toHaveBeenCalledOnce()
   })
 
   it('refuses a decision no flow could act on, whoever made it', async () => {

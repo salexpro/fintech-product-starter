@@ -9,6 +9,8 @@ import {
 } from '~domain/compliance/screening'
 import type { Tx } from '~server/db/client'
 
+import { checkScreening } from './check'
+
 /** Who set the movement in motion, for whatever the check records. */
 export interface ScreeningContext {
   actor: { type: AuditActorType; id?: string }
@@ -23,15 +25,13 @@ export type ScreeningCheck = (
 ) => Promise<ScreeningDecision>
 
 /**
- * The check the app runs. For now it clears everything.
- *
- * The holds module supplies the real one: it applies the rules, and
- * for a movement that has to wait it creates the hold in `tx` and
- * answers with its id. That module replaces this function's body with
- * a call to its own check. Nothing else here changes, and no flow that
- * calls `screen` has to know.
+ * The check the app runs: the one of the holds module, in ./check.ts.
+ * It applies the house rules and asks the screening provider, and for a
+ * movement that has to wait it opens the hold in `tx` and answers with
+ * its id. No flow that calls `screen` has to know how.
  */
-const check: ScreeningCheck = async () => ({ outcome: 'clear' })
+const check: ScreeningCheck = (tx, request, context) =>
+  checkScreening(tx, request, context)
 
 let replacement: ScreeningCheck | undefined
 
@@ -47,6 +47,20 @@ let replacement: ScreeningCheck | undefined
  *   decides the hold, an outbox event arrives on the subject's
  *   aggregate, of the type screeningEventType(subject.type, 'released')
  *   or `'rejected'`, with the hold's id as its payload.
+ *
+ * It is safe to call again for the same subject, as a retried outbox
+ * event does. A subject with an open hold gets that hold back, and no
+ * second one is opened. A subject whose hold was released is clear. A
+ * subject whose hold was rejected stays held under that hold: the
+ * `rejected` event is what moves its flow.
+ *
+ * It throws when the screening provider could not answer and another
+ * try may help. Let that reach the outbox, which rolls the handler
+ * back and runs the event again later. Nothing is ever cleared because
+ * the provider was down.
+ *
+ * `request.customerId` is the id of a customer record: a hold points
+ * at it with a foreign key.
  *
  * A request no check could answer, and a decision no flow could act
  * on, are refused here with a ScreeningError, so a bug on either side
