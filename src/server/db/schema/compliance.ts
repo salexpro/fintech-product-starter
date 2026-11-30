@@ -67,7 +67,7 @@ export const screeningHolds = pgTable(
     state: text('state').$type<HoldState>().notNull().default('open'),
     /** Why it was opened, as a code such as SCREENING_AMOUNT_LIMIT. */
     reason: text('reason').notNull(),
-    /** The provider's own id for its check. Null for a house rule. */
+    /** The provider's own id for its check. Null when it could not check. */
     providerReference: text('provider_reference'),
 
     // The request as it was screened

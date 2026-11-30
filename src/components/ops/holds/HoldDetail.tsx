@@ -2,7 +2,7 @@
 
 import { useQuery } from '@tanstack/react-query'
 import Link from 'next/link'
-import type { ReactNode } from 'react'
+import { useId, type ReactNode } from 'react'
 
 import {
   AmountDisplay,
@@ -19,6 +19,7 @@ import {
   Typography,
 } from '@acme/ui'
 import { errorMessage, isApiError } from '~lib/api/errors'
+import { showsLoadError } from '~lib/api/polling'
 
 import { HoldActions } from './HoldActions'
 import {
@@ -46,6 +47,14 @@ const CUSTOMER_STATUS_LABELS = {
 const detailText = (value: unknown) =>
   typeof value === 'string' ? value : JSON.stringify(value)
 
+/**
+ * A value that may hold a long run with no spaces, such as JSON or an
+ * email address. It breaks anywhere rather than widen a phone screen.
+ */
+function Wrapping({ children }: { children: ReactNode }) {
+  return <span className="[overflow-wrap:anywhere]">{children}</span>
+}
+
 function Section({ title, children }: { title: string; children: ReactNode }) {
   return (
     <Card>
@@ -60,12 +69,20 @@ function Section({ title, children }: { title: string; children: ReactNode }) {
 function HoldView({ hold }: { hold: Hold }) {
   const pill = HOLD_STATE_PILLS[hold.state]
   const details = Object.entries(hold.details)
+  const headingId = useId()
 
   return (
     <div className="flex flex-col gap-6">
       <div className="flex flex-col gap-2">
         <div className="flex flex-wrap items-center gap-3">
-          <Typography variant="h2" as="h1">
+          {/* Takes focus after a decision closes both buttons */}
+          <Typography
+            variant="h2"
+            as="h1"
+            id={headingId}
+            tabIndex={-1}
+            className="rounded-control outline-none focus-visible:ring-2 focus-visible:ring-ring"
+          >
             {MOVEMENT_TITLES[hold.direction]}{' '}
             <AmountDisplay
               value={hold.amount}
@@ -92,10 +109,10 @@ function HoldView({ hold }: { hold: Hold }) {
             )}
           </InfoList>
         ) : null}
-        <HoldActions hold={hold} />
+        <HoldActions hold={hold} headingId={headingId} />
       </Section>
 
-      <div className="grid gap-6 md:grid-cols-2">
+      <div className="grid grid-cols-1 gap-6 md:grid-cols-2">
         <Section title="The movement">
           <InfoList>
             <InfoRow
@@ -116,9 +133,11 @@ function HoldView({ hold }: { hold: Hold }) {
             <InfoRow
               label="Other side"
               value={
-                hold.counterparty
-                  ? `${COUNTERPARTY_KIND_LABELS[hold.counterparty.kind]} ${hold.counterparty.reference}`
-                  : 'None named'
+                <Wrapping>
+                  {hold.counterparty
+                    ? `${COUNTERPARTY_KIND_LABELS[hold.counterparty.kind]} ${hold.counterparty.reference}`
+                    : 'None named'}
+                </Wrapping>
               }
             />
             <InfoRow
@@ -131,8 +150,14 @@ function HoldView({ hold }: { hold: Hold }) {
 
         <Section title="Customer">
           <InfoList>
-            <InfoRow label="Name" value={hold.customer.name ?? 'Unknown'} />
-            <InfoRow label="Email" value={hold.customer.email ?? 'Unknown'} />
+            <InfoRow
+              label="Name"
+              value={<Wrapping>{hold.customer.name ?? 'Unknown'}</Wrapping>}
+            />
+            <InfoRow
+              label="Email"
+              value={<Wrapping>{hold.customer.email ?? 'Unknown'}</Wrapping>}
+            />
             <InfoRow
               label="Account"
               value={CUSTOMER_STATUS_LABELS[hold.customer.status]}
@@ -146,19 +171,26 @@ function HoldView({ hold }: { hold: Hold }) {
 
         <Section title="What the check found">
           <InfoList>
-            <InfoRow label="Reason" value={<code>{hold.reason}</code>} />
+            <InfoRow
+              label="Reason"
+              value={<code className="break-all">{hold.reason}</code>}
+            />
             <InfoRow
               label="Provider reference"
               value={
                 hold.providerReference ? (
                   <code className="break-all">{hold.providerReference}</code>
                 ) : (
-                  'None: a rule of the app held it'
+                  'None: the provider could not check it'
                 )
               }
             />
             {details.map(([key, value]) => (
-              <InfoRow key={key} label={key} value={detailText(value)} />
+              <InfoRow
+                key={key}
+                label={key}
+                value={<Wrapping>{detailText(value)}</Wrapping>}
+              />
             ))}
           </InfoList>
         </Section>
@@ -189,8 +221,17 @@ export function HoldDetail({ holdId }: { holdId: string }) {
       >
         All holds
       </Link>
+      {/* A load that failed with a hold on screen keeps the hold */}
+      {hold.isError && hold.data && (
+        <Typography variant="body-sm" tone="muted">
+          This hold could not be loaded again. It is shown as it was when it
+          last loaded.
+        </Typography>
+      )}
       <ContentState
-        status={hold.isPending ? 'loading' : hold.isError ? 'error' : 'ready'}
+        status={
+          hold.isPending ? 'loading' : showsLoadError(hold) ? 'error' : 'ready'
+        }
         minHeight="16rem"
         loadingLabel="Loading the hold"
         loading={

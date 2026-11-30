@@ -36,32 +36,43 @@ sequenceDiagram
     Note over T,DB: The outbox runs the event's handler
     T->>S: screen(tx, request) in the handler's transaction
     S->>DB: Lock this subject, look for an earlier hold
-    S->>S: House rules, such as the review limit
-    S->>P: Screen it, under the key of the subject
-    P-->>S: Clear, or review with a reason
-    alt Clear
-        S-->>T: clear
-        T->>T: Hands the payout to the bank
-    else Held
-        S->>DB: Opens the hold, its first move, an audit row
-        S-->>T: hold, with the hold's id and reason
-        T->>T: Parks the withdrawal under the hold
-        Customer->>T: Sees "In review"
-        Ops->>H: Release or Reject, with the version they saw
-        H->>DB: Lock, check the version, ask the gate
-        H->>DB: Decide, record the move, audit row at high severity
-        H->>DB: Append the screening event on the transfer
-        Note over T,DB: The outbox runs the transfers handler
-        alt Released
+    alt An earlier hold
+        S-->>T: The open or rejected hold, or clear once released
+        Note over S,P: Not sent to the provider again
+    else First check of this subject
+        S->>S: House rules, such as the review limit
+        S->>P: Screen it, under the key of the subject, rule or not
+        P-->>S: Clear, or review with a reason
+        Note over S,P: Down or silent for 5 s, it throws and the outbox retries
+        alt Neither a rule nor the provider flagged it
+            S-->>T: clear
             T->>T: Hands the payout to the bank
-        else Rejected
-            T->>T: Gives the locked money back
+        else A rule or the provider flagged it
+            S->>DB: Opens one hold, its first move, an audit row
+            Note over S,DB: The provider's reason first, both findings in details
+            S-->>T: hold, with the hold's id and reason
+            T->>T: Parks the withdrawal under the hold
+            Customer->>T: Sees "In review"
+            Ops->>H: Release or Reject, with the version they saw
+            H->>DB: Lock, check the version, ask the gate
+            H->>DB: Decide, record the move, audit row at high severity
+            H->>DB: Append the screening event on the transfer
+            Note over T,DB: The outbox runs the transfers handler
+            alt Released
+                T->>T: Hands the payout to the bank
+            else Rejected
+                T->>T: Gives the locked money back
+            end
         end
     end
 ```
 
 What to notice:
 
+- **An earlier hold answers first.** A subject is screened once. After
+  that, its hold is the answer, and a release is clear without a
+  second call to the provider. Every other movement goes to the
+  provider, whatever the house rules found.
 - **The hold opens in the caller's transaction.** If the handler that
   called `screen` fails later, the hold rolls back with it, and the
   retry screens again. A hold exists exactly when the parked withdrawal
@@ -124,8 +135,10 @@ this order:
    calling again never opens a second hold, and a subject whose hold
    was released is clear on the next call.
 3. **House rules.** A movement over the review limit of its asset is
-   held without asking the provider. The limits are
-   `SCREENING_REVIEW_LIMITS` in `src/domain/compliance/rules.ts`:
+   held, whatever the provider says. A rule adds a reason to hold and
+   never takes the place of screening: the provider is asked next all
+   the same. The limits are `SCREENING_REVIEW_LIMITS` in
+   `src/domain/compliance/rules.ts`:
 
    | Asset | Review limit | Held from        |
    | ----- | ------------ | ---------------- |
@@ -133,10 +146,27 @@ this order:
    | ACUSD | 10,000.00    | 10,000.000001    |
    | Share | None         | Never, by amount |
 
-4. **The provider.** Clear, or a review with a reason and the
-   provider's reference. The mock answers review for an amount that
-   ends in 66 and for a few made-up watched counterparties (see
-   [providers/screening.md](../providers/screening.md)).
+4. **The provider**, for every movement. Clear, or a review with a
+   reason and the provider's reference. The mock answers review for an
+   amount that ends in 66 and for a few made-up watched counterparties
+   (see [providers/screening.md](../providers/screening.md)).
+
+When a rule or the provider flags the movement, **one hold** opens:
+
+- **Its reason is the provider's** when the provider flagged it, or
+  could not check it, because that is what a reviewer must read first.
+  Otherwise it is the rule's.
+- **Its details keep both findings**: the rule's facts, such as
+  `{ "rule": "review_limit", "limit": "10000.00" }`, and what the
+  provider said under `provider`, which is `{ "outcome": "clear" }`
+  when it found nothing.
+- **Its provider reference** is the provider's id for the check. It is
+  empty only when the provider could not check the movement.
+
+So a withdrawal of 20,000.00 to a watched account is held as a watched
+counterparty, with the review limit in its details. A release then
+lets it go on a hold that was screened, and the next call is clear
+without a second call to the provider.
 
 ### When the provider is down
 
@@ -144,18 +174,28 @@ this order:
 not answer.**
 
 - A failure that may pass (an outage, a timeout, anything the app does
-  not recognise) is thrown on. The caller's transaction rolls back,
-  and the outbox runs its event again later, with a growing wait.
-  After the last attempt the event is dead and the transfer stays
-  where it was, visible to an operator. See
+  not recognise) is thrown on, whether or not a house rule applies. A
+  movement over the review limit is not held for the limit alone while
+  the provider is down: it waits for the provider like any other. The
+  caller's transaction rolls back, and the outbox runs its event again
+  later, with a growing wait. After the last attempt the event is dead
+  and the transfer stays where it was, visible to an operator. See
   [the runbook](../runbooks/stuck-background-work.md).
+- A provider that does not answer within five seconds
+  (`SCREENING_PROVIDER_DEADLINE_MS`) has timed out, which is the first
+  kind of failure. The call runs in the caller's transaction with the
+  subject locked, so the deadline keeps a hung provider from holding
+  them open.
 - A failure that will not change (the provider says it will never
   screen this request) opens a hold with the reason
-  `SCREENING_CHECK_FAILED`. A person decides in place of the check.
+  `SCREENING_CHECK_FAILED`, also over the review limit. A person
+  decides in place of the check.
 
-The provider is called under the key `screening:<type>:<id>`, the
-same on every attempt, so a retry after a crash gets the first answer
-and starts no second case on the provider's side.
+The provider is called under the key `screening:<type>:<id>`, made by
+`providerKey` from the step and the subject and never from the event.
+It is the same on every attempt, so a retry after a crash or a
+timeout, or a requeued event, gets the first answer and starts no
+second case on the provider's side.
 
 ### The reasons
 
@@ -186,9 +226,16 @@ reason without an entry.
 - Rejecting asks for a note from a fixed list
   (`HOLD_REJECT_NOTES`). It is never free text: it is stored in logs
   that cannot be edited.
-- **Nobody decides a hold about their own money.** A member of staff
-  who is also a customer cannot release or reject a hold on their own
-  account, whatever their role.
+- **Nobody sees a hold about their own money in ops.** For a member of
+  staff who is also a customer, a hold on their own account is a hold
+  that does not exist: `GET /api/ops/v1/holds/{holdId}` answers 404,
+  as for an id that names no hold, and the list leaves it out. Not its
+  reason, its meaning, what the provider found or its reference. The
+  same for every role, the auditor included. Someone else in ops reads
+  it and decides it.
+- **Nobody decides a hold about their own money.** Should such a
+  person send a release or a rejection by its id all the same, it is
+  refused with 403 `HOLD_OWN_CUSTOMER`, whatever their role.
 
 ### The action gate
 
@@ -215,7 +262,10 @@ disabled with the same reason the server would give.
 3. Release only: the step-up grant.
 4. The row is locked.
 5. An old version is 409 `STALE_RECORD`. The screen loads the hold
-   again and says it changed while the person was looking.
+   again. When the fresh copy is still open, it says the hold changed
+   while the person was looking, to check it and decide again. When it
+   was released or rejected meanwhile, it says so, and that nothing is
+   left to decide.
 6. The gate. A hold that was decided is 409 `HOLD_DECIDED`, and the
    screen shows that reason and does not send again.
 7. The state, the move, an audit row at high severity and the

@@ -1,13 +1,24 @@
 import 'server-only'
 
+import {
+  PROVIDER_REVIEW_REASONS,
+  type HoldReason,
+  type ProviderReviewReason,
+} from '~domain/compliance/holds'
 import { houseRuleFor } from '~domain/compliance/rules'
 import type {
   ScreeningDecision,
   ScreeningRequest,
 } from '~domain/compliance/screening'
+import type { Json } from '~domain/shared/json'
 import type { Tx } from '~server/db/client'
+import { withDeadline } from '~server/providers/deadline'
 import { classifyProviderError } from '~server/providers/errors'
-import { screeningProvider } from '~server/providers/screening'
+import { providerKey } from '~server/providers/key'
+import {
+  SCREENING_PROVIDER_DEADLINE_MS,
+  screeningProvider,
+} from '~server/providers/screening'
 
 import {
   latestHoldOf,
@@ -23,11 +34,106 @@ const held = (hold: ScreeningHold): ScreeningDecision => ({
   reason: hold.reason,
 })
 
-/** The key a subject's screening is always sent to the provider under. */
+/**
+ * The key a subject's screening is always sent to the provider under:
+ * `screening:<type>:<id>`. It names the step and the subject, never the
+ * event that runs the check, so a retry, a requeue or a timeout that
+ * is tried again reaches the provider's first check.
+ */
 export function screeningProviderKey(
   subject: ScreeningRequest['subject']
 ): string {
-  return `screening:${subject.type}:${subject.id}`
+  return providerKey('screening', subject.type, subject.id)
+}
+
+/** What the provider found, in the words of a hold. */
+type ProviderFinding = {
+  /** Null when it found nothing. */
+  reason: HoldReason | null
+  /** Its id for the check. Null when it could not check. */
+  reference: string | null
+  /** What it said, for ops. */
+  details: { [key: string]: Json }
+}
+
+const isProviderReviewReason = (
+  value: unknown
+): value is ProviderReviewReason =>
+  typeof value === 'string' &&
+  (PROVIDER_REVIEW_REASONS as readonly string[]).includes(value)
+
+/**
+ * The reason of a review in this app's words. An adapter maps its
+ * vendor's categories onto the two reasons a provider can give, but
+ * what arrives at run time is whatever the vendor sent. Free text would
+ * fail the reason-code CHECK of the hold and of its first move, and
+ * roll the caller back on every try. A reason this app does not list is
+ * a review for a reason of the provider's own, with its words kept in
+ * the details for ops.
+ */
+function reviewReasonOf(reason: unknown): {
+  reason: ProviderReviewReason
+  said?: { providerReason: string }
+} {
+  if (isProviderReviewReason(reason)) return { reason }
+  const text = typeof reason === 'string' ? reason : JSON.stringify(reason)
+  return {
+    reason: 'SCREENING_PROVIDER_REVIEW',
+    said: { providerReason: String(text).slice(0, 500) },
+  }
+}
+
+/**
+ * Asks the provider about a request, for at most
+ * SCREENING_PROVIDER_DEADLINE_MS. A failure worth another try, a
+ * timeout among them, is thrown on. One that will not change is a
+ * finding of its own, SCREENING_CHECK_FAILED: nothing was screened.
+ */
+async function askProvider(
+  request: ScreeningRequest
+): Promise<ProviderFinding> {
+  // Outside the try: a key that cannot be made is a bug, not a
+  // provider failure
+  const key = screeningProviderKey(request.subject)
+  let verdict
+  try {
+    verdict = await withDeadline(
+      'screening',
+      SCREENING_PROVIDER_DEADLINE_MS,
+      (signal) =>
+        screeningProvider.get().screen({
+          key,
+          subject: request.subject,
+          customerId: request.customerId,
+          direction: request.direction,
+          asset: request.asset,
+          amount: request.amount,
+          counterparty: request.counterparty,
+          signal,
+        })
+    )
+  } catch (error) {
+    const failure = classifyProviderError(error)
+    if (failure.retryable) throw error
+    return {
+      reason: 'SCREENING_CHECK_FAILED',
+      reference: null,
+      details: { error: failure.code, message: failure.message },
+    }
+  }
+  if (verdict.outcome === 'clear') {
+    return {
+      reason: null,
+      reference: verdict.reference,
+      details: { outcome: 'clear' },
+    }
+  }
+  const { reason, said } = reviewReasonOf(verdict.reason)
+  return {
+    reason,
+    reference: verdict.reference,
+    details: { ...verdict.details, ...said },
+  }
 }
 
 /**
@@ -41,19 +147,27 @@ export function screeningProviderKey(
  * 2. **A subject that was held before is not screened again.** An open
  *    hold is returned as it is. A rejected one too: the movement was
  *    refused, and it stays held under that hold. A released one is
- *    clear, because a person already decided it. So calling again
- *    never opens a second hold.
- * 3. **The house rules**, such as the review limit. They need no
- *    provider, and they hold whatever a provider would say.
- * 4. **The provider.** Clear, or a review with its reason and
- *    reference.
+ *    clear, because a person already decided it, on a hold that had
+ *    the provider's finding on it. So calling again never opens a
+ *    second hold.
+ * 3. **The house rules**, such as the review limit. They add a reason
+ *    to hold. They never stand in for the provider.
+ * 4. **The provider**, for every movement. Clear, or a review with its
+ *    reason and reference.
+ *
+ * A movement that either of them flags gets one hold. The provider's
+ * reason outranks a house rule, because it is the finding a reviewer
+ * must read first, and the hold's details keep both.
  *
  * When the provider cannot answer:
  *
  * - A failure worth another try (an outage, a timeout, anything it did
- *   not recognise) is thrown. The caller's transaction rolls back and
- *   its outbox event is retried. A movement is never passed unscreened
- *   because the provider was down.
+ *   not recognise) is thrown, whether or not a house rule applies. A
+ *   provider that has not answered after SCREENING_PROVIDER_DEADLINE_MS
+ *   has timed out, so it never holds the transaction open. The
+ *   caller's transaction rolls back and its outbox event is retried. A
+ *   movement is never passed or held unscreened because the provider
+ *   was down.
  * - A failure that will not change opens a hold with the reason
  *   SCREENING_CHECK_FAILED, so a person decides in place of the check.
  */
@@ -70,50 +184,16 @@ export async function checkScreening(
   }
 
   const rule = houseRuleFor(request)
-  if (rule) {
-    return held(
-      await openHold(tx, {
-        request,
-        reason: rule.reason,
-        details: rule.details,
-        context,
-      })
-    )
-  }
+  const provider = await askProvider(request)
 
-  let verdict
-  try {
-    verdict = await screeningProvider.get().screen({
-      key: screeningProviderKey(request.subject),
-      subject: request.subject,
-      customerId: request.customerId,
-      direction: request.direction,
-      asset: request.asset,
-      amount: request.amount,
-      counterparty: request.counterparty,
-    })
-  } catch (error) {
-    const failure = classifyProviderError(error)
-    if (failure.retryable) throw error
-    return held(
-      await openHold(tx, {
-        request,
-        reason: 'SCREENING_CHECK_FAILED',
-        details: {
-          provider: { error: failure.code, message: failure.message },
-        },
-        context,
-      })
-    )
-  }
-
-  if (verdict.outcome === 'clear') return { outcome: 'clear' }
+  const reason = provider.reason ?? rule?.reason
+  if (!reason) return { outcome: 'clear' }
   return held(
     await openHold(tx, {
       request,
-      reason: verdict.reason,
-      providerReference: verdict.reference,
-      details: { provider: verdict.details ?? {} },
+      reason,
+      providerReference: provider.reference ?? undefined,
+      details: { ...rule?.details, provider: provider.details },
       context,
     })
   )

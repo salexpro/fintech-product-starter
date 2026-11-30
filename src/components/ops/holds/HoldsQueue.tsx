@@ -2,7 +2,7 @@
 
 import { useInfiniteQuery } from '@tanstack/react-query'
 import Link from 'next/link'
-import { useState } from 'react'
+import { useRef, useState } from 'react'
 
 import {
   AmountDisplay,
@@ -11,10 +11,13 @@ import {
   Skeleton,
   StatusPill,
   Tabs,
+  TabsContent,
   TabsList,
   TabsTrigger,
+  useFocusAfter,
 } from '@acme/ui'
 import { errorMessage } from '~lib/api/errors'
+import { showsLoadError } from '~lib/api/polling'
 
 import {
   amountDisplayOf,
@@ -50,23 +53,26 @@ const VIEWS = {
 
 type View = keyof typeof VIEWS
 
+const isView = (value: string): value is View => Object.hasOwn(VIEWS, value)
+
 /**
  * The holds that wait for a person, and the ones that were decided, a
  * page at a time. Each row links to the hold, where it is decided.
+ *
+ * Each tab has its panel, with its own list inside. Only the panel of
+ * the chosen tab renders its list and asks for its holds.
  */
 export function HoldsQueue() {
   const [view, setView] = useState<View>('open')
-  const holds = useInfiniteQuery(holdListQueryOptions(view))
-  const rows = holds.data?.pages.flatMap((page) => page.holds) ?? []
-  const { caption, empty } = VIEWS[view]
 
   return (
-    <div className="flex flex-col gap-2">
-      <Tabs
-        className="px-4 pt-4"
-        value={view}
-        onValueChange={(value) => setView(value as View)}
-      >
+    <Tabs
+      value={view}
+      onValueChange={(value) => {
+        if (isView(value)) setView(value)
+      }}
+    >
+      <div className="px-4 pt-4">
         <TabsList aria-label="Which holds">
           {Object.entries(VIEWS).map(([value, { label }]) => (
             <TabsTrigger key={value} value={value}>
@@ -74,13 +80,51 @@ export function HoldsQueue() {
             </TabsTrigger>
           ))}
         </TabsList>
-      </Tabs>
+      </div>
+      {Object.keys(VIEWS).map((value) => (
+        <TabsContent key={value} value={value} className="mt-2">
+          <HoldsList view={value as View} />
+        </TabsContent>
+      ))}
+    </Tabs>
+  )
+}
 
+/**
+ * One list of holds, in the panel of its tab.
+ *
+ * Show more moves focus to the link of the first row it added. On the
+ * last page the button goes away, and focus would fall to the page.
+ */
+function HoldsList({ view }: { view: View }) {
+  const holds = useInfiniteQuery(holdListQueryOptions(view))
+  const rows = holds.data?.pages.flatMap((page) => page.holds) ?? []
+  const { caption, empty } = VIEWS[view]
+  const body = useRef<HTMLTableSectionElement>(null)
+  const focusAfter = useFocusAfter()
+
+  const showMore = async () => {
+    const shown = rows.length
+    const next = await holds.fetchNextPage()
+    if (next.isError) return
+    focusAfter(() =>
+      body.current?.querySelectorAll('tr').item(shown)?.querySelector('a')
+    )
+  }
+
+  return (
+    <>
+      {/* A load that failed with holds on screen keeps them */}
+      {holds.isError && holds.data && (
+        <p className="px-4 pb-2 text-body-sm text-fg-muted">
+          The holds could not be loaded again. These are the ones loaded before.
+        </p>
+      )}
       <ContentState
         status={
           holds.isPending
             ? 'loading'
-            : holds.isError
+            : showsLoadError(holds)
               ? 'error'
               : rows.length === 0
                 ? 'empty'
@@ -121,7 +165,7 @@ export function HoldsQueue() {
                 </th>
               </tr>
             </thead>
-            <tbody>
+            <tbody ref={body}>
               {rows.map((hold) => {
                 const pill = HOLD_STATE_PILLS[hold.state]
                 return (
@@ -166,13 +210,13 @@ export function HoldsQueue() {
               variant="outline"
               size="sm"
               loading={holds.isFetchingNextPage}
-              onClick={() => void holds.fetchNextPage()}
+              onClick={() => void showMore()}
             >
               Show more
             </Button>
           </div>
         )}
       </ContentState>
-    </div>
+    </>
   )
 }

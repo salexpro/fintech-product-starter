@@ -106,9 +106,9 @@ export interface OpenHoldInput {
   /** The request that was screened. Its facts are copied onto the hold. */
   request: ScreeningRequest
   reason: HoldReason
-  /** The provider's id for its check. Left out for a house rule. */
+  /** The provider's id for its check. Left out when it could not check. */
   providerReference?: string
-  /** What the rule or the provider found, for ops. Plain JSON. */
+  /** What the house rules and the provider found, for ops. Plain JSON. */
   details?: { [key: string]: Json }
   context: ScreeningContext
 }

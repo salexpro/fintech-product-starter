@@ -35,7 +35,9 @@ import {
   PROVIDER_ERROR_CODES,
   ProviderError,
 } from '~server/providers/errors'
+import { providerKey } from '~server/providers/key'
 import { screeningProvider } from '~server/providers/screening'
+import { createMockScreening } from '~server/providers/screening/mock'
 import type { ScreeningPort } from '~server/providers/screening/port'
 import { timelineOf } from '~server/transitions/record'
 import { pgError } from '~test/setup/pg-error'
@@ -337,6 +339,37 @@ describe('a request the provider flags', () => {
     })
   })
 
+  it.each([
+    ['free text', 'Possible match: Demo list entry 7 (score 0.87)'],
+    ['a code it does not list', 'SCREENING_PEP_MATCH'],
+  ])(
+    'holds for a review with a reason given as %s, kept for ops only',
+    async (_, said) => {
+      // A real provider can send any text. Stored as it is, it would
+      // fail the reason-code CHECK and roll the handler back for good.
+      screeningProvider.override({
+        screen: vi.fn(async () => ({
+          outcome: 'review' as const,
+          reason: said as 'SCREENING_PROVIDER_REVIEW',
+          reference: 'ref_free_text',
+          details: { score: 87 },
+        })),
+      })
+      const request = requestOf()
+
+      const { holdId, reason } = holdOf(await screenIt(request))
+
+      expect(reason).toBe('SCREENING_PROVIDER_REVIEW')
+      expect(await findHold(t.db, holdId)).toMatchObject({
+        reason: 'SCREENING_PROVIDER_REVIEW',
+        providerReference: 'ref_free_text',
+        details: { provider: { score: 87, providerReason: said } },
+      })
+      const [move] = await timelineOf(t.db, HOLD_AGGREGATE, holdId)
+      expect(move.reason).toBe('SCREENING_PROVIDER_REVIEW')
+    }
+  )
+
   it('keeps no secret a provider puts in its details', async () => {
     screeningProvider.override({
       screen: vi.fn<ScreeningPort['screen']>(async () => ({
@@ -379,11 +412,11 @@ describe('a request the provider flags', () => {
 })
 
 describe('the house rules', () => {
-  it('hold an amount over the review limit without asking the provider', async () => {
+  it('hold an amount over the review limit, and the provider is asked all the same', async () => {
     const provider: ScreeningPort = {
       screen: vi.fn<ScreeningPort['screen']>(async () => ({
         outcome: 'clear',
-        reference: 'unused',
+        reference: 'ref_clear',
       })),
     }
     screeningProvider.override(provider)
@@ -392,25 +425,125 @@ describe('the house rules', () => {
     const { holdId, reason } = holdOf(await screenIt(request))
 
     expect(reason).toBe('SCREENING_AMOUNT_LIMIT')
-    expect(provider.screen).not.toHaveBeenCalled()
+    expect(provider.screen).toHaveBeenCalledTimes(1)
+    expect(provider.screen).toHaveBeenCalledWith(
+      expect.objectContaining({
+        key: screeningProviderKey(request.subject),
+        amount: 10_000_01n,
+      })
+    )
     expect(await findHold(t.db, holdId)).toMatchObject({
       reason: 'SCREENING_AMOUNT_LIMIT',
-      providerReference: null,
+      providerReference: 'ref_clear',
       amount: 10_000_01n,
-      details: { rule: 'review_limit', limit: '10000.00' },
+      // Both findings: the rule, and that the provider found nothing
+      details: {
+        rule: 'review_limit',
+        limit: '10000.00',
+        provider: { outcome: 'clear' },
+      },
     })
   })
 
-  it('come before the provider, so the limit is the reason when both apply', async () => {
-    // Over the limit, a magic amount and a watched account at once
+  it('never stand in for the provider: a watched account over the limit is held as watched', async () => {
+    // The case of the review: a withdrawal of 20,000.00 to a watched
+    // account was held for the amount alone and never screened
     const request = requestOf({
-      amount: 20_000_66n,
+      amount: 20_000_00n,
       counterparty: { kind: 'bank_account', reference: '9900000001' },
     })
-    expect(holdOf(await screenIt(request)).reason).toBe(
-      'SCREENING_AMOUNT_LIMIT'
+
+    const { holdId, reason } = holdOf(await screenIt(request))
+
+    expect(reason).toBe('SCREENING_COUNTERPARTY_WATCHED')
+    const checks = await providerChecksOf(request)
+    expect(checks).toHaveLength(1)
+    expect(await findHold(t.db, holdId)).toMatchObject({
+      reason: 'SCREENING_COUNTERPARTY_WATCHED',
+      providerReference: checks[0].reference,
+      details: {
+        rule: 'review_limit',
+        limit: '10000.00',
+        provider: {
+          matched: 'counterparty',
+          listedAs: 'Demo watch list, entry A',
+        },
+      },
+    })
+  })
+
+  it('give way to the reason of the provider when both apply, and keep both findings', async () => {
+    // Over the limit and a magic amount at once
+    const request = requestOf({ amount: 20_000_66n })
+
+    const { holdId, reason } = holdOf(await screenIt(request))
+
+    expect(reason).toBe('SCREENING_PROVIDER_REVIEW')
+    expect(await providerChecksOf(request)).toHaveLength(1)
+    expect((await findHold(t.db, holdId))?.details).toEqual({
+      rule: 'review_limit',
+      limit: '10000.00',
+      provider: { matched: 'magic_amount' },
+    })
+  })
+
+  it('open one hold, which a release clears with no second call to the provider', async () => {
+    const request = requestOf({
+      amount: 20_000_00n,
+      counterparty: { kind: 'bank_account', reference: '9900000001' },
+    })
+    const { holdId } = holdOf(await screenIt(request))
+    await decide(holdId, 'release')
+
+    expect(await screenIt(request)).toEqual({ outcome: 'clear' })
+    expect(await holdsOf(request)).toHaveLength(1)
+    // Screened once, before the hold, which is what the person decided on
+    expect(await providerChecksOf(request)).toHaveLength(1)
+  })
+
+  it('do not clear or hold an amount over the limit while the provider is down', async () => {
+    const down = new ProviderError({
+      code: PROVIDER_ERROR_CODES.unavailable,
+      retryable: true,
+      provider: 'screening',
+    })
+    screeningProvider.override(failingWith(down))
+    const request = requestOf({ amount: 50_000_00n })
+
+    await expect(screenIt(request)).rejects.toBe(down)
+
+    expect(await holdsOf(request)).toEqual([])
+    expect(await eventsOf(request)).toEqual([])
+  })
+
+  it('hold an amount over the limit as unscreened when the provider will never answer', async () => {
+    screeningProvider.override(
+      failingWith(
+        new ProviderError({
+          code: PROVIDER_ERROR_CODES.invalid_request,
+          retryable: false,
+          provider: 'screening',
+          message: 'The asset is not supported',
+        })
+      )
     )
-    expect(await providerChecksOf(request)).toEqual([])
+    const request = requestOf({ amount: 50_000_00n })
+
+    const { holdId, reason } = holdOf(await screenIt(request))
+
+    // Nothing was screened: that is what the person has to know first
+    expect(reason).toBe('SCREENING_CHECK_FAILED')
+    expect(await findHold(t.db, holdId)).toMatchObject({
+      providerReference: null,
+      details: {
+        rule: 'review_limit',
+        limit: '10000.00',
+        provider: {
+          error: 'PROVIDER_INVALID_REQUEST',
+          message: 'The asset is not supported',
+        },
+      },
+    })
   })
 })
 
@@ -494,6 +627,62 @@ describe('when the provider cannot answer', () => {
     expect(await holdsOf(request)).toEqual([])
   })
 
+  it('reaches the check the provider took on a call that timed out, on the next try', async () => {
+    // The provider takes the call and keeps the check under its key,
+    // then never answers. The retry, under the same key, gets that
+    // check back: one outside call, and its reference on the hold.
+    const mock = createMockScreening()
+    let calls = 0
+    screeningProvider.override({
+      screen: async (request) => {
+        calls += 1
+        const answer = mock.screen(request)
+        if (calls > 1) return answer
+        await answer
+        return new Promise(() => {})
+      },
+    })
+    const request = requestOf({ amount: 250_66n })
+
+    await expect(screenIt(request)).rejects.toMatchObject({
+      code: 'PROVIDER_TIMEOUT',
+    })
+    const { holdId } = holdOf(await screenIt(request))
+
+    expect(calls).toBe(2)
+    const checks = await providerChecksOf(request)
+    expect(checks).toHaveLength(1)
+    expect((await findHold(t.db, holdId))?.providerReference).toBe(
+      checks[0].reference
+    )
+  })
+
+  it('gives up on a provider that hangs, and lets go of the subject', async () => {
+    let signal: AbortSignal | undefined
+    screeningProvider.override({
+      screen: vi.fn<ScreeningPort['screen']>((request) => {
+        signal = request.signal
+        // Never answers, and does not listen to the signal either
+        return new Promise(() => {})
+      }),
+    })
+    const request = requestOf({ amount: 50_000_00n })
+
+    const error = await screenIt(request).catch((caught: unknown) => caught)
+
+    expect(error).toBeInstanceOf(ProviderError)
+    expect(error).toMatchObject({ code: 'PROVIDER_TIMEOUT', retryable: true })
+    expect(isRetryable(error)).toBe(true)
+    expect(signal?.aborted).toBe(true)
+    expect(await holdsOf(request)).toEqual([])
+    // The transaction ended with the call, so the next attempt for the
+    // subject does not wait behind it
+    screeningProvider.override(undefined)
+    expect(holdOf(await screenIt(request)).reason).toBe(
+      'SCREENING_AMOUNT_LIMIT'
+    )
+  })
+
   it('screens the same subject once the provider is back', async () => {
     const request = requestOf({ amount: 18_66n })
     screeningProvider.override(
@@ -539,6 +728,40 @@ describe('when the provider cannot answer', () => {
         },
       },
     })
+  })
+})
+
+describe('the key the provider is called under', () => {
+  it('names the step and the subject, through providerKey', () => {
+    const subject = { type: 'transfer' as const, id: crypto.randomUUID() }
+    expect(screeningProviderKey(subject)).toBe(
+      providerKey('screening', 'transfer', subject.id)
+    )
+    expect(screeningProviderKey(subject)).toBe(
+      `screening:transfer:${subject.id}`
+    )
+    // A colon in an id would let two subjects share a key
+    expect(() => screeningProviderKey({ type: 'transfer', id: 'a:b' })).toThrow(
+      RangeError
+    )
+  })
+
+  it('makes one outside call for a screening run again under another event', async () => {
+    const request = requestOf()
+
+    // The handler of the first event asks, then fails later and rolls
+    // back. The next event screens the same subject again.
+    await expect(
+      withTx(t.db, async (tx) => {
+        await screen(tx, request, { ...context, requestId: 'req_event_1' })
+        throw new Error('the handler failed after screening')
+      })
+    ).rejects.toThrow('the handler failed after screening')
+    expect(
+      await screenIt(request, { ...context, requestId: 'req_event_2' })
+    ).toEqual({ outcome: 'clear' })
+
+    expect(await providerChecksOf(request)).toHaveLength(1)
   })
 })
 

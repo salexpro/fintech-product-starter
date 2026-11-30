@@ -6,9 +6,10 @@ import type { ScreeningRequest } from './screening'
 
 /**
  * The house rules of screening: what the product itself holds for a
- * person to look at, before any provider is asked. They are pure, so
- * the same request always gets the same answer and a test needs no
- * database.
+ * person to look at. A rule adds a reason to hold. It never takes the
+ * place of the provider, which screens every movement all the same.
+ * They are pure, so the same request always gets the same answer and a
+ * test needs no database.
  */
 
 /**
@@ -42,7 +43,7 @@ export interface HouseRuleHit {
 
 /**
  * Runs the house rules over a request. Null when none of them holds
- * it, and the provider is asked next.
+ * it. The provider is asked either way.
  */
 export function houseRuleFor(request: ScreeningRequest): HouseRuleHit | null {
   const limit = reviewLimitFor(request.asset)

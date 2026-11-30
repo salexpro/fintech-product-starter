@@ -1,5 +1,5 @@
-import { and, eq } from 'drizzle-orm'
-import { afterAll, beforeAll, describe, expect, it } from 'vitest'
+import { and, eq, sql } from 'drizzle-orm'
+import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest'
 
 import { ROLES, type Role } from '~domain/authz/roles'
 import { HOLD_AGGREGATE } from '~domain/compliance/holds'
@@ -13,6 +13,7 @@ import type { Problem } from '~lib/api/problem'
 import type { components } from '~lib/api/schema.gen'
 import { setRoles } from '~server/authz/roles'
 import {
+  decideHold,
   findHold,
   lockHold,
   type ScreeningHold,
@@ -43,6 +44,28 @@ import { POST as rejectHold } from './[holdId]/reject/route'
 import { POST as releaseHold } from './[holdId]/release/route'
 import { GET as getHold } from './[holdId]/route'
 import { GET as listHolds } from './route'
+
+// readSnapshot as it is, with a way for a test to commit a change
+// after the read's snapshot was taken and before it reads anything
+const snapshot = vi.hoisted(() => ({
+  calls: 0,
+  before: undefined as (() => Promise<unknown>) | undefined,
+}))
+vi.mock('~server/db/snapshot', async (importOriginal) => {
+  const real = await importOriginal<typeof import('~server/db/snapshot')>()
+  const readSnapshot: typeof real.readSnapshot = (db, read) => {
+    snapshot.calls += 1
+    return real.readSnapshot(db, async (tx) => {
+      // The first statement fixes what the whole read sees
+      await tx.execute(sql`SELECT 1`)
+      const before = snapshot.before
+      snapshot.before = undefined
+      await before?.()
+      return read(tx)
+    })
+  }
+  return { ...real, readSnapshot }
+})
 
 // The hold routes of the ops console, called the way Next.js calls
 // them, on a real database, with real sessions and real step-up. Each
@@ -686,6 +709,40 @@ describe('two people deciding one hold at the same moment', () => {
 })
 
 describe('GET /api/ops/v1/holds/{holdId}', () => {
+  it('reads the hold and its moves at one moment, so they never disagree', async () => {
+    const reviewer = await person(['ops_reviewer'])
+    const hold = await openTestHold(t)
+    const calls = snapshot.calls
+    // Someone rejects the hold once the read has begun
+    snapshot.before = () =>
+      withTx(t.db, async (tx) =>
+        decideHold(tx, {
+          hold: (await lockHold(tx, hold.id))!,
+          action: 'reject',
+          note: 'OUTSIDE_POLICY',
+          actorId: 'user_morgan',
+          at: new Date(),
+        })
+      )
+    const read = () =>
+      call('getHold', { cookie: reviewer.cookie, params: { holdId: hold.id } })
+
+    const during = (await (await read()).json()) as Hold
+
+    expect(snapshot.calls).toBe(calls + 1)
+    expect(snapshot.before).toBeUndefined()
+    // The hold as it was when the read began, with the moves it had then
+    expect(during).toMatchObject({ state: 'open', version: 1, decision: null })
+    expect(during.timeline.map((step) => step.state)).toEqual(['open'])
+
+    const after = (await (await read()).json()) as Hold
+    expect(after).toMatchObject({ state: 'rejected', version: 2 })
+    expect(after.timeline.map((step) => step.state)).toEqual([
+      'open',
+      'rejected',
+    ])
+  })
+
   it('shows the snapshot, the customer, the moves and the gate for the caller', async () => {
     const jordan = await person(['customer'])
     const customer = (await customerOfUser(t.db, jordan.id))!
@@ -722,8 +779,13 @@ describe('GET /api/ops/v1/holds/{holdId}', () => {
       openedAt: hold.createdAt.toISOString(),
       decidedAt: null,
       version: 1,
-      providerReference: null,
-      details: { rule: 'review_limit', limit: '10000.00' },
+      // The provider was asked as well, and found nothing
+      providerReference: expect.stringMatching(/^mock_scr_/),
+      details: {
+        rule: 'review_limit',
+        limit: '10000.00',
+        provider: { outcome: 'clear' },
+      },
       customer: {
         id: customer.id,
         userId: jordan.id,
@@ -758,26 +820,19 @@ describe('GET /api/ops/v1/holds/{holdId}', () => {
     })
   })
 
-  it('answers for the caller: open to a reviewer, closed to the customer it is about', async () => {
+  it('opens the actions to a reviewer who is a customer, on a hold about someone else', async () => {
     const both = await person(['ops_reviewer', 'customer'])
-    const customer = (await customerOfUser(t.db, both.id))!
-    const own = await openTestHold(t, { customerId: customer.id })
     const other = await openTestHold(t)
 
-    const actionsOf = async (holdId: string) =>
-      (
-        (await (
-          await call('getHold', { cookie: both.cookie, params: { holdId } })
-        ).json()) as Hold
-      ).actions
+    const response = await call('getHold', {
+      cookie: both.cookie,
+      params: { holdId: other.id },
+    })
 
-    expect(await actionsOf(other.id)).toEqual({
+    expect(response.status).toBe(200)
+    expect(((await response.json()) as Hold).actions).toEqual({
       release: { allowed: true },
       reject: { allowed: true },
-    })
-    expect((await actionsOf(own.id)).release).toMatchObject({
-      allowed: false,
-      reason: 'HOLD_OWN_CUSTOMER',
     })
   })
 
@@ -789,6 +844,110 @@ describe('GET /api/ops/v1/holds/{holdId}', () => {
     })
     expect(response.status).toBe(404)
   })
+})
+
+describe('the customer a hold is about', () => {
+  // A member of staff who is also a customer never sees a hold about
+  // their own money in ops: not its reason, its meaning, what the
+  // provider said or its reference. The same for every role.
+  const STAFF_ROLES = ['ops_reviewer', 'ops_admin', 'auditor'] as const
+
+  /** A member of staff who is also a customer, and holds about them. */
+  async function subjectOfHolds(role: (typeof STAFF_ROLES)[number]) {
+    const both = await person([role, 'customer'])
+    const customer = (await customerOfUser(t.db, both.id))!
+    const open = await openTestHold(t, { customerId: customer.id })
+    const decided = await openTestHold(t, { customerId: customer.id })
+    expect((await reject(await person(['ops_reviewer']), decided)).status).toBe(
+      200
+    )
+    return { both, open, decided }
+  }
+
+  /** A problem without the id of its request, which differs every time. */
+  const withoutRequestId = (problem: Problem) =>
+    Object.fromEntries(
+      Object.entries(problem).filter(([key]) => key !== 'requestId')
+    )
+
+  /** Every hold of a list the caller can see, page after page. */
+  async function everyHoldIn(who: Person, state: string) {
+    const seen: string[] = []
+    let cursor: string | null = null
+    do {
+      const response = await call('listHolds', {
+        cookie: who.cookie,
+        query: { state, limit: '100', ...(cursor ? { cursor } : {}) },
+      })
+      expect(response.status).toBe(200)
+      const page = (await response.json()) as {
+        holds: HoldSummary[]
+        nextCursor: string | null
+      }
+      seen.push(...page.holds.map((hold) => hold.id))
+      cursor = page.nextCursor
+    } while (cursor)
+    return seen
+  }
+
+  it.each(STAFF_ROLES)(
+    'gets the answer for a hold that does not exist, as %s',
+    async (role) => {
+      const { both, open, decided } = await subjectOfHolds(role)
+      const missing = await problemOf(
+        await call('getHold', {
+          cookie: both.cookie,
+          params: { holdId: crypto.randomUUID() },
+        })
+      )
+
+      for (const hold of [open, decided]) {
+        const response = await call('getHold', {
+          cookie: both.cookie,
+          params: { holdId: hold.id },
+        })
+        const text = await response.clone().text()
+
+        expect(response.status).toBe(404)
+        expect(withoutRequestId(await problemOf(response))).toEqual(
+          withoutRequestId(missing)
+        )
+        for (const secret of [
+          hold.reason,
+          'review limit',
+          'mock_scr_',
+          'review_limit',
+        ]) {
+          expect(text).not.toContain(secret)
+        }
+      }
+    }
+  )
+
+  it.each(STAFF_ROLES)(
+    'finds no hold about themselves in any list, as %s',
+    async (role) => {
+      const { both, open, decided } = await subjectOfHolds(role)
+      const other = await openTestHold(t)
+
+      const openList = await everyHoldIn(both, 'open')
+      expect(openList).toContain(other.id)
+      expect(openList).not.toContain(open.id)
+      for (const state of ['decided', 'rejected']) {
+        expect(await everyHoldIn(both, state)).not.toContain(decided.id)
+      }
+
+      // Everyone else in ops sees both
+      const reviewer = await person(['ops_reviewer'])
+      expect(await everyHoldIn(reviewer, 'open')).toContain(open.id)
+      expect(await everyHoldIn(reviewer, 'decided')).toContain(decided.id)
+      const read = await call('getHold', {
+        cookie: reviewer.cookie,
+        params: { holdId: open.id },
+      })
+      expect(read.status).toBe(200)
+    }
+  )
 })
 
 describe('GET /api/ops/v1/holds', () => {

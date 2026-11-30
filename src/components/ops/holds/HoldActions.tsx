@@ -1,7 +1,7 @@
 'use client'
 
 import { useMutation, useQueryClient } from '@tanstack/react-query'
-import { useId, useState, useSyncExternalStore } from 'react'
+import { useId, useRef, useState, useSyncExternalStore } from 'react'
 
 import {
   Button,
@@ -13,6 +13,8 @@ import {
   SelectTrigger,
   SelectValue,
   StepUpButton,
+  useAnnounce,
+  useFocusAfter,
 } from '@acme/ui'
 import {
   HOLD_REJECT_NOTE_LABELS,
@@ -26,6 +28,7 @@ import { handleWriteConflict, type WriteConflict } from '~lib/api/conflict'
 import { errorMessage } from '~lib/api/errors'
 import { createIdempotencyKeys } from '~lib/api/idempotency'
 import { writePolicy } from '~lib/api/query-policy'
+import { useSubmitGuard } from '~lib/api/submit-guard'
 import { sendWrite } from '~lib/api/write'
 import { stepUpStore } from '~lib/auth/step-up-store'
 import { isStepUpCancelled } from '~lib/auth/step-up-ui'
@@ -46,6 +49,17 @@ const releaseScope = stepUpScopeFor(RELEASE, 'post')
 interface Notice {
   tone: 'success' | 'info' | 'danger'
   text: string
+}
+
+/**
+ * What a person is told when their copy was old and the hold was
+ * decided in the meantime. Asking them to decide again would be wrong:
+ * a hold is decided once.
+ */
+function decidedMeanwhileMessage(
+  state: Exclude<Hold['state'], 'open'>
+): string {
+  return `This hold was ${state} while you were looking at it. The latest version is shown now. There is nothing left to decide.`
 }
 
 const NOTICE_STYLES: Record<Notice['tone'], string> = {
@@ -85,19 +99,46 @@ function useRefusals(actions: Record<'release' | 'reject', HoldActionAnswer>) {
  * code first. Reject asks for a reason from the fixed list.
  *
  * A write that was decided on an old copy is refused with STALE_RECORD.
- * The hold is then loaded again, the person is told that it changed
- * while they were looking, and the page stays where it was. A business
+ * The hold is then loaded again and the page stays where it was. The
+ * person is told that someone decided it while they were looking, when
+ * the fresh copy is decided, or that it changed and to decide again,
+ * when it is still open. A business
  * refusal, such as a hold someone else decided a moment ago, shows its
  * reason and is not sent again.
+ *
+ * One decision is sent at a time: two clicks in one frame, on Release
+ * or on the dialog's Reject, send one request.
+ *
+ * Every notice is said through the screen's live region, which is
+ * mounted before it and stays. When an answer leaves both buttons
+ * closed, focus moves to the hold's heading (`headingId`, with
+ * tabIndex={-1}): the button that had it is disabled now, and focus
+ * would fall to the page.
  */
-export function HoldActions({ hold }: { hold: Hold }) {
+export function HoldActions({
+  hold,
+  headingId,
+}: {
+  hold: Hold
+  headingId: string
+}) {
   const queryClient = useQueryClient()
   const me = useMe()
-  const [notice, setNotice] = useState<Notice | null>(null)
+  const announce = useAnnounce()
+  const focusAfter = useFocusAfter()
+  const [notice, setNoticeState] = useState<Notice | null>(null)
   const [verifying, setVerifying] = useState(false)
   const [rejecting, setRejecting] = useState(false)
   const [note, setNote] = useState<HoldRejectNote | ''>('')
   const [rejectError, setRejectError] = useState<string | undefined>()
+  const { guard, inFlight } = useSubmitGuard()
+  // The rejection in flight, so a second confirm waits for its answer
+  // and the dialog closes only once the server has answered
+  const rejectInFlight = useRef<Promise<void> | undefined>(undefined)
+  // Whether the last answer closed both buttons, and whether to move
+  // focus to the heading once the reject dialog has closed
+  const actionsClosed = useRef(false)
+  const focusHeadingOnClose = useRef(false)
   const [keys] = useState(() => ({
     release: createIdempotencyKeys<{ expectedVersion: number }>(),
     reject: createIdempotencyKeys<{
@@ -112,6 +153,13 @@ export function HoldActions({ hold }: { hold: Hold }) {
     stepUpStore.getSnapshot
   )
 
+  const setNotice = (next: Notice | null) => {
+    setNoticeState(next)
+    if (next) announce(next.text)
+  }
+  const focusHeading = () =>
+    focusAfter(() => document.getElementById(headingId))
+
   const refusals = useRefusals(hold.actions)
   const detail = holdQueryOptions(hold.id)
   const refetch = () =>
@@ -121,10 +169,22 @@ export function HoldActions({ hold }: { hold: Hold }) {
     await queryClient.invalidateQueries({ queryKey: holdListsKey })
   }
   const tell = (conflict: WriteConflict) => {
-    setNotice({
-      tone: conflict.kind === 'stale' ? 'info' : 'danger',
-      text: conflict.message,
-    })
+    if (conflict.kind === 'stale') {
+      // Loaded again before this is called, so this is the fresh copy
+      const fresh = queryClient.getQueryData<Hold>(detail.queryKey)
+      actionsClosed.current = fresh !== undefined && fresh.state !== 'open'
+      setNotice({
+        tone: 'info',
+        text:
+          fresh && fresh.state !== 'open'
+            ? decidedMeanwhileMessage(fresh.state)
+            : conflict.message,
+      })
+      return
+    }
+    // A hold that refuses a decision is decided, or closed to this person
+    actionsClosed.current = true
+    setNotice({ tone: 'danger', text: conflict.message })
     // A business refusal is not sent again. The screen is brought up to
     // date, so the buttons show why they are closed now.
     if (conflict.kind === 'business') void refetch()
@@ -184,15 +244,18 @@ export function HoldActions({ hold }: { hold: Hold }) {
         tone: 'success',
         text: 'Released. The movement goes ahead.',
       })
+      focusHeading()
     } catch (error) {
       setVerifying(false)
       if (isStepUpCancelled(error)) return
+      actionsClosed.current = false
       const conflict = await handleWriteConflict(error, { refetch, tell })
       if (!conflict) setNotice({ tone: 'danger', text: errorMessage(error) })
+      else if (actionsClosed.current) focusHeading()
     }
   }
 
-  const onReject = async () => {
+  const sendReject = async () => {
     setNotice(null)
     if (!isHoldRejectNote(note)) {
       setRejectError('Choose why it is rejected.')
@@ -208,21 +271,36 @@ export function HoldActions({ hold }: { hold: Hold }) {
         tone: 'success',
         text: 'Rejected. The money goes back to the customer.',
       })
+      focusHeadingOnClose.current = true
     } catch (error) {
+      actionsClosed.current = false
       const conflict = await handleWriteConflict(error, { refetch, tell })
-      // The dialog closes, and the page says what changed
-      if (conflict) return
+      // The dialog closes, and the page says what changed. While the
+      // hold is still open, the dialog gives focus back to Reject.
+      if (conflict) {
+        focusHeadingOnClose.current = actionsClosed.current
+        return
+      }
       // Anything else keeps the dialog open, to try again
       setRejectError(errorMessage(error))
       throw error
     }
   }
 
+  const onReject = () => {
+    rejectInFlight.current ??= guard(sendReject)
+      .then(() => undefined)
+      .finally(() => {
+        rejectInFlight.current = undefined
+      })
+    return rejectInFlight.current
+  }
+
   return (
     <div className="flex flex-col gap-4">
+      {/* Seen here, and heard through the live region */}
       {notice && (
         <p
-          role={notice.tone === 'danger' ? 'alert' : 'status'}
           className={`rounded-control border px-4 py-3 text-body-sm ${NOTICE_STYLES[notice.tone]}`}
         >
           {notice.text}
@@ -246,13 +324,13 @@ export function HoldActions({ hold }: { hold: Hold }) {
               loading={release.isPending}
               disabled={!hold.actions.release.allowed}
               aria-describedby={refusals.describedBy.release}
-              onClick={() => void onRelease()}
+              onClick={() => void guard(onRelease)}
             >
               Release
             </StepUpButton>
             <Button
               variant="outline"
-              disabled={!hold.actions.reject.allowed}
+              disabled={!hold.actions.reject.allowed || inFlight}
               aria-describedby={refusals.describedBy.reject}
               onClick={() => {
                 setNotice(null)
@@ -273,7 +351,14 @@ export function HoldActions({ hold }: { hold: Hold }) {
 
       <ConfirmDialog
         open={rejecting}
-        onOpenChange={setRejecting}
+        onOpenChange={(open) => {
+          setRejecting(open)
+          // Reject is disabled now and cannot take focus back
+          if (!open && focusHeadingOnClose.current) {
+            focusHeadingOnClose.current = false
+            focusHeading()
+          }
+        }}
         title="Reject this hold?"
         description="The movement is refused and the money goes back to the customer. This cannot be undone."
         confirmLabel="Reject"

@@ -56,6 +56,31 @@ export interface HoldViewer {
 
 export const HOLD_PAGE_SIZE = 25
 
+/**
+ * True for a hold about someone other than this user. The person a
+ * hold is about never sees it in ops, whatever their role: not its
+ * reason, what the provider found or its reference. To them it is a
+ * hold that does not exist, in the list and by its id.
+ */
+const aboutSomeoneElse = (viewerId: string) =>
+  sql`NOT EXISTS (
+    SELECT 1 FROM ${customers}
+     WHERE ${customers.id} = ${screeningHolds.customerId}
+       AND ${customers.userId} = ${viewerId})`
+
+/** A hold by its id, or null when there is none this user may see. */
+export async function findHoldFor(
+  db: Executor,
+  holdId: string,
+  viewerId: string
+): Promise<ScreeningHold | null> {
+  const [hold] = await db
+    .select()
+    .from(screeningHolds)
+    .where(and(eq(screeningHolds.id, holdId), aboutSomeoneElse(viewerId)))
+  return hold ?? null
+}
+
 export function holdSummaryOf(hold: ScreeningHold): HoldSummaryBody {
   return {
     id: hold.id,
@@ -115,8 +140,9 @@ export interface HoldPage {
 }
 
 /**
- * One page of holds. Open holds come oldest first, so the one that has
- * waited longest is on top. Decided holds come newest decision first.
+ * One page of the holds this user may see. Open holds come oldest
+ * first, so the one that has waited longest is on top. Decided holds
+ * come newest decision first. Holds about the user are left out.
  *
  * The cursor is the sort time and the id of the last hold of the page,
  * and the next page starts after it. Times are kept to the millisecond,
@@ -124,7 +150,13 @@ export interface HoldPage {
  */
 export async function listHolds(
   db: Executor,
-  input: { filter: HoldListFilter; cursor: HoldCursor | null; limit: number }
+  input: {
+    filter: HoldListFilter
+    cursor: HoldCursor | null
+    limit: number
+    /** The user asking. */
+    viewerId: string
+  }
 ): Promise<HoldPage> {
   const { filter, cursor, limit } = input
   const t = screeningHolds
@@ -133,6 +165,7 @@ export async function listHolds(
 
   const conditions: SQL[] = [
     open ? eq(t.state, 'open') : inArray(t.state, DECIDED_STATES[filter]),
+    aboutSomeoneElse(input.viewerId),
   ]
   if (cursor) {
     const after = sql`(${cursor.at}::timestamptz, ${cursor.id}::uuid)`
@@ -179,6 +212,10 @@ async function usersOf(
  * Everything the detail screen shows of a hold: the movement as it was
  * screened, the customer, the moves in words for ops, and for each
  * action whether this viewer may take it now.
+ *
+ * It reads the customer and the moves after the hold. Pass a
+ * transaction that sees one moment: readSnapshot for a read, or the
+ * transaction of a decision that holds the row's lock.
  */
 export async function holdView(
   db: Executor,

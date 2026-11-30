@@ -39,6 +39,12 @@ maps its vendor's categories onto these two. `details` is plain JSON
 for the reviewer. It is stored on the hold, shown in the ops console
 and never sent to the customer.
 
+The check does not trust the reason to be one of the two. A reason in
+any other words, free text or a code this app does not list, would fail
+the reason-code check of the hold and roll the flow back on every try.
+It is held as `SCREENING_PROVIDER_REVIEW`, and the provider's words are
+kept in the hold's details as `providerReason`, for ops only.
+
 ## Where it is called
 
 In one place: the check behind `screen`, in
@@ -46,14 +52,20 @@ In one place: the check behind `screen`, in
 handler that runs after a withdrawal was created, so the provider is
 never called from a route (see [the providers guide](README.md)).
 
-- **The house rules come first.** A movement over the review limit is
-  held without asking the provider at all.
-- **One call per subject.** The key is `screening:<type>:<id>`, the
-  same on every attempt. A handler that runs again after a crash gets
-  the first answer, and no second case is started on the provider's
-  side.
+- **Every movement is sent.** A house rule, such as the review limit,
+  adds a reason to hold and never replaces screening. When both flag a
+  movement, the hold carries the provider's reason, and the rule's
+  facts sit next to the provider's finding in its details.
+- **One call per subject.** The key is
+  `providerKey('screening', type, id)`, which is `screening:<type>:<id>`.
+  It names the step and the subject, never the outbox event, so it is
+  the same on every attempt: a handler that runs again after a crash, a
+  requeued event, or a try after a timeout. Each gets the first answer,
+  and no second case is started on the provider's side.
 - **A subject that was held is not sent again.** Once a hold exists
-  for a subject, a person's decision is the answer.
+  for a subject, a person's decision is the answer. The hold was opened
+  after the provider was asked, so a release never lets an unscreened
+  movement through.
 
 ## The mock
 
@@ -101,6 +113,14 @@ does with it:
 Either way the movement is not cleared. A withdrawal is never passed
 unscreened because the provider was down.
 
+**The check waits at most five seconds**, `SCREENING_PROVIDER_DEADLINE_MS`
+in the port. The call is made in the flow's transaction, with the
+subject locked, so a provider that hangs must not hold them open. At
+the deadline the request's `signal` is aborted, the wait ends even if
+the adapter ignores it, and the call counts as a retryable
+`PROVIDER_TIMEOUT`. The provider may have taken the call all the same:
+the retry sends the same key and gets that first answer.
+
 ## Adding a real adapter
 
 The steps are in [the providers guide](README.md). For this kind:
@@ -112,3 +132,5 @@ The steps are in [the providers guide](README.md). For this kind:
    entry, a score. No credentials, and nothing a customer should see.
 4. Map an outage or a timeout to a retryable `ProviderError`, and a
    request the vendor refuses for good to one that is not retryable.
+5. Hand `request.signal` to the vendor request, so it stops when the
+   app stops waiting.

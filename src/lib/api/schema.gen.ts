@@ -648,7 +648,7 @@ export interface paths {
     }
     /**
      * Screening holds, a page at a time
-     * @description Open holds come oldest first, so the one that has waited longest is on top. Decided holds come newest decision first. Pass `nextCursor` back as `cursor` for the next page.
+     * @description Open holds come oldest first, so the one that has waited longest is on top. Decided holds come newest decision first. Pass `nextCursor` back as `cursor` for the next page. A hold about your own customer account is never listed.
      */
     get: operations['listHolds']
     put?: never
@@ -668,7 +668,7 @@ export interface paths {
     }
     /**
      * One screening hold
-     * @description The movement as it was screened, the customer, the moves of the hold and, for each action, whether the caller may take it now.
+     * @description The movement as it was screened, the customer, the moves of the hold and, for each action, whether the caller may take it now. A hold about your own customer account answers 404, as one that does not exist.
      */
     get: operations['getHold']
     put?: never
@@ -1448,9 +1448,9 @@ export interface components {
       version: number
       /** @description What the reason means, and what to look at. */
       reasonMeaning: string
-      /** @description The screening provider's id for its check. Null when a house rule held it. */
+      /** @description The screening provider's id for its check. Null when the provider could not check the movement. */
       providerReference: string | null
-      /** @description What the rule or the provider found, as plain JSON. */
+      /** @description What the house rules and the provider found, as plain JSON. The provider finding is under `provider`. */
       details: {
         [key: string]: unknown
       }
@@ -5325,7 +5325,7 @@ export interface operations {
           'application/problem+json': components['schemas']['Problem']
         }
       }
-      /** @description `NOT_FOUND`: There is no hold with this id. */
+      /** @description `NOT_FOUND`: There is no hold with this id, or it is about your own customer account. */
       404: {
         headers: {
           [name: string]: unknown
