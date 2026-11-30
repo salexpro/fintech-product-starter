@@ -8,8 +8,9 @@ name: Tick
 #
 # To turn it on, set a repository variable SITE_URL to the address of
 # the deployment (for example https://app.example.org) and a repository
-# secret CRON_SECRET to the same value the deployment has. With either
-# one missing the job says so and passes.
+# secret CRON_SECRET to the same value the deployment has. Without the
+# variable the job is skipped and no runner starts. Without the secret
+# it says so and passes.
 #
 # GitHub runs schedules late when it is busy, and turns them off in a
 # repository with no activity for 60 days. Neither matters much: every
@@ -30,6 +31,8 @@ concurrency:
 jobs:
   tick:
     name: Run background work
+    # A secret cannot be read here, so that one is checked in the step
+    if: ${{ vars.SITE_URL != '' }}
     runs-on: ubuntu-latest
     timeout-minutes: 3
     steps:
