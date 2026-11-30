@@ -39,6 +39,7 @@ import { api } from '~lib/api/client'
 import { errorMessage, isApiError } from '~lib/api/errors'
 import { createIdempotencyKeys } from '~lib/api/idempotency'
 import { writePolicy } from '~lib/api/query-policy'
+import { useSubmitGuard } from '~lib/api/submit-guard'
 import { sendWrite } from '~lib/api/write'
 
 import { OrderButton } from './OrderButton'
@@ -99,6 +100,8 @@ export function OrderForm({ symbol }: { symbol: InstrumentSymbol }) {
   const trade = useCapability('trade')
   const [values, setValues] = useState<OrderFormValues>(EMPTY)
   const [keys] = useState(() => createIdempotencyKeys<PlaceOrderBody>())
+  // Two clicks in one frame send one order (X10)
+  const { guard, inFlight } = useSubmitGuard()
 
   const place = useMutation({
     ...writePolicy('placeOrder'),
@@ -145,7 +148,7 @@ export function OrderForm({ symbol }: { symbol: InstrumentSymbol }) {
     mayTrade: trade.allowed ? true : trade.pending ? null : false,
     loadFailed: failed.length > 0,
     // Still busy after success, while the page of the order opens
-    submitting: place.isPending || place.isSuccess,
+    submitting: inFlight || place.isPending || place.isSuccess,
   })
   const view = orderButtonView(orderButtonState(facts), {
     side: values.side,
@@ -167,7 +170,9 @@ export function OrderForm({ symbol }: { symbol: InstrumentSymbol }) {
   const submit = (event: FormEvent) => {
     event.preventDefault()
     if (view.disabled) return
-    place.mutate(orderRequestOf(symbol, values))
+    const body = orderRequestOf(symbol, values)
+    // A failure shows through the mutation's own error state
+    void guard(() => place.mutateAsync(body)).catch(() => {})
   }
 
   const held = balances.data?.balances.find(

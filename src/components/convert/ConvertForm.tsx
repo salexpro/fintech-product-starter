@@ -32,6 +32,7 @@ import { api } from '~lib/api/client'
 import { errorMessage, isApiError } from '~lib/api/errors'
 import { createIdempotencyKeys } from '~lib/api/idempotency'
 import { writePolicy } from '~lib/api/query-policy'
+import { useSubmitGuard } from '~lib/api/submit-guard'
 import { sendWrite } from '~lib/api/write'
 
 import {
@@ -68,6 +69,8 @@ export function ConvertForm({
     amount: '',
   })
   const [keys] = useState(() => createIdempotencyKeys<ConversionBody>())
+  // Two clicks in one frame send one conversion (X10)
+  const { guard, inFlight } = useSubmitGuard()
   const reasonId = useId()
 
   const create = useMutation({
@@ -115,7 +118,7 @@ export function ConvertForm({
         // A load that failed with nothing to show is not a wait.
         // TODO(shared): use showsLoadError from src/lib/api/polling.ts
         loadFailed: balances.isError && balances.data === undefined,
-        submitting: create.isPending,
+        submitting: inFlight || create.isPending,
       })
     ),
     { direction: values.direction, ineligibleMessage: convert.message }
@@ -136,7 +139,9 @@ export function ConvertForm({
   const submit = (event: FormEvent) => {
     event.preventDefault()
     if (view.disabled) return
-    create.mutate(conversionRequestOf(values))
+    const body = conversionRequestOf(values)
+    // A failure shows through the mutation's own error state
+    void guard(() => create.mutateAsync(body)).catch(() => {})
   }
 
   return (

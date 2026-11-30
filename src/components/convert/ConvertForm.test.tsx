@@ -232,6 +232,34 @@ describe('ConvertForm', () => {
     expect(posts()).toHaveLength(1)
   })
 
+  it('makes one conversion for two clicks in one tick', async () => {
+    const onCreated = vi.fn()
+    let created = 0
+    fetchMock.mockImplementation(async (request) => {
+      if ((request as Request).method !== 'POST') return never()
+      created += 1
+      return new Response(
+        JSON.stringify({
+          conversion: {
+            id: `b2c3d4e5-0000-4000-8000-00000000000${created}`,
+            state: 'locked',
+          },
+        }),
+        { status: 201, headers: { 'content-type': 'application/json' } }
+      )
+    })
+    renderForm({ onCreated })
+    await userEvent.type(amount(), '40')
+    const press = button()
+    // Two clicks before React renders again
+    press.click()
+    press.click()
+    await waitFor(() => expect(onCreated).toHaveBeenCalled())
+    await new Promise((resolve) => setTimeout(resolve, 50))
+    expect(posts()).toHaveLength(1)
+    expect(onCreated).toHaveBeenCalledTimes(1)
+  })
+
   it('sends one request under one key, and hands on the conversion the server made', async () => {
     const onCreated = vi.fn()
     const conversion = {

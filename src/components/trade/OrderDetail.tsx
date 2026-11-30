@@ -25,6 +25,7 @@ import { api } from '~lib/api/client'
 import { errorMessage } from '~lib/api/errors'
 import { createIdempotencyKeys } from '~lib/api/idempotency'
 import { writePolicy } from '~lib/api/query-policy'
+import { useSubmitGuard } from '~lib/api/submit-guard'
 import { sendWrite } from '~lib/api/write'
 
 import { orderPill, orderStatusText } from './order-status'
@@ -121,6 +122,7 @@ function Fills({ fills, symbol }: { fills: ApiOrderFill[]; symbol: string }) {
 function CancelButton({ order }: { order: ApiOrder }) {
   const queryClient = useQueryClient()
   const [keys] = useState(() => createIdempotencyKeys<{ orderId: string }>())
+  const { guard, inFlight } = useSubmitGuard()
   const cancel = useMutation({
     ...writePolicy('cancelOrder', order.id),
     mutationFn: () =>
@@ -144,9 +146,12 @@ function CancelButton({ order }: { order: ApiOrder }) {
     <div className="flex flex-col items-start gap-2">
       <Button
         variant="outline"
-        loading={cancel.isPending}
+        loading={inFlight || cancel.isPending}
         disabled={cancel.isSuccess}
-        onClick={() => cancel.mutate()}
+        onClick={() =>
+          // One cancel for two clicks in one frame; a failure shows below
+          void guard(() => cancel.mutateAsync()).catch(() => {})
+        }
       >
         Cancel order
       </Button>

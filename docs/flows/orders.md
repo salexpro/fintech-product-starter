@@ -213,7 +213,9 @@ order.time_ended handler
 
 The four layers of [ADR 0005](../adr/0005-four-layer-idempotency.md):
 
-1. The order form sends each request under the key of its content.
+1. The order form sends each request under the key of its content, and
+   `useSubmitGuard` sends once for two clicks in one frame. The convert
+   form and the cancel button do the same.
 2. `placeOrder` is `idempotent` with `resource: 'order'`. A replay after
    the order was cancelled, rejected or expired with nothing filled
    answers 409 `IDEMPOTENCY_RESOURCE_CLOSED`, never the old 201. An

@@ -313,6 +313,29 @@ describe('OrderForm', () => {
     }
   )
 
+  it('places one order for two clicks in one tick', async () => {
+    let created = 0
+    fetchMock.mockImplementation(async (request) => {
+      if ((request as Request).method !== 'POST') return never()
+      created += 1
+      return json(
+        { order: { id: `a3d2c1b0-0000-4000-8000-00000000000${created}` } },
+        201
+      )
+    })
+    renderForm()
+    await userEvent.type(sharesField(), '2')
+    const press = button()
+    // Two clicks before React renders again
+    press.click()
+    press.click()
+    await waitFor(() => expect(push).toHaveBeenCalled())
+    // Give a second, queued send every chance to go out
+    await new Promise((resolve) => setTimeout(resolve, 50))
+    expect(posts()).toHaveLength(1)
+    expect(push).toHaveBeenCalledTimes(1)
+  })
+
   it('shows the refusal of the server, and sends the same request again under the same key', async () => {
     fetchMock.mockImplementation(async (request) =>
       (request as Request).method !== 'POST'
