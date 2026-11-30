@@ -31,9 +31,21 @@ From `src/domain/step-up/policy.ts`:
 | `ops:role:assign`   | 600 seconds   | Every write in the window   |
 | `ops:outbox:switch` | 600 seconds   | Every write in the window   |
 
-Two routes use step-up in this version: signing out other sessions
-(`security:change`) and changing a role (`ops:role:assign`). The rest of
-the scopes belong to flows that arrive later.
+These routes use step-up in this version:
+
+| Route                                     | Scope               | What it does                        |
+| ----------------------------------------- | ------------------- | ----------------------------------- |
+| `POST /api/v1/me/sessions/revoke-others`  | `security:change`   | Signs out the person's other places |
+| `POST /api/v1/withdrawals`                | `withdrawal:create` | Sends money out, one code per send  |
+| `POST /api/v1/destinations`               | `destination:add`   | Adds an address to send ACUSD to    |
+| `POST /api/ops/v1/users/{userId}/roles`   | `ops:role:assign`   | Changes a member of staff's roles   |
+| `POST /api/ops/v1/holds/{holdId}/release` | `ops:hold:release`  | Releases a screening hold           |
+
+Removing an address and rejecting a hold need no code: neither lets
+money out. `api_key:create`, `api_key:rotate` and `ops:outbox:switch`
+belong to flows that arrive later. `src/lib/api/step-up-routes.gen.ts`
+is generated from the contracts and is the list the browser uses, and a
+test keeps this table in step with it.
 
 ## The flow
 

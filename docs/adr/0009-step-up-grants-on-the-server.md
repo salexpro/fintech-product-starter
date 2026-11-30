@@ -96,7 +96,7 @@ refused.
   the same 30 seconds need two codes. The second one is told to wait for
   the next code.
 - Expired grants are kept for a day and then purged by
-  `purgeExpiredGrants`, which a scheduled job has to call. That job
-  arrives with the background triggers in a later version.
+  `purgeExpiredGrants`. The daily scheduled job, `/api/cron/daily`,
+  calls it through `purgeExpiredRows` together with the other purges.
 - The kill switch is slow to flip, by a deploy. That is the cost of
   keeping it out of reach.
