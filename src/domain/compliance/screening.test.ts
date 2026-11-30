@@ -1,9 +1,12 @@
 import { describe, expect, it } from 'vitest'
 
+import { ASSET_CODES } from '../money/assets'
 import { isEventType } from '../outbox/events'
 import {
   assertScreeningDecision,
   assertScreeningRequest,
+  COUNTERPARTY_KINDS,
+  SCREENING_DIRECTIONS,
   SCREENING_RESOLUTIONS,
   SCREENING_SUBJECTS,
   screeningEvent,
@@ -145,6 +148,20 @@ describe('assertScreeningRequest', () => {
     expect(() =>
       assertScreeningRequest({ ...request, counterparty: null })
     ).not.toThrow()
+    for (const direction of SCREENING_DIRECTIONS) {
+      for (const asset of ASSET_CODES) {
+        for (const kind of COUNTERPARTY_KINDS) {
+          expect(() =>
+            assertScreeningRequest({
+              ...request,
+              direction,
+              asset,
+              counterparty: { kind, reference: 'ref_1' },
+            })
+          ).not.toThrow()
+        }
+      }
+    }
   })
 
   it.each<[string, Partial<ScreeningRequest>]>([
@@ -159,6 +176,31 @@ describe('assertScreeningRequest', () => {
     [
       'a counterparty without a reference',
       { counterparty: { kind: 'chain_address', reference: '' } },
+    ],
+    ['a direction it does not know', { direction: 'sideways' as 'in' }],
+    ['an asset it does not know', { asset: 'XYZ' as 'USD' }],
+    ['an amount that is a number', { amount: 12050 as unknown as bigint }],
+    ['an amount that is a string', { amount: '12050' as unknown as bigint }],
+    [
+      'a counterparty of a kind it does not know',
+      { counterparty: { kind: 'iban' as 'bank_account', reference: 'x' } },
+    ],
+    [
+      'a counterparty left out instead of null',
+      { counterparty: undefined as unknown as null },
+    ],
+    [
+      'a counterparty whose reference is not text',
+      {
+        counterparty: {
+          kind: 'bank_account',
+          reference: 42 as unknown as string,
+        },
+      },
+    ],
+    [
+      'a subject id that is not text',
+      { subject: { type: 'transfer', id: 7 as unknown as string } },
     ],
   ])('refuses %s', (_, patch) => {
     expect(() => assertScreeningRequest({ ...request, ...patch })).toThrow(

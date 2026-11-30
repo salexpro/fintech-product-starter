@@ -59,6 +59,22 @@ describe('screen', () => {
     ).rejects.toBeInstanceOf(ScreeningError)
     expect(check).not.toHaveBeenCalled()
   })
+
+  it.each<[string, Record<string, unknown>]>([
+    ['a direction it does not know', { direction: 'sideways' }],
+    ['an asset it does not know', { asset: 'XYZ' }],
+    ['an amount as a number', { amount: 12050 }],
+    ['an amount as a string', { amount: '120.50' }],
+    [
+      'a counterparty of a kind it does not know',
+      { counterparty: { kind: 'iban', reference: 'x' } },
+    ],
+  ])('refuses %s, and never clears it', async (_, patch) => {
+    const malformed = { ...request, ...patch } as unknown as ScreeningRequest
+    await expect(screen(tx, malformed, context)).rejects.toBeInstanceOf(
+      ScreeningError
+    )
+  })
 })
 
 describe('overrideScreening', () => {

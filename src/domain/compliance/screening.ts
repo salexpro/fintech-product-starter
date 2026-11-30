@@ -1,4 +1,4 @@
-import type { AssetCode } from '../money/assets'
+import { isAssetCode, type AssetCode } from '../money/assets'
 import type { OutboxEventInput } from '../outbox/events'
 import { isReasonCode } from '../shared/reason-code'
 
@@ -67,20 +67,49 @@ export class ScreeningError extends Error {
   override name = 'ScreeningError'
 }
 
-/** Refuses a request no check could answer. */
+const isOneOf = <T extends string>(list: readonly T[], value: unknown) =>
+  typeof value === 'string' && (list as readonly string[]).includes(value)
+
+const isText = (value: unknown): value is string =>
+  typeof value === 'string' && value !== ''
+
+/**
+ * Refuses a request no check could answer. The request often comes
+ * from code that read it out of JSON or a row, so each field is checked
+ * for what it is, not only for what its type says: a check must never
+ * clear a movement it could not have read.
+ */
 export function assertScreeningRequest(request: ScreeningRequest): void {
-  if (
-    !(SCREENING_SUBJECTS as readonly string[]).includes(request.subject.type)
-  ) {
-    throw new ScreeningError(`${request.subject.type} is not screened`)
+  const { subject, counterparty } = request
+  if (!isOneOf(SCREENING_SUBJECTS, subject?.type)) {
+    throw new ScreeningError(`${subject?.type} is not screened`)
   }
-  if (!request.subject.id || !request.customerId) {
+  if (!isText(subject.id) || !isText(request.customerId)) {
     throw new ScreeningError('A screening needs a subject id and a customer')
   }
-  if (request.amount <= 0n) {
-    throw new ScreeningError('A screening needs an amount above zero')
+  if (!isOneOf(SCREENING_DIRECTIONS, request.direction)) {
+    throw new ScreeningError(
+      `A screening goes ${SCREENING_DIRECTIONS.join(' or ')}`
+    )
   }
-  if (request.counterparty !== null && !request.counterparty.reference) {
+  if (typeof request.asset !== 'string' || !isAssetCode(request.asset)) {
+    throw new ScreeningError(`${String(request.asset)} is not an asset`)
+  }
+  if (typeof request.amount !== 'bigint' || request.amount <= 0n) {
+    throw new ScreeningError(
+      'A screening needs an amount above zero, as a bigint of minor units'
+    )
+  }
+  if (counterparty === null) return
+  if (typeof counterparty !== 'object') {
+    throw new ScreeningError('Pass a counterparty, or null when there is none')
+  }
+  if (!isOneOf(COUNTERPARTY_KINDS, counterparty.kind)) {
+    throw new ScreeningError(
+      `A counterparty is a ${COUNTERPARTY_KINDS.join(' or a ')}`
+    )
+  }
+  if (!isText(counterparty.reference)) {
     throw new ScreeningError('A counterparty needs a reference, or pass null')
   }
 }
