@@ -8,6 +8,7 @@ import {
   findPlaceholders,
   parsePublicEnv,
   publicEnvSchema,
+  wholeNumber,
   withoutEmpty,
   type PublicEnv,
 } from '~lib/env'
@@ -70,12 +71,7 @@ export const serverEnvSchema = z.object({
    * MOCK_PROVIDER_POOL_MAX more connections, opened only when a mock is
    * called.
    */
-  DATABASE_POOL_MAX: z.coerce
-    .number({ error: 'must be a whole number from 1 to 50' })
-    .int({ error: 'must be a whole number from 1 to 50' })
-    .min(1, { error: 'must be a whole number from 1 to 50' })
-    .max(50, { error: 'must be a whole number from 1 to 50' })
-    .default(5),
+  DATABASE_POOL_MAX: wholeNumber({ min: 1, max: 50, fallback: 5 }),
   /** The identity provider behind the AuthAdapter. */
   AUTH_PROVIDER: z.enum(AUTH_PROVIDERS).default('better-auth'),
   /**
@@ -117,43 +113,33 @@ export const serverEnvSchema = z.object({
    * How long a mock provider takes to settle what it accepted, in
    * seconds. Zero settles at once, which the tests use.
    */
-  MOCK_SETTLE_SECONDS: z.coerce
-    .number({ error: 'must be a whole number from 0 to 3600' })
-    .int({ error: 'must be a whole number from 0 to 3600' })
-    .min(0, { error: 'must be a whole number from 0 to 3600' })
-    .max(3600, { error: 'must be a whole number from 0 to 3600' })
-    .default(20),
+  MOCK_SETTLE_SECONDS: wholeNumber({ min: 0, max: 3600, fallback: 20 }),
   /**
    * How long a newly added withdrawal address waits before money can
    * be sent to it, in hours. Zero allows it at once.
    */
-  DESTINATION_COOL_OFF_HOURS: z.coerce
-    .number({ error: 'must be a whole number of hours from 0 to 720' })
-    .int({ error: 'must be a whole number of hours from 0 to 720' })
-    .min(0, { error: 'must be a whole number of hours from 0 to 720' })
-    .max(720, { error: 'must be a whole number of hours from 0 to 720' })
-    .default(24),
+  DESTINATION_COOL_OFF_HOURS: wholeNumber({
+    min: 0,
+    max: 720,
+    fallback: 24,
+    unit: 'hours',
+  }),
   /**
    * How long after a bank transfer settled the app keeps asking the
    * bank whether it was sent back, in hours. Zero stops at once.
    * Unset, it is 1440 (60 days), which fits a real bank, and 1 with
    * the mock bank, whose late returns come within a minute
    * (bankReturnWindowHours in src/server/transfers/return-window.ts).
-   * Only digits are taken: a space, `0x18` or `1e1` would read as a
-   * number and change the watch without anyone meaning to.
+   * A value of only spaces takes the long default, 1440: a watch that
+   * runs too long costs a few checks, one that ends too soon misses a
+   * return.
    */
-  BANK_RETURN_WINDOW_HOURS: z
-    .string()
-    .regex(/^\d{1,4}$/, {
-      error: 'must be a whole number of hours from 0 to 4320',
-    })
-    .transform(Number)
-    .pipe(
-      z
-        .number()
-        .max(4320, { error: 'must be a whole number of hours from 0 to 4320' })
-    )
-    .optional(),
+  BANK_RETURN_WINDOW_HOURS: wholeNumber({
+    min: 0,
+    max: 4320,
+    fallback: 1440,
+    unit: 'hours',
+  }).optional(),
   /** The commit this build was made from. Vercel sets it. */
   VERCEL_GIT_COMMIT_SHA: z
     .string()

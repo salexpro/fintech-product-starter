@@ -166,6 +166,18 @@ export function describeConversionMove(
   move: { toState: string; reason: string | null },
   conversion: { direction: ConversionDirection }
 ): TimelineDescription | null {
+  const words = conversionWords(move, conversion)
+  if (words === null) return null
+  // The state a customer is shown: `locked` and `submitted` are both
+  // `in_progress`
+  const state = conversionDisplayState(move.toState as ConversionState)
+  return { state, ...words }
+}
+
+function conversionWords(
+  move: { toState: string; reason: string | null },
+  conversion: { direction: ConversionDirection }
+): Omit<TimelineDescription, 'state'> | null {
   const mint = conversion.direction === 'mint'
   switch (move.toState) {
     case 'locked':

@@ -1,6 +1,7 @@
 import type { TimelineDescription } from '../shared/timeline'
-import type { TransferDisplayState } from './display'
+import { displayStateOf, type TransferDisplayState } from './display'
 import { TRANSFER_REASONS } from './reasons'
+import type { TransferState } from './states'
 import type { TransferKind, TransferRail } from './transfer'
 
 /**
@@ -21,13 +22,16 @@ export interface TransferMove {
   reason: string | null
 }
 
-const step = (title: string, description?: string): TimelineDescription => ({
+/** The words for a move. describeTransferMove adds the state shown. */
+type Words = Omit<TimelineDescription, 'state'>
+
+const step = (title: string, description?: string): Words => ({
   title,
   ...(description ? { description } : {}),
   tone: 'done',
 })
 
-const stopped = (title: string, description?: string): TimelineDescription => ({
+const stopped = (title: string, description?: string): Words => ({
   ...step(title, description),
   tone: 'failed',
 })
@@ -35,7 +39,7 @@ const stopped = (title: string, description?: string): TimelineDescription => ({
 // The same two words wherever a person is looking at a transfer
 const IN_REVIEW = step('In review')
 
-function describeDeposit(move: TransferMove): TimelineDescription | null {
+function describeDeposit(move: TransferMove): Words | null {
   switch (move.toState) {
     case 'created':
       return step('Deposit requested')
@@ -60,7 +64,7 @@ function describeDeposit(move: TransferMove): TimelineDescription | null {
   }
 }
 
-function describeWithdrawal(move: TransferMove): TimelineDescription | null {
+function describeWithdrawal(move: TransferMove): Words | null {
   switch (move.toState) {
     case 'created':
       return step(
@@ -99,6 +103,10 @@ function describeWithdrawal(move: TransferMove): TimelineDescription | null {
  * What to show for one move, or null to leave it out. The tone is
  * `done` for a step that went well and `failed` for one that ended the
  * transfer. toneOfLatestStep then marks the step the transfer is at.
+ *
+ * The state is the one the customer is shown for that step, as
+ * displayStateOf works it out: a held withdrawal is `in_review`, a
+ * refused one `failed`, never `held` or `rejected`.
  */
 export function describeTransferMove(
   move: TransferMove
@@ -106,9 +114,15 @@ export function describeTransferMove(
   // A person sent a parked transfer back to a step it had taken. The
   // step is on the timeline already, and parked was never shown.
   if (move.reason === TRANSFER_REASONS.resumed) return null
-  return move.kind === 'deposit'
-    ? describeDeposit(move)
-    : describeWithdrawal(move)
+  const words =
+    move.kind === 'deposit' ? describeDeposit(move) : describeWithdrawal(move)
+  if (words === null) return null
+  const state = displayStateOf({
+    kind: move.kind,
+    state: move.toState as TransferState,
+    failureReason: move.reason,
+  })
+  return { state, ...words }
 }
 
 /**

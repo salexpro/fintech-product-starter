@@ -263,9 +263,9 @@ SELECT t.id, t.kind, t.state, t.completed_at, e.event_id, e.type
 ```
 
 Handlers are written to be run again: database effects commit with the
-event, and a provider call carries the event id as its idempotency key.
-Requeueing an event that had in fact gone through at the provider is
-therefore safe.
+event, and a provider call carries a key made from the record and the
+step (`payout:<transferId>`), the same under any event. Requeueing an
+event that had in fact gone through at the provider is therefore safe.
 
 ## 4. Nothing is dead and nothing moves
 

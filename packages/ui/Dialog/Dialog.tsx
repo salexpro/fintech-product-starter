@@ -1,6 +1,11 @@
 'use client'
 
-import type { ComponentProps } from 'react'
+import {
+  useCallback,
+  useLayoutEffect,
+  useRef,
+  type ComponentProps,
+} from 'react'
 import * as DialogPrimitive from '@radix-ui/react-dialog'
 import { cva, type VariantProps } from 'class-variance-authority'
 import { X } from 'lucide-react'
@@ -57,20 +62,67 @@ export interface DialogContentProps
   showClose?: boolean
 }
 
+/**
+ * Notes the element that had focus when the dialog opened. It mounts
+ * with the content, and a layout effect runs before the dialog moves
+ * focus inside.
+ */
+function RememberFocus({
+  onOpen,
+}: {
+  onOpen: (focused: HTMLElement | null) => void
+}) {
+  useLayoutEffect(() => {
+    const active = document.activeElement
+    onOpen(
+      active instanceof HTMLElement && active !== document.body ? active : null
+    )
+  }, [onOpen])
+  return null
+}
+
+/**
+ * The dialog's box. When it closes, by Cancel, Escape, the close button
+ * or the end of an action, focus goes back to the element that had it
+ * when the dialog opened.
+ *
+ * Radix gives focus back only to a `DialogTrigger`, and this kit's
+ * dialogs usually open from state: a form that needs a step-up code, a
+ * button that asks to confirm. Without this, focus fell to the page and
+ * a keyboard user started again from the top. An `onCloseAutoFocus` of
+ * the caller runs first, and can send focus elsewhere by calling
+ * `event.preventDefault()` and focusing it. An element that is gone by
+ * then, or disabled, cannot take focus: move it on purpose with
+ * useFocusAfter.
+ */
 export function DialogContent({
   className,
   size,
   showClose = true,
   children,
+  onCloseAutoFocus,
   ...props
 }: DialogContentProps) {
+  const returnTo = useRef<HTMLElement | null>(null)
+  const rememberFocus = useCallback((focused: HTMLElement | null) => {
+    returnTo.current = focused
+  }, [])
   return (
     <DialogPortal>
       <DialogOverlay />
       <DialogPrimitive.Content
         className={cn(dialogContentVariants({ size }), className)}
+        onCloseAutoFocus={(event) => {
+          onCloseAutoFocus?.(event)
+          const target = returnTo.current
+          returnTo.current = null
+          if (event.defaultPrevented || !target?.isConnected) return
+          event.preventDefault()
+          target.focus()
+        }}
         {...props}
       >
+        <RememberFocus onOpen={rememberFocus} />
         {children}
         {showClose && (
           <DialogPrimitive.Close asChild>

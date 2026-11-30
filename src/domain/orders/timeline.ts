@@ -1,5 +1,10 @@
 import type { TimelineDescription } from '../shared/timeline'
-import { orderReasonCopy, type OrderSide } from './order'
+import {
+  orderDisplayState,
+  orderReasonCopy,
+  type OrderSide,
+  type OrderState,
+} from './order'
 
 /**
  * What a customer is told about one move of their order. A move this
@@ -14,6 +19,22 @@ export function describeOrderMove(
   move: { toState: string; reason: string | null },
   order: { side: OrderSide }
 ): TimelineDescription | null {
+  const words = wordsFor(move, order)
+  if (words === null) return null
+  // The state a customer is shown for the step: `created` and
+  // `submitted` are both `open`. A request to cancel is not a move, so
+  // the step shows the state it was in.
+  const state = orderDisplayState({
+    state: move.toState as OrderState,
+    cancelRequested: false,
+  })
+  return { state, ...words }
+}
+
+function wordsFor(
+  move: { toState: string; reason: string | null },
+  order: { side: OrderSide }
+): Omit<TimelineDescription, 'state'> | null {
   switch (move.toState) {
     case 'created':
       return {

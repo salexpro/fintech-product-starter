@@ -38,6 +38,7 @@ describe('the words for each move', () => {
 
   it('say a held withdrawal is in review, and nothing about why', () => {
     expect(move('withdrawal', 'held', 'SCREENING_AMOUNT_LIMIT')).toEqual({
+      state: 'in_review',
       title: 'In review',
       tone: 'done',
     })
@@ -66,14 +67,48 @@ describe('the words for each move', () => {
       for (const state of STATES_BY_KIND[kind]) {
         const described = move(kind, state, 'SCREENING_RULE_17')
         if (!described) continue
-        expect(JSON.stringify(described)).not.toMatch(/SCREENING|RULE|_/)
+        const words = `${described.title} ${described.description ?? ''}`
+        expect(words).not.toMatch(/SCREENING|RULE|_/)
       }
     }
   })
 })
 
+describe('the state each move shows', () => {
+  it('is a state the customer is shown, never one the product keeps', () => {
+    const reasons = [null, ...Object.values(TRANSFER_REASONS)]
+    for (const kind of TRANSFER_KINDS) {
+      for (const state of STATES_BY_KIND[kind]) {
+        for (const reason of reasons) {
+          const described = move(kind, state, reason)
+          if (!described) continue
+          expect(TRANSFER_DISPLAY_STATES, `${kind} ${state}`).toContain(
+            described.state
+          )
+        }
+      }
+    }
+  })
+
+  it('shows a refusal as failed, a hold as in review and a parked deposit as in review', () => {
+    expect(move('withdrawal', 'rejected', 'SCREENING_REJECTED')?.state).toBe(
+      'failed'
+    )
+    expect(move('withdrawal', 'held')?.state).toBe('in_review')
+    expect(
+      move('deposit', 'parked', TRANSFER_REASONS.late_return_uncovered)?.state
+    ).toBe('in_review')
+    expect(move('deposit', 'created')?.state).toBe('processing')
+    expect(move('deposit', 'settled')?.state).toBe('completed')
+  })
+})
+
 describe('the tone of the last step shown', () => {
-  const done = { title: 'Requested from your bank', tone: 'done' } as const
+  const done = {
+    state: 'processing',
+    title: 'Requested from your bank',
+    tone: 'done',
+  } as const
 
   it('is under way while the transfer is processing', () => {
     expect(toneOfLatestStep(done, 'processing').tone).toBe('current')
@@ -88,7 +123,11 @@ describe('the tone of the last step shown', () => {
       if (shown === 'processing' || shown === 'in_review') continue
       expect(toneOfLatestStep(done, shown).tone).toBe('done')
     }
-    const failed = { title: 'Deposit not completed', tone: 'failed' } as const
+    const failed = {
+      state: 'failed',
+      title: 'Deposit not completed',
+      tone: 'failed',
+    } as const
     expect(toneOfLatestStep(failed, 'processing').tone).toBe('failed')
   })
 })

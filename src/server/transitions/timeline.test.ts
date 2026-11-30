@@ -32,17 +32,26 @@ function move(patch: Partial<StateTransition> = {}): StateTransition {
   }
 }
 
-/** What a transfers flow might say about its states. */
+/**
+ * What a transfers flow might say about its states. The state it gives
+ * is the one the customer is shown, not the one the product keeps.
+ */
 const words: Record<string, TimelineDescription> = {
-  pending: { title: 'Withdrawal requested', tone: 'done' },
+  pending: { state: 'processing', title: 'Withdrawal requested', tone: 'done' },
   held: {
+    state: 'in_review',
     title: 'In review',
     description: 'We are taking a closer look.',
     tone: 'attention',
   },
-  submitted: { title: 'Sent to the bank', tone: 'current' },
-  settled: { title: 'Arrived', tone: 'done' },
-  failed: { title: 'Returned by the bank', tone: 'failed' },
+  submitted: {
+    state: 'processing',
+    title: 'Sent to the bank',
+    tone: 'current',
+  },
+  settled: { state: 'completed', title: 'Arrived', tone: 'done' },
+  rejected: { state: 'failed', title: 'Not completed', tone: 'failed' },
+  failed: { state: 'failed', title: 'Returned by the bank', tone: 'failed' },
 }
 const describeMove = (transition: StateTransition) =>
   words[transition.toState] ?? null
@@ -88,14 +97,14 @@ describe('toTimeline', () => {
     expect(toTimeline(transitions, describeMove)).toEqual([
       {
         id: '10',
-        state: 'pending',
+        state: 'processing',
         at: '2026-03-01T10:00:00.000Z',
         title: 'Withdrawal requested',
         tone: 'done',
       },
       {
         id: '11',
-        state: 'held',
+        state: 'in_review',
         at: '2026-03-01T10:00:05.000Z',
         title: 'In review',
         description: 'We are taking a closer look.',
@@ -103,7 +112,7 @@ describe('toTimeline', () => {
       },
       {
         id: '12',
-        state: 'submitted',
+        state: 'processing',
         at: '2026-03-01T11:30:00.000Z',
         title: 'Sent to the bank',
         tone: 'current',
@@ -123,7 +132,30 @@ describe('toTimeline', () => {
         ? null
         : describeMove(transition)
     )
-    expect(timeline.map((entry) => entry.state)).toEqual(['pending', 'settled'])
+    expect(timeline.map((entry) => entry.title)).toEqual([
+      'Withdrawal requested',
+      'Arrived',
+    ])
+  })
+
+  it('writes the state the flow shows, never the state the product keeps', () => {
+    const timeline = toTimeline(
+      [
+        move(),
+        move({ fromState: 'pending', toState: 'held' }),
+        move({ fromState: 'held', toState: 'rejected' }),
+      ],
+      describeMove
+    )
+    expect(timeline.map((entry) => entry.state)).toEqual([
+      'processing',
+      'in_review',
+      'failed',
+    ])
+    const text = JSON.stringify(timeline)
+    for (const kept of ['pending', 'held', 'rejected']) {
+      expect(text).not.toContain(`"${kept}"`)
+    }
   })
 
   it('leaves out a state the flow has no words for yet', () => {
@@ -176,6 +208,7 @@ describe('toTimeline', () => {
       ({
         // The whole row, spread by mistake
         ...transition,
+        state: 'processing',
         title: 'In review',
         tone: 'attention',
       }) as unknown as TimelineDescription
@@ -186,7 +219,7 @@ describe('toTimeline', () => {
     )
     expect(entry).toEqual({
       id: expect.any(String),
-      state: 'pending',
+      state: 'processing',
       at: '2026-03-01T10:00:00.000Z',
       title: 'In review',
       tone: 'attention',
@@ -197,6 +230,7 @@ describe('toTimeline', () => {
     const [entry] = toTimeline(
       [move({ toState: 'failed', reason: 'PROVIDER_REJECTED' })],
       (transition) => ({
+        state: 'failed',
         title: 'Returned by the bank',
         description:
           transition.reason === 'PROVIDER_REJECTED'
@@ -211,6 +245,7 @@ describe('toTimeline', () => {
 
   it('leaves the description out when there is none', () => {
     const [entry] = toTimeline([move()], () => ({
+      state: 'processing',
       title: 'Requested',
       description: '',
       tone: 'done',

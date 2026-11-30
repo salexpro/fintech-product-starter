@@ -211,13 +211,34 @@ export function onboardingPollMs(
  * the application is in now reads by how it stands.
  *
  * Nothing of the move itself gets through. The words are fixed here,
- * so a reason code or the name of a member of staff cannot leak.
+ * so a reason code or the name of a member of staff cannot leak. The
+ * state of the step is the status the person is shown, never the state
+ * the product keeps: `checking` is `being_checked`, `in_review` is
+ * `with_reviewer`. `application` is the one the moves belong to, for
+ * whether a decline lets the person try again.
  */
 export function describeApplicationMove(
   toState: string,
-  latest: boolean
+  latest: boolean,
+  application: Pick<ApplicationFacts, 'retryAllowed'>
 ): TimelineDescription | null {
-  const done = (title: string): TimelineDescription => ({ title, tone: 'done' })
+  const words = applicationWords(toState, latest)
+  if (words === null) return null
+  const state = onboardingStatusOf({
+    // The step's own status, whatever the customer record says now
+    customer: { verifiedAt: null },
+    application: {
+      state: toState as ApplicationState,
+      retryAllowed: application.retryAllowed,
+    },
+  })
+  return { state, ...words }
+}
+
+type Words = Omit<TimelineDescription, 'state'>
+
+function applicationWords(toState: string, latest: boolean): Words | null {
+  const done = (title: string): Words => ({ title, tone: 'done' })
   switch (toState as ApplicationState) {
     case 'draft':
       return latest

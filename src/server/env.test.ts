@@ -164,25 +164,84 @@ describe('parseServerEnv', () => {
   })
 
   it('reads how long a settled bank transfer is watched for a return, zero included', () => {
+    // Unset, the return window takes the default of the rails adapter
     expect(parseServerEnv({}).BANK_RETURN_WINDOW_HOURS).toBeUndefined()
     for (const [value, hours] of [
       ['0', 0],
       ['1', 1],
       ['1440', 1440],
-      ['4320', 4320],
+      [' 4320 ', 4320],
+      // Only spaces: the long default, never zero
+      ['  ', 1440],
     ] as const) {
       expect(
         parseServerEnv({ BANK_RETURN_WINDOW_HOURS: value })
           .BANK_RETURN_WINDOW_HOURS
       ).toBe(hours)
     }
-    // Whitespace, hexadecimal and exponents would read as a number and
-    // turn the watch off or change it without anyone meaning to
-    for (const value of ['-1', '4321', '1.5', '0x18', '1e1', ' ', 'long']) {
+    // Hexadecimal and exponents would read as a number and change the
+    // watch without anyone meaning to
+    for (const value of ['-1', '4321', '1.5', '0x18', '1e1', 'long']) {
       expect(() => parseServerEnv({ BANK_RETURN_WINDOW_HOURS: value })).toThrow(
-        /BANK_RETURN_WINDOW_HOURS: must be a whole number of hours/
+        /BANK_RETURN_WINDOW_HOURS: must be a whole number of hours from 0 to 4320/
       )
     }
+  })
+
+  // Each whole-number setting, with its default, its range and the
+  // words of its message
+  const WHOLE_NUMBERS = [
+    ['DATABASE_POOL_MAX', 5, 1, 50, 'must be a whole number from 1 to 50'],
+    [
+      'MOCK_SETTLE_SECONDS',
+      20,
+      0,
+      3600,
+      'must be a whole number from 0 to 3600',
+    ],
+    [
+      'DESTINATION_COOL_OFF_HOURS',
+      24,
+      0,
+      720,
+      'must be a whole number of hours from 0 to 720',
+    ],
+  ] as const
+
+  describe.each(WHOLE_NUMBERS)('%s', (name, fallback, min, max, message) => {
+    const read = (value: string) =>
+      parseServerEnv({ [name]: value })[name] as number
+
+    it('treats blank as unset and keeps the default', () => {
+      // Whitespace used to read as 0, which turned the cool-off off
+      for (const value of [' ', '\t', '  \n', '']) {
+        expect(read(value)).toBe(fallback)
+      }
+    })
+
+    it('reads plain digits, with the space around them trimmed', () => {
+      expect(read(String(min))).toBe(min)
+      expect(read(String(max))).toBe(max)
+      expect(read(` ${max} `)).toBe(max)
+    })
+
+    it('refuses anything but plain digits within range, naming only the variable', () => {
+      for (const value of [
+        '0x18',
+        '1e1',
+        '+5',
+        '-0',
+        '5.0',
+        '1_000',
+        'Infinity',
+        String(min - 1),
+        String(max + 1),
+        '99999999999999999999999',
+      ]) {
+        const attempt = () => read(value)
+        expect(attempt, value).toThrow(`${name}: ${message}`)
+      }
+    })
   })
 
   it('reads the analytics toggle', () => {

@@ -1,5 +1,6 @@
 import { isStepUpScope, type StepUpScope } from '~domain/step-up/policy'
 
+import { isOfflineError } from './offline'
 import {
   API_ERROR_CODES,
   parseProblem,
@@ -113,6 +114,8 @@ export function errorMessage(
     if (error.status >= 500 && !error.problem?.detail) return fallback
     return error.message
   }
+  // A write refused before it left: nothing reached the server
+  if (isOfflineError(error)) return error.message
   // fetch rejects with a TypeError when the network is down
   if (error instanceof TypeError) {
     return 'No connection. Check your network and try again.'

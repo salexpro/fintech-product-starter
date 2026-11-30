@@ -108,11 +108,39 @@ request (see [the API guide](../api.md) and
 A provider is called from background work:
 
 - **An outbox handler** makes the first call, such as "submit this
-  transfer". It sends the event id as the provider's idempotency key,
-  because a crash after the call and before the commit means the event
-  is handled again.
+  transfer". The call must be idempotent, because a crash after the
+  call and before the commit means the event is handled again. See
+  [the idempotency key](#the-idempotency-key-of-a-call).
 - **A sweeper** asks for the status afterwards, until the thing is
   final. See [ADR 0007](../adr/0007-background-work-on-serverless.md).
+
+### The idempotency key of a call
+
+Every call that makes a provider act carries an idempotency key, and
+the key names the record and the step, never the event that ran it:
+
+```ts
+import { providerKey } from '~server/providers'
+
+providerKey('payout', transferId) // payout:<transferId>
+providerKey('deposit', transferId) // deposit:<transferId>
+providerKey('order-submit', orderId) // order-submit:<orderId>
+providerKey('order-cancel', orderId) // order-cancel:<orderId>
+providerKey('mint', conversionId) // mint:<conversionId>
+providerKey('burn', conversionId) // burn:<conversionId>
+providerKey('kyc-session', applicationId, String(submission))
+```
+
+A step can run under more than one event. The outbox retries an event,
+a sweeper or a person requeues one, and a parked record resumes under a
+fresh event. Every one of those runs must reach the same outside
+record. A key taken from the event id changes with the event, and the
+provider then pays out, places an order or mints a second time.
+
+A step that may rightly happen again for the same record, such as a
+new identity check after the person sends their answers again, adds
+what tells the two apart as one more id. A test per flow re-runs a step
+under a different event id and checks that the provider acted once.
 
 **This phase polls.** Nothing calls the app back. A flow stores when it
 submitted something and a `next_attempt_at`, and its sweeper asks the

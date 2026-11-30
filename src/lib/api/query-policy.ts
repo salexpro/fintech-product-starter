@@ -66,10 +66,18 @@ export function readPolicy(operationId: OperationId): ReadPolicy {
  * - `retry: 0`. A write is never sent again on its own. A failed write
  *   may have reached the server, so only the person, or a retry under
  *   the same idempotency key, may repeat it.
- * - `scope`. Mutations in one scope run one after the other. A double
- *   click then cannot put two copies of a write in flight at once: the
- *   second waits for the first, goes out under the same idempotency
- *   key, and gets the first one's answer.
+ * - `scope`. Mutations in one scope run one after the other, so two
+ *   copies of a write are never in flight at once. That does not make a
+ *   double click send once. The second waits for the first, and when
+ *   the first succeeds its idempotency key is released, so the second
+ *   goes out under a new key and is a second request. A money form
+ *   guards its submit with useSubmitGuard (submit-guard.ts), which
+ *   drops the second click before anything is sent.
+ *
+ * - `networkMode: 'always'`. A write is never paused while the browser
+ *   is offline, to go out by itself once the connection returns. It
+ *   runs at once, the client refuses to send it, and the person reads
+ *   "You are offline. Nothing was sent." (offline.ts).
  *
  * Give `parts` to tell apart writes that may run side by side, such as
  * role changes for two different users.
@@ -82,6 +90,7 @@ export function writePolicy(
   return {
     mutationKey,
     retry: 0,
+    networkMode: 'always',
     scope: { id: mutationKey.join(':') },
   } as const
 }
@@ -94,7 +103,7 @@ export const QUERY_DEFAULTS: DefaultOptions = {
     refetchOnWindowFocus: true,
   },
   // Also for a mutation that forgot to ask for writePolicy
-  mutations: { retry: 0 },
+  mutations: { retry: 0, networkMode: 'always' },
 }
 
 /** A query client with the defaults above. One per browser tab. */

@@ -99,9 +99,12 @@ holding the same event finds its claim gone.
 
 A call to something **outside the database** cannot be part of that
 transaction. A handler may call a provider, crash before it commits and
-run again. Such a handler must pass the event id to the provider as its
-idempotency key, so the second call is recognized. Mock providers in
-this repo behave the same way.
+run again. Such a handler passes the provider an idempotency key made
+from the record and the step, with `providerKey` (`payout:<transferId>`),
+so the second call is recognized. Not the event id: a step can also run
+under a fresh event, after a requeue or when a parked record resumes,
+and it must reach the same outside record. Mock providers in this repo
+behave the same way.
 
 ## Alternatives
 
