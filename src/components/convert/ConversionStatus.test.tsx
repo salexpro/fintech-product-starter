@@ -1,6 +1,6 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
-import { render, screen, within } from '@testing-library/react'
-import { describe, expect, it, vi } from 'vitest'
+import { act, render, screen, within } from '@testing-library/react'
+import { beforeEach, describe, expect, it, vi } from 'vitest'
 
 import { balancesQueryKey } from '~components/balances/balances-query'
 import { CONVERSION_DISPLAY_STATES } from '~domain/conversions/conversion'
@@ -13,10 +13,8 @@ import {
 import { conversionQueryOptions } from './queries'
 import type { ApiConversion, ApiTimelineEntry } from './types'
 
-vi.stubGlobal(
-  'fetch',
-  vi.fn(() => new Promise(() => {}))
-)
+const fetchMock = vi.fn<typeof fetch>(() => new Promise(() => {}))
+vi.stubGlobal('fetch', fetchMock)
 
 const ID = '0193a5b0-7c1e-7d3a-9f4e-2b6c8d0e1f2b'
 
@@ -67,8 +65,13 @@ function renderStatus(data: {
       <ConversionStatus conversionId={ID} />
     </QueryClientProvider>
   )
-  return { invalidate }
+  return { invalidate, client }
 }
+
+beforeEach(() => {
+  fetchMock.mockReset()
+  fetchMock.mockImplementation(() => new Promise(() => {}))
+})
 
 describe('the status of a conversion', () => {
   it('has a pill for every state a customer is shown', () => {
@@ -138,6 +141,39 @@ describe('the status of a conversion', () => {
     expect(
       screen.getByText('Asked to convert').parentElement
     ).toHaveTextContent('$120.00')
+  })
+
+  it('keeps a loaded conversion on screen when asking again fails, and says so', async () => {
+    fetchMock.mockImplementation(
+      async () =>
+        new Response(
+          JSON.stringify({
+            type: 'about:blank',
+            title: 'Service Unavailable',
+            status: 503,
+            code: 'SERVICE_UNAVAILABLE',
+            detail: 'Try again shortly.',
+          }),
+          {
+            status: 503,
+            headers: { 'content-type': 'application/problem+json' },
+          }
+        )
+    )
+    const { client } = renderStatus({
+      conversion: conversion(),
+      timeline: [requested, sent],
+    })
+    await act(() =>
+      client.refetchQueries({ queryKey: conversionQueryOptions(ID).queryKey })
+    )
+    expect(
+      await screen.findByText('This did not refresh. It shows the last answer.')
+    ).toBeVisible()
+    expect(
+      screen.getByRole('heading', { name: 'Dollars to ACUSD' })
+    ).toBeVisible()
+    expect(screen.queryByText('The conversion did not load')).toBeNull()
   })
 
   it('says what one that went through gave and got, in the past', () => {

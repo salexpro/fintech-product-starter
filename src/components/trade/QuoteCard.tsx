@@ -12,6 +12,7 @@ import {
 } from '@acme/ui'
 import { INSTRUMENTS, type InstrumentSymbol } from '~domain/money/assets'
 import { errorMessage } from '~lib/api/errors'
+import { showsLoadError } from '~lib/api/polling'
 
 import { Price } from './Price'
 import { quoteQueryOptions } from './queries'
@@ -38,7 +39,13 @@ export function QuoteCard({ symbol }: { symbol: InstrumentSymbol }) {
         </CardDescription>
       </CardHeader>
       <ContentState
-        status={quote.isPending ? 'loading' : quote.isError ? 'error' : 'ready'}
+        status={
+          quote.isPending
+            ? 'loading'
+            : showsLoadError(quote)
+              ? 'error'
+              : 'ready'
+        }
         minHeight="4.5rem"
         loadingLabel="Loading the price"
         loading={<Skeleton className="h-10 w-40" />}

@@ -1,5 +1,5 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
-import { render, screen, waitFor, within } from '@testing-library/react'
+import { act, render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 
@@ -230,6 +230,34 @@ describe('OrderDetail', () => {
       )
     ).toBeVisible()
     expect(screen.queryByRole('button', { name: 'Cancel order' })).toBeNull()
+  })
+
+  it('keeps a loaded order on screen when asking again fails, and says so', async () => {
+    fetchMock.mockImplementation(
+      async () =>
+        new Response(
+          JSON.stringify({
+            type: 'about:blank',
+            title: 'Service Unavailable',
+            status: 503,
+            code: 'SERVICE_UNAVAILABLE',
+            detail: 'Try again shortly.',
+          }),
+          {
+            status: 503,
+            headers: { 'content-type': 'application/problem+json' },
+          }
+        )
+    )
+    const { client } = renderDetail({ order: order() })
+    await act(() =>
+      client.refetchQueries({ queryKey: orderQueryOptions(ORDER_ID).queryKey })
+    )
+    expect(
+      await screen.findByText('This did not refresh. It shows the last answer.')
+    ).toBeVisible()
+    expect(screen.getByRole('heading', { name: 'Buy ACME' })).toBeVisible()
+    expect(screen.queryByText('The order did not load')).toBeNull()
   })
 
   it('asks to cancel, and shows only what the server answers', async () => {

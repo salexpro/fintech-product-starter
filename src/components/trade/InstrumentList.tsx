@@ -14,6 +14,7 @@ import {
   Skeleton,
 } from '@acme/ui'
 import { errorMessage } from '~lib/api/errors'
+import { showsLoadError } from '~lib/api/polling'
 
 import { Price } from './Price'
 import { instrumentsQueryOptions } from './queries'
@@ -39,7 +40,7 @@ export function InstrumentList() {
         status={
           instruments.isPending
             ? 'loading'
-            : instruments.isError
+            : showsLoadError(instruments)
               ? 'error'
               : rows.length === 0
                 ? 'empty'

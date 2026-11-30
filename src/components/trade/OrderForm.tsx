@@ -38,6 +38,7 @@ import {
 import { api } from '~lib/api/client'
 import { errorMessage, isApiError } from '~lib/api/errors'
 import { createIdempotencyKeys } from '~lib/api/idempotency'
+import { showsLoadError } from '~lib/api/polling'
 import { writePolicy } from '~lib/api/query-policy'
 import { useSubmitGuard } from '~lib/api/submit-guard'
 import { sendWrite } from '~lib/api/write'
@@ -136,11 +137,8 @@ export function OrderForm({ symbol }: { symbol: InstrumentSymbol }) {
   const quotePrice = quote.data
     ? readDecimal(quote.data.price, PRICE_SCALE)
     : null
-  // A load that failed with nothing to show is not a wait.
-  // TODO(shared): use showsLoadError from src/lib/api/polling.ts
-  const failed = [quote, balances].filter(
-    (query) => query.isError && query.data === undefined
-  )
+  // A load that failed with nothing to show is not a wait
+  const failed = [quote, balances].filter(showsLoadError)
   const facts = orderFacts(values, {
     symbol,
     quotePrice,

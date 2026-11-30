@@ -143,8 +143,11 @@ after the conversion failed answers 409 `IDEMPOTENCY_RESOURCE_CLOSED`,
 never the old 201. It answers 409 `CONVERSION_INSUFFICIENT_FUNDS` when
 the customer does not have that much available of what it takes. The
 read route calls `kickBackgroundWork()` while the conversion is in
-progress, and the screen polls it every two seconds until it is final,
-then loads the balances again.
+progress. The screen asks again every 2 seconds for the first minute
+after its last step, then every 30, then every 60 (`pollInterval`),
+stops once it is final or after a 4xx, and then loads the balances
+again. A refresh that fails keeps the conversion on screen with a short
+notice.
 
 Outbox events: `conversion.created`, `conversion.poll`. Sweeper:
 `conversions.poll`. Audit actions, one for every move a customer can

@@ -23,6 +23,7 @@ import { SHARE_SCALE } from '~domain/money/assets'
 import { isOrderFinal } from '~domain/orders/order'
 import { api } from '~lib/api/client'
 import { errorMessage } from '~lib/api/errors'
+import { showsLoadError } from '~lib/api/polling'
 import { createIdempotencyKeys } from '~lib/api/idempotency'
 import { writePolicy } from '~lib/api/query-policy'
 import { useSubmitGuard } from '~lib/api/submit-guard'
@@ -30,6 +31,7 @@ import { sendWrite } from '~lib/api/write'
 
 import { orderPill, orderStatusText } from './order-status'
 import { Price } from './Price'
+import { StaleNotice } from './StaleNotice'
 import { ORDERS_LIST_KEY, orderQueryOptions } from './queries'
 import type { ApiOrder, ApiOrderFill, ApiTimelineEntry } from './types'
 
@@ -282,7 +284,9 @@ export function OrderDetail({ orderId }: { orderId: string }) {
 
   return (
     <ContentState
-      status={order.isPending ? 'loading' : order.isError ? 'error' : 'ready'}
+      status={
+        order.isPending ? 'loading' : showsLoadError(order) ? 'error' : 'ready'
+      }
       minHeight="12rem"
       loadingLabel="Loading the order"
       loading={<Skeleton className="h-48 w-full" />}
@@ -292,6 +296,7 @@ export function OrderDetail({ orderId }: { orderId: string }) {
         onRetry: () => void order.refetch(),
       }}
     >
+      <StaleNotice show={order.isError && order.data !== undefined} />
       {order.data && <OrderSummary {...order.data} />}
     </ContentState>
   )

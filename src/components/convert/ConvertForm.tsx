@@ -31,6 +31,7 @@ import { ASSETS } from '~domain/money/assets'
 import { api } from '~lib/api/client'
 import { errorMessage, isApiError } from '~lib/api/errors'
 import { createIdempotencyKeys } from '~lib/api/idempotency'
+import { showsLoadError } from '~lib/api/polling'
 import { writePolicy } from '~lib/api/query-policy'
 import { useSubmitGuard } from '~lib/api/submit-guard'
 import { sendWrite } from '~lib/api/write'
@@ -115,9 +116,8 @@ export function ConvertForm({
       conversionFacts(values, {
         balances: rows,
         mayConvert: convert.allowed ? true : convert.pending ? null : false,
-        // A load that failed with nothing to show is not a wait.
-        // TODO(shared): use showsLoadError from src/lib/api/polling.ts
-        loadFailed: balances.isError && balances.data === undefined,
+        // A load that failed with nothing to show is not a wait
+        loadFailed: showsLoadError(balances),
         submitting: inFlight || create.isPending,
       })
     ),

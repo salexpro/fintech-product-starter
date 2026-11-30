@@ -24,7 +24,9 @@ import {
   isConversionFinal,
   type ConversionDisplayState,
 } from '~domain/conversions/conversion'
+import { StaleNotice } from '~components/trade/StaleNotice'
 import { errorMessage } from '~lib/api/errors'
+import { showsLoadError } from '~lib/api/polling'
 
 import { conversionQueryOptions, recentConversionsQueryKey } from './queries'
 import type { ApiConversion, ApiTimelineEntry } from './types'
@@ -158,7 +160,7 @@ export function ConversionStatus({ conversionId }: { conversionId: string }) {
       status={
         conversion.isPending
           ? 'loading'
-          : conversion.isError
+          : showsLoadError(conversion)
             ? 'error'
             : 'ready'
       }
@@ -171,6 +173,7 @@ export function ConversionStatus({ conversionId }: { conversionId: string }) {
         onRetry: () => void conversion.refetch(),
       }}
     >
+      <StaleNotice show={conversion.isError && conversion.data !== undefined} />
       {conversion.data && <ConversionSummary {...conversion.data} />}
     </ContentState>
   )

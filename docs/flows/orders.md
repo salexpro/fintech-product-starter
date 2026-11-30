@@ -206,8 +206,11 @@ order.time_ended handler
   time to ask again was worked out from and the one the broker is asked
   with. The tests move that clock.
 - The read route calls `kickBackgroundWork()` while the order is open,
-  so an order someone watches keeps moving. The screen polls every two
-  seconds until the order is final, then loads the balances again.
+  so an order someone watches keeps moving. The screen asks again every
+  2 seconds for the first minute after the order's last step, then
+  every 30 seconds, then every 60 (`pollInterval`), stops once it is
+  final or after a 4xx, and then loads the balances again. A refresh
+  that fails keeps the order on screen with a short notice.
 
 ## Idempotency
 

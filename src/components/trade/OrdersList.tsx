@@ -18,6 +18,7 @@ import {
 } from '@acme/ui'
 import { SHARE_SCALE } from '~domain/money/assets'
 import { errorMessage } from '~lib/api/errors'
+import { showsLoadError } from '~lib/api/polling'
 
 import { orderTitle } from './OrderDetail'
 import { orderPill } from './order-status'
@@ -74,7 +75,7 @@ export function OrdersList() {
           status={
             orders.isPending
               ? 'loading'
-              : orders.isError
+              : showsLoadError(orders)
                 ? 'error'
                 : rows.length === 0
                   ? 'empty'
