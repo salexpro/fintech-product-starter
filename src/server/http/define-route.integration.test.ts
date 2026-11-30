@@ -457,6 +457,38 @@ describe('the order of checks', () => {
     expect(huge.status).toBe(413)
   })
 
+  it('3. the request: stops reading a body sent in chunks once it is too large', async () => {
+    const caller = await admin()
+    // No Content-Length, and far more than the limit if the route kept
+    // reading
+    let sent = 0
+    const chunk = new TextEncoder().encode('x'.repeat(1024))
+    const body = new ReadableStream<Uint8Array>({
+      pull(controller) {
+        sent += chunk.byteLength
+        if (sent > 5_000_000) controller.close()
+        else controller.enqueue(chunk)
+      },
+    })
+    const headers = new Headers(caller.headers)
+    headers.set('content-type', 'application/json')
+    headers.set(IDEMPOTENCY_KEY_HEADER, crypto.randomUUID())
+
+    const response = await writeRoute(
+      new Request(`${ORIGIN}/api/test/notes`, {
+        method: 'POST',
+        headers,
+        body,
+        duplex: 'half',
+      } as RequestInit),
+      noParams
+    )
+
+    expect(response.status).toBe(413)
+    expect((await problemOf(response)).code).toBe('PAYLOAD_TOO_LARGE')
+    expect(sent).toBeLessThan(200_000)
+  })
+
   it('3. the request: is checked before step-up, so nobody verifies for a request that cannot work', async () => {
     const caller = await admin()
     const response = await write(caller, { note: '' })

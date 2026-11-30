@@ -36,6 +36,7 @@ import {
 
 import { ContractError, type RouteContract } from './contract'
 import { ApiProblem, problemResponse } from './problem'
+import { readBodyText } from './read-body'
 import { clientAddress, hitRateLimit } from './rate-limit'
 import { getRouteRuntime } from './runtime'
 
@@ -237,8 +238,10 @@ async function readJsonBody(request: Request): Promise<unknown> {
   if (Number(request.headers.get('content-length') ?? 0) > MAX_BODY_BYTES) {
     throw tooLarge
   }
-  const text = await request.text()
-  if (Buffer.byteLength(text) > MAX_BODY_BYTES) throw tooLarge
+  // Counted as it arrives: a chunked body sends no length, and reading
+  // it whole first would hold any amount of it in memory
+  const text = await readBodyText(request, MAX_BODY_BYTES)
+  if (text === null) throw tooLarge
   try {
     return JSON.parse(text)
   } catch {
