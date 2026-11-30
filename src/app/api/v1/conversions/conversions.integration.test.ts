@@ -311,9 +311,10 @@ describe('dollars to ACUSD', () => {
       state: 'confirmed',
       displayState: 'confirmed',
     })
+    // The states a customer is shown, as the conversion's displayState
     expect(done.timeline.map((entry) => [entry.state, entry.tone])).toEqual([
-      ['locked', 'done'],
-      ['submitted', 'done'],
+      ['in_progress', 'done'],
+      ['in_progress', 'done'],
       ['confirmed', 'done'],
     ])
     expect(await balancesOf(who)).toEqual({
