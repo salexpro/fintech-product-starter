@@ -25,6 +25,7 @@ import { customerOfUser } from '~server/customers'
 import { withTx } from '~server/db/client'
 import {
   customers,
+  idempotencyRecords,
   ledgerBalances,
   stepUpGrants,
   transfers,
@@ -397,6 +398,21 @@ describe('POST /api/v1/deposits', () => {
     )
     expect(other.status).toBe(409)
     expect((await problemOf(other)).code).toBe('IDEMPOTENCY_CONFLICT')
+    expect(await transfersOf(jordan.customerId!)).toHaveLength(1)
+  })
+
+  it('answers a key whose record was purged as spent, from the unique index on the transfer', async () => {
+    const jordan = await person()
+    const key = crypto.randomUUID()
+    const body = { amount: '12.00', fundingSourceId: checking }
+    expect((await deposit(jordan, body, key)).status).toBe(201)
+    // As the daily job does after 24 hours
+    await t.db.delete(idempotencyRecords).where(eq(idempotencyRecords.key, key))
+
+    const again = await deposit(jordan, body, key)
+
+    expect(again.status).toBe(409)
+    expect((await problemOf(again)).code).toBe('IDEMPOTENCY_CONFLICT')
     expect(await transfersOf(jordan.customerId!)).toHaveLength(1)
   })
 

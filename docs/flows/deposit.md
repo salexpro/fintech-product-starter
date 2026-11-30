@@ -72,6 +72,10 @@ The route is idempotent and names the transfer as its resource. A
 replay under the same key answers the stored 201 while the transfer is
 under way, and 409 `IDEMPOTENCY_RESOURCE_CLOSED` once it failed or was
 returned, so an old success is never sent for money that did not come.
+The transfer keeps the key under the unique index
+`transfers_idempotency_key`, so the same key after its idempotency
+record was purged fails there, and the route answers 409
+`IDEMPOTENCY_CONFLICT`: the key is spent.
 
 ## Background work
 

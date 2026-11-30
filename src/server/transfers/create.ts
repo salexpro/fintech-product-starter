@@ -1,9 +1,6 @@
 import 'server-only'
 
-import { and, eq } from 'drizzle-orm'
-
 import type { AuditTrigger } from '~domain/audit/types'
-import { IDEMPOTENCY_ERROR_CODES } from '~domain/idempotency/outcome'
 import { getAsset } from '~domain/money/assets'
 import { formatDecimal } from '~domain/money/decimal'
 import { transferCreatedEvent } from '~domain/transfers/events'
@@ -57,9 +54,11 @@ export interface CreateTransferContext {
   /** The reading of the caller's clock. It becomes `created_at`. */
   now: Date
   /**
-   * The key of the request. A second call with the same customer and
-   * key makes nothing new and returns the first transfer, with
-   * `replayed: true`. Leave it out for a call that is made once.
+   * The key of the request, kept on the transfer under the unique
+   * index `transfers_idempotency_key`. A second call with the same
+   * customer and key fails on that index and writes nothing; a route
+   * answers it 409 IDEMPOTENCY_CONFLICT (ADR 0005, layer 3). Leave it
+   * out for a call that is made once.
    */
   idempotencyKey?: string | null
 }
@@ -89,8 +88,6 @@ export type CreateWithdrawalInput = CreateTransferContext &
 
 export interface CreateTransferResult {
   transfer: Transfer
-  /** True when a transfer under this key was already there. */
-  replayed: boolean
 }
 
 const invalid = (path: string, message: string) =>
@@ -109,16 +106,16 @@ interface NewTransfer extends CreateTransferContext {
 }
 
 /**
- * The row, or the one that is already there under the same key. A
- * transfer found under the key has to be the same request. Anything
- * else is the key being used twice.
+ * The row. A second row under the same customer and key fails on
+ * `transfers_idempotency_key`: the request came before and its
+ * idempotency record has gone, so the key is spent. defineRoute
+ * answers that unique violation 409 IDEMPOTENCY_CONFLICT.
  */
 async function insertTransfer(
   tx: Tx,
   input: NewTransfer,
   asset: TransferAsset
-): Promise<CreateTransferResult> {
-  const key = input.idempotencyKey ?? null
+): Promise<Transfer> {
   const [inserted] = await tx
     .insert(transfers)
     .values({
@@ -130,44 +127,12 @@ async function insertTransfer(
       state: machineFor(input.kind).initial,
       fundingSourceId: input.fundingSourceId,
       destinationId: input.destinationId,
-      idempotencyKey: key,
+      idempotencyKey: input.idempotencyKey ?? null,
       createdAt: input.now,
       updatedAt: input.now,
     })
-    // The one unique rule besides the id is the key of the customer
-    .onConflictDoNothing()
     .returning()
-  if (inserted) return { transfer: inserted, replayed: false }
-
-  const [existing] =
-    key === null
-      ? []
-      : await tx
-          .select()
-          .from(transfers)
-          .where(
-            and(
-              eq(transfers.customerId, input.customerId),
-              eq(transfers.idempotencyKey, key)
-            )
-          )
-  if (!existing) throw new Error('The transfer could not be written')
-  const same =
-    existing.kind === input.kind &&
-    existing.rail === input.rail &&
-    existing.asset === asset &&
-    existing.amount === input.amount &&
-    existing.fundingSourceId === input.fundingSourceId &&
-    existing.destinationId === input.destinationId
-  if (!same) {
-    throw new ApiProblem({
-      status: 409,
-      code: IDEMPOTENCY_ERROR_CODES.conflict,
-      detail:
-        'This idempotency key was used for a different request. Use a new key.',
-    })
-  }
-  return { transfer: existing, replayed: true }
+  return inserted
 }
 
 async function createTransfer(
@@ -196,9 +161,7 @@ async function createTransfer(
   // In a savepoint: a refusal below leaves nothing of the transfer in
   // the caller's transaction, whatever the caller does next
   return tx.transaction(async (savepoint) => {
-    const result = await insertTransfer(savepoint, input, asset)
-    if (result.replayed) return result
-    const { transfer } = result
+    const transfer = await insertTransfer(savepoint, input, asset)
 
     if (transfer.kind === 'withdrawal') {
       // The amount is set aside now, in the transaction of the
@@ -244,7 +207,7 @@ async function createTransfer(
       savepoint,
       transferCreatedEvent(transfer.id, { requestId: input.requestId })
     )
-    return result
+    return { transfer }
   })
 }
 

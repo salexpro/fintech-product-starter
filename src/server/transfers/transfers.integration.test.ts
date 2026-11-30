@@ -25,6 +25,7 @@ import { TRANSFER_REASONS } from '~domain/transfers/reasons'
 import { MAX_STATUS_CHECKS } from '~domain/transfers/schedule'
 import { overrideScreening } from '~server/compliance/screening'
 import { withTx } from '~server/db/client'
+import { isIdempotencyKeyViolation } from '~server/db/errors'
 import {
   auditLog,
   ledgerBalances,
@@ -133,6 +134,9 @@ async function makeDue(transferId: string) {
       )
     )
 }
+
+const transfersOf = (customerId: string) =>
+  t.db.select().from(transfers).where(eq(transfers.customerId, customerId))
 
 const rowOf = async (transferId: string): Promise<Transfer> =>
   (await t.db.select().from(transfers).where(eq(transfers.id, transferId)))[0]
@@ -619,11 +623,11 @@ describe('a withdrawal', () => {
     const customer = await createTestCustomer(t)
     await fundTestCustomer(t, customer.id, 100_00n)
     const key = crypto.randomUUID()
-    const once = (): Promise<CreateTransferResult> =>
+    const once = (amount = 30_00n): Promise<CreateTransferResult> =>
       withTx(t.db, (tx) =>
         createWithdrawal(tx, {
           customerId: customer.id,
-          amount: 30_00n,
+          amount,
           fundingSourceId: 'fs_demo_savings',
           actor: jordan,
           now: clock,
@@ -631,23 +635,22 @@ describe('a withdrawal', () => {
         })
       )
 
-    const [first, second] = await Promise.all([once(), once()])
-    expect(second.transfer.id).toBe(first.transfer.id)
-    expect([first.replayed, second.replayed].sort()).toEqual([false, true])
+    // The second waits on the key's unique index, then fails on it:
+    // a route answers that 409 IDEMPOTENCY_CONFLICT (ADR 0005, layer 3)
+    const results = await Promise.allSettled([once(), once()])
+    expect(results.map((result) => result.status).sort()).toEqual([
+      'fulfilled',
+      'rejected',
+    ])
+    const failed = results.find((result) => result.status === 'rejected')
+    expect(isIdempotencyKeyViolation(failed?.reason)).toBe(true)
+    expect(await transfersOf(customer.id)).toHaveLength(1)
     expect((await usdOf(customer.id)).locked).toBe(30_00n)
 
-    await expect(
-      withTx(t.db, (tx) =>
-        createWithdrawal(tx, {
-          customerId: customer.id,
-          amount: 31_00n,
-          fundingSourceId: 'fs_demo_savings',
-          actor: jordan,
-          now: clock,
-          idempotencyKey: key,
-        })
-      )
-    ).rejects.toMatchObject({ status: 409, code: 'IDEMPOTENCY_CONFLICT' })
+    // Another request under the same key fails the same way
+    const other = await once(31_00n).catch((error: unknown) => error)
+    expect(isIdempotencyKeyViolation(other)).toBe(true)
+    expect(await transfersOf(customer.id)).toHaveLength(1)
   })
 
   it('gives the money back when the provider refuses the payout', async () => {
