@@ -1,6 +1,6 @@
 import 'server-only'
 
-import { and, desc, eq, sql } from 'drizzle-orm'
+import { and, desc, eq, inArray, sql } from 'drizzle-orm'
 
 import { getAsset } from '~domain/money/assets'
 import { formatDecimal } from '~domain/money/decimal'
@@ -29,7 +29,7 @@ import {
   type TransferRail,
 } from '~domain/transfers/transfer'
 import type { Executor, Tx } from '~server/db/client'
-import { transfers } from '~server/db/schema'
+import { transfers, withdrawalDestinations } from '~server/db/schema'
 import { timelineOf } from '~server/transitions/record'
 import { toTimeline } from '~server/transitions/timeline'
 
@@ -58,11 +58,23 @@ export interface TransferView {
   final: boolean
   failureCode: TransferFailureCode | null
   fundingSource: FundingSource | null
+  /** The address of a send on chain. */
+  destination: { id: string; label: string; address: string } | null
   createdAt: string
   completedAt: string | null
 }
 
-export function transferView(transfer: Transfer): TransferView {
+/** What a view shows of the address a send went to. */
+export interface DestinationRef {
+  id: string
+  label: string
+  address: string
+}
+
+export function transferView(
+  transfer: Transfer,
+  destination: DestinationRef | null = null
+): TransferView {
   const asset = getAsset(transfer.asset)
   const state = displayStateOf(transfer)
   const source = transfer.fundingSourceId
@@ -91,9 +103,52 @@ export function transferView(transfer: Transfer): TransferView {
           accountEnding: source.accountEnding,
         }
       : null,
+    destination:
+      destination && destination.id === transfer.destinationId
+        ? {
+            id: destination.id,
+            label: destination.label,
+            address: destination.address,
+          }
+        : null,
     createdAt: transfer.createdAt.toISOString(),
     completedAt: transfer.completedAt?.toISOString() ?? null,
   }
+}
+
+/**
+ * The views of some transfers, with the address of each send on chain
+ * read in one query.
+ */
+export async function transferViews(
+  db: Executor,
+  list: readonly Transfer[]
+): Promise<TransferView[]> {
+  const ids = [
+    ...new Set(
+      list.flatMap((transfer) =>
+        transfer.destinationId ? [transfer.destinationId] : []
+      )
+    ),
+  ]
+  const destinations =
+    ids.length === 0
+      ? []
+      : await db
+          .select({
+            id: withdrawalDestinations.id,
+            label: withdrawalDestinations.label,
+            address: withdrawalDestinations.address,
+          })
+          .from(withdrawalDestinations)
+          .where(inArray(withdrawalDestinations.id, ids))
+  const byId = new Map(destinations.map((row) => [row.id, row]))
+  return list.map((transfer) =>
+    transferView(
+      transfer,
+      transfer.destinationId ? (byId.get(transfer.destinationId) ?? null) : null
+    )
+  )
 }
 
 /**

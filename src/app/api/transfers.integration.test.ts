@@ -9,6 +9,14 @@ import {
   it,
 } from 'vitest'
 
+import {
+  depositInitiated,
+  depositSettled,
+  mintConfirmed,
+  mintLocked,
+  mintReserved,
+  mintSubmitted,
+} from '~domain/ledger/templates'
 import { IDEMPOTENCY_KEY_HEADER } from '~lib/api/idempotency'
 import type { Problem } from '~lib/api/problem'
 import { setRoles } from '~server/authz/roles'
@@ -23,7 +31,7 @@ import {
 } from '~server/db/schema'
 import type { RouteContext } from '~server/http/define-route'
 import { setRouteRuntime } from '~server/http/runtime'
-import { customerBalances, health } from '~server/ledger'
+import { customerBalances, health, post } from '~server/ledger'
 import { runBackgroundWork } from '~server/work/run'
 import {
   createTestAuth,
@@ -37,6 +45,11 @@ import { fundTestCustomer } from '~test/setup/test-customer'
 import { createTestDb, type TestDb } from '~test/setup/test-db'
 
 import { POST as createDeposit } from './v1/deposits/route'
+import { DELETE as removeDestination } from './v1/destinations/[destinationId]/route'
+import {
+  GET as listDestinations,
+  POST as addDestination,
+} from './v1/destinations/route'
 import { GET as listFundingSources } from './v1/funding-sources/route'
 import { POST as verifyStepUp } from './v1/step-up/verify/route'
 import { GET as getTransfer } from './v1/transfers/[transferId]/route'
@@ -134,7 +147,7 @@ interface CallOptions {
 
 function call(
   handler: Handler,
-  method: 'GET' | 'POST',
+  method: 'GET' | 'POST' | 'DELETE',
   path: string,
   options: CallOptions
 ) {
@@ -142,7 +155,7 @@ function call(
   if (options.body !== undefined) {
     headers.set('content-type', 'application/json')
   }
-  if (method === 'POST') {
+  if (method !== 'GET') {
     headers.set(IDEMPOTENCY_KEY_HEADER, options.key ?? crypto.randomUUID())
   }
   const url = new URL(`${TEST_ORIGIN}${path}`)
@@ -236,6 +249,26 @@ const transfersOf = (customerId: string) =>
 
 const checking = 'fs_demo_checking'
 
+/** ACUSD for a customer, minted from dollars as the product does. */
+async function fundAcusdFor(who: Person, cents: bigint) {
+  const reference = `test_mint_${crypto.randomUUID()}`
+  const customerId = who.customerId!
+  const deposit = { transferId: reference, customerId, amount: cents }
+  const mint = { conversionId: reference, customerId, usdAmount: cents }
+  await withTx(t.db, async (tx) => {
+    for (const journal of [
+      depositInitiated(deposit),
+      depositSettled(deposit),
+      mintLocked(mint),
+      mintReserved(mint),
+      mintSubmitted(mint),
+      mintConfirmed(mint),
+    ]) {
+      await post(tx, journal)
+    }
+  })
+}
+
 describe('POST /api/v1/deposits', () => {
   it('answers 201 with a transfer that is processing, and nothing else', async () => {
     const jordan = await person()
@@ -261,6 +294,7 @@ describe('POST /api/v1/deposits', () => {
         bankName: expect.any(String),
         accountEnding: expect.stringMatching(/^\d{4}$/),
       },
+      destination: null,
       createdAt: clock.toISOString(),
       completedAt: null,
     })
@@ -598,5 +632,128 @@ describe('GET /api/v1/funding-sources', () => {
       'fs_demo_checking',
       'fs_demo_savings',
     ])
+  })
+})
+
+describe('the addresses of a customer', () => {
+  const address = `0x${'5e'.repeat(20)}`
+
+  const add = (who: Person, body: unknown, key?: string) =>
+    call(addDestination, 'POST', '/api/v1/destinations', {
+      cookie: who.cookie,
+      body,
+      key,
+    })
+
+  const listOf = async (who: Person) => {
+    const response = await call(
+      listDestinations,
+      'GET',
+      '/api/v1/destinations',
+      {
+        cookie: who.cookie,
+      }
+    )
+    expect(response.status).toBe(200)
+    return (await response.json()) as {
+      destinations: { id: string; usable: boolean; usableAfter: string }[]
+      coolOffHours: number
+    }
+  }
+
+  it('adds one behind step-up, in a cool-off of a day, and refuses a send to it until then', async () => {
+    const jordan = await person()
+    const key = crypto.randomUUID()
+    const body = {
+      label: 'My wallet',
+      address: address.toUpperCase().replace('0X', '0x'),
+    }
+
+    const challenged = await add(jordan, body, key)
+    expect(await problemOf(challenged)).toMatchObject({
+      code: 'STEP_UP_REQUIRED',
+      scope: 'destination:add',
+    })
+
+    await verify(jordan, 'destination:add')
+    const added = await add(jordan, body, key)
+    expect(added.status).toBe(201)
+    const { destination } = (await added.json()) as {
+      destination: {
+        id: string
+        address: string
+        usable: boolean
+        usableAfter: string
+      }
+    }
+    expect(destination).toMatchObject({ address, usable: false })
+    expect(new Date(destination.usableAfter).getTime()).toBe(
+      clock.getTime() + 24 * 3_600_000
+    )
+    expect(await listOf(jordan)).toEqual({
+      destinations: [expect.objectContaining({ id: destination.id })],
+      coolOffHours: 24,
+    })
+
+    // A send to it is refused with a code of its own, and the grant
+    // for the withdrawal is kept
+    await fundAcusdFor(jordan, 50_00n)
+    await verify(jordan, 'withdrawal:create')
+    const refused = await withdraw(jordan, {
+      amount: '10.000000',
+      destinationId: destination.id,
+    })
+    expect(refused.status).toBe(409)
+    expect((await problemOf(refused)).code).toBe('DESTINATION_COOLING_OFF')
+    expect(await transfersOf(jordan.customerId!)).toEqual([])
+  })
+
+  it('refuses an address that is not one, and the same address twice', async () => {
+    const jordan = await person()
+    await verify(jordan, 'destination:add')
+    const bad = await add(jordan, { label: 'Mine', address: '0x1234' })
+    expect(bad.status).toBe(422)
+    expect((await problemOf(bad)).errors).toEqual([
+      {
+        path: 'address',
+        message:
+          'An address is 0x followed by 40 characters from 0 to 9 and a to f.',
+      },
+    ])
+
+    expect((await add(jordan, { label: 'Mine', address })).status).toBe(201)
+    const twice = await add(jordan, { label: 'Again', address })
+    expect(twice.status).toBe(409)
+    expect((await problemOf(twice)).code).toBe('DESTINATION_EXISTS')
+  })
+
+  it('takes one off the list, and answers 404 for an address of someone else', async () => {
+    const jordan = await person()
+    const other = await person()
+    await verify(jordan, 'destination:add')
+    const { destination } = (await (
+      await add(jordan, { label: 'Mine', address })
+    ).json()) as { destination: { id: string } }
+
+    const removeAs = (who: Person) =>
+      call(
+        removeDestination,
+        'DELETE',
+        `/api/v1/destinations/${destination.id}`,
+        { cookie: who.cookie, params: { destinationId: destination.id } }
+      )
+
+    const notTheirs = await removeAs(other)
+    expect(notTheirs.status).toBe(404)
+
+    const removed = await removeAs(jordan)
+    expect(removed.status).toBe(200)
+    expect(
+      ((await removed.json()) as { destination: { removedAt: string } })
+        .destination.removedAt
+    ).toBe(clock.toISOString())
+    expect((await listOf(jordan)).destinations).toEqual([])
+    // Removing it again changes nothing
+    expect((await removeAs(jordan)).status).toBe(200)
   })
 })

@@ -28,6 +28,7 @@ import { post } from '~server/ledger/post'
 import { append } from '~server/outbox/append'
 import { recordTransition } from '~server/transitions/record'
 
+import { usableDestination } from './destinations'
 import { lockJournal, type MoveActor, type Transfer } from './moves'
 
 /**
@@ -68,10 +69,23 @@ export interface CreateDepositInput extends CreateTransferContext {
   fundingSourceId: string
 }
 
-export interface CreateWithdrawalInput extends CreateTransferContext {
-  /** The linked bank account to pay out to, by its id. */
-  fundingSourceId: string
-}
+/**
+ * A withdrawal goes to one of two places: dollars to a linked bank
+ * account, or ACUSD to an address on the customer's list.
+ */
+export type CreateWithdrawalInput = CreateTransferContext &
+  (
+    | {
+        /** The linked bank account to pay out to, by its id. */
+        fundingSourceId: string
+        destinationId?: never
+      }
+    | {
+        /** The address to send ACUSD to, by its id. */
+        destinationId: string
+        fundingSourceId?: never
+      }
+  )
 
 export interface CreateTransferResult {
   transfer: Transfer
@@ -90,7 +104,8 @@ const invalid = (path: string, message: string) =>
 interface NewTransfer extends CreateTransferContext {
   kind: TransferKind
   rail: TransferRail
-  fundingSourceId: string
+  fundingSourceId: string | null
+  destinationId: string | null
 }
 
 /**
@@ -114,6 +129,7 @@ async function insertTransfer(
       amount: input.amount,
       state: machineFor(input.kind).initial,
       fundingSourceId: input.fundingSourceId,
+      destinationId: input.destinationId,
       idempotencyKey: key,
       createdAt: input.now,
       updatedAt: input.now,
@@ -141,7 +157,8 @@ async function insertTransfer(
     existing.rail === input.rail &&
     existing.asset === asset &&
     existing.amount === input.amount &&
-    existing.fundingSourceId === input.fundingSourceId
+    existing.fundingSourceId === input.fundingSourceId &&
+    existing.destinationId === input.destinationId
   if (!same) {
     throw new ApiProblem({
       status: 409,
@@ -162,8 +179,18 @@ async function createTransfer(
 
   const amount = checkTransferAmount(input.kind, asset, input.amount)
   if (!amount.ok) throw invalid('amount', amount.message)
-  if (!findFundingSource(input.fundingSourceId)) {
-    throw invalid('fundingSourceId', 'Choose one of your linked accounts.')
+  if (input.rail === 'bank') {
+    if (!input.fundingSourceId || !findFundingSource(input.fundingSourceId)) {
+      throw invalid('fundingSourceId', 'Choose one of your linked accounts.')
+    }
+  } else {
+    // On the list, not removed, and past its cool-off. Locked against
+    // removal until this transaction ends.
+    await usableDestination(tx, {
+      customerId: input.customerId,
+      destinationId: input.destinationId ?? '',
+      now: input.now,
+    })
   }
 
   // In a savepoint: a refusal below leaves nothing of the transfer in
@@ -210,6 +237,7 @@ async function createTransfer(
         asset,
         amount: formatDecimal(transfer.amount, scale),
         fundingSourceId: transfer.fundingSourceId,
+        destinationId: transfer.destinationId,
       },
     })
     await append(
@@ -232,19 +260,44 @@ export function createDeposit(
   tx: Tx,
   input: CreateDepositInput
 ): Promise<CreateTransferResult> {
-  return createTransfer(tx, { ...input, kind: 'deposit', rail: 'bank' })
+  return createTransfer(tx, {
+    ...input,
+    kind: 'deposit',
+    rail: 'bank',
+    destinationId: null,
+  })
 }
 
 /**
- * A withdrawal to a linked bank account, in dollars. It starts as
- * `created` with the amount locked.
+ * A withdrawal: dollars to a linked bank account, or ACUSD to an
+ * address on the customer's list. It starts as `created` with the
+ * amount locked.
  *
- * @throws ApiProblem 422 as createDeposit, and 409 INSUFFICIENT_FUNDS
- * when the customer does not have the amount available
+ * @throws ApiProblem 422 as createDeposit, 409 INSUFFICIENT_FUNDS when
+ * the customer does not have the amount available, and 409
+ * DESTINATION_COOLING_OFF for an address still in its cool-off
  */
 export function createWithdrawal(
   tx: Tx,
   input: CreateWithdrawalInput
 ): Promise<CreateTransferResult> {
-  return createTransfer(tx, { ...input, kind: 'withdrawal', rail: 'bank' })
+  const { fundingSourceId, destinationId, ...context } = input
+  return createTransfer(
+    tx,
+    destinationId === undefined
+      ? {
+          ...context,
+          kind: 'withdrawal',
+          rail: 'bank',
+          fundingSourceId: fundingSourceId ?? null,
+          destinationId: null,
+        }
+      : {
+          ...context,
+          kind: 'withdrawal',
+          rail: 'chain',
+          fundingSourceId: null,
+          destinationId,
+        }
+  )
 }

@@ -5,7 +5,7 @@ import { defineRoute } from '~server/http/define-route'
 import {
   createDeposit,
   isTransferClosed,
-  transferView,
+  transferViews,
 } from '~server/transfers'
 import { idempotencyKeyOf, readAmount } from '~server/transfers/request'
 import { kickBackgroundWork } from '~server/work'
@@ -32,7 +32,7 @@ export const POST = defineRoute(createDepositContract, {
   kickBackgroundWork()
   return {
     status: 201,
-    body: { transfer: transferView(transfer) },
+    body: { transfer: (await transferViews(tx, [transfer]))[0] },
     resource: { type: 'transfer', id: transfer.id },
   }
 })

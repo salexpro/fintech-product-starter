@@ -7,7 +7,7 @@ import {
   decodeCursor,
   isMovingByItself,
   listTransfers,
-  transferView,
+  transferViews,
 } from '~server/transfers'
 import { kickBackgroundWork } from '~server/work'
 
@@ -39,7 +39,7 @@ export const GET = defineRoute(listTransfersContract)(async ({
   return {
     status: 200,
     body: {
-      transfers: page.transfers.map(transferView),
+      transfers: await transferViews(db, page.transfers),
       nextCursor: page.nextCursor,
     },
   }

@@ -7,7 +7,7 @@ import {
   isMovingByItself,
   transferOfCustomer,
   transferTimeline,
-  transferView,
+  transferViews,
 } from '~server/transfers'
 import { kickBackgroundWork } from '~server/work'
 
@@ -32,7 +32,7 @@ export const GET = defineRoute(getTransferContract)(async ({
   return {
     status: 200,
     body: {
-      transfer: transferView(transfer),
+      transfer: (await transferViews(db, [transfer]))[0],
       timeline: await transferTimeline(db, transfer),
     },
   }

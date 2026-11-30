@@ -2,6 +2,7 @@ import 'server-only'
 
 import { z } from 'zod'
 
+import { DESTINATION_KINDS } from '~domain/transfers/destinations'
 import { TRANSFER_DISPLAY_STATES } from '~domain/transfers/display'
 import { TRANSFER_FAILURE_CODES } from '~domain/transfers/failure'
 import {
@@ -18,6 +19,7 @@ import {
   decimalAmountSchema,
   ineligibleProblems,
   timelineEntrySchema,
+  versionSchema,
 } from './shared'
 
 // Deposits and withdrawals. docs/flows has the story of each.
@@ -38,6 +40,43 @@ const fundingSourceSchema = z
     id: 'FundingSource',
     description:
       'A bank account of the customer that is linked to the platform. A deposit comes from one and a bank withdrawal goes to one.',
+  })
+
+const destinationRefSchema = z
+  .object({
+    id: z.uuid(),
+    label: z.string(),
+    address: z.string().meta({
+      description: '0x and 40 hexadecimal characters, in lower case.',
+    }),
+  })
+  .meta({
+    id: 'DestinationRef',
+    description: 'The address a send on chain went to.',
+  })
+
+const destinationSchema = z
+  .object({
+    id: z.uuid(),
+    kind: z.enum(DESTINATION_KINDS),
+    label: z.string().meta({ description: 'What the customer calls it.' }),
+    address: z.string().meta({
+      description: '0x and 40 hexadecimal characters, in lower case.',
+    }),
+    usableAfter: z.iso.datetime().meta({
+      description:
+        'When the cool-off of a new address ends. No withdrawal goes to it before this.',
+    }),
+    usable: z.boolean().meta({
+      description: 'Whether a withdrawal can go to it now.',
+    }),
+    removedAt: z.iso.datetime().nullable(),
+    version: versionSchema,
+    createdAt: z.iso.datetime(),
+  })
+  .meta({
+    id: 'Destination',
+    description: 'An address outside the platform the customer sends ACUSD to.',
   })
 
 const transferSchema = z
@@ -64,6 +103,9 @@ const transferSchema = z
     }),
     fundingSource: fundingSourceSchema.nullable().meta({
       description: 'The linked bank account of a bank transfer.',
+    }),
+    destination: destinationRefSchema.nullable().meta({
+      description: 'The address of a send on chain.',
     }),
     createdAt: z.iso.datetime(),
     completedAt: z.iso.datetime().nullable().meta({
@@ -136,9 +178,9 @@ export const createWithdrawalContract = defineContract({
   operationId: 'createWithdrawal',
   method: 'POST',
   path: '/api/v1/withdrawals',
-  summary: 'Withdraw dollars to a linked bank account',
+  summary: 'Withdraw dollars to a bank account, or ACUSD to an address',
   description:
-    "Starts a bank transfer out. The amount is locked in the same transaction, so it cannot be spent twice, and the answer is a transfer that is `processing`. Each withdrawal needs a verification of its own: the grant for `withdrawal:create` covers one. An amount outside the limits of one withdrawal, and a funding source that is not one of the customer's, are answered 422 with the field in `errors`.",
+    "Starts a transfer out: dollars to a linked bank account with `fundingSourceId`, or ACUSD to an address on the customer's list with `destinationId`. The amount is in the asset of that choice, and is locked in the same transaction, so it cannot be spent twice. The answer is a transfer that is `processing`. Each withdrawal needs a verification of its own: the grant for `withdrawal:create` covers one. An amount outside the limits of one withdrawal, and an account or an address that is not one of the customer's, are answered 422 with the field in `errors`.",
   tag: 'Transfers',
   auth: 'session',
   permission: null,
@@ -147,14 +189,26 @@ export const createWithdrawalContract = defineContract({
   resource: 'transfer',
   rateLimit: { limit: 30, windowSeconds: 60 },
   request: {
-    body: z.object({
-      amount: decimalAmountSchema,
-      fundingSourceId: z.string().min(1).max(64),
-    }),
+    body: z.union([
+      z.strictObject({
+        amount: decimalAmountSchema.meta({ description: 'In dollars.' }),
+        fundingSourceId: z.string().min(1).max(64),
+      }),
+      z.strictObject({
+        amount: decimalAmountSchema.meta({ description: 'In ACUSD.' }),
+        destinationId: z.uuid(),
+      }),
+    ]),
   },
   responses: transferCreated,
   problems: [
     ...ineligibleProblems('withdraw'),
+    {
+      status: 409,
+      code: TRANSFER_ERROR_CODES.destination_cooling_off,
+      description:
+        'The address was added too recently. `detail` says from when it can be used.',
+    },
     {
       status: 409,
       code: TRANSFER_ERROR_CODES.insufficient_funds,
@@ -234,6 +288,104 @@ export const getTransferContract = defineContract({
       status: 404,
       code: API_ERROR_CODES.not_found,
       description: 'The customer has no transfer with this id.',
+    },
+  ],
+})
+
+export const listDestinationsContract = defineContract({
+  operationId: 'listDestinations',
+  method: 'GET',
+  path: '/api/v1/destinations',
+  summary: 'The addresses the customer can send ACUSD to',
+  description:
+    'Oldest first. A removed address is left out. A new one cannot be used until its cool-off has passed: `usable` says whether it can be now.',
+  tag: 'Transfers',
+  auth: 'session',
+  permission: null,
+  stepUp: null,
+  idempotent: false,
+  resource: null,
+  rateLimit: { limit: 120, windowSeconds: 60 },
+  request: {},
+  responses: {
+    200: {
+      description: 'The addresses, and the cool-off a new one waits.',
+      body: z.object({
+        destinations: z.array(destinationSchema),
+        coolOffHours: z.int().min(0).meta({
+          description: 'How long a new address waits before it can be used.',
+        }),
+      }),
+    },
+  },
+  problems: [customerRequiredProblem],
+})
+
+export const addDestinationContract = defineContract({
+  operationId: 'addDestination',
+  method: 'POST',
+  path: '/api/v1/destinations',
+  summary: 'Add an address to send ACUSD to',
+  description:
+    'Needs a fresh verification for `destination:add`. The address can be used once its cool-off has passed. A label or an address that is not one is answered 422 with the field in `errors`.',
+  tag: 'Transfers',
+  auth: 'session',
+  permission: null,
+  stepUp: 'destination:add',
+  idempotent: true,
+  resource: null,
+  rateLimit: { limit: 10, windowSeconds: 60 },
+  request: {
+    body: z.object({
+      label: z.string().max(200),
+      address: z.string().max(200),
+    }),
+  },
+  responses: {
+    201: {
+      description: 'The address was added, and is in its cool-off.',
+      body: z.object({ destination: destinationSchema }),
+    },
+  },
+  problems: [
+    ...ineligibleProblems('withdraw'),
+    {
+      status: 409,
+      code: TRANSFER_ERROR_CODES.destination_exists,
+      description: 'The address is on the list already.',
+    },
+  ],
+})
+
+export const removeDestinationContract = defineContract({
+  operationId: 'removeDestination',
+  method: 'DELETE',
+  path: '/api/v1/destinations/{destinationId}',
+  summary: 'Take an address off the list',
+  description:
+    'No new withdrawal can go to it. One already under way still goes. Removing an address that is gone already changes nothing.',
+  tag: 'Transfers',
+  auth: 'session',
+  permission: null,
+  stepUp: null,
+  idempotent: true,
+  resource: null,
+  rateLimit: { limit: 30, windowSeconds: 60 },
+  request: {
+    params: z.object({ destinationId: z.uuid() }),
+  },
+  responses: {
+    200: {
+      description: 'The address, removed.',
+      body: z.object({ destination: destinationSchema }),
+    },
+  },
+  problems: [
+    customerRequiredProblem,
+    {
+      status: 404,
+      code: API_ERROR_CODES.not_found,
+      description: 'The customer has no address with this id.',
     },
   ],
 })

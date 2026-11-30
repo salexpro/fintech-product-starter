@@ -5,7 +5,7 @@ import { defineRoute } from '~server/http/define-route'
 import {
   createWithdrawal,
   isTransferClosed,
-  transferView,
+  transferViews,
 } from '~server/transfers'
 import { idempotencyKeyOf, readAmount } from '~server/transfers/request'
 import { kickBackgroundWork } from '~server/work'
@@ -18,22 +18,35 @@ export const POST = defineRoute(createWithdrawalContract, {
   const tx = db as Tx
   const customer = await requireCapability(tx, session, 'withdraw')
 
-  const { transfer } = await createWithdrawal(tx, {
+  const context = {
     customerId: customer.id,
-    amount: readAmount(body.amount, 'USD'),
-    fundingSourceId: body.fundingSourceId,
-    actor: { type: 'user', id: session.user.id },
+    actor: { type: 'user', id: session.user.id } as const,
     requestId,
     now,
     idempotencyKey: idempotencyKeyOf(request),
-  })
+  }
+  // Dollars to a linked bank account, or ACUSD to an address
+  const { transfer } = await createWithdrawal(
+    tx,
+    'destinationId' in body
+      ? {
+          ...context,
+          amount: readAmount(body.amount, 'ACUSD'),
+          destinationId: body.destinationId,
+        }
+      : {
+          ...context,
+          amount: readAmount(body.amount, 'USD'),
+          fundingSourceId: body.fundingSourceId,
+        }
+  )
 
   // Screening and the payout run in the handlers of the event, after
   // the commit. The answer says `processing`, never more.
   kickBackgroundWork()
   return {
     status: 201,
-    body: { transfer: transferView(transfer) },
+    body: { transfer: (await transferViews(tx, [transfer]))[0] },
     resource: { type: 'transfer', id: transfer.id },
   }
 })

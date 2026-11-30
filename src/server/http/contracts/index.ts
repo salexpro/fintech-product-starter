@@ -20,11 +20,14 @@ import {
   getVersionContract,
 } from './system'
 import {
+  addDestinationContract,
   createDepositContract,
   createWithdrawalContract,
   getTransferContract,
+  listDestinationsContract,
   listFundingSourcesContract,
   listTransfersContract,
+  removeDestinationContract,
 } from './transfers'
 
 export * from './balances'
@@ -55,6 +58,9 @@ export const contracts: readonly RouteContract[] = [
   createWithdrawalContract,
   listTransfersContract,
   getTransferContract,
+  listDestinationsContract,
+  addDestinationContract,
+  removeDestinationContract,
   listUsersContract,
   assignRolesContract,
   runCronTickContract,

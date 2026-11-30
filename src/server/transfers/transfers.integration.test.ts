@@ -11,6 +11,14 @@ import {
 
 import { screeningEvent } from '~domain/compliance/screening'
 import { customerAccountCode } from '~domain/ledger/accounts'
+import {
+  depositInitiated,
+  depositSettled,
+  mintConfirmed,
+  mintLocked,
+  mintReserved,
+  mintSubmitted,
+} from '~domain/ledger/templates'
 import { DEFAULT_MAX_ATTEMPTS } from '~domain/outbox/events'
 import { failureCodeOf } from '~domain/transfers/failure'
 import { TRANSFER_REASONS } from '~domain/transfers/reasons'
@@ -25,7 +33,7 @@ import {
   transfers,
 } from '~server/db/schema'
 import { setRouteRuntime } from '~server/http/runtime'
-import { balanceOf, customerBalances, health } from '~server/ledger'
+import { balanceOf, customerBalances, health, post } from '~server/ledger'
 import { append } from '~server/outbox/append'
 import { railsProvider } from '~server/providers/rails'
 import { runBackgroundWork } from '~server/work/run'
@@ -37,9 +45,15 @@ import {
   createWithdrawal,
   type CreateTransferResult,
 } from './create'
+import { addDestination, removeDestination } from './destinations'
 import { onScreeningReleased } from './handlers'
 import type { Transfer } from './moves'
-import { isTransferClosed, transferTimeline, transferView } from './read'
+import {
+  isTransferClosed,
+  transferTimeline,
+  transferView,
+  transferViews,
+} from './read'
 
 // A deposit and a withdrawal from the request to the end, through the
 // real outbox, the real sweepers and the mock bank. The app's clock is
@@ -781,5 +795,236 @@ describe('the ledger behind a customer', () => {
     expect(
       await balanceOf(t.db, customerAccountCode(one.id), 'USD', 'available')
     ).toBe(15_00n)
+  })
+})
+
+/** Gives a customer ACUSD the way the product does: dollars in, then a mint. */
+async function fundAcusd(customerId: string, cents: bigint) {
+  const reference = `test_mint_${crypto.randomUUID()}`
+  const deposit = { transferId: reference, customerId, amount: cents }
+  const mint = { conversionId: reference, customerId, usdAmount: cents }
+  await withTx(t.db, async (tx) => {
+    for (const journal of [
+      depositInitiated(deposit),
+      depositSettled(deposit),
+      mintLocked(mint),
+      mintReserved(mint),
+      mintSubmitted(mint),
+      mintConfirmed(mint),
+    ]) {
+      await post(tx, journal)
+    }
+  })
+}
+
+async function acusdOf(customerId: string) {
+  const acusd = (await customerBalances(t.db, customerId)).find(
+    (balance) => balance.asset.code === 'ACUSD'
+  )
+  return { available: acusd?.available ?? 0n, locked: acusd?.locked ?? 0n }
+}
+
+let addressCount = 0
+/** An address on the customer's list, usable at once unless told otherwise. */
+async function anAddress(customerId: string, coolOffHours = 0) {
+  addressCount += 1
+  const address = `0x${addressCount.toString(16).padStart(40, '7')}`
+  return withTx(t.db, (tx) =>
+    addDestination(tx, {
+      customerId,
+      label: `Wallet ${addressCount}`,
+      address,
+      actor: jordan,
+      now: clock,
+      coolOffHours,
+    })
+  )
+}
+
+function sendTo(customerId: string, destinationId: string, units: bigint) {
+  return withTx(t.db, (tx) =>
+    createWithdrawal(tx, {
+      customerId,
+      amount: units,
+      destinationId,
+      actor: jordan,
+      now: clock,
+    })
+  )
+}
+
+describe('a withdrawal to an address', () => {
+  it('locks ACUSD, is screened, sent to the network and confirmed', async () => {
+    const customer = await createTestCustomer(t)
+    await fundAcusd(customer.id, 100_00n)
+    const destination = await anAddress(customer.id)
+    const supplyBefore = await balanceOf(
+      t.db,
+      'plat:external',
+      'ACUSD',
+      'circulation'
+    )
+
+    const { transfer: created } = await sendTo(
+      customer.id,
+      destination.id,
+      25_500000n
+    )
+    expect(created).toMatchObject({
+      rail: 'chain',
+      asset: 'ACUSD',
+      destinationId: destination.id,
+      fundingSourceId: null,
+    })
+    expect(await acusdOf(customer.id)).toEqual({
+      available: 74_500000n,
+      locked: 25_500000n,
+    })
+
+    await work()
+    const submitted = await rowOf(created.id)
+    expect(submitted.state).toBe('submitted')
+    expect(submitted.providerReference).toMatch(/^0x[0-9a-f]{64}$/)
+
+    const settled = await driveUntil(created.id, inState('settled'))
+    // A send on the network is final: nothing is watched after it
+    expect(settled.nextAttemptAt).toBeNull()
+    expect(await acusdOf(customer.id)).toEqual({
+      available: 74_500000n,
+      locked: 0n,
+    })
+    expect(await balanceOf(t.db, 'plat:external', 'ACUSD', 'circulation')).toBe(
+      supplyBefore + 25_500000n
+    )
+
+    const [view] = await transferViews(t.db, [settled])
+    expect(view).toMatchObject({
+      state: 'completed',
+      amount: '25.500000',
+      fundingSource: null,
+      destination: {
+        id: destination.id,
+        label: destination.label,
+        address: destination.address,
+      },
+    })
+    const timeline = await transferTimeline(t.db, settled)
+    expect(timeline.map((entry) => entry.title)).toEqual([
+      'Withdrawal requested',
+      'Sent to the network',
+      'Confirmed',
+    ])
+  })
+
+  it('gives the tokens back when the send fails on the network', async () => {
+    const customer = await createTestCustomer(t)
+    await fundAcusd(customer.id, 50_00n)
+    const destination = await anAddress(customer.id)
+    const { transfer } = await sendTo(customer.id, destination.id, 25_130000n)
+
+    const failed = await driveUntil(transfer.id, inState('failed'))
+    expect(failed.failureReason).toBe('SEND_FAILED_ON_NETWORK')
+    expect(await acusdOf(customer.id)).toEqual({
+      available: 50_000000n,
+      locked: 0n,
+    })
+    expect(transferView(failed)).toMatchObject({
+      state: 'failed',
+      failureCode: 'NOT_COMPLETED',
+    })
+  })
+
+  it('is refused with a code of its own while the address is in its cool-off', async () => {
+    const customer = await createTestCustomer(t)
+    await fundAcusd(customer.id, 50_00n)
+    const destination = await anAddress(customer.id, 24)
+
+    await expect(
+      sendTo(customer.id, destination.id, 10_000000n)
+    ).rejects.toMatchObject({
+      status: 409,
+      code: 'DESTINATION_COOLING_OFF',
+    })
+    expect(await acusdOf(customer.id)).toEqual({
+      available: 50_000000n,
+      locked: 0n,
+    })
+
+    // A day later it goes through
+    advance(24 * 3600)
+    const { transfer } = await sendTo(customer.id, destination.id, 10_000000n)
+    expect(transfer.state).toBe('created')
+  })
+
+  it("refuses an address that was removed, or that is someone else's", async () => {
+    const customer = await createTestCustomer(t)
+    const other = await createTestCustomer(t)
+    await fundAcusd(customer.id, 50_00n)
+    const removed = await anAddress(customer.id)
+    await withTx(t.db, (tx) =>
+      removeDestination(tx, {
+        customerId: customer.id,
+        destinationId: removed.id,
+        actor: jordan,
+        now: clock,
+      })
+    )
+    const theirs = await anAddress(other.id)
+
+    for (const destinationId of [removed.id, theirs.id]) {
+      await expect(
+        sendTo(customer.id, destinationId, 10_000000n)
+      ).rejects.toMatchObject({
+        status: 422,
+        errors: [{ path: 'destinationId' }],
+      })
+    }
+  })
+
+  it('keeps an address on the list once, and lets it be added again after it was removed', async () => {
+    const customer = await createTestCustomer(t)
+    const first = await anAddress(customer.id)
+    const again = () =>
+      withTx(t.db, (tx) =>
+        addDestination(tx, {
+          customerId: customer.id,
+          label: 'The same one',
+          address: first.address.toUpperCase().replace('0X', '0x'),
+          actor: jordan,
+          now: clock,
+        })
+      )
+    await expect(again()).rejects.toMatchObject({
+      status: 409,
+      code: 'DESTINATION_EXISTS',
+    })
+
+    await withTx(t.db, (tx) =>
+      removeDestination(tx, {
+        customerId: customer.id,
+        destinationId: first.id,
+        actor: jordan,
+        now: clock,
+      })
+    )
+    const back = await again()
+    expect(back.id).not.toBe(first.id)
+    expect(back.usableAfter.getTime()).toBeGreaterThan(clock.getTime())
+  })
+
+  it('is parked with the tokens still locked when the custodian stays down', async () => {
+    const customer = await createTestCustomer(t)
+    await fundAcusd(customer.id, 50_00n)
+    const destination = await anAddress(customer.id)
+    const { transfer } = await sendTo(customer.id, destination.id, 25_170000n)
+
+    const parked = await driveUntil(transfer.id, inState('parked'))
+    expect(parked.failureReason).toBe(
+      TRANSFER_REASONS.provider_retries_exhausted
+    )
+    expect(await acusdOf(customer.id)).toEqual({
+      available: 24_830000n,
+      locked: 25_170000n,
+    })
   })
 })

@@ -1,6 +1,11 @@
 import 'server-only'
 
+import { eq } from 'drizzle-orm'
+
 import type { CounterpartyKind } from '~domain/compliance/screening'
+import type { Executor } from '~server/db/client'
+import { withdrawalDestinations } from '~server/db/schema'
+import { custodyProvider } from '~server/providers/custody'
 import { railsProvider } from '~server/providers/rails'
 
 import type { Transfer } from './moves'
@@ -50,8 +55,60 @@ function bankProvider(transfer: Transfer): TransferProvider {
   }
 }
 
+/**
+ * A send of ACUSD to an address. The address is read from the
+ * destination row, which is never deleted and whose address never
+ * changes, so it is the one the customer chose even if they have
+ * removed it from their list since.
+ */
+async function chainProvider(
+  db: Executor,
+  transfer: Transfer
+): Promise<TransferProvider> {
+  const { destinationId } = transfer
+  if (!destinationId) {
+    // The table's CHECK does not let this row exist
+    throw new Error(`Transfer ${transfer.id} on chain names no destination`)
+  }
+  const [destination] = await db
+    .select({ address: withdrawalDestinations.address })
+    .from(withdrawalDestinations)
+    .where(eq(withdrawalDestinations.id, destinationId))
+  if (!destination) {
+    throw new Error(`Transfer ${transfer.id} names a destination that is gone`)
+  }
+  const { address } = destination
+  return {
+    counterparty: { kind: 'chain_address', reference: address },
+    submit: ({ key, now }) =>
+      custodyProvider.get().send({
+        key,
+        transferId: transfer.id,
+        asset: 'ACUSD',
+        amount: transfer.amount,
+        address,
+        now,
+      }),
+    async status(reference, now) {
+      const send = await custodyProvider.get().getSend(reference, now)
+      switch (send.status) {
+        case 'pending':
+          return { status: 'pending' }
+        case 'confirmed':
+          return { status: 'settled' }
+        case 'failed':
+          return { status: 'failed', reason: send.reason }
+      }
+    },
+  }
+}
+
 /** The provider that carries a transfer, by its rail. */
-export function providerOf(transfer: Transfer): TransferProvider {
-  if (transfer.rail === 'bank') return bankProvider(transfer)
-  throw new Error(`Transfers by ${transfer.rail} are not offered yet`)
+export async function providerOf(
+  db: Executor,
+  transfer: Transfer
+): Promise<TransferProvider> {
+  return transfer.rail === 'bank'
+    ? bankProvider(transfer)
+    : chainProvider(db, transfer)
 }

@@ -110,6 +110,7 @@ export function transfer(patch: Partial<ApiTransfer> = {}): ApiTransfer {
     final: false,
     failureCode: null,
     fundingSource: { ...FUNDING_SOURCES[0] },
+    destination: null,
     createdAt: '2026-03-01T10:00:00.000Z',
     completedAt: null,
     ...patch,

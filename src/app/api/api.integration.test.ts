@@ -54,6 +54,11 @@ import { POST as assignRoles } from './ops/v1/users/[userId]/roles/route'
 import { GET as listUsers } from './ops/v1/users/route'
 import { GET as listBalances } from './v1/balances/route'
 import { POST as createDeposit } from './v1/deposits/route'
+import { DELETE as removeDestination } from './v1/destinations/[destinationId]/route'
+import {
+  GET as listDestinations,
+  POST as addDestination,
+} from './v1/destinations/route'
 import { GET as listFundingSources } from './v1/funding-sources/route'
 import { GET as getCapabilities } from './v1/me/capabilities/route'
 import { GET as getMe } from './v1/me/route'
@@ -87,6 +92,9 @@ const handlers: Record<string, Handler> = {
   createWithdrawal,
   listTransfers,
   getTransfer,
+  listDestinations,
+  addDestination,
+  removeDestination,
 }
 
 let t: TestDb
@@ -124,9 +132,12 @@ interface Person {
 }
 
 /** A signed-in user with an authenticator and the given roles. */
-async function person(roles: Role[] = []): Promise<Person> {
+async function person(roles: Role[] = [], name?: string): Promise<Person> {
   const totpSecret = `api-test-${crypto.randomUUID()}`
-  const user = await createTestUser(testAuth, t, { totpSecret })
+  const user = await createTestUser(testAuth, t, {
+    totpSecret,
+    ...(name ? { name } : {}),
+  })
   if (roles.length > 0) {
     await withTx(t.db, (tx) =>
       setRoles(tx, { userId: user.id, roles, grantedBy: 'test' })
@@ -222,6 +233,13 @@ const samples: Record<string, (target: Person) => CallOptions> = {
   listTransfers: () => ({}),
   getTransfer: () => ({
     params: { transferId: '00000000-0000-4000-8000-000000000000' },
+  }),
+  listDestinations: () => ({}),
+  addDestination: () => ({
+    body: { label: 'My wallet', address: `0x${'ab'.repeat(20)}` },
+  }),
+  removeDestination: () => ({
+    params: { destinationId: '00000000-0000-4000-8000-000000000000' },
   }),
 }
 
@@ -1324,8 +1342,10 @@ describe('POST /api/ops/v1/users/{userId}/roles', () => {
 
 describe('GET /api/ops/v1/users', () => {
   it('lists users with their roles', async () => {
-    const auditor = await person(['auditor'])
-    const customer = await person(['customer'])
+    // The list holds the first 200 by name, and this file makes more
+    // users than that: these two sort first
+    const auditor = await person(['auditor'], 'Aaron Auditor')
+    const customer = await person(['customer'], 'Aaron Customer')
     const response = await call('listUsers', { cookie: auditor.cookie })
     const { users } = (await response.json()) as {
       users: { id: string; roles: Role[]; twoFactorEnabled: boolean }[]

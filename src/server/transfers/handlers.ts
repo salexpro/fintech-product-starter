@@ -119,9 +119,10 @@ async function submitToProvider(
   event: OutboxEvent
 ): Promise<void> {
   const now = clock()
+  const provider = await providerOf(tx, transfer)
   let reference: string
   try {
-    ;({ reference } = await providerOf(transfer).submit({
+    ;({ reference } = await provider.submit({
       key: event.eventId,
       now,
     }))
@@ -172,7 +173,7 @@ async function screenWithdrawal(
       direction: 'out',
       asset: transfer.asset as 'USD' | 'ACUSD',
       amount: transfer.amount,
-      counterparty: providerOf(transfer).counterparty,
+      counterparty: (await providerOf(tx, transfer)).counterparty,
     },
     { actor: { type: 'system' }, requestId }
   )
@@ -287,9 +288,10 @@ export const onStatusDue: OutboxHandler = async (tx, event) => {
   const now = clock()
   const settled = transfer.state === 'settled'
 
+  const provider = await providerOf(tx, transfer)
   let status
   try {
-    status = await providerOf(transfer).status(transfer.providerReference, now)
+    status = await provider.status(transfer.providerReference, now)
   } catch (error) {
     const failure = classifyProviderError(error)
     if (failure.retryable && !(settled && isLastAttempt(event))) {

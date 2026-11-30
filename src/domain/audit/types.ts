@@ -62,6 +62,8 @@ export const AUDIT_ACTIONS = [
   'outbox.event.dead',
   'outbox.event.requeued',
   'system.switch.changed',
+  'transfers.destination.added',
+  'transfers.destination.removed',
   'transfers.transfer.created',
   'transfers.transfer.parked',
 ] as const
@@ -78,6 +80,7 @@ export const AUDIT_ENTITY_TYPES = [
   'system_switch',
   'transfer',
   'user',
+  'withdrawal_destination',
 ] as const
 export type AuditEntityType = (typeof AUDIT_ENTITY_TYPES)[number]
 
