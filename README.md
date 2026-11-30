@@ -181,7 +181,8 @@ Run it locally (see the quickstart), then:
 5. As Sam Patel, open `/app/onboarding`, answer the questions and send
    them. Finish the sandbox identity check by picking an outcome, and
    watch the page move on by itself. Pick "Approve" and Sam can move
-   money.
+   money. A withdrawal also asks for a code from the authenticator app
+   of step 3.
 
 As Jordan Lee, `/app` shows your balances. They are empty until money
 comes in through a deposit (below). To skip the wait, give a persona a

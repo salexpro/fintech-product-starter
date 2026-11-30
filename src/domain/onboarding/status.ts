@@ -152,7 +152,7 @@ export const ONBOARDING_STATUS_COPY: Record<
   approved: {
     label: 'Verified',
     title: 'Your identity is verified',
-    body: 'You can now deposit, withdraw, trade and convert.',
+    body: 'You can now move money. Withdrawals also ask for a code from an authenticator app.',
     action: null,
     tone: 'success',
   },

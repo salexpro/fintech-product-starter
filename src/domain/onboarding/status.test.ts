@@ -178,6 +178,14 @@ describe('the copy for each status', () => {
     expect(ONBOARDING_STATUS_COPY.expired.action?.kind).toBe('start_again')
   })
 
+  it('promises a verified customer nothing that still needs a second factor', () => {
+    // A withdrawal asks for a code, and a customer without an
+    // authenticator app cannot give one
+    const { body } = ONBOARDING_STATUS_COPY.approved
+    expect(body).not.toMatch(/can now [^.]*withdraw/i)
+    expect(body).toMatch(/Withdrawals also ask for a code/)
+  })
+
   it('offers no way on after a decline that is final', () => {
     expect(ONBOARDING_STATUS_COPY.declined_final.action).toBeNull()
     expect(ONBOARDING_STATUS_COPY.declined_final.body).toMatch(/support/)
