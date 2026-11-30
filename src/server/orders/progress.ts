@@ -26,6 +26,7 @@ import { post } from '~server/ledger/post'
 import type { OutboxEvent } from '~server/outbox/handlers'
 import { brokerProvider, type BrokerOrder } from '~server/providers/broker'
 import { classifyProviderError } from '~server/providers/errors'
+import { providerKey } from '~server/providers/key'
 import { recordTransition } from '~server/transitions/record'
 
 import { ORDER_AGGREGATE } from './events'
@@ -305,8 +306,10 @@ export async function applyBrokerOrder(
 /**
  * `order.created`: hands the order to the broker.
  *
- * The event id is the broker's idempotency key, so a run that called
- * the broker and then crashed gets the same order back on its retry.
+ * The broker's idempotency key is `order-submit:<orderId>`
+ * (providerKey): the order and the step, never the event. A run that
+ * called the broker and then crashed, retried or requeued under any
+ * event, gets the same order back instead of placing a second one.
  * A failure worth another try is thrown for the outbox to retry. A
  * final refusal rejects the order and gives everything back.
  */
@@ -319,7 +322,7 @@ export async function submitOrder(tx: Tx, event: OutboxEvent): Promise<void> {
   let ref: string
   try {
     ;({ ref } = await brokerProvider.get().placeOrder({
-      key: event.eventId,
+      key: providerKey('order-submit', order.id),
       orderId: order.id,
       symbol: order.symbol,
       side: order.side,
@@ -393,7 +396,9 @@ export async function pollOrder(tx: Tx, event: OutboxEvent): Promise<void> {
  * order may end filled, or cancelled with a part filled.
  *
  * The events of an order run in order, so this one comes after the
- * order was submitted. Every failure is thrown, as for a poll.
+ * order was submitted. Every failure is thrown, as for a poll. The key
+ * is `order-cancel:<orderId>`, the same for any event that runs it and
+ * for the end of a market order's time: an order is cancelled once.
  */
 export async function cancelOrderAtBroker(
   tx: Tx,
@@ -408,7 +413,7 @@ export async function cancelOrderAtBroker(
   }
   const report = await brokerProvider.get().cancelOrder({
     ref: order.providerRef,
-    key: event.eventId,
+    key: providerKey('order-cancel', order.id),
     now: getRouteRuntime().now(),
   })
   await applyBrokerOrder(tx, order, report)
@@ -420,7 +425,8 @@ export async function cancelOrderAtBroker(
  * of it or none yet. The sweeper appends it. It asks the broker to
  * cancel the rest and takes in the answer, as a customer's cancel
  * does: a fill that came first stands, and the rest of the lock comes
- * back. Every failure is thrown, as for a poll.
+ * back. Every failure is thrown, as for a poll. The key is the cancel's,
+ * `order-cancel:<orderId>`.
  */
 export async function endMarketOrder(
   tx: Tx,
@@ -430,7 +436,7 @@ export async function endMarketOrder(
   if (!order || !isAtBroker(order.state) || !order.providerRef) return
   const report = await brokerProvider.get().cancelOrder({
     ref: order.providerRef,
-    key: event.eventId,
+    key: providerKey('order-cancel', order.id),
     now: getRouteRuntime().now(),
   })
   await applyBrokerOrder(tx, order, report, {

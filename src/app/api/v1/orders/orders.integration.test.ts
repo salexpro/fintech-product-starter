@@ -49,6 +49,13 @@ import {
   type BrokerOrderStatus,
   type BrokerPort,
 } from '~server/providers/broker'
+import { withTx } from '~server/db/client'
+import {
+  cancelOrderAtBroker,
+  endMarketOrder,
+  submitOrder,
+} from '~server/orders/progress'
+import type { OutboxEvent, OutboxHandler } from '~server/outbox/handlers'
 import { requeueDead } from '~server/outbox/requeue'
 import { runBackgroundWork } from '~server/work/run'
 import {
@@ -1110,6 +1117,128 @@ describe('the end of polling', () => {
     })
     await work()
     expect((await show(who, order.id)).order.state).toBe('filled')
+  })
+})
+
+describe('a step run again under another event', () => {
+  /** An event of the order, with an id of its own each time. */
+  const eventFor = (orderId: string, type: string): OutboxEvent => ({
+    id: 0n,
+    eventId: crypto.randomUUID(),
+    aggregateType: 'order',
+    aggregateId: orderId,
+    type,
+    payload: { orderId },
+    attempt: 1,
+    createdAt: clock,
+  })
+
+  /**
+   * Runs a handler as a run that called the broker and then crashed
+   * before it committed, then again under a new event, as a requeue or
+   * a resume would.
+   */
+  async function crashThenRunAgain(
+    handler: OutboxHandler,
+    orderId: string,
+    type: string
+  ) {
+    await expect(
+      withTx(t.db, async (tx) => {
+        await handler(tx, eventFor(orderId, type))
+        throw new Error('crashed after the call')
+      })
+    ).rejects.toThrow('crashed after the call')
+    await withTx(t.db, (tx) => handler(tx, eventFor(orderId, type)))
+  }
+
+  /** The mock broker, with the keys it was called with written down. */
+  function countingBroker() {
+    const real = createMockBroker({ delaySeconds: () => DELAY_SECONDS })
+    const keys = { place: [] as string[], cancel: [] as string[] }
+    brokerProvider.override({
+      ...real,
+      placeOrder: (input) => {
+        keys.place.push(input.key)
+        return real.placeOrder(input)
+      },
+      cancelOrder: (input) => {
+        keys.cancel.push(input.key)
+        return real.cancelOrder(input)
+      },
+    })
+    return keys
+  }
+
+  it('hands the order to the broker once, under a key of the order and the step', async () => {
+    const keys = countingBroker()
+    const who = await trader(1_000_00n)
+    const order = await placed(who, {
+      symbol: 'ACME',
+      side: 'buy',
+      type: 'market',
+      quantity: '1',
+    })
+    await crashThenRunAgain(submitOrder, order.id, 'order.created')
+    expect(keys.place).toEqual([
+      `order-submit:${order.id}`,
+      `order-submit:${order.id}`,
+    ])
+    expect((await show(who, order.id)).order.state).toBe('submitted')
+
+    await work()
+    await advance(DELAY_SECONDS + 5)
+    expect((await show(who, order.id)).order.state).toBe('filled')
+  })
+
+  it('asks the broker to cancel once, under a key of the order and the step', async () => {
+    const keys = countingBroker()
+    const who = await trader(1_000_00n)
+    const order = await placed(who, {
+      symbol: 'NOVA',
+      side: 'buy',
+      type: 'limit',
+      quantity: '1',
+      limitPrice: priceText(priceBand('NOVA').low - 1n),
+    })
+    await work()
+    expect((await cancel(who, order.id)).status).toBe(202)
+    await crashThenRunAgain(
+      cancelOrderAtBroker,
+      order.id,
+      'order.cancel_requested'
+    )
+    // The end of a market order's time is the same step: a cancel
+    expect(keys.cancel).toEqual([
+      `order-cancel:${order.id}`,
+      `order-cancel:${order.id}`,
+    ])
+    expect((await show(who, order.id)).order.state).toBe('cancelled')
+    // The cancel event the route appended finds the order ended
+    await work()
+  })
+
+  it('ends a market order at the broker under the cancel key', async () => {
+    const keys = countingBroker()
+    const who = await trader(1_000_00n)
+    const order = await placed(who, {
+      symbol: 'ORBT',
+      side: 'buy',
+      type: 'market',
+      quantity: '2.77',
+    })
+    await work()
+    await advance(DELAY_SECONDS + 5)
+    expect((await show(who, order.id)).order.state).toBe('partially_filled')
+    await crashThenRunAgain(endMarketOrder, order.id, 'order.time_ended')
+    expect(keys.cancel).toEqual([
+      `order-cancel:${order.id}`,
+      `order-cancel:${order.id}`,
+    ])
+    expect((await show(who, order.id)).order).toMatchObject({
+      state: 'cancelled',
+      reasonCode: 'MARKET_TIME_ENDED',
+    })
   })
 })
 

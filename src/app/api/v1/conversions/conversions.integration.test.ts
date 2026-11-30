@@ -29,6 +29,9 @@ import type { RouteContext } from '~server/http/define-route'
 import { setRouteRuntime } from '~server/http/runtime'
 import { balanceOf, customerBalances } from '~server/ledger/balances'
 import { health } from '~server/ledger/health'
+import { submitConversion } from '~server/conversions/progress'
+import { withTx } from '~server/db/client'
+import type { OutboxEvent } from '~server/outbox/handlers'
 import { requeueDead } from '~server/outbox/requeue'
 import { PROVIDER_ERROR_CODES, ProviderError } from '~server/providers/errors'
 import {
@@ -521,6 +524,64 @@ describe('failures', () => {
     expect((await show(who, conversion.id)).conversion.state).toBe('confirmed')
     expect(await visibleTotal(who)).toBe(owed)
   })
+})
+
+describe('a step run again under another event', () => {
+  it.each(['mint', 'burn'] as const)(
+    'sends a %s to the issuer once, under a key of the conversion and the step',
+    async (direction) => {
+      const who = await holder(100_00n)
+      if (direction === 'burn') {
+        await converted(who, { direction: 'mint', amount: '50' })
+        await work()
+        await advance(DELAY_SECONDS + 5)
+      }
+      const real = mockIssuer()
+      const keys: string[] = []
+      issuerProvider.override({
+        ...real,
+        mint: (input) => {
+          keys.push(input.key)
+          return real.mint(input)
+        },
+        burn: (input) => {
+          keys.push(input.key)
+          return real.burn(input)
+        },
+      })
+      const conversion = await converted(who, { direction, amount: '30' })
+      const eventFor = (): OutboxEvent => ({
+        id: 0n,
+        eventId: crypto.randomUUID(),
+        aggregateType: 'conversion',
+        aggregateId: conversion.id,
+        type: 'conversion.created',
+        payload: { conversionId: conversion.id },
+        attempt: 1,
+        createdAt: clock,
+      })
+
+      // A run that called the issuer and crashed before it committed,
+      // then the same step under a new event, as a requeue would
+      await expect(
+        withTx(t.db, async (tx) => {
+          await submitConversion(tx, eventFor())
+          throw new Error('crashed after the call')
+        })
+      ).rejects.toThrow('crashed after the call')
+      await withTx(t.db, (tx) => submitConversion(tx, eventFor()))
+      expect(keys).toEqual([
+        `${direction}:${conversion.id}`,
+        `${direction}:${conversion.id}`,
+      ])
+
+      await work()
+      await advance(DELAY_SECONDS + 5)
+      expect((await show(who, conversion.id)).conversion.state).toBe(
+        'confirmed'
+      )
+    }
+  )
 })
 
 describe('a poll that died', () => {

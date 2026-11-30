@@ -88,7 +88,7 @@ POST /api/v1/conversions
   201 with the conversion, locked
 
 conversion.created handler           (outbox, under the conversion's lock)
-  issuer.mint or issuer.burn, key = event id
+  issuer.mint or issuer.burn, key = mint:<id> or burn:<id>
   accepted: post reserve and submit, submitted, next_attempt_at set
   refused for good: revert the lock, failed
   retryable failure: throw, the money stays locked, the outbox retries
@@ -104,6 +104,12 @@ conversion.poll handler
   confirmed: post confirm, confirmed
   failed: revert submit, reserve and lock, failed
 ```
+
+The issuer's idempotency key names the conversion and the step, never
+the event (`providerKey` in `src/server/providers/key.ts`):
+`mint:<conversionId>` or `burn:<conversionId>`. A retry, or a requeue
+under a new event, reaches the same request at the issuer, so nothing
+is minted or burned twice.
 
 Every handler locks the row `FOR UPDATE` and returns quietly when the
 conversion has moved past its step. A poll that keeps failing is thrown

@@ -28,6 +28,7 @@ import { post } from '~server/ledger/post'
 import type { OutboxEvent } from '~server/outbox/handlers'
 import { classifyProviderError } from '~server/providers/errors'
 import { issuerProvider } from '~server/providers/issuer'
+import { providerKey } from '~server/providers/key'
 import { recordTransition } from '~server/transitions/record'
 
 import { CONVERSION_AGGREGATE } from './events'
@@ -132,8 +133,11 @@ async function fail(
 }
 
 /**
- * `conversion.created`: sends the conversion to the issuer, with the
- * event id as the issuer's idempotency key.
+ * `conversion.created`: sends the conversion to the issuer. The
+ * issuer's idempotency key is `mint:<conversionId>` or
+ * `burn:<conversionId>` (providerKey): the conversion and the step,
+ * never the event, so a retry or a requeue under any event reaches the
+ * same request at the issuer instead of minting or burning twice.
  *
  * - Accepted: reserve and submit are posted together, and the
  *   conversion is `submitted`.
@@ -151,7 +155,7 @@ export async function submitConversion(
   const now = getRouteRuntime().now()
   const issuer = issuerProvider.get()
   const request = {
-    key: event.eventId,
+    key: providerKey(conversion.direction, conversion.id),
     conversionId: conversion.id,
     usdAmount: conversion.usdAmount,
     now,

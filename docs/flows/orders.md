@@ -136,7 +136,7 @@ POST /api/v1/orders
   201 with the order, created
 
 order.created handler                (outbox, under the order's lock)
-  broker.placeOrder, key = event id
+  broker.placeOrder, key = order-submit:<orderId>
   submitted, next_attempt_at set     or rejected and released, on a final refusal
 
 orders.poll sweeper                  (each run of background work)
@@ -159,17 +159,24 @@ POST /api/v1/orders/{orderId}/cancel
   202 with the order, cancelling
 
 order.cancel_requested handler
-  broker.cancelOrder, key = event id
+  broker.cancelOrder, key = order-cancel:<orderId>
   the same as a poll: a fill that came first stands
 
 order.time_ended handler
-  broker.cancelOrder, key = event id
+  broker.cancelOrder, key = order-cancel:<orderId>
   the same as a cancel, with the reason MARKET_TIME_ENDED
 ```
 
 - Every handler locks the order row `FOR UPDATE` and returns quietly
   when the order has already moved past its step, because an event can
   be delivered again.
+- The broker's idempotency key names the order and the step, never the
+  event (`providerKey` in `src/server/providers/key.ts`):
+  `order-submit:<orderId>` to place it and `order-cancel:<orderId>` to
+  cancel it, whether the customer asked or its time ended. A run that
+  called the broker and crashed, a retry, or a requeue under a new
+  event reaches the same outside order, so nothing is placed or
+  cancelled twice.
 - The events of one order run one at a time and in order, so a cancel
   reaches the broker after the order did.
 - A broker failure marked retryable is thrown, and the outbox retries
