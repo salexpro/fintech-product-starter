@@ -273,16 +273,23 @@ export const onTransferCleared: TransferHandler = async (tx, event, run) => {
  * The held transfer a screening decision is for, locked, or null when
  * the transfer is no longer held. A decision can arrive more than once,
  * and the other decision may have run first: either way there is
- * nothing left to do. A decision for another hold than the one that
- * stopped the transfer is a bug on one side of the seam, and throws.
+ * nothing left to do.
+ *
+ * The state is read before the payload. A decision for a transfer that
+ * is no longer held changes nothing, whatever it carries, so a payload
+ * that cannot be read must not make its event die: a dead event would
+ * hold back every later event of the transfer, its status checks
+ * among them. For a transfer that is still held, a payload that cannot
+ * be read, or a decision for another hold than the one that stopped
+ * it, is a bug on one side of the seam, and throws.
  */
 async function heldTransferOf(
   tx: Tx,
   event: OutboxEvent
 ): Promise<{ transfer: Transfer; holdId: string } | null> {
-  const { holdId } = screeningEventPayload(event.payload)
   const transfer = await lockedTransferOf(tx, event)
   if (transfer.state !== 'held') return null
+  const { holdId } = screeningEventPayload(event.payload)
   if (transfer.holdId !== holdId) {
     throw new Error(
       `Transfer ${transfer.id} is held by another hold than ${holdId}`
@@ -440,6 +447,10 @@ export const onStatusDue: TransferHandler = async (tx, event, run) => {
  * the payout or ends with its lock undone.
  */
 export const onScreeningDecided: OutboxHandler = async (tx, event) => {
+  // The state first, as in heldTransferOf: a transfer that is no
+  // longer held has nothing to decide, whatever the payload holds
+  const transfer = await lockedTransferOf(tx, event)
+  if (transfer.state !== 'held') return
   const { resolution } = screeningEventPayload(event.payload)
   return resolution === 'released'
     ? onScreeningReleased(tx, event)

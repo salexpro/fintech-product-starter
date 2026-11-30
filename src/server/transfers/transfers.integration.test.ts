@@ -54,7 +54,11 @@ import {
   type CreateTransferResult,
 } from './create'
 import { addDestination, removeDestination } from './destinations'
-import { onScreeningReleased, registerTransferHandlers } from './handlers'
+import {
+  onScreeningDecided,
+  onScreeningReleased,
+  registerTransferHandlers,
+} from './handlers'
 import {
   lockTransfer,
   parkTransfer,
@@ -1076,6 +1080,68 @@ describe('a withdrawal', () => {
         })
       )
     ).rejects.toThrow(/another hold/)
+    expect((await rowOf(created.id)).state).toBe('held')
+  })
+})
+
+describe('a decision on a hold', () => {
+  /** A decision whose payload is not one, for the transfer given. */
+  const malformed = (transferId: string, payload: Record<string, unknown>) => {
+    const event = screeningEvent({
+      subject: { type: 'transfer', id: transferId },
+      holdId: 'hold_whatever',
+      resolution: 'released',
+    })
+    return { ...event, key: `bad:${crypto.randomUUID()}`, payload }
+  }
+
+  it('that is malformed changes nothing for a transfer no longer held, and holds nothing back', async () => {
+    const customer = await createTestCustomer(t)
+    await fundTestCustomer(t, customer.id, 100_00n)
+    const created = await withdraw(customer.id, 30_00n)
+    await work()
+    expect((await rowOf(created.id)).state).toBe('submitted')
+
+    await append(t.db, malformed(created.id, { resolution: 'released' }))
+    await append(t.db, malformed(created.id, { holdId: 7 }))
+    await work()
+
+    const events = await eventsOf(created.id)
+    expect(events.map((event) => event.status)).not.toContain('dead')
+    expect(
+      events.filter((event) => event.type === 'transfer.screening.decided')
+    ).toEqual([
+      expect.objectContaining({ status: 'done', attempts: 1 }),
+      expect.objectContaining({ status: 'done', attempts: 1 }),
+    ])
+    // The status checks go on, and the payout settles
+    const settled = await driveUntil(created.id, inState('settled'))
+    expect(settled.failureReason).toBeNull()
+  })
+
+  it('that is malformed still fails for a transfer that is held', async () => {
+    const customer = await createTestCustomer(t)
+    await fundTestCustomer(t, customer.id, 100_00n)
+    holdEverything('hold_the_real_one')
+    const created = await withdraw(customer.id, 10_00n)
+    await work()
+    expect((await rowOf(created.id)).state).toBe('held')
+
+    const bad = malformed(created.id, { resolution: 'released' })
+    await expect(
+      withTx(t.db, (tx) =>
+        onScreeningDecided(tx, {
+          id: 0n,
+          eventId: crypto.randomUUID(),
+          aggregateType: bad.aggregateType,
+          aggregateId: bad.aggregateId,
+          type: bad.type,
+          payload: bad.payload,
+          attempt: 1,
+          createdAt: clock,
+        })
+      )
+    ).rejects.toThrow(/id of its hold/)
     expect((await rowOf(created.id)).state).toBe('held')
   })
 })

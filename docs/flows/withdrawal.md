@@ -103,11 +103,16 @@ passes it on by the resolution:
 | `released` | `onScreeningReleased` | `held` to `submitting`, then the payout. A removed address fails it instead |
 | `rejected` | `onScreeningRejected` | `held` to `rejected`, the lock reverted                                     |
 
-Each reads the hold's id through `screeningEventPayload` and acts only
-on a transfer that is still `held` by that hold. A transfer that is no
-longer held does nothing, so a decision that arrives twice, or the
-other decision arriving later, changes nothing. A decision for another
-hold is a bug on one side of the seam and throws.
+Each locks the transfer first and acts only on one that is still
+`held`, by the hold the payload names. A transfer that is no longer
+held does nothing, so a decision that arrives twice, or the other
+decision arriving later, changes nothing. The state is read before the
+payload: a decision for a transfer that has moved on changes nothing
+whatever it carries, so even one that cannot be read never dies and
+never holds back the transfer's later events, such as its status
+checks. For a transfer that is still held, a payload that cannot be
+read, or a decision for another hold, is a bug on one side of the seam
+and throws.
 
 ### What the customer is told
 
