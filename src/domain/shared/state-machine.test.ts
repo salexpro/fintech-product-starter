@@ -173,6 +173,15 @@ describe('a definition that contradicts itself', () => {
       /b has no moves and is not terminal/,
     ],
     [
+      'a state whose only move is to itself',
+      {
+        states: ['a', 'b', 'stuck'],
+        transitions: { a: ['b', 'stuck'], b: ['b'], stuck: ['stuck'] },
+        terminal: [],
+      },
+      /b only leads to itself and is not terminal/,
+    ],
+    [
       'a state nothing leads to',
       {
         states: ['a', 'b', 'c', 'd'],
@@ -186,6 +195,29 @@ describe('a definition that contradicts itself', () => {
     expect(attempt).toThrow(message)
   })
 
+  it('accepts a state that can stay where it is and can also leave', () => {
+    const machine = defineStateMachine({
+      states: ['open', 'filling', 'filled'],
+      initial: 'open',
+      // A partial fill keeps the order where it is. A last one ends it.
+      transitions: { open: ['filling'], filling: ['filling', 'filled'] },
+      terminal: ['filled'],
+    })
+    expect(machine.canTransition('filling', 'filling')).toBe(true)
+    expect(machine.next('filling')).toEqual(['filling', 'filled'])
+  })
+
+  it('refuses a lone state that only loops, however it is declared', () => {
+    expect(() =>
+      defineStateMachine({
+        states: ['spinning'],
+        initial: 'spinning',
+        transitions: { spinning: ['spinning'] },
+        terminal: [],
+      })
+    ).toThrow(/spinning only leads to itself and is not terminal/)
+  })
+
   it('names the machine in the error', () => {
     expect(() =>
       defineStateMachine({ ...base, name: 'order', initial: 'z' })
@@ -197,7 +229,8 @@ describe('a definition that contradicts itself', () => {
  * A random machine that is sound by construction: states s0..sN, the
  * last `ends` of them terminal. The live states form a chain from s0,
  * and the last live state leads to every terminal one, so all can be
- * reached and every live state has a move.
+ * reached and every live state has a move to another state. A machine
+ * of one state is that state, terminal.
  */
 const machines = fc
   .record({
@@ -210,14 +243,18 @@ const machines = fc
   })
   .map(({ size, ends, extra }) => {
     const states = Array.from({ length: size }, (_, index) => `s${index}`)
-    const live = size - Math.min(ends, size - 1)
+    const live = size === 1 ? 0 : size - Math.min(ends, size - 1)
     const targets = states.map(() => new Set<number>())
     for (let index = 0; index < live - 1; index += 1) {
       targets[index].add(index + 1)
     }
-    for (let end = live; end < size; end += 1) targets[live - 1].add(end)
-    // With no terminal state the last one loops back, so it has a move
+    for (let end = live; end < size; end += 1) {
+      if (live > 0) targets[live - 1].add(end)
+    }
+    // With no terminal state the last one leads back to the first, so
+    // it has a move to another state too
     if (live === size) targets[live - 1].add(0)
+    // Any other move on top, a state to itself included
     for (const [from, to] of extra) {
       if (from < live && to < size) targets[from].add(to)
     }
@@ -266,6 +303,10 @@ describe('any sound machine', () => {
           )
           expect(machine.next(state).length === 0).toBe(
             machine.isTerminal(state)
+          )
+          // Leaving means reaching another state, not staying put
+          expect(machine.next(state).some((to) => to !== state)).toBe(
+            !machine.isTerminal(state)
           )
         }
       })

@@ -116,14 +116,22 @@ export function defineStateMachine<const State extends string>(
   const nextOf = (from: string) => moves.get(from) ?? none
 
   for (const state of states) {
-    const leaves = nextOf(state).length > 0
-    if (ends.has(state) && leaves) {
-      refuse(`${state} is terminal and still has moves`)
+    const targets = nextOf(state)
+    if (ends.has(state)) {
+      if (targets.length > 0) {
+        refuse(`${state} is terminal and still has moves`)
+      }
+      continue
     }
     // A state with no way out that is not declared terminal is either a
-    // forgotten transition or a forgotten entry in `terminal`
-    if (!ends.has(state) && !leaves) {
+    // forgotten transition or a forgotten entry in `terminal`. Staying
+    // where it is does not count as a way out: a record in a state that
+    // only leads to itself never leaves it.
+    if (targets.length === 0) {
       refuse(`${state} has no moves and is not terminal`)
+    }
+    if (targets.every((to) => to === state)) {
+      refuse(`${state} only leads to itself and is not terminal`)
     }
   }
 
