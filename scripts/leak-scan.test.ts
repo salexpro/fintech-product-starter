@@ -508,8 +508,37 @@ describe('leak scan', () => {
     })
 
     it('fails closed on a line it cannot read', () => {
-      commit('docs: add a readme', { 'README.md': 'Hello\n' })
-      expect(scan(['--pre-push'], 'refs/heads/main main\n').status).toBe(2)
+      const sha = commit('docs: add a readme', { 'README.md': 'Hello\n' })
+      for (const line of [
+        'refs/heads/main main\n',
+        // Four fields, but a name where an object id belongs
+        push('refs/heads/main', 'HEAD', 'refs/heads/main', ZERO),
+        push('refs/heads/main', sha, 'refs/heads/main', 'main'),
+      ])
+        expect(scan(['--pre-push'], line).status).toBe(2)
+    })
+
+    it('scans more, and does not fail, when the remote sha is not here', () => {
+      // After a forced push from another clone
+      const unknown = '1'.repeat(40)
+      const clean = commit('docs: add a readme', { 'README.md': 'Hello\n' })
+      expect(
+        scan(
+          ['--pre-push'],
+          push('refs/heads/main', clean, 'refs/heads/main', unknown)
+        ).status
+      ).toBe(0)
+
+      const added = commit('docs: add notes', { 'notes.md': 'quokka\n' })
+      const next = commit('docs: remove notes', { 'notes.md': null })
+      const { status, output } = scan(
+        ['--pre-push'],
+        push('refs/heads/main', next, 'refs/heads/main', unknown)
+      )
+      expect(status).toBe(1)
+      expect(output).toContain(
+        `rule #2 in notes.md:1 in commit ${short(added)}`
+      )
     })
   })
 
@@ -574,6 +603,22 @@ describe('leak scan', () => {
       expect(manual.status).toBe(1)
       expect(manual.output).toContain(
         `unapproved binary photo.png in commit ${short(added)}`
+      )
+    })
+
+    it('gates a binary in an older commit of a pushed range', () => {
+      const base = commit('chore: add the asset lock', {
+        'assets.lock.json': '{}\n',
+      })
+      const added = commit('feat: add a logo', { 'logo.png': image() })
+      const removed = commit('feat: remove the logo', { 'logo.png': null })
+      const { status, output } = scan(
+        ['--pre-push'],
+        push('refs/heads/main', removed, 'refs/heads/main', base)
+      )
+      expect(status).toBe(1)
+      expect(output).toContain(
+        `unapproved binary logo.png in commit ${short(added)}`
       )
     })
 
@@ -848,6 +893,24 @@ describe('leak scan', () => {
       expect(status).toBe(2)
       expect(output).toContain('is not a valid assets.lock.json')
       expect(output).not.toMatch(/zebra/i)
+    })
+
+    it('shows what git printed only when no rule matches it', () => {
+      commit('docs: add a readme', { 'README.md': 'Hello\n' })
+      // git diff-tree fails on this and prints the value. The git commands
+      // before it do not read it.
+      git('config', 'diff.renameLimit', 'zebra crossing')
+      const hidden = scan()
+      expect(hidden.status).toBe(2)
+      expect(hidden.output).toMatch(
+        /git diff-tree failed: \[redacted [0-9a-f]{12}\]/
+      )
+      expect(hidden.output).not.toMatch(/zebra/i)
+
+      git('config', 'diff.renameLimit', 'plenty')
+      const shown = scan()
+      expect(shown.status).toBe(2)
+      expect(shown.output).toContain('bad numeric config value')
     })
   })
 })
