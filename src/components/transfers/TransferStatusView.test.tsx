@@ -4,7 +4,14 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { balancesQueryKey } from '~components/balances/balances-query'
 import { IN_REVIEW_COPY } from '~domain/transfers/display'
 
-import { json, renderWith, seededClient, transfer } from './test-helpers'
+import {
+  address,
+  json,
+  problem,
+  renderWith,
+  seededClient,
+  transfer,
+} from './test-helpers'
 import {
   TRANSFER_POLL_MS,
   transferQueryOptions,
@@ -90,7 +97,9 @@ describe('TransferStatusView', () => {
     expect(
       screen.getByText('From your balance to an address outside the platform.')
     ).toBeInTheDocument()
-    expect(screen.getByText('My wallet, 0x5e5e...5e5e')).toBeInTheDocument()
+    // The whole address, not only a short form behind a hover title
+    expect(screen.getByText('My wallet')).toBeInTheDocument()
+    expect(screen.getByText(address)).toBeVisible()
     expect(document.body.textContent).not.toMatch(/bank account/)
   })
 
@@ -144,6 +153,25 @@ describe('TransferStatusView', () => {
       screen.getByText(/^The amount was taken back out of your balance\./)
     ).toBeInTheDocument()
     expect(screen.queryByText(/Nothing was added/)).not.toBeInTheDocument()
+  })
+
+  it('says plainly when there is no such transfer, and offers no retry', async () => {
+    fetchMock.mockImplementation(async () =>
+      problem(404, 'NOT_FOUND', {
+        detail: 'There is no transfer with this id.',
+      })
+    )
+    renderWith(<TransferStatusView transferId={id} />, seededClient())
+
+    expect(
+      await screen.findByText('There is no transfer with this id')
+    ).toBeInTheDocument()
+    expect(
+      screen.queryByRole('button', { name: /Try again/ })
+    ).not.toBeInTheDocument()
+    expect(
+      screen.getByRole('link', { name: 'See your transfers' })
+    ).toHaveAttribute('href', '/app/transfers')
   })
 
   it('tells a withdrawal refused after a review the same as any failure', () => {

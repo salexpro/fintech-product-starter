@@ -28,7 +28,7 @@ export default async function TransfersPage() {
       <TransferPageHeader
         back={false}
         title="Transfers"
-        description="Money in from your bank and out to it, newest first."
+        description="Money in from your bank, and out to your bank or to an address, newest first."
         actions={
           customer && (
             <div className="flex gap-2">

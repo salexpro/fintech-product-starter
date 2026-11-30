@@ -1,6 +1,7 @@
 'use client'
 
 import { useQuery, useQueryClient } from '@tanstack/react-query'
+import { SearchX } from 'lucide-react'
 import Link from 'next/link'
 import { useEffect } from 'react'
 
@@ -23,9 +24,8 @@ import {
   FAILURE_ACTION_LABELS,
   failureCopyFor,
 } from '~domain/transfers/failure'
-import { describeDestination } from '~domain/transfers/destinations'
 import { describeFundingSource } from '~domain/transfers/funding-sources'
-import { errorMessage } from '~lib/api/errors'
+import { errorMessage, isApiError } from '~lib/api/errors'
 
 import { displayOfAsset } from './transfer-form'
 import {
@@ -96,6 +96,9 @@ export function TransferStatusView({ transferId }: { transferId: string }) {
   })
   const transfer = query.data?.transfer
   const final = transfer?.final ?? false
+  // An id that names no transfer of this customer: trying again will
+  // not change that, so the page says so and offers the list instead
+  const notFound = isApiError(query.error) && query.error.status === 404
 
   useEffect(() => {
     if (final)
@@ -104,7 +107,15 @@ export function TransferStatusView({ transferId }: { transferId: string }) {
 
   return (
     <ContentState
-      status={query.isPending ? 'loading' : query.isError ? 'error' : 'ready'}
+      status={
+        query.isPending
+          ? 'loading'
+          : notFound
+            ? 'empty'
+            : query.isError
+              ? 'error'
+              : 'ready'
+      }
       minHeight="16rem"
       loadingLabel="Loading the transfer"
       loading={
@@ -114,6 +125,17 @@ export function TransferStatusView({ transferId }: { transferId: string }) {
           <Skeleton className="h-24 w-full" />
         </Card>
       }
+      empty={{
+        icon: <SearchX />,
+        title: 'There is no transfer with this id',
+        description:
+          'The link may be wrong, or the transfer is not one of yours.',
+        action: (
+          <Button asChild variant="outline" size="sm">
+            <Link href="/app/transfers">See your transfers</Link>
+          </Button>
+        ),
+      }}
       error={{
         title: 'This transfer did not load',
         description: errorMessage(
@@ -163,8 +185,13 @@ export function TransferStatusView({ transferId }: { transferId: string }) {
                 <InfoRow
                   label="To"
                   value={
-                    <span title={transfer.destination.address}>
-                      {describeDestination(transfer.destination)}
+                    // The whole address, so a person can check every
+                    // character of where the money went
+                    <span className="flex flex-col items-end gap-0.5">
+                      <span>{transfer.destination.label}</span>
+                      <span className="font-mono text-caption [overflow-wrap:anywhere] text-fg-muted">
+                        {transfer.destination.address}
+                      </span>
                     </span>
                   }
                 />

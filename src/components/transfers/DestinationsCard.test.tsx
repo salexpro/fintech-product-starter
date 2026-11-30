@@ -68,7 +68,8 @@ describe('DestinationsCard', () => {
     ])
     const items = screen.getAllByRole('listitem')
     expect(within(items[0]).getByText('Ready')).toBeInTheDocument()
-    expect(within(items[0]).getByText('0x5e5e...5e5e')).toBeInTheDocument()
+    // The whole address, not only a short form behind a hover title
+    expect(within(items[0]).getByText(address)).toBeVisible()
     expect(within(items[1]).getByText(/^From Mar 2, 2026/)).toBeInTheDocument()
     expect(
       screen.getByText(/A new address can be used 24 hours after you add it/)

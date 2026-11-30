@@ -19,7 +19,6 @@ import {
 } from '@acme/ui'
 import { ActionGate } from '~components/auth/ActionGate'
 import { useMe } from '~components/auth/use-me'
-import { shortAddress } from '~domain/transfers/destinations'
 import { api } from '~lib/api/client'
 import { errorMessage } from '~lib/api/errors'
 import {
@@ -80,11 +79,9 @@ function DestinationRow({ destination }: { destination: ApiDestination }) {
         <span className="text-body-sm font-medium text-fg">
           {destination.label}
         </span>
-        <span
-          className="font-mono text-caption text-fg-muted"
-          title={destination.address}
-        >
-          {shortAddress(destination.address)}
+        {/* The whole address, so a person can check every character */}
+        <span className="font-mono text-caption [overflow-wrap:anywhere] text-fg-muted">
+          {destination.address}
         </span>
       </span>
       <span className="flex flex-wrap items-center gap-3">
