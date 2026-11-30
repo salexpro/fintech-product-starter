@@ -26,6 +26,7 @@ export default async function CustomerLayout({
 
   const links = [
     { href: '/app', label: 'Overview', exact: true },
+    { href: '/app/transfers', label: 'Transfers' },
     { href: '/app/settings/security', label: 'Security' },
     ...(access.permissions.includes('ops:console:access')
       ? [{ href: '/ops', label: 'Ops console' }]
