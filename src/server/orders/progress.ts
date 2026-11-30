@@ -9,7 +9,7 @@ import {
   sellFilled,
   sellReleased,
 } from '~domain/ledger/templates'
-import { orderNotional } from '~domain/orders/limits'
+import { fillAmountFor, type PricedFill } from '~domain/orders/fills'
 import {
   isOrderFinal,
   ORDER_REASONS,
@@ -135,6 +135,10 @@ async function finish(
  * - A fill is a row in order_fills and a journal of its own, with the
  *   row's id as the reference. A fill the broker reports again is
  *   recognised by its id and skipped.
+ * - A fill's cents are what the order's fills so far come to, rounded
+ *   once, less what the earlier fills moved (fillAmountFor). So a buy
+ *   filled in many parts never costs more than its lock, and a fill
+ *   can move no cents and only its shares.
  * - A final answer ends the order and releases what is left.
  * - An answer that is not final moves the order to partially_filled
  *   once something has filled, and otherwise leaves it as it is.
@@ -154,9 +158,13 @@ export async function applyBrokerOrder(
   }
   const { id: orderId, customerId, symbol, side } = order
 
-  const known = new Set(
-    (await fillsOf(tx, orderId)).map((fill) => fill.providerFillId)
-  )
+  const earlier = await fillsOf(tx, orderId)
+  const known = new Set(earlier.map((fill) => fill.providerFillId))
+  // The exact parts so far, which the next fill's cents are worked out from
+  const priced: PricedFill[] = earlier.map(({ quantity, price }) => ({
+    quantity,
+    price,
+  }))
   let { filledQuantity, filledAmount } = order
   let newFills = 0
   for (const fill of report.fills) {
@@ -167,10 +175,12 @@ export async function applyBrokerOrder(
     if (filledQuantity + fill.quantity > order.quantity) {
       throw new Error(`The broker filled more than order ${orderId} asked for`)
     }
-    const amount = orderNotional(side, {
+    priced.push({ quantity: fill.quantity, price: fill.price })
+    const amount = fillAmountFor({
+      side,
       symbol,
-      quantity: fill.quantity,
-      price: fill.price,
+      fills: priced,
+      recorded: filledAmount,
     })
     const [row] = await tx
       .insert(orderFills)
@@ -188,7 +198,7 @@ export async function applyBrokerOrder(
       customerId,
       symbol,
       quantity: fill.quantity,
-      price: fill.price,
+      amount,
     }
     // A buy fill takes its dollars from the lock, and the database
     // refuses one that would take more than is there

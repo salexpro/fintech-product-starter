@@ -162,19 +162,19 @@ const PRICE = 1_255_000n
 /** Two shares of ACME bought at PRICE, from an order of 300 dollars. */
 function bought(customerId: string, owedDollars: bigint) {
   const order = { orderId: ref('ord'), customerId, amount: 30_000n }
+  const cost = notional({
+    instrument: ACME,
+    side: 'buy',
+    quantity: 2n * SHARE,
+    price: PRICE,
+  })
   const fill = {
     fillId: ref('fil'),
     customerId,
     symbol: 'ACME' as const,
     quantity: 2n * SHARE,
-    price: PRICE,
+    amount: cost,
   }
-  const cost = notional({
-    instrument: ACME,
-    side: 'buy',
-    quantity: fill.quantity,
-    price: PRICE,
-  })
   const after = {
     dollars: owedDollars - usd(cost),
     shares: { ACME: 2n * SHARE },
@@ -506,19 +506,19 @@ const walks: Record<string, Walk> = {
       symbol: 'ACME' as const,
       quantity: 2n * SHARE,
     }
-    const fill = {
-      fillId: ref('fil'),
-      customerId,
-      symbol: 'ACME' as const,
-      quantity: SHARE,
-      price: PRICE,
-    }
     const proceeds = notional({
       instrument: ACME,
       side: 'sell',
       quantity: SHARE,
       price: PRICE,
     })
+    const fill = {
+      fillId: ref('fil'),
+      customerId,
+      symbol: 'ACME' as const,
+      quantity: SHARE,
+      amount: proceeds,
+    }
     const sold = {
       dollars: after.dollars + usd(proceeds),
       shares: { ACME: SHARE },
@@ -545,19 +545,19 @@ const walks: Record<string, Walk> = {
       quantity: 2n * SHARE,
     })
     const [rejected, broken] = [make(), make()]
-    const fill = {
-      fillId: ref('fil'),
-      customerId,
-      symbol: 'ACME' as const,
-      quantity: SHARE,
-      price: PRICE,
-    }
     const proceeds = notional({
       instrument: ACME,
       side: 'sell',
       quantity: SHARE,
       price: PRICE,
     })
+    const fill = {
+      fillId: ref('fil'),
+      customerId,
+      symbol: 'ACME' as const,
+      quantity: SHARE,
+      amount: proceeds,
+    }
     return [
       ...deposited(customerId, 50_000n),
       ...steps,
@@ -599,20 +599,22 @@ const walks: Record<string, Walk> = {
   ) => {
     const all = { dollars: usd(50_000n) }
     const order = { orderId: ref('ord'), customerId, amount: 30_000n }
-    const fillOf = () => ({
-      fillId: ref('fil'),
-      customerId,
-      symbol: 'ACME' as const,
-      quantity: SHARE,
-      price: PRICE,
-    })
-    const [first, second] = [fillOf(), fillOf()]
+    // 125.5000 a share is a whole number of cents, so the second fill
+    // costs what the first did
     const cost = notional({
       instrument: ACME,
       side: 'buy',
       quantity: SHARE,
       price: PRICE,
     })
+    const fillOf = () => ({
+      fillId: ref('fil'),
+      customerId,
+      symbol: 'ACME' as const,
+      quantity: SHARE,
+      amount: cost,
+    })
+    const [first, second] = [fillOf(), fillOf()]
     return [
       ...deposited(customerId, 50_000n),
       { name: 'buy.locked', journals: [buyLocked(order)], owed: all },
@@ -655,19 +657,19 @@ const walks: Record<string, Walk> = {
       symbol: 'ACME' as const,
       quantity: 2n * SHARE,
     }
-    const fill = {
-      fillId: ref('fil'),
-      customerId,
-      symbol: 'ACME' as const,
-      quantity: SHARE,
-      price: PRICE,
-    }
     const proceeds = notional({
       instrument: ACME,
       side: 'sell',
       quantity: SHARE,
       price: PRICE,
     })
+    const fill = {
+      fillId: ref('fil'),
+      customerId,
+      symbol: 'ACME' as const,
+      quantity: SHARE,
+      amount: proceeds,
+    }
     return [
       ...deposited(customerId, 50_000n),
       ...steps,

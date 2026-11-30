@@ -87,16 +87,33 @@ the trade templates of [the ledger](../ledger.md#trade-buy-and-sell-shares):
 | A fill is reported  | `trade.buy.filled` or `trade.sell.filled`                       | The fill  |
 | The order ends      | `trade.buy.released` or `trade.sell.released`, for what is left | The order |
 
-A fill's dollar amount follows the rounding rule: a buy rounds up and a
-sell rounds down, by less than a cent.
+### The cents of a fill
 
-One edge is left open on purpose. A buy locks its cost at the worst
-price rounded up once, and every fill rounds up on its own. A broker
-that split one order into several fills, all at exactly the worst
-price, could need a cent more than was set aside. The mock fills an
-order in one part, so this cannot happen with it. With a real broker
-that fill would be refused by the ledger, its event would end up dead,
-and a person would see it.
+The rounding rule is applied to the order, not to each fill: a buy
+rounds up and a sell rounds down, once. A broker can split an order
+into many fills, each at its own price, and rounding each one would
+round many times. A buy filled in n parts could then cost up to n - 1
+cents more than its lock, and the ledger would refuse the last fill.
+
+So a fill's cents are worked out from the running total
+(`fillAmountFor` in `src/domain/orders/fills.ts`):
+
+1. Add up the exact value of every fill of the order so far, this one
+   included: quantity times price, with nothing dropped. The parts
+   come from `order_fills`.
+2. Round that total once: up for a buy, down for a sell.
+3. The fill moves that, less what the earlier fills moved.
+
+The fills of an order then add up to its total rounded once, whatever
+the parts. A buy never costs more than its lock: every fill is at its
+worst price or better, so the total is at most the quantity at the
+worst price, which is what the lock rounded up. A sell is paid its
+total less under a cent.
+
+A fill can move no cents: a part of a buy that an earlier round-up
+already paid for, or a sell worth less than a cent. Its journal then
+moves the shares and leaves out the dollar legs, and its row in
+`order_fills` has an amount of zero.
 
 ## The flow
 

@@ -5,6 +5,7 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 
 import { customerAccountCode, PLATFORM_ACCOUNTS } from '~domain/ledger/accounts'
 import { createBook, InsufficientBalanceError } from '~domain/ledger/book'
+import { orderNotional } from '~domain/orders/limits'
 import {
   buildJournal,
   credit,
@@ -325,7 +326,7 @@ describe('post', () => {
         customerId,
         symbol: 'ACME',
         quantity: 1_000_000n,
-        price: 300_000n, // 30.0000
+        amount: 3_000n, // one share at 30.0000
       })
     )
     expect(await balanceOf(t.db, clearing.code, 'USD', 'due')).toBe(
@@ -809,6 +810,16 @@ describe('health', () => {
         quantity,
         price,
       })
+      // One fill to an order: its cents are its own value, rounded
+      const filled = (side: 'buy' | 'sell') =>
+        fill.map(({ price: at, ...rest }) => ({
+          ...rest,
+          amount: orderNotional(side, {
+            symbol: rest.symbol,
+            quantity: rest.quantity,
+            price: at,
+          }),
+        }))
 
       // References repeat on purpose (25 ids), so the run also contains
       // replays and conflicting journals. Deposits are weighted up so
@@ -829,10 +840,10 @@ describe('health', () => {
         { weight: 2, arbitrary: conversion.map(burnSubmitted) },
         { weight: 2, arbitrary: conversion.map(burnConfirmed) },
         { weight: 3, arbitrary: buy.map(buyLocked) },
-        { weight: 3, arbitrary: fill.map(buyFilled) },
+        { weight: 3, arbitrary: filled('buy').map(buyFilled) },
         { weight: 1, arbitrary: buy.map(buyReleased) },
         { weight: 2, arbitrary: sell.map(sellLocked) },
-        { weight: 2, arbitrary: fill.map(sellFilled) }
+        { weight: 2, arbitrary: filled('sell').map(sellFilled) }
       )
       const [sampled] = fc.sample(
         fc.array(journal, { minLength: 400, maxLength: 400 }),

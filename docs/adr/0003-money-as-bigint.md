@@ -59,7 +59,9 @@ Trades and conversions round against the customer by less than one minor
 unit. The platform is then never short by a fraction it cannot pay, and
 the ledger never books money that does not exist. The rule is code, in
 `src/domain/money/notional.ts`, so call sites cannot pick a different one
-by accident.
+by accident. An order that fills in parts rounds once, on the running
+total of its fills, so the parts never add up to more than one rounding
+(`src/domain/orders/fills.ts`).
 
 ## Consequences
 

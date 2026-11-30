@@ -175,7 +175,12 @@ export const orderFills = pgTable(
     quantity: minorUnits('quantity').notNull(),
     /** Price of one whole share, at the price scale. */
     price: minorUnits('price').notNull(),
-    /** Cents this fill cost (buy) or paid (sell), by the rounding rule. */
+    /**
+     * Cents this fill cost (buy) or paid (sell): what the order's fills
+     * so far come to, rounded once, less what the earlier ones moved.
+     * Zero for a part an earlier round-up paid for, or a sell part
+     * worth less than a cent.
+     */
     amount: minorUnits('amount').notNull(),
     executedAt: timestamptz('executed_at').notNull(),
     /** The broker's id for the fill. */
@@ -185,7 +190,7 @@ export const orderFills = pgTable(
   (table) => [
     check(
       'order_fills_values_check',
-      sql`${table.quantity} > 0 and ${table.price} > 0 and ${table.amount} > 0`
+      sql`${table.quantity} > 0 and ${table.price} > 0 and ${table.amount} >= 0`
     ),
     // The broker reports a fill again on every poll. It is kept once.
     unique('order_fills_order_provider_fill_key').on(

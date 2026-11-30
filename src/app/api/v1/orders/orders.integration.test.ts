@@ -39,7 +39,13 @@ import {
 } from '~server/db/schema'
 import type { RouteContext } from '~server/http/define-route'
 import { setRouteRuntime } from '~server/http/runtime'
-import { brokerProvider, createMockBroker } from '~server/providers/broker'
+import {
+  brokerProvider,
+  createMockBroker,
+  type BrokerFill,
+  type BrokerOrderStatus,
+  type BrokerPort,
+} from '~server/providers/broker'
 import { runBackgroundWork } from '~server/work/run'
 import {
   createTestAuth,
@@ -79,9 +85,6 @@ beforeAll(async () => {
     stepUpEnforcement: 'on',
     now: () => clock,
   })
-  brokerProvider.override(
-    createMockBroker({ delaySeconds: () => DELAY_SECONDS })
-  )
 })
 
 afterAll(async () => {
@@ -93,6 +96,10 @@ afterAll(async () => {
 beforeEach(() => {
   // Each test starts in a quiet minute of its own
   clock = new Date(clock.getTime() + 2 * 24 * 60 * 60 * 1000)
+  // With the mock broker, unless the test swaps in a scripted one
+  brokerProvider.override(
+    createMockBroker({ delaySeconds: () => DELAY_SECONDS })
+  )
 })
 
 afterEach(async () => {
@@ -254,6 +261,43 @@ async function expectLedgerClean() {
 }
 
 const priceText = (units: bigint) => formatDecimal(units, PRICE_SCALE)
+
+const SHARE = 1_000_000n
+
+interface Script {
+  status: BrokerOrderStatus
+  fills: { fillId?: string; quantity: bigint; price: bigint }[]
+  reason?: string | null
+}
+
+/**
+ * A broker that answers every question about any order from a script,
+ * for what the mock never does: many fills, odd prices, broken reports.
+ * Change `script` to change what it says next. A cancel answers
+ * `cancelled` with the fills of the script.
+ */
+function scriptedBroker(first: Script): BrokerPort & { script: Script } {
+  const reportOf = (ref: string, status: BrokerOrderStatus) => ({
+    ref,
+    status,
+    fills: broker.script.fills.map((fill, index): BrokerFill => ({
+      fillId: fill.fillId ?? `fill-${index}`,
+      quantity: fill.quantity,
+      price: fill.price,
+      executedAt: new Date(clock.getTime() - 60_000 + index),
+    })),
+    reason: broker.script.reason ?? null,
+  })
+  const broker = {
+    script: first,
+    placeOrder: async ({ orderId }: { orderId: string }) => ({
+      ref: `scripted:${orderId}`,
+    }),
+    getOrder: async (ref: string) => reportOf(ref, broker.script.status),
+    cancelOrder: async ({ ref }: { ref: string }) => reportOf(ref, 'cancelled'),
+  }
+  return broker
+}
 
 describe('a market buy, then a sell', () => {
   it('locks the quote and the buffer, fills after the delay, and gives back the rest', async () => {
@@ -572,6 +616,172 @@ describe('the rare cases of the mock broker', () => {
       available: 1_000_00n,
       pending: 0n,
       locked: 0n,
+    })
+  })
+})
+
+describe('an order the broker fills in many parts', () => {
+  /** Places an order, lets the scripted broker answer, and shows it. */
+  async function filledInParts(
+    who: Trader,
+    body: OrderBody,
+    script: Script
+  ): Promise<Awaited<ReturnType<typeof show>>> {
+    brokerProvider.override(scriptedBroker(script))
+    const order = await placed(who, body)
+    await work()
+    await advance(5)
+    return show(who, order.id)
+  }
+
+  it('fits a limit buy of 2 at $10.0001 filled as 1 and 1 within its lock of $20.01', async () => {
+    const who = await trader(100_00n)
+    const price = 10_0001n
+    const done = await filledInParts(
+      who,
+      {
+        symbol: 'ACME',
+        side: 'buy',
+        type: 'limit',
+        quantity: '2',
+        limitPrice: '10.0001',
+      },
+      {
+        status: 'filled',
+        fills: [
+          { quantity: SHARE, price },
+          { quantity: SHARE, price },
+        ],
+      }
+    )
+    expect(done.order).toMatchObject({
+      state: 'filled',
+      lockedAmount: '20.01',
+      filledAmount: '20.01',
+    })
+    expect(done.fills.map((fill) => fill.amount)).toEqual(['10.01', '10.00'])
+    expect(await balancesOf(who)).toEqual({
+      USD: { available: 100_00n - 20_01n, pending: 0n, locked: 0n },
+      ACME: { available: 2n * SHARE, pending: 0n, locked: 0n },
+    })
+  })
+
+  it('fits a limit buy of 1 at $10.01 filled as two halves within its lock of $10.01', async () => {
+    const who = await trader(100_00n)
+    const half = { quantity: SHARE / 2n, price: 10_0100n }
+    const done = await filledInParts(
+      who,
+      {
+        symbol: 'NOVA',
+        side: 'buy',
+        type: 'limit',
+        quantity: '1',
+        limitPrice: '10.01',
+      },
+      { status: 'filled', fills: [half, half] }
+    )
+    expect(done.order).toMatchObject({
+      state: 'filled',
+      lockedAmount: '10.01',
+      filledAmount: '10.01',
+    })
+    expect(done.fills.map((fill) => fill.amount)).toEqual(['5.01', '5.00'])
+    expect((await balancesOf(who)).USD).toEqual({
+      available: 100_00n - 10_01n,
+      pending: 0n,
+      locked: 0n,
+    })
+  })
+
+  it('records a sell fill worth less than a cent, moving only its shares', async () => {
+    const who = await trader(100_00n)
+    await filledInParts(
+      who,
+      {
+        symbol: 'ORBT',
+        side: 'buy',
+        type: 'limit',
+        quantity: '1',
+        limitPrice: '1.00',
+      },
+      { status: 'filled', fills: [{ quantity: SHARE, price: 1_0000n }] }
+    )
+    // Sell a hundredth of a share in two parts, worth less than a cent
+    // together: neither part moves a cent, and both move their shares
+    const done = await filledInParts(
+      who,
+      {
+        symbol: 'ORBT',
+        side: 'sell',
+        type: 'limit',
+        quantity: '0.01',
+        limitPrice: '0.0001',
+      },
+      {
+        status: 'filled',
+        fills: [
+          { quantity: 100n, price: 1n },
+          { quantity: 9_900n, price: 1_0000n },
+        ],
+      }
+    )
+    expect(done.order).toMatchObject({
+      state: 'filled',
+      filledQuantity: '0.010000',
+      filledAmount: '0.00',
+    })
+    expect(done.fills.map((fill) => fill.amount)).toEqual(['0.00', '0.00'])
+    expect(await balancesOf(who)).toEqual({
+      USD: { available: 100_00n - 1_00n, pending: 0n, locked: 0n },
+      ORBT: { available: SHARE - 10_000n, pending: 0n, locked: 0n },
+    })
+  })
+
+  it('takes one round-up for a buy filled in a hundred tiny parts', async () => {
+    const who = await trader(100_00n)
+    const price = 10_0001n
+    const done = await filledInParts(
+      who,
+      {
+        symbol: 'ACME',
+        side: 'buy',
+        type: 'limit',
+        quantity: '1',
+        limitPrice: '10.0001',
+      },
+      {
+        status: 'filled',
+        fills: Array.from({ length: 100 }, () => ({
+          quantity: SHARE / 100n,
+          price,
+        })),
+      }
+    )
+    expect(done.fills).toHaveLength(100)
+    // A cent a part would have been $11.00 against a lock of $10.01
+    expect(done.order).toMatchObject({
+      state: 'filled',
+      lockedAmount: '10.01',
+      filledAmount: '10.01',
+    })
+    expect((await balancesOf(who)).USD.available).toBe(100_00n - 10_01n)
+
+    // And sold the same way, it pays the whole rounded down once
+    const sold = await filledInParts(
+      who,
+      { symbol: 'ACME', side: 'sell', type: 'market', quantity: '1' },
+      {
+        status: 'filled',
+        fills: Array.from({ length: 100 }, () => ({
+          quantity: SHARE / 100n,
+          price,
+        })),
+      }
+    )
+    expect(sold.order).toMatchObject({ state: 'filled', filledAmount: '10.00' })
+    expect(await balancesOf(who)).toEqual({
+      USD: { available: 100_00n - 10_01n + 10_00n, pending: 0n, locked: 0n },
+      ACME: { available: 0n, pending: 0n, locked: 0n },
     })
   })
 })

@@ -1,7 +1,6 @@
 import { getInstrument, type InstrumentSymbol } from '../../money/assets'
-import { notional } from '../../money/notional'
 import { customerAccountCode, PLATFORM_ACCOUNTS } from '../accounts'
-import { credit, debit } from '../journal'
+import { credit, debit, type Entry } from '../journal'
 import { defineTemplate } from './template'
 
 /**
@@ -9,9 +8,11 @@ import { defineTemplate } from './template'
  *
  * An order locks what it could spend: dollars for a buy, shares for a
  * sell. Each fill then moves the filled part, and whatever is left when
- * the order ends is released. A fill's dollar amount comes from the
- * rounding rule in money/notional.ts: a buy rounds up, a sell rounds
- * down.
+ * the order ends is released. A fill's dollar amount is worked out by
+ * the order flow, from the running total of the order's fills rounded
+ * once (fillAmountFor in orders/fills.ts), and can be zero: a fill
+ * whose part an earlier round-up already paid for, or a sell worth
+ * less than a cent. Such a fill moves its shares and no dollars.
  *
  * Fills book the dollars against plat:clearing, the running amount the
  * broker and the platform owe each other, and the shares against
@@ -41,9 +42,16 @@ export interface FillInput {
   symbol: InstrumentSymbol
   /** Shares filled, in minor units. */
   quantity: bigint
-  /** Price per whole share, at the instrument's price scale. */
-  price: bigint
+  /**
+   * Cents the fill costs (buy) or pays (sell), from fillAmountFor.
+   * Zero or more.
+   */
+  amount: bigint
 }
+
+/** The dollar legs of a fill, or none for a fill worth no cents. */
+const dollarsUnlessZero = (amount: bigint, legs: () => Entry[]): Entry[] =>
+  amount === 0n ? [] : legs()
 
 /** A buy order was accepted: the dollars it may spend are locked. */
 export const buyLocked = defineTemplate(
@@ -63,15 +71,16 @@ export const buyLocked = defineTemplate(
 /** Part of a buy order filled: locked dollars become shares. */
 export const buyFilled = defineTemplate(
   'trade.buy.filled',
-  ({ fillId, customerId, symbol, quantity, price }: FillInput) => {
+  ({ fillId, customerId, symbol, quantity, amount }: FillInput) => {
     const instrument = getInstrument(symbol)
     const customer = customerAccountCode(customerId)
-    const cost = notional({ instrument, side: 'buy', quantity, price })
     return {
       reference: fillId,
       entries: [
-        debit(customer, 'USD', 'locked', cost),
-        credit(clearing, 'USD', 'due', cost),
+        ...dollarsUnlessZero(amount, () => [
+          debit(customer, 'USD', 'locked', amount),
+          credit(clearing, 'USD', 'due', amount),
+        ]),
         debit(broker, instrument.baseAsset, 'available', quantity),
         credit(customer, instrument.baseAsset, 'available', quantity),
       ],
@@ -113,17 +122,18 @@ export const sellLocked = defineTemplate(
 /** Part of a sell order filled: locked shares become dollars. */
 export const sellFilled = defineTemplate(
   'trade.sell.filled',
-  ({ fillId, customerId, symbol, quantity, price }: FillInput) => {
+  ({ fillId, customerId, symbol, quantity, amount }: FillInput) => {
     const instrument = getInstrument(symbol)
     const customer = customerAccountCode(customerId)
-    const proceeds = notional({ instrument, side: 'sell', quantity, price })
     return {
       reference: fillId,
       entries: [
         debit(customer, instrument.baseAsset, 'locked', quantity),
         credit(broker, instrument.baseAsset, 'available', quantity),
-        debit(clearing, 'USD', 'due', proceeds),
-        credit(customer, 'USD', 'available', proceeds),
+        ...dollarsUnlessZero(amount, () => [
+          debit(clearing, 'USD', 'due', amount),
+          credit(customer, 'USD', 'available', amount),
+        ]),
       ],
     }
   }
