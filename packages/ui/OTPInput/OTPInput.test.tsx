@@ -114,3 +114,22 @@ describe('OTPInput', () => {
     expect(picture).toHaveAttribute('aria-hidden', 'true')
   })
 })
+
+describe('the boxes on a narrow screen', () => {
+  // happy-dom does no layout, so this holds the classes the layout rests
+  // on. The width itself is checked in a browser at 320 px, where six
+  // boxes at their full size are wider than the step-up dialog's field.
+  it('let the boxes shrink to the width there is, never past it', () => {
+    render(<Code />)
+    const boxes = [...document.querySelectorAll<HTMLElement>('[data-slot]')]
+    expect(boxes).toHaveLength(6)
+    for (const box of boxes) {
+      expect(box.className).not.toContain('shrink-0')
+      expect(box.className).toContain('min-w-0')
+    }
+    const row = boxes[0].parentElement!
+    expect(row.className).toContain('min-w-0')
+    const wrapper = row.parentElement!
+    expect(wrapper.className).toContain('max-w-full')
+  })
+})

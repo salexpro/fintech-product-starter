@@ -551,11 +551,17 @@ describe('POST /api/v1/withdrawals', () => {
     expect(await response.json()).toMatchObject({
       transfer: { state: 'in_review', final: false, failureCode: null },
       timeline: [
-        { title: 'Withdrawal requested', tone: 'done' },
-        { title: 'In review', tone: 'attention' },
+        { state: 'processing', title: 'Withdrawal requested', tone: 'done' },
+        { state: 'in_review', title: 'In review', tone: 'attention' },
       ],
     })
-    for (const secret of ['SCREENING', 'hold_route_test']) {
+    // Neither the reason nor a state the product keeps for itself
+    for (const secret of [
+      'SCREENING',
+      'hold_route_test',
+      '"held"',
+      '"created"',
+    ]) {
       expect(text).not.toContain(secret)
     }
   })
@@ -603,6 +609,25 @@ describe('GET /api/v1/transfers', () => {
     expect((await problemOf(response)).errors).toEqual([
       { path: 'cursor', message: 'This is not a cursor of this list.' },
     ])
+  })
+
+  // A crafted cursor with a time JavaScript reads and Postgres does not
+  // used to reach the query and answer 500
+  it.each([
+    '-271821-04-20T00:00:00.000Z',
+    '+275760-09-13T00:00:00.000Z',
+    '0000-01-01T00:00:00.000Z',
+  ])('refuses a crafted cursor at %s with 422', async (at) => {
+    const jordan = await person()
+    for (const value of [
+      [at, crypto.randomUUID()],
+      ['transfers', at, crypto.randomUUID()],
+    ]) {
+      const cursor = Buffer.from(JSON.stringify(value)).toString('base64url')
+      const response = await list(jordan, { cursor })
+      expect(response.status).toBe(422)
+      expect((await problemOf(response)).errors?.[0].path).toBe('cursor')
+    }
   })
 })
 

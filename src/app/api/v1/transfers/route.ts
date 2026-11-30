@@ -4,7 +4,7 @@ import { listTransfersContract } from '~server/http/contracts'
 import { defineRoute } from '~server/http/define-route'
 import { ApiProblem } from '~server/http/problem'
 import {
-  decodeCursor,
+  decodeTransferCursor,
   isMovingByItself,
   listTransfers,
   transferViews,
@@ -18,7 +18,8 @@ export const GET = defineRoute(listTransfersContract)(async ({
 }) => {
   const customer = await requireCustomer(db, session)
 
-  const after = query.cursor === undefined ? null : decodeCursor(query.cursor)
+  const after =
+    query.cursor === undefined ? null : decodeTransferCursor(query.cursor)
   if (query.cursor !== undefined && after === null) {
     throw new ApiProblem({
       status: 422,

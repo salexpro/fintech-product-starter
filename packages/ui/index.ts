@@ -13,6 +13,7 @@ export {
   type PastedAmount,
   type ReadPastedAmountOptions,
 } from './lib/amount'
+export { firstInvalidField, useFocusAfter, type FocusTarget } from './lib/focus'
 
 // Actions and text
 export * from './Button'
@@ -51,6 +52,9 @@ export * from './ContentState'
 export * from './EmptyState'
 export * from './Skeleton'
 export * from './Toast'
+
+// Telling people what changed
+export * from './LiveRegion'
 
 // Security
 export * from './StepUpButton'

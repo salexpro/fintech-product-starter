@@ -163,6 +163,62 @@ describe('parseServerEnv', () => {
     }
   })
 
+  // Each whole-number setting, with its default, its range and the
+  // words of its message
+  const WHOLE_NUMBERS = [
+    ['DATABASE_POOL_MAX', 5, 1, 50, 'must be a whole number from 1 to 50'],
+    [
+      'MOCK_SETTLE_SECONDS',
+      20,
+      0,
+      3600,
+      'must be a whole number from 0 to 3600',
+    ],
+    [
+      'DESTINATION_COOL_OFF_HOURS',
+      24,
+      0,
+      720,
+      'must be a whole number of hours from 0 to 720',
+    ],
+  ] as const
+
+  describe.each(WHOLE_NUMBERS)('%s', (name, fallback, min, max, message) => {
+    const read = (value: string) =>
+      parseServerEnv({ [name]: value })[name] as number
+
+    it('treats blank as unset and keeps the default', () => {
+      // Whitespace used to read as 0, which turned the cool-off off
+      for (const value of [' ', '\t', '  \n', '']) {
+        expect(read(value)).toBe(fallback)
+      }
+    })
+
+    it('reads plain digits, with the space around them trimmed', () => {
+      expect(read(String(min))).toBe(min)
+      expect(read(String(max))).toBe(max)
+      expect(read(` ${max} `)).toBe(max)
+    })
+
+    it('refuses anything but plain digits within range, naming only the variable', () => {
+      for (const value of [
+        '0x18',
+        '1e1',
+        '+5',
+        '-0',
+        '5.0',
+        '1_000',
+        'Infinity',
+        String(min - 1),
+        String(max + 1),
+        '99999999999999999999999',
+      ]) {
+        const attempt = () => read(value)
+        expect(attempt, value).toThrow(`${name}: ${message}`)
+      }
+    })
+  })
+
   it('reads the analytics toggle', () => {
     expect(
       parseServerEnv({ ANALYTICS_ENABLED: 'true' }).ANALYTICS_ENABLED

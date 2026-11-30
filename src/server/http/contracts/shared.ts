@@ -192,7 +192,8 @@ export const timelineEntrySchema = z
   .object({
     id: z.string().meta({ description: 'Unique in the list.' }),
     state: z.string().meta({
-      description: 'The state the record entered at this step.',
+      description:
+        "The state the record entered at this step, as the person is shown it: the same list as the record's public state, never a state the product keeps for itself.",
     }),
     at: z.iso.datetime().meta({ description: 'When it happened.' }),
     title: z.string().meta({

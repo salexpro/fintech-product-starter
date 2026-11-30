@@ -1076,7 +1076,7 @@ export interface components {
     TimelineEntry: {
       /** @description Unique in the list. */
       id: string
-      /** @description The state the record entered at this step. */
+      /** @description The state the record entered at this step, as the person is shown it: the same list as the record's public state, never a state the product keeps for itself. */
       state: string
       /**
        * Format: date-time

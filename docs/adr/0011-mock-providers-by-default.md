@@ -79,7 +79,12 @@ has to keep the promises the mock keeps:
    that only the real one has.
 2. **Idempotent calls.** It passes the key the app gives it to the
    vendor as the vendor's idempotency key. A repeated call under one
-   key must give the first result and must not act twice.
+   key must give the first result and must not act twice. The app
+   makes that key from the record and the step, with `providerKey`
+   (`payout:<transferId>`, `order-submit:<orderId>`), never from the
+   outbox event that runs the step. A step can run under more than one
+   event, after a requeue or when a parked record resumes, and each run
+   must reach the same outside record.
 3. **A status that can be asked for.** For everything it submits, a way
    to ask later where it stands, by the reference it returned.
 4. **Failures as `ProviderError`.** Every failure of the vendor is

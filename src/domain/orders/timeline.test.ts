@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 
 import { isTimelineTone } from '../shared/timeline'
-import { ORDER_STATES } from './order'
+import { ORDER_DISPLAY_STATES, ORDER_STATES } from './order'
 import { describeOrderMove } from './timeline'
 
 const buy = { side: 'buy' } as const
@@ -15,6 +15,20 @@ describe('describeOrderMove', () => {
       expect(described!.title).toMatch(/^[A-Z]/)
       expect(isTimelineTone(described!.tone)).toBe(true)
     }
+  })
+
+  it('gives each move the state a customer is shown, never the one kept', () => {
+    for (const toState of ORDER_STATES) {
+      const described = describeOrderMove({ toState, reason: null }, buy)
+      expect(ORDER_DISPLAY_STATES, toState).toContain(described!.state)
+    }
+    // Created and sent to the broker are one thing to a customer
+    expect(
+      describeOrderMove({ toState: 'created', reason: null }, buy)
+    ).toMatchObject({ state: 'open' })
+    expect(
+      describeOrderMove({ toState: 'submitted', reason: null }, buy)
+    ).toMatchObject({ state: 'open' })
   })
 
   it('leaves out a move it does not know', () => {

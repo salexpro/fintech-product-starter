@@ -30,6 +30,11 @@ import {
 } from '~domain/transfers/transfer'
 import type { Executor, Tx } from '~server/db/client'
 import { transfers, withdrawalDestinations } from '~server/db/schema'
+import {
+  decodeCursor,
+  encodeCursor,
+  type PageCursor,
+} from '~server/http/cursor'
 import { timelineOf } from '~server/transitions/record'
 import { toTimeline } from '~server/transitions/timeline'
 
@@ -175,36 +180,12 @@ export async function transferOfCustomer(
   return row ?? null
 }
 
-/** Where a page of the list ended: the time and id of its last row. */
-interface Cursor {
-  createdAt: Date
-  id: string
-}
+/** The name the cursors of this list carry. See src/server/http/cursor.ts. */
+const LIST = 'transfers'
 
-const UUID = /^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/
-
-/** A cursor as the API hands it out: opaque, and safe in a URL. */
-export function encodeCursor(cursor: Cursor): string {
-  return Buffer.from(
-    JSON.stringify([cursor.createdAt.toISOString(), cursor.id])
-  ).toString('base64url')
-}
-
-/** Reads a cursor back, or returns null for anything this did not write. */
-export function decodeCursor(text: string): Cursor | null {
-  try {
-    const parsed: unknown = JSON.parse(
-      Buffer.from(text, 'base64url').toString('utf8')
-    )
-    if (!Array.isArray(parsed) || parsed.length !== 2) return null
-    const [at, id] = parsed as unknown[]
-    if (typeof at !== 'string' || typeof id !== 'string') return null
-    const createdAt = new Date(at)
-    if (Number.isNaN(createdAt.getTime()) || !UUID.test(id)) return null
-    return { createdAt, id }
-  } catch {
-    return null
-  }
+/** The row a cursor of this list names, or null for anything else. */
+export function decodeTransferCursor(text: string): PageCursor | null {
+  return decodeCursor(text, LIST)
 }
 
 export interface TransferPage {
@@ -221,7 +202,7 @@ export interface TransferPage {
 export async function listTransfers(
   db: Executor,
   customerId: string,
-  options: { limit: number; after?: Cursor | null }
+  options: { limit: number; after?: PageCursor | null }
 ): Promise<TransferPage> {
   const { limit, after } = options
   const rows = await db
@@ -231,7 +212,7 @@ export async function listTransfers(
       and(
         eq(transfers.customerId, customerId),
         after
-          ? sql`(${transfers.createdAt}, ${transfers.id}) < (${after.createdAt.toISOString()}::timestamptz, ${after.id}::uuid)`
+          ? sql`(${transfers.createdAt}, ${transfers.id}) < (${after.at.toISOString()}::timestamptz, ${after.id}::uuid)`
           : undefined
       )
     )
@@ -245,7 +226,7 @@ export async function listTransfers(
     transfers: page,
     nextCursor:
       rows.length > limit && last
-        ? encodeCursor({ createdAt: last.createdAt, id: last.id })
+        ? encodeCursor({ at: last.createdAt, id: last.id }, LIST)
         : null,
   }
 }
