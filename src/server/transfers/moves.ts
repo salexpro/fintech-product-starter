@@ -81,6 +81,8 @@ export interface MoveChanges {
   /** When to ask the provider next, on the app's clock. Null stops the asking. */
   nextAttemptAt?: Date | null
   completedAt?: Date | null
+  /** When it settled. Set once, by settleTransfer, and kept after a return. */
+  settledAt?: Date
   /** The count of status checks, set back to zero when a person resumes it. */
   attempt?: number
   /** How often a person sent it back from `parked`. */
@@ -137,6 +139,9 @@ export async function moveTransfer(
       }),
       ...(changes.completedAt !== undefined && {
         completedAt: changes.completedAt,
+      }),
+      ...(changes.settledAt !== undefined && {
+        settledAt: changes.settledAt,
       }),
       ...(changes.attempt !== undefined && { attempt: changes.attempt }),
       ...(changes.resumes !== undefined && { resumes: changes.resumes }),
@@ -278,6 +283,7 @@ export async function settleTransfer(
     to: 'settled',
     changes: {
       completedAt: now,
+      settledAt: now,
       nextAttemptAt: nextReturnCheckAt({
         settledAt: now,
         now,

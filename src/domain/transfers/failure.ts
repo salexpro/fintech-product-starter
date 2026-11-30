@@ -14,6 +14,11 @@ import type { TransferKind, TransferRail } from './transfer'
 export const TRANSFER_FAILURE_CODES = [
   /** The bank sent the transfer back. */
   'RETURNED',
+  /**
+   * The bank took a deposit back after it had arrived: the amount left
+   * the customer's balance again.
+   */
+  'RETURNED_LATE',
   /** The provider looked at the transfer and said no. */
   'DECLINED',
   /**
@@ -33,7 +38,9 @@ const PUBLIC_CODE_BY_REASON: Readonly<Record<string, TransferFailureCode>> = {
  * The code to send a customer for a transfer, or null when it has not
  * failed.
  *
- * A returned transfer is always RETURNED. A failed one is DECLINED
+ * A returned transfer is RETURNED, or RETURNED_LATE for a deposit the
+ * customer saw arrive: what it did to their balance is not the same.
+ * A failed one is DECLINED
  * when the provider said no, and NOT_COMPLETED otherwise. A transfer a
  * person refused after a hold is NOT_COMPLETED too, the same as a
  * failure nobody can explain, so the words do not give the review
@@ -41,7 +48,10 @@ const PUBLIC_CODE_BY_REASON: Readonly<Record<string, TransferFailureCode>> = {
  */
 export function failureCodeOf(facts: DisplayFacts): TransferFailureCode | null {
   const shown = displayStateOf(facts)
-  if (shown === 'returned') return 'RETURNED'
+  if (shown === 'returned') {
+    const late = facts.kind === 'deposit' && (facts.settledAt ?? null) !== null
+    return late ? 'RETURNED_LATE' : 'RETURNED'
+  }
   if (shown !== 'failed') return null
   if (facts.state === 'rejected') return 'NOT_COMPLETED'
   const reason = facts.failureReason ?? ''
@@ -86,6 +96,7 @@ export const FAILURE_ACTION_LABELS: Record<
 // fails gives back what it had set aside. Each message says so first,
 // because that is the question a person has.
 const NOTHING_ADDED = 'Nothing was added to your balance.'
+const TAKEN_BACK = 'The amount was taken back out of your balance.'
 const MONEY_BACK = 'The money is in your available balance again.'
 
 const BANK_COPY: Record<
@@ -96,6 +107,11 @@ const BANK_COPY: Record<
     RETURNED: {
       title: 'Your bank sent this deposit back',
       message: `${NOTHING_ADDED} Your bank can tell you why. You can start a new deposit when you are ready.`,
+      action: 'try_again',
+    },
+    RETURNED_LATE: {
+      title: 'Your bank took this deposit back',
+      message: `${TAKEN_BACK} The money had arrived, and your bank then sent it back. Your bank can tell you why. You can start a new deposit when you are ready.`,
       action: 'try_again',
     },
     DECLINED: {
@@ -111,6 +127,13 @@ const BANK_COPY: Record<
   },
   withdrawal: {
     RETURNED: {
+      title: 'The receiving bank sent this withdrawal back',
+      message: `${MONEY_BACK} Check the account with your bank, then start a new withdrawal.`,
+      action: 'try_again',
+    },
+    // A withdrawal is not told this code: money that comes back is
+    // money back, whenever it comes. It has words all the same.
+    RETURNED_LATE: {
       title: 'The receiving bank sent this withdrawal back',
       message: `${MONEY_BACK} Check the account with your bank, then start a new withdrawal.`,
       action: 'try_again',
@@ -132,6 +155,11 @@ const BANK_COPY: Record<
 // a send that came back is rare, but each code still has its words.
 const CHAIN_WITHDRAWAL_COPY: Record<TransferFailureCode, FailureCopy> = {
   RETURNED: {
+    title: 'This send came back',
+    message: `${MONEY_BACK} Check the address, then start a new withdrawal.`,
+    action: 'try_again',
+  },
+  RETURNED_LATE: {
     title: 'This send came back',
     message: `${MONEY_BACK} Check the address, then start a new withdrawal.`,
     action: 'try_again',

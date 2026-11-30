@@ -124,6 +124,28 @@ describe('TransferStatusView', () => {
     ).toHaveAttribute('href', '/app/deposit')
   })
 
+  it('tells a deposit taken back after it arrived that the amount left the balance', () => {
+    renderView(
+      transfer({
+        state: 'returned',
+        final: true,
+        failureCode: 'RETURNED_LATE',
+        completedAt: '2026-03-03T10:05:00.000Z',
+      }),
+      [
+        step('Money arrived', 'done', 1),
+        step('Sent back by your bank', 'failed', 2),
+      ]
+    )
+    expect(
+      screen.getByText('Your bank took this deposit back')
+    ).toBeInTheDocument()
+    expect(
+      screen.getByText(/^The amount was taken back out of your balance\./)
+    ).toBeInTheDocument()
+    expect(screen.queryByText(/Nothing was added/)).not.toBeInTheDocument()
+  })
+
   it('tells a withdrawal refused after a review the same as any failure', () => {
     renderView(
       transfer({

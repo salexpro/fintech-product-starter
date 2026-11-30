@@ -39,6 +39,34 @@ describe('the failure code a customer is sent', () => {
     }
   })
 
+  it('is RETURNED_LATE for a deposit the bank took back after it arrived', () => {
+    expect(
+      failureCodeOf({
+        kind: 'deposit',
+        state: 'returned',
+        failureReason: TRANSFER_REASONS.returned_by_bank,
+        settledAt: new Date('2026-03-01T10:00:00.000Z'),
+      })
+    ).toBe('RETURNED_LATE')
+    expect(
+      failureCodeOf({
+        kind: 'deposit',
+        state: 'returned',
+        failureReason: TRANSFER_REASONS.returned_by_bank,
+        settledAt: null,
+      })
+    ).toBe('RETURNED')
+    // A withdrawal that comes back gives the money back either way
+    expect(
+      failureCodeOf({
+        kind: 'withdrawal',
+        state: 'returned',
+        failureReason: TRANSFER_REASONS.returned_by_bank,
+        settledAt: new Date('2026-03-01T10:00:00.000Z'),
+      })
+    ).toBe('RETURNED')
+  })
+
   it('is DECLINED when the provider said no', () => {
     expect(
       failureCodeOf({
@@ -99,7 +127,9 @@ describe('the copy map', () => {
     for (const rail of TRANSFER_RAILS) {
       for (const code of TRANSFER_FAILURE_CODES) {
         expect(failureCopyFor({ kind: 'deposit', rail, code }).message).toMatch(
-          /^Nothing was added to your balance\./
+          code === 'RETURNED_LATE'
+            ? /^The amount was taken back out of your balance\./
+            : /^Nothing was added to your balance\./
         )
         expect(
           failureCopyFor({ kind: 'withdrawal', rail, code }).message

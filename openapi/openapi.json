@@ -6472,13 +6472,18 @@
             "anyOf": [
               {
                 "type": "string",
-                "enum": ["RETURNED", "DECLINED", "NOT_COMPLETED"]
+                "enum": [
+                  "RETURNED",
+                  "RETURNED_LATE",
+                  "DECLINED",
+                  "NOT_COMPLETED"
+                ]
               },
               {
                 "type": "null"
               }
             ],
-            "description": "Why a transfer was returned or failed, as far as the customer is told. Null for any other state. `NOT_COMPLETED` says only that it did not happen."
+            "description": "Why a transfer was returned or failed, as far as the customer is told. Null for any other state. `RETURNED_LATE` is a deposit the bank took back after it had arrived, so the amount left the balance again. `NOT_COMPLETED` says only that it did not happen."
           },
           "fundingSource": {
             "anyOf": [

@@ -225,6 +225,20 @@
       "when": 1796072425055,
       "tag": "0031_transfers_parked_from_required",
       "breakpoints": true
+    },
+    {
+      "idx": 32,
+      "version": "7",
+      "when": 1796073791228,
+      "tag": "0032_transfers_settled_at",
+      "breakpoints": true
+    },
+    {
+      "idx": 33,
+      "version": "7",
+      "when": 1796073791787,
+      "tag": "0033_transfers_settled_at_backfill",
+      "breakpoints": true
     }
   ]
 }

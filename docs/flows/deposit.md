@@ -231,10 +231,13 @@ short list, from `displayStateOf`:
 | `in_review`  | `parked` after a late return the customer could not cover   |
 
 A returned or failed transfer carries a public `failureCode`:
-`RETURNED`, `DECLINED` when the bank said no, or `NOT_COMPLETED`. The
+`RETURNED`, `RETURNED_LATE` for a deposit the bank took back after it
+had arrived, `DECLINED` when the bank said no, or `NOT_COMPLETED`. The
 screen turns it into a title, a message that says first what happened
-to the money, and what to do next (`failureCopyFor`). The stored reason
-code stays on the server.
+to the money, and what to do next (`failureCopyFor`). A return before
+the money arrived added nothing to the balance. A late return took the
+amount back out of it, and says so: the row keeps `settled_at` after a
+return for this. The stored reason code stays on the server.
 
 The timeline comes from the transitions log through `toTimeline`. A
 move the customer should not read, such as a hand-over or a parked

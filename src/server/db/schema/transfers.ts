@@ -168,6 +168,12 @@ export const transfers = pgTable(
       .$onUpdate(() => new Date()),
     /** When the transfer settled or ended. Null while it is under way. */
     completedAt: timestamptz('completed_at'),
+    /**
+     * When the transfer settled, kept after a return. A deposit the
+     * bank takes back after it arrived is told apart by it: the amount
+     * left the customer's balance again.
+     */
+    settledAt: timestamptz('settled_at'),
   },
   (table) => [
     check('transfers_kind_check', oneOf(table.kind, TRANSFER_KINDS)),

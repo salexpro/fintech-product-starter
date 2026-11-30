@@ -503,6 +503,7 @@ describe('a deposit', () => {
       final: true,
       failureCode: 'RETURNED',
     })
+    expect(returned.settledAt).toBeNull()
     expect(await withTx(t.db, (tx) => isTransferClosed(tx, created.id))).toBe(
       true
     )
@@ -528,6 +529,12 @@ describe('a deposit', () => {
         'deposit.initiated.reverted',
       ])
     )
+    // The customer saw the money arrive: they are told it was taken back
+    expect(returned.settledAt).not.toBeNull()
+    expect(transferView(returned)).toMatchObject({
+      state: 'returned',
+      failureCode: 'RETURNED_LATE',
+    })
   })
 
   it('books a late return the bank explains in its own words, and keeps them for staff', async () => {

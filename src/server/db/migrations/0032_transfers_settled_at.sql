@@ -1,0 +1,1 @@
+ALTER TABLE "transfers" ADD COLUMN "settled_at" timestamp with time zone;

@@ -1286,8 +1286,9 @@ export interface components {
       state: 'processing' | 'in_review' | 'completed' | 'returned' | 'failed'
       /** @description True once the customer has their answer. Stop polling then, and read the balances again. A completed bank transfer can still be sent back by the bank later, and then shows as `returned`. */
       final: boolean
-      /** @description Why a transfer was returned or failed, as far as the customer is told. Null for any other state. `NOT_COMPLETED` says only that it did not happen. */
-      failureCode: ('RETURNED' | 'DECLINED' | 'NOT_COMPLETED') | null
+      /** @description Why a transfer was returned or failed, as far as the customer is told. Null for any other state. `RETURNED_LATE` is a deposit the bank took back after it had arrived, so the amount left the balance again. `NOT_COMPLETED` says only that it did not happen. */
+      failureCode:
+        ('RETURNED' | 'RETURNED_LATE' | 'DECLINED' | 'NOT_COMPLETED') | null
       /** @description The linked bank account of a bank transfer. */
       fundingSource: components['schemas']['FundingSource'] | null
       /** @description The address of a send on chain. */
