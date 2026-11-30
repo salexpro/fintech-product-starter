@@ -440,6 +440,25 @@ describe('POST /api/v1/deposits', () => {
     expect((await problemOf(late)).code).toBe('IDEMPOTENCY_RESOURCE_CLOSED')
     expect(await transfersOf(jordan.customerId!)).toHaveLength(1)
   })
+
+  it('never answers a failed transfer as created once its idempotency record is purged', async () => {
+    const jordan = await person()
+    const key = crypto.randomUUID()
+    // The mock bank refuses an amount ending in 15
+    const body = { amount: '30.15', fundingSourceId: checking }
+    expect((await deposit(jordan, body, key)).status).toBe(201)
+    await work()
+    expect((await transfersOf(jordan.customerId!))[0].state).toBe('failed')
+    // As the daily job does after 24 hours
+    await t.db.delete(idempotencyRecords).where(eq(idempotencyRecords.key, key))
+
+    const replay = await deposit(jordan, body, key)
+
+    // Not the old 201 with a failed transfer in it: the key is spent
+    expect(replay.status).toBe(409)
+    expect((await problemOf(replay)).code).toBe('IDEMPOTENCY_CONFLICT')
+    expect(await transfersOf(jordan.customerId!)).toHaveLength(1)
+  })
 })
 
 describe('POST /api/v1/withdrawals', () => {
@@ -507,6 +526,30 @@ describe('POST /api/v1/withdrawals', () => {
     // same request goes through on the same grant
     await fundTestCustomer(t, jordan.customerId!, 10_00n)
     expect((await withdraw(jordan, body, key)).status).toBe(201)
+  })
+
+  it('never answers a failed withdrawal as created once its idempotency record is purged', async () => {
+    const jordan = await person()
+    await fundTestCustomer(t, jordan.customerId!, 100_00n)
+    const key = crypto.randomUUID()
+    // The mock bank refuses an amount ending in 15
+    const body = { amount: '25.15', fundingSourceId: checking }
+    await verify(jordan, 'withdrawal:create')
+    expect((await withdraw(jordan, body, key)).status).toBe(201)
+    await work()
+    expect((await transfersOf(jordan.customerId!))[0].state).toBe('failed')
+    await t.db.delete(idempotencyRecords).where(eq(idempotencyRecords.key, key))
+
+    await verify(jordan, 'withdrawal:create')
+    const replay = await withdraw(jordan, body, key)
+
+    expect(replay.status).toBe(409)
+    expect((await problemOf(replay)).code).toBe('IDEMPOTENCY_CONFLICT')
+    expect(await transfersOf(jordan.customerId!)).toHaveLength(1)
+    expect(await usdOf(jordan.customerId!)).toEqual({
+      available: 100_00n,
+      locked: 0n,
+    })
   })
 
   it('needs the capability to withdraw, also with a grant', async () => {
