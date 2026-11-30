@@ -11,6 +11,7 @@ export {
   truncateDecimals,
   typeAmount,
   type PastedAmount,
+  type ReadPastedAmountOptions,
 } from './lib/amount'
 
 // Actions and text

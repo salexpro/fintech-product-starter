@@ -275,6 +275,28 @@ describe('AmountInput, pasting', () => {
     expect(onPasteRefused).toHaveBeenCalledWith('invalid', '1e3')
   })
 
+  it.each(['$22.3K', '1.2M', '99¢', '50 cents'])(
+    'refuses a pasted %j, which has a word for a size or a part',
+    async (text) => {
+      const onValue = vi.fn()
+      const onPasteRefused = vi.fn()
+      render(<Harness onValue={onValue} onPasteRefused={onPasteRefused} />)
+      field().focus()
+      await userEvent.paste(text)
+      expect(field()).toHaveValue('')
+      expect(onValue).not.toHaveBeenCalled()
+      expect(onPasteRefused).toHaveBeenCalledWith('invalid', text)
+    }
+  )
+
+  it("reads a paste marked with the field's own asset code", async () => {
+    const onValue = vi.fn()
+    render(<Harness currency="ACUSD" maxDecimals={6} onValue={onValue} />)
+    field().focus()
+    await userEvent.paste('480.50 ACUSD')
+    expect(onValue).toHaveBeenLastCalledWith('480.50')
+  })
+
   it('cuts the decimals of a paste to the asset', async () => {
     const onValue = vi.fn()
     render(<Harness maxDecimals={0} onValue={onValue} />)

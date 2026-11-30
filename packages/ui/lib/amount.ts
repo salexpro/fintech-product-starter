@@ -168,11 +168,79 @@ const GROUPED = /^\d{1,3}(?:(?<group>[.,' ])\d{3})?(?:\k<group>\d{3})*$/
 // Indian grouping: 12,34,567
 const LAKH = /^\d{1,2}(?:,\d{2})*,\d{3}$/
 
+// What is around the number: a run without digits, marks or spaces at
+// each end, then the number itself
+const AROUND =
+  /^(?<lead>[^\d\s.,'\u2019]*)\s*(?<number>.*?)\s*(?<trail>[^\d\s.,'\u2019]*)$/su
+
+// Signs for a part of a unit: cent, fullwidth cent, mill, pfennig, ganda
+const SUBUNIT_SIGNS = new Set([
+  '\u00a2',
+  '\uffe0',
+  '\u20a5',
+  '\u20b0',
+  '\u09fb',
+])
+
+// Single letters that also stand for thousand, lakh, million, billion
+// and trillion, so "M$" could be a million dollars
+const MAGNITUDE_LETTERS = new Set(['K', 'L', 'M', 'B', 'T'])
+
+// The ISO 4217 codes the engine knows. An engine without
+// Intl.supportedValuesOf knows none, and a paste with a code is refused
+const CURRENCY_CODES = new Set(
+  typeof Intl.supportedValuesOf === 'function'
+    ? Intl.supportedValuesOf('currency')
+    : []
+)
+
+/** Whether `text`, found at one end of a paste, names a currency only. */
+function isCurrencyMarker(text: string, currency: string | undefined) {
+  if (text === '') return true
+  if (
+    currency !== undefined &&
+    /^[A-Za-z]{3,}$/.test(currency) &&
+    (text === currency.toUpperCase() || text === currency.toLowerCase())
+  ) {
+    return true
+  }
+  if (/^\p{Sc}$/u.test(text)) return !SUBUNIT_SIGNS.has(text)
+  if (/^(?:[A-Z]{3}|[a-z]{3})$/.test(text)) {
+    return CURRENCY_CODES.has(text.toUpperCase())
+  }
+  const prefixed = /^([A-Z]{1,3})[$\u00a3\u00a5]$/.exec(text)
+  return (
+    prefixed !== null &&
+    (prefixed[1].length > 1 || !MAGNITUDE_LETTERS.has(prefixed[1]))
+  )
+}
+
+export interface ReadPastedAmountOptions {
+  /**
+   * The code of the field's own asset, such as "ACUSD". It may also mark
+   * the amount, even though it is not an ISO code.
+   */
+  currency?: string
+}
+
 /**
  * Reads an amount that was pasted, dropped or filled in, in any common
  * style: "1,234.56", "1.234,56", "1 234,56", "1'234.56", "$1,234.56 USD".
  *
- * - A currency symbol, a code or spaces at either end are dropped.
+ * - At each end there may be one currency marker, with or without a
+ *   space. A marker is one of:
+ *   - a currency symbol such as $, € or ₹, but not a sign for a part of
+ *     a unit (¢, ￠, ₥, ₰, ৻);
+ *   - a three letter ISO 4217 code in upper or lower case, such as USD
+ *     or eur, that the engine lists in Intl.supportedValuesOf. An engine
+ *     without that list accepts no codes;
+ *   - one to three capital letters right before $, £ or ¥, such as US$,
+ *     R$, CA$, A$ or HK$, but not K, L, M, B or T alone, which can mean
+ *     thousand, lakh, million, billion or trillion;
+ *   - the `currency` option, in upper or lower case.
+ * - Any other letters or signs refuse the paste: "$22.3K", "1.2M",
+ *   "22,3 mil", "99¢", "50 cents", "1.2万", but also "12 zł" or "5 kr".
+ *   Retyping costs less than reading a word as nothing.
  * - Spaces (also no-break and thin ones) and apostrophes are grouping.
  * - The last "." or "," is the decimal point when that character occurs
  *   once. Otherwise every "." and "," is grouping.
@@ -182,15 +250,22 @@ const LAKH = /^\d{1,2}(?:,\d{2})*,\d{3}$/
  * - Groups must agree: one group character, groups of three, or the
  *   Indian 12,34,567 form.
  * - Extra decimals are cut, never rounded.
- * - Signs, exponents and other text are refused.
+ * - Signs and exponents are refused.
  */
 export function readPastedAmount(
   text: string,
-  maxDecimals: number
+  maxDecimals: number,
+  { currency }: ReadPastedAmountOptions = {}
 ): PastedAmount {
-  const body = text
-    .trim()
-    .replace(/^[\p{Sc}\p{L}\s]+|[\p{Sc}\p{L}\s]+$/gu, '')
+  const around = AROUND.exec(text.trim())?.groups
+  if (
+    !around ||
+    !isCurrencyMarker(around.lead, currency) ||
+    !isCurrencyMarker(around.trail, currency)
+  ) {
+    return { ok: false, reason: 'invalid' }
+  }
+  const body = around.number
     .replace(/[\u0020\u00a0\u2009\u202f]/g, ' ')
     .replace(/\u2019/g, "'")
   if (!/^[\d.,' ]+$/.test(body) || !/\d/.test(body)) {

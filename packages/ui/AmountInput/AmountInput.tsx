@@ -77,8 +77,9 @@ export interface AmountInputProps
   /**
    * Called when the field refuses a paste, with the reason and the text.
    * `ambiguous`: one mark with three digits after it, such as "1,234",
-   * which could be 1234 or 1.234. `invalid`: not an amount. `partial`:
-   * text other than digits pasted into part of the value.
+   * which could be 1234 or 1.234. `invalid`: not an amount, or one with
+   * words other than a currency, such as "$22.3K" or "50 cents".
+   * `partial`: text other than digits pasted into part of the value.
    */
   onPasteRefused?: (reason: PasteRefusal, text: string) => void
   /** Asset code for the badge, such as USD. */
@@ -225,7 +226,8 @@ type Outcome =
 function applyEdit(
   value: string,
   { inserted, start, end }: Edit,
-  maxDecimals: number
+  maxDecimals: number,
+  currency: string
 ): Outcome {
   if (inserted === '') return { value: deleteAmount(value, start, end) }
   // One character, counted in code points so an emoji is typing too
@@ -233,7 +235,7 @@ function applyEdit(
     return { value: typeAmount(value, start, end, inserted, maxDecimals) }
   }
   if (start === 0 && end === value.length) {
-    const pasted = readPastedAmount(inserted, maxDecimals)
+    const pasted = readPastedAmount(inserted, maxDecimals, { currency })
     return pasted.ok
       ? { value: pasted.value }
       : { value: null, refusal: pasted.reason, text: inserted }
@@ -248,8 +250,8 @@ const isPartialRefusal = (outcome: Outcome) =>
   outcome.value === null && outcome.refusal === 'partial'
 
 /** The whole text of the field read as a paste, or null if it is not one. */
-function readAnew(text: string, maxDecimals: number) {
-  const read = readPastedAmount(text, maxDecimals)
+function readAnew(text: string, maxDecimals: number, currency: string) {
+  const read = readPastedAmount(text, maxDecimals, { currency })
   return read.ok ? read.value : null
 }
 
@@ -352,15 +354,15 @@ export function AmountInput({
     // cannot be mapped to what is shown, so the whole text is read anew
     const ownValue = isAmountInputValue(value)
     let outcome: Outcome = ownValue
-      ? applyEdit(value, edit, maxDecimals)
-      : { value: readAnew(text, maxDecimals) }
+      ? applyEdit(value, edit, maxDecimals, currency)
+      : { value: readAnew(text, maxDecimals, currency) }
     // Without beforeinput the comparison cannot tell a value that was
     // replaced by text starting like it from an insertion into it. The
     // text now in the field is all there is to go on, so it is read
     // whole. The paste rules refuse anything that reads two ways.
     let readWhole = false
     if (ownValue && !known && isPartialRefusal(outcome)) {
-      const whole = readPastedAmount(text, maxDecimals)
+      const whole = readPastedAmount(text, maxDecimals, { currency })
       outcome = whole.ok
         ? { value: whole.value }
         : { value: null, refusal: whole.reason, text }

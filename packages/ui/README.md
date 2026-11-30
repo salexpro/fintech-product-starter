@@ -45,7 +45,8 @@ build it with `pnpm build-storybook`.
   either key works. The field adds the grouping itself, in its `locale`
   (en-US by default), and the value it reports always uses ".". A paste
   can be in any common style, such as "1.234,56" or "1 234,56". One that
-  could be read two ways, such as "1,234", is refused and reported
+  could be read two ways, such as "1,234", or that has a word other than
+  a currency, such as "$22.3K" or "50 cents", is refused and reported
   through `onPasteRefused`.
 - **No app or domain imports.** The kit knows nothing about Next.js, the
   API or the ledger. The app passes in the asset's code, symbol and

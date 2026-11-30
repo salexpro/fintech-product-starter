@@ -339,6 +339,123 @@ describe('readPastedAmount', () => {
       { numRuns: 1000 }
     )
   })
+
+  it.each([
+    '$22.3K',
+    '22.3K',
+    '1.2M',
+    '22,3 mil',
+    '1,2 Mio.',
+    '22,3 tys.',
+    '1.5L',
+    '12 lakh',
+    '99¢',
+    '99\uffe0',
+    '50 cents',
+    '1.2万',
+    '2,3 млн',
+    'K$5',
+    'M$ 1.5',
+    '5 kr',
+    '12 zł',
+    '12.50 Usd',
+    '12.50 XYZ',
+    '€ 12.50 €€',
+  ])('refuses %j, whose words are not only a currency', (text) => {
+    expect(readPastedAmount(text, 6)).toEqual({ ok: false, reason: 'invalid' })
+  })
+
+  it.each([
+    ['€ 1.234,56', '1234.56'],
+    ['1.234,56 EUR', '1234.56'],
+    ['USD 12.50', '12.50'],
+    ['12.50 usd', '12.50'],
+    ['R$ 5,00', '5.00'],
+    ['CHF 1\u2019234.50', '1234.50'],
+    ['US$12.50', '12.50'],
+    ['CA$ 1,234.56', '1234.56'],
+    ['A$5', '5'],
+    ['HK$ 100', '100'],
+    ['CN¥1,234,567', '1234567'],
+    ['₹ 12,34,567.50', '1234567.50'],
+    ['$1,234.56 USD', '1234.56'],
+  ])('reads %j, marked with a currency only, as %j', (text, value) => {
+    expect(readPastedAmount(text, 2)).toEqual({ ok: true, value })
+  })
+
+  it("takes the field's own asset code as a marker", () => {
+    expect(readPastedAmount('480.50 ACUSD', 6, { currency: 'ACUSD' })).toEqual({
+      ok: true,
+      value: '480.50',
+    })
+    expect(readPastedAmount('2.5 acme', 6, { currency: 'ACME' })).toEqual({
+      ok: true,
+      value: '2.5',
+    })
+    expect(readPastedAmount('480.50 ACUSD', 6)).toEqual({
+      ok: false,
+      reason: 'invalid',
+    })
+  })
+
+  const compactLocales = [
+    'en-US',
+    'en-IN',
+    'de-DE',
+    'es-ES',
+    'fr-FR',
+    'it-IT',
+    'pt-BR',
+    'nl-NL',
+    'sv-SE',
+    'pl-PL',
+    'ru-RU',
+    'tr-TR',
+    'hi-IN',
+    'ja-JP',
+    'ko-KR',
+    'zh-CN',
+  ]
+  const compactStyles: Intl.NumberFormatOptions[] = [
+    {},
+    { compactDisplay: 'long' },
+    { style: 'currency', currency: 'USD' },
+    { style: 'currency', currency: 'EUR', currencyDisplay: 'code' },
+  ]
+
+  it('never reads a compact amount as a different one', () => {
+    fc.assert(
+      fc.property(
+        fc.bigInt({ min: 0n, max: 10n ** 16n }),
+        fc.constantFrom(...compactLocales),
+        fc.constantFrom(...compactStyles),
+        (cents, locale, style) => {
+          const digits = cents.toString().padStart(3, '0')
+          const exact = `${digits.slice(0, -2)}.${digits.slice(-2)}`
+          const parts = new Intl.NumberFormat(locale, {
+            ...style,
+            notation: 'compact',
+            numberingSystem: 'latn',
+          }).formatToParts(exact as Intl.StringNumericLiteral)
+          const read = readPastedAmount(parts.map((p) => p.value).join(''), 2)
+          if (parts.some((part) => part.type === 'compact')) {
+            // A shortened amount is never read at all
+            expect(read.ok).toBe(false)
+          } else if (read.ok) {
+            // A plain one is read as the number it shows
+            const shown = parts
+              .filter((p) =>
+                ['integer', 'decimal', 'fraction'].includes(p.type)
+              )
+              .map((p) => (p.type === 'decimal' ? '.' : p.value))
+              .join('')
+            expect(read.value).toBe(shown)
+          }
+        }
+      ),
+      { numRuns: 2000 }
+    )
+  })
 })
 
 describe('truncateDecimals', () => {
