@@ -204,6 +204,74 @@ describe('OrderForm', () => {
     )
   })
 
+  it.each([
+    [
+      'buy',
+      'ORDER_INSUFFICIENT_FUNDS',
+      'You do not have enough dollars for this order.',
+    ],
+    [
+      'sell',
+      'ORDER_INSUFFICIENT_SHARES',
+      'You do not have that many ACME shares to sell.',
+    ],
+  ] as const)(
+    'loads the balances again after a %s refused for %s, and closes the button',
+    async (side, code, reason) => {
+      let balanceReads = 0
+      fetchMock.mockImplementation(async (input) => {
+        const request = input as Request
+        if (request.method === 'POST') {
+          return json(
+            {
+              type: 'about:blank',
+              title: 'Conflict',
+              status: 409,
+              code,
+              detail: 'The balance changed.',
+            },
+            409
+          )
+        }
+        if (new URL(request.url).pathname === '/api/v1/balances') {
+          balanceReads += 1
+          // Spent elsewhere since the form loaded them
+          return json({
+            balances: [
+              {
+                asset: usd,
+                available: '10.00',
+                pending: '0.00',
+                locked: '0.00',
+              },
+              {
+                asset: acme,
+                available: '0.500000',
+                pending: '0.000000',
+                locked: '0.000000',
+              },
+            ],
+          })
+        }
+        return never()
+      })
+      renderForm({ shares: '2.000000' })
+      if (side === 'sell') {
+        await userEvent.click(screen.getByRole('tab', { name: 'Sell' }))
+      }
+      await userEvent.type(sharesField(), '1')
+      expect(button()).toBeEnabled()
+      await userEvent.click(button())
+
+      await waitFor(() => expect(balanceReads).toBe(1))
+      await waitFor(() => expect(button()).toBeDisabled())
+      expect(button()).toHaveAccessibleDescription(reason)
+      // A second press sends nothing more
+      await userEvent.click(button())
+      expect(posts()).toHaveLength(1)
+    }
+  )
+
   it('shows the refusal of the server, and sends the same request again under the same key', async () => {
     fetchMock.mockImplementation(async (request) =>
       (request as Request).method !== 'POST'

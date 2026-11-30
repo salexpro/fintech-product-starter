@@ -120,6 +120,62 @@ describe('ConvertForm', () => {
     )
   })
 
+  it('loads the balances again after a 409 for missing money, and closes the button', async () => {
+    let balanceReads = 0
+    fetchMock.mockImplementation(async (input) => {
+      const request = input as Request
+      if (request.method === 'POST') {
+        return new Response(
+          JSON.stringify({
+            type: 'about:blank',
+            title: 'Conflict',
+            status: 409,
+            code: 'CONVERSION_INSUFFICIENT_FUNDS',
+            detail: 'You do not have that much available.',
+          }),
+          {
+            status: 409,
+            headers: { 'content-type': 'application/problem+json' },
+          }
+        )
+      }
+      if (new URL(request.url).pathname === '/api/v1/balances') {
+        balanceReads += 1
+        // Spent elsewhere since the form loaded them
+        return new Response(
+          JSON.stringify({
+            balances: [
+              {
+                asset: {
+                  code: 'USD',
+                  name: 'US dollar',
+                  kind: 'fiat',
+                  scale: 2,
+                },
+                available: '5.00',
+                pending: '0.00',
+                locked: '0.00',
+              },
+            ],
+          }),
+          { status: 200, headers: { 'content-type': 'application/json' } }
+        )
+      }
+      return never()
+    })
+    renderForm()
+    await userEvent.type(amount(), '40')
+    await userEvent.click(button())
+
+    await waitFor(() => expect(balanceReads).toBe(1))
+    await waitFor(() => expect(button()).toBeDisabled())
+    expect(button()).toHaveAccessibleDescription(
+      'You do not have enough dollars for this.'
+    )
+    await userEvent.click(button())
+    expect(posts()).toHaveLength(1)
+  })
+
   it('sends one request under one key, and hands on the conversion the server made', async () => {
     const onCreated = vi.fn()
     const conversion = {

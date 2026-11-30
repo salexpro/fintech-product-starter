@@ -30,7 +30,11 @@ import {
 } from '~domain/money/assets'
 import { orderButtonState, orderButtonView } from '~domain/orders/button'
 import { MARKET_BUFFER_BPS } from '~domain/orders/limits'
-import type { OrderSide, OrderType } from '~domain/orders/order'
+import {
+  ORDER_ERROR_CODES,
+  type OrderSide,
+  type OrderType,
+} from '~domain/orders/order'
 import { api } from '~lib/api/client'
 import { errorMessage, isApiError } from '~lib/api/errors'
 import { createIdempotencyKeys } from '~lib/api/idempotency'
@@ -48,6 +52,16 @@ import {
 import { ORDERS_LIST_KEY, quoteQueryOptions } from './queries'
 
 type PlaceOrderBody = ReturnType<typeof orderRequestOf>
+
+/**
+ * The refusals that mean the balance changed since the form loaded it.
+ * The balances are loaded again, so the button follows what the ledger
+ * says instead of offering the same refused order once more.
+ */
+const BALANCE_CHANGED: ReadonlySet<string> = new Set([
+  ORDER_ERROR_CODES.insufficient_funds,
+  ORDER_ERROR_CODES.insufficient_shares,
+])
 
 /** The buffer of a market buy, in whole percent, for the copy. */
 const BUFFER_PERCENT = (MARKET_BUFFER_BPS / 100n).toString()
@@ -107,6 +121,11 @@ export function OrderForm({ symbol }: { symbol: InstrumentSymbol }) {
       void queryClient.invalidateQueries({ queryKey: balancesQueryKey })
       void queryClient.invalidateQueries({ queryKey: ORDERS_LIST_KEY })
       router.push(`/app/orders/${order.id}`)
+    },
+    onError: (error) => {
+      if (isApiError(error) && BALANCE_CHANGED.has(error.code)) {
+        void queryClient.invalidateQueries({ queryKey: balancesQueryKey })
+      }
     },
   })
 

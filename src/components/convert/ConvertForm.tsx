@@ -22,6 +22,7 @@ import {
   balancesQueryOptions,
 } from '~components/balances/balances-query'
 import {
+  CONVERSION_ERROR_CODES,
   conversionButtonState,
   conversionButtonView,
   type ConversionDirection,
@@ -92,6 +93,16 @@ export function ConvertForm({
       })
       setValues((current) => ({ ...current, amount: '' }))
       onCreated(conversion)
+    },
+    onError: (error) => {
+      // The balance changed since the form loaded it: load it again, so
+      // the button follows the ledger instead of offering the same request
+      if (
+        isApiError(error) &&
+        error.code === CONVERSION_ERROR_CODES.insufficient_funds
+      ) {
+        void queryClient.invalidateQueries({ queryKey: balancesQueryKey })
+      }
     },
   })
 
