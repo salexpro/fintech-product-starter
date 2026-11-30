@@ -82,12 +82,13 @@ Build it with `screeningEvent({ subject, holdId, resolution })` from
 `screeningEventPayload`. Neither side writes the type or the payload
 by hand.
 
-Today a release and a rejection are two event types,
-`transfer.screening.released` and `transfer.screening.rejected`. At
-the merge of this version they become one type,
+A release and a rejection are one event type,
 `transfer.screening.decided`, with `{ holdId, resolution }` in the
-payload. Code that builds and reads the event through the two
-functions above does not change.
+payload, and the resolution is `released` or `rejected`. With one type
+and the key `hold:<holdId>`, the outbox keeps one event per hold. When
+`append` answers `appended: false`, the hold was decided already: the
+decision throws, its transaction rolls back, and the route answers 409
+`HOLD_DECIDED`.
 
 ## The hold
 

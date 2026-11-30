@@ -29,7 +29,13 @@ import { assertFresh } from '~server/http/fresh'
 import { ApiProblem } from '~server/http/problem'
 import { timelineOf, toTimeline } from '~server/transitions'
 
-import { decideHold, holdAmount, lockHold, type ScreeningHold } from './holds'
+import {
+  decideHold,
+  holdAmount,
+  HoldAlreadyDecidedError,
+  lockHold,
+  type ScreeningHold,
+} from './holds'
 
 /**
  * What the ops console reads and does with holds, for the routes under
@@ -362,13 +368,28 @@ export async function decideHoldRequest(
   })[input.action]
   if (!answer.allowed) throw refusalOf(answer)
 
-  const decided = await decideHold(tx, {
-    hold,
-    action: input.action,
-    note: input.note,
-    actorId: input.viewer.id,
-    at: input.now,
-    requestId: input.requestId,
-  })
+  let decided: ScreeningHold
+  try {
+    decided = await decideHold(tx, {
+      hold,
+      action: input.action,
+      note: input.note,
+      actorId: input.viewer.id,
+      at: input.now,
+      requestId: input.requestId,
+    })
+  } catch (error) {
+    // The outbox has this hold's decision already. The route's
+    // transaction rolls back, and the person is told as for any hold
+    // that was decided.
+    if (error instanceof HoldAlreadyDecidedError) {
+      throw new ApiProblem({
+        status: 409,
+        code: HOLD_ERROR_CODES.decided,
+        detail: 'This hold was decided already. A hold is decided once.',
+      })
+    }
+    throw error
+  }
   return holdView(tx, { hold: decided, auth: input.auth, viewer })
 }

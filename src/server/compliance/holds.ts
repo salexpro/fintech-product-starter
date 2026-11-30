@@ -185,6 +185,19 @@ export async function openHold(
   return hold
 }
 
+/**
+ * The outbox has the decision of this hold already: its one event per
+ * hold is stored. The hold was decided, whatever its row says, so the
+ * transaction that tried to decide it again must roll back.
+ */
+export class HoldAlreadyDecidedError extends Error {
+  override name = 'HoldAlreadyDecidedError'
+
+  constructor(readonly holdId: string) {
+    super(`Hold ${holdId} was decided already`)
+  }
+}
+
 export interface DecideHoldInput {
   /** The hold as lockHold returned it, in this transaction. */
   hold: ScreeningHold
@@ -204,7 +217,10 @@ export interface DecideHoldInput {
  *
  * The caller has locked the row, checked that its copy was fresh and
  * asked the action gate. The state machine is asked here once more, so
- * a decided hold cannot be decided again whoever calls.
+ * a decided hold cannot be decided again whoever calls. The outbox
+ * keeps one event per hold, so an event that is there already also
+ * means the hold was decided: HoldAlreadyDecidedError is thrown and
+ * nothing of this call is kept.
  */
 export async function decideHold(
   tx: Tx,
@@ -270,7 +286,7 @@ export async function decideHold(
   })
   // On the subject's own aggregate, so it queues behind the subject's
   // other events. The flow's handler lets the money go or sends it back.
-  await append(
+  const { appended } = await append(
     tx,
     screeningEvent({
       subject: { type: hold.subjectType, id: hold.subjectId },
@@ -278,5 +294,6 @@ export async function decideHold(
       resolution: to,
     })
   )
+  if (!appended) throw new HoldAlreadyDecidedError(hold.id)
   return decided
 }

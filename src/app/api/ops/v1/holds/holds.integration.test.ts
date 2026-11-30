@@ -24,6 +24,7 @@ import { auditLog, outboxEvents, screeningHolds } from '~server/db/schema'
 import { contracts } from '~server/http/contracts'
 import type { RouteContext } from '~server/http/define-route'
 import { setRouteRuntime } from '~server/http/runtime'
+import { append } from '~server/outbox/append'
 import { eventIdFor } from '~server/outbox/event-id'
 import { timelineOf } from '~server/transitions'
 import {
@@ -375,8 +376,11 @@ describe('POST /api/ops/v1/holds/{holdId}/release', () => {
       eventId: eventIdFor(expected),
     })
     expect(expected.key).toBe(`hold:${hold.id}`)
+    // One type for either decision, which the payload carries
+    expect(events[0].type).toBe('transfer.screening.decided')
     expect(screeningEventPayload(events[0].payload)).toEqual({
       holdId: hold.id,
+      resolution: 'released',
     })
   })
 
@@ -463,6 +467,25 @@ describe('POST /api/ops/v1/holds/{holdId}/release', () => {
     }
     expect(await eventsOf(hold)).toHaveLength(1)
     expect((await findHold(t.db, hold.id))?.state).toBe('rejected')
+  })
+
+  it('refuses a hold whose decision the outbox has already, and changes nothing', async () => {
+    const reviewer = await verifiedReviewer()
+    const hold = await openTestHold(t)
+    // The one event of this hold is stored, while its row says open
+    await append(t.db, expectedEvent(hold, 'rejected'))
+
+    const response = await release(reviewer, hold)
+
+    expect(response.status).toBe(409)
+    expect(await problemOf(response)).toMatchObject({ code: 'HOLD_DECIDED' })
+    expect(await findHold(t.db, hold.id)).toMatchObject({
+      state: 'open',
+      version: 1,
+    })
+    const events = await eventsOf(hold)
+    expect(events).toHaveLength(1)
+    expect(screeningEventPayload(events[0].payload).resolution).toBe('rejected')
   })
 
   it('answers an old copy of a decided hold with STALE_RECORD first', async () => {
@@ -565,6 +588,11 @@ describe('POST /api/ops/v1/holds/{holdId}/reject', () => {
       type: expected.type,
       payload: expected.payload,
       eventId: eventIdFor(expected),
+    })
+    expect(events[0].type).toBe('transfer.screening.decided')
+    expect(screeningEventPayload(events[0].payload)).toEqual({
+      holdId: hold.id,
+      resolution: 'rejected',
     })
   })
 

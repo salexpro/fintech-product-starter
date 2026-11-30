@@ -44,7 +44,13 @@ import { createTestDb, type TestDb } from '~test/setup/test-db'
 import { openTestHold } from '~test/setup/test-hold'
 
 import { screeningProviderKey } from './check'
-import { decideHold, findHold, lockHold, openHold } from './holds'
+import {
+  decideHold,
+  findHold,
+  HoldAlreadyDecidedError,
+  lockHold,
+  openHold,
+} from './holds'
 import { screen, type ScreeningContext } from './screening'
 
 // The real check behind `screen`, on a real Postgres, with the mock
@@ -640,7 +646,11 @@ describe('decideHold', () => {
       status: 'pending',
       eventId: eventIdFor(expected),
     })
-    expect(screeningEventPayload(events[0].payload)).toMatchObject({ holdId })
+    expect(events[0].type).toBe('transfer.screening.decided')
+    expect(screeningEventPayload(events[0].payload)).toEqual({
+      holdId,
+      resolution: 'released',
+    })
   })
 
   it('rejects: the note is kept, and is the reason of the move', async () => {
@@ -680,6 +690,11 @@ describe('decideHold', () => {
       released.type,
       released.payload,
     ])
+    expect(events[0].type).toBe('transfer.screening.decided')
+    expect(screeningEventPayload(events[0].payload)).toEqual({
+      holdId,
+      resolution: 'rejected',
+    })
   })
 
   it('refuses a second decision, whichever way, and changes nothing', async () => {
@@ -697,6 +712,26 @@ describe('decideHold', () => {
     expect(await timelineOf(t.db, HOLD_AGGREGATE, holdId)).toHaveLength(2)
     expect(await auditOf(holdId)).toHaveLength(2)
     expect(await eventsOf(request)).toHaveLength(1)
+  })
+
+  it('takes an event the outbox has for the hold as decided, and keeps nothing', async () => {
+    const request = requestOf({ amount: 250_66n })
+    const { holdId } = holdOf(await screenIt(request))
+    // The one event of this hold is stored already, while its row
+    // still says open
+    await append(t.db, decisionEvent(request, holdId, 'rejected'))
+    const before = await findHold(t.db, holdId)
+
+    await expect(decide(holdId, 'release')).rejects.toBeInstanceOf(
+      HoldAlreadyDecidedError
+    )
+
+    expect(await findHold(t.db, holdId)).toEqual(before)
+    expect(await timelineOf(t.db, HOLD_AGGREGATE, holdId)).toHaveLength(1)
+    expect(await auditOf(holdId)).toHaveLength(1)
+    const events = await eventsOf(request)
+    expect(events).toHaveLength(1)
+    expect(screeningEventPayload(events[0].payload).resolution).toBe('rejected')
   })
 
   it('lets one of two decisions made at the same moment through', async () => {
