@@ -57,7 +57,10 @@ function Demo(props: Partial<StepUpDialogProps>) {
   )
 }
 
-/** Closed until the button is pressed. Any six digits pass. */
+/**
+ * Closed until the button is pressed. Any six digits pass. Cancel,
+ * Escape and a verified code all give focus back to the button.
+ */
 export const Default: Story = {
   parameters: { docs: { story: { inline: true } } },
   render: () => <Demo />,
