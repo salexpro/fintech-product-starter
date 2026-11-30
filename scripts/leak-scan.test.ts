@@ -637,4 +637,47 @@ describe('leak scan', () => {
     const { status } = scan(['--range', `${'1'.repeat(40)}..HEAD`])
     expect(status).toBe(2)
   })
+
+  describe('errors', () => {
+    const denylist = (text: string) =>
+      writeFileSync(join(root, 'denylist.txt'), text)
+
+    it('names an invalid regex rule by its number only', () => {
+      denylist('quokka\nre:(zebra[crossing\n')
+      commit('docs: add a readme', { 'README.md': 'Hello\n' })
+      const { status, output } = scan()
+      expect(status).toBe(2)
+      expect(output).toContain('rule #2 is not a valid regular expression')
+      expect(output).not.toMatch(/zebra/i)
+    })
+
+    it('fails closed on a denylist without rules', () => {
+      denylist('# only a comment\n\n')
+      commit('docs: add a readme', { 'README.md': 'Hello\n' })
+      const { status, output } = scan()
+      expect(status).toBe(2)
+      expect(output).toMatch(/no rules/)
+    })
+
+    it('does not repeat a ref given to --range', () => {
+      commit('docs: add a readme', { 'README.md': 'Hello\n' })
+      const { status, output } = scan([
+        '--range',
+        'refs/tags/zebra-crossing..HEAD',
+      ])
+      expect(status).toBe(2)
+      expect(output).not.toMatch(/zebra/i)
+    })
+
+    it('does not repeat what an invalid lock holds', () => {
+      commit('feat: add a logo', {
+        'logo.png': image(),
+        'assets.lock.json': 'zebra crossing\n',
+      })
+      const { status, output } = scan()
+      expect(status).toBe(2)
+      expect(output).toContain('is not a valid assets.lock.json')
+      expect(output).not.toMatch(/zebra/i)
+    })
+  })
 })

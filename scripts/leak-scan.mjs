@@ -21,7 +21,7 @@
 //   2. the file in LEAK_DENYLIST_FILE. When it is set, the default file is
 //      never read
 //   3. ~/.config/leak-scan/denylist.txt
-// Without a denylist the scan fails closed.
+// Without a denylist, or with one that has no rules, the scan fails closed.
 //
 // Denylist format: one term per line, # for comments. Plain terms match case
 // insensitively. Between their words may come any amount of whitespace,
@@ -48,7 +48,9 @@
 //
 // Reports name the rule number and the location only, never the matched
 // text, because CI logs of a public repo are public. A path or ref name that
-// itself matches a rule is shown as [redacted <hash>] instead.
+// itself matches a rule is shown as [redacted <hash>] instead. Errors are
+// fixed text: they name a rule by its number, never repeat an argument, and
+// add what git printed only when no rule matches it.
 //
 // Usage:
 //   node scripts/leak-scan.mjs --pre-push
@@ -109,12 +111,20 @@ const option = (name) => {
 const options = (name) =>
   args.flatMap((arg, i) => (arg === name && args[i + 1] ? [args[i + 1]] : []))
 
+// Stops the scan. The message is fixed text and short object ids only. The
+// detail (what git printed, say) may hold anything, so it is shown only
+// once the rules are loaded, and only if no rule matches it.
+const fail = (message, detail) => {
+  throw Object.assign(new Error(message), { expected: true, detail })
+}
+let redact
+
 // Runs git and returns its output as a Buffer. Any failure stops the scan.
 const git = (cmd, input = '') => {
   const result = spawnSync('git', cmd, { input, maxBuffer: 1024 ** 3 })
-  if (result.error) throw result.error
+  if (result.error) fail(`git ${cmd[0]} could not run`, result.error.message)
   if (result.status !== 0)
-    throw new Error(`git ${cmd[0]} failed: ${result.stderr.toString().trim()}`)
+    fail(`git ${cmd[0]} failed`, result.stderr.toString().trim())
   return result.stdout
 }
 const gitLines = (cmd, input) =>
@@ -206,10 +216,15 @@ const compileRules = (text) =>
     .split(/\r?\n/)
     .map((line) => line.trim())
     .filter((line) => line && !line.startsWith('#'))
-    .map((line) => {
-      // Texts are tested whole, so m keeps ^ and $ matching at each line
-      if (line.startsWith('re:')) return new RegExp(line.slice(3), 'im')
-      return new RegExp(plainTerm(line), 'iu')
+    .map((line, i) => {
+      try {
+        // Texts are tested whole, so m keeps ^ and $ matching at each line
+        if (line.startsWith('re:')) return new RegExp(line.slice(3), 'im')
+        return new RegExp(plainTerm(line), 'iu')
+      } catch {
+        // The error would quote the rule, which comes from the secret
+        return fail(`rule #${i + 1} is not a valid regular expression`)
+      }
     })
 
 const lineOf = (text, index) => text.slice(0, index).split('\n').length
@@ -275,7 +290,7 @@ const fromPrePush = () => {
   for (const line of readFileSync(0, 'utf8').split('\n')) {
     if (!line.trim()) continue
     const [, localSha, remoteRef, remoteSha] = line.trim().split(' ')
-    if (!remoteSha) throw new Error('unexpected line on stdin')
+    if (!remoteSha) fail('unexpected line on stdin')
     // A deletion publishes nothing
     if (isZero(localSha)) continue
     target.positives.push(localSha)
@@ -291,10 +306,11 @@ const fromPrePush = () => {
 
 const fromRange = () => {
   const [base, tip, ...rest] = (option('--range') ?? '').split('..')
-  if (!base || !tip || rest.length) throw new Error('--range needs A..B')
-  for (const rev of [base, tip])
-    if (!exists(`${rev}^{commit}`))
-      throw new Error(`${rev} of --range is not a commit here`)
+  if (!base || !tip || rest.length) fail('--range needs A..B')
+  // A rev can be a ref name, which may hold a term, so it is not repeated
+  if (!exists(`${base}^{commit}`))
+    fail('A in --range A..B is not a commit here')
+  if (!exists(`${tip}^{commit}`)) fail('B in --range A..B is not a commit here')
   return {
     positives: [tip],
     negatives: [base],
@@ -336,7 +352,7 @@ const parseLock = (text, where) => {
     Object.values(lock).every(
       (hash) => typeof hash === 'string' && /^[0-9a-f]{64}$/.test(hash)
     )
-  if (!valid) throw new Error(`${where} is not a valid ${ASSETS_LOCK}`)
+  if (!valid) fail(`${where} is not a valid ${ASSETS_LOCK}`)
   return lock
 }
 
@@ -389,6 +405,8 @@ const main = () => {
     process.exit(2)
   }
   const rules = compileRules(denylist)
+  // A denylist of comments only would pass everything
+  if (!rules.length) fail('the denylist has no rules')
   const findings = []
   // The rules that match a text, each with the line of its first match. The
   // text is tried as it is, normalised, and normalised after decoding.
@@ -413,6 +431,7 @@ const main = () => {
   // term. Show a hash of it instead.
   const safe = (where) =>
     matches(where).length ? `[redacted ${sha256(where).slice(0, 12)}]` : where
+  redact = safe
   const report = (rule, where) =>
     findings.push(`rule #${rule + 1} in ${safe(where)}`)
   const check = (text, where) => {
@@ -507,7 +526,7 @@ const main = () => {
   const binaries = new Map() // blob id -> sha256 of its content
   let blobs = 0
   for (const { name, id, type, body } of readObjects([...ids])) {
-    if (type === 'missing') throw new Error(`object ${short(name)} is missing`)
+    if (type === 'missing') fail(`object ${short(name)} is missing`)
     if (type === 'commit' || type === 'tag')
       check(writtenParts(body.toString('utf8')), `${type} ${short(id)}`)
     if (type !== 'blob') continue
@@ -589,6 +608,11 @@ const main = () => {
 try {
   main()
 } catch (error) {
-  console.error(`leak-scan: ${error.message}. Failing closed.`)
+  // Only the fixed messages of fail() are printed as they are. Any other
+  // text could quote a rule, a term or a git argument that holds one.
+  const message = error.expected ? error.message : 'unexpected error'
+  const detail = error.expected ? error.detail : error.message
+  const shown = detail && redact ? `: ${redact(String(detail).trim())}` : ''
+  console.error(`leak-scan: ${message}${shown}. Failing closed.`)
   process.exit(2)
 }
