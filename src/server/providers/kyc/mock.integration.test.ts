@@ -200,6 +200,22 @@ describe('the mock identity check: its sandbox page', () => {
     })
   })
 
+  it('keeps one of two picks made at the same moment', async () => {
+    const kyc = mock()
+    const { reference } = await openSession(kyc)
+    const picks = await Promise.all([
+      kyc.sandbox.pick(reference, 'approve', start),
+      kyc.sandbox.pick(reference, 'decline_final', start),
+    ])
+    const kept = picks.filter((pick) => pick.ok)
+    expect(kept).toHaveLength(1)
+    expect(picks.filter((pick) => !pick.ok)).toEqual([
+      { ok: false, reason: 'not_open' },
+    ])
+    const { outcome } = (await kyc.sandbox.read(reference, start))!
+    expect(kept[0].ok && kept[0].check.outcome).toBe(outcome)
+  })
+
   it('takes no pick once the check has closed', async () => {
     const kyc = mock()
     const { reference, expiresAt } = await openSession(kyc)

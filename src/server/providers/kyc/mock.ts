@@ -193,10 +193,15 @@ export function createMockKyc(options: MockStoreOptions = {}): MockKyc {
         if (checkOf(reference, record.data, now).phase !== 'open') {
           return { ok: false, reason: 'not_open' }
         }
-        const updated = await sessions.update(reference, {
-          outcome,
-          pickedAt: now.toISOString(),
-        })
+        // The check and the change are one statement, so of two picks
+        // at the same moment the first stands and the second is told
+        // the check is closed
+        const updated = await sessions.updateIf(
+          reference,
+          { outcome: null },
+          { outcome, pickedAt: now.toISOString() }
+        )
+        if (!updated) return { ok: false, reason: 'not_open' }
         return { ok: true, check: checkOf(reference, updated.data, now) }
       },
     },
