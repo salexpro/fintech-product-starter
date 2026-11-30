@@ -39,7 +39,7 @@ export function Checkbox({
         [describedBy, descriptionId].filter(Boolean).join(' ') || undefined
       }
       className={cn(
-        'peer mt-0.5 grid size-4.5 shrink-0 cursor-pointer place-items-center rounded-[0.3125rem] border border-border-strong bg-surface text-fg-on-brand',
+        'mt-0.5 grid size-4.5 shrink-0 cursor-pointer place-items-center rounded-[0.3125rem] border border-border-strong bg-surface text-fg-on-brand',
         'transition-colors duration-(--duration-fast) ease-standard',
         'outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-canvas',
         'data-[state=checked]:border-brand data-[state=checked]:bg-brand data-[state=indeterminate]:border-brand data-[state=indeterminate]:bg-brand',
@@ -65,13 +65,15 @@ export function Checkbox({
 
   if (!label) return box
 
+  // The label is not a sibling of the box, so it cannot use peer-*.
+  // The wrapper is a named group that knows when the box is disabled.
   return (
-    <div className={cn('flex items-start gap-2.5', className)}>
+    <div className={cn('group/checkbox flex items-start gap-2.5', className)}>
       {box}
       <div className="flex flex-col gap-0.5">
         <label
           htmlFor={checkboxId}
-          className="cursor-pointer text-body-sm text-fg peer-disabled:cursor-not-allowed peer-disabled:text-fg-disabled"
+          className="cursor-pointer text-body-sm text-fg group-has-disabled/checkbox:cursor-not-allowed group-has-disabled/checkbox:text-fg-disabled"
         >
           {label}
         </label>
