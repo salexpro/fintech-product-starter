@@ -5,6 +5,7 @@ import {
 } from '~server/http/contracts'
 import { defineRoute } from '~server/http/define-route'
 import {
+  newWorkerId,
   purgeExpiredRows,
   runBackgroundWork,
   TICK_BUDGET_MS,
@@ -25,7 +26,7 @@ async function daily(input: { db: Executor; now: Date; requestId: string }) {
   const purged = await purgeExpiredRows(db, input.now)
   const work = await runBackgroundWork(db, {
     budgetMs: TICK_BUDGET_MS,
-    workerId: `daily:${input.requestId}`,
+    workerId: newWorkerId('daily', input.requestId),
   })
   return { status: 200 as const, body: { purged, work } }
 }

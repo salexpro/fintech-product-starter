@@ -17,7 +17,10 @@ export interface BackgroundWorkOptions {
    * handler can take the run past it.
    */
   budgetMs: number
-  /** A name for this run, recorded on the outbox events it claims. Unique. */
+  /**
+   * A name for this run, recorded on the outbox events it claims.
+   * Unique: make it with newWorkerId.
+   */
   workerId: string
   /** Defaults to the app's outbox handlers. Tests pass their own. */
   handlers?: HandlerRegistry
@@ -76,6 +79,19 @@ const DEFAULT_BATCH_SIZE = 20
  * still fits.
  */
 export const TICK_BUDGET_MS = 20_000
+
+/**
+ * A worker id for one run: what started it, then a part that is new
+ * every time. A request id can go in between, to find the run's lines
+ * next to its request's in the log, but it is never the only part. A
+ * caller can send the same request id twice, and two drains under one
+ * name start each other's claims and miscount what they did.
+ */
+export function newWorkerId(trigger: string, requestId?: string): string {
+  return [trigger, requestId, crypto.randomUUID()]
+    .filter((part) => part !== undefined && part !== '')
+    .join(':')
+}
 
 /**
  * One run of everything that happens after a request: the outbox is

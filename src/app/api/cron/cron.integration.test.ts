@@ -23,6 +23,7 @@ import {
 import type { RouteContext } from '~server/http/define-route'
 import { setRouteRuntime, type RouteRuntime } from '~server/http/runtime'
 import { append } from '~server/outbox/append'
+import { outboxHandlers } from '~server/outbox/handlers'
 import { setSwitch } from '~server/system/switches'
 import { sweepers, TICK_BUDGET_MS } from '~server/work'
 import { createTestDb, type TestDb } from '~test/setup/test-db'
@@ -46,8 +47,19 @@ let runtime: Partial<RouteRuntime>
 /** What the test sweeper does on its next run. */
 const sweep = { handled: 0, fail: false, runs: 0 }
 
+/** The worker ids the test handler saw its events claimed under. */
+const workers: string[] = []
+
 beforeAll(async () => {
   t = await createTestDb({ poolMax: 20 })
+  // Notes the worker that runs it, in this file's copy of the registry
+  outboxHandlers.register('test.whoami', async (tx, event) => {
+    const [row] = await tx
+      .select({ claimedBy: outboxEvents.claimedBy })
+      .from(outboxEvents)
+      .where(eq(outboxEvents.id, event.id))
+    workers.push(row.claimedBy ?? '')
+  })
   // The app has no sweepers of its own yet. This one stands in for a
   // flow's, in this file's copy of the registry only.
   sweepers.register({
@@ -262,6 +274,44 @@ describe('POST /api/cron/tick', () => {
     const limited = await callTick()
     expect(limited.status).toBe(429)
     expect(Number(limited.headers.get('retry-after'))).toBeGreaterThan(0)
+  })
+
+  it('gives every run a worker id of its own, whatever request id the caller sends', async () => {
+    workers.length = 0
+    const runs = []
+    for (const [index, handler, path, method] of [
+      [1, tick, '/api/cron/tick', 'POST'],
+      [2, tick, '/api/cron/tick', 'POST'],
+      [3, dailyPost, '/api/cron/daily', 'POST'],
+      [4, dailyPost, '/api/cron/daily', 'POST'],
+    ] as const) {
+      await append(t.db, {
+        aggregateType: 'thing',
+        aggregateId: `whoami_${index}`,
+        type: 'test.whoami',
+        key: '1',
+      })
+      runs.push(
+        await handler(
+          new Request(`${ORIGIN}${path}`, {
+            method,
+            headers: {
+              authorization: `Bearer ${CRON_SECRET}`,
+              'x-request-id': 'the-same-id',
+            },
+          }),
+          noParams
+        )
+      )
+    }
+
+    expect(runs.map((response) => response.status)).toEqual([
+      200, 200, 200, 200,
+    ])
+    expect(workers).toHaveLength(4)
+    expect(new Set(workers).size).toBe(4)
+    expect(workers[0]).toMatch(/^tick:/)
+    expect(workers[2]).toMatch(/^daily:/)
   })
 
   it('has a budget that fits a function of sixty seconds', () => {

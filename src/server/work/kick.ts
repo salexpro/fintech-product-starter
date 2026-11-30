@@ -4,7 +4,7 @@ import { after } from 'next/server'
 
 import { getRouteRuntime } from '~server/http/runtime'
 
-import { runBackgroundWork } from './run'
+import { newWorkerId, runBackgroundWork } from './run'
 
 /** How long a kick may work. Short: it shares its function with a request. */
 export const KICK_BUDGET_MS = 2_500
@@ -97,7 +97,7 @@ export function kickBackgroundWork(options: KickOptions = {}): boolean {
     if (!getRouteRuntime().databaseConfigured) return false
     schedule(() =>
       runKick(async () => {
-        const workerId = `kick:${crypto.randomUUID()}`
+        const workerId = newWorkerId('kick')
         try {
           await run(getRouteRuntime().db, { budgetMs, workerId })
         } catch (error) {

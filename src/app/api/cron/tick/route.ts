@@ -1,7 +1,7 @@
 import type { Db } from '~server/db/client'
 import { runCronTickContract } from '~server/http/contracts'
 import { defineRoute } from '~server/http/define-route'
-import { runBackgroundWork, TICK_BUDGET_MS } from '~server/work'
+import { newWorkerId, runBackgroundWork, TICK_BUDGET_MS } from '~server/work'
 
 // Room for the budget, and for a handler that is slow to finish
 export const maxDuration = 60
@@ -18,7 +18,7 @@ export const POST = defineRoute(runCronTickContract)(
     // A cron route is handed the pool, not a transaction
     body: await runBackgroundWork(db as Db, {
       budgetMs: TICK_BUDGET_MS,
-      workerId: `tick:${requestId}`,
+      workerId: newWorkerId('tick', requestId),
     }),
   })
 )
