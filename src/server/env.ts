@@ -12,6 +12,11 @@ import {
   type PublicEnv,
 } from '~lib/env'
 import { AUTH_PROVIDERS } from '~server/auth/provider'
+import {
+  MOCK_ADAPTER,
+  PROVIDER_ADAPTERS,
+  type ProviderKind,
+} from '~server/providers/kinds'
 
 /** The database docker-compose.yml starts, for local development. */
 export const LOCAL_DATABASE_URL = 'postgres://acme:acme@localhost:5432/acme'
@@ -27,6 +32,18 @@ const flag = (fallback: 'true' | 'false') =>
     .enum(['true', 'false'])
     .default(fallback)
     .transform((value) => value === 'true')
+
+/**
+ * Which adapter a kind of provider uses. Only a name listed for the
+ * kind in PROVIDER_ADAPTERS passes, so a typo stops the boot and never
+ * reaches a request. Every kind defaults to its mock.
+ */
+const providerAdapter = <Kind extends ProviderKind>(kind: Kind) => {
+  const names = PROVIDER_ADAPTERS[kind]
+  return z
+    .enum(names, { error: `must be one of: ${names.join(', ')}` })
+    .default(MOCK_ADAPTER)
+}
 
 /** Server settings. Read them through serverEnv(), never process.env. */
 export const serverEnvSchema = z.object({
@@ -73,6 +90,24 @@ export const serverEnvSchema = z.object({
    * through without a grant and writes a critical audit row for each.
    */
   STEP_UP_ENFORCEMENT: z.enum(['on', 'off']).default('on'),
+  /** The adapter behind each provider port. See docs/providers. */
+  KYC_PROVIDER: providerAdapter('kyc'),
+  SCREENING_PROVIDER: providerAdapter('screening'),
+  RAILS_PROVIDER: providerAdapter('rails'),
+  CUSTODY_PROVIDER: providerAdapter('custody'),
+  ISSUER_PROVIDER: providerAdapter('issuer'),
+  BROKER_PROVIDER: providerAdapter('broker'),
+  MARKET_DATA_PROVIDER: providerAdapter('marketData'),
+  /**
+   * How long a mock provider takes to settle what it accepted, in
+   * seconds. Zero settles at once, which the tests use.
+   */
+  MOCK_SETTLE_SECONDS: z.coerce
+    .number({ error: 'must be a whole number from 0 to 3600' })
+    .int({ error: 'must be a whole number from 0 to 3600' })
+    .min(0, { error: 'must be a whole number from 0 to 3600' })
+    .max(3600, { error: 'must be a whole number from 0 to 3600' })
+    .default(20),
   /** The commit this build was made from. Vercel sets it. */
   VERCEL_GIT_COMMIT_SHA: z
     .string()

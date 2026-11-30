@@ -1,0 +1,233 @@
+# Providers
+
+The product leans on outside services: something checks a new
+customer's identity, something moves money to and from a bank,
+something places an order for shares. Which company does each job is
+the choice most likely to differ between two teams that start from this
+repo.
+
+So the app never talks to a vendor directly. Each kind of service sits
+behind a **port**, an interface the app owns. An **adapter** implements
+the port for one vendor. Every kind has a **mock** adapter that runs
+inside the app, and the mock is the default. A fresh clone runs every
+flow end to end with no account anywhere.
+
+- The kinds and their settings: `src/server/providers/kinds.ts`
+- The wiring: `src/server/providers/registry.ts`
+- Errors: `src/server/providers/errors.ts`
+- Helpers for mocks: `src/server/providers/mock`
+
+## The kinds
+
+| Kind         | What it does                               | Setting                |
+| ------------ | ------------------------------------------ | ---------------------- |
+| `kyc`        | Identity checks on a new customer          | `KYC_PROVIDER`         |
+| `screening`  | Sanctions and risk screening of a transfer | `SCREENING_PROVIDER`   |
+| `rails`      | Bank transfers in and out                  | `RAILS_PROVIDER`       |
+| `custody`    | Sending stablecoin to an address on chain  | `CUSTODY_PROVIDER`     |
+| `issuer`     | Minting and burning the stablecoin         | `ISSUER_PROVIDER`      |
+| `broker`     | Placing orders for shares                  | `BROKER_PROVIDER`      |
+| `marketData` | Prices for the instruments                 | `MARKET_DATA_PROVIDER` |
+
+Each setting names the adapter to use and defaults to `mock`. The
+environment check reads the allowed names from `PROVIDER_ADAPTERS` in
+`kinds.ts`. A name that is not listed stops the server at boot, with the
+name of the variable in the message. It never gets as far as a request.
+
+## How a kind is wired
+
+Three small files in a folder of its own, for example
+`src/server/providers/kyc`.
+
+**The port** says what the app needs, in the app's words. It knows
+nothing about any vendor.
+
+```ts
+// port.ts
+export interface KycPort {
+  startCheck(input: {
+    customerId: string
+    key: string
+  }): Promise<{ ref: string }>
+  statusOf(ref: string, now: Date): Promise<'pending' | 'passed' | 'failed'>
+}
+```
+
+**The mock** implements it with no network and no randomness.
+
+```ts
+// mock.ts
+export function createMockKyc(): KycPort { ... }
+```
+
+**The handle** ties the two together.
+
+```ts
+// index.ts
+import { defineProvider } from '../registry'
+
+export const kycProvider = defineProvider<'kyc', KycPort>('kyc', {
+  mock: () => createMockKyc(),
+})
+```
+
+Callers ask the handle for the adapter and call the port:
+
+```ts
+const { ref } = await kycProvider.get().startCheck({ customerId, key })
+```
+
+What `defineProvider` gives you:
+
+- **One factory per adapter name.** The names come from
+  `PROVIDER_ADAPTERS`. TypeScript refuses a call that leaves one out,
+  and the function refuses one that adds a name the table does not list.
+- **Lazy construction.** The adapter is built the first time `get()` is
+  called, and kept. Importing a provider opens no connection and reads
+  no credential, so the build and the tests load it freely.
+- **Selection from the checked environment.** `get()` reads the kind's
+  setting through `serverEnv()`.
+- **A way in for tests.** `handle.override(adapter)` puts another
+  adapter in place, and `handle.override(undefined)` takes it out.
+
+Name the port in the call, as in `defineProvider<'kyc', KycPort>`. Left
+to inference, the handle would have the type of the mock, and callers
+could reach into it.
+
+## Where a provider is called
+
+Never from a route handler. A handler runs inside the transaction of
+its write, and a slow or failing vendor would then fail the customer's
+request (see [the API guide](../api.md) and
+[ADR 0006](../adr/0006-postgres-outbox.md)).
+
+A provider is called from background work:
+
+- **An outbox handler** makes the first call, such as "submit this
+  transfer". It sends the event id as the provider's idempotency key,
+  because a crash after the call and before the commit means the event
+  is handled again.
+- **A sweeper** asks for the status afterwards, until the thing is
+  final. See [ADR 0007](../adr/0007-background-work-on-serverless.md).
+
+**This phase polls.** Nothing calls the app back. A flow stores when it
+submitted something and a `next_attempt_at`, and its sweeper asks the
+provider again when that time comes. Inbound provider webhooks arrive
+in a later milestone. They will be a faster way to learn the same
+answers, and the polling stays as the fallback.
+
+## Errors
+
+An adapter throws `ProviderError` for a call that failed, whatever the
+vendor's own error looks like:
+
+```ts
+throw new ProviderError({
+  code: PROVIDER_ERROR_CODES.rejected,
+  retryable: false,
+  provider: 'rails',
+  message: 'The bank returned the transfer',
+})
+```
+
+- `retryable` says whether the same call can succeed later. True for an
+  outage or a timeout. False for an answer that will not change.
+- `code` is stable and in upper snake case, so it can be stored as the
+  reason of a state transition. Use one of `PROVIDER_ERROR_CODES`, or a
+  code of the adapter's own for an outcome a flow has to tell apart.
+- `message` is for the log and the operator. It is never shown to a
+  customer.
+
+`classifyProviderError(error)` sorts anything that was thrown into a
+`code`, a `retryable` flag and a short message. A network error and a
+timeout are retried. So is anything it does not recognise, under the
+code `PROVIDER_UNKNOWN`: a flow that keeps trying ends up stuck where an
+operator can see it, and a flow that gives up on a failure it did not
+understand may undo a transfer the vendor went on to make.
+
+In a handler or a sweeper:
+
+- For a failure worth another attempt, throw. The outbox retries with a
+  growing wait and marks the event dead after the last attempt.
+- For one that is final, move the record to its failed state with the
+  code as the reason, and return.
+
+## Mocks
+
+A mock is a real implementation of the port with made-up behaviour. It
+is deterministic: the same inputs give the same outcome, so a test can
+assert on it and a demo can be repeated.
+
+### Time
+
+A real bank or chain takes a while. A mock says "this settles N seconds
+after it was submitted" and works the answer out from two times, with
+no sleep and no timer:
+
+```ts
+import { mockSettlementAt } from '~server/providers/mock'
+
+const { settled, settlesAt, remainingMs } = mockSettlementAt(submittedAt, now)
+```
+
+`submittedAt` is what the flow stored. `now` is the clock the caller
+passes in, which a test controls. The delay is `MOCK_SETTLE_SECONDS`,
+20 by default so that a pending state can be seen in the demo. Set it
+to 0 to settle at once.
+
+### Magic amounts
+
+To see a path that a real provider takes only now and then, a mock
+looks at the amount. A flow declares which endings trigger which
+outcome:
+
+```ts
+import { defineMagicAmounts } from '~server/providers/mock'
+
+export const depositOutcomes = defineMagicAmounts([
+  {
+    endsWith: '13',
+    outcome: 'returned',
+    description: 'The bank returns the transfer before it settles',
+  },
+  {
+    endsWith: '66',
+    outcome: 'held',
+    description: 'Screening holds the transfer for review',
+  },
+])
+
+depositOutcomes.outcomeOf(amount) // 'returned', 'held' or null
+```
+
+- The digits are of the amount in minor units. For dollars, `13` is an
+  amount that ends in 13 cents. For an asset with six decimals, pick
+  digits a person can type, such as `130000` for an amount that ends
+  in .13.
+- An amount matches at most one rule. A table where one ending is the
+  tail of another is refused when it is declared.
+- `toMarkdown()` prints the table, so each flow documents its edge
+  cases from the same object the mock reads.
+
+## Adding a real adapter
+
+Say the kind is `rails` and the adapter is called `acmebank`.
+
+1. Add the name to the kind in `PROVIDER_ADAPTERS`
+   (`src/server/providers/kinds.ts`): `rails: ['mock', 'acmebank']`.
+   The setting `RAILS_PROVIDER` now accepts it.
+2. Write the adapter in the kind's folder. It implements the port and
+   nothing else, and it is the only file that imports the vendor's SDK.
+   Map every failure to a `ProviderError`.
+3. Add its factory to the `defineProvider` call. TypeScript asks for it
+   as soon as step 1 is done.
+4. Add the adapter's credentials to the environment schema in
+   `src/server/env.ts`, with a check that refuses to boot when the
+   adapter is selected and a credential is missing.
+5. Run the kind's tests against the new adapter. A contract test suite
+   that every adapter of a kind has to pass, as the auth adapters have,
+   is the way to keep them in step.
+6. Set `RAILS_PROVIDER=acmebank` in the environment that should use it.
+
+The mock stays. It is what development, the tests and a demo
+deployment run on.

@@ -17,16 +17,27 @@ import {
 // Long enough to pass, and plainly not a real one
 const configured = 'test-only-test-only-test-only-test-only'
 
+// What a server with nothing set runs on
+const defaults = {
+  NODE_ENV: 'development',
+  ANALYTICS_ENABLED: false,
+  DATABASE_POOL_MAX: 5,
+  AUTH_PROVIDER: 'better-auth',
+  AUTH_SIGN_UP_ENABLED: false,
+  STEP_UP_ENFORCEMENT: 'on',
+  KYC_PROVIDER: 'mock',
+  SCREENING_PROVIDER: 'mock',
+  RAILS_PROVIDER: 'mock',
+  CUSTODY_PROVIDER: 'mock',
+  ISSUER_PROVIDER: 'mock',
+  BROKER_PROVIDER: 'mock',
+  MARKET_DATA_PROVIDER: 'mock',
+  MOCK_SETTLE_SECONDS: 20,
+}
+
 describe('parseServerEnv', () => {
   it('applies defaults', () => {
-    expect(parseServerEnv({})).toEqual({
-      NODE_ENV: 'development',
-      ANALYTICS_ENABLED: false,
-      DATABASE_POOL_MAX: 5,
-      AUTH_PROVIDER: 'better-auth',
-      AUTH_SIGN_UP_ENABLED: false,
-      STEP_UP_ENFORCEMENT: 'on',
-    })
+    expect(parseServerEnv({})).toEqual(defaults)
   })
 
   it('reads the auth provider and refuses one it does not know', () => {
@@ -137,12 +148,8 @@ describe('validateEnv', () => {
         NEXT_PUBLIC_SITE_URL: 'https://starter.example.org',
       })
     ).toEqual({
+      ...defaults,
       NODE_ENV: 'production',
-      ANALYTICS_ENABLED: false,
-      DATABASE_POOL_MAX: 5,
-      AUTH_PROVIDER: 'better-auth',
-      AUTH_SIGN_UP_ENABLED: false,
-      STEP_UP_ENFORCEMENT: 'on',
       NEXT_PUBLIC_SITE_URL: 'https://starter.example.org',
     })
   })

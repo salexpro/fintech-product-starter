@@ -10,6 +10,14 @@ declare namespace NodeJS {
     AUTH_SECRET?: string
     AUTH_SIGN_UP_ENABLED?: 'true' | 'false'
     STEP_UP_ENFORCEMENT?: 'on' | 'off'
+    KYC_PROVIDER?: string
+    SCREENING_PROVIDER?: string
+    RAILS_PROVIDER?: string
+    CUSTODY_PROVIDER?: string
+    ISSUER_PROVIDER?: string
+    BROKER_PROVIDER?: string
+    MARKET_DATA_PROVIDER?: string
+    MOCK_SETTLE_SECONDS?: string
     VERCEL_GIT_COMMIT_SHA?: string
     NEXT_PUBLIC_SITE_URL?: string
   }
