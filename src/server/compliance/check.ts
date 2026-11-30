@@ -1,6 +1,10 @@
 import 'server-only'
 
-import type { HoldReason } from '~domain/compliance/holds'
+import {
+  PROVIDER_REVIEW_REASONS,
+  type HoldReason,
+  type ProviderReviewReason,
+} from '~domain/compliance/holds'
 import { houseRuleFor } from '~domain/compliance/rules'
 import type {
   ScreeningDecision,
@@ -52,6 +56,33 @@ type ProviderFinding = {
   details: { [key: string]: Json }
 }
 
+const isProviderReviewReason = (
+  value: unknown
+): value is ProviderReviewReason =>
+  typeof value === 'string' &&
+  (PROVIDER_REVIEW_REASONS as readonly string[]).includes(value)
+
+/**
+ * The reason of a review in this app's words. An adapter maps its
+ * vendor's categories onto the two reasons a provider can give, but
+ * what arrives at run time is whatever the vendor sent. Free text would
+ * fail the reason-code CHECK of the hold and of its first move, and
+ * roll the caller back on every try. A reason this app does not list is
+ * a review for a reason of the provider's own, with its words kept in
+ * the details for ops.
+ */
+function reviewReasonOf(reason: unknown): {
+  reason: ProviderReviewReason
+  said?: { providerReason: string }
+} {
+  if (isProviderReviewReason(reason)) return { reason }
+  const text = typeof reason === 'string' ? reason : JSON.stringify(reason)
+  return {
+    reason: 'SCREENING_PROVIDER_REVIEW',
+    said: { providerReason: String(text).slice(0, 500) },
+  }
+}
+
 /**
  * Asks the provider about a request, for at most
  * SCREENING_PROVIDER_DEADLINE_MS. A failure worth another try, a
@@ -97,10 +128,11 @@ async function askProvider(
       details: { outcome: 'clear' },
     }
   }
+  const { reason, said } = reviewReasonOf(verdict.reason)
   return {
-    reason: verdict.reason,
+    reason,
     reference: verdict.reference,
-    details: verdict.details ?? {},
+    details: { ...verdict.details, ...said },
   }
 }
 

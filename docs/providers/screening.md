@@ -39,6 +39,12 @@ maps its vendor's categories onto these two. `details` is plain JSON
 for the reviewer. It is stored on the hold, shown in the ops console
 and never sent to the customer.
 
+The check does not trust the reason to be one of the two. A reason in
+any other words, free text or a code this app does not list, would fail
+the reason-code check of the hold and roll the flow back on every try.
+It is held as `SCREENING_PROVIDER_REVIEW`, and the provider's words are
+kept in the hold's details as `providerReason`, for ops only.
+
 ## Where it is called
 
 In one place: the check behind `screen`, in

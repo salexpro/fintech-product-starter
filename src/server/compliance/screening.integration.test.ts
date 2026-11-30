@@ -339,6 +339,37 @@ describe('a request the provider flags', () => {
     })
   })
 
+  it.each([
+    ['free text', 'Possible match: Demo list entry 7 (score 0.87)'],
+    ['a code it does not list', 'SCREENING_PEP_MATCH'],
+  ])(
+    'holds for a review with a reason given as %s, kept for ops only',
+    async (_, said) => {
+      // A real provider can send any text. Stored as it is, it would
+      // fail the reason-code CHECK and roll the handler back for good.
+      screeningProvider.override({
+        screen: vi.fn(async () => ({
+          outcome: 'review' as const,
+          reason: said as 'SCREENING_PROVIDER_REVIEW',
+          reference: 'ref_free_text',
+          details: { score: 87 },
+        })),
+      })
+      const request = requestOf()
+
+      const { holdId, reason } = holdOf(await screenIt(request))
+
+      expect(reason).toBe('SCREENING_PROVIDER_REVIEW')
+      expect(await findHold(t.db, holdId)).toMatchObject({
+        reason: 'SCREENING_PROVIDER_REVIEW',
+        providerReference: 'ref_free_text',
+        details: { provider: { score: 87, providerReason: said } },
+      })
+      const [move] = await timelineOf(t.db, HOLD_AGGREGATE, holdId)
+      expect(move.reason).toBe('SCREENING_PROVIDER_REVIEW')
+    }
+  )
+
   it('keeps no secret a provider puts in its details', async () => {
     screeningProvider.override({
       screen: vi.fn<ScreeningPort['screen']>(async () => ({
