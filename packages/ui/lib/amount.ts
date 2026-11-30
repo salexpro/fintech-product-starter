@@ -183,15 +183,21 @@ const SUBUNIT_SIGNS = new Set([
 ])
 
 // Letters before $, £ or ¥ that name a place, as locale data writes
-// them: US$, R$, HK$. The list is fixed, because letters before a
-// symbol also count: M$ is thousands of pesos, MM$ millions and MUS$
-// thousands of US dollars. T$ and L£ are symbols too, and are left out
-// because T and L also stand for trillion and lakh.
+// them for a currency: US$, R$, HK$, MOP$. The list is fixed, because
+// letters before a symbol also count: M$ is thousands of pesos, MM$
+// millions and MUS$ thousands of US dollars.
+//
+// Six symbols that locale data does write are left out, because their
+// letters also read as an amount: B$, G$, L$, L£ and T$ (billion, lakh,
+// trillion) and KA$ (a thousand A$). A test walks every locale the
+// engine has and fails on a symbol that is in neither group.
 const PREFIXED_SYMBOLS = new Set([
   'A$',
   'AR$',
   'AU$',
+  'AUD$',
   'BB$',
+  'BD$',
   'BM$',
   'BN$',
   'BR$',
@@ -199,26 +205,35 @@ const PREFIXED_SYMBOLS = new Set([
   'BZ$',
   'C$',
   'CA$',
+  'CI$',
   'CL$',
   'CN\u00a5',
   'CO$',
   'CU$',
+  'CUC$',
   'DO$',
   'EC$',
   'EG\u00a3',
   'E\u00a3',
+  'F$',
   'FJ$',
   'FK\u00a3',
+  'GB\u00a3',
   'GY$',
   'HK$',
+  'J$',
   'JM$',
   'JP\u00a5',
   'KY$',
+  'MOP$',
   'MX$',
+  'N$',
   'NT$',
   'NZ$',
+  'NZD$',
   'R$',
   'RD$',
+  'S$',
   'SB$',
   'SD\u00a3',
   'SI$',
@@ -228,6 +243,7 @@ const PREFIXED_SYMBOLS = new Set([
   'UK\u00a3',
   'US$',
   'UY$',
+  'WS$',
 ])
 
 // The ISO 4217 codes the engine knows. An engine without

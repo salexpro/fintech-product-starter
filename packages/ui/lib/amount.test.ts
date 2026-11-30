@@ -364,6 +364,10 @@ describe('readPastedAmount', () => {
     'MM\u00a5 5',
     'T$ 5',
     'L\u00a3 5',
+    'L$ 5',
+    'B$ 5',
+    '1,5 G$',
+    'KA$ 5',
     '1.5 lak',
     '1.5 LAK',
     '5 kr',
@@ -390,11 +394,82 @@ describe('readPastedAmount', () => {
     ['NZ$ 12.50', '12.50'],
     ['12,50 MX$', '12.50'],
     ['UK£5', '5'],
+    ['GB£1,234.50', '1234.50'],
+    ['MOP$1,234.50', '1234.50'],
+    ['1234,50 MOP$', '1234.50'],
+    ['WS$1,234.50', '1234.50'],
+    ['S$ 1,234.50', '1234.50'],
     ['₹ 12,34,567.50', '1234567.50'],
     ['$1,234.56 USD', '1234.56'],
   ])('reads %j, marked with a currency only, as %j', (text, value) => {
     expect(readPastedAmount(text, 2)).toEqual({ ok: true, value })
   })
+
+  it('knows every place symbol the engine writes for a currency', () => {
+    // Every locale the engine has data for: languages, then scripts,
+    // then regions. A tag is known when it resolves to itself.
+    const known = (tag: string) => {
+      try {
+        return new Intl.NumberFormat(tag).resolvedOptions().locale === tag
+      } catch {
+        return false
+      }
+    }
+    const lower = 'abcdefghijklmnopqrstuvwxyz'
+    const upper = lower.toUpperCase()
+    const languages: string[] = []
+    for (const a of lower) {
+      for (const b of lower) {
+        if (known(a + b)) languages.push(a + b)
+        for (const c of lower) if (known(a + b + c)) languages.push(a + b + c)
+      }
+    }
+    const scripts = ['Latn', 'Cyrl', 'Arab', 'Hans', 'Hant', 'Deva', 'Beng']
+    const bases = [...languages]
+    for (const language of languages) {
+      for (const script of scripts) {
+        if (known(`${language}-${script}`)) bases.push(`${language}-${script}`)
+      }
+    }
+    const regions = ['001', '150', '419']
+    for (const a of upper) for (const b of upper) regions.push(a + b)
+    const locales = [...bases]
+    for (const base of bases) {
+      for (const region of regions) {
+        if (known(`${base}-${region}`)) locales.push(`${base}-${region}`)
+      }
+    }
+    expect(locales.length).toBeGreaterThan(500)
+
+    const written = new Set<string>()
+    for (const locale of locales) {
+      for (const currency of Intl.supportedValuesOf('currency')) {
+        for (const currencyDisplay of ['symbol', 'narrowSymbol'] as const) {
+          const symbol = new Intl.NumberFormat(locale, {
+            style: 'currency',
+            currency,
+            currencyDisplay,
+          })
+            .formatToParts(1)
+            .find((part) => part.type === 'currency')?.value
+          if (symbol && /^\p{Lu}+[$\u00a3\u00a5]$/u.test(symbol)) {
+            written.add(symbol)
+          }
+        }
+      }
+    }
+    expect(written.size).toBeGreaterThan(40)
+
+    // Symbols whose letters also read as an amount. Refused on purpose.
+    const refused = new Set(['B$', 'G$', 'L$', 'L\u00a3', 'T$', 'KA$'])
+    // A symbol that fails here is new in the engine's locale data. Add
+    // it to PREFIXED_SYMBOLS, or to the refused ones if its letters
+    // could be a magnitude.
+    const wrong = [...written].filter(
+      (symbol) => readPastedAmount(`${symbol} 5`, 2).ok === refused.has(symbol)
+    )
+    expect(wrong).toEqual([])
+  }, 60_000)
 
   it("takes the field's own asset code as a marker", () => {
     expect(readPastedAmount('480.50 ACUSD', 6, { currency: 'ACUSD' })).toEqual({
