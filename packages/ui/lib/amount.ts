@@ -182,9 +182,53 @@ const SUBUNIT_SIGNS = new Set([
   '\u09fb',
 ])
 
-// Single letters that also stand for thousand, lakh, million, billion
-// and trillion, so "M$" could be a million dollars
-const MAGNITUDE_LETTERS = new Set(['K', 'L', 'M', 'B', 'T'])
+// Letters before $, £ or ¥ that name a place, as locale data writes
+// them: US$, R$, HK$. The list is fixed, because letters before a
+// symbol also count: M$ is thousands of pesos, MM$ millions and MUS$
+// thousands of US dollars. T$ and L£ are symbols too, and are left out
+// because T and L also stand for trillion and lakh.
+const PREFIXED_SYMBOLS = new Set([
+  'A$',
+  'AR$',
+  'AU$',
+  'BB$',
+  'BM$',
+  'BN$',
+  'BR$',
+  'BS$',
+  'BZ$',
+  'C$',
+  'CA$',
+  'CL$',
+  'CN\u00a5',
+  'CO$',
+  'CU$',
+  'DO$',
+  'EC$',
+  'EG\u00a3',
+  'E\u00a3',
+  'FJ$',
+  'FK\u00a3',
+  'GY$',
+  'HK$',
+  'JM$',
+  'JP\u00a5',
+  'KY$',
+  'MX$',
+  'NT$',
+  'NZ$',
+  'R$',
+  'RD$',
+  'SB$',
+  'SD\u00a3',
+  'SI$',
+  'SR$',
+  'S\u00a3',
+  'TT$',
+  'UK\u00a3',
+  'US$',
+  'UY$',
+])
 
 // The ISO 4217 codes the engine knows. An engine without
 // Intl.supportedValuesOf knows none, and a paste with a code is refused
@@ -193,6 +237,9 @@ const CURRENCY_CODES = new Set(
     ? Intl.supportedValuesOf('currency')
     : []
 )
+// The code of the Lao kip. "1.5 lak" is also a way to write 1.5 lakh,
+// a hundred and fifty thousand
+CURRENCY_CODES.delete('LAK')
 
 /** Whether `text`, found at one end of a paste, names a currency only. */
 function isCurrencyMarker(text: string, currency: string | undefined) {
@@ -208,11 +255,7 @@ function isCurrencyMarker(text: string, currency: string | undefined) {
   if (/^(?:[A-Z]{3}|[a-z]{3})$/.test(text)) {
     return CURRENCY_CODES.has(text.toUpperCase())
   }
-  const prefixed = /^([A-Z]{1,3})[$\u00a3\u00a5]$/.exec(text)
-  return (
-    prefixed !== null &&
-    (prefixed[1].length > 1 || !MAGNITUDE_LETTERS.has(prefixed[1]))
-  )
+  return PREFIXED_SYMBOLS.has(text)
 }
 
 export interface ReadPastedAmountOptions {
@@ -233,10 +276,12 @@ export interface ReadPastedAmountOptions {
  *     a unit (¢, ￠, ₥, ₰, ৻);
  *   - a three letter ISO 4217 code in upper or lower case, such as USD
  *     or eur, that the engine lists in Intl.supportedValuesOf. An engine
- *     without that list accepts no codes;
- *   - one to three capital letters right before $, £ or ¥, such as US$,
- *     R$, CA$, A$ or HK$, but not K, L, M, B or T alone, which can mean
- *     thousand, lakh, million, billion or trillion;
+ *     without that list accepts no codes. LAK is not taken, because
+ *     "lak" also spells lakh;
+ *   - a symbol with letters for a place before $, £ or ¥, from a fixed
+ *     list: US$, R$, CA$, A$, HK$ and the like. Other letters before a
+ *     symbol are refused, because M$, MM$ and MUS$ are how some reports
+ *     write thousands and millions;
  *   - the `currency` option, in upper or lower case.
  * - Any other letters or signs refuse the paste: "$22.3K", "1.2M",
  *   "22,3 mil", "99¢", "50 cents", "1.2万", but also "12 zł" or "5 kr".
