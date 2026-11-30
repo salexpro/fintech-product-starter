@@ -65,6 +65,14 @@ by accident.
 
 - No float can reach a balance. A test reads the money sources and fails
   on `Number(`, `parseFloat`, `Math.` and decimal literals.
+- The typing rule has a price. Someone who types a thousands separator
+  by hand gets a decimal point: with six decimals, "1,000" typed in
+  en-US is the value 1, shown as "1.000", while the same text pasted is
+  refused as ambiguous. That is what makes a comma keypad work. The
+  amount can only come out smaller, never larger, and the field shows
+  the point at once. The field's `locale` should be the reader's, so the
+  point reads as one, and an amount must be shown again in full before
+  money moves.
 - Intl reads a decimal string exactly only from Intl.NumberFormat v3
   (ES2023). An older engine would turn it into a float, so the formatters
   check once at load and keep a `bigint` path for such an engine. That

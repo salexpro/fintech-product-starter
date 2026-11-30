@@ -149,6 +149,26 @@ describe('AmountInput, typing a comma or a point', () => {
     }
   )
 
+  // The price of the rule, as the JSDoc and ADR 0003 say
+  it('takes 1,000 typed with six decimals as the value 1', async () => {
+    const onValue = vi.fn()
+    const onPasteRefused = vi.fn()
+    render(
+      <Harness
+        currency="ACUSD"
+        maxDecimals={6}
+        onValue={onValue}
+        onPasteRefused={onPasteRefused}
+      />
+    )
+    await userEvent.type(field(), '1,000')
+    expect(field()).toHaveValue('1.000')
+    expect(onValue).toHaveBeenLastCalledWith('1.000')
+    field().setSelectionRange(0, 5)
+    await userEvent.paste('1,000')
+    expect(onPasteRefused).toHaveBeenCalledWith('ambiguous', '1,000')
+  })
+
   it('stops at a typed mark when the asset has no decimals', async () => {
     const onValue = vi.fn()
     render(<Harness maxDecimals={0} onValue={onValue} />)

@@ -321,6 +321,13 @@ function readAnew(text: string, maxDecimals: number, currency: string) {
  * - A typed "," or "." is the decimal point, whatever the locale, so a
  *   phone keypad with either key works. A typed mark is never taken as
  *   grouping; the field groups the digits itself.
+ * - That rule has a price. Someone who types a thousands separator by
+ *   hand gets a decimal point: with six decimals, "1,000" typed in en-US
+ *   is the value 1, shown as "1.000", while the same text pasted is
+ *   refused as ambiguous. The amount can only come out smaller, never
+ *   larger, and the field shows the point at once. So set `locale` to
+ *   the reader's, for the point to read as one, and show the amount
+ *   again in full before money moves.
  * - A second point, a digit past `maxDecimals` and any other character
  *   are refused. Digits already typed are never cut.
  * - A paste over the whole value may be in any common style, such as
