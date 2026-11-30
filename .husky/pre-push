@@ -1,3 +1,4 @@
-# Git passes the remote's name as $1 and lists the refs being pushed on
-# stdin, which the scan reads to check exactly what the push publishes
-node scripts/leak-scan.mjs --pre-push "$1"
+# Git lists the refs being pushed on stdin, with the sha the target has for
+# each. The scan reads them to check exactly what the push publishes. The
+# remote's name and URL are not passed: nothing fetched earlier is trusted.
+node scripts/leak-scan.mjs --pre-push

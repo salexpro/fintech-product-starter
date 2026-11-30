@@ -157,7 +157,7 @@ describe('leak scan', () => {
     expect(scan().status).toBe(0)
 
     const { status, output } = scan(
-      ['--pre-push', 'origin'],
+      ['--pre-push'],
       push('refs/heads/feature', feature, 'refs/heads/feature', ZERO)
     )
     expect(status).toBe(1)
@@ -265,7 +265,7 @@ describe('leak scan', () => {
     const tag = git('rev-parse', 'refs/tags/v1.0.0')
 
     const { status, output } = scan(
-      ['--pre-push', 'origin'],
+      ['--pre-push'],
       push('refs/tags/v1.0.0', tag, 'refs/tags/v1.0.0', ZERO)
     )
     expect(status).toBe(1)
@@ -276,7 +276,7 @@ describe('leak scan', () => {
   it('checks the name of a pushed ref and keeps it out of the output', () => {
     const sha = commit('docs: add a readme', { 'README.md': 'Hello\n' })
     const { status, output } = scan(
-      ['--pre-push', 'origin'],
+      ['--pre-push'],
       push('refs/heads/main', sha, 'refs/heads/quokka-notes', ZERO)
     )
     expect(status).toBe(1)
@@ -285,18 +285,44 @@ describe('leak scan', () => {
   })
 
   describe('pre-push input', () => {
-    it('scans a new branch down to what the remote already has', () => {
-      commit('docs: add notes', { 'notes.md': 'quokka\n' })
-      const published = commit('docs: remove notes', { 'notes.md': null })
-      git('remote', 'add', 'origin', 'https://example.invalid/repo.git')
-      git('update-ref', 'refs/remotes/origin/main', published)
+    // Tracking refs show what was last fetched from the fetch URL. The push
+    // may go to another repository: a changed URL, a pushurl, or a remote
+    // whose branch was rewritten since.
+    const fetchedFromAPrivateRemote = () => {
+      const added = commit('docs: add notes', { 'notes.md': 'quokka\n' })
+      const fetched = commit('docs: remove notes', { 'notes.md': null })
+      git('remote', 'add', 'origin', 'https://example.invalid/private.git')
+      git(
+        'config',
+        'remote.origin.pushurl',
+        'https://example.invalid/public.git'
+      )
+      git('update-ref', 'refs/remotes/origin/main', fetched)
+      return added
+    }
+
+    it('scans a new branch whole, whatever the tracking refs say', () => {
+      const added = fetchedFromAPrivateRemote()
       const topic = commit('docs: add a readme', { 'README.md': 'Hello\n' })
 
-      const { status } = scan(
+      // As the hook used to call it, with the remote's name
+      const { status, output } = scan(
         ['--pre-push', 'origin'],
         push('refs/heads/topic', topic, 'refs/heads/topic', ZERO)
       )
-      expect(status).toBe(0)
+      expect(status).toBe(1)
+      expect(output).toContain(
+        `rule #2 in notes.md:1 in commit ${short(added)}`
+      )
+    })
+
+    it('does not trust tracking refs in the manual run either', () => {
+      const added = fetchedFromAPrivateRemote()
+      const { status, output } = scan()
+      expect(status).toBe(1)
+      expect(output).toContain(
+        `rule #2 in notes.md:1 in commit ${short(added)}`
+      )
     })
 
     it('scans an update from the remote sha on', () => {
@@ -305,14 +331,14 @@ describe('leak scan', () => {
       const next = commit('docs: add a readme', { 'README.md': 'Hello\n' })
 
       const update = scan(
-        ['--pre-push', 'origin'],
+        ['--pre-push'],
         push('refs/heads/main', next, 'refs/heads/main', published)
       )
       expect(update.status).toBe(0)
 
       // To a remote that has nothing yet, the older commit goes out too
       const fresh = scan(
-        ['--pre-push', 'origin'],
+        ['--pre-push'],
         push('refs/heads/main', next, 'refs/heads/main', ZERO)
       )
       expect(fresh.status).toBe(1)
@@ -321,7 +347,7 @@ describe('leak scan', () => {
     it('skips a deletion', () => {
       const sha = commit('docs: add notes', { 'notes.md': 'quokka\n' })
       const { status } = scan(
-        ['--pre-push', 'origin'],
+        ['--pre-push'],
         push('(delete)', ZERO, 'refs/heads/old', sha)
       )
       expect(status).toBe(0)

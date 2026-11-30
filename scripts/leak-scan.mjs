@@ -38,19 +38,23 @@
 // itself matches a rule is shown as [redacted <hash>] instead.
 //
 // Usage:
-//   node scripts/leak-scan.mjs --pre-push <remote>
+//   node scripts/leak-scan.mjs --pre-push
 //     What .husky/pre-push runs. Git writes one line per ref to the hook's
-//     stdin: <local ref> <local sha> <remote ref> <remote sha>. A new ref is
-//     scanned from <local sha> down to what the tracking refs of <remote>
-//     hold. An update also stops at <remote sha>. A deletion publishes
-//     nothing and is skipped.
+//     stdin: <local ref> <local sha> <remote ref> <remote sha>. The only
+//     thing known to be on the push target is <remote sha>, which git read
+//     from the target for this push. So an update is scanned from
+//     <local sha> down to <remote sha>, and a new ref is scanned whole. A
+//     deletion publishes nothing and is skipped. Tracking refs are not used:
+//     they show what was last fetched from the fetch URL, and the push may
+//     go elsewhere (a new URL, a pushurl, or a branch rewritten since).
 //   node scripts/leak-scan.mjs --range A..B [--ref <name>]...
 //     The commits in A..B, the tree of B and the ref names given (CI)
 //   node scripts/leak-scan.mjs --history
 //     Every object reachable from any ref, and every ref name
 //   node scripts/leak-scan.mjs
-//     HEAD and the commits that are on no remote. The working copy is not
-//     scanned, so commit first.
+//     HEAD and its whole history. It cannot know where the next push goes,
+//     so like a new ref in --pre-push it takes nothing as public already.
+//     The working copy is not scanned, so commit first.
 //   node scripts/leak-scan.mjs --approve-assets
 //     Records each binary in the index, with its hash, in assets.lock.json
 //
@@ -184,7 +188,6 @@ const writtenParts = (raw) => {
 // What to scan: the commits reachable from positives and not from
 // negatives, the trees of the tips and the names of the refs
 const fromPrePush = () => {
-  const remote = option('--pre-push')
   const target = { positives: [], negatives: [], tips: [], refs: [] }
   for (const line of readFileSync(0, 'utf8').split('\n')) {
     if (!line.trim()) continue
@@ -195,13 +198,11 @@ const fromPrePush = () => {
     target.positives.push(localSha)
     target.tips.push(localSha)
     target.refs.push(remoteRef)
-    // What the remote has already is public. After a forced push from
+    // What the target has already is public. After a forced push from
     // elsewhere it may be missing here, and then more is scanned, not less.
     if (!isZero(remoteSha) && exists(remoteSha))
       target.negatives.push(remoteSha)
   }
-  if (remote && gitLines(['remote']).includes(remote))
-    target.negatives.push(`--remotes=${remote}`)
   return { ...target, gate: true }
 }
 
@@ -228,9 +229,9 @@ const fromHistory = () => ({
   gate: false,
 })
 
-const unpushed = () => ({
+const manual = () => ({
   positives: ['HEAD'],
-  negatives: ['--remotes'],
+  negatives: [],
   tips: ['HEAD'],
   refs: [],
   gate: true,
@@ -307,7 +308,7 @@ const main = () => {
       ? fromRange()
       : flag('--history')
         ? fromHistory()
-        : unpushed()
+        : manual()
   const walk = [...target.positives, '--not', ...target.negatives]
   const tips = [
     ...new Set(
