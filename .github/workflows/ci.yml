@@ -124,5 +124,7 @@ jobs:
       - run: pnpm install --frozen-lockfile
       - name: Build the app
         run: pnpm build
+      - name: Check that static pages hold their content
+        run: pnpm check:build
       - name: Build Storybook
         run: pnpm build-storybook

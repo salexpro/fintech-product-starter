@@ -56,6 +56,7 @@
     "persona:code": "tsx --conditions=react-server scripts/dev/persona-code.ts",
     "api:generate": "tsx --conditions=react-server scripts/api/generate.ts",
     "api:check": "tsx --conditions=react-server scripts/api/generate.ts --check",
+    "check:build": "node scripts/check-build.mjs",
     "leak-scan": "node scripts/leak-scan.mjs",
     "prepare": "husky"
   },

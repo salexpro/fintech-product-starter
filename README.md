@@ -200,6 +200,7 @@ tests are real: users sign in through the auth endpoints.
 | `pnpm api:generate`     | Writes the OpenAPI document and the client types     |
 | `pnpm api:check`        | Fails when those files do not match the contracts    |
 | `pnpm format`           | Formats the code with Prettier                       |
+| `pnpm check:build`      | Checks that static pages hold their content in HTML  |
 | `pnpm leak-scan`        | Checks unpushed commits against a private denylist   |
 | `pnpm analyze`          | Opens the production bundle analyzer                 |
 
