@@ -1,5 +1,5 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
-import { render, screen, waitFor } from '@testing-library/react'
+import { render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 
@@ -80,7 +80,28 @@ const amount = () => screen.getByRole('textbox', { name: 'Amount' })
 const button = () =>
   screen.getByRole('button', { name: /^(Convert|Enter|Converting)/ })
 
+/** Every tab points at a panel that exists, and the active one holds the form. */
+function expectTabsWithPanels() {
+  for (const tab of screen.getAllByRole('tab')) {
+    const panel = document.getElementById(tab.getAttribute('aria-controls')!)
+    expect(panel).not.toBeNull()
+    expect(panel).toHaveAttribute('role', 'tabpanel')
+  }
+  const active = screen.getByRole('tabpanel')
+  expect(within(active).getByRole('textbox')).toBeVisible()
+  expect(
+    within(active).getByRole('button', { name: /^(Buy|Sell|Enter|Convert)/ })
+  ).toBeVisible()
+}
+
 describe('ConvertForm', () => {
+  it('renders the panel of each direction under its tab', async () => {
+    renderForm()
+    expectTabsWithPanels()
+    await userEvent.click(screen.getByRole('tab', { name: 'To dollars' }))
+    expectTabsWithPanels()
+  })
+
   it('asks for an amount, then offers the conversion with what it gives', async () => {
     renderForm()
     expect(button()).toHaveTextContent('Enter an amount')

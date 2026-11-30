@@ -13,6 +13,7 @@ import {
   Skeleton,
   StatusPill,
   Tabs,
+  TabsContent,
   TabsList,
   TabsTrigger,
 } from '@acme/ui'
@@ -57,7 +58,7 @@ export function OrdersList() {
   const rows = orders.data?.pages.flatMap((page) => page.orders) ?? []
 
   return (
-    <div className="flex flex-col gap-4">
+    <div className="flex flex-col">
       <Tabs
         value={filter}
         onValueChange={(value) => setFilter(value as Filter)}
@@ -69,89 +70,100 @@ export function OrdersList() {
             </TabsTrigger>
           ))}
         </TabsList>
-      </Tabs>
-      <Card padding="none" className="overflow-hidden">
-        <ContentState
-          status={
-            orders.isPending
-              ? 'loading'
-              : showsLoadError(orders)
-                ? 'error'
-                : rows.length === 0
-                  ? 'empty'
-                  : 'ready'
-          }
-          minHeight="9rem"
-          loadingLabel="Loading your orders"
-          loading={
-            <div className="flex flex-col gap-3 p-6">
-              {Array.from({ length: 3 }, (_, index) => (
-                <Skeleton key={index} className="h-12 w-full" />
-              ))}
-            </div>
-          }
-          error={{
-            title: 'Your orders did not load',
-            description: errorMessage(orders.error, 'Try again in a moment.'),
-            onRetry: () => void orders.refetch(),
-          }}
-          empty={{
-            icon: <ReceiptText />,
-            title: 'No orders',
-            description: EMPTY_COPY[filter],
-          }}
-        >
-          <ul>
-            {rows.map((order, index) => {
-              const pill = orderPill(order.displayState)
-              return (
-                <li
-                  key={order.id}
-                  className={index > 0 ? 'border-t border-border' : undefined}
-                >
-                  <Link
-                    href={`/app/orders/${order.id}`}
-                    className="flex items-center gap-4 px-6 py-3 outline-none hover:bg-surface-hover focus-visible:ring-2 focus-visible:ring-ring"
-                  >
-                    <span className="flex min-w-0 flex-1 flex-col">
-                      <span className="text-body-sm font-medium text-fg">
-                        {orderTitle(order)}
-                      </span>
-                      <span className="text-caption text-fg-subtle">
-                        {when(order.createdAt)}
-                      </span>
-                    </span>
-                    <AmountDisplay
-                      value={order.quantity}
-                      currency={order.symbol}
-                      minDecimals={0}
-                      maxDecimals={SHARE_SCALE}
-                      className="text-body-sm text-fg-muted"
-                    />
-                    <StatusPill status={pill.status} label={pill.label} />
-                    <ChevronRight
-                      aria-hidden
-                      className="size-4 shrink-0 text-fg-subtle"
-                    />
-                  </Link>
-                </li>
-              )
-            })}
-          </ul>
-          {orders.hasNextPage && (
-            <div className="border-t border-border p-4">
-              <Button
-                variant="ghost"
-                fullWidth
-                loading={orders.isFetchingNextPage}
-                onClick={() => void orders.fetchNextPage()}
+        {/* One panel per filter, so each tab points at its own. Only the
+            active one renders the list. */}
+        {FILTERS.map(({ value }) => (
+          <TabsContent key={value} value={value}>
+            <Card padding="none" className="overflow-hidden">
+              <ContentState
+                status={
+                  orders.isPending
+                    ? 'loading'
+                    : showsLoadError(orders)
+                      ? 'error'
+                      : rows.length === 0
+                        ? 'empty'
+                        : 'ready'
+                }
+                minHeight="9rem"
+                loadingLabel="Loading your orders"
+                loading={
+                  <div className="flex flex-col gap-3 p-6">
+                    {Array.from({ length: 3 }, (_, index) => (
+                      <Skeleton key={index} className="h-12 w-full" />
+                    ))}
+                  </div>
+                }
+                error={{
+                  title: 'Your orders did not load',
+                  description: errorMessage(
+                    orders.error,
+                    'Try again in a moment.'
+                  ),
+                  onRetry: () => void orders.refetch(),
+                }}
+                empty={{
+                  icon: <ReceiptText />,
+                  title: 'No orders',
+                  description: EMPTY_COPY[filter],
+                }}
               >
-                Show more
-              </Button>
-            </div>
-          )}
-        </ContentState>
-      </Card>
+                <ul>
+                  {rows.map((order, index) => {
+                    const pill = orderPill(order.displayState)
+                    return (
+                      <li
+                        key={order.id}
+                        className={
+                          index > 0 ? 'border-t border-border' : undefined
+                        }
+                      >
+                        <Link
+                          href={`/app/orders/${order.id}`}
+                          className="flex items-center gap-4 px-6 py-3 outline-none hover:bg-surface-hover focus-visible:ring-2 focus-visible:ring-ring"
+                        >
+                          <span className="flex min-w-0 flex-1 flex-col">
+                            <span className="text-body-sm font-medium text-fg">
+                              {orderTitle(order)}
+                            </span>
+                            <span className="text-caption text-fg-subtle">
+                              {when(order.createdAt)}
+                            </span>
+                          </span>
+                          <AmountDisplay
+                            value={order.quantity}
+                            currency={order.symbol}
+                            minDecimals={0}
+                            maxDecimals={SHARE_SCALE}
+                            className="text-body-sm text-fg-muted"
+                          />
+                          <StatusPill status={pill.status} label={pill.label} />
+                          <ChevronRight
+                            aria-hidden
+                            className="size-4 shrink-0 text-fg-subtle"
+                          />
+                        </Link>
+                      </li>
+                    )
+                  })}
+                </ul>
+                {orders.hasNextPage && (
+                  <div className="border-t border-border p-4">
+                    <Button
+                      variant="ghost"
+                      fullWidth
+                      loading={orders.isFetchingNextPage}
+                      onClick={() => void orders.fetchNextPage()}
+                    >
+                      Show more
+                    </Button>
+                  </div>
+                )}
+              </ContentState>
+            </Card>
+          </TabsContent>
+        ))}
+      </Tabs>
     </div>
   )
 }

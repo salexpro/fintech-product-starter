@@ -12,6 +12,7 @@ import {
   InfoList,
   InfoRow,
   Tabs,
+  TabsContent,
   TabsList,
   TabsTrigger,
 } from '@acme/ui'
@@ -22,6 +23,7 @@ import {
   balancesQueryOptions,
 } from '~components/balances/balances-query'
 import {
+  CONVERSION_DIRECTIONS,
   CONVERSION_ERROR_CODES,
   conversionButtonState,
   conversionButtonView,
@@ -144,6 +146,91 @@ export function ConvertForm({
     void guard(() => create.mutateAsync(body)).catch(() => {})
   }
 
+  // What sits under the two direction tabs
+  const panel = (
+    <>
+      <Field
+        label="Amount"
+        hint="One dollar is one ACUSD. Whole cents only."
+        error={fieldErrors.amount}
+      >
+        <AmountInput
+          value={values.amount}
+          onValueChange={(amount) => change({ amount })}
+          currency={mint ? 'USD' : 'ACUSD'}
+          currencySymbol={mint ? '$' : undefined}
+          currencyKind={mint ? 'fiat' : 'stablecoin'}
+          maxDecimals={ASSETS.USD.scale}
+          available={availableText(values.direction, rows)}
+        />
+      </Field>
+
+      <InfoList>
+        <InfoRow
+          label="You get"
+          numeric
+          emphasis
+          value={
+            cents !== null && cents > 0n ? (
+              <AmountDisplay
+                value={values.amount.replace(/\.$/, '')}
+                currency={mint ? 'ACUSD' : undefined}
+                symbol={mint ? undefined : '$'}
+                minDecimals={2}
+                maxDecimals={2}
+              />
+            ) : (
+              'None yet'
+            )
+          }
+        />
+      </InfoList>
+      <p className="text-body-sm text-fg-muted">
+        {mint
+          ? 'The ACUSD shows as pending once the issuer accepts it, and as available once the chain confirms it.'
+          : 'Your ACUSD stays locked until the chain confirms the burn. Then the dollars are available.'}
+      </p>
+
+      <ActionGate action="convert" hint="none">
+        <div className="flex flex-col gap-2" data-state={view.state}>
+          <Button
+            type="submit"
+            size="lg"
+            fullWidth
+            disabled={view.disabled}
+            loading={view.state === 'submitting'}
+            aria-describedby={view.reason ? reasonId : undefined}
+          >
+            {view.label}
+          </Button>
+          {view.reason && (
+            <p
+              id={reasonId}
+              aria-live="polite"
+              className="text-center text-body-sm text-fg-muted"
+            >
+              {view.reason}
+            </p>
+          )}
+          {view.state === 'load_failed' && (
+            <Button
+              type="button"
+              variant="outline"
+              onClick={() => void balances.refetch()}
+            >
+              Try again
+            </Button>
+          )}
+        </div>
+      </ActionGate>
+      {formError && (
+        <p role="alert" className="text-body-sm text-danger-100">
+          {formError}
+        </p>
+      )}
+    </>
+  )
+
   return (
     <Card>
       <form noValidate onSubmit={submit} className="flex flex-col gap-5">
@@ -162,87 +249,18 @@ export function ConvertForm({
               To dollars
             </TabsTrigger>
           </TabsList>
-        </Tabs>
-
-        <Field
-          label="Amount"
-          hint="One dollar is one ACUSD. Whole cents only."
-          error={fieldErrors.amount}
-        >
-          <AmountInput
-            value={values.amount}
-            onValueChange={(amount) => change({ amount })}
-            currency={mint ? 'USD' : 'ACUSD'}
-            currencySymbol={mint ? '$' : undefined}
-            currencyKind={mint ? 'fiat' : 'stablecoin'}
-            maxDecimals={ASSETS.USD.scale}
-            available={availableText(values.direction, rows)}
-          />
-        </Field>
-
-        <InfoList>
-          <InfoRow
-            label="You get"
-            numeric
-            emphasis
-            value={
-              cents !== null && cents > 0n ? (
-                <AmountDisplay
-                  value={values.amount.replace(/\.$/, '')}
-                  currency={mint ? 'ACUSD' : undefined}
-                  symbol={mint ? undefined : '$'}
-                  minDecimals={2}
-                  maxDecimals={2}
-                />
-              ) : (
-                'None yet'
-              )
-            }
-          />
-        </InfoList>
-        <p className="text-body-sm text-fg-muted">
-          {mint
-            ? 'The ACUSD shows as pending once the issuer accepts it, and as available once the chain confirms it.'
-            : 'Your ACUSD stays locked until the chain confirms the burn. Then the dollars are available.'}
-        </p>
-
-        <ActionGate action="convert" hint="none">
-          <div className="flex flex-col gap-2" data-state={view.state}>
-            <Button
-              type="submit"
-              size="lg"
-              fullWidth
-              disabled={view.disabled}
-              loading={view.state === 'submitting'}
-              aria-describedby={view.reason ? reasonId : undefined}
+          {/* One panel per direction, so each tab points at its own. Only
+              the active one renders the form. */}
+          {CONVERSION_DIRECTIONS.map((direction) => (
+            <TabsContent
+              key={direction}
+              value={direction}
+              className="mt-5 flex flex-col gap-5"
             >
-              {view.label}
-            </Button>
-            {view.reason && (
-              <p
-                id={reasonId}
-                aria-live="polite"
-                className="text-center text-body-sm text-fg-muted"
-              >
-                {view.reason}
-              </p>
-            )}
-            {view.state === 'load_failed' && (
-              <Button
-                type="button"
-                variant="outline"
-                onClick={() => void balances.refetch()}
-              >
-                Try again
-              </Button>
-            )}
-          </div>
-        </ActionGate>
-        {formError && (
-          <p role="alert" className="text-body-sm text-danger-100">
-            {formError}
-          </p>
-        )}
+              {panel}
+            </TabsContent>
+          ))}
+        </Tabs>
       </form>
     </Card>
   )

@@ -1,5 +1,5 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
-import { render, screen, waitFor } from '@testing-library/react'
+import { render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 
@@ -119,7 +119,28 @@ const problem = (status: number, code: string) =>
     status
   )
 
+/** Every tab points at a panel that exists, and the active one holds the form. */
+function expectTabsWithPanels() {
+  for (const tab of screen.getAllByRole('tab')) {
+    const panel = document.getElementById(tab.getAttribute('aria-controls')!)
+    expect(panel).not.toBeNull()
+    expect(panel).toHaveAttribute('role', 'tabpanel')
+  }
+  const active = screen.getByRole('tabpanel')
+  expect(within(active).getByRole('textbox')).toBeVisible()
+  expect(
+    within(active).getByRole('button', { name: /^(Buy|Sell|Enter|Convert)/ })
+  ).toBeVisible()
+}
+
 describe('OrderForm', () => {
+  it('renders the panel of each side under its tab', async () => {
+    renderForm()
+    expectTabsWithPanels()
+    await userEvent.click(screen.getByRole('tab', { name: 'Sell' }))
+    expectTabsWithPanels()
+  })
+
   it('asks for a quantity first, then offers the order with its cost', async () => {
     renderForm()
     expect(button()).toHaveTextContent('Enter a quantity')

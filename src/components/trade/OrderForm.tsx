@@ -14,6 +14,7 @@ import {
   RadioCard,
   RadioCardGroup,
   Tabs,
+  TabsContent,
   TabsList,
   TabsTrigger,
 } from '@acme/ui'
@@ -32,6 +33,7 @@ import { orderButtonState, orderButtonView } from '~domain/orders/button'
 import { MARKET_BUFFER_BPS } from '~domain/orders/limits'
 import {
   ORDER_ERROR_CODES,
+  ORDER_SIDES,
   type OrderSide,
   type OrderType,
 } from '~domain/orders/order'
@@ -177,6 +179,103 @@ export function OrderForm({ symbol }: { symbol: InstrumentSymbol }) {
     (balance) => balance.asset.code === symbol
   )
 
+  // What sits under the Buy and Sell tabs
+  const panel = (
+    <>
+      <RadioCardGroup
+        aria-label="Order type"
+        value={values.type}
+        onValueChange={(type) => change({ type: type as OrderType })}
+        className="sm:grid-cols-2"
+      >
+        <RadioCard
+          value="market"
+          title="Market"
+          description={`At the price of the moment, within ${BUFFER_PERCENT} percent of the quote.`}
+        />
+        <RadioCard
+          value="limit"
+          title="Limit"
+          description="At your price or better. Open for one day."
+        />
+      </RadioCardGroup>
+
+      <Field label="Shares" error={fieldErrors.quantity}>
+        <AmountInput
+          value={values.quantity}
+          onValueChange={(quantity) => change({ quantity })}
+          currency={symbol}
+          currencyKind="equity"
+          maxDecimals={SHARE_SCALE}
+          available={values.side === 'sell' ? held?.available : undefined}
+          availableLabel="You hold"
+        />
+      </Field>
+
+      {values.type === 'limit' && (
+        <Field
+          label="Limit price"
+          hint={
+            values.side === 'buy'
+              ? 'The most you pay for one share.'
+              : 'The least you take for one share.'
+          }
+          error={fieldErrors.limitPrice}
+        >
+          <AmountInput
+            value={values.limitPrice}
+            onValueChange={(limitPrice) => change({ limitPrice })}
+            currency="USD"
+            currencySymbol="$"
+            maxDecimals={PRICE_SCALE}
+          />
+        </Field>
+      )}
+
+      <InfoList>
+        <InfoRow
+          label={values.type === 'limit' ? 'Your price' : 'Price now'}
+          numeric
+          value={estimate.price ? <Price value={estimate.price} /> : 'None yet'}
+        />
+        <InfoRow
+          label={
+            values.side === 'buy' ? 'Estimated cost' : 'Estimated proceeds'
+          }
+          numeric
+          value={estimate.amount ? dollars(estimate.amount) : 'None yet'}
+        />
+        {values.side === 'buy' && (
+          <InfoRow
+            label="Set aside until it ends"
+            numeric
+            emphasis
+            value={estimate.setAside ? dollars(estimate.setAside) : 'None yet'}
+          />
+        )}
+      </InfoList>
+      {values.side === 'buy' && values.type === 'market' && (
+        <p className="text-body-sm text-fg-muted">
+          A market buy sets aside {BUFFER_PERCENT} percent more than the quote,
+          in case the price moves before it fills. What it does not use comes
+          back when the order ends.
+        </p>
+      )}
+
+      <ActionGate action="trade" hint="none">
+        <OrderButton
+          view={view}
+          onRetry={() => failed.forEach((query) => void query.refetch())}
+        />
+      </ActionGate>
+      {formError && (
+        <p role="alert" className="text-body-sm text-danger-100">
+          {formError}
+        </p>
+      )}
+    </>
+  )
+
   return (
     <Card>
       <form noValidate onSubmit={submit} className="flex flex-col gap-5">
@@ -192,103 +291,18 @@ export function OrderForm({ symbol }: { symbol: InstrumentSymbol }) {
               Sell
             </TabsTrigger>
           </TabsList>
+          {/* One panel per side, so each tab points at its own. Only the
+              active one renders the form. */}
+          {ORDER_SIDES.map((side) => (
+            <TabsContent
+              key={side}
+              value={side}
+              className="mt-5 flex flex-col gap-5"
+            >
+              {panel}
+            </TabsContent>
+          ))}
         </Tabs>
-
-        <RadioCardGroup
-          aria-label="Order type"
-          value={values.type}
-          onValueChange={(type) => change({ type: type as OrderType })}
-          className="sm:grid-cols-2"
-        >
-          <RadioCard
-            value="market"
-            title="Market"
-            description={`At the price of the moment, within ${BUFFER_PERCENT} percent of the quote.`}
-          />
-          <RadioCard
-            value="limit"
-            title="Limit"
-            description="At your price or better. Open for one day."
-          />
-        </RadioCardGroup>
-
-        <Field label="Shares" error={fieldErrors.quantity}>
-          <AmountInput
-            value={values.quantity}
-            onValueChange={(quantity) => change({ quantity })}
-            currency={symbol}
-            currencyKind="equity"
-            maxDecimals={SHARE_SCALE}
-            available={values.side === 'sell' ? held?.available : undefined}
-            availableLabel="You hold"
-          />
-        </Field>
-
-        {values.type === 'limit' && (
-          <Field
-            label="Limit price"
-            hint={
-              values.side === 'buy'
-                ? 'The most you pay for one share.'
-                : 'The least you take for one share.'
-            }
-            error={fieldErrors.limitPrice}
-          >
-            <AmountInput
-              value={values.limitPrice}
-              onValueChange={(limitPrice) => change({ limitPrice })}
-              currency="USD"
-              currencySymbol="$"
-              maxDecimals={PRICE_SCALE}
-            />
-          </Field>
-        )}
-
-        <InfoList>
-          <InfoRow
-            label={values.type === 'limit' ? 'Your price' : 'Price now'}
-            numeric
-            value={
-              estimate.price ? <Price value={estimate.price} /> : 'None yet'
-            }
-          />
-          <InfoRow
-            label={
-              values.side === 'buy' ? 'Estimated cost' : 'Estimated proceeds'
-            }
-            numeric
-            value={estimate.amount ? dollars(estimate.amount) : 'None yet'}
-          />
-          {values.side === 'buy' && (
-            <InfoRow
-              label="Set aside until it ends"
-              numeric
-              emphasis
-              value={
-                estimate.setAside ? dollars(estimate.setAside) : 'None yet'
-              }
-            />
-          )}
-        </InfoList>
-        {values.side === 'buy' && values.type === 'market' && (
-          <p className="text-body-sm text-fg-muted">
-            A market buy sets aside {BUFFER_PERCENT} percent more than the
-            quote, in case the price moves before it fills. What it does not use
-            comes back when the order ends.
-          </p>
-        )}
-
-        <ActionGate action="trade" hint="none">
-          <OrderButton
-            view={view}
-            onRetry={() => failed.forEach((query) => void query.refetch())}
-          />
-        </ActionGate>
-        {formError && (
-          <p role="alert" className="text-body-sm text-danger-100">
-            {formError}
-          </p>
-        )}
       </form>
     </Card>
   )
