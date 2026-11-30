@@ -1,0 +1,482 @@
+import { and, eq, lt } from 'drizzle-orm'
+import { afterAll, afterEach, beforeAll, describe, expect, it } from 'vitest'
+
+import type { Role } from '~domain/authz/roles'
+import { IDEMPOTENCY_KEY_HEADER } from '~lib/api/idempotency'
+import type { components } from '~lib/api/schema.gen'
+import { setRoles } from '~server/authz/roles'
+import { customerOfUser } from '~server/customers'
+import { withTx } from '~server/db/client'
+import { customers, ledgerBalances, outboxEvents } from '~server/db/schema'
+import { contracts } from '~server/http/contracts'
+import type { RouteContext } from '~server/http/define-route'
+import { setRouteRuntime } from '~server/http/runtime'
+import { customerBalances, health } from '~server/ledger'
+import { WATCHED_COUNTERPARTIES } from '~server/providers/screening/mock'
+import { coolOffHours } from '~server/transfers/destinations'
+import { runBackgroundWork } from '~server/work/run'
+import {
+  createTestAuth,
+  createTestUser,
+  currentTotp,
+  signIn,
+  TEST_ORIGIN,
+  type TestAuth,
+} from '~test/setup/test-auth'
+import { createTestDb, type TestDb } from '~test/setup/test-db'
+import { ANSWERS } from '~test/support/onboarding'
+
+import { POST as rejectHold } from './ops/v1/holds/[holdId]/reject/route'
+import { POST as releaseHold } from './ops/v1/holds/[holdId]/release/route'
+import { GET as getHold } from './ops/v1/holds/[holdId]/route'
+import { GET as listHolds } from './ops/v1/holds/route'
+import { GET as getConversion } from './v1/conversions/[conversionId]/route'
+import { POST as createConversion } from './v1/conversions/route'
+import { POST as createDeposit } from './v1/deposits/route'
+import { POST as addDestination } from './v1/destinations/route'
+import { GET as getOnboarding } from './v1/onboarding/route'
+import { POST as chooseSandboxOutcome } from './v1/onboarding/sandbox/[reference]/route'
+import { POST as submitOnboarding } from './v1/onboarding/submit/route'
+import { POST as verifyStepUp } from './v1/step-up/verify/route'
+import { GET as getTransfer } from './v1/transfers/[transferId]/route'
+import { POST as createWithdrawal } from './v1/withdrawals/route'
+
+// One withdrawal across the flows, the way a customer and a member of
+// staff drive it: through the routes, with real sessions and step-up,
+// the real outbox and the real sweepers, and every provider a mock.
+//
+// A new customer is verified through onboarding, puts dollars in with
+// a deposit, turns some into ACUSD and sends ACUSD to an address on
+// the mock's watch list. Screening holds the send, and a reviewer in
+// ops decides it: released, it goes out and settles; rejected, the
+// money comes back. The app's clock is moved by hand.
+
+type Handler = (request: Request, context: RouteContext) => Promise<Response>
+type WireTransfer = components['schemas']['Transfer']
+type WireConversion = components['schemas']['Conversion']
+type HoldSummary = components['schemas']['HoldSummary']
+type Hold = components['schemas']['Hold']
+
+const handlers: Record<string, Handler> = {
+  submitOnboarding,
+  getOnboarding,
+  chooseSandboxOutcome,
+  createDeposit,
+  createConversion,
+  getConversion,
+  addDestination,
+  createWithdrawal,
+  getTransfer,
+  listHolds,
+  getHold,
+  releaseHold,
+  rejectHold,
+  verifyStepUp,
+}
+
+let t: TestDb
+let testAuth: TestAuth
+let clock = new Date('2026-03-02T09:00:00.000Z')
+
+beforeAll(async () => {
+  t = await createTestDb({ poolMax: 20 })
+  testAuth = createTestAuth(t)
+  setRouteRuntime({
+    databaseConfigured: true,
+    db: t.db,
+    auth: testAuth.adapter,
+    stepUpEnforcement: 'on',
+    now: () => clock,
+  })
+})
+
+afterAll(async () => {
+  setRouteRuntime(undefined)
+  await t.close()
+})
+
+/** Nothing out of balance, and no customer below zero. */
+async function expectLedgerHealthy() {
+  expect(await health(t.db)).toMatchObject({
+    ok: true,
+    assetImbalances: [],
+    unbalancedJournals: [],
+    balanceMismatches: [],
+  })
+  const negative = await t.db
+    .select()
+    .from(ledgerBalances)
+    .where(
+      and(
+        eq(ledgerBalances.accountKind, 'customer'),
+        lt(ledgerBalances.amount, 0n)
+      )
+    )
+  expect(negative).toEqual([])
+}
+
+afterEach(expectLedgerHealthy)
+
+const advance = (seconds: number) => {
+  clock = new Date(clock.getTime() + seconds * 1000)
+}
+
+/** One run of background work: the outbox, then every sweeper. */
+const work = () =>
+  runBackgroundWork(t.db, {
+    budgetMs: 20_000,
+    workerId: `test:${crypto.randomUUID()}`,
+    now: () => clock,
+  })
+
+interface Person {
+  id: string
+  totpSecret: string
+  cookie: string
+}
+
+async function person(roles: Role[]): Promise<Person> {
+  const totpSecret = `flows-test-${crypto.randomUUID()}`
+  const user = await createTestUser(testAuth, t, { totpSecret })
+  await withTx(t.db, (tx) =>
+    setRoles(tx, { userId: user.id, roles, grantedBy: 'test' })
+  )
+  return { id: user.id, totpSecret, cookie: await signIn(testAuth, user) }
+}
+
+interface CallOptions {
+  params?: Record<string, string>
+  query?: Record<string, string>
+  body?: unknown
+}
+
+function call(operationId: string, who: Person, options: CallOptions = {}) {
+  const contract = contracts.find((c) => c.operationId === operationId)
+  if (!contract) throw new Error(`No contract named ${operationId}`)
+  const path = contract.path.replace(
+    /\{(\w+)\}/g,
+    (_, name: string) => options.params?.[name] ?? ''
+  )
+  const search = options.query
+    ? `?${new URLSearchParams(options.query).toString()}`
+    : ''
+  const headers = new Headers({ origin: TEST_ORIGIN, cookie: who.cookie })
+  if (options.body !== undefined) {
+    headers.set('content-type', 'application/json')
+  }
+  if (contract.idempotent) {
+    headers.set(IDEMPOTENCY_KEY_HEADER, crypto.randomUUID())
+  }
+  return handlers[operationId](
+    new Request(`${TEST_ORIGIN}${path}${search}`, {
+      method: contract.method,
+      headers,
+      body:
+        options.body === undefined ? undefined : JSON.stringify(options.body),
+    }),
+    { params: Promise.resolve(options.params ?? {}) }
+  )
+}
+
+/** Calls a route and reads its answer, which must have the status given. */
+async function expectCall<Body>(
+  status: number,
+  operationId: string,
+  who: Person,
+  options: CallOptions = {}
+): Promise<Body> {
+  const response = await call(operationId, who, options)
+  const body = (await response.json()) as Body
+  expect(response.status, JSON.stringify(body)).toBe(status)
+  return body
+}
+
+/** Verifies for a scope through the API, with the next code. */
+async function verify(who: Person, scope: string) {
+  advance(30)
+  await expectCall(200, 'verifyStepUp', who, {
+    body: {
+      scope,
+      method: 'totp',
+      code: await currentTotp(who.totpSecret, clock),
+    },
+  })
+}
+
+/** Runs background work and moves the clock until `done` holds. */
+async function until<T>(
+  read: () => Promise<T>,
+  done: (value: T) => boolean,
+  what: string
+): Promise<T> {
+  for (let round = 0; round < 40; round += 1) {
+    await work()
+    const value = await read()
+    if (done(value)) return value
+    advance(10)
+  }
+  throw new Error(`${what} did not happen in 40 rounds`)
+}
+
+const transferOf = async (who: Person, transferId: string) =>
+  (
+    await expectCall<{ transfer: WireTransfer }>(200, 'getTransfer', who, {
+      params: { transferId },
+    })
+  ).transfer
+
+/** What a customer holds of an asset, in minor units, from the ledger. */
+async function holding(customerId: string, code: 'USD' | 'ACUSD') {
+  const balance = (await customerBalances(t.db, customerId)).find(
+    (each) => each.asset.code === code
+  )
+  return {
+    available: balance?.available ?? 0n,
+    pending: balance?.pending ?? 0n,
+    locked: balance?.locked ?? 0n,
+  }
+}
+
+const WATCHED_ADDRESS = WATCHED_COUNTERPARTIES.find(
+  (entry) => entry.kind === 'chain_address'
+)!.reference
+
+/**
+ * A customer verified through onboarding, with 500 dollars deposited,
+ * 200 of them turned into ACUSD, and an address on the mock's watch
+ * list past its cool-off.
+ */
+async function fundedCustomer() {
+  const who = await person(['customer'])
+  const customerId = (await customerOfUser(t.db, who.id))!.id
+
+  // Onboarding: the answers, then the sandbox check, picked as approved
+  await expectCall(200, 'submitOnboarding', who, { body: ANSWERS })
+  await work()
+  const { application } = await expectCall<{
+    application: { checkUrl: string | null } | null
+  }>(200, 'getOnboarding', who)
+  const reference = application?.checkUrl?.split('/').at(-1)
+  expect(reference).toBeTruthy()
+  await expectCall(200, 'chooseSandboxOutcome', who, {
+    params: { reference: reference! },
+    body: { outcome: 'approve' },
+  })
+  await until(
+    () => expectCall<{ status: string }>(200, 'getOnboarding', who),
+    (view) => view.status === 'approved',
+    'The approval'
+  )
+  const [record] = await t.db
+    .select({ verifiedAt: customers.verifiedAt })
+    .from(customers)
+    .where(eq(customers.id, customerId))
+  expect(record.verifiedAt).not.toBeNull()
+
+  // Dollars in, from a linked account
+  const { transfer: deposit } = await expectCall<{ transfer: WireTransfer }>(
+    201,
+    'createDeposit',
+    who,
+    { body: { amount: '500.00', fundingSourceId: 'fs_demo_checking' } }
+  )
+  await until(
+    () => transferOf(who, deposit.id),
+    (transfer) => transfer.state === 'completed',
+    'The deposit'
+  )
+  expect(await holding(customerId, 'USD')).toEqual({
+    available: 500_00n,
+    pending: 0n,
+    locked: 0n,
+  })
+
+  // Some of them turned into ACUSD
+  const { conversion } = await expectCall<{ conversion: WireConversion }>(
+    201,
+    'createConversion',
+    who,
+    { body: { direction: 'mint', amount: '200.00' } }
+  )
+  await until(
+    async () =>
+      (
+        await expectCall<{ conversion: WireConversion }>(
+          200,
+          'getConversion',
+          who,
+          { params: { conversionId: conversion.id } }
+        )
+      ).conversion,
+    (each) => each.state === 'confirmed',
+    'The mint'
+  )
+  expect(await holding(customerId, 'ACUSD')).toEqual({
+    available: 200_000000n,
+    pending: 0n,
+    locked: 0n,
+  })
+
+  // An address on the watch list, usable once its cool-off has passed
+  await verify(who, 'destination:add')
+  const { destination } = await expectCall<{ destination: { id: string } }>(
+    201,
+    'addDestination',
+    who,
+    { body: { label: 'Watched wallet', address: WATCHED_ADDRESS } }
+  )
+  advance((coolOffHours() + 1) * 3600)
+
+  await expectLedgerHealthy()
+  return { who, customerId, destinationId: destination.id }
+}
+
+/** Sends ACUSD to the address, and waits for screening to hold it. */
+async function heldSend(
+  funded: Awaited<ReturnType<typeof fundedCustomer>>,
+  amount: string
+) {
+  const { who, destinationId } = funded
+  await verify(who, 'withdrawal:create')
+  const { transfer } = await expectCall<{ transfer: WireTransfer }>(
+    201,
+    'createWithdrawal',
+    who,
+    { body: { amount, destinationId } }
+  )
+  const held = await until(
+    () => transferOf(who, transfer.id),
+    (each) => each.state === 'in_review',
+    'The hold'
+  )
+  // The customer is told it is in review, and nothing about why
+  expect(JSON.stringify(held)).not.toMatch(/SCREENING|watch list/i)
+  return held
+}
+
+/** The one decision event of a transfer, as the outbox holds it. */
+async function decisionOf(transferId: string) {
+  const events = await t.db
+    .select()
+    .from(outboxEvents)
+    .where(
+      and(
+        eq(outboxEvents.aggregateId, transferId),
+        eq(outboxEvents.type, 'transfer.screening.decided')
+      )
+    )
+  expect(events).toHaveLength(1)
+  return events[0]
+}
+
+/** The open hold of a transfer, as ops sees it. */
+async function holdOf(reviewer: Person, transferId: string): Promise<Hold> {
+  const { holds } = await expectCall<{ holds: HoldSummary[] }>(
+    200,
+    'listHolds',
+    reviewer,
+    { query: { state: 'open' } }
+  )
+  const summary = holds.find((hold) => hold.subject.id === transferId)
+  expect(summary).toMatchObject({
+    subject: { type: 'transfer', id: transferId },
+    direction: 'out',
+    asset: 'ACUSD',
+    counterparty: { kind: 'chain_address' },
+  })
+  const hold = await expectCall<Hold>(200, 'getHold', reviewer, {
+    params: { holdId: summary!.id },
+  })
+  // Held by the provider, for the address on its watch list
+  expect(hold).toMatchObject({
+    state: 'open',
+    reason: 'SCREENING_COUNTERPARTY_WATCHED',
+  })
+  return hold
+}
+
+describe('a send of ACUSD to a watched address, across onboarding, transfers, conversion and holds', () => {
+  it('waits for a reviewer, goes out once released with a fresh code, and settles', async () => {
+    const funded = await fundedCustomer()
+    const transfer = await heldSend(funded, '50.00')
+    expect(await holding(funded.customerId, 'ACUSD')).toEqual({
+      available: 150_000000n,
+      pending: 0n,
+      locked: 50_000000n,
+    })
+
+    const reviewer = await person(['ops_reviewer'])
+    const hold = await holdOf(reviewer, transfer.id)
+    // A release is behind step-up: refused until the reviewer verifies
+    const refused = await call('releaseHold', reviewer, {
+      params: { holdId: hold.id },
+      body: { expectedVersion: hold.version },
+    })
+    expect(refused.status).toBe(403)
+    expect(await refused.json()).toMatchObject({
+      code: 'STEP_UP_REQUIRED',
+      scope: 'ops:hold:release',
+    })
+    await verify(reviewer, 'ops:hold:release')
+    const released = await expectCall<Hold>(200, 'releaseHold', reviewer, {
+      params: { holdId: hold.id },
+      body: { expectedVersion: hold.version },
+    })
+    expect(released).toMatchObject({ state: 'released' })
+
+    const settled = await until(
+      () => transferOf(funded.who, transfer.id),
+      (each) => each.state === 'completed',
+      'The send'
+    )
+    expect(settled).toMatchObject({ final: true, failureCode: null })
+    expect(await decisionOf(transfer.id)).toMatchObject({
+      status: 'done',
+      payload: { holdId: hold.id, resolution: 'released' },
+    })
+    expect(await holding(funded.customerId, 'ACUSD')).toEqual({
+      available: 150_000000n,
+      pending: 0n,
+      locked: 0n,
+    })
+    expect(await holding(funded.customerId, 'USD')).toEqual({
+      available: 300_00n,
+      pending: 0n,
+      locked: 0n,
+    })
+  })
+
+  it('ends with the money back once a reviewer rejects it', async () => {
+    const funded = await fundedCustomer()
+    const transfer = await heldSend(funded, '30.00')
+    expect(await holding(funded.customerId, 'ACUSD')).toMatchObject({
+      available: 170_000000n,
+      locked: 30_000000n,
+    })
+
+    const reviewer = await person(['ops_reviewer'])
+    const hold = await holdOf(reviewer, transfer.id)
+    const rejected = await expectCall<Hold>(200, 'rejectHold', reviewer, {
+      params: { holdId: hold.id },
+      body: { expectedVersion: hold.version, note: 'CONFIRMED_MATCH' },
+    })
+    expect(rejected).toMatchObject({ state: 'rejected' })
+
+    const failed = await until(
+      () => transferOf(funded.who, transfer.id),
+      (each) => each.final,
+      'The refusal'
+    )
+    // Told as a plain failure, with nothing about the watch list
+    expect(failed).toMatchObject({ state: 'failed', final: true })
+    expect(await decisionOf(transfer.id)).toMatchObject({
+      status: 'done',
+      payload: { holdId: hold.id, resolution: 'rejected' },
+    })
+    expect(await holding(funded.customerId, 'ACUSD')).toEqual({
+      available: 200_000000n,
+      pending: 0n,
+      locked: 0n,
+    })
+  })
+})
