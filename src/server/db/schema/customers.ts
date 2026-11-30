@@ -30,7 +30,15 @@ export const customers = pgTable(
      */
     verifiedAt: timestamptz('verified_at'),
     createdAt: timestamptz('created_at').notNull().defaultNow(),
-    updatedAt: timestamptz('updated_at').notNull().defaultNow(),
+    /**
+     * Set by Drizzle on every update made through the query builder, so
+     * a change of status or a verification stamps it without being
+     * asked. A statement written by hand has to set it itself.
+     */
+    updatedAt: timestamptz('updated_at')
+      .notNull()
+      .defaultNow()
+      .$onUpdate(() => new Date()),
   },
   (table) => [
     check('customers_status_check', oneOf(table.status, CUSTOMER_STATUSES)),

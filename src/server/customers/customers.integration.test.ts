@@ -250,6 +250,22 @@ describe('customers in the database', () => {
     expect(error.constraint).toBe('customers_status_check')
   })
 
+  it('stamps updated_at on a change, and leaves created_at alone', async () => {
+    const customer = await open(newUserId())
+    await new Promise((resolve) => setTimeout(resolve, 20))
+
+    const [changed] = await t.db
+      .update(customers)
+      .set({ verifiedAt: new Date() })
+      .where(eq(customers.id, customer.id))
+      .returning()
+
+    expect(changed.updatedAt.getTime()).toBeGreaterThan(
+      customer.updatedAt.getTime()
+    )
+    expect(changed.createdAt).toEqual(customer.createdAt)
+  })
+
   it('rejects a second customer for one user', async () => {
     const userId = newUserId()
     await open(userId)
