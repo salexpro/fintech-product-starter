@@ -4,8 +4,10 @@ A Next.js starter for fintech products, with money movement, compliance
 and security worked out from the first commit.
 
 > **Work in progress:** being rebuilt into a fintech product starter.
-> Version 0.3 adds sign-in, roles, step-up and a typed API. The product
-> flows come next, and this README grows with them.
+> Version 0.3 added sign-in, roles, step-up and a typed API. The
+> foundation for the product flows is in: customers, balances,
+> eligibility, providers behind ports and background work. The flows
+> themselves come next, and this README grows with them.
 
 ## What works today
 
@@ -39,6 +41,34 @@ and security worked out from the first commit.
   operation, so every instance of the app shares the count.
 - **Security components.** `OTPInput`, `StepUpDialog` and
   `StepUpButton`, with stories for every state.
+
+**Foundation for the flows**
+
+- **Customers.** A customer record and a ledger account are opened in
+  the transaction that grants the customer role. Staff sign in without
+  one.
+- **Balances.** `GET /api/v1/balances` reads what a customer holds from
+  the ledger: available, pending and locked, per asset, as decimal
+  strings. The overview page shows them, and never a number the server
+  did not send.
+- **Eligibility.** One pure function says what a customer may do
+  (deposit, withdraw, trade, convert) and, if not, why, as a stable
+  code. The same rules guard every write, answer
+  `GET /api/v1/me/capabilities`, and let the interface show a disabled
+  button with its reason.
+- **State machines and a transitions log.** A flow declares its states
+  and moves as data. Every move is a row in a table that rejects
+  `UPDATE` and `DELETE`, which is what a timeline reads.
+- **Providers behind ports.** Identity checks, screening, bank rails,
+  custody, the issuer, the broker and market data each sit behind an
+  interface, with a deterministic mock as the default. A setting per
+  kind picks the adapter, and an unknown name stops the boot.
+  [docs/providers](docs/providers/README.md)
+- **Background work without a worker.** One run drains the outbox and
+  then the sweepers that ask providers for a status again. It is
+  started after a write, by a scheduled tick and by a daily job, behind
+  a cron secret, and one switch stops all of it.
+  [ADR 0007](docs/adr/0007-background-work-on-serverless.md)
 
 **Money core**
 
@@ -93,8 +123,10 @@ Run it locally (see the quickstart), then:
 4. As Morgan Diaz, open `/ops/users` and change a role. It asks for a
    code before anything is sent, and the change lands in the audit log.
 
-The money core is still a tested library. Balances, transfers and
-orders get their API and screens in the next versions.
+As Jordan Lee, `/app` shows your balances. They are empty until the
+flows arrive: transfers, conversions and orders get their API and
+screens in the next versions. As Morgan Diaz, the same page says that a
+member of staff has no customer account.
 
 ### Demo users
 
@@ -124,6 +156,7 @@ deployment without a database:
 - API routes that need the database answer 503 with the code
   `DATABASE_NOT_CONFIGURED`. `/api/health` answers 200 and reports
   `not_configured`.
+- The routes under `/api/cron` answer 503 too, and run nothing.
 
 In production, a database without an `AUTH_SECRET` is refused at boot.
 
@@ -153,6 +186,25 @@ address in `NEXT_PUBLIC_SITE_URL`.
 
 Stop the database with `docker compose down`. Add `-v` to delete its
 data.
+
+### Background work, locally
+
+Outbox events and flows that wait for a provider are moved along by a
+run of background work. A request that writes starts one by itself. To
+start one by hand, set `CRON_SECRET` in `.env.local` (16 characters or
+more) and call the tick:
+
+```bash
+curl --request POST \
+  --header "Authorization: Bearer $CRON_SECRET" \
+  http://localhost:3000/api/cron/tick
+```
+
+It answers with what it did, as counts. In a deployment, a workflow
+calls the tick every 15 minutes and the platform's cron calls
+`/api/cron/daily` once a day. See
+[ADR 0007](docs/adr/0007-background-work-on-serverless.md) and
+[the runbook](docs/runbooks/stuck-background-work.md).
 
 ## Tests
 
@@ -213,13 +265,15 @@ tests are real: users sign in through the auth endpoints.
   sign-in in `(auth)`, the customer's side in `(customer)/app`, the ops
   console in `(ops)/ops` and the API in `api`.
 - `src/domain`: the rules, as pure TypeScript: money, ledger, audit,
-  outbox, idempotency, roles and permissions, and the step-up policy. It
-  imports nothing but itself and zod, so it can move to another service
+  outbox, idempotency, roles and permissions, the step-up policy,
+  customers, eligibility and the state machine helper. It imports
+  nothing but itself and zod, so it can move to another service
   unchanged.
 - `src/server`: code that runs on the server only: environment, the
   database (schema, migrations, seed), the ledger, audit, outbox and
-  idempotency stores, auth behind its adapter (`auth`), and the route
-  builder with its contracts (`http`).
+  idempotency stores, auth behind its adapter (`auth`), the route
+  builder with its contracts (`http`), customers, the transitions log,
+  the provider registry (`providers`) and background work (`work`).
 - `src/lib`: code that may run in the browser: the typed API client,
   its error and query policy, and the step-up flow. It never imports
   `src/server`.
@@ -243,6 +297,11 @@ ESLint and a unit test enforce the import rules between `src/domain`,
   the server and in the browser.
 - [The ledger](docs/ledger.md): accounts, buckets, the journal each flow
   posts, and the rules the database enforces.
+- [Providers](docs/providers/README.md): how a kind of outside service
+  is wired behind a port, how mocks behave and how to add a real
+  adapter.
+- [Runbook: background work is stuck](docs/runbooks/stuck-background-work.md):
+  reading the counts, the emergency stop and requeueing a dead event.
 - Auth providers: [Better Auth](docs/auth/better-auth.md),
   [Auth0](docs/auth/auth0.md) and [Clerk](docs/auth/clerk.md).
 - Decision records:

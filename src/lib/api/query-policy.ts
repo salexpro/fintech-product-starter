@@ -42,6 +42,9 @@ const DEFAULT_READ: ReadPolicy = { staleTime: 30 * SECOND, gcTime: 5 * MINUTE }
 export const READ_POLICY: Partial<Record<OperationId, ReadPolicy>> = {
   // Roles change rarely, and the server checks them on every request
   getMe: { staleTime: MINUTE },
+  // Money. A flow that moves it refreshes this when it is done, and a
+  // short life covers a change made somewhere else.
+  listBalances: { staleTime: 10 * SECOND },
   // Changes when identity is verified or staff act on the account. The
   // flow that causes a change refreshes it, so this is for the rest.
   getCapabilities: { staleTime: 30 * SECOND },

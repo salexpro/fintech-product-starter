@@ -17,6 +17,10 @@ export type CapabilitiesResponse =
 export type ApiCapabilities = components['schemas']['Capabilities']
 export type ApiCapability = components['schemas']['Capability']
 
+/** What the caller holds of one asset, with amounts as decimal strings. */
+export type ApiBalance = components['schemas']['Balance']
+export type ApiAsset = components['schemas']['Asset']
+
 export type UserWithRoles = components['schemas']['UserWithRoles']
 export type ApiRole = components['schemas']['Role']
 export type ApiPermission = components['schemas']['Permission']

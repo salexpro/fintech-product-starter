@@ -67,6 +67,14 @@ export const operations = {
     stepUp: null,
     idempotent: false,
   },
+  listBalances: {
+    method: 'GET',
+    path: '/api/v1/balances',
+    auth: 'session',
+    permission: null,
+    stepUp: null,
+    idempotent: false,
+  },
   listUsers: {
     method: 'GET',
     path: '/api/ops/v1/users',

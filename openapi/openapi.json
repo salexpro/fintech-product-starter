@@ -16,6 +16,9 @@
       "name": "Step-up"
     },
     {
+      "name": "Balances"
+    },
+    {
       "name": "Ops"
     },
     {
@@ -722,6 +725,96 @@
           },
           "422": {
             "description": "`VALIDATION_FAILED`: A field is missing or wrong. `errors` says which.\n\n`STEP_UP_FAILED`: The code is wrong, expired or was already used.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "`RATE_LIMITED`: Too many requests. `Retry-After` says when to try again.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "`INTERNAL_ERROR`: Something went wrong on the server.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "`DATABASE_NOT_CONFIGURED`: This deployment has no database yet.\n\n`SERVICE_UNAVAILABLE`: The database cannot be reached.\n\n`AUTH_NOT_CONFIGURED`: The selected auth provider is not wired.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/balances": {
+      "get": {
+        "operationId": "listBalances",
+        "summary": "What the customer holds, by asset",
+        "description": "One entry per asset, in the order dollars, the stablecoin, then shares. The three amounts come straight from the ledger and are never estimated. Only assets the customer has held are listed: one that was held and is now empty stays, with zeros, and an asset that was never held is left out. A customer who has held nothing gets an empty list.",
+        "tags": ["Balances"],
+        "security": [
+          {
+            "session": []
+          }
+        ],
+        "x-rate-limit": {
+          "limit": 120,
+          "windowSeconds": 60
+        },
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": "The balances of the caller.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "balances": {
+                      "type": "array",
+                      "items": {
+                        "$ref": "#/components/schemas/Balance"
+                      }
+                    }
+                  },
+                  "required": ["balances"],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "`UNAUTHENTICATED`: There is no session, or it has ended.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "`CUSTOMER_REQUIRED`: The signed-in user has no customer record, as with a member of staff.",
             "content": {
               "application/problem+json": {
                 "schema": {
@@ -1540,6 +1633,58 @@
         "type": "string",
         "enum": ["totp", "provider"],
         "description": "How a second factor can be proven."
+      },
+      "Balance": {
+        "type": "object",
+        "properties": {
+          "asset": {
+            "$ref": "#/components/schemas/Asset"
+          },
+          "available": {
+            "description": "Free to use now.",
+            "$ref": "#/components/schemas/Amount"
+          },
+          "pending": {
+            "description": "On its way to the customer and not final, such as a deposit that has not settled or stablecoin that is not confirmed on chain. It cannot be spent yet.",
+            "$ref": "#/components/schemas/Amount"
+          },
+          "locked": {
+            "description": "Set aside for a request of the customer that is in flight, such as a withdrawal or an open order.",
+            "$ref": "#/components/schemas/Amount"
+          }
+        },
+        "required": ["asset", "available", "pending", "locked"],
+        "additionalProperties": false
+      },
+      "Asset": {
+        "type": "object",
+        "properties": {
+          "code": {
+            "type": "string",
+            "description": "Such as USD or ACUSD."
+          },
+          "name": {
+            "type": "string"
+          },
+          "kind": {
+            "type": "string",
+            "enum": ["fiat", "stablecoin", "equity"]
+          },
+          "scale": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 18,
+            "description": "Decimal places of the minor unit. Amounts of this asset are written with this many decimals."
+          }
+        },
+        "required": ["code", "name", "kind", "scale"],
+        "additionalProperties": false
+      },
+      "Amount": {
+        "type": "string",
+        "pattern": "^(0|[1-9]\\d*)(\\.\\d+)?$",
+        "description": "An amount of an asset as a decimal string with every decimal of that asset, such as \"10.50\" for dollars. Never a number. Its count of decimals is the `scale` of the asset.",
+        "example": "1250.00"
       },
       "UserWithRoles": {
         "type": "object",

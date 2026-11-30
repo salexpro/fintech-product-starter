@@ -40,6 +40,34 @@ export const stepUpMethodSchema = z.enum(STEP_UP_METHODS).meta({
   description: 'How a second factor can be proven.',
 })
 
+/**
+ * An amount as the API sends it: a decimal string with every decimal of
+ * its asset, such as "10.50" for dollars. Never a JSON number, which is
+ * a float (ADR 0003). On the server it is a bigint of minor units, and
+ * formatDecimal in src/domain/money/decimal.ts writes this form.
+ */
+export const decimalAmountSchema = z
+  .string()
+  .regex(/^(0|[1-9]\d*)(\.\d+)?$/)
+  .meta({
+    id: 'Amount',
+    description:
+      'An amount of an asset as a decimal string with every decimal of that asset, such as "10.50" for dollars. Never a number. Its count of decimals is the `scale` of the asset.',
+    example: '1250.00',
+  })
+
+export const assetSchema = z
+  .object({
+    code: z.string().meta({ description: 'Such as USD or ACUSD.' }),
+    name: z.string(),
+    kind: z.enum(['fiat', 'stablecoin', 'equity']),
+    scale: z.int().min(0).max(18).meta({
+      description:
+        'Decimal places of the minor unit. Amounts of this asset are written with this many decimals.',
+    }),
+  })
+  .meta({ id: 'Asset' })
+
 export const userSchema = z
   .object({
     id: z.string(),

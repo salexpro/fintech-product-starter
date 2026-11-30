@@ -1,5 +1,6 @@
 export * from './accounts'
 export * from './book'
 export * from './buckets'
+export * from './customer-balance'
 export * from './journal'
 export * from './templates'

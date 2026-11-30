@@ -156,6 +156,26 @@ export interface paths {
     patch?: never
     trace?: never
   }
+  '/api/v1/balances': {
+    parameters: {
+      query?: never
+      header?: never
+      path?: never
+      cookie?: never
+    }
+    /**
+     * What the customer holds, by asset
+     * @description One entry per asset, in the order dollars, the stablecoin, then shares. The three amounts come straight from the ledger and are never estimated. Only assets the customer has held are listed: one that was held and is now empty stays, with zeros, and an asset that was never held is left out. A customer who has held nothing gets an empty list.
+     */
+    get: operations['listBalances']
+    put?: never
+    post?: never
+    delete?: never
+    options?: never
+    head?: never
+    patch?: never
+    trace?: never
+  }
   '/api/ops/v1/users': {
     parameters: {
       query?: never
@@ -358,6 +378,29 @@ export interface components {
      * @enum {string}
      */
     StepUpMethod: 'totp' | 'provider'
+    Balance: {
+      asset: components['schemas']['Asset']
+      /** @description Free to use now. */
+      available: components['schemas']['Amount']
+      /** @description On its way to the customer and not final, such as a deposit that has not settled or stablecoin that is not confirmed on chain. It cannot be spent yet. */
+      pending: components['schemas']['Amount']
+      /** @description Set aside for a request of the customer that is in flight, such as a withdrawal or an open order. */
+      locked: components['schemas']['Amount']
+    }
+    Asset: {
+      /** @description Such as USD or ACUSD. */
+      code: string
+      name: string
+      /** @enum {string} */
+      kind: 'fiat' | 'stablecoin' | 'equity'
+      /** @description Decimal places of the minor unit. Amounts of this asset are written with this many decimals. */
+      scale: number
+    }
+    /**
+     * @description An amount of an asset as a decimal string with every decimal of that asset, such as "10.50" for dollars. Never a number. Its count of decimals is the `scale` of the asset.
+     * @example 1250.00
+     */
+    Amount: string
     UserWithRoles: {
       id: string
       name: string
@@ -955,6 +998,79 @@ export interface operations {
        *     `STEP_UP_FAILED`: The code is wrong, expired or was already used.
        */
       422: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/problem+json': components['schemas']['Problem']
+        }
+      }
+      /** @description `RATE_LIMITED`: Too many requests. `Retry-After` says when to try again. */
+      429: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/problem+json': components['schemas']['Problem']
+        }
+      }
+      /** @description `INTERNAL_ERROR`: Something went wrong on the server. */
+      500: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/problem+json': components['schemas']['Problem']
+        }
+      }
+      /**
+       * @description `DATABASE_NOT_CONFIGURED`: This deployment has no database yet.
+       *
+       *     `SERVICE_UNAVAILABLE`: The database cannot be reached.
+       *
+       *     `AUTH_NOT_CONFIGURED`: The selected auth provider is not wired.
+       */
+      503: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/problem+json': components['schemas']['Problem']
+        }
+      }
+    }
+  }
+  listBalances: {
+    parameters: {
+      query?: never
+      header?: never
+      path?: never
+      cookie?: never
+    }
+    requestBody?: never
+    responses: {
+      /** @description The balances of the caller. */
+      200: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': {
+            balances: components['schemas']['Balance'][]
+          }
+        }
+      }
+      /** @description `UNAUTHENTICATED`: There is no session, or it has ended. */
+      401: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/problem+json': components['schemas']['Problem']
+        }
+      }
+      /** @description `CUSTOMER_REQUIRED`: The signed-in user has no customer record, as with a member of staff. */
+      403: {
         headers: {
           [name: string]: unknown
         }

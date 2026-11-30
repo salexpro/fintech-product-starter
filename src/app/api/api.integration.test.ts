@@ -4,12 +4,26 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 
 import { can, PERMISSIONS } from '~domain/authz/permissions'
 import { ROLES, type Role } from '~domain/authz/roles'
+import type { Journal } from '~domain/ledger/journal'
+import {
+  buyFilled,
+  buyLocked,
+  depositInitiated,
+  depositSettled,
+  mintConfirmed,
+  mintLocked,
+  mintReserved,
+  mintSubmitted,
+  withdrawalLocked,
+  withdrawalSettled,
+} from '~domain/ledger/templates'
 import { IDEMPOTENCY_KEY_HEADER } from '~lib/api/idempotency'
 import type { Problem } from '~lib/api/problem'
 import { EnvError } from '~lib/env'
 import { stepUpRoutes } from '~lib/api/step-up-routes.gen'
 import { issueGrant } from '~server/auth/step-up-grants'
 import { lockRoleChanges, rolesOf, setRoles } from '~server/authz/roles'
+import { customerOfUser } from '~server/customers'
 import { withTx } from '~server/db/client'
 import {
   auditLog,
@@ -22,6 +36,7 @@ import type { RouteContract } from '~server/http/contract'
 import { contracts } from '~server/http/contracts'
 import type { RouteContext } from '~server/http/define-route'
 import { setRouteRuntime } from '~server/http/runtime'
+import { post } from '~server/ledger/post'
 import {
   createTestAuth,
   createTestUser,
@@ -36,6 +51,7 @@ import { GET as getHealth } from './health/route'
 import { GET as getOpenApi } from './openapi.json/route'
 import { POST as assignRoles } from './ops/v1/users/[userId]/roles/route'
 import { GET as listUsers } from './ops/v1/users/route'
+import { GET as listBalances } from './v1/balances/route'
 import { GET as getCapabilities } from './v1/me/capabilities/route'
 import { GET as getMe } from './v1/me/route'
 import { POST as revokeOtherSessions } from './v1/me/sessions/revoke-others/route'
@@ -57,6 +73,7 @@ const handlers: Record<string, Handler> = {
   revokeOtherSessions,
   listStepUpMethods,
   verifyStepUp,
+  listBalances,
   listUsers,
   assignRoles,
 }
@@ -178,6 +195,7 @@ const samples: Record<string, (target: Person) => CallOptions> = {
   verifyStepUp: () => ({
     body: { scope: 'security:change', method: 'totp', code: '000000' },
   }),
+  listBalances: () => ({}),
   listUsers: () => ({}),
   assignRoles: (target) => ({
     params: { userId: target.id },
@@ -322,11 +340,52 @@ describe('roles and routes: the whole matrix', () => {
       return
     }
     // Let through by the permission check. What comes next is the
-    // route's own business: a result, or a step-up challenge.
+    // route's own business: a result, a step-up challenge, or a refusal
+    // the contract lists itself, such as "this is for customers".
     if (response.status === 403) {
-      expect((await problemOf(response)).code).toBe('STEP_UP_REQUIRED')
+      const own = (contract.problems ?? [])
+        .filter((problem) => problem.status === 403)
+        .map((problem) => problem.code as string)
+      expect(['STEP_UP_REQUIRED', ...own]).toContain(
+        (await problemOf(response)).code
+      )
     } else {
       expect([200, 422]).toContain(response.status)
+    }
+  })
+
+  it('opens the customer routes to customers, and to nobody else', async () => {
+    const forCustomers = sessionContracts.filter((contract) =>
+      (contract.problems ?? []).some(
+        (problem) => problem.code === 'CUSTOMER_REQUIRED'
+      )
+    )
+    expect(forCustomers.map((contract) => contract.operationId)).toContain(
+      'listBalances'
+    )
+
+    for (const contract of forCustomers) {
+      const target = await person()
+      const sample = samples[contract.operationId](target)
+
+      const customer = await person(['customer'])
+      const asCustomer = await call(contract.operationId, {
+        ...sample,
+        cookie: customer.cookie,
+      })
+      if (asCustomer.status === 403) {
+        expect((await problemOf(asCustomer)).code).not.toBe('CUSTOMER_REQUIRED')
+      }
+
+      for (const roles of [['ops_reviewer'], ['ops_admin'], ['auditor'], []]) {
+        const staff = await person(roles as Role[])
+        const response = await call(contract.operationId, {
+          ...sample,
+          cookie: staff.cookie,
+        })
+        expect(response.status, contract.operationId).toBe(403)
+        expect((await problemOf(response)).code).toBe('CUSTOMER_REQUIRED')
+      }
     }
   })
 
@@ -553,6 +612,245 @@ describe('GET /api/v1/me/capabilities', () => {
     )
     await setCustomer(jordan.id, { verifiedAt: clock })
     expect(await capabilitiesOf(jordan.cookie)).toEqual(every(allowed))
+  })
+})
+
+describe('GET /api/v1/balances', () => {
+  interface WireBalance {
+    asset: { code: string; name: string; kind: string; scale: number }
+    available: string
+    pending: string
+    locked: string
+  }
+
+  const balancesOf = async (cookie: string) => {
+    const response = await call('listBalances', { cookie })
+    expect(response.status).toBe(200)
+    expect(response.headers.get('cache-control')).toBe('no-store')
+    return ((await response.json()) as { balances: WireBalance[] }).balances
+  }
+
+  /** A signed-in customer, and what the ledger calls them. */
+  async function customerPerson() {
+    const who = await person(['customer'])
+    const customer = await customerOfUser(t.db, who.id)
+    return { ...who, customerId: customer!.id }
+  }
+
+  const postAll = (...journals: Journal[]) =>
+    withTx(t.db, async (tx) => {
+      for (const journal of journals) await post(tx, journal)
+    })
+
+  const usd = { code: 'USD', name: 'US dollar', kind: 'fiat', scale: 2 }
+  const acusd = {
+    code: 'ACUSD',
+    name: 'Acme USD',
+    kind: 'stablecoin',
+    scale: 6,
+  }
+
+  it('is empty for a customer who has held nothing', async () => {
+    const jordan = await customerPerson()
+    expect(await balancesOf(jordan.cookie)).toEqual([])
+  })
+
+  it('shows a deposit as pending, and as available once it settles', async () => {
+    const jordan = await customerPerson()
+    const deposit = {
+      transferId: `dep_${jordan.customerId}`,
+      customerId: jordan.customerId,
+      amount: 125_00n,
+    }
+
+    await postAll(depositInitiated(deposit))
+    expect(await balancesOf(jordan.cookie)).toEqual([
+      { asset: usd, available: '0.00', pending: '125.00', locked: '0.00' },
+    ])
+
+    await postAll(depositSettled(deposit))
+    expect(await balancesOf(jordan.cookie)).toEqual([
+      { asset: usd, available: '125.00', pending: '0.00', locked: '0.00' },
+    ])
+  })
+
+  it('shows what a withdrawal has locked, and takes it away once it is sent', async () => {
+    const jordan = await customerPerson()
+    const funding = {
+      transferId: `fund_${jordan.customerId}`,
+      customerId: jordan.customerId,
+      amount: 500_00n,
+    }
+    const withdrawal = {
+      transferId: `wd_${jordan.customerId}`,
+      customerId: jordan.customerId,
+      asset: 'USD',
+      amount: 120_50n,
+    } as const
+    await postAll(depositInitiated(funding), depositSettled(funding))
+
+    await postAll(withdrawalLocked(withdrawal))
+    expect(await balancesOf(jordan.cookie)).toEqual([
+      { asset: usd, available: '379.50', pending: '0.00', locked: '120.50' },
+    ])
+
+    await postAll(withdrawalSettled(withdrawal))
+    expect(await balancesOf(jordan.cookie)).toEqual([
+      { asset: usd, available: '379.50', pending: '0.00', locked: '0.00' },
+    ])
+  })
+
+  it('shows stablecoin on its way as pending, with every decimal of the asset', async () => {
+    const jordan = await customerPerson()
+    const funding = {
+      transferId: `fund_${jordan.customerId}`,
+      customerId: jordan.customerId,
+      amount: 200_00n,
+    }
+    const mint = {
+      conversionId: `mint_${jordan.customerId}`,
+      customerId: jordan.customerId,
+      usdAmount: 50_00n,
+    }
+    await postAll(depositInitiated(funding), depositSettled(funding))
+
+    // Locked, reserved and submitted to the chain: not confirmed yet
+    await postAll(mintLocked(mint), mintReserved(mint), mintSubmitted(mint))
+    expect(await balancesOf(jordan.cookie)).toEqual([
+      { asset: usd, available: '150.00', pending: '0.00', locked: '0.00' },
+      {
+        asset: acusd,
+        available: '0.000000',
+        pending: '50.000000',
+        locked: '0.000000',
+      },
+    ])
+
+    await postAll(mintConfirmed(mint))
+    expect((await balancesOf(jordan.cookie))[1]).toEqual({
+      asset: acusd,
+      available: '50.000000',
+      pending: '0.000000',
+      locked: '0.000000',
+    })
+  })
+
+  it('lists dollars, then the stablecoin, then shares, and keeps an emptied asset at zero', async () => {
+    const jordan = await customerPerson()
+    const funding = {
+      transferId: `fund_${jordan.customerId}`,
+      customerId: jordan.customerId,
+      amount: 1_000_00n,
+    }
+    const order = {
+      orderId: `ord_${jordan.customerId}`,
+      customerId: jordan.customerId,
+      amount: 300_00n,
+    }
+    // One and a half shares at 200 dollars each
+    const fill = {
+      fillId: `fill_${jordan.customerId}`,
+      customerId: jordan.customerId,
+      symbol: 'NOVA',
+      quantity: 1_500_000n,
+      price: 200_0000n,
+    } as const
+    const mint = {
+      conversionId: `mint_${jordan.customerId}`,
+      customerId: jordan.customerId,
+      usdAmount: 700_00n,
+    }
+    await postAll(depositInitiated(funding), depositSettled(funding))
+    await postAll(buyLocked(order), buyFilled(fill))
+    await postAll(
+      mintLocked(mint),
+      mintReserved(mint),
+      mintSubmitted(mint),
+      mintConfirmed(mint)
+    )
+
+    const balances = await balancesOf(jordan.cookie)
+    expect(balances.map((balance) => balance.asset.code)).toEqual([
+      'USD',
+      'ACUSD',
+      'NOVA',
+    ])
+    // Every dollar went into shares and stablecoin. The row stays.
+    expect(balances[0]).toEqual({
+      asset: usd,
+      available: '0.00',
+      pending: '0.00',
+      locked: '0.00',
+    })
+    expect(balances[2]).toEqual({
+      asset: {
+        code: 'NOVA',
+        name: 'Nova Grid Power',
+        kind: 'equity',
+        scale: 6,
+      },
+      available: '1.500000',
+      pending: '0.000000',
+      locked: '0.000000',
+    })
+  })
+
+  it('sends amounts as strings, exact far past what a float holds', async () => {
+    const jordan = await customerPerson()
+    const deposit = {
+      transferId: `dep_${jordan.customerId}`,
+      customerId: jordan.customerId,
+      // More cents than a double can count one by one
+      amount: 90_071_992_547_409_930_01n,
+    }
+    await postAll(depositInitiated(deposit), depositSettled(deposit))
+
+    const [balance] = await balancesOf(jordan.cookie)
+    expect(balance.available).toBe('90071992547409930.01')
+    for (const amount of [balance.available, balance.pending, balance.locked]) {
+      expect(typeof amount).toBe('string')
+      expect(amount).toMatch(/^\d+\.\d{2}$/)
+    }
+  })
+
+  it("shows a customer their own balances and nobody else's", async () => {
+    const jordan = await customerPerson()
+    const sam = await customerPerson()
+    const deposit = {
+      transferId: `dep_${jordan.customerId}`,
+      customerId: jordan.customerId,
+      amount: 42_00n,
+    }
+    await postAll(depositInitiated(deposit), depositSettled(deposit))
+
+    expect(await balancesOf(sam.cookie)).toEqual([])
+    expect((await balancesOf(jordan.cookie))[0].available).toBe('42.00')
+  })
+
+  it('answers 403 CUSTOMER_REQUIRED to a member of staff', async () => {
+    const riley = await person(['ops_reviewer'])
+    const response = await call('listBalances', { cookie: riley.cookie })
+    expect(response.status).toBe(403)
+    expect(await problemOf(response)).toMatchObject({
+      code: 'CUSTOMER_REQUIRED',
+      detail: expect.stringContaining('customers'),
+    })
+  })
+
+  it('still shows the balances of a closed account', async () => {
+    const jordan = await customerPerson()
+    const deposit = {
+      transferId: `dep_${jordan.customerId}`,
+      customerId: jordan.customerId,
+      amount: 10_00n,
+    }
+    await postAll(depositInitiated(deposit), depositSettled(deposit))
+    await t.db
+      .update(customers)
+      .set({ status: 'closed' })
+      .where(eq(customers.id, jordan.customerId))
+
+    expect((await balancesOf(jordan.cookie))[0].available).toBe('10.00')
   })
 })
 

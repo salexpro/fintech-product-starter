@@ -46,8 +46,10 @@ has.
 position: positive when the broker owes the platform, negative when the
 platform owes the broker.
 
-Customer accounts are opened with `openCustomerAccount`. Platform
-accounts are created by `pnpm db:seed`.
+Customer accounts are opened with `openCustomerAccount`, which
+`openCustomer` calls when a user is given the customer role. `<id>` is
+the id of the row in `customers`. Platform accounts are created by
+`pnpm db:seed`.
 
 ### Buckets
 
@@ -65,6 +67,10 @@ A balance is split into buckets that say what state the value is in.
 A balance row is one account, one asset and one bucket. Moving value
 between two buckets of the same account is a journal like any other, so
 each state change leaves a trail.
+
+A customer is shown three figures per asset, by `GET /api/v1/balances`:
+`available`, `locked`, and `pending`, which is the `pending` and `due`
+buckets together. Both mean "on its way to you, not spendable yet".
 
 ## Postings by flow
 
