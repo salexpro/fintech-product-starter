@@ -389,7 +389,15 @@ const compactWhole = new Intl.NumberFormat('en-US', {
 
 function compactDigits({ whole, fraction }: DecimalParts) {
   if (!intlTakesExactDecimals) {
-    // Whole units as a bigint, then Intl shortens those
+    // Only bigints here. When Intl shortens the whole units, a tenth of
+    // its unit is at least 100 units and every tie is a whole number, so
+    // cutting the decimals first does not change its half up rounding.
+    // When it does not shorten them, the value is rounded half up to
+    // whole units once, and Intl writes that number as it is.
+    const cut = compactOne.formatToParts(BigInt(whole))
+    if (cut.some((part) => part.type === 'compact')) {
+      return cut.map((part) => part.value).join('')
+    }
     const roundUp = fraction.charCodeAt(0) >= 53 // '5'
     return compactOne.format(BigInt(whole) + (roundUp ? 1n : 0n))
   }

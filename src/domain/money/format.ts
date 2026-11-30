@@ -125,11 +125,20 @@ function plainDigits(
  */
 function compactDigits(locale: string, magnitude: bigint, scale: number) {
   if (!intlTakesExactDecimals) {
-    // Whole units as a bigint, then Intl shortens those
-    return numberFormat(locale, {
+    // Only bigints here. When Intl shortens the whole units, a tenth of
+    // its unit is at least 100 units and every tie is a whole number, so
+    // cutting the decimals first does not change its half up rounding.
+    // When it does not shorten them, the amount is rounded half up to
+    // whole units once, and Intl writes that number as it is.
+    const shorter = numberFormat(locale, {
       notation: 'compact',
       maximumFractionDigits: 1,
-    }).format(rescale(magnitude, scale, 0, 'half-up'))
+    })
+    const cut = shorter.formatToParts(rescale(magnitude, scale, 0, 'down'))
+    if (cut.some((part) => part.type === 'compact')) {
+      return cut.map((part) => part.value).join('')
+    }
+    return shorter.format(rescale(magnitude, scale, 0, 'half-up'))
   }
   // halfExpand on a magnitude is half up, the display rule of ADR 0003.
   // It is the default; it is named so the rule shows here.

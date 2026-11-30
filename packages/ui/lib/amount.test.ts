@@ -583,7 +583,7 @@ describe('on an engine that reads decimal strings as floats', () => {
     vi.resetModules()
   })
 
-  it('formatCompactAmount rounds to whole units as a bigint first', async () => {
+  it('formatCompactAmount rounds once with bigints only', async () => {
     vi.stubGlobal('Intl', floatingIntl())
     vi.resetModules()
     const { formatCompactAmount: compact } = await import('./amount')
@@ -592,5 +592,37 @@ describe('on an engine that reads decimal strings as floats', () => {
     expect(compact('999.5')?.digits).toBe('1K')
     expect(compact('487.5')?.digits).toBe('488')
     expect(compact('-0.4')?.sign).toBe(0)
+    // Rounding to whole units first gave 22.4K, 1.1K and 1M
+    expect(compact('22349.99')?.digits).toBe('22.3K')
+    expect(compact('1049.50')?.digits).toBe('1K')
+    expect(compact('999949.50')?.digits).toBe('999.9K')
+  })
+
+  it('formatCompactAmount shows what the exact path shows', async () => {
+    // Whole units next to a tie of a short unit, where rounding twice
+    // would show, or anywhere
+    const whole = fc.oneof(
+      fc
+        .tuple(
+          fc.integer({ min: 3, max: 17 }),
+          fc.bigInt({ min: 1n, max: 9999n }),
+          fc.constantFrom(-1n, 0n)
+        )
+        .map(([e, m, off]) => m * 5n * 10n ** BigInt(e - 2) + off),
+      fc.bigInt({ min: 0n, max: 10n ** 18n })
+    )
+    const values = fc.sample(
+      fc
+        .tuple(whole, fc.stringMatching(/^\d{0,6}$/))
+        .map(([units, fraction]) =>
+          fraction ? `${units}.${fraction}` : `${units}`
+        ),
+      { numRuns: 3000, seed: 3 }
+    )
+    const exact = values.map((value) => formatCompactAmount(value)?.digits)
+    vi.stubGlobal('Intl', floatingIntl())
+    vi.resetModules()
+    const { formatCompactAmount: compact } = await import('./amount')
+    expect(values.map((value) => compact(value)?.digits)).toEqual(exact)
   })
 })

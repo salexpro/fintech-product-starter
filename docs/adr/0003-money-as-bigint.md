@@ -68,8 +68,11 @@ by accident.
 - Intl reads a decimal string exactly only from Intl.NumberFormat v3
   (ES2023). An older engine would turn it into a float, so the formatters
   check once at load and keep a `bigint` path for such an engine. That
-  path writes the decimals as ASCII digits and rounds the compact form
-  to whole units first.
+  path writes the decimals as ASCII digits. For the compact form it cuts
+  the amount to whole units when Intl shortens it: a tenth of a short
+  unit is then at least 100 units and every tie is a whole number, so
+  Intl's half up rounding of the cut is that of the exact amount.
+  Otherwise it rounds half up to whole units once.
 - `bigint` does not survive `JSON.stringify`. Amounts cross every
   boundary as decimal strings, and the conversion happens in one place.
 - Mixing scales is a bug the type system does not catch. The `Money` type

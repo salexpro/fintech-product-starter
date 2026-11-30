@@ -236,4 +236,62 @@ describe('formatMoney on an engine that reads decimal strings as floats', () => 
     )
     expect(format(-4n, 'USD', { compact: true })).toBe('$0')
   })
+
+  it('rounds the compact form once with bigints only', async () => {
+    vi.stubGlobal('Intl', floatingIntl())
+    vi.resetModules()
+    const { formatMoney: format } = await import('./format')
+    const compact = { compact: true }
+    // Rounding to whole units first gave $22.4K, $1.1K and $1M
+    expect(format(2234999n, 'USD', compact)).toBe('$22.3K')
+    expect(format(104950n, 'USD', compact)).toBe('$1K')
+    expect(format(99994950n, 'USD', compact)).toBe('$999.9K')
+    expect(format(99950n, 'USD', compact)).toBe('$1K')
+    // German shortens from a million, Japanese from ten thousand
+    expect(format(99999950n, 'USD', { ...compact, locale: 'de-DE' })).toBe(
+      '$1\u00a0Mio.'
+    )
+    expect(format(999950n, 'USD', { ...compact, locale: 'ja-JP' })).toBe('$1万')
+  })
+
+  it('shows in the compact form what the exact path shows', async () => {
+    const locales = ['en-US', 'de-DE', 'ja-JP', 'hi-IN', 'ar-EG']
+    // Whole units next to a tie of a short unit, where rounding twice
+    // would show, or anywhere, then the minor units
+    const whole = fc.oneof(
+      fc
+        .tuple(
+          fc.integer({ min: 3, max: 17 }),
+          fc.bigInt({ min: 1n, max: 9999n }),
+          fc.constantFrom(-1n, 0n)
+        )
+        .map(([e, m, off]) => m * 5n * 10n ** BigInt(e - 2) + off),
+      fc.bigInt({ min: 0n, max: 10n ** 18n })
+    )
+    const cases = fc.sample(
+      fc
+        .tuple(
+          whole,
+          fc.bigInt({ min: 0n, max: 999_999n }),
+          fc.constantFrom('USD', 'ACUSD'),
+          fc.constantFrom(...locales),
+          fc.boolean()
+        )
+        .map(([units, minor, asset, locale, negative]) => {
+          const scale = asset === 'USD' ? 2n : 6n
+          const amount = units * 10n ** scale + (minor % 10n ** scale)
+          return [negative ? -amount : amount, asset, locale] as const
+        }),
+      { numRuns: 3000, seed: 3 }
+    )
+    const show = (format: typeof formatMoney) =>
+      cases.map(([amount, asset, locale]) =>
+        format(amount, asset, { compact: true, locale })
+      )
+    const exact = show(formatMoney)
+    vi.stubGlobal('Intl', floatingIntl())
+    vi.resetModules()
+    const { formatMoney: format } = await import('./format')
+    expect(show(format)).toEqual(exact)
+  })
 })
