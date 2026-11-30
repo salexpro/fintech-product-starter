@@ -37,16 +37,21 @@ export interface TimelineTimeProps {
 /**
  * The time of one step.
  *
- * Given a zone, it writes the time in that zone, on the server and in
- * the browser alike.
+ * What the server writes is a placeholder. Node and the browser can
+ * word the same time differently, because their Intl data differs:
+ * Safari writes "Mar 1, 2026 at 10:00 AM" where Node writes "Mar 1,
+ * 2026, 10:00 AM". So the browser keeps the server's text while it
+ * hydrates, with no warning for that one text, and writes its own once
+ * the page is live, in every case:
  *
- * Without one, the time is meant for the viewer's zone, which the
- * server does not know. So the server writes it in UTC with the zone
- * named, as in "Mar 1, 2026, 10:00 AM UTC", and the browser writes the
- * same text while it hydrates, so nothing differs and React has nothing
- * to warn about. Once the page is live, the browser writes the time in
- * the viewer's own zone. The text stays in place the whole time, so the
- * layout does not jump.
+ * - Given a zone, the time is in that zone on both sides, only worded
+ *   by whichever side wrote it last.
+ * - Without one, the time is meant for the viewer's zone, which the
+ *   server does not know. The server writes it in UTC with the zone
+ *   named, as in "Mar 1, 2026, 10:00 AM UTC", and the browser then
+ *   writes it in the viewer's own zone.
+ *
+ * The text stays in place the whole time, so the layout does not jump.
  */
 export function TimelineTime({
   dateTime,
@@ -63,7 +68,16 @@ export function TimelineTime({
         : { ...FIELDS, timeZone: 'UTC', timeZoneName: 'short' }
 
   return (
-    <time dateTime={dateTime} className={className}>
+    <time
+      // A new element once live: React then writes the browser's text,
+      // even where it reads the same as what hydration assumed
+      key={hydrated ? 'live' : 'server'}
+      dateTime={dateTime}
+      className={className}
+      // The server's words may not be the browser's. They are replaced
+      // right after hydration.
+      suppressHydrationWarning
+    >
       {new Intl.DateTimeFormat(locale, options).format(new Date(dateTime))}
     </time>
   )

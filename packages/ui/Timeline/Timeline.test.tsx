@@ -1,6 +1,7 @@
 import { act, render, screen, within } from '@testing-library/react'
 import { hydrateRoot } from 'react-dom/client'
 import { renderToString } from 'react-dom/server'
+import type { ReactElement } from 'react'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 
 import { Timeline, TIMELINE_TONES, type TimelineStep } from './Timeline'
@@ -266,5 +267,50 @@ describe('the time of a step, rendered on the server and in the browser', () => 
     )
     act(() => root?.unmount())
     container.remove()
+  })
+
+  /**
+   * Hydrates markup whose time a browser engine would write in other
+   * words than the server, as Safari does ("Mar 1, 2026 at 10:00 AM"),
+   * and says what React reported.
+   */
+  async function hydrateWithOtherWording(element: ReactElement) {
+    const container = document.createElement('div')
+    container.innerHTML = renderToString(element)
+    const time = container.querySelector('time')!
+    time.textContent = time.textContent!.replace(', 10:00', ' at 10:00')
+    document.body.append(container)
+    const recoverable = vi.fn()
+    const errors = vi.spyOn(console, 'error').mockImplementation(() => {})
+    let root: ReturnType<typeof hydrateRoot> | undefined
+    await act(async () => {
+      root = hydrateRoot(container, element, {
+        onRecoverableError: recoverable,
+      })
+    })
+    const text = container.querySelector('time')?.textContent
+    const logged = errors.mock.calls.length
+    act(() => root?.unmount())
+    errors.mockRestore()
+    container.remove()
+    return { recoverable, logged, text }
+  }
+
+  it("takes the browser's own wording after hydration, without an error, when the server wrote it otherwise", async () => {
+    vi.stubEnv('TZ', 'Asia/Tokyo')
+    const result = await hydrateWithOtherWording(<Timeline steps={[step]} />)
+    expect(result.recoverable).not.toHaveBeenCalled()
+    expect(result.logged).toBe(0)
+    expect(result.text).toBe('Mar 1, 2026, 7:00 PM')
+  })
+
+  it('does the same in the zone it is given', async () => {
+    vi.stubEnv('TZ', 'Asia/Tokyo')
+    const result = await hydrateWithOtherWording(
+      <Timeline steps={[step]} timeZone="Europe/Lisbon" />
+    )
+    expect(result.recoverable).not.toHaveBeenCalled()
+    expect(result.logged).toBe(0)
+    expect(result.text).toBe('Mar 1, 2026, 10:00 AM')
   })
 })

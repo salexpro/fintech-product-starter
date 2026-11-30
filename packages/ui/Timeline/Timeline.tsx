@@ -84,13 +84,19 @@ export interface TimelineProps extends Omit<ComponentProps<'ol'>, 'children'> {
    *
    * Left out, a time is for the viewer's own zone. A list drawn on the
    * server shows it in UTC, with the zone named, until the page is
-   * live in the browser, and in the viewer's zone from then on.
+   * live in the browser, and in the viewer's zone from then on. Either
+   * way the browser writes the text once it is live, in its own words.
    */
   timeZone?: string
   /**
    * Replaces how a time is written. What it returns is shown as it is,
    * on the server and in the browser, so the zone is the caller's to
    * choose.
+   *
+   * One that uses Intl, in a list drawn by a client component, has the
+   * risk the default avoids: the server and the browser can word the
+   * same time differently (Safari and Node do), and React then fails
+   * the hydration. Format on one side only, or leave it out.
    */
   formatTime?: (at: Date) => ReactNode
   /** Other words for the tones, as a screen reader says them. */
