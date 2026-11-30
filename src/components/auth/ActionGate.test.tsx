@@ -1,6 +1,7 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
-import { render, renderHook, screen } from '@testing-library/react'
-import type { ReactNode } from 'react'
+import { fireEvent, render, renderHook, screen } from '@testing-library/react'
+import userEvent from '@testing-library/user-event'
+import { useState, type ReactNode } from 'react'
 import { describe, expect, it, vi } from 'vitest'
 
 import { CUSTOMER_STATUSES } from '~domain/customers/customer'
@@ -54,6 +55,15 @@ function renderGate(children: ReactNode, facts?: EligibilityFacts) {
   })
 }
 
+/**
+ * A control the gate holds closed: still focusable and announced, and
+ * marked disabled for assistive technology.
+ */
+function expectHeld(control: HTMLElement) {
+  expect(control).toHaveAttribute('aria-disabled', 'true')
+  expect(control).not.toBeDisabled()
+}
+
 describe('ActionGate', () => {
   it('shows its children as they are when the action is open', () => {
     renderGate(
@@ -62,7 +72,10 @@ describe('ActionGate', () => {
       </ActionGate>,
       ready
     )
-    expect(screen.getByRole('button', { name: 'Withdraw' })).toBeEnabled()
+    const button = screen.getByRole('button', { name: 'Withdraw' })
+    expect(button).toBeEnabled()
+    expect(button).not.toHaveAttribute('aria-disabled')
+    expect(button).not.toHaveAttribute('aria-describedby')
     expect(screen.queryByText(/./, { selector: 'p' })).toBeNull()
   })
 
@@ -75,25 +88,175 @@ describe('ActionGate', () => {
     )
     const button = screen.getByRole('button', { name: 'Withdraw' })
     expect(button).toBeVisible()
-    expect(button).toBeDisabled()
+    expectHeld(button)
     expect(
       screen.getByText(INELIGIBLE_REASON_COPY.SECOND_FACTOR_REQUIRED)
     ).toBeVisible()
   })
 
-  it('ties the reason to the controls it explains', () => {
+  it('gives the button the reason as its own description, and lets the keyboard reach it', async () => {
     renderGate(
-      <ActionGate action="deposit">
-        <button>Deposit</button>
-      </ActionGate>,
+      <>
+        <button>Before</button>
+        <ActionGate action="deposit">
+          <button>Deposit</button>
+        </ActionGate>
+      </>,
       { customer: { status: 'active', verifiedAt: null }, secondFactor: true }
     )
-    expect(screen.getByRole('group')).toHaveAccessibleDescription(
+    const button = screen.getByRole('button', { name: 'Deposit' })
+    expect(button).toHaveAccessibleDescription(
       INELIGIBLE_REASON_COPY.IDENTITY_NOT_VERIFIED
     )
+
+    // Tabbing through, a person lands on it and hears why it is off
+    const user = userEvent.setup()
+    screen.getByRole('button', { name: 'Before' }).focus()
+    await user.tab()
+    expect(button).toHaveFocus()
   })
 
-  it('disables every button and field inside, not only the first', () => {
+  it('blocks every way of setting the action off while it is closed', async () => {
+    const onClick = vi.fn()
+    const onKeyDown = vi.fn()
+    const onSubmit = vi.fn((event: { preventDefault(): void }) =>
+      event.preventDefault()
+    )
+    renderGate(
+      <ActionGate action="withdraw">
+        <form aria-label="Withdraw" onSubmit={onSubmit}>
+          <button type="submit" onClick={onClick} onKeyDown={onKeyDown}>
+            Withdraw
+          </button>
+        </form>
+      </ActionGate>,
+      { ...ready, secondFactor: false }
+    )
+    const button = screen.getByRole('button', { name: 'Withdraw' })
+    const user = userEvent.setup()
+
+    await user.click(button)
+    button.focus()
+    await user.keyboard('{Enter}')
+    await user.keyboard(' ')
+    fireEvent.submit(screen.getByRole('form', { name: 'Withdraw' }))
+
+    expect(onClick).not.toHaveBeenCalled()
+    expect(onKeyDown).not.toHaveBeenCalled()
+    expect(onSubmit).not.toHaveBeenCalled()
+  })
+
+  it('lets every way through once the action is open', async () => {
+    const onClick = vi.fn()
+    const onSubmit = vi.fn((event: { preventDefault(): void }) =>
+      event.preventDefault()
+    )
+    renderGate(
+      <ActionGate action="withdraw">
+        <form aria-label="Withdraw" onSubmit={onSubmit}>
+          <button type="submit" onClick={onClick}>
+            Withdraw
+          </button>
+        </form>
+      </ActionGate>,
+      ready
+    )
+    await userEvent.setup().click(screen.getByRole('button'))
+    expect(onClick).toHaveBeenCalledOnce()
+    expect(onSubmit).toHaveBeenCalledOnce()
+  })
+
+  it('holds a link the same way', async () => {
+    const onClick = vi.fn((event: { preventDefault(): void }) =>
+      event.preventDefault()
+    )
+    renderGate(
+      <ActionGate action="trade">
+        <a href="/app/trade" onClick={onClick}>
+          Trade
+        </a>
+      </ActionGate>,
+      { customer: { status: 'restricted', verifiedAt }, secondFactor: true }
+    )
+    const link = screen.getByRole('link', { name: 'Trade' })
+    expect(link).toHaveAttribute('aria-disabled', 'true')
+    expect(link).toHaveAccessibleDescription(
+      INELIGIBLE_REASON_COPY.ACCOUNT_RESTRICTED
+    )
+    await userEvent.setup().click(link)
+    expect(onClick).not.toHaveBeenCalled()
+  })
+
+  it('holds controls that appear after it rendered, and lets go of them when it opens', async () => {
+    function Later() {
+      const [shown, setShown] = useState(false)
+      return (
+        <>
+          <button onClick={() => setShown(true)}>Show more</button>
+          {shown && <input aria-label="Memo" />}
+        </>
+      )
+    }
+    const client = clientWith(
+      capabilitiesFor({ ...ready, secondFactor: false })
+    )
+    const { rerender } = render(
+      <ActionGate action="withdraw">
+        <Later />
+      </ActionGate>,
+      { wrapper: wrap(client) }
+    )
+    // A test reaches past the gate to make the child render more
+    fireEvent.click(screen.getByRole('button', { name: 'Show more' }))
+    expect(screen.queryByRole('textbox')).toBeNull()
+
+    client.setQueryData(capabilitiesQueryKey, {
+      capabilities: capabilitiesFor(ready),
+    })
+    rerender(
+      <ActionGate action="withdraw">
+        <Later />
+      </ActionGate>
+    )
+    const more = screen.getByRole('button', { name: 'Show more' })
+    expect(more).not.toHaveAttribute('aria-disabled')
+    expect(more).not.toHaveAttribute('aria-describedby')
+    fireEvent.click(more)
+    const memo = await screen.findByRole('textbox', { name: 'Memo' })
+    expect(memo).toBeEnabled()
+
+    client.setQueryData(capabilitiesQueryKey, {
+      capabilities: capabilitiesFor({ ...ready, secondFactor: false }),
+    })
+    rerender(
+      <ActionGate action="withdraw">
+        <Later />
+      </ActionGate>
+    )
+    expect(await screen.findByRole('textbox', { name: 'Memo' })).toBeDisabled()
+    expectHeld(screen.getByRole('button', { name: 'Show more' }))
+  })
+
+  it('leaves a control that was disabled by its own page disabled when it opens', () => {
+    const client = clientWith(
+      capabilitiesFor({ customer: null, secondFactor: true })
+    )
+    const gate = (
+      <ActionGate action="deposit">
+        <input aria-label="Amount" disabled />
+        <button disabled>Deposit</button>
+      </ActionGate>
+    )
+    const { rerender } = render(gate, { wrapper: wrap(client) })
+    client.setQueryData(capabilitiesQueryKey, {
+      capabilities: capabilitiesFor(ready),
+    })
+    rerender(gate)
+    expect(screen.getByRole('textbox', { name: 'Amount' })).toBeDisabled()
+    expect(screen.getByRole('button', { name: 'Deposit' })).toBeDisabled()
+  })
+
+  it('disables every field inside and holds every button, not only the first', () => {
     renderGate(
       <ActionGate action="convert">
         <label>
@@ -105,9 +268,16 @@ describe('ActionGate', () => {
       </ActionGate>,
       { customer: { status: 'restricted', verifiedAt }, secondFactor: true }
     )
-    expect(screen.getByRole('textbox', { name: 'Amount' })).toBeDisabled()
+    const amount = screen.getByRole('textbox', { name: 'Amount' })
+    expect(amount).toBeDisabled()
+    expect(amount).toHaveAccessibleDescription(
+      INELIGIBLE_REASON_COPY.ACCOUNT_RESTRICTED
+    )
     for (const button of screen.getAllByRole('button')) {
-      expect(button).toBeDisabled()
+      expectHeld(button)
+      expect(button).toHaveAccessibleDescription(
+        INELIGIBLE_REASON_COPY.ACCOUNT_RESTRICTED
+      )
     }
   })
 
@@ -144,7 +314,7 @@ describe('ActionGate', () => {
         <button>Buy</button>
       </ActionGate>
     )
-    expect(screen.getByRole('button', { name: 'Buy' })).toBeDisabled()
+    expectHeld(screen.getByRole('button', { name: 'Buy' }))
     expect(screen.getByRole('group')).toHaveAttribute('aria-busy', 'true')
     expect(screen.queryByText(/./, { selector: 'p' })).toBeNull()
   })
@@ -160,7 +330,9 @@ describe('ActionGate', () => {
     )
 
     expect(await screen.findByText(CAPABILITY_UNKNOWN_MESSAGE)).toBeVisible()
-    expect(screen.getByRole('button', { name: 'Buy' })).toBeDisabled()
+    const button = screen.getByRole('button', { name: 'Buy' })
+    expectHeld(button)
+    expect(button).toHaveAccessibleDescription(CAPABILITY_UNKNOWN_MESSAGE)
     expect(screen.getByRole('group')).not.toHaveAttribute('aria-busy')
   })
 
@@ -171,7 +343,7 @@ describe('ActionGate', () => {
       </ActionGate>,
       { ...ready, secondFactor: false }
     )
-    expect(screen.getByRole('button', { name: 'Withdraw' })).toBeDisabled()
+    expectHeld(screen.getByRole('button', { name: 'Withdraw' }))
     expect(
       screen.queryByText(INELIGIBLE_REASON_COPY.SECOND_FACTOR_REQUIRED)
     ).toBeNull()
@@ -233,12 +405,14 @@ describe('ActionGate', () => {
       )
       const capability = capabilitiesFor(facts)[action]
       const button = screen.getByRole('button', { name: 'Go' })
-      if (capability.allowed) expect(button).toBeEnabled()
-      else {
-        expect(button).toBeDisabled()
-        expect(
-          screen.getByText(INELIGIBLE_REASON_COPY[capability.reason])
-        ).toBeVisible()
+      if (capability.allowed) {
+        expect(button).toBeEnabled()
+        expect(button).not.toHaveAttribute('aria-disabled')
+      } else {
+        expectHeld(button)
+        expect(button).toHaveAccessibleDescription(
+          INELIGIBLE_REASON_COPY[capability.reason]
+        )
       }
     }
   )
