@@ -209,14 +209,17 @@ export async function holdView(
 
   const timeline = toTimeline(moves, (move): TimelineDescription | null => {
     switch (move.toState) {
+      // Staff read the hold's own states: this timeline is for ops
       case 'open':
         return {
+          state: 'open',
           title: 'Held for review',
           description: `${reason.label}.`,
           tone: hold.state === 'open' ? 'attention' : 'done',
         }
       case 'released':
         return {
+          state: 'released',
           title: 'Released',
           description: by(move.actorId),
           tone: 'done',
@@ -225,6 +228,7 @@ export async function holdView(
         const note = move.reason as HoldRejectNote | null
         const label = note ? HOLD_REJECT_NOTE_LABELS[note] : undefined
         return {
+          state: 'rejected',
           title: 'Rejected',
           description: [label && `${label}.`, by(move.actorId)]
             .filter(Boolean)
