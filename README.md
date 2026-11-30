@@ -50,6 +50,8 @@ and security worked out from the first commit.
   amount in the request, asks for a fresh code, and waits in review
   when screening holds it. A bank that stays down parks the transfer
   for a person, and nothing is shown as done before the ledger says so.
+  ACUSD goes to an address on the customer's list, which can be used
+  only once a cool-off after adding it has passed.
   [Deposit](docs/flows/deposit.md),
   [withdrawal](docs/flows/withdrawal.md),
   [ADR 0012](docs/adr/0012-no-optimistic-ui-for-money.md)
@@ -348,7 +350,8 @@ ESLint and a unit test enforce the import rules between `src/domain`,
   adapter.
 - Flows: [deposit](docs/flows/deposit.md) and
   [withdrawal](docs/flows/withdrawal.md), with the bank behind them in
-  [rails](docs/providers/rails.md).
+  [rails](docs/providers/rails.md) and sends on chain in
+  [custody](docs/providers/custody.md).
 - [Runbook: background work is stuck](docs/runbooks/stuck-background-work.md):
   reading the counts, the emergency stop and requeueing a dead event.
 - Auth providers: [Better Auth](docs/auth/better-auth.md),

@@ -1,16 +1,20 @@
 # Withdrawal
 
-A customer sends dollars to a linked bank account. The amount is locked
-in the transaction of the request, so it cannot be spent twice while
-screening and the payout run. The transfer says "processing" until the
-bank has paid it out ([ADR 0012](../adr/0012-no-optimistic-ui-for-money.md)).
+A customer sends dollars to a linked bank account, or ACUSD to an
+address outside the platform. The amount is locked in the transaction
+of the request, so it cannot be spent twice while screening and the
+payout run. The transfer says "processing" until the money has left
+([ADR 0012](../adr/0012-no-optimistic-ui-for-money.md)).
 
 - Rules: `src/domain/transfers`
 - Writes, handlers and sweepers: `src/server/transfers`
 - Screening: `screen` in `src/server/compliance/screening.ts`
 - The bank: the `rails` provider, [docs/providers/rails.md](../providers/rails.md)
+- Sends on chain: the `custody` provider, [docs/providers/custody.md](../providers/custody.md)
 - Routes: `POST /api/v1/withdrawals`, `GET /api/v1/transfers`,
-  `GET /api/v1/transfers/{transferId}`, `GET /api/v1/funding-sources`
+  `GET /api/v1/transfers/{transferId}`, `GET /api/v1/funding-sources`,
+  and for addresses `GET` and `POST /api/v1/destinations` and
+  `DELETE /api/v1/destinations/{destinationId}`
 - Screens: `/app/withdraw`, `/app/transfers`, `/app/transfers/{id}`
 
 Much of it works as a deposit does: the status sweeper, the retry lane
@@ -116,6 +120,52 @@ there was one, and then the lock. The money is in the customer's
 available balance again. Unlike a late deposit return, this can never
 be refused for lack of funds, since it only gives money back.
 
+## To an address
+
+The same machine and the same journals carry a send of ACUSD to an
+address outside the platform. The transfer's rail is `chain` and its
+asset ACUSD. `withdrawal.settled` moves the tokens from the customer's
+locked bucket to `plat:external`: they still exist, at an address the
+platform does not hold.
+
+The body of `POST /api/v1/withdrawals` names the place: a
+`fundingSourceId` for a bank account, a `destinationId` for an address.
+The amount is in the asset of that choice, ACUSD with six decimals,
+from 1.000000 to 10,000.000000.
+
+### The list of addresses
+
+A customer keeps a list of addresses (`withdrawal_destinations`). An
+address is `0x` and 40 hexadecimal characters, stored in lower case,
+and the one of all zeros is refused. Each has a short label.
+
+- **Adding one** is `POST /api/v1/destinations`, behind step-up for
+  `destination:add`, for a customer who may withdraw. It writes an
+  audit row at `high` severity: a new place for money to go is the
+  first thing an account takeover adds.
+- **The cool-off.** A new address can be used once
+  `DESTINATION_COOL_OFF_HOURS` have passed, 24 by default. Zero allows
+  it at once. A withdrawal to an address still in its cool-off is
+  refused with 409 `DESTINATION_COOLING_OFF`, and the detail says from
+  when. The person who really owns the account has that long to notice
+  an address they did not add and to remove it.
+- **Removing one** is `DELETE /api/v1/destinations/{destinationId}`.
+  The row stays with a `removed_at`, so a transfer that went to it
+  still says where. A send already under way still goes. The same
+  address can be added again later, and starts a new cool-off.
+
+The request locks the address row against removal until it commits,
+so an address cannot be removed between the check and the lock of the
+amount.
+
+### The send
+
+The payout handler hands the send to the custody provider with the
+event id as the key. The answer is the id of the send on the network.
+The status sweeper then asks for it as for a bank payout. A confirmed
+send is final: unlike a bank payout, it is not watched for a return.
+A send that fails on the network gives the tokens back.
+
 ## The retry lane
 
 As for a deposit. A bank that is down keeps the transfer in
@@ -138,6 +188,13 @@ parked a few minutes later, with the money still locked. `40.15` is
 refused by the bank and the money comes back at once. A hold needs the
 screening check of the holds module, which holds amounts ending in 66.
 
+To send ACUSD, give Jordan some with `pnpm persona:fund jordan 50
+ACUSD`, add an address in the card under the form, and wait out the
+cool-off. To try it at once, start the app with
+`DESTINATION_COOL_OFF_HOURS=0`. Then choose "To an address" in the form.
+`25.13` fails on the network and the tokens come back. See
+[docs/providers/custody.md](../providers/custody.md#magic-amounts).
+
 ## From server code
 
 ```ts
@@ -155,6 +212,10 @@ await withTx(db, (tx) =>
 )
 ```
 
+For ACUSD to an address, pass `destinationId` in place of
+`fundingSourceId`, with the amount in minor units of ACUSD.
+
 It locks the amount and throws an `ApiProblem` with the code
-`INSUFFICIENT_FUNDS` when it is not there. It does not check step-up
+`INSUFFICIENT_FUNDS` when it is not there, or
+`DESTINATION_COOLING_OFF` for an address still in its cool-off. It does not check step-up
 or the customer's capability: those belong to the route.
