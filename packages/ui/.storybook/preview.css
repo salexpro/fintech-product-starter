@@ -12,8 +12,3 @@
   background-color: var(--color-canvas);
   color: var(--color-fg);
 }
-
-/* Links on docs pages: the brand colour that is readable on dark */
-.sbdocs a {
-  color: var(--color-brand-fg);
-}
