@@ -4,7 +4,7 @@ import type { Tx } from '~server/db/client'
 import { saveOnboardingDraftContract } from '~server/http/contracts'
 import { defineRoute } from '~server/http/define-route'
 import { saveDraft } from '~server/onboarding/customer'
-import { onboardingViewOf } from '~server/onboarding/view'
+import { onboardingViewIn } from '~server/onboarding/view'
 
 export const PUT = defineRoute(saveOnboardingDraftContract)(async ({
   session,
@@ -25,5 +25,5 @@ export const PUT = defineRoute(saveOnboardingDraftContract)(async ({
     requestId,
     now,
   })
-  return { status: 200, body: await onboardingViewOf(tx, customer) }
+  return { status: 200, body: await onboardingViewIn(tx, customer) }
 })

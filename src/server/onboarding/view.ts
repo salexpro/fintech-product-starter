@@ -14,7 +14,8 @@ import {
 } from '~domain/onboarding/status'
 import type { TimelineEntry } from '~domain/shared/timeline'
 import type { Customer } from '~server/customers/customers'
-import type { Executor } from '~server/db/client'
+import type { Db, Executor } from '~server/db/client'
+import { readSnapshot } from '~server/db/snapshot'
 import {
   timelineOf,
   toTimeline,
@@ -112,8 +113,24 @@ export async function onboardingStatusOfCustomer(
 /**
  * Everything the onboarding page needs: the status the person is
  * shown, their latest application and its timeline.
+ *
+ * Read at one moment (readSnapshot), so a move that commits between the
+ * read of the application and the read of its moves cannot give a card
+ * that contradicts its own timeline.
  */
-export async function onboardingViewOf(
+export function onboardingViewOf(
+  db: Db,
+  customer: Customer
+): Promise<OnboardingView> {
+  return readSnapshot(db, (tx) => onboardingViewIn(tx, customer))
+}
+
+/**
+ * The same, inside a transaction the caller holds. For a write route,
+ * whose transaction has the application locked, so nothing moves it
+ * between the two reads.
+ */
+export async function onboardingViewIn(
   db: Executor,
   customer: Customer
 ): Promise<OnboardingView> {
