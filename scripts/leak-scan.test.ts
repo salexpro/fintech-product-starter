@@ -30,6 +30,11 @@ const DENYLIST = [
   'otter and badger',
 ].join('\n')
 
+// "Zebra Crossing" with %C2%A0 for the space and the second word written
+// as escapes, in one run of escapes that %E9 (é in Latin-1) makes invalid
+// UTF-8
+const MIXED_RUN = 'Zebra%C2%A0%43%72%6F%73%73%69%6E%67%E9'
+
 type Files = Record<string, string | Buffer | null>
 
 let root: string
@@ -349,18 +354,32 @@ describe('leak scan', () => {
     expect(output).not.toContain('other.md')
   })
 
-  it('decodes a run of percent escapes as UTF-8', () => {
+  it('decodes percent escapes as UTF-8', () => {
     commit('docs: add notes', {
       'curly.txt': 'https://example.com/?q=Heron%E2%80%99s%20Nest\n',
       'nbsp.txt': 'https://example.com/?q=Zebra%C2%A0Crossing\n',
-      // %80 alone is not valid UTF-8, so the run is read one escape at a
-      // time, and %5A still gives the Z
+      // %80 alone is not UTF-8, so it is left as it is, and %5A still
+      // gives the Z
       'broken.txt': 'https://example.com/?q=%80%5Aebra%20Crossing\n',
+      'mixed.txt': `https://example.com/?q=${MIXED_RUN}\n`,
     })
     const { output } = scan()
     expect(output).toContain('rule #4 in curly.txt:1')
     expect(output).toContain('rule #1 in nbsp.txt:1')
     expect(output).toContain('rule #1 in broken.txt:1')
+    expect(output).toContain('rule #1 in mixed.txt:1')
+  })
+
+  it('redacts a path whose term needs percent decoding', () => {
+    const sha = commit('docs: add notes', { [`${MIXED_RUN}.md`]: 'Hello\n' })
+    const { status, output } = scan()
+    expect(status).toBe(1)
+    expect(output).toMatch(
+      new RegExp(
+        `rule #1 in path \\[redacted [0-9a-f]{12}\\] in commit ${short(sha)}`
+      )
+    )
+    expect(output).not.toMatch(/zebra/i)
   })
 
   it('reads a named entity it does not know as a space', () => {
@@ -1014,6 +1033,15 @@ describe('leak scan', () => {
       )
     })
 
+    it('decodes percent escapes in binary metadata', () => {
+      write({ 'xmp.png': image(`<x:xmpmeta>q=${MIXED_RUN}</x:xmpmeta>`) })
+      approve()
+      const sha = commit('feat: add an image')
+      expect(scan().output).toContain(
+        `rule #1 in xmp.png in commit ${short(sha)}`
+      )
+    })
+
     it('redacts a path that holds a tag with a term in it', () => {
       const path = '<i title="Zebra&nbsp;Crossing">.png'
       const sha = commit('feat: add an image', { [path]: image() })
@@ -1155,6 +1183,15 @@ describe('leak scan', () => {
         )
         expect(output).not.toMatch(/zebra/i)
       })
+
+      it('redacts a path whose term needs percent decoding', () => {
+        write({ [`${MIXED_RUN}.png`]: image() })
+        const output = approveNow()
+        expect(output).toMatch(
+          new RegExp(`added \\[redacted [0-9a-f]{12}\\] ${HASH}`)
+        )
+        expect(output).not.toMatch(/zebra/i)
+      })
     })
   })
 
@@ -1204,6 +1241,10 @@ describe('leak scan', () => {
         '%FF'.repeat(300_000),
         '%'.repeat(300_000),
         '%E2%80'.repeat(100_000),
+        // Runs that are not UTF-8 but hold sequences that are, and
+        // overlong forms that only look like sequences
+        '%C2%A0%E9'.repeat(100_000),
+        '%C0%AF%E0%80%AF%ED%A0%80'.repeat(40_000),
         // A run that a lone % follows, where a pattern that looks past the
         // run would backtrack through all of it from every escape
         `${'%41'.repeat(200_000)}%zz`,

@@ -64,10 +64,10 @@
 //   - decoded: the usual written forms of a space or line break turned
 //     into a space, then the NFKC form. These are HTML entities (&nbsp;,
 //     &#160;, &#xA0;), backslash escapes (\n, \r, \t, \u00a0, \u{20},
-//     \xa0) and %20 in a URL. Other %XX escapes are decoded too, a run of
-//     them as UTF-8 (%26 for &, %27 or %E2%80%99 for an apostrophe), or
-//     one at a time when the run is not valid UTF-8. A + in a URL is a
-//     separator already.
+//     \xa0) and %20 in a URL. Other %XX escapes are decoded too, as UTF-8
+//     (%26 for &, %27 or %E2%80%99 for an apostrophe). An escape that UTF-8
+//     does not allow where it stands is left as it is, and the rest of its
+//     run is still decoded. A + in a URL is a separator already.
 //   - decoded with tags as gaps: the same, where each tag on one line
 //     (<strong>, </p>, <br />) first becomes one character of the gap, so
 //     "<p><strong>Acme</strong> Corp</p>" matches. It is a copy of its own
@@ -288,24 +288,28 @@ const entity = (name) => {
 // steps at most.
 const TAG = /<\/?[a-z][\w:.-]{0,63}(?:\s[^<>\n]{0,256})?>/gi
 
-// One %XX escape on its own: a printable ASCII character, a space for a
-// tab or line break, or left as it is
-const percentByte = (escaped, hex) => {
-  const code = parseInt(hex, 16)
-  if (code >= 0x20 && code < 0x7f) return String.fromCharCode(code)
-  return [0x09, 0x0a, 0x0d].includes(code) ? ' ' : escaped
-}
+// The well-formed byte sequences of UTF-8 (RFC 3629) written as %XX
+// escapes: a byte below %80, or a lead byte and the continuation bytes it
+// allows. Overlong forms, surrogates and code points past U+10FFFF do not
+// fit, so decodeURIComponent cannot fail on one.
+const NEXT = '%[89ab][0-9a-f]'
+const UTF8_SEQUENCE = [
+  '%[0-7][0-9a-f]',
+  `%(?:c[2-9a-f]|d[0-9a-f])${NEXT}`,
+  `%(?:e0%[ab][0-9a-f]|e[1-9a-cef]${NEXT}|ed%[89][0-9a-f])${NEXT}`,
+  `%(?:f0%(?:9[0-9a-f]|[ab][0-9a-f])|f[1-3]${NEXT}|f4%8[0-9a-f])${NEXT}${NEXT}`,
+].join('|')
 
-// A run of %XX escapes, read as UTF-8 (%E2%80%99 is ’). A space, line break
-// or control character becomes one space, so line numbers stay right. A
-// run that is not valid UTF-8 is read one escape at a time.
-const percentRun = (run) => {
-  try {
-    return decodeURIComponent(run).replace(/[\s\p{Cc}]/gu, ' ')
-  } catch {
-    return run.replace(/%([0-9a-f]{2})/gi, percentByte)
-  }
-}
+// A %XX escape, or a sequence of them that is UTF-8 (%E2%80%99 is ’). Each
+// alternative starts with % and a fixed set of characters and has a
+// bounded length, so a failed try costs a few steps.
+const PERCENT = new RegExp(`(${UTF8_SEQUENCE})|%[0-9a-f]{2}`, 'gi')
+
+// A UTF-8 sequence is decoded, and an escape outside one, a byte that UTF-8
+// does not allow there, is left as it is. So a run of escapes that is not
+// valid UTF-8 as a whole still has its valid parts decoded.
+const percent = (escaped, sequence) =>
+  sequence ? decoded(decodeURIComponent(sequence).codePointAt(0)) : escaped
 
 // The text with the written forms of a space or line break turned into a
 // space (see the header). Each pattern starts with one fixed character and
@@ -333,7 +337,7 @@ const decode = (text, tags = false) =>
         return hex ? decoded(parseInt(hex, 16)) : ' '
       }
     )
-    .replace(/(?:%[0-9a-f]{2})+/gi, percentRun)
+    .replace(PERCENT, percent)
 
 // The texts the rules are tried on (see the header): the text as it is,
 // then for text its NFKC form, decoded, and decoded with tags as gaps, and
