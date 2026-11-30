@@ -17,6 +17,34 @@ const css = `
 @font-face { font-family: 'ProbeI'; src: url(${inlined}) format('woff2-variations'); font-weight: 100 900; unicode-range: U+??; }
 `
 
+// Which selector forms reach <html> in the renderer. Each marker shows
+// its own text when its rule matched, and "NOT matched" otherwise.
+const markerCss = `
+html, :host { --probe-1: "matched"; }
+html { --probe-2: "matched"; }
+:root { --probe-3: "matched"; }
+:root, :host { --probe-4: "matched"; }
+@layer probe { html, :host { --probe-5: "matched"; } }
+@layer probe { html { --probe-6: "matched"; } }
+@layer probe { html, :host { font-style: italic; } }
+.marker::after { font-family: monospace; }
+.m1::after { content: var(--probe-1, "NOT matched"); }
+.m2::after { content: var(--probe-2, "NOT matched"); }
+.m3::after { content: var(--probe-3, "NOT matched"); }
+.m4::after { content: var(--probe-4, "NOT matched"); }
+.m5::after { content: var(--probe-5, "NOT matched"); }
+.m6::after { content: var(--probe-6, "NOT matched"); }
+`
+
+const markers: [string, string][] = [
+  ['m1', 'unlayered "html, :host"'],
+  ['m2', 'unlayered "html"'],
+  ['m3', 'unlayered ":root"'],
+  ['m4', 'unlayered ":root, :host"'],
+  ['m5', 'layered "html, :host"'],
+  ['m6', 'layered "html"'],
+]
+
 const lines: [string, string][] = [
   ['A fontsource face as bundled', "'Geist Variable', monospace"],
   ['B url, format woff2, weight range', "'ProbeB', monospace"],
@@ -45,6 +73,20 @@ export const Probe: Story = {
   render: () => (
     <div>
       <style>{css}</style>
+      <style>{markerCss}</style>
+      {markers.map(([name, label]) => (
+        <p
+          key={name}
+          className={`marker ${name}`}
+          style={{ fontFamily: 'monospace', fontSize: 16, margin: '4px 0' }}
+        >
+          {label}:{' '}
+        </p>
+      ))}
+      <p style={{ fontFamily: 'monospace', fontSize: 16, margin: '4px 0' }}>
+        italic below means a layered &quot;html, :host&quot; rule set a property
+        that is inherited
+      </p>
       <p style={{ fontSize: 20, margin: '6px 0' }}>
         O inherited, no family set here: Hamburgefonstiv 0123456789
       </p>
