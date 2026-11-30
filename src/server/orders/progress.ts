@@ -240,6 +240,14 @@ export async function applyBrokerOrder(
         filledAmount,
       })
     case 'rejected':
+      // A broker refuses an order whole, before any of it fills. A
+      // rejection with fills would leave the customer holding shares
+      // of an order that says it never went through
+      if (filledQuantity > 0n) {
+        throw new Error(
+          `The broker rejected order ${orderId} after part of it filled`
+        )
+      }
       return finish(tx, order, {
         state: 'rejected',
         reason: report.reason ?? ORDER_REASONS.broker_rejected,

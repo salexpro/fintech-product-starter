@@ -7,6 +7,7 @@ import {
   describe,
   expect,
   it,
+  vi,
 } from 'vitest'
 
 import {
@@ -103,6 +104,7 @@ beforeEach(() => {
 })
 
 afterEach(async () => {
+  vi.restoreAllMocks()
   await expectLedgerClean()
 })
 
@@ -298,6 +300,30 @@ function scriptedBroker(first: Script): BrokerPort & { script: Script } {
   }
   return broker
 }
+
+/** Lets every unfinished outbox event run on the next pass of work. */
+const retryNow = () =>
+  t.db
+    .update(outboxEvents)
+    .set({ nextAttemptAt: sql`now()` })
+    .where(sql`${outboxEvents.status} <> 'done'`)
+
+/** The outbox events of an order, oldest first. */
+const eventsOf = (orderId: string) =>
+  t.db
+    .select({
+      type: outboxEvents.type,
+      status: outboxEvents.status,
+      attempts: outboxEvents.attempts,
+    })
+    .from(outboxEvents)
+    .where(
+      and(
+        eq(outboxEvents.aggregateType, 'order'),
+        eq(outboxEvents.aggregateId, orderId)
+      )
+    )
+    .orderBy(outboxEvents.id)
 
 describe('a market buy, then a sell', () => {
   it('locks the quote and the buffer, fills after the delay, and gives back the rest', async () => {
@@ -782,6 +808,49 @@ describe('an order the broker fills in many parts', () => {
     expect(await balancesOf(who)).toEqual({
       USD: { available: 100_00n - 10_01n + 10_00n, pending: 0n, locked: 0n },
       ACME: { available: 0n, pending: 0n, locked: 0n },
+    })
+  })
+})
+
+describe('a report from the broker that breaks the rules', () => {
+  it('refuses a rejection that carries a fill, and posts nothing', async () => {
+    // The drain logs each failed attempt, and this one fails on purpose
+    vi.spyOn(console, 'error').mockImplementation(() => {})
+    const who = await trader(100_00n)
+    const fill = { quantity: SHARE, price: 10_0000n }
+    const broker = scriptedBroker({ status: 'rejected', fills: [fill] })
+    brokerProvider.override(broker)
+    const order = await placed(who, {
+      symbol: 'ACME',
+      side: 'buy',
+      type: 'limit',
+      quantity: '2',
+      limitPrice: '10.00',
+    })
+    await work()
+    await advance(5)
+
+    // A broker refuses an order whole, before any of it fills. The poll
+    // fails and is tried again; nothing lands in the ledger
+    const held = await show(who, order.id)
+    expect(held.order).toMatchObject({
+      state: 'submitted',
+      filledQuantity: '0.000000',
+    })
+    expect(held.fills).toEqual([])
+    expect((await balancesOf(who)).ACME).toBeUndefined()
+    const poll = (await eventsOf(order.id)).at(-1)
+    expect(poll).toMatchObject({ type: 'order.poll', status: 'pending' })
+    expect(poll?.attempts).toBeGreaterThan(0)
+
+    // Once the broker says what really happened, the poll takes it in
+    broker.script = { status: 'cancelled', fills: [fill] }
+    await retryNow()
+    await work()
+    expect((await show(who, order.id)).order).toMatchObject({
+      state: 'cancelled',
+      filledQuantity: '1.000000',
+      filledAmount: '10.00',
     })
   })
 })
