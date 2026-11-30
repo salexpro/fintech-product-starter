@@ -19,8 +19,17 @@
 //     an odd offset. That finds plain-text metadata, such as the UTF-16
 //     document information of a PDF, but not text inside compressed data
 //   - the names of the refs being pushed
-// Object ids, timestamps and signatures are left out. They are not text and
-// would only add chance matches.
+// Object ids, timestamps and signatures are left out, since they are not
+// text and would only add chance matches. Only these signatures are left
+// out: the gpgsig header of a commit, and the signature at the end of a
+// tag's body, from the last line that starts one (also for a signed tag
+// that a merge holds in its mergetag header). A tag's is left out only
+// when it is what a signer writes: base64 lines and the matching END line,
+// with nothing after it. Otherwise the whole body is read. Armor headers
+// of PGP (Version: GnuPG v2) are read too. Any other block that looks like
+// a signature is read as text, in a commit message too, even the copy of
+// a signed tag's signature that git writes, commented out, into the
+// message of a merge of that tag.
 //
 // The denylist is never committed. It comes from, in order:
 //   1. the LEAK_DENYLIST environment variable (CI secret, one term per line)
@@ -28,8 +37,9 @@
 //      never read
 //   3. ~/.config/leak-scan/denylist.txt
 // Without a denylist, or with one that has no rules, the scan fails closed.
-// It also fails closed on a denylist that is not UTF-8 (a NUL byte, or the
-// UTF-16 byte order mark that Windows PowerShell's > writes), and on a rule
+// It also fails closed on a denylist that is not valid UTF-8 (a NUL byte,
+// the UTF-16 byte order mark that Windows PowerShell's > writes, or the
+// single-byte accented letters of Latin-1 or cp1252), and on a rule
 // that would flag every file: a plain term with no letter or digit (---, &,
 // and) or a re: pattern that matches an empty text. Lines may end in \n,
 // \r\n or \r.
@@ -48,27 +58,39 @@
 // punctuation inside a word is matched as it is. Lines that start with re:
 // are regular expressions (case insensitive; ^ and $ match at each line).
 //
-// Each text is compared three ways:
+// Each text is compared four ways:
 //   - as it is
 //   - in NFKC form without zero-width and other invisible format
 //     characters, so full-width letters and a zero-width space inside a
 //     word do not hide a term
-//   - with the usual written forms of a space or line break turned into a
-//     space: HTML entities (&nbsp;, &#160;, &#xA0;), backslash escapes (\n,
-//     \r, \t, \u00a0, \u{20}, \xa0) and %20 in a URL. Other %XX escapes that
-//     stand for a printable character (%26 for &, %27 for ') are decoded
-//     too. A + in a URL is a separator already. A tag on one line
-//     (<strong>, </p>, <br />) counts as one character of the gap, so
-//     "<p><strong>Acme</strong> Corp</p>" matches. Over 1,000 invented
-//     two-word terms on node_modules, this added 7 matches to 1,000, all
-//     from TypeScript generics such as Array<T>.
-// Each reading of a binary is compared as it is and decoded, without NFKC,
+//   - decoded: the usual written forms of a space or line break turned
+//     into a space, then the NFKC form. These are HTML entities (&nbsp;,
+//     &#160;, &#xA0;), backslash escapes (\n, \r, \t, \u00a0, \u{20},
+//     \xa0) and %20 in a URL. Other %XX escapes are decoded too, as UTF-8
+//     (%26 for &, %27 or %E2%80%99 for an apostrophe). An escape that UTF-8
+//     does not allow where it stands is left as it is, and the rest of its
+//     run is still decoded. A + in a URL is a separator already.
+//   - decoded with tags as gaps: the same, where each tag on one line
+//     (<strong>, </p>, <br />) first becomes one character of the gap, so
+//     "<p><strong>Acme</strong> Corp</p>" matches. It is a copy of its own
+//     because a tag's attributes can hold a term that needs decoding
+//     (alt="Acme &amp; Co"), which the plain decoded copy still finds. Over
+//     1,000 invented two-word terms on node_modules (40,817 files), this
+//     copy added 7 matches to the 1,363 the other copies found, all from
+//     TypeScript generics such as Array<T>.
+// Each reading of a binary is compared the same ways but without NFKC,
 // which on binary data would only add chance matches. So XMP or other XML
-// metadata that writes & as &amp; is read the way it is meant.
+// metadata that writes & as &amp;, in an element or in an attribute, is
+// read the way it is meant.
+// One function builds these copies for matching and for deciding what may
+// be printed, so the two always agree.
 //
 // Reports name the rule number and the location only, never the matched
 // text, because CI logs of a public repo are public. A path or ref name that
-// itself matches a rule is shown as [redacted <hash>] instead. Errors are
+// itself matches a rule is shown as [redacted <hash>] instead, in findings
+// and in what --approve-assets prints. Whether a location may be printed is
+// decided by the same copies as a finding, so a path that holds a term in
+// any form is redacted. Errors are
 // fixed text: they name a rule by its number, never repeat an argument, and
 // add what git printed only when no rule matches it.
 //
@@ -120,6 +142,17 @@
 //     only in the weekly --history run.
 //   - Text inside compressed data (most images, PDF streams, zip-based
 //     documents) or drawn in an image. That is why binaries need a review.
+//   - Markup between the words of a term that is not read as a tag: a tag
+//     broken across lines inside its attributes (as Prettier writes a JSX
+//     element with its props on lines of their own), a tag whose
+//     attributes hold > (onClick={() => go()}) or run past 256
+//     characters, or a tag written escaped (\u003c/b\u003e, &lt;/b&gt;).
+//     Also more than 16 tags between two words. Tags on lines of their
+//     own, and a line break right after a tag's name, are read.
+//   - Text on the base64 lines of what has the shape of a signature (at
+//     the end of a tag, or in a gpgsig header), since base64 can spell
+//     words: a single word, a term written without spaces (ZebraCrossing,
+//     zebra/crossing, pike+perch), or words spread over several lines.
 //   - A term written some other way: split inside a word ("zeb ra"),
 //     spelled with look-alike letters from another script, encoded (base64,
 //     hex, rot13) or escaped in a form not listed above, or built from parts
@@ -135,10 +168,15 @@
 //   - All objects pass through one git cat-file buffer of at most 1 GiB.
 //     Past that, as on a first push of a very large history, the scan
 //     fails closed.
-// Two side effects to know about: a very short term can match by chance in
-// base64, hashes or binary data, and since a new ref is scanned whole, a
-// term already in public history fails the push of every new branch until
-// that history is rewritten.
+// What it may block that is not a new leak. Each of these fails closed:
+//   - A very short term can match by chance in base64, hashes or binary
+//     data.
+//   - A merge of a signed tag whose message holds git's commented copy of
+//     the tag's signature (git merge --no-edit writes one, and so does a
+//     merge that opens no editor) can fail on a chance match in that
+//     base64.
+//   - Since a new ref is scanned whole, a term already in public history
+//     fails the push of every new branch until that history is rewritten.
 import { spawnSync } from 'node:child_process'
 import { createHash } from 'node:crypto'
 import { existsSync, readFileSync, writeFileSync } from 'node:fs'
@@ -179,7 +217,17 @@ const git = (cmd, input = '') => {
     input,
     maxBuffer: 1024 ** 3,
   })
-  if (result.error) fail(`git ${cmd[0]} could not run`, result.error.message)
+  // git can exit before it has read its input, for one when it refuses
+  // its configuration. Writing the rest then fails with a broken pipe.
+  // What git printed says more than that, so its own failure comes
+  // first. A broken pipe from a git that reports success still stops
+  // the scan: it did not read everything it was given.
+  const gaveUpEarly =
+    result.error?.code === 'EPIPE' &&
+    typeof result.status === 'number' &&
+    result.status !== 0
+  if (result.error && !gaveUpEarly)
+    fail(`git ${cmd[0]} could not run`, result.error.message)
   if (result.status !== 0)
     fail(`git ${cmd[0]} failed`, result.stderr.toString().trim())
   return result.stdout
@@ -193,6 +241,8 @@ const exists = (name) =>
 const isZero = (sha) => /^0+$/.test(sha)
 const isSha = (text) => /^[0-9a-f]{40}(?:[0-9a-f]{24})?$/.test(text)
 const short = (sha) => sha.slice(0, 10)
+
+const NOT_UTF8 = 'the denylist is not UTF-8 text. Save it as UTF-8'
 
 const loadDenylist = () => {
   const file =
@@ -210,11 +260,15 @@ const loadDenylist = () => {
   const utf16 =
     (bytes[0] === 0xff && bytes[1] === 0xfe) ||
     (bytes[0] === 0xfe && bytes[1] === 0xff)
-  if (utf16 || bytes.includes(0))
-    fail('the denylist is not UTF-8 text. Save it as UTF-8')
-  const text = bytes.toString('utf8')
-  // A UTF-8 byte order mark would stick to the first rule
-  return text.charCodeAt(0) === 0xfeff ? text.slice(1) : text
+  if (utf16 || bytes.includes(0)) fail(NOT_UTF8)
+  // Latin-1 or cp1252 writes an accented letter as one byte that is not
+  // valid UTF-8. Replaced, the rule would match nothing. A UTF-8 byte order
+  // mark needs no care: each line is trimmed, and trim() removes it.
+  try {
+    return new TextDecoder('utf-8', { fatal: true }).decode(bytes)
+  } catch {
+    return fail(NOT_UTF8)
+  }
 }
 
 const escape = (s) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
@@ -248,14 +302,39 @@ const entity = (name) => {
 // steps at most.
 const TAG = /<\/?[a-z][\w:.-]{0,63}(?:\s[^<>\n]{0,256})?>/gi
 
+// The well-formed byte sequences of UTF-8 (RFC 3629) written as %XX
+// escapes: a byte below %80, or a lead byte and the continuation bytes it
+// allows. Overlong forms, surrogates and code points past U+10FFFF do not
+// fit, so decodeURIComponent cannot fail on one.
+const NEXT = '%[89ab][0-9a-f]'
+const UTF8_SEQUENCE = [
+  '%[0-7][0-9a-f]',
+  `%(?:c[2-9a-f]|d[0-9a-f])${NEXT}`,
+  `%(?:e0%[ab][0-9a-f]|e[1-9a-cef]${NEXT}|ed%[89][0-9a-f])${NEXT}`,
+  `%(?:f0%(?:9[0-9a-f]|[ab][0-9a-f])|f[1-3]${NEXT}|f4%8[0-9a-f])${NEXT}${NEXT}`,
+].join('|')
+
+// A %XX escape, or a sequence of them that is UTF-8 (%E2%80%99 is ’). Each
+// alternative starts with % and a fixed set of characters and has a
+// bounded length, so a failed try costs a few steps.
+const PERCENT = new RegExp(`(${UTF8_SEQUENCE})|%[0-9a-f]{2}`, 'gi')
+
+// A UTF-8 sequence is decoded, and an escape outside one, a byte that UTF-8
+// does not allow there, is left as it is. So a run of escapes that is not
+// valid UTF-8 as a whole still has its valid parts decoded.
+const percent = (escaped, sequence) =>
+  sequence ? decoded(decodeURIComponent(sequence).codePointAt(0)) : escaped
+
 // The text with the written forms of a space or line break turned into a
 // space (see the header). Each pattern starts with one fixed character and
 // has only bounded parts after it, so a failed try costs a few steps and
 // the whole text takes one pass. An escape takes one backslash: in a run of
 // them, the others stay as punctuation, which the gap between words allows.
-const decode = (text) =>
-  text
-    .replace(TAG, '/')
+// With tags, each tag first becomes one punctuation character. That is a
+// copy of its own, since a tag's attributes can hold a term that needs
+// decoding (alt="Acme &amp; Co"), which the tag would take with it.
+const decode = (text, tags = false) =>
+  (tags ? text.replace(TAG, '/') : text)
     .replace(
       /&(?:#(\d{1,7})|#x([0-9a-f]{1,6})|([a-z][a-z0-9]{1,31}));/gi,
       (_, decimal, hex, name) =>
@@ -272,12 +351,18 @@ const decode = (text) =>
         return hex ? decoded(parseInt(hex, 16)) : ' '
       }
     )
-    .replace(/%c2%a0/gi, ' ')
-    .replace(/%([0-9a-f]{2})/gi, (escaped, hex) => {
-      const code = parseInt(hex, 16)
-      if (code >= 0x20 && code < 0x7f) return String.fromCharCode(code)
-      return [0x09, 0x0a, 0x0d].includes(code) ? ' ' : escaped
-    })
+    .replace(PERCENT, percent)
+
+// The texts the rules are tried on (see the header): the text as it is,
+// then for text its NFKC form, decoded, and decoded with tags as gaps, and
+// for a reading of a binary the same without NFKC. A copy that is the same
+// as one before it is left out.
+const copiesOf = (text, { nfkc }) => {
+  const form = nfkc ? normalise : (copy) => copy
+  const copies = [text, form(text), form(decode(text))]
+  if (text.includes('<')) copies.push(form(decode(text, true)))
+  return [...new Set(copies)]
+}
 
 // Between the words of a plain term: any whitespace, and up to 16 other
 // characters that are not letters or digits. Each repeat starts with one of
@@ -391,42 +476,98 @@ const commitsOf = (revs) => [
   ),
 ]
 
-// Header lines of a commit or tag that hold object ids or signatures
-const NOT_TEXT = ['tree', 'parent', 'object', 'gpgsig', 'gpgsig-sha256']
-const BEGIN = /-----BEGIN (?:[A-Z ]{0,40}SIGNATURE|SIGNED MESSAGE)-----/g
-const END = /-----END (?:[A-Z ]{0,40}SIGNATURE|SIGNED MESSAGE)-----/g
+// Header lines of a commit or tag that hold an object id. One is left
+// out only when its value is exactly an object id; anything else on it
+// is text git would show.
+const OBJECT_ID_HEADERS = ['tree', 'parent', 'object']
 
-// The text without its signature blocks: from a BEGIN line to the next END
-// line. A BEGIN with no END after it ends the search, so many BEGIN lines
-// cost one pass, not one pass each.
-const withoutSignatures = (text) => {
-  let kept = ''
-  let at = 0
-  BEGIN.lastIndex = 0
-  for (let begin = BEGIN.exec(text); begin; begin = BEGIN.exec(text)) {
-    END.lastIndex = BEGIN.lastIndex
-    if (!END.exec(text)) break
-    kept += text.slice(at, begin.index)
-    at = END.lastIndex
-    BEGIN.lastIndex = at
+// Header lines that hold a signature. A commit keeps its signature in
+// gpgsig. Its value is left out only when it has the shape of a
+// signature, as the end of a tag is. The message of a commit is read
+// whole, even the commented copy of a signed tag's signature that git
+// writes into the message of a merge of that tag (see the header).
+const SIGNATURE_HEADERS = ['gpgsig', 'gpgsig-sha256']
+
+// The lines git starts a signature with
+const SIGNATURE_STARTS = [
+  '-----BEGIN PGP SIGNATURE-----',
+  '-----BEGIN PGP MESSAGE-----',
+  '-----BEGIN SSH SIGNATURE-----',
+  '-----BEGIN SIGNED MESSAGE-----',
+]
+
+// What a signer writes between the start and the END line: base64, the
+// =XXXX checksum of PGP and empty lines, after any armor headers of PGP
+// (Version: GnuPG v2). See git's gitformat-signature documentation.
+const BASE64_LINE = /^=?[A-Za-z0-9+/]*={0,2}$/
+const ARMOR_HEADER = /^[A-Za-z][A-Za-z0-9-]*: /
+
+// The body of a tag without its signature. Git appends the signature to
+// the body and takes the last line that starts one as its start. That
+// block is left out only when it is what a signer writes: the start line,
+// armor headers, base64 lines, the matching END line and nothing after it.
+// Anything else there is text git would show, so the body is read whole.
+// The armor headers are read too. A block earlier in the body is text.
+// lastIndexOf and one look at each line keep it to one pass.
+const withoutTagSignature = (body) => {
+  let start = -1
+  for (const marker of SIGNATURE_STARTS) {
+    const after = body.lastIndexOf(`\n${marker}`)
+    if (after !== -1) start = Math.max(start, after + 1)
+    else if (body.startsWith(marker)) start = Math.max(start, 0)
   }
-  return kept + text.slice(at)
+  if (start === -1) return body
+  const lines = body.slice(start).trimEnd().split(/\r?\n/)
+  const [first] = lines
+  const last = lines.length - 1
+  if (!SIGNATURE_STARTS.includes(first)) return body
+  if (last < 2 || lines[last] !== first.replace('BEGIN', 'END')) return body
+  let i = 1
+  while (i < last && ARMOR_HEADER.test(lines[i])) i++
+  for (let line = i; line < last; line++)
+    if (!BASE64_LINE.test(lines[line])) return body
+  return [body.slice(0, start), ...lines.slice(1, i)].join('\n')
 }
 
+const withoutTime = (line) => line.replace(/ \d+ [+-]\d{4}$/, '')
+
 // The parts of a commit or tag object that a person wrote: names, emails,
-// the tag name and the message
-const writtenParts = (raw) => {
+// the tag name and the message. A tag loses the signature at its end. A
+// merge of a signed tag holds that tag in its mergetag header, which is
+// read the same way.
+const writtenParts = (raw, type) => {
   const end = raw.indexOf('\n\n')
   const headers = end === -1 ? raw : raw.slice(0, end)
   const message = end === -1 ? '' : raw.slice(end + 2)
   const kept = []
-  let skip = false
+  // A header whose value runs on over the lines that follow
+  let mergetag = null
+  let signature = null
+  const closeHeld = () => {
+    if (mergetag) kept.push(writtenParts(mergetag.join('\n'), 'tag'))
+    if (signature) kept.push(withoutTagSignature(signature.join('\n')))
+    mergetag = null
+    signature = null
+  }
   for (const line of headers.split('\n')) {
     // A line that starts with a space continues the header above it
-    if (!line.startsWith(' ')) skip = NOT_TEXT.includes(line.split(' ')[0])
-    if (!skip) kept.push(line.replace(/ \d+ [+-]\d{4}$/, ''))
+    if (line.startsWith(' ')) {
+      if (mergetag) mergetag.push(line.slice(1))
+      else if (signature) signature.push(line.slice(1))
+      else kept.push(withoutTime(line))
+      continue
+    }
+    closeHeld()
+    const key = line.split(' ')[0]
+    const value = line.slice(key.length + 1)
+    if (key === 'mergetag') mergetag = [value]
+    else if (SIGNATURE_HEADERS.includes(key)) signature = [value]
+    else if (!(OBJECT_ID_HEADERS.includes(key) && isSha(value)))
+      kept.push(withoutTime(line))
   }
-  return withoutSignatures(`${kept.join('\n')}\n\n${message}`)
+  closeHeld()
+  const body = type === 'tag' ? withoutTagSignature(message) : message
+  return `${kept.join('\n')}\n\n${body}`
 }
 
 // What to scan: the commits reachable from positives and not from
@@ -568,15 +709,11 @@ const main = () => {
   // A denylist of comments only would pass everything
   if (!rules.length) fail('the denylist has no rules')
   const findings = []
-  // The rules that match a text, each with the line of its first match. The
-  // text is tried as it is, normalised, and normalised after decoding. A
-  // reading of a binary is tried as it is and decoded, without NFKC.
+  // The rules that match a text, each with the line of its first match.
+  // This one function decides both what is a finding and, through safe(),
+  // what may be printed, so the two cannot disagree.
   const matches = (text, { nfkc = true } = {}) => {
-    const texts = [text]
-    const copies = nfkc
-      ? [normalise(text), normalise(decode(text))]
-      : [decode(text)]
-    for (const copy of copies) if (!texts.includes(copy)) texts.push(copy)
+    const texts = copiesOf(text, { nfkc })
     const hits = []
     rules.forEach((rule, i) => {
       for (const t of texts) {
@@ -707,7 +844,7 @@ const main = () => {
   for (const { name, id, type, body } of readObjects([...ids])) {
     if (type === 'missing') fail(`object ${short(name)} is missing`)
     if (type === 'commit' || type === 'tag')
-      check(writtenParts(body.toString('utf8')), `${type} ${short(id)}`)
+      check(writtenParts(body.toString('utf8'), type), `${type} ${short(id)}`)
     if (type !== 'blob') continue
     blobs++
     const origin = origins.get(id)

@@ -30,6 +30,11 @@ const DENYLIST = [
   'otter and badger',
 ].join('\n')
 
+// "Zebra Crossing" with %C2%A0 for the space and the second word written
+// as escapes, in one run of escapes that %E9 (é in Latin-1) makes invalid
+// UTF-8
+const MIXED_RUN = 'Zebra%C2%A0%43%72%6F%73%73%69%6E%67%E9'
+
 type Files = Record<string, string | Buffer | null>
 
 let root: string
@@ -46,6 +51,14 @@ const git = (...args: string[]) => {
   return result.stdout.toString().trim()
 }
 
+// git with input on stdin
+const gitIn = (input: string, ...args: string[]) => {
+  const result = run('git', args, input)
+  if (result.status !== 0)
+    throw new Error(`git ${args[0]} failed: ${result.stderr}`)
+  return result.stdout.toString().trim()
+}
+
 const write = (files: Files) => {
   for (const [path, content] of Object.entries(files)) {
     const file = join(repo, path)
@@ -57,6 +70,10 @@ const write = (files: Files) => {
     writeFileSync(file, content)
   }
 }
+
+// Replaces the made-up denylist for one test
+const denylist = (text: string | Buffer) =>
+  writeFileSync(join(root, 'denylist.txt'), text)
 
 const commit = (message: string, files: Files = {}, ...extra: string[]) => {
   write(files)
@@ -254,6 +271,22 @@ describe('leak scan', () => {
       expect(output).toContain(`rule #1 in ${file}:1`)
   })
 
+  it('reads a term that needs decoding inside the attributes of a tag', () => {
+    const files = {
+      'link.html':
+        '<a href="https://maps.example.com/search?q=Zebra%20Crossing">Map</a>\n',
+      'image.html': '<img alt="Pike &amp; Perch">\n',
+      'meta.html': '<meta content="Heron&#39;s Nest">\n',
+      'trans.tsx': '<Trans defaults="Zebra&nbsp;Crossing" />\n',
+    }
+    commit('docs: add pages', files)
+    const { output } = scan()
+    expect(output).toContain('rule #1 in link.html:1')
+    expect(output).toContain('rule #5 in image.html:1')
+    expect(output).toContain('rule #4 in meta.html:1')
+    expect(output).toContain('rule #1 in trans.tsx:1')
+  })
+
   it('reads markup between the words of a term as a gap', () => {
     const files = {
       'strong.html': '<p><strong>Zebra</strong> Crossing</p>\n',
@@ -319,6 +352,34 @@ describe('leak scan', () => {
     ])
       expect(output).toContain(`rule #4 in ${file}:1`)
     expect(output).not.toContain('other.md')
+  })
+
+  it('decodes percent escapes as UTF-8', () => {
+    commit('docs: add notes', {
+      'curly.txt': 'https://example.com/?q=Heron%E2%80%99s%20Nest\n',
+      'nbsp.txt': 'https://example.com/?q=Zebra%C2%A0Crossing\n',
+      // %80 alone is not UTF-8, so it is left as it is, and %5A still
+      // gives the Z
+      'broken.txt': 'https://example.com/?q=%80%5Aebra%20Crossing\n',
+      'mixed.txt': `https://example.com/?q=${MIXED_RUN}\n`,
+    })
+    const { output } = scan()
+    expect(output).toContain('rule #4 in curly.txt:1')
+    expect(output).toContain('rule #1 in nbsp.txt:1')
+    expect(output).toContain('rule #1 in broken.txt:1')
+    expect(output).toContain('rule #1 in mixed.txt:1')
+  })
+
+  it('redacts a path whose term needs percent decoding', () => {
+    const sha = commit('docs: add notes', { [`${MIXED_RUN}.md`]: 'Hello\n' })
+    const { status, output } = scan()
+    expect(status).toBe(1)
+    expect(output).toMatch(
+      new RegExp(
+        `rule #1 in path \\[redacted [0-9a-f]{12}\\] in commit ${short(sha)}`
+      )
+    )
+    expect(output).not.toMatch(/zebra/i)
   })
 
   it('reads a named entity it does not know as a space', () => {
@@ -453,30 +514,284 @@ describe('leak scan', () => {
     expect(scan(['--history']).output).toContain(`rule #2 in tag ${short(tag)}`)
   })
 
-  it('leaves a signature block out, but not text after a lone BEGIN line', () => {
-    commit('docs: add a readme', { 'README.md': 'Hello\n' })
-    // Base64 in a real signature can spell a short term by chance
-    const signed = [
-      'Release',
-      '',
+  describe('signatures', () => {
+    const block = (kind: string, body: string) =>
+      [`-----BEGIN ${kind}-----`, body, `-----END ${kind}-----`].join('\n')
+    const stamp = 'Test <test@example.com> 1700000000 +0000'
+
+    // A tag object as git writes it: headers, the message, then the
+    // signature at the end
+    const tagObject = (name: string, target: string, body: string) => {
+      const sha = gitIn(
+        [
+          `object ${target}`,
+          'type commit',
+          `tag ${name}`,
+          `tagger ${stamp}`,
+          '',
+          body,
+        ].join('\n'),
+        'mktag'
+      )
+      git('update-ref', `refs/tags/${name}`, sha)
+      return sha
+    }
+
+    it('scans a block that only looks like a signature in a commit message', () => {
+      const shas = ['SIGNED MESSAGE', 'PGP SIGNATURE'].map((kind) =>
+        commit(`docs: add notes\n\n${block(kind, 'quokka')}\n`)
+      )
+      const { output } = scan()
+      for (const sha of shas)
+        expect(output).toContain(`rule #2 in commit ${short(sha)}`)
+    })
+
+    it('leaves out the signature at the end of a tag, and scans the rest', () => {
+      const head = commit('docs: add a readme', { 'README.md': 'Hello\n' })
+      // Base64 in a real signature can spell a short term by chance
+      const signed = tagObject(
+        'v1.0.0',
+        head,
+        `Release\n${block('PGP SIGNATURE', 'quokka')}\n`
+      )
+      const message = tagObject(
+        'v1.1.0',
+        head,
+        `Release for the zebra crossing\n${block('SSH SIGNATURE', 'AAAA')}\n`
+      )
+      // Only the last block is the signature. One before it is text.
+      const earlier = tagObject(
+        'v1.2.0',
+        head,
+        [
+          'Release',
+          block('PGP SIGNATURE', 'quokka'),
+          'More notes',
+          block('PGP SIGNATURE', 'AAAA'),
+          '',
+        ].join('\n')
+      )
+      const { output } = scan(['--history'])
+      expect(output).not.toContain(`tag ${short(signed)}`)
+      expect(output).toContain(`rule #1 in tag ${short(message)}`)
+      expect(output).toContain(`rule #2 in tag ${short(earlier)}`)
+    })
+
+    it('reads the end of a tag that is not a signature', () => {
+      const head = commit('docs: add a readme', { 'README.md': 'Hello\n' })
+      // quokka (rule #2) is valid base64, so each of these is read only
+      // because of what is wrong with its shape
+      const bodies = [
+        // A start line with no END line after it
+        'Release\n-----BEGIN PGP SIGNATURE-----\nquokka\n',
+        // The same at the start of the message
+        '-----BEGIN SSH SIGNATURE-----\nquokka\n',
+        // Text after the END line
+        `Release\n${block('PGP SIGNATURE', 'AAAA')}\nThanks, quokka\n`,
+        // An END line of another kind
+        'Release\n-----BEGIN SSH SIGNATURE-----\nquokka\n-----END PGP SIGNATURE-----\n',
+        // More on the start line, and the same on the END line
+        'Release\n-----BEGIN PGP SIGNATURE----- quokka\nAAAA\n-----END PGP SIGNATURE----- quokka\n',
+        // Words, not base64
+        `Notes\n\n${block('PGP MESSAGE', 'quoted from the quokka list')}\n`,
+      ]
+      const tags = bodies.map((body, i) => tagObject(`v1.${i}.0`, head, body))
+      const { output } = scan(['--history'])
+      for (const tag of tags)
+        expect(output).toContain(`rule #2 in tag ${short(tag)}`)
+    })
+
+    // Signatures as signers write them, made with throwaway keys. The PGP
+    // one has an armor header and a checksum line, as in the example of
+    // git's gitformat-signature documentation.
+    const SSH_SIGNATURE = [
       '-----BEGIN SSH SIGNATURE-----',
-      'quokka',
+      'U1NIU0lHAAAAAQAAADMAAAALc3NoLWVkMjU1MTkAAAAgrLHnaZ0k9v/M5NKKH4AOX5MIYs',
+      '6/dkCLCDjXbqKrrDMAAAADZ2l0AAAAAAAAAAZzaGE1MTIAAABTAAAAC3NzaC1lZDI1NTE5',
+      'AAAAQLZGrhVbmb8M9iMsbEaXFmGzVRXQ9VMvGZNxy0nMKT9GYpIpE0q8xC0XX0jclD279n',
+      'dUGlAO/2Fi7pCp68SerQ8=',
       '-----END SSH SIGNATURE-----',
     ].join('\n')
-    git('tag', '-a', 'v1.0.0', '-m', signed)
-    git(
-      'tag',
-      '-a',
-      'v2.0.0',
-      '-m',
-      'Release\n\n-----BEGIN SSH SIGNATURE-----\nquokka'
-    )
-    const [one, two] = ['v1.0.0', 'v2.0.0'].map((tag) =>
-      git('rev-parse', `refs/tags/${tag}`)
-    )
-    const { output } = scan(['--history'])
-    expect(output).not.toContain(`tag ${short(one)}`)
-    expect(output).toContain(`rule #2 in tag ${short(two)}`)
+    const pgpSignature = (header: string) =>
+      [
+        '-----BEGIN PGP SIGNATURE-----',
+        header,
+        '',
+        'iJEEABYKADkWIQScXffAqvle8SBfCFj4UWmqizJKfwUCaw2qFxsUgAAAAAAEAA5t',
+        'YW51MiwyLjUrMS4xMiwwLDMACgkQ+FFpqosySn+jBAD8DQ5/fKqtflHiFmEoAwtX',
+        'oRy+VstrFXDMpOJXrFpubOABALaCmmV1LNzKVqgt9e3O00giurmjbRlAqgd9T5FR',
+        '/u4G',
+        '=rq5x',
+        '-----END PGP SIGNATURE-----',
+      ].join('\n')
+    // Rules that match only inside those signatures, then a term
+    const PROBES = 're:U1NIU0lH\nre:iJEEABYKADkW\nzebra crossing\n'
+
+    it('leaves out a real signature, but reads its armor headers', () => {
+      denylist(PROBES)
+      const head = commit('docs: add a readme', { 'README.md': 'Hello\n' })
+      const ssh = tagObject('v1.0.0', head, `Release\n${SSH_SIGNATURE}\n`)
+      const pgp = tagObject(
+        'v1.1.0',
+        head,
+        `Release\n${pgpSignature('Version: GnuPG v2')}\n`
+      )
+      const comment = tagObject(
+        'v1.2.0',
+        head,
+        `Release\n${pgpSignature('Comment: the zebra crossing')}\n`
+      )
+      const { output } = scan(['--history'])
+      expect(output).not.toContain(`tag ${short(ssh)}`)
+      expect(output).not.toContain(`tag ${short(pgp)}`)
+      expect(output).toContain(`rule #3 in tag ${short(comment)}`)
+      expect(output).not.toContain(`rule #2 in tag ${short(comment)}`)
+    })
+
+    // A merge commit that holds a tag in its mergetag header, as git
+    // writes one when it merges a signed tag
+    const mergeOf = (head: string, tag: string, body: string) => {
+      const embedded = [
+        `object ${head}`,
+        'type commit',
+        `tag ${tag}`,
+        `tagger ${stamp}`,
+        '',
+        body,
+      ]
+      const merge = gitIn(
+        [
+          `tree ${git('rev-parse', 'HEAD^{tree}')}`,
+          `parent ${head}`,
+          `author ${stamp}`,
+          `committer ${stamp}`,
+          `mergetag ${embedded[0]}`,
+          ...embedded
+            .slice(1)
+            .join('\n')
+            .split('\n')
+            .map((line) => ` ${line}`),
+          '',
+          `Merge tag ${tag}`,
+          '',
+        ].join('\n'),
+        'hash-object',
+        '-t',
+        'commit',
+        '-w',
+        '--stdin'
+      )
+      git('update-ref', `refs/heads/${tag}`, merge)
+      return merge
+    }
+
+    it('leaves out the signature of a tag a merge commit holds', () => {
+      const head = commit('docs: add a readme', { 'README.md': 'Hello\n' })
+      const merge = mergeOf(
+        head,
+        'v0.9.0',
+        `Notes for the zebra crossing\n${block('PGP SIGNATURE', 'quokka')}`
+      )
+      const { output } = scan(['--history'])
+      expect(output).toContain(`rule #1 in commit ${short(merge)}`)
+      expect(output).not.toContain(`rule #2 in commit ${short(merge)}`)
+    })
+
+    // A commit object written by hand, with header lines git never writes
+    const commitWithHeaders = (name: string, headers: string[]) => {
+      const head = git('rev-parse', 'HEAD')
+      const id = gitIn(
+        [
+          `tree ${git('rev-parse', 'HEAD^{tree}')}`,
+          `parent ${head}`,
+          `author ${stamp}`,
+          `committer ${stamp}`,
+          ...headers,
+          '',
+          'Merge',
+          '',
+        ].join('\n'),
+        'hash-object',
+        '-t',
+        'commit',
+        '-w',
+        '--stdin'
+      )
+      git('update-ref', `refs/heads/${name}`, id)
+      return id
+    }
+
+    it('reads a header line that holds more than an object id or a signature', () => {
+      const head = commit('docs: add a readme', { 'README.md': 'Hello\n' })
+      const held = (line: string) => [
+        `mergetag ${line}`,
+        ' type commit',
+        ' tag v1',
+        ` tagger ${stamp}`,
+        ' ',
+        ' msg',
+      ]
+      const commits = [
+        commitWithHeaders('a', held('object zebra crossing')),
+        commitWithHeaders('b', held(`object ${head} zebra crossing`)),
+        commitWithHeaders('c', [
+          `mergetag object ${head}`,
+          ' type commit',
+          ' tag v1',
+          ' gpgsig zebra crossing',
+          ' ',
+          ' msg',
+        ]),
+        commitWithHeaders('d', ['gpgsig zebra crossing']),
+        commitWithHeaders('e', ['gpgsig-sha256 zebra', ' crossing']),
+      ]
+      const { output } = scan(['--history'])
+      for (const id of commits)
+        expect(output).toContain(`rule #1 in commit ${short(id)}`)
+    })
+
+    it('leaves out a gpgsig header that has the shape of a signature', () => {
+      commit('docs: add a readme', { 'README.md': 'Hello\n' })
+      const signed = commitWithHeaders(
+        'signed',
+        block('PGP SIGNATURE', 'quokka')
+          .split('\n')
+          .map((line, index) => (index === 0 ? `gpgsig ${line}` : ` ${line}`))
+      )
+      const { output } = scan(['--history'])
+      expect(output).not.toContain(`commit ${short(signed)}`)
+    })
+
+    it('leaves out a real signature that a merge commit holds', () => {
+      denylist(PROBES)
+      const head = commit('docs: add a readme', { 'README.md': 'Hello\n' })
+      const merges = [
+        mergeOf(head, 'v0.9.0', `Release\n${SSH_SIGNATURE}`),
+        mergeOf(
+          head,
+          'v0.9.1',
+          `Release\n${pgpSignature('Version: GnuPG v2')}`
+        ),
+      ]
+      const { output } = scan(['--history'])
+      for (const merge of merges)
+        expect(output).not.toContain(`commit ${short(merge)}`)
+    })
+
+    it('reads the end of a tag a merge commit holds when it is not a signature', () => {
+      const head = commit('docs: add a readme', { 'README.md': 'Hello\n' })
+      const merges = [
+        mergeOf(head, 'v0.9.0', 'Notes\n-----BEGIN PGP SIGNATURE-----\nquokka'),
+        mergeOf(
+          head,
+          'v0.9.1',
+          `Notes\n${block('PGP SIGNATURE', 'AAAA')}\nfor the quokka`
+        ),
+      ]
+      const { output } = scan(['--history'])
+      for (const merge of merges)
+        expect(output).toContain(`rule #2 in commit ${short(merge)}`)
+    })
   })
 
   it('checks the name of a pushed ref and keeps it out of the output', () => {
@@ -770,6 +1085,42 @@ describe('leak scan', () => {
       expect(output).toContain(`rule #1 in nbsp.png in commit ${short(sha)}`)
     })
 
+    it('decodes XMP written as attributes on one line', () => {
+      write({
+        'xmp.png': image(
+          '<rdf:Description rdf:about="" dc:creator="Pike &amp; Perch"/>'
+        ),
+      })
+      approve()
+      const sha = commit('feat: add an image')
+      expect(scan().output).toContain(
+        `rule #5 in xmp.png in commit ${short(sha)}`
+      )
+    })
+
+    it('decodes percent escapes in binary metadata', () => {
+      write({ 'xmp.png': image(`<x:xmpmeta>q=${MIXED_RUN}</x:xmpmeta>`) })
+      approve()
+      const sha = commit('feat: add an image')
+      expect(scan().output).toContain(
+        `rule #1 in xmp.png in commit ${short(sha)}`
+      )
+    })
+
+    it('redacts a path that holds a tag with a term in it', () => {
+      const path = '<i title="Zebra&nbsp;Crossing">.png'
+      const sha = commit('feat: add an image', { [path]: image() })
+      const { status, output } = scan()
+      expect(status).toBe(1)
+      expect(output).toMatch(
+        new RegExp(
+          `rule #1 in path \\[redacted [0-9a-f]{12}\\] in commit ${short(sha)}`
+        )
+      )
+      expect(output).toMatch(/unapproved binary \[redacted [0-9a-f]{12}\]/)
+      expect(output).not.toMatch(/zebra/i)
+    })
+
     it('reads UTF-16 text in either byte order, at an even or odd offset', () => {
       const little = Buffer.from('quokka', 'utf16le')
       const big = Buffer.from(little).swap16()
@@ -897,6 +1248,15 @@ describe('leak scan', () => {
         )
         expect(output).not.toMatch(/zebra/i)
       })
+
+      it('redacts a path whose term needs percent decoding', () => {
+        write({ [`${MIXED_RUN}.png`]: image() })
+        const output = approveNow()
+        expect(output).toMatch(
+          new RegExp(`added \\[redacted [0-9a-f]{12}\\] ${HASH}`)
+        )
+        expect(output).not.toMatch(/zebra/i)
+      })
     })
   })
 
@@ -940,7 +1300,27 @@ describe('leak scan', () => {
       expect(ms).toBeLessThan(4000)
     }, 30_000)
 
-    it('leaves out signatures in linear time', () => {
+    it('decodes long runs of percent escapes in linear time', () => {
+      const text = [
+        '%E2%80%99'.repeat(200_000),
+        '%FF'.repeat(300_000),
+        '%'.repeat(300_000),
+        '%E2%80'.repeat(100_000),
+        // Runs that are not UTF-8 but hold sequences that are, and
+        // overlong forms that only look like sequences
+        '%C2%A0%E9'.repeat(100_000),
+        '%C0%AF%E0%80%AF%ED%A0%80'.repeat(40_000),
+        // A run that a lone % follows, where a pattern that looks past the
+        // run would backtrack through all of it from every escape
+        `${'%41'.repeat(200_000)}%zz`,
+      ].join('\n')
+      commit('docs: add notes', { 'escapes.txt': text })
+      const { status, ms } = timed()
+      expect(status).toBe(0)
+      expect(ms).toBeLessThan(4000)
+    }, 30_000)
+
+    it('reads many signature lines in a commit or a tag in linear time', () => {
       const message = join(root, 'message.txt')
       writeFileSync(
         message,
@@ -949,16 +1329,29 @@ describe('leak scan', () => {
       write({ 'README.md': 'Hello\n' })
       git('add', '-A')
       git('commit', '-q', '--cleanup=verbatim', '-F', message)
-      const { status, ms } = timed()
+      git('tag', '-a', '--cleanup=verbatim', 'v1.0.0', '-F', message)
+      // A signature of 2 MB, the same with a line of text before its END
+      // line, and one of armor headers only
+      const base64 = `${'QUFB'.repeat(16)}\n`.repeat(32_000)
+      const ends = [
+        base64,
+        `${base64}not base64\n`,
+        'Comment: a\n'.repeat(180_000),
+      ]
+      ends.forEach((end, i) => {
+        writeFileSync(
+          message,
+          `Release\n-----BEGIN PGP SIGNATURE-----\n${end}-----END PGP SIGNATURE-----\n`
+        )
+        git('tag', '-a', '--cleanup=verbatim', `v2.${i}.0`, '-F', message)
+      })
+      const { status, ms } = timed(['--history'])
       expect(status).toBe(0)
       expect(ms).toBeLessThan(4000)
     }, 30_000)
   })
 
   describe('errors', () => {
-    const denylist = (text: string | Buffer) =>
-      writeFileSync(join(root, 'denylist.txt'), text)
-
     it('fails closed on a denylist saved as UTF-16', () => {
       // What Windows PowerShell writes with >
       const terms = 'zebra crossing\r\nquokka\r\n'
@@ -976,6 +1369,18 @@ describe('leak scan', () => {
         expect(output).toContain('the denylist is not UTF-8 text')
         expect(output).not.toMatch(/zebra|quokka/i)
       }
+    })
+
+    it('fails closed on a denylist that is not valid UTF-8', () => {
+      // Saved as Latin-1 or cp1252, the accented letter is one byte that
+      // UTF-8 cannot read, so the rule would match nothing
+      const term = 'caf\u00e9 cr\u00e8me'
+      denylist(Buffer.from(`${term}\nquokka\n`, 'latin1'))
+      commit('docs: add notes', { 'notes.md': `A ${term}\n` })
+      const { status, output } = scan()
+      expect(status).toBe(2)
+      expect(output).toContain('the denylist is not UTF-8 text')
+      expect(output).not.toMatch(/caf|quokka/i)
     })
 
     it('splits a denylist on any line ending', () => {
@@ -1054,6 +1459,31 @@ describe('leak scan', () => {
       const shown = scan()
       expect(shown.status).toBe(2)
       expect(shown.output).toContain('bad numeric config value')
+    })
+
+    it('reports what git said when git stops before it has read its input', () => {
+      // More commit ids than a pipe holds. git diff-tree refuses its
+      // configuration and exits without reading them, so the scan is
+      // left writing to a closed pipe.
+      const head = git('symbolic-ref', 'HEAD')
+      const history = Array.from({ length: 2500 }, (_, n) =>
+        [
+          `commit ${head}`,
+          `mark :${n + 1}`,
+          'committer Test <test@example.org> 1700000000 +0000',
+          'data 5',
+          'empty',
+          ...(n > 0 ? [`from :${n}`] : []),
+          '',
+        ].join('\n')
+      ).join('\n')
+      expect(run('git', ['fast-import', '--quiet'], history).status).toBe(0)
+      git('config', 'diff.renameLimit', 'zebra crossing')
+
+      const { status, output } = scan()
+      expect(status).toBe(2)
+      expect(output).toMatch(/git diff-tree failed: \[redacted [0-9a-f]{12}\]/)
+      expect(output).not.toMatch(/zebra/i)
     })
   })
 })
