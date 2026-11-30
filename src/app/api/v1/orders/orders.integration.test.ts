@@ -812,6 +812,39 @@ describe('an order the broker fills in many parts', () => {
   })
 })
 
+describe('a fill the broker reports twice in one answer', () => {
+  it('is kept once, and the order moves on', async () => {
+    const who = await trader(100_00n)
+    const fill = { fillId: 'same', quantity: SHARE, price: 10_0000n }
+    brokerProvider.override(
+      scriptedBroker({ status: 'partially_filled', fills: [fill, fill] })
+    )
+    const order = await placed(who, {
+      symbol: 'ACME',
+      side: 'buy',
+      type: 'limit',
+      quantity: '2',
+      limitPrice: '10.00',
+    })
+    await work()
+    await advance(5)
+    const partly = await show(who, order.id)
+    expect(partly.order).toMatchObject({
+      state: 'partially_filled',
+      filledQuantity: '1.000000',
+      filledAmount: '10.00',
+    })
+    expect(partly.fills).toHaveLength(1)
+
+    expect((await cancel(who, order.id)).status).toBe(202)
+    await work()
+    expect((await show(who, order.id)).order).toMatchObject({
+      state: 'cancelled',
+      filledQuantity: '1.000000',
+    })
+  })
+})
+
 describe('a report from the broker that breaks the rules', () => {
   it('refuses a rejection that carries a fill, and posts nothing', async () => {
     // The drain logs each failed attempt, and this one fails on purpose

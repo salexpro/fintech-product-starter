@@ -133,8 +133,9 @@ async function finish(
  * has not seen yet, then moves the order to the state that follows.
  *
  * - A fill is a row in order_fills and a journal of its own, with the
- *   row's id as the reference. A fill the broker reports again is
- *   recognised by its id and skipped.
+ *   row's id as the reference. A fill the broker reports again, in a
+ *   later answer or twice in the same one, is recognised by its id and
+ *   skipped.
  * - A fill's cents are what the order's fills so far come to, rounded
  *   once, less what the earlier fills moved (fillAmountFor). So a buy
  *   filled in many parts never costs more than its lock, and a fill
@@ -206,6 +207,8 @@ export async function applyBrokerOrder(
     filledQuantity += fill.quantity
     filledAmount += amount
     newFills += 1
+    // The same fill twice in one answer is still one fill
+    known.add(fill.fillId)
   }
 
   switch (report.status) {
