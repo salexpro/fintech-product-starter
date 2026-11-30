@@ -44,9 +44,11 @@ let replacement: ScreeningCheck | undefined
  *
  * - `clear`: go on.
  * - `hold`: park the record under the hold's id and stop. When a person
- *   decides the hold, an outbox event arrives on the subject's
- *   aggregate, of the type screeningEventType(subject.type, 'released')
- *   or `'rejected'`, with the hold's id as its payload.
+ *   decides the hold, one outbox event arrives on the subject's
+ *   aggregate, of the type screeningEventType(subject.type), such as
+ *   `transfer.screening.decided`. Its payload, read with
+ *   screeningEventPayload, has the hold's id and the resolution,
+ *   `released` or `rejected`.
  *
  * A request no check could answer, and a decision no flow could act
  * on, are refused here with a ScreeningError, so a bug on either side

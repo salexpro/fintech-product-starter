@@ -15,9 +15,9 @@ import { isReasonCode } from '../shared/reason-code'
  *   flow when a person has decided it.
  *
  * Neither imports the other. The flow calls `screen` in
- * src/server/compliance/screening.ts and handles the two outbox events
- * named below. The holds module supplies the check behind `screen` and
- * appends those events.
+ * src/server/compliance/screening.ts and handles the outbox event named
+ * below. The holds module supplies the check behind `screen` and
+ * appends that event when a hold is decided.
  */
 
 /** The kinds of record that can be screened. The outbox uses the same names. */
@@ -108,32 +108,44 @@ export const SCREENING_RESOLUTIONS = [
 ] as const
 export type ScreeningResolution = (typeof SCREENING_RESOLUTIONS)[number]
 
-export type ScreeningEventType =
-  `${ScreeningSubjectType}.screening.${ScreeningResolution}`
+export function isScreeningResolution(
+  value: unknown
+): value is ScreeningResolution {
+  return (
+    typeof value === 'string' &&
+    (SCREENING_RESOLUTIONS as readonly string[]).includes(value)
+  )
+}
+
+export type ScreeningEventType = `${ScreeningSubjectType}.screening.decided`
 
 /**
  * The type of the outbox event that tells a flow its hold was decided:
- * `transfer.screening.released` or `transfer.screening.rejected`.
+ * `transfer.screening.decided`. One type for both decisions, which the
+ * payload carries.
  *
- * The flow registers a handler for both. The holds module appends one
- * of them, in the transaction that decides the hold.
+ * The flow registers a handler for it and reads the decision with
+ * screeningEventPayload. The holds module appends it, in the
+ * transaction that decides the hold.
  */
 export function screeningEventType(
-  subjectType: ScreeningSubjectType,
-  resolution: ScreeningResolution
+  subjectType: ScreeningSubjectType
 ): ScreeningEventType {
-  return `${subjectType}.screening.${resolution}`
+  return `${subjectType}.screening.decided`
 }
 
-/** What a screening event carries: the hold that was decided. */
+/** What a screening event carries: the hold, and how it was decided. */
 export interface ScreeningEventPayload {
   holdId: string
+  resolution: ScreeningResolution
 }
 
 /**
- * The key of a screening event: `hold:<holdId>`. A hold is decided
- * once, so the event of one hold is stored once, however often the
- * decision is sent.
+ * The key of a screening event: `hold:<holdId>`. With one event type
+ * for both decisions, the outbox keeps one event per hold. A second
+ * decision of the same hold, the same or the other way, is not stored:
+ * `append` answers `appended: false`, which the holds module can read
+ * as "already decided".
  */
 export function screeningEventKey(holdId: string): string {
   return `hold:${holdId}`
@@ -150,11 +162,17 @@ export function screeningEvent(input: {
   resolution: ScreeningResolution
 }): OutboxEventInput {
   if (!input.holdId) throw new ScreeningError('A hold needs an id')
-  const payload: ScreeningEventPayload = { holdId: input.holdId }
+  if (!isScreeningResolution(input.resolution)) {
+    throw new ScreeningError('A hold is released or rejected')
+  }
+  const payload: ScreeningEventPayload = {
+    holdId: input.holdId,
+    resolution: input.resolution,
+  }
   return {
     aggregateType: input.subject.type,
     aggregateId: input.subject.id,
-    type: screeningEventType(input.subject.type, input.resolution),
+    type: screeningEventType(input.subject.type),
     key: screeningEventKey(input.holdId),
     payload: { ...payload },
   }
@@ -164,9 +182,14 @@ export function screeningEvent(input: {
 export function screeningEventPayload(
   payload: Record<string, unknown>
 ): ScreeningEventPayload {
-  const { holdId } = payload
+  const { holdId, resolution } = payload
   if (typeof holdId !== 'string' || holdId === '') {
     throw new ScreeningError('A screening event carries the id of its hold')
   }
-  return { holdId }
+  if (!isScreeningResolution(resolution)) {
+    throw new ScreeningError(
+      'A screening event says whether the hold was released or rejected'
+    )
+  }
+  return { holdId, resolution }
 }

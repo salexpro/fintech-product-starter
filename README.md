@@ -62,8 +62,9 @@ and security worked out from the first commit.
   own words, and the kit's `Timeline` draws it.
 - **Screening behind a seam.** A flow that moves money asks one
   function whether it may go ahead, and gets back clear or a hold. The
-  module that keeps holds answers through outbox events. Neither
-  imports the other.
+  module that keeps holds answers through one outbox event per hold,
+  stored once however often the decision is sent. Neither imports the
+  other.
 - **Rows that people act on carry a version.** A write says which
   version it was decided on, and one decided on an old copy is refused
   with `STALE_RECORD` instead of landing on a row that has moved.
