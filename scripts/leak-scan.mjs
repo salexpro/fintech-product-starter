@@ -255,8 +255,8 @@ const loadDenylist = () => {
     (bytes[0] === 0xfe && bytes[1] === 0xff)
   if (utf16 || bytes.includes(0)) fail(NOT_UTF8)
   // Latin-1 or cp1252 writes an accented letter as one byte that is not
-  // valid UTF-8. Replaced, the rule would match nothing. The decoder also
-  // drops a UTF-8 byte order mark, which would stick to the first rule.
+  // valid UTF-8. Replaced, the rule would match nothing. A UTF-8 byte order
+  // mark needs no care: each line is trimmed, and trim() removes it.
   try {
     return new TextDecoder('utf-8', { fatal: true }).decode(bytes)
   } catch {

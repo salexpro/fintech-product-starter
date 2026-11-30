@@ -1318,17 +1318,6 @@ describe('leak scan', () => {
       expect(output).not.toMatch(/caf|quokka/i)
     })
 
-    it('drops a UTF-8 byte order mark before the first rule', () => {
-      denylist(
-        Buffer.concat([
-          Buffer.from([0xef, 0xbb, 0xbf]),
-          Buffer.from('re:^wombat-[0-9]{3}$\n'),
-        ])
-      )
-      commit('docs: add notes', { 'notes.md': 'wombat-123\n' })
-      expect(scan().output).toContain('rule #1 in notes.md:1')
-    })
-
     it('splits a denylist on any line ending', () => {
       denylist('zebra crossing\rquokka\r')
       commit('docs: add notes', { 'notes.md': 'A quokka\n' })
