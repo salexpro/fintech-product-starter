@@ -9,7 +9,10 @@
 // sends. For the commits it scans, it checks:
 //   - each commit object: the message, the author and the committer
 //   - each annotated tag object: its name, the tagger and the message
-//   - each path a commit adds or changes, and each path in the tip tree
+//   - each path a commit adds or changes, and each path in the tip tree.
+//     A ref that points to a tree or a blob rather than a commit (a tag
+//     made over git write-tree, say) is checked like a tip: the paths of
+//     its tree, its blobs, and its binaries at the gate
 //   - the whole content of the blobs those paths point to. The blob of a
 //     symlink is its target. A binary is also read as text six ways:
 //     latin1, UTF-8, and UTF-16 in both byte orders from an even and from
@@ -450,13 +453,19 @@ const fromRange = () => {
   }
 }
 
-const fromHistory = () => ({
-  positives: ['--all'],
-  negatives: [],
-  tips: ['HEAD'],
-  refs: gitLines(['for-each-ref', '--format=%(refname)']),
-  gate: false,
-})
+const fromHistory = () => {
+  const refs = gitLines(['for-each-ref', '--format=%(refname)'])
+  return {
+    positives: ['--all'],
+    negatives: [],
+    tips: ['HEAD'],
+    // A ref to a tree or a blob has no commit for the walk to find, so it
+    // is listed like a tip. Refs to commits are walked.
+    looseTips: refs,
+    refs,
+    gate: false,
+  }
+}
 
 const manual = () => ({
   positives: ['HEAD'],
@@ -580,20 +589,32 @@ const main = () => {
         ? fromHistory()
         : manual()
   const walk = [...target.positives, '--not', ...target.negatives]
-  const tips = commitsOf(target.tips)
+  // The tips, past any tags. Most are commits. A ref can also point to a
+  // tree or a blob (a tag made over git write-tree, say), which has no
+  // commit to walk, so it is checked here like a tip.
+  const looseTips = target.looseTips ?? []
+  const peeled = readObjects(
+    [...target.tips, ...looseTips].map((rev) => `${rev}^{}`)
+  )
+  const idsOf = (type, objects = peeled) => [
+    ...new Set(objects.filter((o) => o.type === type).map(({ id }) => id)),
+  ]
+  const tips = idsOf('commit', peeled.slice(0, target.tips.length))
+  const tipTrees = idsOf('tree')
+  const tipBlobs = idsOf('blob')
 
   for (const ref of target.refs) check(ref, `ref ${safe(ref)}`)
 
   // The paths each commit adds or changes. A merge is compared with each of
   // its parents, so whatever it brings in is listed.
   const commits = target.positives.length ? gitLines(['rev-list', ...walk]) : []
-  const origins = new Map() // blob id -> the path and commit it was seen at
+  const origins = new Map() // blob id -> the path, and where it was seen
   const added = [] // the regular files that the commits add or change
   const paths = new Set()
-  const checkPath = (path, commit) => {
+  const checkPath = (path, place) => {
     if (paths.has(path)) return
     paths.add(path)
-    check(path, `path ${safe(path)} in commit ${short(commit)}`)
+    check(path, `path ${safe(path)} in ${place}`)
   }
   const diff = commits.length
     ? git(
@@ -625,26 +646,31 @@ const main = () => {
     const path = tokens[++i]
     // A deleted path was public already, or is checked where it was added
     if (isZero(mode)) continue
-    checkPath(path, commit)
+    const place = `commit ${short(commit)}`
+    checkPath(path, place)
     if (BLOB_MODES.includes(mode) && !origins.has(id))
-      origins.set(id, { path, commit })
+      origins.set(id, { path, place })
     if (FILE_MODES.includes(mode)) added.push({ commit, path, id })
   }
 
   // The tip trees, whole, so that a term added to the denylist later is
   // found in files that did not change
   const tipFiles = []
-  for (const tip of tips) {
+  const tipPlaces = [
+    ...tips.map((id) => ({ id, place: `commit ${short(id)}` })),
+    ...tipTrees.map((id) => ({ id, place: `tree ${short(id)}` })),
+  ]
+  for (const { id: tip, place } of tipPlaces) {
     const tree = git(['ls-tree', '-r', '-z', '--full-tree', tip])
     for (const entry of tree.toString('utf8').split('\0')) {
       if (!entry) continue
       const tab = entry.indexOf('\t')
       const [mode, , id] = entry.slice(0, tab).split(' ')
       const path = entry.slice(tab + 1)
-      checkPath(path, tip)
+      checkPath(path, place)
       if (BLOB_MODES.includes(mode) && !origins.has(id))
-        origins.set(id, { path, commit: tip })
-      if (FILE_MODES.includes(mode)) tipFiles.push({ tip, path, id })
+        origins.set(id, { path, place })
+      if (FILE_MODES.includes(mode)) tipFiles.push({ place, path, id })
     }
   }
 
@@ -654,7 +680,7 @@ const main = () => {
       ? gitLines(['rev-list', '--objects', '--no-object-names', ...walk])
       : []
   )
-  for (const id of origins.keys()) ids.add(id)
+  for (const id of [...origins.keys(), ...tipBlobs]) ids.add(id)
   const binaries = new Map() // blob id -> sha256 of its content
   let blobs = 0
   for (const { name, id, type, body } of readObjects([...ids])) {
@@ -666,7 +692,7 @@ const main = () => {
     const origin = origins.get(id)
     const where = (line) =>
       origin
-        ? `${safe(origin.path)}${line ? `:${line}` : ''} in commit ${short(origin.commit)}`
+        ? `${safe(origin.path)}${line ? `:${line}` : ''} in ${origin.place}`
         : `blob ${short(id)}`
     if (isBinary(body)) {
       binaries.set(id, sha256(body))
@@ -684,7 +710,13 @@ const main = () => {
   // The binary gate (see the header). The reviewed locks are those of the
   // tips, of HEAD and of what the target has already.
   const gated = target.gate ? added.filter(({ id }) => binaries.has(id)) : []
-  const reviewed = commitsOf([...tips, 'HEAD', ...target.negatives])
+  const reviewed = [
+    ...new Set([
+      ...tips,
+      ...tipTrees,
+      ...commitsOf(['HEAD', ...target.negatives]),
+    ]),
+  ]
   const lockNames = [
     ...new Set([...reviewed, ...gated.map(({ commit }) => commit)]),
   ]
@@ -695,7 +727,7 @@ const main = () => {
         type === 'blob'
           ? parseLock(
               body.toString('utf8'),
-              `the lock of commit ${short(lockNames[i])}`
+              `the lock in ${short(lockNames[i])}`
             )
           : null,
       ]
@@ -704,24 +736,26 @@ const main = () => {
   const approved = new Set(
     reviewed.flatMap((commit) => Object.values(locks.get(commit) ?? {}))
   )
-  const approve = (path, id, where, own = {}) => {
+  const approve = (what, id, own = {}) => {
     const hash = binaries.get(id)
     if (!approved.has(hash) && !Object.values(own).includes(hash))
       findings.push(
-        `unapproved binary ${safe(path)} ${where} (review it, then run pnpm leak-scan --approve-assets)`
+        `unapproved binary ${what} (review it, then run pnpm leak-scan --approve-assets)`
       )
   }
   const atTips = new Set()
-  for (const { tip, path, id } of tipFiles) {
+  for (const { place, path, id } of tipFiles) {
     if (!binaries.has(id)) continue
     atTips.add(`${path}\0${id}`)
-    approve(path, id, `at ${short(tip)}`)
+    approve(`${safe(path)} at ${place}`, id)
   }
+  for (const id of tipBlobs)
+    if (binaries.has(id)) approve(`blob ${short(id)}`, id)
   for (const { commit, path, id } of gated) {
     const own = locks.get(commit)
     // Checked at the tip already, or older than the gate
     if (atTips.has(`${path}\0${id}`) || own === null) continue
-    approve(path, id, `in commit ${short(commit)}`, own)
+    approve(`${safe(path)} in commit ${short(commit)}`, id, own)
   }
 
   const unique = [...new Set(findings)]

@@ -712,7 +712,9 @@ describe('leak scan', () => {
         push('refs/heads/old', old, 'refs/heads/old', ZERO)
       )
       expect(status).toBe(1)
-      expect(output).toContain(`unapproved binary logo.png at ${short(old)}`)
+      expect(output).toContain(
+        `unapproved binary logo.png at commit ${short(old)}`
+      )
     })
 
     it('reads the text inside a binary', () => {
@@ -755,6 +757,51 @@ describe('leak scan', () => {
       const { output } = scan()
       for (const file of Object.keys(files))
         expect(output).toContain(`rule #2 in ${file} in commit ${short(sha)}`)
+    })
+
+    describe('a ref that points to a tree or a blob', () => {
+      it('checks the paths of the tree and gates its binaries', () => {
+        commit('docs: add a readme', { 'README.md': 'Hello\n' })
+        write({ 'docs/Zebra-Crossing.md': 'Hello\n', 'logo.png': image() })
+        git('add', '-A')
+        const tree = git('write-tree')
+        git('tag', '-a', 'snapshot', '-m', 'A snapshot', tree)
+        const tag = git('rev-parse', 'refs/tags/snapshot')
+        git('reset', '-q', '--hard')
+
+        for (const { status, output } of [
+          scan(
+            ['--pre-push'],
+            push('refs/tags/snapshot', tag, 'refs/tags/snapshot', ZERO)
+          ),
+          scan(['--history']),
+        ]) {
+          expect(status).toBe(1)
+          expect(output).toMatch(
+            new RegExp(
+              `rule #1 in path \\[redacted [0-9a-f]{12}\\] in tree ${short(tree)}`
+            )
+          )
+          expect(output).toContain(
+            `unapproved binary logo.png at tree ${short(tree)}`
+          )
+        }
+      })
+
+      it('gates a binary blob that a ref points to', () => {
+        commit('docs: add a readme', { 'README.md': 'Hello\n' })
+        const file = join(root, 'raw.bin')
+        writeFileSync(file, image())
+        const blob = git('hash-object', '-w', file)
+        git('update-ref', 'refs/tags/raw', blob)
+
+        const { status, output } = scan(
+          ['--pre-push'],
+          push('refs/tags/raw', blob, 'refs/tags/raw', ZERO)
+        )
+        expect(status).toBe(1)
+        expect(output).toContain(`unapproved binary blob ${short(blob)}`)
+      })
     })
 
     describe('--approve-assets', () => {
