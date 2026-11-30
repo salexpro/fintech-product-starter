@@ -254,6 +254,25 @@ describe('leak scan', () => {
       expect(output).toContain(`rule #1 in ${file}:1`)
   })
 
+  it('reads markup between the words of a term as a gap', () => {
+    const files = {
+      'strong.html': '<p><strong>Zebra</strong> Crossing</p>\n',
+      'break.html': '<p>Zebra<br>Crossing</p>\n',
+      'closed.tsx': '<p>Zebra<br />Crossing</p>\n',
+      'spans.tsx':
+        '<span>Zebra</span>{\' \'}<span className="x">Crossing</span>\n',
+    }
+    commit('docs: add notes', {
+      ...files,
+      // A tag is one gap, not a way to skip text
+      'apart.html': `<p>Zebra</p>\n${'<p>filler</p>'.repeat(3)}\n<p>Crossing</p>\n`,
+    })
+    const { output } = scan()
+    for (const file of Object.keys(files))
+      expect(output).toContain(`rule #1 in ${file}:1`)
+    expect(output).not.toContain('apart.html')
+  })
+
   it('lets any amount of whitespace and a comment marker join two lines', () => {
     const indent = ' '.repeat(24)
     commit('docs: add notes', {
@@ -873,6 +892,21 @@ describe('leak scan', () => {
       commit('docs: add notes', {
         'slashes.txt': `${'\\'.repeat(160_000)}q\n`,
       })
+      const { status, ms } = timed()
+      expect(status).toBe(0)
+      expect(ms).toBeLessThan(4000)
+    }, 30_000)
+
+    it('reads unclosed tags and long gaps after a word in linear time', () => {
+      const text = [
+        `<a ${'x'.repeat(250)}`.repeat(4000),
+        '<'.repeat(500_000),
+        `zebra${' '.repeat(2000)}${'-'.repeat(16)}${' '.repeat(2000)}x`.repeat(
+          250
+        ),
+        `%${'&#'.repeat(100_000)}`,
+      ].join('\n')
+      commit('docs: add notes', { 'noise.txt': text })
       const { status, ms } = timed()
       expect(status).toBe(0)
       expect(ms).toBeLessThan(4000)
