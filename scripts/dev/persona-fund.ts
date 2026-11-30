@@ -15,25 +15,25 @@ import {
   fundPersona,
   PERSONA_FUND_USAGE,
   PersonaFundError,
+  refuseInProduction,
 } from '~server/db/persona-fund'
 import { serverEnv } from '~server/env'
 import { customerBalances } from '~server/ledger/balances'
 
 async function main() {
   const production = serverEnv().NODE_ENV === 'production'
+  // In production the refusal comes first, whatever was typed, and
+  // before the database handle is made: without a database that would
+  // fail with an error of its own
+  refuseInProduction({ production })
   const [key, amount, asset, ...rest] = process.argv.slice(2)
-  // In production the refusal comes first, whatever was typed
-  if (!production && (!key || !amount || rest.length > 0)) {
+  if (!key || !amount || rest.length > 0) {
     throw new PersonaFundError(PERSONA_FUND_USAGE)
   }
 
   try {
     const db = getDb()
-    const result = await fundPersona(
-      db,
-      { key: key ?? '', amount: amount ?? '', asset },
-      { production }
-    )
+    const result = await fundPersona(db, { key, amount, asset }, { production })
     const held = (await customerBalances(db, result.customer.id)).find(
       (balance) => balance.asset.code === result.asset
     )

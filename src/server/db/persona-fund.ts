@@ -125,6 +125,19 @@ function readAsset(text: string | undefined): FundableAsset {
 }
 
 /**
+ * Throws the refusal when this is production. fundPersona calls it
+ * first. The script calls it too, before it makes the database handle,
+ * which itself fails in production when no database is set.
+ */
+export function refuseInProduction(options: FundPersonaOptions): void {
+  if (options.production) {
+    throw new PersonaFundError(
+      'persona:fund is a development tool. It posts ledger entries with no transfer behind them, and it does not run in production.'
+    )
+  }
+}
+
+/**
  * Posts a settled balance for a persona and says what it posted.
  *
  * - Dollars go through the deposit templates: initiated, then settled.
@@ -144,11 +157,7 @@ export async function fundPersona(
   options: FundPersonaOptions
 ): Promise<FundPersonaResult> {
   // First, and before the database is touched
-  if (options.production) {
-    throw new PersonaFundError(
-      'persona:fund is a development tool. It posts ledger entries with no transfer behind them, and it does not run in production.'
-    )
-  }
+  refuseInProduction(options)
 
   const key = input.key.toLowerCase()
   const persona = PERSONAS.find((candidate) => candidate.key === key)
