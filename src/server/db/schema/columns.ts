@@ -23,16 +23,18 @@ export const timestamptz = (name: string) =>
  * tell that the row is no longer what its sender looked at (see "Rows
  * that people act on" in docs/api.md).
  *
- * Drizzle adds the bump to every update made through the query
- * builder, so no caller can forget it. Two cases have to set it
- * themselves, as `version = version + 1`: a statement written by hand,
- * and an UPDATE ... FROM that joins another table with a version.
+ * The database does the counting, not the code. The table's custom
+ * migration attaches the trigger with `SELECT attach_row_version('t')`
+ * (migration 0018_row_version), and from then on every update adds
+ * exactly one: through the query builder or by hand, an update that
+ * sets the version itself or writes back a spread of the row, an upsert
+ * and an UPDATE ... FROM alike. A value an update gives the column is
+ * ignored. A test fails for any table with a version column and no
+ * trigger, so a forgotten one is caught.
+ *
+ * The column is always called `version`: the trigger sets it by name.
  */
-export const rowVersion = (name = 'version') =>
-  integer(name)
-    .notNull()
-    .default(1)
-    .$onUpdate(() => sql`${sql.identifier(name)} + 1`)
+export const rowVersion = () => integer('version').notNull().default(1)
 
 /**
  * The body of a CHECK that limits a text column to a fixed list. Text

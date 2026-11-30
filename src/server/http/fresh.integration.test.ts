@@ -12,7 +12,7 @@ import {
 import { z } from 'zod'
 
 import { PROBLEM_CONTENT_TYPE, type Problem } from '~lib/api/problem'
-import type { Tx } from '~server/db/client'
+import { withTx, type Tx } from '~server/db/client'
 import { rowVersion } from '~server/db/schema/columns'
 import { createTestDb, type TestDb } from '~test/setup/test-db'
 import { createMemoryAuth, type MemoryAuth } from '~test/support/memory-auth'
@@ -29,8 +29,8 @@ import { ApiProblem } from './problem'
 import { setRouteRuntime } from './runtime'
 
 // The convention for rows that people act on, end to end: a version
-// column that bumps itself, a request that says which version it saw,
-// and a 409 when the two differ. A table and a route made for the
+// column that the database bumps, a request that says which version it
+// saw, and a 409 when the two differ. A table and a route made for the
 // purpose stand in for a flow's own.
 
 const ORIGIN = 'http://localhost:3000'
@@ -40,6 +40,13 @@ const reviews = pgTable('test_reviews', {
   id: text('id').primaryKey(),
   status: text('status').notNull().default('open'),
   note: text('note'),
+  version: rowVersion(),
+})
+
+/** Another versioned record, for an update that joins the two. */
+const batches = pgTable('test_batches', {
+  id: text('id').primaryKey(),
+  label: text('label').notNull(),
   version: rowVersion(),
 })
 
@@ -56,6 +63,16 @@ beforeAll(async () => {
       version integer NOT NULL DEFAULT 1
     )
   `)
+  await t.db.execute(sql`
+    CREATE TABLE test_batches (
+      id text PRIMARY KEY,
+      label text NOT NULL,
+      version integer NOT NULL DEFAULT 1
+    )
+  `)
+  // What the custom migration of a versioned table does
+  await t.db.execute(sql`SELECT attach_row_version('test_reviews')`)
+  await t.db.execute(sql`SELECT attach_row_version('test_batches')`)
 })
 
 afterAll(() => t.close())
@@ -234,17 +251,83 @@ describe('a version column', () => {
     expect((await rowOf(review.id)).version).toBe(11)
   })
 
-  it('is left alone by a statement written by hand, which has to bump it itself', async () => {
+  it('goes up by one for a statement written by hand, as well', async () => {
     const review = await newReview()
     await t.db.execute(
       sql`UPDATE test_reviews SET note = 'by hand' WHERE id = ${review.id}`
     )
-    expect((await rowOf(review.id)).version).toBe(1)
+    expect((await rowOf(review.id)).version).toBe(2)
+  })
 
+  it('goes up by one when the update sets the version itself', async () => {
+    const review = await newReview()
+    const [updated] = await t.db
+      .update(reviews)
+      .set({ note: 'kept the version', version: review.version })
+      .where(eq(reviews.id, review.id))
+      .returning()
+    expect(updated.version).toBe(2)
+
+    // An old habit, by hand: still one, not two
     await t.db.execute(
       sql`UPDATE test_reviews SET note = 'by hand', version = version + 1 WHERE id = ${review.id}`
     )
-    expect((await rowOf(review.id)).version).toBe(2)
+    expect((await rowOf(review.id)).version).toBe(3)
+
+    // A value from somewhere else is not taken either
+    await t.db
+      .update(reviews)
+      .set({ version: 100 })
+      .where(eq(reviews.id, review.id))
+    expect((await rowOf(review.id)).version).toBe(4)
+  })
+
+  it('goes up by one when the update writes back a spread of the row', async () => {
+    const review = await newReview()
+    const [updated] = await t.db
+      .update(reviews)
+      .set({ ...review, note: 'spread' })
+      .where(eq(reviews.id, review.id))
+      .returning()
+    expect(updated).toMatchObject({ note: 'spread', version: 2 })
+  })
+
+  it('goes up by one when an insert meets the row and updates it', async () => {
+    const review = await newReview()
+    const upsert = (note: string) =>
+      t.db
+        .insert(reviews)
+        .values({ id: review.id, note })
+        .onConflictDoUpdate({ target: reviews.id, set: { note } })
+        .returning()
+
+    expect((await upsert('first'))[0]).toMatchObject({
+      note: 'first',
+      version: 2,
+    })
+    expect((await upsert('second'))[0]).toMatchObject({
+      note: 'second',
+      version: 3,
+    })
+  })
+
+  it('goes up by one for the updated row of an UPDATE ... FROM, and leaves the joined row alone', async () => {
+    const review = await newReview()
+    await t.db.insert(batches).values({ id: review.id, label: 'batch one' })
+
+    const updated = await t.db
+      .update(reviews)
+      .set({ note: sql`${batches.label}` })
+      .from(batches)
+      .where(eq(batches.id, reviews.id))
+      .returning({ note: reviews.note, version: reviews.version })
+    expect(updated).toEqual([{ note: 'batch one', version: 2 }])
+
+    const [batch] = await t.db
+      .select()
+      .from(batches)
+      .where(eq(batches.id, review.id))
+    expect(batch.version).toBe(1)
   })
 })
 
@@ -323,6 +406,38 @@ describe('a write that says which version it saw', () => {
     expect((await rowOf(review.id)).status).toBe(
       ((await won.json()) as { status: string }).status
     )
+  })
+
+  it('refuses the second of two writers who saw the same version, when each writes back a spread of the row', async () => {
+    const review = await newReview()
+    // Both load the record and see version 1
+    const seenByFirst = await rowOf(review.id)
+    const seenBySecond = await rowOf(review.id)
+
+    const write = (seen: typeof review, status: string) =>
+      withTx(t.db, async (tx) => {
+        const [locked] = await tx
+          .select()
+          .from(reviews)
+          .where(eq(reviews.id, seen.id))
+          .for('update')
+        assertFresh(locked.version, seen.version)
+        // The row read under lock, written back with one field changed
+        await tx
+          .update(reviews)
+          .set({ ...locked, status })
+          .where(eq(reviews.id, seen.id))
+      })
+
+    await write(seenByFirst, 'approved')
+    await expect(write(seenBySecond, 'declined')).rejects.toMatchObject({
+      status: 409,
+      code: 'STALE_RECORD',
+    })
+    expect(await rowOf(review.id)).toMatchObject({
+      status: 'approved',
+      version: 2,
+    })
   })
 
   it('tells a stale row apart from a refusal of the record itself', async () => {

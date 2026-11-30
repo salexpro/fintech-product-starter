@@ -212,9 +212,23 @@ version it was decided on:
 
 - **The column.** `version: rowVersion()` in the schema, from
   `src/server/db/schema/columns.ts`: `integer not null default 1`. It
-  starts at 1, and Drizzle adds one on every update made through the
-  query builder. A statement written by hand has to add
-  `version = version + 1` itself.
+  starts at 1, and the database adds one on every update of the row.
+  The table's custom migration attaches the trigger that does it, after
+  the table is made:
+
+  ```sql
+  SELECT attach_row_version('holds');
+  ```
+
+  That creates `holds_row_version`, a `BEFORE UPDATE ... FOR EACH ROW`
+  trigger that runs `bump_row_version()` (migration `0018_row_version`).
+  Every update then adds exactly one, however it is written: through
+  the query builder or by hand, with the version in its `set` or a
+  spread of the row, as an upsert or as an `UPDATE ... FROM`. A value
+  an update gives the column is ignored, so never set it. The column
+  is always called `version`, and the name is kept for this: a test
+  fails for any table with a `version` column and no trigger.
+
 - **The response.** The record is sent with its `version`
   (`versionSchema` in `contracts/shared.ts`).
 - **The request.** The write carries `expectedVersion`, the version the
