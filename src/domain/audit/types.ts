@@ -1,6 +1,9 @@
 /**
- * The vocabulary of the audit log. Every list here is also a CHECK in
- * the database, so a row cannot carry a value the code does not know.
+ * The vocabulary of the audit log. The actor types, severities and
+ * triggers are also CHECKs in the database, so a row cannot carry one
+ * the code does not know. Actions and entity types have no CHECK: the
+ * database takes any text, and only these types keep the code to the
+ * lists below.
  */
 
 /** Who did it. */
