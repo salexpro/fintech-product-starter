@@ -429,6 +429,56 @@ describe('AmountInput, replacing a selection', () => {
   })
 })
 
+describe('AmountInput, deleting next to a group mark', () => {
+  it.each<[string, string, number, string, string, string]>([
+    // Delete with the caret before the mark takes the digit after it
+    ['1234', 'en-US', 1, '{Delete}', '134', '134'],
+    ['1234567', 'de-DE', 1, '{Delete}', '134.567', '134567'],
+    ['12345', 'pt-PT', 2, '{Delete}', '1245', '1245'],
+    // Backspace with the caret after the mark takes the digit before it
+    ['1234', 'en-US', 2, '{Backspace}', '234', '234'],
+    ['1234567', 'de-DE', 6, '{Backspace}', '123.567', '123567'],
+    ['12345', 'pt-PT', 3, '{Backspace}', '1345', '1345'],
+  ])(
+    '%j in %s with the caret at %i: %s gives %j',
+    async (initial, locale, at, key, shown, value) => {
+      const onValue = vi.fn()
+      render(<Harness initial={initial} locale={locale} onValue={onValue} />)
+      const input = field()
+      await userEvent.type(input, key, {
+        initialSelectionStart: at,
+        initialSelectionEnd: at,
+      })
+      expect(input).toHaveValue(shown)
+      expect(onValue).toHaveBeenLastCalledWith(value)
+    }
+  )
+
+  it('keeps the caret where the digit was', async () => {
+    render(<Harness initial="1234" />)
+    const input = field()
+    await userEvent.type(input, '{Delete}', {
+      initialSelectionStart: 1,
+      initialSelectionEnd: 1,
+    })
+    expect(input.selectionStart).toBe(1)
+    await userEvent.keyboard('{Delete}')
+    expect(input).toHaveValue('14')
+  })
+
+  it('does nothing when only a mark is selected', async () => {
+    const onValue = vi.fn()
+    render(<Harness initial="1234" onValue={onValue} />)
+    const input = field()
+    await userEvent.type(input, '{Delete}', {
+      initialSelectionStart: 1,
+      initialSelectionEnd: 2,
+    })
+    expect(input).toHaveValue('1,234')
+    expect(onValue).not.toHaveBeenCalled()
+  })
+})
+
 // Without beforeinput the field compares the texts around the caret
 describe('AmountInput, where no beforeinput fires', () => {
   it('reads a character added at the end', () => {
@@ -437,6 +487,18 @@ describe('AmountInput, where no beforeinput fires', () => {
     fireEvent.change(field(), { target: { value: '10,' } })
     expect(onValue).toHaveBeenLastCalledWith('10.')
     expect(field()).toHaveValue('10.')
+  })
+
+  it('leaves the value when only a group mark was removed', () => {
+    const onValue = vi.fn()
+    render(<Harness initial="1234" onValue={onValue} />)
+    const input = field()
+    input.focus()
+    input.setSelectionRange(1, 1)
+    // The key is not known, so neither digit is the one to remove
+    fireEvent.change(input, { target: { value: '1234' } })
+    expect(onValue).not.toHaveBeenCalled()
+    expect(input).toHaveValue('1,234')
   })
 
   it('reads text put into an empty field', () => {

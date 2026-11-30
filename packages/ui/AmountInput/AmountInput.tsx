@@ -144,6 +144,40 @@ interface SelectedRange {
   text: string
   start: number
   end: number
+  /** What the edit is, such as insertText or deleteContentForward. */
+  inputType: string
+}
+
+/**
+ * A deletion from a collapsed caret that took only the field's own group
+ * marks would change nothing, and Delete would stay stuck before the
+ * mark for ever. It takes the next digit in the key's direction instead:
+ * Delete in "1|,234" removes the 2, Backspace in "1,|234" the 1. Without
+ * beforeinput the key is not known, so such a deletion still changes
+ * nothing and the caret goes back before the mark.
+ */
+function stepOverMarks(
+  edit: Edit,
+  selected: SelectedRange | null,
+  removed: boolean,
+  length: number
+): Edit {
+  if (
+    !selected ||
+    !removed ||
+    selected.start !== selected.end ||
+    edit.inserted !== '' ||
+    edit.start !== edit.end
+  ) {
+    return edit
+  }
+  if (selected.inputType === 'deleteContentForward' && edit.end < length) {
+    return { ...edit, end: edit.end + 1 }
+  }
+  if (selected.inputType === 'deleteContentBackward' && edit.start > 0) {
+    return { ...edit, start: edit.start - 1 }
+  }
+  return edit
 }
 
 /**
@@ -308,11 +342,12 @@ export function AmountInput({
     // The native event, which fires before the text changes and while
     // the selection still marks what the edit replaces. React's
     // onBeforeInput is a different, older event without that guarantee.
-    const record = () => {
+    const record = (event: InputEvent) => {
       const found: SelectedRange = {
         text: input.value,
         start: input.selectionStart ?? input.value.length,
         end: input.selectionEnd ?? input.value.length,
+        inputType: event.inputType,
       }
       selection.current = found
       // The input event follows in the same task. If it never comes,
@@ -347,9 +382,13 @@ export function AmountInput({
       selected?.text === display
         ? editOfSelection(display, text, selected, decimal)
         : null
-    const edit =
+    const edit = stepOverMarks(
       known ??
-      compareTexts(display, text, input.selectionEnd ?? text.length, decimal)
+        compareTexts(display, text, input.selectionEnd ?? text.length, decimal),
+      selected,
+      text.length < display.length,
+      value.length
+    )
     // A value the field did not make, such as "1,234" from the parent,
     // cannot be mapped to what is shown, so the whole text is read anew
     const ownValue = isAmountInputValue(value)
