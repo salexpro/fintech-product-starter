@@ -262,7 +262,7 @@ export const getTransferContract = defineContract({
   path: '/api/v1/transfers/{transferId}',
   summary: 'One transfer, with its timeline',
   description:
-    'The transfer and the steps it has taken so far, in words for the customer. While the transfer is under way, asking also starts a short run of background work, so a customer who is watching keeps it moving.',
+    'The transfer and the steps it has taken so far, in words for the customer. While the transfer is under way, or a completed bank transfer can still be sent back, asking also starts a short run of background work, so a customer who is watching sees the next step.',
   tag: 'Transfers',
   auth: 'session',
   permission: null,

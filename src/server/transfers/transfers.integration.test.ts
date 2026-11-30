@@ -67,6 +67,7 @@ import {
 } from './moves'
 import { stuckTransfers } from './sweepers'
 import {
+  isMovingByItself,
   isTransferClosed,
   transferTimeline,
   transferView,
@@ -377,6 +378,22 @@ describe('a deposit', () => {
     advance(3600)
     await work()
     expect(await checksOf(created.id)).toBe(before + 1)
+  })
+
+  it('keeps a reader kicking background work while a settled deposit is in its return window', async () => {
+    const customer = await createTestCustomer(t)
+    const created = await deposit(customer.id, 41_00n)
+    expect(isMovingByItself(created)).toBe(true)
+    const settled = await driveUntil(created.id, inState('settled'))
+    // A return can still come, and only background work books it
+    expect(isMovingByItself(settled)).toBe(true)
+
+    setClock(settled.completedAt!, WINDOW_SECONDS)
+    await work()
+    await work()
+    const done = await rowOf(created.id)
+    expect(done.nextAttemptAt).toBeNull()
+    expect(isMovingByItself(done)).toBe(false)
   })
 
   it('books a return that comes late in the window', async () => {

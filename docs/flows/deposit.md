@@ -247,6 +247,12 @@ transfer in the lane, is left out.
 is final, and each ask also starts a short run of background work. Once
 it is final the page stops asking and reads the balances again.
 
+A completed deposit can still be sent back while its return window
+lasts, and only a run of background work books the return. So reading
+the transfer, or a page of the list that shows it, still starts a short
+run while the window lasts. Locally, with no scheduler calling the
+tick, opening the transfer is what brings a late return in.
+
 ## Trying it
 
 ```bash

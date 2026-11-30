@@ -153,10 +153,17 @@ export async function transferViews(
 
 /**
  * Whether background work can still move the transfer by itself. A
- * read route kicks a run of it while this holds (ADR 0007). A held or
- * parked transfer waits for a person, and a kick would do nothing.
+ * read route kicks a run of it while this holds (ADR 0007), so a
+ * customer who is looking sees the next step without waiting for the
+ * tick.
+ *
+ * That is a transfer under way, and a settled bank transfer inside its
+ * return window: a return the bank sends is booked only by a run of
+ * background work. A held or parked transfer waits for a person, and a
+ * kick would do nothing.
  */
 export function isMovingByItself(transfer: Transfer): boolean {
+  if (transfer.state === 'settled') return transfer.nextAttemptAt !== null
   return isInFlightState(transfer.kind, transfer.state)
 }
 
