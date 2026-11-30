@@ -630,6 +630,21 @@ describe('leak scan', () => {
       )
     })
 
+    it('decodes entities in binary metadata, such as XMP in an image', () => {
+      // XML has to write & as &amp;
+      const xmp = (text: string) =>
+        image(`<x:xmpmeta><dc:creator>${text}</dc:creator></x:xmpmeta>`)
+      write({
+        'amp.png': xmp('Pike &amp; Perch'),
+        'nbsp.png': xmp('Zebra&#160;Crossing'),
+      })
+      approve()
+      const sha = commit('feat: add images')
+      const { output } = scan()
+      expect(output).toContain(`rule #5 in amp.png in commit ${short(sha)}`)
+      expect(output).toContain(`rule #1 in nbsp.png in commit ${short(sha)}`)
+    })
+
     it('reads UTF-16 text in either byte order, at an even or odd offset', () => {
       const little = Buffer.from('quokka', 'utf16le')
       const big = Buffer.from(little).swap16()

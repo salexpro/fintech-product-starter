@@ -46,6 +46,9 @@
 //     space: HTML entities (&nbsp;, &#160;, &#xA0;), backslash escapes (\n,
 //     \r, \t, \u00a0, \u{20}, \xa0) and %20 in a URL. A + in a URL is a
 //     separator already.
+// Each reading of a binary is compared as it is and decoded, without NFKC,
+// which on binary data would only add chance matches. So XMP or other XML
+// metadata that writes & as &amp; is read the way it is meant.
 //
 // Reports name the rule number and the location only, never the matched
 // text, because CI logs of a public repo are public. A path or ref name that
@@ -470,12 +473,14 @@ const main = () => {
   if (!rules.length) fail('the denylist has no rules')
   const findings = []
   // The rules that match a text, each with the line of its first match. The
-  // text is tried as it is, normalised, and normalised after decoding.
-  const matches = (text, { normalised = true } = {}) => {
+  // text is tried as it is, normalised, and normalised after decoding. A
+  // reading of a binary is tried as it is and decoded, without NFKC.
+  const matches = (text, { nfkc = true } = {}) => {
     const texts = [text]
-    if (normalised)
-      for (const copy of [normalise(text), normalise(decode(text))])
-        if (!texts.includes(copy)) texts.push(copy)
+    const copies = nfkc
+      ? [normalise(text), normalise(decode(text))]
+      : [decode(text)]
+    for (const copy of copies) if (!texts.includes(copy)) texts.push(copy)
     const hits = []
     rules.forEach((rule, i) => {
       for (const t of texts) {
@@ -599,10 +604,10 @@ const main = () => {
         : `blob ${short(id)}`
     if (isBinary(body)) {
       binaries.set(id, sha256(body))
-      // As it is: binary data is not text, and NFKC would only add chance
-      // matches
+      // Binary data is not text, and NFKC would only add chance matches.
+      // Decoding stays: XML metadata has to write & as &amp;.
       for (const text of binaryTexts(body))
-        for (const { rule } of matches(text, { normalised: false }))
+        for (const { rule } of matches(text, { nfkc: false }))
           report(rule, where())
     } else {
       for (const { rule, line } of matches(body.toString('utf8')))
