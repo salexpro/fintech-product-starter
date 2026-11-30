@@ -303,7 +303,7 @@ describe('HoldDetail: actions the gate does not allow', () => {
 })
 
 describe('HoldDetail: a write on an old copy', () => {
-  it('loads the hold again, says it changed, and keeps the page', async () => {
+  it('loads the hold again, says it was decided meanwhile, and keeps the page', async () => {
     fetchMock
       .mockResolvedValueOnce(
         problem(
@@ -317,9 +317,13 @@ describe('HoldDetail: a write on an old copy', () => {
 
     await rejectWith('Suspected fraud')
 
-    expect(
-      await screen.findByText(/This changed while you were looking at it/)
-    ).toHaveAttribute('role', 'status')
+    const notice = await screen.findByText(
+      /This hold was rejected while you were looking at it/
+    )
+    expect(notice).toHaveAttribute('role', 'status')
+    // Nothing is left to decide, so the person is not asked to
+    expect(notice).toHaveTextContent('There is nothing left to decide.')
+    expect(notice).not.toHaveTextContent(/decide again/)
     // What was sent: the version the person saw, then a fresh read
     const [post] = fetchMock.mock.calls[0] as [Request]
     expect(await post.clone().json()).toEqual({
@@ -350,13 +354,34 @@ describe('HoldDetail: a write on an old copy', () => {
     await userEvent.click(releaseButton())
 
     expect(
-      await screen.findByText(/This changed while you were looking at it/)
+      await screen.findByText(
+        /This hold was rejected while you were looking at it/
+      )
     ).toBeVisible()
     expect(sent()).toEqual([
       `POST /api/ops/v1/holds/${HOLD_ID}/release`,
       `GET /api/ops/v1/holds/${HOLD_ID}`,
     ])
     await waitFor(() => expect(releaseButton()).toBeDisabled())
+  })
+
+  it('asks the person to decide again when the hold is still open', async () => {
+    fetchMock
+      .mockResolvedValueOnce(
+        problem(409, 'STALE_RECORD', 'This changed since you loaded it.')
+      )
+      // Changed, and still waiting for a decision
+      .mockResolvedValueOnce(json({ ...openHold, version: 2 }))
+    renderDetail(openHold)
+
+    await rejectWith('Suspected fraud')
+
+    expect(
+      await screen.findByText(
+        'This changed while you were looking at it. The latest version is shown now. Check it, then decide again.'
+      )
+    ).toBeVisible()
+    expect(rejectButton()).toBeEnabled()
   })
 })
 

@@ -48,6 +48,17 @@ interface Notice {
   text: string
 }
 
+/**
+ * What a person is told when their copy was old and the hold was
+ * decided in the meantime. Asking them to decide again would be wrong:
+ * a hold is decided once.
+ */
+function decidedMeanwhileMessage(
+  state: Exclude<Hold['state'], 'open'>
+): string {
+  return `This hold was ${state} while you were looking at it. The latest version is shown now. There is nothing left to decide.`
+}
+
 const NOTICE_STYLES: Record<Notice['tone'], string> = {
   success: 'border-success-100 bg-success-10 text-success-100',
   info: 'border-border-strong bg-surface-muted text-fg',
@@ -85,8 +96,10 @@ function useRefusals(actions: Record<'release' | 'reject', HoldActionAnswer>) {
  * code first. Reject asks for a reason from the fixed list.
  *
  * A write that was decided on an old copy is refused with STALE_RECORD.
- * The hold is then loaded again, the person is told that it changed
- * while they were looking, and the page stays where it was. A business
+ * The hold is then loaded again and the page stays where it was. The
+ * person is told that someone decided it while they were looking, when
+ * the fresh copy is decided, or that it changed and to decide again,
+ * when it is still open. A business
  * refusal, such as a hold someone else decided a moment ago, shows its
  * reason and is not sent again.
  */
@@ -121,10 +134,19 @@ export function HoldActions({ hold }: { hold: Hold }) {
     await queryClient.invalidateQueries({ queryKey: holdListsKey })
   }
   const tell = (conflict: WriteConflict) => {
-    setNotice({
-      tone: conflict.kind === 'stale' ? 'info' : 'danger',
-      text: conflict.message,
-    })
+    if (conflict.kind === 'stale') {
+      // Loaded again before this is called, so this is the fresh copy
+      const fresh = queryClient.getQueryData<Hold>(detail.queryKey)
+      setNotice({
+        tone: 'info',
+        text:
+          fresh && fresh.state !== 'open'
+            ? decidedMeanwhileMessage(fresh.state)
+            : conflict.message,
+      })
+      return
+    }
+    setNotice({ tone: 'danger', text: conflict.message })
     // A business refusal is not sent again. The screen is brought up to
     // date, so the buttons show why they are closed now.
     if (conflict.kind === 'business') void refetch()

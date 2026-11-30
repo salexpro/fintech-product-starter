@@ -249,7 +249,10 @@ disabled with the same reason the server would give.
 3. Release only: the step-up grant.
 4. The row is locked.
 5. An old version is 409 `STALE_RECORD`. The screen loads the hold
-   again and says it changed while the person was looking.
+   again. When the fresh copy is still open, it says the hold changed
+   while the person was looking, to check it and decide again. When it
+   was released or rejected meanwhile, it says so, and that nothing is
+   left to decide.
 6. The gate. A hold that was decided is 409 `HOLD_DECIDED`, and the
    screen shows that reason and does not send again.
 7. The state, the move, an audit row at high severity and the
