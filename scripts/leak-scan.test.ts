@@ -449,6 +449,22 @@ describe('leak scan', () => {
       )
       expect(status).toBe(0)
     })
+
+    it('reads a local ref that holds spaces', () => {
+      // git push origin 'main@{1 minute ago}:refs/heads/snap'
+      const sha = commit('docs: add notes', { 'notes.md': 'quokka\n' })
+      const { status, output } = scan(
+        ['--pre-push'],
+        push('main@{1 minute ago}', sha, 'refs/heads/snap', ZERO)
+      )
+      expect(status).toBe(1)
+      expect(output).toContain(`rule #2 in notes.md:1 in commit ${short(sha)}`)
+    })
+
+    it('fails closed on a line it cannot read', () => {
+      commit('docs: add a readme', { 'README.md': 'Hello\n' })
+      expect(scan(['--pre-push'], 'refs/heads/main main\n').status).toBe(2)
+    })
   })
 
   describe('binaries', () => {

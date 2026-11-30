@@ -134,6 +134,7 @@ const exists = (name) =>
   spawnSync('git', ['cat-file', '-e', name], { stdio: 'ignore' }).status === 0
 
 const isZero = (sha) => /^0+$/.test(sha)
+const isSha = (text) => /^[0-9a-f]{40}(?:[0-9a-f]{24})?$/.test(text)
 const short = (sha) => sha.slice(0, 10)
 
 const loadDenylist = () => {
@@ -304,8 +305,12 @@ const fromPrePush = () => {
   const target = { positives: [], negatives: [], tips: [], refs: [] }
   for (const line of readFileSync(0, 'utf8').split('\n')) {
     if (!line.trim()) continue
-    const [, localSha, remoteRef, remoteSha] = line.trim().split(' ')
-    if (!remoteSha) fail('unexpected line on stdin')
+    // A local ref can hold spaces (main@{1 minute ago}) and the other three
+    // fields cannot, so they are taken from the right
+    const fields = line.trimEnd().split(' ')
+    const [localSha, remoteRef, remoteSha] = fields.slice(-3)
+    if (fields.length < 4 || !isSha(localSha) || !isSha(remoteSha))
+      fail('unexpected line on stdin')
     // A deletion publishes nothing
     if (isZero(localSha)) continue
     target.positives.push(localSha)
