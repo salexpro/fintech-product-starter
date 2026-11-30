@@ -58,12 +58,24 @@ and security worked out from the first commit.
   button with its reason.
 - **State machines and a transitions log.** A flow declares its states
   and moves as data. Every move is a row in a table that rejects
-  `UPDATE` and `DELETE`, which is what a timeline reads.
+  `UPDATE` and `DELETE`. A flow turns those rows into a timeline in its
+  own words, and the kit's `Timeline` draws it.
+- **Screening behind a seam.** A flow that moves money asks one
+  function whether it may go ahead, and gets back clear or a hold. The
+  module that keeps holds answers through outbox events. Neither
+  imports the other.
+- **Rows that people act on carry a version.** A write says which
+  version it was decided on, and one decided on an old copy is refused
+  with `STALE_RECORD` instead of landing on a row that has moved.
+  [docs/api.md](docs/api.md)
 - **Providers behind ports.** Identity checks, screening, bank rails,
   custody, the issuer, the broker and market data each sit behind an
   interface, with a deterministic mock as the default. A setting per
-  kind picks the adapter, and an unknown name stops the boot.
-  [docs/providers](docs/providers/README.md)
+  kind picks the adapter, and an unknown name stops the boot. A mock
+  keeps state, takes time to settle and can be asked for the rare
+  cases, so pending and failed states are real from the first flow.
+  [docs/providers](docs/providers/README.md),
+  [ADR 0011](docs/adr/0011-mock-providers-by-default.md)
 - **Background work without a worker.** One run drains the outbox and
   then the sweepers that ask providers for a status again. It is
   started after a write, by a scheduled tick and by a daily job, behind
@@ -332,6 +344,7 @@ ESLint and a unit test enforce the import rules between `src/domain`,
   - [0008: Auth behind an adapter, with Better Auth as the default](docs/adr/0008-auth-behind-an-adapter.md)
   - [0009: Step-up grants are kept on the server](docs/adr/0009-step-up-grants-on-the-server.md)
   - [0010: OpenAPI from zod contracts, with a drift gate](docs/adr/0010-openapi-from-zod-contracts.md)
+  - [0011: Mock providers by default](docs/adr/0011-mock-providers-by-default.md)
 
 ## License
 

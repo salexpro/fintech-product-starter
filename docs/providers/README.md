@@ -12,6 +12,9 @@ the port for one vendor. Every kind has a **mock** adapter that runs
 inside the app, and the mock is the default. A fresh clone runs every
 flow end to end with no account anywhere.
 
+Why it is built this way is in
+[ADR 0011](../adr/0011-mock-providers-by-default.md).
+
 - The kinds: `src/domain/providers/kinds.ts`
 - Their adapters and settings: `src/server/providers/kinds.ts`
 - The wiring: `src/server/providers/registry.ts`
