@@ -48,8 +48,9 @@ const sweep = { handled: 0, fail: false, runs: 0 }
 
 beforeAll(async () => {
   t = await createTestDb({ poolMax: 20 })
-  // The app has no sweepers of its own yet. This one stands in for a
-  // flow's, in this file's copy of the registry only.
+  // This one stands in for a flow's, in this file's copy of the
+  // registry only. The flows' own sweepers run as well, and find
+  // nothing to do in this database.
   sweepers.register({
     name: 'test.sweep',
     async run() {
@@ -148,7 +149,9 @@ describe('POST /api/cron/tick', () => {
         stopped: false,
         outOfTime: false,
       },
-      sweepers: [{ name: 'test.sweep', handled: 4, status: 'done' }],
+      sweepers: expect.arrayContaining([
+        { name: 'test.sweep', handled: 4, status: 'done' },
+      ]),
       handled: 4,
       failed: 0,
     })
@@ -219,7 +222,9 @@ describe('POST /api/cron/tick', () => {
     expect(await response.json()).toMatchObject({
       stopped: true,
       outbox: { stopped: true, claimed: 0, done: 0 },
-      sweepers: [{ name: 'test.sweep', handled: 0, status: 'skipped' }],
+      sweepers: expect.arrayContaining([
+        { name: 'test.sweep', handled: 0, status: 'skipped' },
+      ]),
       handled: 0,
     })
     expect(await statusOf(event.eventId)).toBe('pending')
@@ -248,7 +253,9 @@ describe('POST /api/cron/tick', () => {
     expect(response.status).toBe(200)
     expect(await response.json()).toMatchObject({
       outbox: { done: 1 },
-      sweepers: [{ name: 'test.sweep', handled: 0, status: 'failed' }],
+      sweepers: expect.arrayContaining([
+        { name: 'test.sweep', handled: 0, status: 'failed' },
+      ]),
       failed: 1,
     })
     expect(await statusOf(event.eventId)).toBe('done')
@@ -376,7 +383,9 @@ describe('/api/cron/daily', () => {
         work: {
           stopped: false,
           outbox: { done: 1 },
-          sweepers: [{ name: 'test.sweep', handled: 2, status: 'done' }],
+          sweepers: expect.arrayContaining([
+            { name: 'test.sweep', handled: 2, status: 'done' },
+          ]),
           handled: 2,
         },
       })

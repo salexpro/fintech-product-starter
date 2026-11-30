@@ -12,7 +12,6 @@ import {
 import { screeningEvent } from '~domain/compliance/screening'
 import { customerAccountCode } from '~domain/ledger/accounts'
 import { DEFAULT_MAX_ATTEMPTS } from '~domain/outbox/events'
-import { displayStateOf } from '~domain/transfers/display'
 import { failureCodeOf } from '~domain/transfers/failure'
 import { TRANSFER_REASONS } from '~domain/transfers/reasons'
 import { MAX_STATUS_CHECKS } from '~domain/transfers/schedule'

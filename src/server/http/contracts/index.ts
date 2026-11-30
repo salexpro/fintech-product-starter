@@ -19,6 +19,13 @@ import {
   getOpenApiContract,
   getVersionContract,
 } from './system'
+import {
+  createDepositContract,
+  createWithdrawalContract,
+  getTransferContract,
+  listFundingSourcesContract,
+  listTransfersContract,
+} from './transfers'
 
 export * from './balances'
 export * from './cron'
@@ -26,6 +33,7 @@ export * from './me'
 export * from './ops'
 export * from './step-up'
 export * from './system'
+export * from './transfers'
 
 /**
  * Every contract, in the order of the API reference. The OpenAPI
@@ -42,6 +50,11 @@ export const contracts: readonly RouteContract[] = [
   listStepUpMethodsContract,
   verifyStepUpContract,
   listBalancesContract,
+  listFundingSourcesContract,
+  createDepositContract,
+  createWithdrawalContract,
+  listTransfersContract,
+  getTransferContract,
   listUsersContract,
   assignRolesContract,
   runCronTickContract,
