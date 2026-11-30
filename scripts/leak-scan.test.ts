@@ -345,6 +345,20 @@ describe('leak scan', () => {
     expect(output).not.toContain('other.md')
   })
 
+  it('decodes a run of percent escapes as UTF-8', () => {
+    commit('docs: add notes', {
+      'curly.txt': 'https://example.com/?q=Heron%E2%80%99s%20Nest\n',
+      'nbsp.txt': 'https://example.com/?q=Zebra%C2%A0Crossing\n',
+      // %80 alone is not valid UTF-8, so the run is read one escape at a
+      // time, and %5A still gives the Z
+      'broken.txt': 'https://example.com/?q=%80%5Aebra%20Crossing\n',
+    })
+    const { output } = scan()
+    expect(output).toContain('rule #4 in curly.txt:1')
+    expect(output).toContain('rule #1 in nbsp.txt:1')
+    expect(output).toContain('rule #1 in broken.txt:1')
+  })
+
   it('reads a named entity it does not know as a space', () => {
     commit('docs: add notes', {
       'known.html': 'Zebra&ensp;Crossing\n',
@@ -1063,6 +1077,19 @@ describe('leak scan', () => {
         `%${'&#'.repeat(100_000)}`,
       ].join('\n')
       commit('docs: add notes', { 'noise.txt': text })
+      const { status, ms } = timed()
+      expect(status).toBe(0)
+      expect(ms).toBeLessThan(4000)
+    }, 30_000)
+
+    it('decodes long runs of percent escapes in linear time', () => {
+      const text = [
+        '%E2%80%99'.repeat(200_000),
+        '%FF'.repeat(300_000),
+        '%'.repeat(300_000),
+        '%E2%80'.repeat(100_000),
+      ].join('\n')
+      commit('docs: add notes', { 'escapes.txt': text })
       const { status, ms } = timed()
       expect(status).toBe(0)
       expect(ms).toBeLessThan(4000)
