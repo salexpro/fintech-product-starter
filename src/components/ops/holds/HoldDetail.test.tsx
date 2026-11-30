@@ -196,6 +196,46 @@ describe('HoldDetail: the snapshot', () => {
   })
 })
 
+describe('HoldDetail: at phone width', () => {
+  // The test DOM has no layout, so this checks the classes that keep a
+  // 320 px screen from scrolling sideways. The page was 412 px wide.
+  const listedAs = {
+    matched: 'counterparty',
+    listedAs: 'Demo watch list, entry C',
+  }
+  const watched: Hold = {
+    ...openHold,
+    reason: 'SCREENING_COUNTERPARTY_WATCHED',
+    reasonLabel: 'Watched counterparty',
+    counterparty: { kind: 'chain_address', reference: '0xbad0...0001' },
+    details: { provider: listedAs },
+  }
+
+  it('stacks the sections in one column that can shrink below its content', () => {
+    renderDetail(watched)
+    const grid = screen
+      .getByRole('heading', { name: 'The movement' })
+      .closest('.grid')
+    // grid-cols-1 is minmax(0, 1fr): without it the one implicit column
+    // is as wide as the longest value
+    expect(grid).toHaveClass('grid-cols-1', 'md:grid-cols-2')
+  })
+
+  it('breaks the reason code and the values that have no spaces', () => {
+    renderDetail(watched)
+    expect(screen.getByText('SCREENING_COUNTERPARTY_WATCHED')).toHaveClass(
+      'break-all'
+    )
+    for (const value of [
+      JSON.stringify(listedAs),
+      'Address on chain 0xbad0...0001',
+      'jordan.lee@example.org',
+    ]) {
+      expect(screen.getByText(value)).toHaveClass('[overflow-wrap:anywhere]')
+    }
+  })
+})
+
 describe('HoldDetail: actions the gate does not allow', () => {
   it('offers both to a reviewer on an open hold', () => {
     renderDetail(openHold)

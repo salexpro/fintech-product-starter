@@ -46,6 +46,14 @@ const CUSTOMER_STATUS_LABELS = {
 const detailText = (value: unknown) =>
   typeof value === 'string' ? value : JSON.stringify(value)
 
+/**
+ * A value that may hold a long run with no spaces, such as JSON or an
+ * email address. It breaks anywhere rather than widen a phone screen.
+ */
+function Wrapping({ children }: { children: ReactNode }) {
+  return <span className="[overflow-wrap:anywhere]">{children}</span>
+}
+
 function Section({ title, children }: { title: string; children: ReactNode }) {
   return (
     <Card>
@@ -95,7 +103,7 @@ function HoldView({ hold }: { hold: Hold }) {
         <HoldActions hold={hold} />
       </Section>
 
-      <div className="grid gap-6 md:grid-cols-2">
+      <div className="grid grid-cols-1 gap-6 md:grid-cols-2">
         <Section title="The movement">
           <InfoList>
             <InfoRow
@@ -116,9 +124,11 @@ function HoldView({ hold }: { hold: Hold }) {
             <InfoRow
               label="Other side"
               value={
-                hold.counterparty
-                  ? `${COUNTERPARTY_KIND_LABELS[hold.counterparty.kind]} ${hold.counterparty.reference}`
-                  : 'None named'
+                <Wrapping>
+                  {hold.counterparty
+                    ? `${COUNTERPARTY_KIND_LABELS[hold.counterparty.kind]} ${hold.counterparty.reference}`
+                    : 'None named'}
+                </Wrapping>
               }
             />
             <InfoRow
@@ -131,8 +141,14 @@ function HoldView({ hold }: { hold: Hold }) {
 
         <Section title="Customer">
           <InfoList>
-            <InfoRow label="Name" value={hold.customer.name ?? 'Unknown'} />
-            <InfoRow label="Email" value={hold.customer.email ?? 'Unknown'} />
+            <InfoRow
+              label="Name"
+              value={<Wrapping>{hold.customer.name ?? 'Unknown'}</Wrapping>}
+            />
+            <InfoRow
+              label="Email"
+              value={<Wrapping>{hold.customer.email ?? 'Unknown'}</Wrapping>}
+            />
             <InfoRow
               label="Account"
               value={CUSTOMER_STATUS_LABELS[hold.customer.status]}
@@ -146,7 +162,10 @@ function HoldView({ hold }: { hold: Hold }) {
 
         <Section title="What the check found">
           <InfoList>
-            <InfoRow label="Reason" value={<code>{hold.reason}</code>} />
+            <InfoRow
+              label="Reason"
+              value={<code className="break-all">{hold.reason}</code>}
+            />
             <InfoRow
               label="Provider reference"
               value={
@@ -158,7 +177,11 @@ function HoldView({ hold }: { hold: Hold }) {
               }
             />
             {details.map(([key, value]) => (
-              <InfoRow key={key} label={key} value={detailText(value)} />
+              <InfoRow
+                key={key}
+                label={key}
+                value={<Wrapping>{detailText(value)}</Wrapping>}
+              />
             ))}
           </InfoList>
         </Section>
