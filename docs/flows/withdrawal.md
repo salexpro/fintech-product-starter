@@ -187,14 +187,18 @@ The balance shows the amount as locked at once, and the transfer
 completes about 20 seconds later.
 
 `40.17` keeps the bank down: the transfer stays "processing" and is
-parked a few minutes later, with the money still locked. `40.15` is
-refused by the bank and the money comes back at once. A hold needs the
-screening check of the holds module, which holds amounts ending in 66.
+parked once the outbox's retries run out, an hour or two later, with
+the money still locked. `40.15` is refused by the bank and the money
+comes back at once. `40.66` is held by screening: the transfer shows
+as in review until Riley Chen releases or rejects it at `/ops/holds`.
 
 To send ACUSD, give Jordan some with `pnpm persona:fund jordan 50
-ACUSD`, add an address in the card under the form, and wait out the
-cool-off. To try it at once, start the app with
-`DESTINATION_COOL_OFF_HOURS=0`. Then choose "To an address" in the form.
+ACUSD`, or convert dollars at `/app/convert`. The seed gives Jordan two
+addresses with no cool-off: "Demo wallet", and "Watched wallet", which
+is on the mock screening's watch list, so a send to it is held. An
+address added in the card under the form waits out the cool-off. To
+try one at once, start the app with `DESTINATION_COOL_OFF_HOURS=0`.
+Then choose "To an address" in the form.
 `25.13` fails on the network and the tokens come back. See
 [docs/providers/custody.md](../providers/custody.md#magic-amounts).
 

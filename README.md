@@ -4,10 +4,11 @@ A Next.js starter for fintech products, with money movement, compliance
 and security worked out from the first commit.
 
 > **Work in progress:** being rebuilt into a fintech product starter.
-> Version 0.3 added sign-in, roles, step-up and a typed API. The
-> foundation for the product flows is in: customers, balances,
-> eligibility, providers behind ports and background work. The flows
-> themselves come next, and this README grows with them.
+> Version 0.3 added sign-in, roles, step-up and a typed API. Version
+> 0.4 adds the product flows on a foundation of customers, balances,
+> eligibility, providers behind ports and background work: onboarding
+> with identity checks, deposits and withdrawals, screening holds,
+> share orders and conversion between dollars and ACUSD.
 
 ## What works today
 
@@ -21,6 +22,24 @@ and security worked out from the first commit.
   decide what the provider cannot. With the mock provider, the check is
   a sandbox page where the visitor picks the outcome.
   [docs/flows/onboarding.md](docs/flows/onboarding.md)
+- **Deposits and withdrawals.** Dollars in from a linked bank account
+  and out to one, through the outbox, a status sweeper and a mock bank
+  that takes time and can send money back. A withdrawal locks its
+  amount in the request, asks for a fresh code, and waits in review
+  when screening holds it. A bank that stays down parks the transfer
+  for a person, and nothing is shown as done before the ledger says so.
+  ACUSD goes to an address on the customer's list, which can be used
+  only once a cool-off after adding it has passed.
+  [Deposit](docs/flows/deposit.md),
+  [withdrawal](docs/flows/withdrawal.md),
+  [ADR 0012](docs/adr/0012-no-optimistic-ui-for-money.md)
+- **Screening holds.** A movement that a check flags waits for a
+  person in ops. House rules, such as a review limit, come first, then
+  the screening provider. Ops reviews a hold at `/ops/holds` and
+  releases it, behind step-up, or rejects it with a reason from a
+  fixed list. Nobody decides a hold about their own money, and the
+  customer is told only that the request is in review.
+  [docs/flows/screening-holds.md](docs/flows/screening-holds.md)
 
 **Auth and API**
 
@@ -53,20 +72,6 @@ and security worked out from the first commit.
 - **Security components.** `OTPInput`, `StepUpDialog` and
   `StepUpButton`, with stories for every state.
 
-**Flows**
-
-- **Deposits and withdrawals.** Dollars in from a linked bank account
-  and out to one, through the outbox, a status sweeper and a mock bank
-  that takes time and can send money back. A withdrawal locks its
-  amount in the request, asks for a fresh code, and waits in review
-  when screening holds it. A bank that stays down parks the transfer
-  for a person, and nothing is shown as done before the ledger says so.
-  ACUSD goes to an address on the customer's list, which can be used
-  only once a cool-off after adding it has passed.
-  [Deposit](docs/flows/deposit.md),
-  [withdrawal](docs/flows/withdrawal.md),
-  [ADR 0012](docs/adr/0012-no-optimistic-ui-for-money.md)
-
 **Foundation for the flows**
 
 - **Customers.** A customer record and a ledger account are opened in
@@ -90,13 +95,6 @@ and security worked out from the first commit.
   module that keeps holds answers through one outbox event per hold,
   stored once however often the decision is sent. Neither imports the
   other.
-- **Screening holds.** A movement that a check flags waits for a
-  person in ops. House rules, such as a review limit, come first, then
-  the screening provider. Ops reviews a hold at `/ops/holds` and
-  releases it, behind step-up, or rejects it with a reason from a
-  fixed list. Nobody decides a hold about their own money, and the
-  customer is told only that the request is in review.
-  [docs/flows/screening-holds.md](docs/flows/screening-holds.md)
 - **Rows that people act on carry a version.** A write says which
   version it was decided on, and one decided on an old copy is refused
   with `STALE_RECORD` instead of landing on a row that has moved.
@@ -186,9 +184,8 @@ Run it locally (see the quickstart), then:
    money.
 
 As Jordan Lee, `/app` shows your balances. They are empty until money
-comes in, and the flows that bring it in (transfers, conversions and
-orders) get their API and screens in the next versions. Until then,
-give a persona a balance by hand:
+comes in through a deposit (below). To skip the wait, give a persona a
+balance by hand:
 
 ```bash
 pnpm persona:fund jordan 250.00        # 250 dollars, settled
@@ -204,6 +201,21 @@ As Jordan Lee, `/app/transfers` has Deposit and Withdraw. A deposit
 shows as pending, then as available about 20 seconds later. Amounts
 with certain cents take the rare paths, such as `120.13` for a deposit
 the bank sends back ([the table](docs/providers/rails.md#magic-amounts)).
+
+With dollars in, the other flows open up:
+
+- **Convert.** `/app/convert` turns dollars into ACUSD and back. The new
+  balance is pending until the mock chain confirms it.
+- **Trade.** `/app/trade` lists the made-up instruments. An order locks
+  what it could spend and fills a few seconds later at `/app/orders`.
+- **Send ACUSD, and see it held.** The seed gives Jordan two addresses
+  that need no cool-off. A send to "Demo wallet" goes out. A send to
+  "Watched wallet" is on the mock's watch list, so screening holds it
+  and Jordan sees it in review. A dollar withdrawal whose cents end in
+  66 is held the same way.
+- **Decide a hold.** As Riley Chen, `/ops/holds` lists what is held.
+  Release asks for a code first and the send goes out. Reject, with a
+  reason from the list, and the money comes back to Jordan.
 
 ### Demo users
 
