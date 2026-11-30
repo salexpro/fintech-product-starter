@@ -110,6 +110,13 @@ and ends up dead, where a person sees it: once the issuer has the
 request, this side never gives up on it by itself. Polls come after 2,
 2, 3, 5, 8, 12, 20, 30 and 45 seconds, then once a minute.
 
+A conversion whose `conversion.created` event dies stays `locked`, with
+the money locked where the customer sees it. No sweeper looks at it,
+since nothing is due before the issuer has the request: the dead event
+is what a person sees. The retry window of the outbox is long, between
+one and two hours, and requeueing the event picks the conversion up
+where it stopped ([the runbook](../runbooks/stuck-background-work.md)).
+
 ## Limits
 
 From $1.00 to $100,000.00, in whole cents, as constants in

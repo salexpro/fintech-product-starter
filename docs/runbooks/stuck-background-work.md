@@ -246,6 +246,11 @@ something final long before, so the sweeper stops asking. Ask the
 broker where it stands, then end the order through a cancel, or have
 an engineer post what the broker reports.
 
+A conversion left `locked` behind a dead `conversion.created` event is
+not counted: no sweeper looks at a conversion before the issuer has
+it. The dead event shows in the counts and in the queue. Requeue it as
+above, and the conversion goes on from where it stopped.
+
 Handlers are written to be run again: database effects commit with the
 event, and a provider call carries the event id as its idempotency key.
 Requeueing an event that had in fact gone through at the provider is
