@@ -13,6 +13,7 @@ import {
   APPLICATION_AGGREGATE,
   isEditableApplication,
   mayStartApplication,
+  OPEN_APPLICATION_STATES,
 } from '~domain/onboarding/application'
 import { ONBOARDING_ERROR_CODES } from '~domain/onboarding/errors'
 import type { Customer } from '~server/customers/customers'
@@ -76,6 +77,12 @@ async function writableApplication(
   const latest = await latestApplicationOf(tx, customer.id)
   // Approved while this request waited for the row
   if (latest?.state === 'approved') throw verified()
+  // Opened by another request after the read above, which found none.
+  // Its row is locked now, as the one found first would have been.
+  if (latest && OPEN_APPLICATION_STATES.includes(latest.state)) {
+    const opened = await openApplicationOf(tx, customer.id, { lock: true })
+    if (opened) return { application: opened, started: false }
+  }
   if (!mayStartApplication(latest)) {
     throw refuse(
       409,
