@@ -204,6 +204,27 @@
       "when": 1796065414961,
       "tag": "0028_transfers_row_version",
       "breakpoints": true
+    },
+    {
+      "idx": 29,
+      "version": "7",
+      "when": 1796072413421,
+      "tag": "0029_transfers_parked_from",
+      "breakpoints": true
+    },
+    {
+      "idx": 30,
+      "version": "7",
+      "when": 1796072419325,
+      "tag": "0030_transfers_parked_from_backfill",
+      "breakpoints": true
+    },
+    {
+      "idx": 31,
+      "version": "7",
+      "when": 1796072425055,
+      "tag": "0031_transfers_parked_from_required",
+      "breakpoints": true
     }
   ]
 }

@@ -45,9 +45,40 @@ stateDiagram-v2
 arrived, days or weeks later, so the app keeps asking until the return
 window has passed. See [the return window](#the-return-window).
 
-Nothing in this version moves a transfer out of `parked`. The staff
-actions on parked transfers come next, and the row carries a `version`
-for them already.
+### Leaving `parked`
+
+Only a person moves a transfer out of `parked`, through
+`unparkTransfer` in `src/server/transfers/moves.ts`. The screens for
+staff come next, and the row carries a `version` for them already. A
+parked transfer remembers the state it was parked from in
+`parked_from`, and may go only:
+
+- **back to that state**, to carry on where it stopped. Never further
+  on: a withdrawal parked before screening is never sent to the payout.
+  The count of status checks starts again, so a deposit parked when its
+  checks ran out is not parked again at once, and its new checks are
+  keyed apart from the old ones.
+- **on to an end** the person knows of from outside: `settled` where
+  the provider had the transfer, such as a payout the bank made after
+  all, or `failed` and `returned`, which undo what was posted.
+
+| Parked from | May go to                                            |
+| ----------- | ---------------------------------------------------- |
+| `created`   | `created`, `failed`                                  |
+| `submitted` | `submitted`, `settled`, `returned`, `failed`         |
+| `pending`   | `pending`, `settled`, `returned`, `failed`           |
+| `settled`   | `settled`, `returned` (a late return not yet booked) |
+
+Each such move is recorded with the person as its actor and writes an
+audit row, `transfers.transfer.unparked`, at high severity. A move back
+is recorded as `RESUMED`, and the timeline does not show the step a
+second time.
+
+Sending a transfer back to a hand-over, `created`, has to ask the bank
+again under the idempotency key of that step, so that the bank answers
+with what it did the first time. That key is being tied to the
+transfer and the step rather than to an outbox event, and until it is,
+that move is refused.
 
 ## The request
 

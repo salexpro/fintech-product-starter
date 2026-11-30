@@ -141,6 +141,18 @@ describe('the events of a transfer', () => {
     })
   })
 
+  it('key the checks after a resume apart from the ones before it', () => {
+    // A resumed transfer counts its checks from one again
+    expect(statusDueEvent('t1', 3, 1)).toMatchObject({
+      key: 'check:1.3',
+      payload: { attempt: 3 },
+    })
+    expect(statusDueEvent('t1', 3, 2).key).not.toBe(
+      statusDueEvent('t1', 3, 1).key
+    )
+    expect(statusDueEvent('t1', 3, 0).key).toBe('check:3')
+  })
+
   it('read the number of a check back, and refuse anything else', () => {
     expect(statusDueAttempt({ attempt: 7 })).toBe(7)
     for (const attempt of [0, -1, 1.5, '3', null, undefined]) {

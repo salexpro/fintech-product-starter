@@ -15,6 +15,7 @@ import {
   type DestinationKind,
 } from '../../../domain/transfers/destinations'
 import {
+  PARKABLE_STATES,
   STATES_BY_KIND,
   type TransferState,
 } from '../../../domain/transfers/states'
@@ -106,8 +107,22 @@ export const transfers = pgTable(
     /** Minor units of the asset. */
     amount: minorUnits('amount').notNull(),
     state: text('state').$type<TransferState>().notNull(),
-    /** How often the provider has been asked where the transfer stands. */
+    /**
+     * How often the provider has been asked where the transfer stands,
+     * since it was created or last resumed.
+     */
     attempt: integer('attempt').notNull().default(0),
+    /**
+     * The state a parked transfer was parked from, and the one it may
+     * go back to (parkedExits). Null while it is not parked.
+     */
+    parkedFrom: text('parked_from').$type<TransferState>(),
+    /**
+     * How often a person sent the transfer back from `parked` to carry
+     * on. Its status checks count from one again each time, and their
+     * events are keyed apart by this (statusDueEvent).
+     */
+    resumes: integer('resumes').notNull().default(0),
     /**
      * When to ask the provider again. Null while nothing is waited
      * for. The status sweeper picks the rows whose time has come.
@@ -181,6 +196,24 @@ export const transfers = pgTable(
     ),
     check('transfers_amount_check', sql`${table.amount} > 0`),
     check('transfers_attempt_check', sql`${table.attempt} >= 0`),
+    check('transfers_resumes_check', sql`${table.resumes} >= 0`),
+    // A transfer is parked only from a state its kind can be parked from
+    check(
+      'transfers_parked_from_check',
+      sql`${table.parkedFrom} is null or ${sql.join(
+        TRANSFER_KINDS.map(
+          (kind) =>
+            sql`(${table.kind} = ${sql.raw(`'${kind}'`)} and ${oneOf(table.parkedFrom, PARKABLE_STATES[kind])})`
+        ),
+        sql` or `
+      )}`
+    ),
+    // A parked transfer names the state it was parked from, and only
+    // a parked one does
+    check(
+      'transfers_parked_from_required_check',
+      sql`(${table.state} = 'parked') = (${table.parkedFrom} is not null)`
+    ),
     check(
       'transfers_failure_reason_check',
       sql`${table.failureReason} is null or ${table.failureReason} ~ ${sql.raw(`'${REASON_CODE_SQL_PATTERN}'`)}`

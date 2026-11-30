@@ -4,6 +4,7 @@ import { and, eq, inArray } from 'drizzle-orm'
 
 import type { AuditActorType } from '~domain/audit/types'
 import type { Journal } from '~domain/ledger/journal'
+import { InvalidTransitionError } from '~domain/shared/state-machine'
 import {
   depositInitiated,
   depositSettled,
@@ -16,7 +17,11 @@ import {
   nextReturnCheckAt,
   returnCheckDelaySeconds,
 } from '~domain/transfers/schedule'
-import { machineFor, type TransferState } from '~domain/transfers/states'
+import {
+  machineFor,
+  parkedExits,
+  type TransferState,
+} from '~domain/transfers/states'
 import { TRANSFER_AGGREGATE } from '~domain/transfers/transfer'
 import { writeAudit } from '~server/audit/write'
 import type { Tx } from '~server/db/client'
@@ -76,6 +81,10 @@ export interface MoveChanges {
   /** When to ask the provider next, on the app's clock. Null stops the asking. */
   nextAttemptAt?: Date | null
   completedAt?: Date | null
+  /** The count of status checks, set back to zero when a person resumes it. */
+  attempt?: number
+  /** How often a person sent it back from `parked`. */
+  resumes?: number
 }
 
 export interface MoveInput {
@@ -92,6 +101,10 @@ export interface MoveInput {
 /**
  * Moves a transfer to another state. Throws InvalidTransitionError for
  * a move its machine does not allow, before anything is written.
+ *
+ * A move to `parked` remembers the state it came from in
+ * `parked_from`, and a move out of `parked` clears it. Where a parked
+ * transfer may go is unparkTransfer's to check.
  */
 export async function moveTransfer(
   tx: Tx,
@@ -100,6 +113,12 @@ export async function moveTransfer(
 ): Promise<Transfer> {
   machineFor(transfer.kind).assertTransition(transfer.state, input.to)
   const { changes = {} } = input
+  const parkedFrom =
+    input.to === 'parked'
+      ? transfer.state
+      : transfer.state === 'parked'
+        ? null
+        : undefined
 
   // Each column by name, and only the ones this move changes
   const [moved] = await tx
@@ -119,6 +138,9 @@ export async function moveTransfer(
       ...(changes.completedAt !== undefined && {
         completedAt: changes.completedAt,
       }),
+      ...(changes.attempt !== undefined && { attempt: changes.attempt }),
+      ...(changes.resumes !== undefined && { resumes: changes.resumes }),
+      ...(parkedFrom !== undefined && { parkedFrom }),
     })
     .where(eq(transfers.id, transfer.id))
     .returning()
@@ -161,6 +183,15 @@ const settledJournal = (transfer: Transfer): Journal =>
   transfer.kind === 'deposit'
     ? depositSettled(depositOf(transfer))
     : withdrawalSettled(withdrawalOf(transfer))
+
+/**
+ * Who made an ending move and why, when it is a person and not
+ * background work. Background work leaves it out.
+ */
+export type PersonMove = Pick<
+  MoveInput,
+  'actor' | 'reason' | 'detail' | 'requestId'
+>
 
 /** One journal a transfer posts on its way, and the one that undoes it. */
 interface Step {
@@ -237,11 +268,13 @@ async function revertPosted(tx: Tx, transfer: Transfer): Promise<void> {
 export async function settleTransfer(
   tx: Tx,
   transfer: Transfer,
-  now: Date
+  now: Date,
+  move: PersonMove = {}
 ): Promise<Transfer> {
   machineFor(transfer.kind).assertTransition(transfer.state, 'settled')
   await post(tx, settledJournal(transfer))
   return moveTransfer(tx, transfer, {
+    ...move,
     to: 'settled',
     changes: {
       completedAt: now,
@@ -304,6 +337,8 @@ export async function failTransfer(
     reason: string
     detail?: Record<string, unknown>
     now: Date
+    actor?: MoveActor
+    requestId?: string
   }
 ): Promise<Transfer> {
   machineFor(transfer.kind).assertTransition(transfer.state, input.to)
@@ -312,6 +347,8 @@ export async function failTransfer(
     to: input.to,
     reason: input.reason,
     detail: input.detail,
+    actor: input.actor,
+    requestId: input.requestId,
     changes: {
       failureReason: input.reason,
       completedAt: input.now,
@@ -362,7 +399,13 @@ export async function parkTransfer(
 export async function returnTransfer(
   tx: Tx,
   transfer: Transfer,
-  input: { reason: string; detail?: Record<string, unknown>; now: Date }
+  input: {
+    reason: string
+    detail?: Record<string, unknown>
+    now: Date
+    actor?: MoveActor
+    requestId?: string
+  }
 ): Promise<Transfer> {
   machineFor(transfer.kind).assertTransition(transfer.state, 'returned')
   try {
@@ -385,10 +428,155 @@ export async function returnTransfer(
     to: 'returned',
     reason: input.reason,
     detail: input.detail,
+    actor: input.actor,
+    requestId: input.requestId,
     changes: {
       failureReason: input.reason,
       completedAt: input.now,
       nextAttemptAt: null,
+    },
+  })
+}
+
+export interface UnparkInput {
+  /** Where to: back to `parked_from`, or an end (parkedExits). */
+  to: TransferState
+  /** The member of staff who decided. */
+  actor: MoveActor
+  /**
+   * Why, as a reason code, for a move to an end. A move back is
+   * recorded as RESUMED.
+   */
+  reason?: string
+  detail?: Record<string, unknown>
+  requestId?: string
+  now: Date
+}
+
+/**
+ * Takes a parked transfer out of `parked`, as a person decided, and
+ * writes an audit row at high severity.
+ *
+ * - **Back to `parked_from`**, to carry on where it stopped. The count
+ *   of status checks starts again from zero, so a transfer parked when
+ *   its checks ran out is not parked again at once, and a watched
+ *   state is asked about at the next run. Its new checks are keyed
+ *   apart from the old ones (statusDueEvent).
+ * - **On to an end** the person knows of: `settled` posts the
+ *   settlement, `failed` and `returned` undo what was posted.
+ *
+ * Any other move throws InvalidTransitionError and writes nothing:
+ * never further on along the path, so a withdrawal parked before
+ * screening is never sent to the payout.
+ *
+ * Sending a transfer back to a hand-over to its provider, `created` or
+ * `submitting`, has to call the provider again under the idempotency
+ * key of that step, so that the provider answers with what it did the
+ * first time. That needs the key of the step, which is not tied to an
+ * outbox event yet, so for now such a move throws.
+ * TODO(shared): with providerKey (X7), re-drive the step here.
+ */
+export async function unparkTransfer(
+  tx: Tx,
+  transfer: Transfer,
+  input: UnparkInput
+): Promise<Transfer> {
+  const { parkedFrom } = transfer
+  if (
+    transfer.state !== 'parked' ||
+    parkedFrom === null ||
+    !parkedExits(transfer.kind, parkedFrom).includes(input.to)
+  ) {
+    throw new InvalidTransitionError(
+      transfer.state,
+      input.to,
+      machineFor(transfer.kind).name
+    )
+  }
+  const person: PersonMove = {
+    actor: input.actor,
+    detail: input.detail,
+    requestId: input.requestId,
+  }
+
+  let moved: Transfer
+  if (input.to === parkedFrom) {
+    moved = await resumeTransfer(tx, transfer, parkedFrom, input, person)
+  } else if (input.to === 'settled') {
+    moved = await settleTransfer(tx, transfer, input.now, {
+      ...person,
+      reason: input.reason,
+    })
+  } else if (input.to === 'failed') {
+    moved = await failTransfer(tx, transfer, {
+      ...person,
+      to: 'failed',
+      reason: input.reason ?? TRANSFER_REASONS.provider_failed,
+      now: input.now,
+    })
+  } else {
+    moved = await returnTransfer(tx, transfer, {
+      ...person,
+      reason: input.reason ?? TRANSFER_REASONS.returned_by_bank,
+      now: input.now,
+    })
+  }
+
+  await writeAudit(tx, {
+    actor: input.actor,
+    action: 'transfers.transfer.unparked',
+    entity: { type: 'transfer', id: transfer.id },
+    severity: 'high',
+    trigger: 'api',
+    requestId: input.requestId,
+    before: { state: 'parked', parkedFrom, reason: transfer.failureReason },
+    after: { state: moved.state, reason: input.reason ?? null },
+  })
+  return moved
+}
+
+/** The states a transfer is resumed to by asking its provider again. */
+const RESUMED_BY_STATUS_CHECKS: readonly TransferState[] = [
+  'submitted',
+  'pending',
+]
+
+/** unparkTransfer's move back to `parked_from`. */
+async function resumeTransfer(
+  tx: Tx,
+  transfer: Transfer,
+  parkedFrom: TransferState,
+  input: UnparkInput,
+  person: PersonMove
+): Promise<Transfer> {
+  let nextAttemptAt: Date | null
+  if (RESUMED_BY_STATUS_CHECKS.includes(parkedFrom)) {
+    // Asked about at the next run, and then as for a new transfer
+    nextAttemptAt = input.now
+  } else if (parkedFrom === 'settled') {
+    // Watched for a return again, for what is left of its window
+    nextAttemptAt = nextReturnCheckAt({
+      settledAt: transfer.completedAt ?? input.now,
+      now: input.now,
+      windowSeconds: returnWindowSeconds(transfer.rail),
+    })
+  } else {
+    // A hand-over to the provider: see unparkTransfer
+    throw new InvalidTransitionError(
+      transfer.state,
+      parkedFrom,
+      machineFor(transfer.kind).name
+    )
+  }
+  return moveTransfer(tx, transfer, {
+    ...person,
+    to: parkedFrom,
+    reason: TRANSFER_REASONS.resumed,
+    changes: {
+      failureReason: null,
+      attempt: 0,
+      resumes: transfer.resumes + 1,
+      nextAttemptAt,
     },
   })
 }

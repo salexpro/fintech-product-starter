@@ -9,6 +9,8 @@ import {
   isInFlightState,
   isWatchedState,
   machineFor,
+  PARKABLE_STATES,
+  parkedExits,
   STATES_BY_KIND,
   TRANSFER_STATES,
   withdrawalMachine,
@@ -84,9 +86,64 @@ describe('the withdrawal machine', () => {
     expect(withdrawalMachine.canTransition('created', 'submitted')).toBe(false)
   })
 
-  it('keeps a parked withdrawal away from rejection and from settling by itself', () => {
+  it('keeps a parked withdrawal away from rejection', () => {
     expect(withdrawalMachine.canTransition('parked', 'rejected')).toBe(false)
-    expect(withdrawalMachine.canTransition('parked', 'settled')).toBe(false)
+  })
+
+  it('lets a person settle a parked withdrawal the bank really paid', () => {
+    expect(withdrawalMachine.canTransition('parked', 'settled')).toBe(true)
+  })
+})
+
+describe('leaving parked', () => {
+  it('goes back only to the state it was parked from, never further on', () => {
+    // Parked before screening: it never skips screening
+    expect(parkedExits('withdrawal', 'created')).not.toContain('submitting')
+    expect(parkedExits('withdrawal', 'created')).toContain('created')
+    expect(parkedExits('withdrawal', 'submitting')).not.toContain('submitted')
+    expect(parkedExits('deposit', 'submitted')).not.toContain('pending')
+    expect(parkedExits('deposit', 'submitted')).not.toContain('created')
+  })
+
+  it('may end as settled only where the provider had the transfer', () => {
+    expect(parkedExits('withdrawal', 'submitting')).toContain('settled')
+    expect(parkedExits('withdrawal', 'submitted')).toContain('settled')
+    expect(parkedExits('withdrawal', 'created')).not.toContain('settled')
+    expect(parkedExits('deposit', 'pending')).toContain('settled')
+    expect(parkedExits('deposit', 'created')).not.toContain('settled')
+  })
+
+  it('names exits for every state a transfer can be parked from, and only those', () => {
+    for (const kind of TRANSFER_KINDS) {
+      const machine = machineFor(kind)
+      for (const state of machine.states) {
+        const exits = parkedExits(kind, state)
+        if (!machine.canTransition(state, 'parked')) {
+          expect(exits, `${kind} ${state}`).toEqual([])
+          continue
+        }
+        expect(exits, `${kind} ${state}`).toContain(state)
+        for (const exit of exits) {
+          expect(machine.canTransition('parked', exit), `${kind} ${exit}`).toBe(
+            true
+          )
+          expect(
+            exit === state || machine.isTerminal(exit) || exit === 'settled'
+          ).toBe(true)
+        }
+      }
+    }
+    expect(PARKABLE_STATES.deposit).toEqual([
+      'created',
+      'submitted',
+      'pending',
+      'settled',
+    ])
+    expect(PARKABLE_STATES.withdrawal).toEqual([
+      'created',
+      'submitting',
+      'submitted',
+    ])
   })
 })
 

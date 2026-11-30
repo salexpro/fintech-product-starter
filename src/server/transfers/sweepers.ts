@@ -100,6 +100,7 @@ export const transferStatusSweeper: Sweeper = {
             state: transfers.state,
             rail: transfers.rail,
             attempt: transfers.attempt,
+            resumes: transfers.resumes,
             completedAt: transfers.completedAt,
           })
           .from(transfers)
@@ -119,7 +120,7 @@ export const transferStatusSweeper: Sweeper = {
             .update(transfers)
             .set({ attempt, nextAttemptAt: nextCheckAt(row, attempt, now) })
             .where(eq(transfers.id, row.id))
-          await append(tx, statusDueEvent(row.id, attempt))
+          await append(tx, statusDueEvent(row.id, attempt, row.resumes))
         }
         return due.length
       })

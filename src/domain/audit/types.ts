@@ -83,6 +83,7 @@ export const AUDIT_ACTIONS = [
   'transfers.destination.removed',
   'transfers.transfer.created',
   'transfers.transfer.parked',
+  'transfers.transfer.unparked',
 ] as const
 export type AuditAction = (typeof AUDIT_ACTIONS)[number]
 

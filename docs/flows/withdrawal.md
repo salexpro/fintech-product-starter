@@ -41,6 +41,7 @@ stateDiagram-v2
     created --> parked: the retry lane ran out
     submitting --> parked
     submitted --> parked
+    parked --> settled: a person learns the bank paid it
 ```
 
 | State        | What it means                             | Ledger                                   |
@@ -189,6 +190,21 @@ the transfer is parked with `PROVIDER_RETRIES_EXHAUSTED`, and the
 amount stays locked: the bank may still have taken the payout, and
 giving the money back on a guess could pay it out twice. The customer
 keeps seeing "processing" until a person has looked.
+
+A person takes it out of `parked` as for a deposit
+([leaving parked](deposit.md#leaving-parked)):
+
+| Parked from  | May go to                         |
+| ------------ | --------------------------------- |
+| `created`    | `created`, `failed`               |
+| `submitting` | `submitting`, `settled`, `failed` |
+| `submitted`  | `submitted`, `settled`, `failed`  |
+
+`settled` is for a payout the bank made after all: it posts the
+settlement, and the money is not given back twice. A withdrawal parked
+before screening is never sent on to the payout. Sending one back to
+`submitting` waits, as for a deposit, for the idempotency key of the
+payout to be tied to the transfer rather than to an outbox event.
 
 ## Trying it
 

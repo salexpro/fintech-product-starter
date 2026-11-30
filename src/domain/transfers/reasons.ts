@@ -45,6 +45,11 @@ export const TRANSFER_REASONS = {
    * send went out. It is stopped and the amount is given back.
    */
   destination_removed: 'DESTINATION_REMOVED',
+  /**
+   * A person sent a parked transfer back to the state it was parked
+   * from, to carry on where it stopped.
+   */
+  resumed: 'RESUMED',
 } as const
 
 export type TransferReason =

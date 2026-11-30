@@ -56,16 +56,23 @@ export function transferClearedEvent(transferId: string): OutboxEventInput {
   }
 }
 
-/** One event per status check, keyed by the number of the check. */
+/**
+ * One event per status check, keyed by the number of the check. A
+ * transfer a person sent back from `parked` counts its checks from one
+ * again, so from then on the key also carries how often it was
+ * resumed: the checks of a new round never share a key, and an event
+ * id, with the checks of an earlier one.
+ */
 export function statusDueEvent(
   transferId: string,
-  attempt: number
+  attempt: number,
+  resumes = 0
 ): OutboxEventInput {
   return {
     aggregateType: TRANSFER_AGGREGATE,
     aggregateId: transferId,
     type: TRANSFER_EVENTS.status_due,
-    key: `check:${attempt}`,
+    key: resumes === 0 ? `check:${attempt}` : `check:${resumes}.${attempt}`,
     payload: { attempt },
   }
 }

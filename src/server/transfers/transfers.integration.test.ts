@@ -19,6 +19,7 @@ import {
   mintLocked,
 } from '~domain/ledger/templates'
 import { DEFAULT_MAX_ATTEMPTS } from '~domain/outbox/events'
+import { InvalidTransitionError } from '~domain/shared/state-machine'
 import { failureCodeOf } from '~domain/transfers/failure'
 import { TRANSFER_REASONS } from '~domain/transfers/reasons'
 import {
@@ -54,7 +55,12 @@ import {
 } from './create'
 import { addDestination, removeDestination } from './destinations'
 import { onScreeningReleased, registerTransferHandlers } from './handlers'
-import type { Transfer } from './moves'
+import {
+  lockTransfer,
+  parkTransfer,
+  unparkTransfer,
+  type Transfer,
+} from './moves'
 import { stuckTransfers } from './sweepers'
 import {
   isTransferClosed,
@@ -246,6 +252,9 @@ const decide = (
       resolution,
     })
   )
+
+const lastMoveOf = async (transferId: string) =>
+  (await timelineOf(t.db, 'transfer', transferId)).at(-1)
 
 /** A bank that answers every status check with `answer`. */
 const bankSays = (answer: { status: 'returned' | 'failed'; reason: string }) =>
@@ -516,9 +525,6 @@ describe('a deposit', () => {
       ])
     )
   })
-
-  const lastMoveOf = async (transferId: string) =>
-    (await timelineOf(t.db, 'transfer', transferId)).at(-1)
 
   it('books a late return the bank explains in its own words, and keeps them for staff', async () => {
     const customer = await createTestCustomer(t)
@@ -1408,5 +1414,179 @@ describe('a withdrawal to an address', () => {
       available: 20_000000n,
       locked: 0n,
     })
+  })
+})
+
+describe('a parked transfer', () => {
+  const morgan = { type: 'operator', id: 'op_morgan' } as const
+
+  const unpark = (
+    transferId: string,
+    input: { to: Transfer['state']; reason?: string }
+  ) =>
+    withTx(t.db, async (tx) => {
+      const transfer = await lockTransfer(tx, transferId)
+      return unparkTransfer(tx, transfer!, {
+        ...input,
+        actor: morgan,
+        now: clock,
+      })
+    })
+
+  it('remembers where it was parked from, and a person settles a withdrawal the bank really paid', async () => {
+    const customer = await createTestCustomer(t)
+    await fundTestCustomer(t, customer.id, 100_00n)
+    // The bank stays down for every try of the payout
+    const created = await withdraw(customer.id, 40_17n)
+    const parked = await driveUntil(created.id, inState('parked'))
+    expect(parked.parkedFrom).toBe('submitting')
+
+    // Staff learn from the bank that the payout went out after all
+    const settled = await unpark(created.id, {
+      to: 'settled',
+      reason: 'PAYOUT_CONFIRMED',
+    })
+    expect(settled).toMatchObject({ state: 'settled', parkedFrom: null })
+    expect(settled.completedAt).toEqual(clock)
+    expect(await journalsOf(created.id)).toEqual([
+      'withdrawal.locked',
+      'withdrawal.settled',
+    ])
+    expect(await usdOf(customer.id)).toEqual({
+      available: 59_83n,
+      pending: 0n,
+      locked: 0n,
+    })
+    expect(await lastMoveOf(created.id)).toMatchObject({
+      fromState: 'parked',
+      toState: 'settled',
+      reason: 'PAYOUT_CONFIRMED',
+      actorType: 'operator',
+      actorId: 'op_morgan',
+    })
+    const [audit] = await t.db
+      .select()
+      .from(auditLog)
+      .where(
+        and(
+          eq(auditLog.action, 'transfers.transfer.unparked'),
+          eq(auditLog.entityId, created.id)
+        )
+      )
+    expect(audit).toMatchObject({
+      actorType: 'operator',
+      severity: 'high',
+      before: { state: 'parked', parkedFrom: 'submitting' },
+      after: { state: 'settled' },
+    })
+  })
+
+  it('never lets a withdrawal parked before screening skip it', async () => {
+    const customer = await createTestCustomer(t)
+    await fundTestCustomer(t, customer.id, 100_00n)
+    const created = await withdraw(customer.id, 30_00n)
+    await withTx(t.db, async (tx) => {
+      const transfer = await lockTransfer(tx, created.id)
+      await parkTransfer(tx, transfer!, { reason: 'TEST_PARKED' })
+    })
+    expect((await rowOf(created.id)).parkedFrom).toBe('created')
+
+    for (const to of ['submitting', 'submitted', 'settled'] as const) {
+      await expect(unpark(created.id, { to })).rejects.toThrow(
+        InvalidTransitionError
+      )
+    }
+    expect((await rowOf(created.id)).state).toBe('parked')
+
+    // Ending it gives the money back
+    const failed = await unpark(created.id, {
+      to: 'failed',
+      reason: 'CANCELLED_BY_STAFF',
+    })
+    expect(failed).toMatchObject({
+      state: 'failed',
+      failureReason: 'CANCELLED_BY_STAFF',
+      parkedFrom: null,
+    })
+    expect(await usdOf(customer.id)).toEqual({
+      available: 100_00n,
+      pending: 0n,
+      locked: 0n,
+    })
+  })
+
+  it('gives a deposit parked after its checks ran out a fresh set of checks, and it goes on', async () => {
+    const customer = await createTestCustomer(t)
+    const created = await deposit(customer.id, 45_00n)
+    await work()
+    // A bank that gives no answer, until the checks run out
+    railsProvider.override({
+      submitDeposit: () => Promise.reject(new Error('not called')),
+      submitPayout: () => Promise.reject(new Error('not called')),
+      getTransfer: async (reference) => ({ reference, status: 'pending' }),
+    })
+    await t.db
+      .update(transfers)
+      .set({ attempt: MAX_STATUS_CHECKS - 1 })
+      .where(eq(transfers.id, created.id))
+    const parked = await driveUntil(created.id, inState('parked'))
+    expect(parked).toMatchObject({
+      parkedFrom: 'submitted',
+      failureReason: TRANSFER_REASONS.status_checks_exhausted,
+    })
+
+    // The bank answers again. A person sends the deposit back to its checks
+    railsProvider.override(undefined)
+    const resumed = await unpark(created.id, { to: 'submitted' })
+    expect(resumed).toMatchObject({
+      state: 'submitted',
+      parkedFrom: null,
+      failureReason: null,
+      attempt: 0,
+      resumes: 1,
+    })
+    expect(resumed.nextAttemptAt).toEqual(clock)
+
+    await work() // the first check of the new round is queued
+    expect((await eventsOf(created.id)).at(-1)).toMatchObject({
+      type: 'transfer.status_due',
+      status: 'pending',
+      payload: { attempt: 1 },
+    })
+    const settled = await driveUntil(created.id, inState('settled'))
+    expect(settled.attempt).toBeLessThan(MAX_STATUS_CHECKS)
+    expect(await usdOf(customer.id)).toEqual({
+      available: 45_00n,
+      pending: 0n,
+      locked: 0n,
+    })
+    // The step it took again is not shown twice
+    const timeline = await transferTimeline(t.db, settled)
+    expect(timeline.map((entry) => entry.title)).toEqual([
+      'Deposit requested',
+      'Requested from your bank',
+      'Money arrived',
+    ])
+  })
+
+  it('goes nowhere but back or to an end', async () => {
+    const customer = await createTestCustomer(t)
+    const created = await deposit(customer.id, 25_00n)
+    await work()
+    await withTx(t.db, async (tx) => {
+      const transfer = await lockTransfer(tx, created.id)
+      await parkTransfer(tx, transfer!, { reason: 'TEST_PARKED' })
+    })
+
+    for (const to of ['created', 'pending', 'parked'] as const) {
+      await expect(unpark(created.id, { to })).rejects.toThrow(
+        InvalidTransitionError
+      )
+    }
+    // Only a parked transfer leaves parked
+    const other = await deposit(customer.id, 26_00n)
+    await expect(unpark(other.id, { to: 'created' })).rejects.toThrow(
+      InvalidTransitionError
+    )
   })
 })

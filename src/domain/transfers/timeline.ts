@@ -103,6 +103,9 @@ function describeWithdrawal(move: TransferMove): TimelineDescription | null {
 export function describeTransferMove(
   move: TransferMove
 ): TimelineDescription | null {
+  // A person sent a parked transfer back to a step it had taken. The
+  // step is on the timeline already, and parked was never shown.
+  if (move.reason === TRANSFER_REASONS.resumed) return null
   return move.kind === 'deposit'
     ? describeDeposit(move)
     : describeWithdrawal(move)
