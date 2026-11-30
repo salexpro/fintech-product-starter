@@ -209,9 +209,16 @@ reason without an entry.
 - Rejecting asks for a note from a fixed list
   (`HOLD_REJECT_NOTES`). It is never free text: it is stored in logs
   that cannot be edited.
-- **Nobody decides a hold about their own money.** A member of staff
-  who is also a customer cannot release or reject a hold on their own
-  account, whatever their role.
+- **Nobody sees a hold about their own money in ops.** For a member of
+  staff who is also a customer, a hold on their own account is a hold
+  that does not exist: `GET /api/ops/v1/holds/{holdId}` answers 404,
+  as for an id that names no hold, and the list leaves it out. Not its
+  reason, its meaning, what the provider found or its reference. The
+  same for every role, the auditor included. Someone else in ops reads
+  it and decides it.
+- **Nobody decides a hold about their own money.** Should such a
+  person send a release or a rejection by its id all the same, it is
+  refused with 403 `HOLD_OWN_CUSTOMER`, whatever their role.
 
 ### The action gate
 

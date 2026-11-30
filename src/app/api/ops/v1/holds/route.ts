@@ -9,7 +9,11 @@ import { listHoldsContract } from '~server/http/contracts'
 import { defineRoute } from '~server/http/define-route'
 import { ApiProblem } from '~server/http/problem'
 
-export const GET = defineRoute(listHoldsContract)(async ({ db, query }) => {
+export const GET = defineRoute(listHoldsContract)(async ({
+  db,
+  query,
+  session,
+}) => {
   const filter = query.state ?? 'open'
   const cursor = query.cursor ? decodeHoldCursor(query.cursor, filter) : null
   if (query.cursor && !cursor) {
@@ -31,6 +35,7 @@ export const GET = defineRoute(listHoldsContract)(async ({ db, query }) => {
     filter,
     cursor,
     limit: query.limit ?? HOLD_PAGE_SIZE,
+    viewerId: session.user.id,
   })
   return {
     status: 200,

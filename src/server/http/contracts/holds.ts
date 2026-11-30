@@ -178,7 +178,7 @@ export const listHoldsContract = defineContract({
   path: '/api/ops/v1/holds',
   summary: 'Screening holds, a page at a time',
   description:
-    'Open holds come oldest first, so the one that has waited longest is on top. Decided holds come newest decision first. Pass `nextCursor` back as `cursor` for the next page.',
+    'Open holds come oldest first, so the one that has waited longest is on top. Decided holds come newest decision first. Pass `nextCursor` back as `cursor` for the next page. A hold about your own customer account is never listed.',
   tag: 'Ops',
   auth: 'session',
   permission: 'ops:holds:read',
@@ -219,7 +219,7 @@ export const getHoldContract = defineContract({
   path: '/api/ops/v1/holds/{holdId}',
   summary: 'One screening hold',
   description:
-    'The movement as it was screened, the customer, the moves of the hold and, for each action, whether the caller may take it now.',
+    'The movement as it was screened, the customer, the moves of the hold and, for each action, whether the caller may take it now. A hold about your own customer account answers 404, as one that does not exist.',
   tag: 'Ops',
   auth: 'session',
   permission: 'ops:holds:read',
@@ -231,7 +231,13 @@ export const getHoldContract = defineContract({
   responses: {
     200: { description: 'The hold.', body: holdSchema },
   },
-  problems: [notFound],
+  problems: [
+    {
+      ...notFound,
+      description:
+        'There is no hold with this id, or it is about your own customer account.',
+    },
+  ],
 })
 
 export const releaseHoldContract = defineContract({

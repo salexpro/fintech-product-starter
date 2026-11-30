@@ -1,5 +1,4 @@
-import { findHold } from '~server/compliance/holds'
-import { holdOr404, holdView } from '~server/compliance/ops'
+import { findHoldFor, holdOr404, holdView } from '~server/compliance/ops'
 import { getHoldContract } from '~server/http/contracts'
 import { defineRoute } from '~server/http/define-route'
 
@@ -10,7 +9,8 @@ export const GET = defineRoute(getHoldContract)(async ({
   permissions,
   session,
 }) => {
-  const hold = holdOr404(await findHold(db, params.holdId))
+  // A hold about the caller is a hold that does not exist, to them
+  const hold = holdOr404(await findHoldFor(db, params.holdId, session.user.id))
   return {
     status: 200,
     body: await holdView(db, {
