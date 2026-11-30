@@ -1,22 +1,22 @@
 import 'server-only'
 
-import { and, asc, eq, inArray, lte, sql } from 'drizzle-orm'
+import { and, asc, count, eq, inArray, lte, sql } from 'drizzle-orm'
 
 import { statusDueEvent } from '~domain/transfers/events'
-import { TRANSFER_REASONS } from '~domain/transfers/reasons'
 import {
   RETURN_WATCH_INTERVAL_SECONDS,
   statusCheckDelaySeconds,
 } from '~domain/transfers/schedule'
-import { IN_FLIGHT_STATES, isInFlightState } from '~domain/transfers/states'
+import { IN_FLIGHT_STATES } from '~domain/transfers/states'
 import { TRANSFER_AGGREGATE } from '~domain/transfers/transfer'
-import { withTx, type Db } from '~server/db/client'
+import { withTx, type Db, type Executor } from '~server/db/client'
 import { outboxEvents, transfers } from '~server/db/schema'
 import { append } from '~server/outbox/append'
 import { deadlineAfter } from '~server/work/budget'
 import type { Sweeper, SweeperRegistry } from '~server/work/sweepers'
+import { noUnfinishedEvent } from '~server/work/unfinished'
 
-import { parkTransfer, secondsFromNow } from './moves'
+import { secondsAfter } from './moves'
 
 const BATCH = 20
 
@@ -32,12 +32,19 @@ const BATCH = 20
  * runs that overlap cannot ask twice for one check.
  *
  * Rows are claimed with FOR UPDATE SKIP LOCKED, a small batch per
- * transaction. Whether a row is due is decided on the database's
- * clock, so every instance agrees.
+ * transaction. Whether a row is due is decided on the app's clock, the
+ * one `next_attempt_at` is written with, so a test that moves that
+ * clock makes transfers due with it.
+ *
+ * A transfer with an outbox event that is not done yet is left alone
+ * (noUnfinishedEvent): its next check would only queue behind that
+ * event. One still under way whose event is dead waits for a person to
+ * requeue the event, and is counted in `stuck` until then. Nothing of
+ * it is changed here.
  */
 export const transferStatusSweeper: Sweeper = {
   name: 'transfers.status_checks',
-  async run(db: Db, { budgetMs }) {
+  async run(db: Db, { now, budgetMs }) {
     const deadline = deadlineAfter(budgetMs)
     let handled = 0
 
@@ -50,7 +57,12 @@ export const transferStatusSweeper: Sweeper = {
             attempt: transfers.attempt,
           })
           .from(transfers)
-          .where(lte(transfers.nextAttemptAt, sql`now()`))
+          .where(
+            and(
+              lte(transfers.nextAttemptAt, now),
+              noUnfinishedEvent(TRANSFER_AGGREGATE, transfers.id)
+            )
+          )
           .orderBy(asc(transfers.nextAttemptAt))
           .limit(BATCH)
           .for('update', { skipLocked: true })
@@ -66,7 +78,7 @@ export const transferStatusSweeper: Sweeper = {
               : statusCheckDelaySeconds(attempt)
           await tx
             .update(transfers)
-            .set({ attempt, nextAttemptAt: secondsFromNow(wait) })
+            .set({ attempt, nextAttemptAt: secondsAfter(now, wait) })
             .where(eq(transfers.id, row.id))
           await append(tx, statusDueEvent(row.id, attempt))
         }
@@ -76,70 +88,36 @@ export const transferStatusSweeper: Sweeper = {
       handled += queued
       if (queued < BATCH) break
     }
-    return { handled }
+    return { handled, stuck: await stuckTransfers(db) }
   },
 }
 
 /**
- * Parks the transfers the outbox has given up on.
- *
- * An event that fails on every attempt is marked dead, and a dead
- * event holds back the later events of its transfer. Nothing would
- * move such a transfer again, and nothing would say so. This sweeper
- * finds a transfer that is still under way and has a dead event, and
- * parks it for a person. It changes the row itself, under the row's
- * lock, because an outbox event of its own would wait behind the dead
- * one.
- *
- * Nothing is undone. The customer keeps seeing "processing", and what
- * was set aside stays set aside until someone has looked.
+ * The transfers still under way that a dead outbox event holds back.
+ * Nothing moves them until a person requeues that event (see the
+ * runbook on stuck background work), so the run counts them as stuck.
  */
-export const transferParkSweeper: Sweeper = {
-  name: 'transfers.park_stuck',
-  async run(db: Db, { budgetMs }) {
-    const deadline = deadlineAfter(budgetMs)
-    let handled = 0
-
-    while (!deadline.expired()) {
-      const parked = await withTx(db, async (tx) => {
-        const stuck = await tx
-          .select()
-          .from(transfers)
-          .where(
-            and(
-              inArray(transfers.state, [...IN_FLIGHT_STATES]),
-              sql`exists (
-                select 1 from ${outboxEvents}
-                 where ${outboxEvents.aggregateType} = ${TRANSFER_AGGREGATE}
-                   and ${outboxEvents.aggregateId} = ${transfers.id}::text
-                   and ${outboxEvents.status} = 'dead'
-              )`
-            )
-          )
-          .orderBy(asc(transfers.createdAt))
-          .limit(BATCH)
-          .for('update', { skipLocked: true })
-
-        for (const transfer of stuck) {
-          // Read under the lock, so the state is the one that holds now
-          if (!isInFlightState(transfer.kind, transfer.state)) continue
-          await parkTransfer(tx, transfer, {
-            reason: TRANSFER_REASONS.background_work_gave_up,
-          })
-        }
-        return stuck.length
-      })
-
-      handled += parked
-      if (parked < BATCH) break
-    }
-    return { handled }
-  },
+export async function stuckTransfers(db: Executor): Promise<number> {
+  const [row] = await db
+    .select({ stuck: count() })
+    .from(transfers)
+    .where(
+      and(
+        inArray(transfers.state, [...IN_FLIGHT_STATES]),
+        sql`exists (
+          select 1 from ${outboxEvents}
+           where ${outboxEvents.aggregateType} = ${TRANSFER_AGGREGATE}
+             and ${outboxEvents.aggregateId} = ${transfers.id}::text
+             and ${outboxEvents.status} = 'dead'
+        )`
+      )
+    )
+  return row.stuck
 }
 
 /** Adds the transfer sweepers to a registry. The app's is in work/sweepers.ts. */
 export function registerTransferSweepers(
   registry: SweeperRegistry
 ): SweeperRegistry {
-  return registry.register(transferStatusSweeper).register(transferParkSweeper)
+  return registry.register(transferStatusSweeper)
 }

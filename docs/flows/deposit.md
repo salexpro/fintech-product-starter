@@ -117,14 +117,19 @@ keep a customer waiting with no one watching. The lane has three exits:
    throws, and the outbox tries again with a growing wait.
 2. **On the outbox's last attempt the transfer is parked** with the
    reason `PROVIDER_RETRIES_EXHAUSTED`, and the event ends as done. It
-   does not die, so nothing is held back behind it.
+   does not die, so nothing is held back behind it. The last attempt is
+   the one the handler was registered with (33 by default, about one to
+   two hours of retries), read back from the registry.
 3. **After 40 status checks without an answer** the transfer is parked
    with `STATUS_CHECKS_EXHAUSTED`.
 
-A second sweeper, `transfers.park_stuck`, is the net under those: a
-transfer still under way with a dead event, for any other reason, is
-parked with `BACKGROUND_WORK_GAVE_UP`. It changes the row itself, since
-an event of its own would wait behind the dead one.
+Under those, a transfer still under way whose event died for any other
+reason stays where it is. The status sweeper leaves a transfer alone
+while an event of it is unfinished, and counts one held back by a dead
+event as `stuck` in the run's result, so the tick and the runbook show
+it. Once a person requeues the event, the transfer goes on from where
+it stopped
+([runbook](../runbooks/stuck-background-work.md)).
 
 Nothing is undone when a transfer is parked. The bank may still act on
 the instruction, and undoing on a guess could take money back that did

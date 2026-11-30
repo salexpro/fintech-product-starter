@@ -35,6 +35,8 @@ import {
 import { setRouteRuntime } from '~server/http/runtime'
 import { balanceOf, customerBalances, health, post } from '~server/ledger'
 import { append } from '~server/outbox/append'
+import { createHandlerRegistry } from '~server/outbox/handlers'
+import { requeueDead } from '~server/outbox/requeue'
 import { railsProvider } from '~server/providers/rails'
 import { runBackgroundWork } from '~server/work/run'
 import { createTestCustomer, fundTestCustomer } from '~test/setup/test-customer'
@@ -46,7 +48,7 @@ import {
   type CreateTransferResult,
 } from './create'
 import { addDestination, removeDestination } from './destinations'
-import { onScreeningReleased } from './handlers'
+import { onScreeningReleased, registerTransferHandlers } from './handlers'
 import type { Transfer } from './moves'
 import {
   isTransferClosed,
@@ -57,8 +59,9 @@ import {
 
 // A deposit and a withdrawal from the request to the end, through the
 // real outbox, the real sweepers and the mock bank. The app's clock is
-// moved by hand. Whether a row is due is decided on the database's own
-// clock, so a test makes a transfer's waits due by setting them to now.
+// moved by hand. Whether a transfer is due is decided on that clock, and
+// whether an outbox event is due on the database's, so a test makes a
+// transfer's waits due by setting each to the now of its own clock.
 
 let t: TestDb
 let clock = new Date('2026-03-01T10:00:00.000Z')
@@ -116,7 +119,7 @@ const work = () =>
 async function makeDue(transferId: string) {
   await t.db
     .update(transfers)
-    .set({ nextAttemptAt: sql`now()` })
+    .set({ nextAttemptAt: clock })
     .where(
       and(eq(transfers.id, transferId), isNotNull(transfers.nextAttemptAt))
     )
@@ -464,21 +467,63 @@ describe('a deposit', () => {
     expect(transferView(parked).state).toBe('processing')
   })
 
-  it('is parked when the outbox gave up on one of its events', async () => {
+  it('is left as it is and counted as stuck while an event of it is dead, and moves on once it is requeued', async () => {
     const customer = await createTestCustomer(t)
     const created = await deposit(customer.id, 20_00n)
-    await t.db
+    const [event] = await t.db
       .update(outboxEvents)
       .set({ status: 'dead', attempts: DEFAULT_MAX_ATTEMPTS })
       .where(eq(outboxEvents.aggregateId, created.id))
+      .returning()
 
-    await work()
+    const run = await work()
+    expect(
+      run.sweepers.find((sweeper) => sweeper.name === 'transfers.status_checks')
+    ).toMatchObject({ status: 'done', stuck: 1 })
+    expect(run.stuck).toBe(1)
+    const waiting = await rowOf(created.id)
+    expect(waiting).toMatchObject({ state: 'created', failureReason: null })
+    expect(transferView(waiting).state).toBe('processing')
+    // Nothing was queued behind the dead event
+    expect(await eventsOf(created.id)).toHaveLength(1)
+
+    // A person requeues the event, and the deposit goes on
+    expect(
+      await requeueDead(t.db, {
+        eventId: event.eventId,
+        actor: { type: 'operator', id: 'op_morgan' },
+      })
+    ).toBe(true)
+    const settled = await driveUntil(created.id, inState('settled'))
+    expect(settled.failureReason).toBeNull()
+    expect((await work()).stuck).toBe(0)
+  })
+
+  it('is parked on the last attempt its handler was registered with', async () => {
+    const customer = await createTestCustomer(t)
+    // The mock bank stays down for an amount ending in 17
+    const created = await deposit(customer.id, 20_17n)
+    // A registry of its own, whose transfer handlers give up after three
+    const handlers = registerTransferHandlers(createHandlerRegistry(), {
+      maxAttempts: 3,
+    })
+
+    for (let attempt = 1; attempt <= 3; attempt += 1) {
+      await runBackgroundWork(t.db, {
+        budgetMs: 20_000,
+        workerId: `test:${crypto.randomUUID()}`,
+        handlers,
+      })
+      await makeDue(created.id)
+    }
+
     const parked = await rowOf(created.id)
     expect(parked).toMatchObject({
       state: 'parked',
-      failureReason: TRANSFER_REASONS.background_work_gave_up,
+      failureReason: TRANSFER_REASONS.provider_retries_exhausted,
     })
-    expect(transferView(parked).state).toBe('processing')
+    const [event] = await eventsOf(created.id)
+    expect(event).toMatchObject({ status: 'done', attempts: 3 })
   })
 })
 

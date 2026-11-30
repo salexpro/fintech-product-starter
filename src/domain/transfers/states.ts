@@ -146,7 +146,8 @@ export function isWatchedState(
 
 /**
  * The states background work moves on by itself. A transfer in one of
- * them whose outbox event has been given up on is parked.
+ * them whose outbox event has been given up on waits for a person to
+ * requeue that event, and the status sweeper counts it as stuck.
  */
 const IN_FLIGHT: Record<TransferKind, readonly TransferState[]> = {
   deposit: ['created', 'submitted', 'pending'],

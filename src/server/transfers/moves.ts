@@ -1,6 +1,6 @@
 import 'server-only'
 
-import { and, eq, inArray, sql, type SQL } from 'drizzle-orm'
+import { and, eq, inArray } from 'drizzle-orm'
 
 import type { AuditActorType } from '~domain/audit/types'
 import type { Journal } from '~domain/ledger/journal'
@@ -54,9 +54,13 @@ export async function lockTransfer(
   return row ?? null
 }
 
-/** A wait from now on the database's clock, the one the sweeper compares with. */
-export const secondsFromNow = (seconds: number): SQL =>
-  sql`now() + make_interval(secs => ${seconds})`
+/**
+ * A wait from `now` on the app's clock. The sweeper compares
+ * `next_attempt_at` with the same clock (SweepContext.now), so a test
+ * that moves the app's clock makes the wait due with it.
+ */
+export const secondsAfter = (now: Date, seconds: number): Date =>
+  new Date(now.getTime() + seconds * 1000)
 
 /** The columns that can change together with the state. */
 export interface MoveChanges {
@@ -64,8 +68,8 @@ export interface MoveChanges {
   failureReason?: string | null
   /** The screening hold that stopped a withdrawal. */
   holdId?: string
-  /** When to ask the provider next. Null stops the asking. */
-  nextAttemptAt?: SQL | null
+  /** When to ask the provider next, on the app's clock. Null stops the asking. */
+  nextAttemptAt?: Date | null
   completedAt?: Date | null
 }
 
@@ -237,7 +241,7 @@ export async function settleTransfer(
       completedAt: now,
       nextAttemptAt:
         transfer.rail === 'bank'
-          ? secondsFromNow(RETURN_WATCH_INTERVAL_SECONDS)
+          ? secondsAfter(now, RETURN_WATCH_INTERVAL_SECONDS)
           : null,
     },
   })

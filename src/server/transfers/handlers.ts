@@ -38,7 +38,7 @@ import {
   moveTransfer,
   parkTransfer,
   returnTransfer,
-  secondsFromNow,
+  secondsAfter,
   settleTransfer,
   stopAsking,
   type Transfer,
@@ -51,7 +51,7 @@ import { providerOf } from './provider'
  *
  * 1. Lock the transfer's row. The drain already holds the lock of the
  *    aggregate, and the row lock also keeps out code that is not a
- *    handler, such as the sweeper that parks.
+ *    handler, such as the status sweeper.
  * 2. Return quietly when the transfer has moved past the step. An
  *    event can be delivered again, and a second delivery changes
  *    nothing.
@@ -164,7 +164,7 @@ async function submitToProvider(
     to: 'submitted',
     changes: {
       providerReference: reference,
-      nextAttemptAt: secondsFromNow(statusCheckDelaySeconds(0)),
+      nextAttemptAt: secondsAfter(now, statusCheckDelaySeconds(0)),
     },
   })
   // The provider has the deposit: it shows as pending from here on

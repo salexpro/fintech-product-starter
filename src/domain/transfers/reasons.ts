@@ -27,8 +27,6 @@ export const TRANSFER_REASONS = {
    * the outbox makes. The transfer is parked before the event dies.
    */
   provider_retries_exhausted: 'PROVIDER_RETRIES_EXHAUSTED',
-  /** The outbox gave up on an event of the transfer. */
-  background_work_gave_up: 'BACKGROUND_WORK_GAVE_UP',
   /** The provider reported the transfer failed and gave no code. */
   provider_failed: 'PROVIDER_FAILED',
   /** A person let a held transfer go ahead. */
