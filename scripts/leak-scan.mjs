@@ -233,8 +233,13 @@ const decoded = (codePoint) => {
   return /[\s\p{Cc}]/u.test(char) ? ' ' : char
 }
 
-// Named entities that stand for something other than a space
+// Named entities that stand for something other than a space. Any other
+// name, even one an object has (&constructor;), reads as a space.
 const ENTITIES = { amp: '&', apos: "'", lsquo: '‘', rsquo: '’', quot: '"' }
+const entity = (name) => {
+  const key = name.toLowerCase()
+  return Object.hasOwn(ENTITIES, key) ? ENTITIES[key] : ' '
+}
 
 // An HTML, XML or JSX tag on one line: <strong>, </p>, <br />, <dc:creator>.
 // It becomes one punctuation character, so it counts toward the 16 of the
@@ -258,7 +263,7 @@ const decode = (text) =>
           ? decoded(Number(decimal))
           : hex
             ? decoded(parseInt(hex, 16))
-            : (ENTITIES[name.toLowerCase()] ?? ' ')
+            : entity(name)
     )
     .replace(
       /\\(?:u\{([0-9a-f]{1,6})\}|u([0-9a-f]{4})|x([0-9a-f]{2})|[nrtfv0])/gi,
@@ -519,7 +524,9 @@ const approveAssets = (safe) => {
     })
     .filter(({ mode }) => FILE_MODES.includes(mode))
   const blobs = readObjects(entries.map(({ id }) => id))
-  const lock = {}
+  // Paths are keys, and a file may be named __proto__ or constructor, so
+  // the map has no prototype and every lookup is of its own keys
+  const lock = Object.create(null)
   entries.forEach(({ path }, i) => {
     if (isBinary(blobs[i].body)) lock[path] = sha256(blobs[i].body)
   })
@@ -528,11 +535,13 @@ const approveAssets = (safe) => {
     : {}
   const changes = []
   for (const [path, hash] of Object.entries(lock))
-    if (!(path in before)) changes.push(`added ${safe(path)} ${hash}`)
+    if (!Object.hasOwn(before, path))
+      changes.push(`added ${safe(path)} ${hash}`)
     else if (before[path] !== hash)
       changes.push(`changed ${safe(path)} ${before[path]} -> ${hash}`)
   for (const [path, hash] of Object.entries(before))
-    if (!(path in lock)) changes.push(`removed ${safe(path)} ${hash}`)
+    if (!Object.hasOwn(lock, path))
+      changes.push(`removed ${safe(path)} ${hash}`)
   if (!changes.length) {
     console.log(`leak-scan: no changes to ${ASSETS_LOCK}`)
     return

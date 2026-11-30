@@ -321,6 +321,16 @@ describe('leak scan', () => {
     expect(output).not.toContain('other.md')
   })
 
+  it('reads a named entity it does not know as a space', () => {
+    commit('docs: add notes', {
+      'known.html': 'Zebra&ensp;Crossing\n',
+      'object.html': 'Zebra&constructor;Crossing\n',
+    })
+    const { output } = scan()
+    expect(output).toContain('rule #1 in known.html:1')
+    expect(output).toContain('rule #1 in object.html:1')
+  })
+
   it('reads an escaped or doubled apostrophe and percent-encoded text', () => {
     const files = {
       'backslash.ts': "const place = 'Dinner at Heron\\'s Nest'\n",
@@ -859,6 +869,24 @@ describe('leak scan', () => {
         commit('feat: remove the icon')
 
         expect(approveNow()).toMatch(/no changes/)
+      })
+
+      it('handles files named like the properties of an object', () => {
+        const names = ['__proto__', 'constructor', 'toString']
+        write(Object.fromEntries(names.map((name) => [name, image(name)])))
+        const added = approveNow()
+        for (const name of names)
+          expect(added).toMatch(new RegExp(`added ${name} ${HASH}`))
+        expect(added).not.toContain('changed')
+        const lock = JSON.parse(
+          readFileSync(join(repo, 'assets.lock.json'), 'utf8')
+        )
+        expect(Object.keys(lock).sort()).toEqual(names)
+        commit('feat: add oddly named images')
+        expect(scan().status).toBe(0)
+
+        write({ toString: null })
+        expect(approveNow()).toMatch(new RegExp(`removed toString ${HASH}`))
       })
 
       it('redacts a path that matches a rule', () => {
