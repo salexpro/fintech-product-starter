@@ -1,7 +1,7 @@
 'use client'
 
 import { useMutation, useQueryClient } from '@tanstack/react-query'
-import { useId, useState, useSyncExternalStore } from 'react'
+import { useId, useRef, useState, useSyncExternalStore } from 'react'
 
 import {
   Button,
@@ -26,6 +26,7 @@ import { handleWriteConflict, type WriteConflict } from '~lib/api/conflict'
 import { errorMessage } from '~lib/api/errors'
 import { createIdempotencyKeys } from '~lib/api/idempotency'
 import { writePolicy } from '~lib/api/query-policy'
+import { useSubmitGuard } from '~lib/api/submit-guard'
 import { sendWrite } from '~lib/api/write'
 import { stepUpStore } from '~lib/auth/step-up-store'
 import { isStepUpCancelled } from '~lib/auth/step-up-ui'
@@ -102,6 +103,9 @@ function useRefusals(actions: Record<'release' | 'reject', HoldActionAnswer>) {
  * when it is still open. A business
  * refusal, such as a hold someone else decided a moment ago, shows its
  * reason and is not sent again.
+ *
+ * One decision is sent at a time: two clicks in one frame, on Release
+ * or on the dialog's Reject, send one request.
  */
 export function HoldActions({ hold }: { hold: Hold }) {
   const queryClient = useQueryClient()
@@ -111,6 +115,10 @@ export function HoldActions({ hold }: { hold: Hold }) {
   const [rejecting, setRejecting] = useState(false)
   const [note, setNote] = useState<HoldRejectNote | ''>('')
   const [rejectError, setRejectError] = useState<string | undefined>()
+  const { guard, inFlight } = useSubmitGuard()
+  // The rejection in flight, so a second confirm waits for its answer
+  // and the dialog closes only once the server has answered
+  const rejectInFlight = useRef<Promise<void> | undefined>(undefined)
   const [keys] = useState(() => ({
     release: createIdempotencyKeys<{ expectedVersion: number }>(),
     reject: createIdempotencyKeys<{
@@ -214,7 +222,7 @@ export function HoldActions({ hold }: { hold: Hold }) {
     }
   }
 
-  const onReject = async () => {
+  const sendReject = async () => {
     setNotice(null)
     if (!isHoldRejectNote(note)) {
       setRejectError('Choose why it is rejected.')
@@ -238,6 +246,15 @@ export function HoldActions({ hold }: { hold: Hold }) {
       setRejectError(errorMessage(error))
       throw error
     }
+  }
+
+  const onReject = () => {
+    rejectInFlight.current ??= guard(sendReject)
+      .then(() => undefined)
+      .finally(() => {
+        rejectInFlight.current = undefined
+      })
+    return rejectInFlight.current
   }
 
   return (
@@ -268,13 +285,13 @@ export function HoldActions({ hold }: { hold: Hold }) {
               loading={release.isPending}
               disabled={!hold.actions.release.allowed}
               aria-describedby={refusals.describedBy.release}
-              onClick={() => void onRelease()}
+              onClick={() => void guard(onRelease)}
             >
               Release
             </StepUpButton>
             <Button
               variant="outline"
-              disabled={!hold.actions.reject.allowed}
+              disabled={!hold.actions.reject.allowed || inFlight}
               aria-describedby={refusals.describedBy.reject}
               onClick={() => {
                 setNotice(null)

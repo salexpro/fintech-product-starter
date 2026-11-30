@@ -427,3 +427,54 @@ describe('HoldDetail: a decision that goes through', () => {
     expect(sent()).toEqual([])
   })
 })
+
+describe('HoldDetail: two clicks in one frame', () => {
+  const released: Hold = {
+    ...decidedElsewhere,
+    state: 'released',
+    decision: { ...decidedElsewhere.decision!, note: null, noteLabel: null },
+    actions: {
+      release: refused('HOLD_DECIDED', 'released'),
+      reject: refused('HOLD_DECIDED', 'released'),
+    },
+  }
+
+  it('sends one release', async () => {
+    // A fresh answer for every request: a body is read once
+    fetchMock.mockImplementation(async () => json(released))
+    // The kill switch is on, so the first click sends at once
+    renderDetail(openHold, me(['ops_reviewer'], false))
+
+    const button = releaseButton()
+    // Both before React renders again, as two fast clicks are
+    button.click()
+    button.click()
+
+    expect(
+      await screen.findByText('Released. The movement goes ahead.')
+    ).toBeVisible()
+    expect(sent()).toEqual([`POST /api/ops/v1/holds/${HOLD_ID}/release`])
+  })
+
+  it('sends one rejection', async () => {
+    fetchMock.mockImplementation(async () => json(decidedElsewhere))
+    renderDetail(openHold)
+    await userEvent.click(rejectButton())
+    const dialog = await screen.findByRole('dialog')
+    await userEvent.click(
+      within(dialog).getByRole('combobox', { name: /Why it is rejected/ })
+    )
+    await userEvent.click(
+      await screen.findByRole('option', { name: 'Suspected fraud' })
+    )
+
+    const confirm = within(dialog).getByRole('button', { name: 'Reject' })
+    confirm.click()
+    confirm.click()
+
+    expect(
+      await screen.findByText('Rejected. The money goes back to the customer.')
+    ).toBeVisible()
+    expect(sent()).toEqual([`POST /api/ops/v1/holds/${HOLD_ID}/reject`])
+  })
+})
