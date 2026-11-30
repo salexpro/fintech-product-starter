@@ -89,6 +89,20 @@ export function customerTimeline(
   )
 }
 
+/** Only the status the person is shown, as the overview card needs it. */
+export async function onboardingStatusOfCustomer(
+  db: Executor,
+  customer: Customer
+): Promise<OnboardingStatus> {
+  const latest = await latestApplicationOf(db, customer.id)
+  return onboardingStatusOf({
+    customer,
+    application: latest
+      ? { state: latest.state, retryAllowed: latest.retryAllowed }
+      : null,
+  })
+}
+
 /**
  * Everything the onboarding page needs: the status the person is
  * shown, their latest application and its timeline.
