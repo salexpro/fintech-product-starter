@@ -1,5 +1,5 @@
-import { and, eq } from 'drizzle-orm'
-import { afterAll, beforeAll, describe, expect, it } from 'vitest'
+import { and, eq, sql } from 'drizzle-orm'
+import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest'
 
 import { ROLES, type Role } from '~domain/authz/roles'
 import { HOLD_AGGREGATE } from '~domain/compliance/holds'
@@ -13,6 +13,7 @@ import type { Problem } from '~lib/api/problem'
 import type { components } from '~lib/api/schema.gen'
 import { setRoles } from '~server/authz/roles'
 import {
+  decideHold,
   findHold,
   lockHold,
   type ScreeningHold,
@@ -43,6 +44,28 @@ import { POST as rejectHold } from './[holdId]/reject/route'
 import { POST as releaseHold } from './[holdId]/release/route'
 import { GET as getHold } from './[holdId]/route'
 import { GET as listHolds } from './route'
+
+// readSnapshot as it is, with a way for a test to commit a change
+// after the read's snapshot was taken and before it reads anything
+const snapshot = vi.hoisted(() => ({
+  calls: 0,
+  before: undefined as (() => Promise<unknown>) | undefined,
+}))
+vi.mock('~server/db/snapshot', async (importOriginal) => {
+  const real = await importOriginal<typeof import('~server/db/snapshot')>()
+  const readSnapshot: typeof real.readSnapshot = (db, read) => {
+    snapshot.calls += 1
+    return real.readSnapshot(db, async (tx) => {
+      // The first statement fixes what the whole read sees
+      await tx.execute(sql`SELECT 1`)
+      const before = snapshot.before
+      snapshot.before = undefined
+      await before?.()
+      return read(tx)
+    })
+  }
+  return { ...real, readSnapshot }
+})
 
 // The hold routes of the ops console, called the way Next.js calls
 // them, on a real database, with real sessions and real step-up. Each
@@ -686,6 +709,40 @@ describe('two people deciding one hold at the same moment', () => {
 })
 
 describe('GET /api/ops/v1/holds/{holdId}', () => {
+  it('reads the hold and its moves at one moment, so they never disagree', async () => {
+    const reviewer = await person(['ops_reviewer'])
+    const hold = await openTestHold(t)
+    const calls = snapshot.calls
+    // Someone rejects the hold once the read has begun
+    snapshot.before = () =>
+      withTx(t.db, async (tx) =>
+        decideHold(tx, {
+          hold: (await lockHold(tx, hold.id))!,
+          action: 'reject',
+          note: 'OUTSIDE_POLICY',
+          actorId: 'user_morgan',
+          at: new Date(),
+        })
+      )
+    const read = () =>
+      call('getHold', { cookie: reviewer.cookie, params: { holdId: hold.id } })
+
+    const during = (await (await read()).json()) as Hold
+
+    expect(snapshot.calls).toBe(calls + 1)
+    expect(snapshot.before).toBeUndefined()
+    // The hold as it was when the read began, with the moves it had then
+    expect(during).toMatchObject({ state: 'open', version: 1, decision: null })
+    expect(during.timeline.map((step) => step.state)).toEqual(['open'])
+
+    const after = (await (await read()).json()) as Hold
+    expect(after).toMatchObject({ state: 'rejected', version: 2 })
+    expect(after.timeline.map((step) => step.state)).toEqual([
+      'open',
+      'rejected',
+    ])
+  })
+
   it('shows the snapshot, the customer, the moves and the gate for the caller', async () => {
     const jordan = await person(['customer'])
     const customer = (await customerOfUser(t.db, jordan.id))!

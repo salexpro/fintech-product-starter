@@ -212,6 +212,10 @@ async function usersOf(
  * Everything the detail screen shows of a hold: the movement as it was
  * screened, the customer, the moves in words for ops, and for each
  * action whether this viewer may take it now.
+ *
+ * It reads the customer and the moves after the hold. Pass a
+ * transaction that sees one moment: readSnapshot for a read, or the
+ * transaction of a decision that holds the row's lock.
  */
 export async function holdView(
   db: Executor,
