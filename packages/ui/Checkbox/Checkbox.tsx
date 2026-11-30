@@ -11,7 +11,10 @@ export interface CheckboxProps extends ComponentProps<
 > {
   /** Visible label. Without one, pass aria-label. */
   label?: ReactNode
-  /** Smaller text under the label. */
+  /**
+   * Smaller text under the label. Shown only with a label. It describes
+   * the checkbox, after any aria-describedby of the caller's own.
+   */
   description?: ReactNode
 }
 
@@ -20,16 +23,21 @@ export function Checkbox({
   description,
   id,
   className,
+  'aria-describedby': describedBy,
   ...props
 }: CheckboxProps) {
   const generatedId = useId()
   const checkboxId = id ?? generatedId
-  const descriptionId = description ? `${checkboxId}-description` : undefined
+  // Only when the description is shown, so the id always points at it
+  const descriptionId =
+    label && description ? `${checkboxId}-description` : undefined
 
   const box = (
     <CheckboxPrimitive.Root
       id={checkboxId}
-      aria-describedby={descriptionId}
+      aria-describedby={
+        [describedBy, descriptionId].filter(Boolean).join(' ') || undefined
+      }
       className={cn(
         'peer mt-0.5 grid size-4.5 shrink-0 cursor-pointer place-items-center rounded-[0.3125rem] border border-border-strong bg-surface text-fg-on-brand',
         'transition-colors duration-(--duration-fast) ease-standard',

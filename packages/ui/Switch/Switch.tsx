@@ -10,6 +10,10 @@ export interface SwitchProps extends ComponentProps<
 > {
   /** Visible label, shown before the switch. Without one, pass aria-label. */
   label?: ReactNode
+  /**
+   * Smaller text under the label. Shown only with a label. It describes
+   * the switch, after any aria-describedby of the caller's own.
+   */
   description?: ReactNode
 }
 
@@ -18,16 +22,21 @@ export function Switch({
   description,
   id,
   className,
+  'aria-describedby': describedBy,
   ...props
 }: SwitchProps) {
   const generatedId = useId()
   const switchId = id ?? generatedId
-  const descriptionId = description ? `${switchId}-description` : undefined
+  // Only when the description is shown, so the id always points at it
+  const descriptionId =
+    label && description ? `${switchId}-description` : undefined
 
   const control = (
     <SwitchPrimitive.Root
       id={switchId}
-      aria-describedby={descriptionId}
+      aria-describedby={
+        [describedBy, descriptionId].filter(Boolean).join(' ') || undefined
+      }
       className={cn(
         'peer inline-flex h-6 w-10 shrink-0 cursor-pointer items-center rounded-pill border-2 border-transparent bg-border-strong',
         'transition-colors duration-(--duration-fast) ease-standard',
