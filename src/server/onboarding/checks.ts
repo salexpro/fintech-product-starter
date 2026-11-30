@@ -2,7 +2,7 @@ import 'server-only'
 
 import {
   APPLICATION_REASONS,
-  CHECK_DEADLINE_MS,
+  isPastCheckDeadline,
   isPolledApplication,
   nextCheckDelayMs,
 } from '~domain/onboarding/application'
@@ -68,6 +68,31 @@ async function giveUp(
       decidedAt: now,
     },
     reason: code,
+    actor: system,
+  })
+}
+
+/**
+ * Closes an application whose check has passed the seven-day deadline
+ * without a final answer: the net under a provider that never answers.
+ * It ends as expired, so the person may start again. The handler that
+ * polls applies it, and so does the sweeper, which also reaches an
+ * application whose poll is not handled.
+ */
+export async function closeOverdueCheck(
+  tx: Tx,
+  application: Application,
+  now: Date
+) {
+  await moveApplication(tx, application, {
+    to: 'expired',
+    changes: {
+      nextAttemptAt: null,
+      attempt: 0,
+      outcomeReason: APPLICATION_REASONS.check_timed_out,
+      decidedAt: now,
+    },
+    reason: APPLICATION_REASONS.check_timed_out,
     actor: system,
   })
 }
@@ -144,21 +169,8 @@ async function applyResult(
   const stop = { nextAttemptAt: null, attempt: 0 }
   switch (result.status) {
     case 'pending': {
-      if (
-        now.getTime() - (application.submittedAt ?? now).getTime() >=
-        CHECK_DEADLINE_MS
-      ) {
-        // The net under a provider that never answers
-        await moveApplication(tx, application, {
-          to: 'expired',
-          changes: {
-            ...stop,
-            outcomeReason: APPLICATION_REASONS.check_timed_out,
-            decidedAt: now,
-          },
-          reason: APPLICATION_REASONS.check_timed_out,
-          actor: system,
-        })
+      if (isPastCheckDeadline(application.submittedAt, now)) {
+        await closeOverdueCheck(tx, application, now)
         return
       }
       // The person is done and the provider is deciding. Ask often

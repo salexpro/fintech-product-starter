@@ -157,10 +157,18 @@ polls GET      ->  approved
    the outbox's lock on the application. It asks every 3 seconds at
    first, then every 15, then every minute, and starts fast again once
    the person has finished their part.
-4. **The decision.** An approval moves the application and calls
+4. **The deadline.** Seven days after a sending, the flow stops asking.
+   The sweeper keeps that deadline itself: a due application sent
+   longer ago is closed as `expired` with `CHECK_TIMED_OUT` in the
+   sweeper's own transaction, and no poll is queued. The sweeper leaves
+   an application alone while one of its outbox events is unfinished.
+   One that is past the deadline that way waits for a person and is
+   counted in the run's `stuck` (see the
+   [runbook on stuck background work](../runbooks/stuck-background-work.md)).
+5. **The decision.** An approval moves the application and calls
    `verifyCustomer` in the same transaction, so what the customer may do
    changes with the state and never before or after it.
-5. **Reading.** `GET /api/v1/onboarding` returns the status, the latest
+6. **Reading.** `GET /api/v1/onboarding` returns the status, the latest
    application and its timeline, and kicks background work while the
    application waits for it. The page asks again while the status is
    one that someone else can change, and stops once it is not.
