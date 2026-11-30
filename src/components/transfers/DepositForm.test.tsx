@@ -49,7 +49,7 @@ describe('DepositForm', () => {
     await user.click(submit())
 
     expect(await screen.findByRole('alert')).toHaveTextContent(
-      'The smallest deposit is 1.00 USD.'
+      'The smallest deposit is $1.00.'
     )
     expect(await sent()).toEqual([])
   })

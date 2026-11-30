@@ -68,13 +68,24 @@ describe('WithdrawForm', () => {
     expect(screen.getByText(/379\.50/)).toBeInTheDocument()
   })
 
+  it('says the limits of one withdrawal before any is broken', async () => {
+    renderWith(<WithdrawForm onCreated={vi.fn()} />, seededClient())
+    expect(screen.getByLabelText('Amount')).toHaveAccessibleDescription(
+      /From \$1\.00 to \$10,000\.00 per withdrawal\./
+    )
+    await userEvent.click(screen.getByRole('radio', { name: /To an address/ }))
+    expect(screen.getByLabelText('Amount')).toHaveAccessibleDescription(
+      /From 1\.00 ACUSD to 10,000\.00 ACUSD per withdrawal\./
+    )
+  })
+
   it('checks the form first, and asks for no code when it is wrong', async () => {
     renderWith(<WithdrawForm onCreated={vi.fn()} />, seededClient())
     const user = await fillTransfer('10000.01')
     await user.click(submit())
 
     expect(await screen.findByRole('alert')).toHaveTextContent(
-      'The largest withdrawal is 10000.00 USD.'
+      'The largest withdrawal is $10,000.00.'
     )
     expect(prompt).not.toHaveBeenCalled()
     expect(withdrawals()).toEqual([])
@@ -299,7 +310,7 @@ describe('WithdrawForm, to an address', () => {
     expect(await screen.findAllByRole('alert')).toEqual(
       expect.arrayContaining([
         expect.objectContaining({
-          textContent: 'The smallest withdrawal is 1.000000 ACUSD.',
+          textContent: 'The smallest withdrawal is 1.00 ACUSD.',
         }),
       ])
     )

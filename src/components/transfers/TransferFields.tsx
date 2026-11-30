@@ -13,6 +13,7 @@ import {
 } from '@acme/ui'
 import { ASSETS } from '~domain/money/assets'
 import { describeFundingSource } from '~domain/transfers/funding-sources'
+import { limitsHint } from '~domain/transfers/limits'
 import type { TransferKind } from '~domain/transfers/transfer'
 import { errorMessage } from '~lib/api/errors'
 
@@ -59,6 +60,7 @@ export function TransferFields({
     <div className="flex flex-col gap-5">
       <Field
         label="Amount"
+        hint={limitsHint(kind, 'USD')}
         error={
           errors.amount ? <span role="alert">{errors.amount}</span> : undefined
         }

@@ -13,6 +13,7 @@ import {
 } from '@acme/ui'
 import { ASSETS } from '~domain/money/assets'
 import { describeDestination } from '~domain/transfers/destinations'
+import { limitsHint } from '~domain/transfers/limits'
 import { errorMessage } from '~lib/api/errors'
 
 import { destinationsQueryOptions } from './transfer-queries'
@@ -62,6 +63,7 @@ export function AddressFields({
     <div className="flex flex-col gap-5">
       <Field
         label="Amount"
+        hint={limitsHint('withdrawal', 'ACUSD')}
         error={
           errors.amount ? <span role="alert">{errors.amount}</span> : undefined
         }

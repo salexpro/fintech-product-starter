@@ -108,7 +108,7 @@ describe('the limits of a send to an address', () => {
     expect(checkTransferAmount('withdrawal', 'ACUSD', 999999n)).toEqual({
       ok: false,
       code: 'TOO_SMALL',
-      message: 'The smallest withdrawal is 1.000000 ACUSD.',
+      message: 'The smallest withdrawal is 1.00 ACUSD.',
     })
   })
 })

@@ -316,9 +316,7 @@ describe('POST /api/v1/deposits', () => {
     })
     expect(await problemOf(tooSmall)).toMatchObject({
       code: 'VALIDATION_FAILED',
-      errors: [
-        { path: 'amount', message: 'The smallest deposit is 1.00 USD.' },
-      ],
+      errors: [{ path: 'amount', message: 'The smallest deposit is $1.00.' }],
     })
     const unknown = await deposit(jordan, {
       amount: '10.00',

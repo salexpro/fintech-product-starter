@@ -880,7 +880,7 @@ describe('a withdrawal', () => {
     await expect(withdraw(customer.id, 10_000_01n)).rejects.toMatchObject({
       status: 422,
       errors: [
-        { path: 'amount', message: 'The largest withdrawal is 10000.00 USD.' },
+        { path: 'amount', message: 'The largest withdrawal is $10,000.00.' },
       ],
     })
     await expect(
