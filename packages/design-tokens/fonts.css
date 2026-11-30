@@ -29,9 +29,13 @@
  * An unlayered rule wins over layered ones, so a font utility on <html>
  * itself has no effect. On any element below it, utilities work as
  * usual.
+ *
+ * The fallback is for a page that loads this file without the theme:
+ * with no --font-sans the declaration would be invalid, and being
+ * unlayered it would still beat the reset's own font stack.
  */
 html {
-  font-family: var(--font-sans);
+  font-family: var(--font-sans, ui-sans-serif, system-ui, sans-serif);
 }
 
 @layer base {
