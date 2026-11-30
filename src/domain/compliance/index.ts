@@ -1,3 +1,4 @@
+export * from './gate'
 export * from './hold-copy'
 export * from './holds'
 export * from './rules'

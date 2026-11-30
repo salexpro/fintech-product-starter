@@ -1567,7 +1567,13 @@
       },
       "Permission": {
         "type": "string",
-        "enum": ["ops:console:access", "ops:users:read", "ops:roles:assign"],
+        "enum": [
+          "ops:console:access",
+          "ops:users:read",
+          "ops:roles:assign",
+          "ops:holds:read",
+          "ops:holds:decide"
+        ],
         "description": "Something a role allows, as area:thing:verb."
       },
       "Capabilities": {

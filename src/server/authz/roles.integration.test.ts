@@ -100,7 +100,13 @@ describe('reading roles', () => {
     await set('u_access', ['ops_admin'])
     expect(await accessOf(t.db, 'u_access')).toEqual({
       roles: ['ops_admin'],
-      permissions: ['ops:console:access', 'ops:users:read', 'ops:roles:assign'],
+      permissions: [
+        'ops:console:access',
+        'ops:users:read',
+        'ops:roles:assign',
+        'ops:holds:read',
+        'ops:holds:decide',
+      ],
     })
   })
 
