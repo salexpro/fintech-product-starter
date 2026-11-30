@@ -54,6 +54,8 @@ export const AUDIT_ACTIONS = [
   'auth.step_up.failed',
   'auth.step_up.verified',
   'authz.roles.changed',
+  'customers.customer.status_changed',
+  'customers.customer.verified',
   'ledger.account.opened',
   'ledger.journal.posted',
   'ledger.journal.reverted',
@@ -66,6 +68,7 @@ export type AuditAction = (typeof AUDIT_ACTIONS)[number]
 /** The kind of record the action touched. */
 export const AUDIT_ENTITY_TYPES = [
   'api_operation',
+  'customer',
   'ledger_account',
   'ledger_journal',
   'outbox_event',

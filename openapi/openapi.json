@@ -1495,6 +1495,7 @@
               "ACCOUNT_RESTRICTED",
               "IDENTITY_NOT_VERIFIED",
               "SECOND_FACTOR_REQUIRED",
+              "CUSTOMER_CLOSED",
               "ROLE_CHANGE_OWN_ADMIN"
             ],
             "description": "Stable and machine readable. Branch on this."

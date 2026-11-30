@@ -28,8 +28,9 @@ let count = 0
  * needs. For a user who already has one, such as someone given the
  * customer role, it puts that record in the given state.
  *
- * It writes `verified_at` and `status` straight to the row. In the app
- * those are set by the identity checks and by staff.
+ * It writes `verified_at` and `status` straight to the row, so a test
+ * can start from any state. In the app they change through
+ * verifyCustomer and setCustomerStatus, which also write audit rows.
  */
 export async function createTestCustomer(
   t: TestDb,

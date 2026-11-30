@@ -315,6 +315,7 @@ export interface components {
         | 'ACCOUNT_RESTRICTED'
         | 'IDENTITY_NOT_VERIFIED'
         | 'SECOND_FACTOR_REQUIRED'
+        | 'CUSTOMER_CLOSED'
         | 'ROLE_CHANGE_OWN_ADMIN'
       /** @description What went wrong, for a person to read. */
       detail?: string
