@@ -123,10 +123,20 @@ Run it locally (see the quickstart), then:
 4. As Morgan Diaz, open `/ops/users` and change a role. It asks for a
    code before anything is sent, and the change lands in the audit log.
 
-As Jordan Lee, `/app` shows your balances. They are empty until the
-flows arrive: transfers, conversions and orders get their API and
-screens in the next versions. As Morgan Diaz, the same page says that a
-member of staff has no customer account.
+As Jordan Lee, `/app` shows your balances. They are empty until money
+comes in, and the flows that bring it in (transfers, conversions and
+orders) get their API and screens in the next versions. Until then,
+give a persona a balance by hand:
+
+```bash
+pnpm persona:fund jordan 250.00        # 250 dollars, settled
+pnpm persona:fund jordan 50 ACUSD      # 50 ACUSD, minted from 50 dollars
+```
+
+This posts ledger entries with no transfer behind them: no transfer
+row, no screening and no provider. It is for a local database only, and
+refuses to run in production. As Morgan Diaz, `/app` says that a member
+of staff has no customer account.
 
 ### Demo users
 
@@ -258,6 +268,7 @@ tests are real: users sign in through the auth endpoints.
 | `pnpm db:seed`          | Writes reference data and demo users. Safe to rerun  |
 | `pnpm db:studio`        | Opens Drizzle Studio on the database                 |
 | `pnpm persona:code`     | Prints a demo user's current authenticator code      |
+| `pnpm persona:fund`     | Gives a demo customer a balance. Local use only      |
 | `pnpm api:generate`     | Writes the OpenAPI document and the client types     |
 | `pnpm api:check`        | Fails when those files do not match the contracts    |
 | `pnpm format`           | Formats the code with Prettier                       |
