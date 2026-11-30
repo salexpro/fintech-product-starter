@@ -137,7 +137,7 @@ export const getOnboardingContract = defineContract({
   path: '/api/v1/onboarding',
   summary: 'Where the caller stands with identity verification',
   description:
-    'The status the person is shown, their latest application and its timeline. A verified customer is `approved`, with or without an application. While the provider or the background work has the next step, ask again every few seconds: the status changes by itself.',
+    'The status the person is shown, their latest application and its timeline. A verified customer is `approved`, with or without an application. While the provider, the background work or a reviewer has the next step, ask again: the status changes by itself. Ask often just after the last step of the timeline and less often the longer nothing happens.',
   tag: 'Onboarding',
   auth: 'session',
   permission: null,

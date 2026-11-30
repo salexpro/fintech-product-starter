@@ -127,4 +127,44 @@ describe('OnboardingFlow', () => {
     )
     await vi.waitFor(() => expect(announced()).toBe('Your answers were sent.'))
   })
+
+  it('keeps what it knows when a poll fails, and says so in a small notice', async () => {
+    const client = new QueryClient({
+      defaultOptions: { queries: { retry: false } },
+    })
+    render(
+      <QueryClientProvider client={client}>
+        <OnboardingFlow
+          name="Sam Patel"
+          initial={viewOf('being_checked', 'checking')}
+        />
+      </QueryClientProvider>
+    )
+    fetchMock.mockImplementation(() =>
+      Promise.resolve(
+        new Response(
+          JSON.stringify({
+            type: 'about:blank',
+            title: 'Service Unavailable',
+            status: 503,
+            code: 'SERVICE_UNAVAILABLE',
+            detail: 'Try again later.',
+          }),
+          {
+            status: 503,
+            headers: { 'content-type': 'application/problem+json' },
+          }
+        )
+      )
+    )
+    await act(() => client.refetchQueries({ queryKey: onboardingQueryKey }))
+
+    expect(
+      await screen.findByText(/could not check for news/)
+    ).toBeInTheDocument()
+    // The card still says where the person stood
+    expect(
+      screen.getByRole('heading', { name: 'We are checking your details' })
+    ).toBeInTheDocument()
+  })
 })

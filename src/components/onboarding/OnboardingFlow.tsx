@@ -15,13 +15,14 @@ import { capabilitiesQueryKey } from '~components/auth/use-capabilities'
 import type { InfoRequest } from '~domain/onboarding/answers'
 import {
   ONBOARDING_STATUS_COPY,
-  onboardingPollMs,
   upcomingApplicationSteps,
 } from '~domain/onboarding/status'
+import { stopOnClientError } from '~lib/api/polling'
 
 import {
   onboardingQueryKey,
   onboardingQueryOptions,
+  onboardingRefetchInterval,
   type OnboardingData,
 } from './onboarding-query'
 import { OnboardingForm } from './OnboardingForm'
@@ -65,22 +66,26 @@ export interface OnboardingFlowProps {
  * step is theirs, and what has happened so far.
  *
  * While the provider, the background work or a reviewer has the next
- * step, it asks the server again every few seconds and stops once the
- * status is one only the person can change. It shows only what the
- * server said: a send shows "being checked" because the server
- * answered that, and an approval shows once the server has made it.
+ * step, it asks the server again by itself, less often the longer
+ * nothing happens, and stops once the status is one only the person
+ * can change. It shows only what the server said: a send shows "being
+ * checked" because the server answered that, and an approval shows
+ * once the server has made it. A poll that fails keeps what the page
+ * knows on screen, with a small notice.
  */
 export function OnboardingFlow({ name, initial }: OnboardingFlowProps) {
   const queryClient = useQueryClient()
-  const { data: view = initial } = useQuery({
+  const query = useQuery({
     ...onboardingQueryOptions,
     initialData: initial,
-    refetchInterval: (query) =>
-      onboardingPollMs(
-        query.state.data?.status,
-        query.state.data?.application?.state
-      ),
+    refetchInterval: (current) =>
+      onboardingRefetchInterval({
+        data: current.state.data,
+        error: current.state.error,
+      }),
   })
+  // Never without data: the page starts from the server's answer
+  const view = query.data ?? initial
   const [startingAgain, setStartingAgain] = useState(false)
   // What the page's live region reads out. One region, always on the
   // page, whose text is replaced: a region that appears with its text
@@ -117,6 +122,13 @@ export function OnboardingFlow({ name, initial }: OnboardingFlowProps) {
 
   return (
     <div className="flex flex-col gap-4">
+      {query.isError && (
+        <p className="text-caption text-fg-muted">
+          {stopOnClientError(query.error)
+            ? 'This page could not check for news and has stopped. Reload it to see where you stand.'
+            : 'This page could not check for news just now. It tries again by itself.'}
+        </p>
+      )}
       <OnboardingStatusCard
         view={view}
         formShown={showForm}

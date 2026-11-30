@@ -180,25 +180,24 @@ export const ONBOARDING_STATUS_COPY: Record<
 }
 
 /**
- * How often the page asks the server again, in milliseconds, or false
- * to stop. It asks while something other than the person can move the
- * application on. In every other status the next change is the
- * person's own, or there is none.
+ * Whether something other than the person can move the application on
+ * from here: the provider, the background work or a reviewer. The page
+ * then asks the server again by itself, less often the longer nothing
+ * happens (pollInterval in src/lib/api/polling.ts). In every other
+ * status the next change is the person's own, or there is none.
  */
-export function onboardingPollMs(
+export function onboardingMovesByItself(
   status: OnboardingStatus | undefined,
   state: ApplicationState | undefined
-): number | false {
-  if (status === undefined) return false
+): boolean {
   switch (status) {
     case 'being_checked':
-      return 3_000
-    case 'in_progress':
-      // A draft only changes when the person changes it
-      return state === 'hosted_check' ? 3_000 : false
     case 'with_reviewer':
-      // A person decides this, in their own time
-      return 20_000
+      return true
+    case 'in_progress':
+      // A draft only changes when the person changes it. An open check
+      // changes when they finish it on the provider's page.
+      return state === 'hosted_check'
     default:
       return false
   }

@@ -102,13 +102,22 @@ is.
 | -------------------- | --------------------------------------------- | -------------------------------- | ----------------------- |
 | `not_started`        | No application yet                            | Start                            | No                      |
 | `in_progress`        | A draft, or a check that waits for the person | Continue: the form, or the check | While the check is open |
-| `being_checked`      | Sent, and the provider has the next step      | Nothing                          | Every 3 seconds         |
+| `being_checked`      | Sent, and the provider has the next step      | Nothing                          | Yes                     |
 | `more_needed`        | The check asked one more question             | Answer it and send again         | No                      |
-| `with_reviewer`      | A member of staff decides                     | Nothing                          | Every 20 seconds        |
+| `with_reviewer`      | A member of staff decides                     | Nothing                          | Yes                     |
 | `approved`           | Verified                                      | Everything                       | No                      |
 | `declined_can_retry` | Declined, and a new application may follow    | Start again                      | No                      |
 | `declined_final`     | Declined for good                             | Nothing                          | No                      |
 | `expired`            | The check was not finished in time            | Start again                      | No                      |
+
+Where the page asks again, it asks every 2 seconds for the first
+minute after the last step of the timeline, then every 30 seconds until
+ten minutes, then once a minute (`pollInterval` in
+`src/lib/api/polling.ts`), and also when the person comes back to the
+tab. A review that takes days costs one request a minute per open tab.
+It stops on an answer that asking again would not change, such as a
+session that ended, and a poll that fails keeps the card on screen with
+a small notice.
 
 The words for each are in `ONBOARDING_STATUS_COPY`. The reason for a
 decline is shown only when it is one the person may hear

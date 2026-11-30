@@ -17,7 +17,7 @@ import {
 } from '~domain/onboarding/application'
 import {
   ONBOARDING_STATUS_COPY,
-  onboardingPollMs,
+  onboardingMovesByItself,
   type OnboardingStatus,
   type OnboardingTone,
 } from '~domain/onboarding/status'
@@ -70,7 +70,7 @@ export function OnboardingStatusCard({
   const copy = ONBOARDING_STATUS_COPY[view.status]
   const application = view.application
   const waiting =
-    onboardingPollMs(view.status, application?.state) !== false &&
+    onboardingMovesByItself(view.status, application?.state) &&
     !application?.checkUrl
   const reason = application?.declineReason as CustomerDeclineReason | null
 

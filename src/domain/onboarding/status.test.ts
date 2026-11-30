@@ -8,7 +8,7 @@ import {
   ONBOARDING_ACTIONS,
   ONBOARDING_STATUS_COPY,
   ONBOARDING_STATUSES,
-  onboardingPollMs,
+  onboardingMovesByItself,
   onboardingStatusOf,
   upcomingApplicationSteps,
   type OnboardingStatus,
@@ -212,22 +212,19 @@ describe('the copy for each status', () => {
   })
 })
 
-describe('onboardingPollMs', () => {
-  it('asks often while the provider is at work', () => {
-    expect(onboardingPollMs('being_checked', 'submitted')).toBe(3_000)
-    expect(onboardingPollMs('being_checked', 'checking')).toBe(3_000)
+describe('onboardingMovesByItself', () => {
+  it('is true while the provider, the background work or a reviewer has the next step', () => {
+    expect(onboardingMovesByItself('being_checked', 'submitted')).toBe(true)
+    expect(onboardingMovesByItself('being_checked', 'checking')).toBe(true)
+    expect(onboardingMovesByItself('with_reviewer', 'in_review')).toBe(true)
   })
 
-  it('asks while the check is open on another page, and not over a draft', () => {
-    expect(onboardingPollMs('in_progress', 'hosted_check')).toBe(3_000)
-    expect(onboardingPollMs('in_progress', 'draft')).toBe(false)
+  it('is true while the check is open on another page, and not over a draft', () => {
+    expect(onboardingMovesByItself('in_progress', 'hosted_check')).toBe(true)
+    expect(onboardingMovesByItself('in_progress', 'draft')).toBe(false)
   })
 
-  it('asks now and then while a reviewer decides', () => {
-    expect(onboardingPollMs('with_reviewer', 'in_review')).toBe(20_000)
-  })
-
-  it('stops when the next move is the person’s, or there is none', () => {
+  it('is false when the next move is the person’s, or there is none', () => {
     for (const status of [
       'not_started',
       'more_needed',
@@ -236,9 +233,9 @@ describe('onboardingPollMs', () => {
       'declined_final',
       'expired',
     ] as const) {
-      expect(onboardingPollMs(status, undefined)).toBe(false)
+      expect(onboardingMovesByItself(status, undefined)).toBe(false)
     }
-    expect(onboardingPollMs(undefined, undefined)).toBe(false)
+    expect(onboardingMovesByItself(undefined, undefined)).toBe(false)
   })
 })
 
