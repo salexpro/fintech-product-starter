@@ -105,6 +105,12 @@ A return reverts what the ledger holds for the transfer, last journal
 first, in one savepoint. What was posted is read from the ledger, not
 guessed from the state.
 
+The bank's reason is mapped to a code the app knows before it is
+stored, `RETURNED_BY_BANK` unless it is one of the app's own, and the
+bank's words go in the `detail` of the move for staff
+([rails](../providers/rails.md#the-port)). A bank's own return code,
+such as `R01-NSF`, never stops the return from being booked.
+
 A return after settlement takes money out of the customer's available
 balance. If the customer has spent it, the ledger refuses: a customer
 balance never goes below zero. Then the transfer is parked with the
@@ -127,12 +133,14 @@ keep a customer waiting with no one watching. The lane has three exits:
 3. **After 40 status checks without an answer** the transfer is parked
    with `STATUS_CHECKS_EXHAUSTED`.
 
-Under those, a transfer still under way whose event died for any other
-reason stays where it is. The status sweeper leaves a transfer alone
-while an event of it is unfinished, and counts one held back by a dead
-event as `stuck` in the run's result, so the tick and the runbook show
-it. Once a person requeues the event, the transfer goes on from where
-it stopped
+Under those, a transfer whose event died for any other reason stays
+where it is. The status sweeper leaves a transfer alone while an event
+of it is unfinished, and counts one held back by a dead event as
+`stuck` in the run's result, so the tick and the runbook show it. That
+holds for a transfer still under way, and for a settled one still
+watched for a return: its checks stop with the dead event, so it is
+counted until the event is requeued. Once a person requeues the event,
+the transfer goes on from where it stopped
 ([runbook](../runbooks/stuck-background-work.md)).
 
 Nothing is undone when a transfer is parked. The bank may still act on

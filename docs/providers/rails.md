@@ -27,9 +27,17 @@ interface RailsPort {
   event that makes the call as the key, so a call repeated after a
   crash gets the first answer and moves no money twice.
 - **`getTransfer`** says where a transfer stands: `pending`, `settled`,
-  `returned` or `failed`, with a reason code for the last two. The app
-  asks it again and again, because nothing calls the app back in this
-  phase.
+  `returned` or `failed`, with a reason for the last two. The app asks
+  it again and again, because nothing calls the app back in this phase.
+- **The reason** is whatever the bank says: one of the app's codes, a
+  bank's own return code such as `R01-NSF`, or words. The app never
+  stores it as it comes. `reasonFromProvider` in
+  `src/domain/transfers/reasons.ts` maps it to a code the app knows,
+  `RETURNED_BY_BANK` for a return and `PROVIDER_FAILED` for a failure
+  unless it is one of the app's own, and the bank's words go in the
+  `detail` of the move as `providerReason`, for staff. A reason that
+  is not a code would otherwise fail the CHECKs on the reason columns,
+  and the return would never be booked.
 - **Failures** are a `ProviderError`. An outage is retryable. A refusal
   that will not change is not, and has the code `PROVIDER_REJECTED`.
   The message is for the log and is never shown to a customer.

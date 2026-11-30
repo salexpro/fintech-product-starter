@@ -10,7 +10,7 @@ import {
   TRANSFER_EVENTS,
   transferClearedEvent,
 } from '~domain/transfers/events'
-import { TRANSFER_REASONS } from '~domain/transfers/reasons'
+import { reasonFromProvider, TRANSFER_REASONS } from '~domain/transfers/reasons'
 import {
   MAX_STATUS_CHECKS,
   RETURN_WATCH_SECONDS,
@@ -319,6 +319,10 @@ export async function onScreeningRejected(
   })
 }
 
+/** The provider's own words about a return or failure, for staff. */
+const providerDetail = (providerReason: string | null) =>
+  providerReason === null ? undefined : { providerReason }
+
 /**
  * `transfer.status_due`: asks the provider where the transfer stands
  * and acts on the answer.
@@ -327,7 +331,8 @@ export async function onScreeningRejected(
  *   After MAX_STATUS_CHECKS the transfer is parked.
  * - Settled: the journal is posted and the transfer is settled.
  * - Returned or failed: what was posted is undone and the transfer
- *   ends.
+ *   ends. The provider's reason is mapped to a code of the product
+ *   first (reasonFromProvider), and its own words go in the detail.
  *
  * A settled bank transfer is asked about for a while longer, because a
  * bank can send it back. Once RETURN_WATCH_SECONDS have passed the
@@ -396,8 +401,13 @@ export const onStatusDue: TransferHandler = async (tx, event, run) => {
       return
     }
     case 'returned': {
+      const { reason, providerReason } = reasonFromProvider(
+        'returned',
+        status.reason
+      )
       await returnTransfer(tx, transfer, {
-        reason: status.reason ?? TRANSFER_REASONS.returned_by_bank,
+        reason,
+        detail: providerDetail(providerReason),
         now,
       })
       return
@@ -409,9 +419,14 @@ export const onStatusDue: TransferHandler = async (tx, event, run) => {
         await stopAsking(tx, transfer)
         return
       }
+      const { reason, providerReason } = reasonFromProvider(
+        'failed',
+        status.reason
+      )
       await failTransfer(tx, transfer, {
         to: 'failed',
-        reason: status.reason ?? TRANSFER_REASONS.provider_failed,
+        reason,
+        detail: providerDetail(providerReason),
         now,
       })
     }

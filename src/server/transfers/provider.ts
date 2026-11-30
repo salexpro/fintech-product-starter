@@ -25,7 +25,10 @@ export interface TransferProvider {
 
 export interface TransferProviderStatus {
   status: 'pending' | 'settled' | 'returned' | 'failed'
-  /** Why, for `returned` and `failed`, as a reason code. */
+  /**
+   * Why, for `returned` and `failed`, as the provider says it. Not yet
+   * a reason code: the handler maps it (reasonFromProvider).
+   */
   reason?: string
 }
 

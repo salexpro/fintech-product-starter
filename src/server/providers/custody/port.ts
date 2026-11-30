@@ -38,7 +38,11 @@ export interface CustodySend {
   /** The id of the send on the network. */
   reference: string
   status: CustodyStatus
-  /** Why, for a failed send, as a reason code. Never shown to a customer. */
+  /**
+   * Why, for a failed send, as the custodian puts it. The app maps it
+   * to a reason code of its own before it stores anything, as for a
+   * bank (reasonFromProvider). Never shown to a customer.
+   */
   reason?: string
 }
 

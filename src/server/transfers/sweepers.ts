@@ -1,6 +1,16 @@
 import 'server-only'
 
-import { and, asc, count, eq, inArray, lte, sql } from 'drizzle-orm'
+import {
+  and,
+  asc,
+  count,
+  eq,
+  inArray,
+  isNotNull,
+  lte,
+  or,
+  sql,
+} from 'drizzle-orm'
 
 import { statusDueEvent } from '~domain/transfers/events'
 import {
@@ -38,9 +48,10 @@ const BATCH = 20
  *
  * A transfer with an outbox event that is not done yet is left alone
  * (noUnfinishedEvent): its next check would only queue behind that
- * event. One still under way whose event is dead waits for a person to
- * requeue the event, and is counted in `stuck` until then. Nothing of
- * it is changed here.
+ * event. This holds for a settled transfer watched for a return as for
+ * one still under way. Either one whose event is dead waits for a
+ * person to requeue the event, and is counted in `stuck` until then
+ * (stuckTransfers). Nothing of it is changed here.
  */
 export const transferStatusSweeper: Sweeper = {
   name: 'transfers.status_checks',
@@ -93,9 +104,14 @@ export const transferStatusSweeper: Sweeper = {
 }
 
 /**
- * The transfers still under way that a dead outbox event holds back.
- * Nothing moves them until a person requeues that event (see the
- * runbook on stuck background work), so the run counts them as stuck.
+ * The transfers that a dead outbox event holds back. Nothing moves them
+ * until a person requeues that event (see the runbook on stuck
+ * background work), so the run counts them as stuck:
+ *
+ * - one still under way, which background work would move on by itself,
+ * - a settled bank transfer still watched for a return. Its checks
+ *   stop with the dead event, and a return the bank sends meanwhile
+ *   would not be booked.
  */
 export async function stuckTransfers(db: Executor): Promise<number> {
   const [row] = await db
@@ -103,7 +119,13 @@ export async function stuckTransfers(db: Executor): Promise<number> {
     .from(transfers)
     .where(
       and(
-        inArray(transfers.state, [...IN_FLIGHT_STATES]),
+        or(
+          inArray(transfers.state, [...IN_FLIGHT_STATES]),
+          and(
+            eq(transfers.state, 'settled'),
+            isNotNull(transfers.nextAttemptAt)
+          )
+        ),
         sql`exists (
           select 1 from ${outboxEvents}
            where ${outboxEvents.aggregateType} = ${TRANSFER_AGGREGATE}

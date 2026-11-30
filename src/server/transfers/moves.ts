@@ -343,6 +343,7 @@ export async function returnTransfer(
     return parkTransfer(tx, transfer, {
       reason: TRANSFER_REASONS.late_return_uncovered,
       detail: {
+        ...input.detail,
         returnReason: input.reason,
         account: error.account,
         bucket: error.bucket,

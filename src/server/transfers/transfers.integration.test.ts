@@ -38,6 +38,7 @@ import { append } from '~server/outbox/append'
 import { createHandlerRegistry } from '~server/outbox/handlers'
 import { requeueDead } from '~server/outbox/requeue'
 import { railsProvider } from '~server/providers/rails'
+import { timelineOf } from '~server/transitions/record'
 import { runBackgroundWork } from '~server/work/run'
 import { createTestCustomer, fundTestCustomer } from '~test/setup/test-customer'
 import { createTestDb, type TestDb } from '~test/setup/test-db'
@@ -50,6 +51,7 @@ import {
 import { addDestination, removeDestination } from './destinations'
 import { onScreeningReleased, registerTransferHandlers } from './handlers'
 import type { Transfer } from './moves'
+import { stuckTransfers } from './sweepers'
 import {
   isTransferClosed,
   transferTimeline,
@@ -366,6 +368,115 @@ describe('a deposit', () => {
         'deposit.initiated.reverted',
       ])
     )
+  })
+
+  /** A bank that answers every status check with `answer`. */
+  const bankSays = (answer: {
+    status: 'returned' | 'failed'
+    reason: string
+  }) =>
+    railsProvider.override({
+      submitDeposit: () => Promise.reject(new Error('not called')),
+      submitPayout: () => Promise.reject(new Error('not called')),
+      getTransfer: async (reference) => ({ reference, ...answer }),
+    })
+
+  const lastMoveOf = async (transferId: string) =>
+    (await timelineOf(t.db, 'transfer', transferId)).at(-1)
+
+  it('books a late return the bank explains in its own words, and keeps them for staff', async () => {
+    const customer = await createTestCustomer(t)
+    const created = await deposit(customer.id, 60_00n)
+    await driveUntil(created.id, inState('settled'))
+
+    // Not a reason code of ours: it must not stop the return
+    bankSays({ status: 'returned', reason: 'R01-NSF' })
+    const returned = await driveUntil(created.id, inState('returned'))
+
+    expect(returned.failureReason).toBe(TRANSFER_REASONS.returned_by_bank)
+    expect(await usdOf(customer.id)).toEqual({
+      available: 0n,
+      pending: 0n,
+      locked: 0n,
+    })
+    expect(await lastMoveOf(created.id)).toMatchObject({
+      fromState: 'settled',
+      toState: 'returned',
+      reason: TRANSFER_REASONS.returned_by_bank,
+      detail: { providerReason: 'R01-NSF' },
+    })
+    expect(transferView(returned).state).toBe('returned')
+  })
+
+  it('fails a deposit the bank reports failed in its own words, and undoes it', async () => {
+    const customer = await createTestCustomer(t)
+    const created = await deposit(customer.id, 35_00n)
+    await work()
+    expect((await rowOf(created.id)).state).toBe('submitted')
+
+    bankSays({ status: 'failed', reason: 'Account closed (7)' })
+    const failed = await driveUntil(created.id, inState('failed'))
+
+    expect(failed.failureReason).toBe(TRANSFER_REASONS.provider_failed)
+    expect(await usdOf(customer.id)).toEqual({
+      available: 0n,
+      pending: 0n,
+      locked: 0n,
+    })
+    expect(await lastMoveOf(created.id)).toMatchObject({
+      toState: 'failed',
+      reason: TRANSFER_REASONS.provider_failed,
+      detail: { providerReason: 'Account closed (7)' },
+    })
+  })
+
+  it('queues nothing more for a settled deposit whose check for a return died, and counts it as stuck', async () => {
+    const customer = await createTestCustomer(t)
+    const created = await deposit(customer.id, 40_00n)
+    await driveUntil(created.id, inState('settled'))
+    const stuckBefore = await stuckTransfers(t.db)
+
+    // The next check for a return is queued, and its event dies
+    await makeDue(created.id)
+    await work()
+    const [check] = await t.db
+      .update(outboxEvents)
+      .set({ status: 'dead', attempts: DEFAULT_MAX_ATTEMPTS })
+      .where(
+        and(
+          eq(outboxEvents.aggregateId, created.id),
+          eq(outboxEvents.status, 'pending')
+        )
+      )
+      .returning()
+    expect(check.type).toBe('transfer.status_due')
+    const queued = (await eventsOf(created.id)).length
+
+    for (let sweep = 0; sweep < 12; sweep += 1) {
+      advance(30)
+      await makeDue(created.id)
+      const run = await work()
+      expect(
+        run.sweepers.find(
+          (sweeper) => sweeper.name === 'transfers.status_checks'
+        )
+      ).toMatchObject({ status: 'done', stuck: stuckBefore + 1 })
+    }
+    expect(await eventsOf(created.id)).toHaveLength(queued)
+    expect((await rowOf(created.id)).state).toBe('settled')
+
+    // A person requeues the check, and the watch goes on
+    await requeueDead(t.db, {
+      eventId: check.eventId,
+      actor: { type: 'operator', id: 'op_morgan' },
+    })
+    await work()
+    expect(
+      (await eventsOf(created.id)).find(
+        (event) => event.eventId === check.eventId
+      )
+    ).toMatchObject({ status: 'done' })
+    expect(await stuckTransfers(t.db)).toBe(stuckBefore)
   })
 
   it('is parked when it comes back after the customer spent the money, and the ledger stays as it was', async () => {

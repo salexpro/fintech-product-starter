@@ -47,9 +47,12 @@ export interface RailsTransfer {
   reference: string
   status: RailsStatus
   /**
-   * Why, for a transfer that was returned or failed, as a reason code
-   * in upper snake case. It is stored for staff and never shown to a
-   * customer.
+   * Why, for a transfer that was returned or failed, as the provider
+   * puts it: a code in upper snake case, a bank's own return code such
+   * as `R01-NSF`, or words. The app maps it to a reason code of its
+   * own before it stores anything (reasonFromProvider in
+   * src/domain/transfers/reasons.ts) and keeps these words for staff.
+   * Never shown to a customer.
    */
   reason?: string
 }

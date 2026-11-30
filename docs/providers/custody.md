@@ -24,7 +24,11 @@ interface CustodyPort {
   repeated after a crash sends nothing twice. The answer is the id of
   the send on the network.
 - **`getSend`** says where a send stands: `pending`, `confirmed`, or
-  `failed` with a reason code. A confirmed send is final.
+  `failed` with a reason. A confirmed send is final. The reason is
+  mapped to a code the app knows before it is stored, as for a bank
+  ([rails](rails.md#the-port)): `SEND_FAILED_ON_NETWORK` is kept, and
+  anything else becomes `PROVIDER_FAILED` with the custodian's words in
+  the `detail` of the move.
 - **Failures** are a `ProviderError`. An outage is retryable. A refusal
   that will not change is not, and has the code `PROVIDER_REJECTED`.
 

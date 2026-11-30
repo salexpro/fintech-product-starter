@@ -240,6 +240,25 @@ counts it under `stuck` instead of giving up on it or polling again.
 Once the event is requeued and handled, the next run applies the
 deadline.
 
+For transfers, `transfers.status_checks` counts as stuck every transfer
+with a dead event that background work would otherwise move:
+
+- one still under way (`created`, `submitted`, `pending`, `submitting`),
+- a settled bank transfer that is still watched for a return. Its
+  checks stop with the dead event, and a return the bank sends
+  meanwhile is not booked: the money stays in the customer's available
+  balance until the event is requeued.
+
+```sql
+-- The transfers a dead event holds back
+SELECT t.id, t.kind, t.state, t.completed_at, e.event_id, e.type
+  FROM transfers t
+  JOIN outbox_events e
+    ON e.aggregate_type = 'transfer' AND e.aggregate_id = t.id::text
+ WHERE e.status = 'dead'
+ ORDER BY t.created_at;
+```
+
 Handlers are written to be run again: database effects commit with the
 event, and a provider call carries the event id as its idempotency key.
 Requeueing an event that had in fact gone through at the provider is
