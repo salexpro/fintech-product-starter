@@ -4,6 +4,7 @@ import { and, eq, inArray, sql } from 'drizzle-orm'
 
 import { permissionsFor, type Permission } from '~domain/authz/permissions'
 import { normalizeRoles, type Role } from '~domain/authz/roles'
+import { openCustomer } from '~server/customers/customers'
 import type { Executor, Tx } from '~server/db/client'
 import { userRoles } from '~server/db/schema'
 
@@ -72,6 +73,10 @@ export interface RoleSetChange {
  * changes to the same user happen one after the other and each sees the
  * result of the one before. Run it in the transaction that also writes
  * the audit row.
+ *
+ * A user who ends up with the customer role also gets a customer record
+ * and its ledger account, in the same transaction. Taking the role away
+ * leaves the record and its history in place.
  */
 export async function setRoles(
   tx: Tx,
@@ -112,5 +117,18 @@ export async function setRoles(
       // finds no rows to hold. The second insert then finds the role.
       .onConflictDoNothing()
   }
+
+  // The customer record is opened here and not by the callers. The seed
+  // and the assign-roles route both give roles through this function,
+  // and so will anything added later, so no path can grant the role and
+  // forget the record. It shares the grant's transaction: the role and
+  // the record commit together or not at all.
+  //
+  // It runs whenever the user ends up with the role, not only when the
+  // role is new. Opening is a no-op for a customer that exists, so a
+  // seed run again, or a role given again, also repairs a record that
+  // is missing.
+  if (after.includes('customer')) await openCustomer(tx, input.userId)
+
   return { before, after }
 }

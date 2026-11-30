@@ -1,0 +1,331 @@
+import { eq, sql } from 'drizzle-orm'
+import { readFileSync } from 'node:fs'
+import { afterAll, beforeAll, describe, expect, it } from 'vitest'
+
+import type { Role } from '~domain/authz/roles'
+import { customerAccountCode } from '~domain/ledger/accounts'
+import { rolesOf, setRoles } from '~server/authz/roles'
+import { withTx } from '~server/db/client'
+import { migrationsFolder } from '~server/db/migrate'
+import { customers, ledgerAccounts, userRoles } from '~server/db/schema'
+import { ApiProblem } from '~server/http/problem'
+import { pgError } from '~test/setup/pg-error'
+import { createTestDb, type TestDb } from '~test/setup/test-db'
+
+import { customerOfUser, openCustomer } from './customers'
+import { requireCustomer } from './require'
+
+let t: TestDb
+
+beforeAll(async () => {
+  t = await createTestDb({ poolMax: 20 })
+})
+
+afterAll(() => t.close())
+
+let counter = 0
+const newUserId = () => {
+  counter += 1
+  return `cust_user_${counter}_${Date.now()}`
+}
+
+const open = (userId: string) => withTx(t.db, (tx) => openCustomer(tx, userId))
+
+const grant = (userId: string, roles: Role[]) =>
+  withTx(t.db, (tx) => setRoles(tx, { userId, roles, grantedBy: 'test' }))
+
+const customersOf = (userId: string) =>
+  t.db.select().from(customers).where(eq(customers.userId, userId))
+
+const accountsOf = (customerId: string) =>
+  t.db
+    .select()
+    .from(ledgerAccounts)
+    .where(eq(ledgerAccounts.code, customerAccountCode(customerId)))
+
+describe('openCustomer', () => {
+  it('creates the record and its ledger account', async () => {
+    const userId = newUserId()
+    const customer = await open(userId)
+
+    expect(customer).toMatchObject({
+      userId,
+      status: 'active',
+      verifiedAt: null,
+    })
+    expect(customer.id).toMatch(/^[0-9a-f-]{36}$/)
+    expect(customer.createdAt).toBeInstanceOf(Date)
+
+    expect(await accountsOf(customer.id)).toEqual([
+      expect.objectContaining({
+        code: `cust:${customer.id}`,
+        kind: 'customer',
+        normalSide: 'credit',
+        allowNegative: false,
+      }),
+    ])
+  })
+
+  it('returns the record that is there when it is called again', async () => {
+    const userId = newUserId()
+    const first = await open(userId)
+    const second = await open(userId)
+
+    expect(second).toEqual(first)
+    expect(await customersOf(userId)).toHaveLength(1)
+    expect(await accountsOf(first.id)).toHaveLength(1)
+  })
+
+  it('makes one customer and one account when many open at once', async () => {
+    const userId = newUserId()
+    const opened = await Promise.all(
+      Array.from({ length: 8 }, () => open(userId))
+    )
+
+    expect(new Set(opened.map((customer) => customer.id)).size).toBe(1)
+    expect(await customersOf(userId)).toHaveLength(1)
+    expect(await accountsOf(opened[0].id)).toHaveLength(1)
+  })
+
+  it('opens the account of a customer that has none', async () => {
+    const userId = newUserId()
+    const [bare] = await t.db.insert(customers).values({ userId }).returning()
+    expect(await accountsOf(bare.id)).toHaveLength(0)
+
+    expect((await open(userId)).id).toBe(bare.id)
+    expect(await accountsOf(bare.id)).toHaveLength(1)
+  })
+
+  it('leaves nothing behind when its transaction fails', async () => {
+    const userId = newUserId()
+    let customerId = ''
+    await expect(
+      withTx(t.db, async (tx) => {
+        customerId = (await openCustomer(tx, userId)).id
+        throw new Error('the grant failed')
+      })
+    ).rejects.toThrow('the grant failed')
+
+    expect(await customersOf(userId)).toHaveLength(0)
+    expect(await accountsOf(customerId)).toHaveLength(0)
+  })
+
+  it('refuses an empty user id', async () => {
+    await expect(open('')).rejects.toBeInstanceOf(RangeError)
+  })
+})
+
+describe('customerOfUser', () => {
+  it('finds the customer of a user', async () => {
+    const userId = newUserId()
+    const customer = await open(userId)
+    expect(await customerOfUser(t.db, userId)).toEqual(customer)
+  })
+
+  it('gives null for a user without one', async () => {
+    expect(await customerOfUser(t.db, 'nobody')).toBeNull()
+  })
+})
+
+describe('the customer role', () => {
+  it('comes with a customer record and a ledger account', async () => {
+    const userId = newUserId()
+    await grant(userId, ['customer'])
+
+    const customer = await customerOfUser(t.db, userId)
+    expect(customer).toMatchObject({ status: 'active', verifiedAt: null })
+    expect(await accountsOf(customer!.id)).toHaveLength(1)
+  })
+
+  it('makes one customer and one ledger account from two grants at once', async () => {
+    const userId = newUserId()
+    await Promise.all([
+      grant(userId, ['customer']),
+      grant(userId, ['customer']),
+    ])
+
+    const rows = await customersOf(userId)
+    expect(rows).toHaveLength(1)
+    expect(await accountsOf(rows[0].id)).toHaveLength(1)
+    expect(await rolesOf(t.db, userId)).toEqual(['customer'])
+  })
+
+  it('holds for many grants at once, with other roles in the mix', async () => {
+    const userId = newUserId()
+    await Promise.all(
+      Array.from({ length: 10 }, (_, index) =>
+        grant(userId, index % 2 === 0 ? ['customer'] : ['customer', 'auditor'])
+      )
+    )
+
+    const rows = await customersOf(userId)
+    expect(rows).toHaveLength(1)
+    expect(await accountsOf(rows[0].id)).toHaveLength(1)
+  })
+
+  it('does not make a customer of someone given another role', async () => {
+    const userId = newUserId()
+    await grant(userId, ['ops_reviewer', 'auditor'])
+    expect(await customerOfUser(t.db, userId)).toBeNull()
+  })
+
+  it('keeps the customer when the role is taken away, and reuses it when it comes back', async () => {
+    const userId = newUserId()
+    await grant(userId, ['customer'])
+    const before = await customerOfUser(t.db, userId)
+
+    await grant(userId, [])
+    expect(await rolesOf(t.db, userId)).toEqual([])
+    expect(await customerOfUser(t.db, userId)).toEqual(before)
+
+    await grant(userId, ['customer', 'auditor'])
+    expect(await customerOfUser(t.db, userId)).toEqual(before)
+    expect(await customersOf(userId)).toHaveLength(1)
+  })
+
+  it('repairs a missing record when the role is given again', async () => {
+    const userId = newUserId()
+    // A role from before customers existed: the row alone
+    await t.db.insert(userRoles).values({ userId, role: 'customer' })
+    expect(await customerOfUser(t.db, userId)).toBeNull()
+
+    await grant(userId, ['customer'])
+    expect(await customerOfUser(t.db, userId)).not.toBeNull()
+  })
+
+  it('gives neither the role nor the record when the grant rolls back', async () => {
+    const userId = newUserId()
+    await expect(
+      withTx(t.db, async (tx) => {
+        await setRoles(tx, { userId, roles: ['customer'], grantedBy: 'test' })
+        throw new Error('the audit row failed')
+      })
+    ).rejects.toThrow('the audit row failed')
+
+    expect(await rolesOf(t.db, userId)).toEqual([])
+    expect(await customerOfUser(t.db, userId)).toBeNull()
+  })
+})
+
+describe('requireCustomer', () => {
+  const sessionOf = (id: string) => ({
+    user: { id, email: `${id}@example.org`, name: id, twoFactorEnabled: false },
+  })
+
+  it('returns the customer of the signed-in user', async () => {
+    const userId = newUserId()
+    const customer = await open(userId)
+    expect(await requireCustomer(t.db, sessionOf(userId))).toEqual(customer)
+  })
+
+  it('answers 403 with a stable code for a user without one', async () => {
+    const attempt = requireCustomer(t.db, sessionOf(newUserId()))
+    await expect(attempt).rejects.toBeInstanceOf(ApiProblem)
+    await expect(attempt).rejects.toMatchObject({
+      status: 403,
+      code: 'CUSTOMER_REQUIRED',
+    })
+  })
+
+  it('lets a closed customer through: what they may do is another question', async () => {
+    const userId = newUserId()
+    const customer = await open(userId)
+    await t.db
+      .update(customers)
+      .set({ status: 'closed' })
+      .where(eq(customers.id, customer.id))
+    expect((await requireCustomer(t.db, sessionOf(userId))).status).toBe(
+      'closed'
+    )
+  })
+})
+
+describe('customers in the database', () => {
+  it('rejects a status the code does not know', async () => {
+    const error = await pgError(
+      t.db.execute(
+        sql`INSERT INTO customers (user_id, status) VALUES (${newUserId()}, 'frozen')`
+      )
+    )
+    expect(error.constraint).toBe('customers_status_check')
+  })
+
+  it('rejects a second customer for one user', async () => {
+    const userId = newUserId()
+    await open(userId)
+    const error = await pgError(t.db.insert(customers).values({ userId }))
+    expect(error.code).toBe('23505')
+    expect(error.constraint).toBe('customers_user_id_unique')
+  })
+})
+
+describe('the backfill migration', () => {
+  const statements = readFileSync(
+    `${migrationsFolder}/0016_customers_backfill.sql`,
+    'utf8'
+  ).split('--> statement-breakpoint')
+
+  const backfill = async () => {
+    for (const statement of statements) await t.db.execute(sql.raw(statement))
+  }
+
+  it('gives a customer and an account to a role from before the table', async () => {
+    const userId = newUserId()
+    const staffId = newUserId()
+    await t.db.insert(userRoles).values([
+      { userId, role: 'customer' },
+      { userId, role: 'auditor' },
+      { userId: staffId, role: 'ops_admin' },
+    ])
+
+    await backfill()
+
+    const rows = await customersOf(userId)
+    expect(rows).toEqual([
+      expect.objectContaining({ status: 'active', verifiedAt: null }),
+    ])
+    expect(await accountsOf(rows[0].id)).toEqual([
+      expect.objectContaining({
+        kind: 'customer',
+        normalSide: 'credit',
+        allowNegative: false,
+        name: 'Customer',
+      }),
+    ])
+    expect(await customerOfUser(t.db, staffId)).toBeNull()
+  })
+
+  it('changes nothing when it runs again', async () => {
+    const userId = newUserId()
+    await t.db.insert(userRoles).values({ userId, role: 'customer' })
+    await backfill()
+    const before = await customersOf(userId)
+    const accounts = await t.db.select().from(ledgerAccounts)
+
+    await backfill()
+
+    expect(await customersOf(userId)).toEqual(before)
+    expect(await t.db.select().from(ledgerAccounts)).toHaveLength(
+      accounts.length
+    )
+  })
+
+  it('writes the same account row as the code does', async () => {
+    const viaCode = await open(newUserId())
+    const userId = newUserId()
+    await t.db.insert(userRoles).values({ userId, role: 'customer' })
+    await backfill()
+    const [viaSql] = await customersOf(userId)
+
+    // What the two rows share: everything but their own id, code and time
+    const rules = (row: typeof ledgerAccounts.$inferSelect) => ({
+      kind: row.kind,
+      normalSide: row.normalSide,
+      allowNegative: row.allowNegative,
+      name: row.name,
+    })
+    expect(rules((await accountsOf(viaSql.id))[0])).toEqual(
+      rules((await accountsOf(viaCode.id))[0])
+    )
+  })
+})

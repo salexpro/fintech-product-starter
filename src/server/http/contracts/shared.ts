@@ -3,9 +3,12 @@ import 'server-only'
 import { z } from 'zod'
 
 import { PERMISSIONS } from '~domain/authz/permissions'
+import { CUSTOMER_ERROR_CODES } from '~domain/customers/customer'
 import { ROLES } from '~domain/authz/roles'
 import { STEP_UP_METHODS, STEP_UP_SCOPES } from '~domain/step-up/policy'
 import { PROBLEM_CODES } from '~lib/api/problem'
+
+import type { RouteProblem } from '../contract'
 
 // Schemas that several contracts share. One with an `id` becomes a
 // named component in the OpenAPI document, and a named type in the
@@ -76,3 +79,14 @@ export const problemSchema = z
     id: 'Problem',
     description: 'A problem document (RFC 9457) with a stable code.',
   })
+
+/**
+ * For the `problems` of a contract whose route calls requireCustomer:
+ * what a signed-in user without a customer record is answered.
+ */
+export const customerRequiredProblem: RouteProblem = {
+  status: 403,
+  code: CUSTOMER_ERROR_CODES.required,
+  description:
+    'The signed-in user has no customer record, as with a member of staff.',
+}

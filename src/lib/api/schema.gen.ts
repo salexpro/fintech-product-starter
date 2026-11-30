@@ -225,6 +225,7 @@ export interface components {
         | 'STEP_UP_UNAVAILABLE'
         | 'STEP_UP_FAILED'
         | 'STEP_UP_NOT_ENROLLED'
+        | 'CUSTOMER_REQUIRED'
         | 'ROLE_CHANGE_OWN_ADMIN'
       /** @description What went wrong, for a person to read. */
       detail?: string

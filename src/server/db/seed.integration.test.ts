@@ -2,6 +2,7 @@ import { count, eq, inArray } from 'drizzle-orm'
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 
 import { ROLES } from '~domain/authz/roles'
+import { customerAccountCode } from '~domain/ledger/accounts'
 import { provisionUser } from '~server/auth/better-auth/provision'
 import { rolesOf } from '~server/authz/roles'
 import {
@@ -14,7 +15,14 @@ import {
 } from '~test/setup/test-auth'
 import { createTestDb, type TestDb } from '~test/setup/test-db'
 
-import { authAccount, authTwoFactor, authUser, userRoles } from './schema'
+import {
+  authAccount,
+  authTwoFactor,
+  authUser,
+  customers,
+  ledgerAccounts,
+  userRoles,
+} from './schema'
 import {
   PERSONA_PASSWORD,
   PERSONAS,
@@ -85,6 +93,28 @@ describe('seedPersonas', () => {
     }
   })
 
+  it('opens a customer record and a ledger account for the customers, and for nobody else', async () => {
+    const rows = await t.db
+      .select()
+      .from(customers)
+      .where(inArray(customers.userId, personaIds))
+    const expected = PERSONAS.filter((persona) =>
+      persona.roles.includes('customer')
+    ).map((persona) => persona.id)
+    expect(expected).toHaveLength(2)
+    expect(rows.map((row) => row.userId).sort()).toEqual(expected.sort())
+
+    for (const customer of rows) {
+      // Not verified yet: the identity checks come later
+      expect(customer).toMatchObject({ status: 'active', verifiedAt: null })
+      const accounts = await t.db
+        .select()
+        .from(ledgerAccounts)
+        .where(eq(ledgerAccounts.code, customerAccountCode(customer.id)))
+      expect(accounts).toHaveLength(1)
+    }
+  })
+
   it('lets each one sign in, with the second factor where they have one', async () => {
     for (const persona of PERSONAS) {
       const cookie = await signIn(testAuth, {
@@ -141,6 +171,14 @@ describe('seedPersonas', () => {
         .select()
         .from(userRoles)
         .where(inArray(userRoles.userId, personaIds)),
+      customers: await t.db
+        .select()
+        .from(customers)
+        .where(inArray(customers.userId, personaIds)),
+      customerAccounts: await t.db
+        .select()
+        .from(ledgerAccounts)
+        .where(eq(ledgerAccounts.kind, 'customer')),
     })
     const byId = <Row extends { id: string }>(rows: Row[]) =>
       [...rows].sort((a, b) => a.id.localeCompare(b.id))
@@ -154,6 +192,9 @@ describe('seedPersonas', () => {
     expect(byId(after.accounts)).toEqual(byId(before.accounts))
     expect(byId(after.factors)).toEqual(byId(before.factors))
     expect(after.roles).toHaveLength(before.roles.length)
+    // The same customers, with the ids and the accounts they had
+    expect(byId(after.customers)).toEqual(byId(before.customers))
+    expect(byId(after.customerAccounts)).toEqual(byId(before.customerAccounts))
     const [{ users }] = await t.db
       .select({ users: count() })
       .from(authUser)
