@@ -1,5 +1,7 @@
 import { describe, expect, it } from 'vitest'
 
+import { INELIGIBLE_REASONS } from '~domain/eligibility/capabilities'
+
 import { parseProblem, PROBLEM_CODES } from './problem'
 
 describe('PROBLEM_CODES', () => {
@@ -11,6 +13,17 @@ describe('PROBLEM_CODES', () => {
   it('includes the codes of idempotency and step-up', () => {
     expect(PROBLEM_CODES).toContain('IDEMPOTENCY_CONFLICT')
     expect(PROBLEM_CODES).toContain('STEP_UP_REQUIRED')
+  })
+
+  it('includes every reason a customer can be refused for', () => {
+    for (const reason of INELIGIBLE_REASONS) {
+      expect(PROBLEM_CODES).toContain(reason)
+    }
+    expect(PROBLEM_CODES).toContain('CUSTOMER_REQUIRED')
+  })
+
+  it('includes the code of a deployment without a cron secret', () => {
+    expect(PROBLEM_CODES).toContain('CRON_NOT_CONFIGURED')
   })
 })
 

@@ -11,6 +11,12 @@ export type Me =
 export type StepUpMethods =
   paths['/api/v1/step-up/methods']['get']['responses'][200]['content']['application/json']
 
+/** What the caller may do, as GET /api/v1/me/capabilities returns it. */
+export type CapabilitiesResponse =
+  paths['/api/v1/me/capabilities']['get']['responses'][200]['content']['application/json']
+export type ApiCapabilities = components['schemas']['Capabilities']
+export type ApiCapability = components['schemas']['Capability']
+
 export type UserWithRoles = components['schemas']['UserWithRoles']
 export type ApiRole = components['schemas']['Role']
 export type ApiPermission = components['schemas']['Permission']

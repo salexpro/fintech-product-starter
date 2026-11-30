@@ -4,6 +4,12 @@ import { z } from 'zod'
 
 import { PERMISSIONS } from '~domain/authz/permissions'
 import { CUSTOMER_ERROR_CODES } from '~domain/customers/customer'
+import {
+  capabilityFor,
+  INELIGIBLE_REASON_COPY,
+  INELIGIBLE_REASONS,
+  type Action,
+} from '~domain/eligibility/capabilities'
 import { ROLES } from '~domain/authz/roles'
 import { STEP_UP_METHODS, STEP_UP_SCOPES } from '~domain/step-up/policy'
 import { PROBLEM_CODES } from '~lib/api/problem'
@@ -89,4 +95,32 @@ export const customerRequiredProblem: RouteProblem = {
   code: CUSTOMER_ERROR_CODES.required,
   description:
     'The signed-in user has no customer record, as with a member of staff.',
+}
+
+export const ineligibleReasonSchema = z.enum(INELIGIBLE_REASONS).meta({
+  id: 'IneligibleReason',
+  description:
+    'Why an action is not open to the caller. The same code is the `code` of the 403 a write answers with.',
+})
+
+/**
+ * For the `problems` of a contract whose route calls
+ * requireCapability(db, session, action): every refusal that action can
+ * meet. Withdrawing has one more than the others.
+ */
+export function ineligibleProblems(action: Action): RouteProblem[] {
+  // Asked of the rules themselves, so the list cannot fall behind them
+  const reachable = INELIGIBLE_REASONS.filter((reason) => {
+    if (reason !== 'SECOND_FACTOR_REQUIRED') return true
+    const withoutFactor = capabilityFor(action, {
+      customer: { status: 'active', verifiedAt: new Date(0) },
+      secondFactor: false,
+    })
+    return !withoutFactor.allowed
+  })
+  return reachable.map((reason) => ({
+    status: 403,
+    code: reason,
+    description: INELIGIBLE_REASON_COPY[reason],
+  }))
 }

@@ -6,7 +6,11 @@ import {
   runCronDailyGetContract,
   runCronTickContract,
 } from './cron'
-import { getMeContract, revokeOtherSessionsContract } from './me'
+import {
+  getCapabilitiesContract,
+  getMeContract,
+  revokeOtherSessionsContract,
+} from './me'
 import { assignRolesContract, listUsersContract } from './ops'
 import { listStepUpMethodsContract, verifyStepUpContract } from './step-up'
 import {
@@ -31,6 +35,7 @@ export const contracts: readonly RouteContract[] = [
   getVersionContract,
   getOpenApiContract,
   getMeContract,
+  getCapabilitiesContract,
   revokeOtherSessionsContract,
   listStepUpMethodsContract,
   verifyStepUpContract,

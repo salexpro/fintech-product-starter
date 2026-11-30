@@ -4,6 +4,7 @@ import { PROBLEM_CODES } from '~lib/api/problem'
 
 import { problemsOf } from '../contract'
 import { contracts } from './index'
+import { customerRequiredProblem, ineligibleProblems } from './shared'
 
 describe('the contracts of the app', () => {
   it('have unique operation ids and unique routes', () => {
@@ -53,6 +54,41 @@ describe('the contracts of the app', () => {
       if (contract.path.startsWith('/api/ops/')) {
         expect(contract.permission, contract.operationId).not.toBeNull()
       }
+    }
+  })
+})
+
+describe('the problems a customer route shares', () => {
+  it('answer 403 with a code the client knows', () => {
+    for (const problem of [
+      customerRequiredProblem,
+      ...ineligibleProblems('withdraw'),
+    ]) {
+      expect(problem.status).toBe(403)
+      expect(PROBLEM_CODES).toContain(problem.code)
+      expect(problem.description).toMatch(/\.$/)
+    }
+    expect(customerRequiredProblem.code).toBe('CUSTOMER_REQUIRED')
+  })
+
+  it('list the second factor only for the action that needs one', () => {
+    const codes = (action: Parameters<typeof ineligibleProblems>[0]) =>
+      ineligibleProblems(action).map((problem) => problem.code)
+
+    expect(codes('withdraw')).toEqual([
+      'CUSTOMER_REQUIRED',
+      'ACCOUNT_CLOSED',
+      'ACCOUNT_RESTRICTED',
+      'IDENTITY_NOT_VERIFIED',
+      'SECOND_FACTOR_REQUIRED',
+    ])
+    for (const action of ['deposit', 'trade', 'convert'] as const) {
+      expect(codes(action)).toEqual([
+        'CUSTOMER_REQUIRED',
+        'ACCOUNT_CLOSED',
+        'ACCOUNT_RESTRICTED',
+        'IDENTITY_NOT_VERIFIED',
+      ])
     }
   })
 })

@@ -1,0 +1,209 @@
+import { eq } from 'drizzle-orm'
+import { afterAll, beforeAll, describe, expect, it } from 'vitest'
+
+import type { CustomerStatus } from '~domain/customers/customer'
+import {
+  ACTIONS,
+  INELIGIBLE_REASON_COPY,
+  type Action,
+} from '~domain/eligibility/capabilities'
+import { openCustomer, type Customer } from '~server/customers/customers'
+import { withTx } from '~server/db/client'
+import { customers } from '~server/db/schema'
+import { ApiProblem } from '~server/http/problem'
+import { createTestDb, type TestDb } from '~test/setup/test-db'
+
+import { capabilitiesOf, requireCapability } from './capabilities'
+
+let t: TestDb
+
+beforeAll(async () => {
+  t = await createTestDb({ poolMax: 20 })
+})
+
+afterAll(() => t.close())
+
+let counter = 0
+
+/** A signed-in user, as much of the session as the rules read. */
+const sessionOf = (id: string, twoFactorEnabled = true) => ({
+  user: { id, email: `${id}@example.org`, name: id, twoFactorEnabled },
+})
+
+/** A user with a customer record in the given state. */
+async function customer(
+  options: {
+    status?: CustomerStatus
+    verified?: boolean
+    secondFactor?: boolean
+  } = {}
+) {
+  counter += 1
+  const userId = `elig_${counter}_${Date.now()}`
+  const opened = await withTx(t.db, (tx) => openCustomer(tx, userId))
+  const [row] = await t.db
+    .update(customers)
+    .set({
+      status: options.status ?? 'active',
+      verifiedAt: (options.verified ?? true) ? new Date() : null,
+    })
+    .where(eq(customers.id, opened.id))
+    .returning()
+  return {
+    customer: row,
+    session: sessionOf(userId, options.secondFactor ?? true),
+  }
+}
+
+const refusal = async (attempt: Promise<Customer>) => {
+  try {
+    await attempt
+  } catch (error) {
+    expect(error).toBeInstanceOf(ApiProblem)
+    return error as ApiProblem
+  }
+  throw new Error('Expected the action to be refused')
+}
+
+describe('requireCapability', () => {
+  it('returns the customer when the action is open', async () => {
+    const jordan = await customer()
+    for (const action of ACTIONS) {
+      expect(await requireCapability(t.db, jordan.session, action)).toEqual(
+        jordan.customer
+      )
+    }
+  })
+
+  it.each<[string, Parameters<typeof customer>[0], Action, string]>([
+    [
+      'a customer who is not verified',
+      { verified: false },
+      'deposit',
+      'IDENTITY_NOT_VERIFIED',
+    ],
+    [
+      'a restricted account',
+      { status: 'restricted' },
+      'trade',
+      'ACCOUNT_RESTRICTED',
+    ],
+    ['a closed account', { status: 'closed' }, 'convert', 'ACCOUNT_CLOSED'],
+    [
+      'a withdrawal without a second factor',
+      { secondFactor: false },
+      'withdraw',
+      'SECOND_FACTOR_REQUIRED',
+    ],
+  ])(
+    'answers 403 with the reason as the code for %s',
+    async (_, options, action, code) => {
+      const who = await customer(options)
+      const problem = await refusal(
+        requireCapability(t.db, who.session, action)
+      )
+      expect(problem).toMatchObject({ status: 403, code })
+      expect(problem.detail).toBe(
+        INELIGIBLE_REASON_COPY[code as keyof typeof INELIGIBLE_REASON_COPY]
+      )
+    }
+  )
+
+  it('answers 403 CUSTOMER_REQUIRED for a user without a customer record', async () => {
+    const problem = await refusal(
+      requireCapability(t.db, sessionOf('staff_riley'), 'deposit')
+    )
+    expect(problem).toMatchObject({ status: 403, code: 'CUSTOMER_REQUIRED' })
+  })
+
+  it('lets a customer without a second factor do everything but withdraw', async () => {
+    const sam = await customer({ secondFactor: false })
+    for (const action of ['deposit', 'trade', 'convert'] as const) {
+      await expect(
+        requireCapability(t.db, sam.session, action)
+      ).resolves.toMatchObject({ id: sam.customer.id })
+    }
+  })
+
+  it('sees a change of status at once', async () => {
+    const jordan = await customer()
+    await requireCapability(t.db, jordan.session, 'withdraw')
+
+    await t.db
+      .update(customers)
+      .set({ status: 'restricted' })
+      .where(eq(customers.id, jordan.customer.id))
+
+    expect(
+      (await refusal(requireCapability(t.db, jordan.session, 'withdraw'))).code
+    ).toBe('ACCOUNT_RESTRICTED')
+  })
+
+  it('holds the customer as it was until the write commits', async () => {
+    const jordan = await customer()
+    let restricted = false
+
+    const pending = await withTx(t.db, async (tx) => {
+      // The write has checked and is under way
+      await requireCapability(tx, jordan.session, 'withdraw')
+
+      // Staff restrict the account at the same moment, elsewhere
+      const restrict = t.db
+        .update(customers)
+        .set({ status: 'restricted' })
+        .where(eq(customers.id, jordan.customer.id))
+        .then(() => {
+          restricted = true
+        })
+      await new Promise((resolve) => setTimeout(resolve, 300))
+      // It waits for the write, so the write finishes on the facts it checked
+      expect(restricted).toBe(false)
+      // In an object, so the transaction does not wait for the update
+      return { restrict }
+    })
+
+    await pending.restrict
+    expect(restricted).toBe(true)
+    // And the next write is refused
+    expect(
+      (await refusal(requireCapability(t.db, jordan.session, 'withdraw'))).code
+    ).toBe('ACCOUNT_RESTRICTED')
+  })
+
+  it('does not make two writes of one customer wait for each other', async () => {
+    const jordan = await customer()
+    const started = Date.now()
+
+    await withTx(t.db, async (first) => {
+      await requireCapability(first, jordan.session, 'deposit')
+      // A second write of the same customer checks while the first is open
+      await withTx(t.db, async (second) => {
+        await requireCapability(second, jordan.session, 'trade')
+      })
+    })
+
+    expect(Date.now() - started).toBeLessThan(2_000)
+  })
+})
+
+describe('capabilitiesOf', () => {
+  it('reads the facts and gives every action an answer', async () => {
+    const sam = await customer({ secondFactor: false })
+    expect(await capabilitiesOf(t.db, sam.session)).toEqual({
+      deposit: { allowed: true },
+      withdraw: { allowed: false, reason: 'SECOND_FACTOR_REQUIRED' },
+      trade: { allowed: true },
+      convert: { allowed: true },
+    })
+  })
+
+  it('refuses everything for a user without a customer record', async () => {
+    const all = await capabilitiesOf(t.db, sessionOf('staff_morgan'))
+    for (const action of ACTIONS) {
+      expect(all[action]).toEqual({
+        allowed: false,
+        reason: 'CUSTOMER_REQUIRED',
+      })
+    }
+  })
+})

@@ -35,6 +35,14 @@ export const operations = {
     stepUp: null,
     idempotent: false,
   },
+  getCapabilities: {
+    method: 'GET',
+    path: '/api/v1/me/capabilities',
+    auth: 'session',
+    permission: null,
+    stepUp: null,
+    idempotent: false,
+  },
   revokeOtherSessions: {
     method: 'POST',
     path: '/api/v1/me/sessions/revoke-others',

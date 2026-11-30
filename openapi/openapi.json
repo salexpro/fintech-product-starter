@@ -289,6 +289,83 @@
         }
       }
     },
+    "/api/v1/me/capabilities": {
+      "get": {
+        "operationId": "getCapabilities",
+        "summary": "What the signed-in user may do with their money",
+        "description": "For each action, whether it is open to the caller and, if not, the reason as a stable code. It depends on the customer record, its status, whether identity checks have passed and whether a second factor is set up. A user without a customer record, such as a member of staff, gets every action refused with CUSTOMER_REQUIRED. The interface uses this to explain a disabled button. Every write checks again, so this is a hint and never the gate.",
+        "tags": ["Account"],
+        "security": [
+          {
+            "session": []
+          }
+        ],
+        "x-rate-limit": {
+          "limit": 120,
+          "windowSeconds": 60
+        },
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": "Every action and whether it is open.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "capabilities": {
+                      "$ref": "#/components/schemas/Capabilities"
+                    }
+                  },
+                  "required": ["capabilities"],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "`UNAUTHENTICATED`: There is no session, or it has ended.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "`RATE_LIMITED`: Too many requests. `Retry-After` says when to try again.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "`INTERNAL_ERROR`: Something went wrong on the server.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "`DATABASE_NOT_CONFIGURED`: This deployment has no database yet.\n\n`SERVICE_UNAVAILABLE`: The database cannot be reached.\n\n`AUTH_NOT_CONFIGURED`: The selected auth provider is not wired.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/me/sessions/revoke-others": {
       "post": {
         "operationId": "revokeOtherSessions",
@@ -1321,6 +1398,10 @@
               "STEP_UP_FAILED",
               "STEP_UP_NOT_ENROLLED",
               "CUSTOMER_REQUIRED",
+              "ACCOUNT_CLOSED",
+              "ACCOUNT_RESTRICTED",
+              "IDENTITY_NOT_VERIFIED",
+              "SECOND_FACTOR_REQUIRED",
               "ROLE_CHANGE_OWN_ADMIN"
             ],
             "description": "Stable and machine readable. Branch on this."
@@ -1393,6 +1474,67 @@
         "type": "string",
         "enum": ["ops:console:access", "ops:users:read", "ops:roles:assign"],
         "description": "Something a role allows, as area:thing:verb."
+      },
+      "Capabilities": {
+        "type": "object",
+        "properties": {
+          "deposit": {
+            "$ref": "#/components/schemas/Capability"
+          },
+          "withdraw": {
+            "$ref": "#/components/schemas/Capability"
+          },
+          "trade": {
+            "$ref": "#/components/schemas/Capability"
+          },
+          "convert": {
+            "$ref": "#/components/schemas/Capability"
+          }
+        },
+        "required": ["deposit", "withdraw", "trade", "convert"],
+        "additionalProperties": false
+      },
+      "Capability": {
+        "oneOf": [
+          {
+            "type": "object",
+            "properties": {
+              "allowed": {
+                "type": "boolean",
+                "const": true
+              }
+            },
+            "required": ["allowed"],
+            "additionalProperties": false
+          },
+          {
+            "type": "object",
+            "properties": {
+              "allowed": {
+                "type": "boolean",
+                "const": false
+              },
+              "reason": {
+                "$ref": "#/components/schemas/IneligibleReason"
+              }
+            },
+            "required": ["allowed", "reason"],
+            "additionalProperties": false
+          }
+        ],
+        "description": "Whether one action is open to the caller, and if not, why.",
+        "type": "object"
+      },
+      "IneligibleReason": {
+        "type": "string",
+        "enum": [
+          "CUSTOMER_REQUIRED",
+          "ACCOUNT_CLOSED",
+          "ACCOUNT_RESTRICTED",
+          "IDENTITY_NOT_VERIFIED",
+          "SECOND_FACTOR_REQUIRED"
+        ],
+        "description": "Why an action is not open to the caller. The same code is the `code` of the 403 a write answers with."
       },
       "StepUpMethod": {
         "type": "string",

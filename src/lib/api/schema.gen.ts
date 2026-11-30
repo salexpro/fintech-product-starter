@@ -76,6 +76,26 @@ export interface paths {
     patch?: never
     trace?: never
   }
+  '/api/v1/me/capabilities': {
+    parameters: {
+      query?: never
+      header?: never
+      path?: never
+      cookie?: never
+    }
+    /**
+     * What the signed-in user may do with their money
+     * @description For each action, whether it is open to the caller and, if not, the reason as a stable code. It depends on the customer record, its status, whether identity checks have passed and whether a second factor is set up. A user without a customer record, such as a member of staff, gets every action refused with CUSTOMER_REQUIRED. The interface uses this to explain a disabled button. Every write checks again, so this is a hint and never the gate.
+     */
+    get: operations['getCapabilities']
+    put?: never
+    post?: never
+    delete?: never
+    options?: never
+    head?: never
+    patch?: never
+    trace?: never
+  }
   '/api/v1/me/sessions/revoke-others': {
     parameters: {
       query?: never
@@ -271,6 +291,10 @@ export interface components {
         | 'STEP_UP_FAILED'
         | 'STEP_UP_NOT_ENROLLED'
         | 'CUSTOMER_REQUIRED'
+        | 'ACCOUNT_CLOSED'
+        | 'ACCOUNT_RESTRICTED'
+        | 'IDENTITY_NOT_VERIFIED'
+        | 'SECOND_FACTOR_REQUIRED'
         | 'ROLE_CHANGE_OWN_ADMIN'
       /** @description What went wrong, for a person to read. */
       detail?: string
@@ -302,6 +326,33 @@ export interface components {
      * @enum {string}
      */
     Permission: 'ops:console:access' | 'ops:users:read' | 'ops:roles:assign'
+    Capabilities: {
+      deposit: components['schemas']['Capability']
+      withdraw: components['schemas']['Capability']
+      trade: components['schemas']['Capability']
+      convert: components['schemas']['Capability']
+    }
+    /** @description Whether one action is open to the caller, and if not, why. */
+    Capability:
+      | {
+          /** @constant */
+          allowed: true
+        }
+      | {
+          /** @constant */
+          allowed: false
+          reason: components['schemas']['IneligibleReason']
+        }
+    /**
+     * @description Why an action is not open to the caller. The same code is the `code` of the 403 a write answers with.
+     * @enum {string}
+     */
+    IneligibleReason:
+      | 'CUSTOMER_REQUIRED'
+      | 'ACCOUNT_CLOSED'
+      | 'ACCOUNT_RESTRICTED'
+      | 'IDENTITY_NOT_VERIFIED'
+      | 'SECOND_FACTOR_REQUIRED'
     /**
      * @description How a second factor can be proven.
      * @enum {string}
@@ -510,6 +561,70 @@ export interface operations {
             sessionExpiresAt: string
             /** @description False while the step-up kill switch is on. Protected routes then ask for no grant, so the interface should not ask for a code before it sends. */
             stepUpEnforced: boolean
+          }
+        }
+      }
+      /** @description `UNAUTHENTICATED`: There is no session, or it has ended. */
+      401: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/problem+json': components['schemas']['Problem']
+        }
+      }
+      /** @description `RATE_LIMITED`: Too many requests. `Retry-After` says when to try again. */
+      429: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/problem+json': components['schemas']['Problem']
+        }
+      }
+      /** @description `INTERNAL_ERROR`: Something went wrong on the server. */
+      500: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/problem+json': components['schemas']['Problem']
+        }
+      }
+      /**
+       * @description `DATABASE_NOT_CONFIGURED`: This deployment has no database yet.
+       *
+       *     `SERVICE_UNAVAILABLE`: The database cannot be reached.
+       *
+       *     `AUTH_NOT_CONFIGURED`: The selected auth provider is not wired.
+       */
+      503: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/problem+json': components['schemas']['Problem']
+        }
+      }
+    }
+  }
+  getCapabilities: {
+    parameters: {
+      query?: never
+      header?: never
+      path?: never
+      cookie?: never
+    }
+    requestBody?: never
+    responses: {
+      /** @description Every action and whether it is open. */
+      200: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': {
+            capabilities: components['schemas']['Capabilities']
           }
         }
       }

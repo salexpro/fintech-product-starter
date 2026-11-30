@@ -1,4 +1,4 @@
-import { CUSTOMER_ERROR_CODES } from '~domain/customers/customer'
+import { INELIGIBLE_REASONS } from '~domain/eligibility/capabilities'
 import { IDEMPOTENCY_ERROR_CODES } from '~domain/idempotency/outcome'
 import { STEP_UP_ERROR_CODES } from '~domain/step-up/policy'
 
@@ -43,7 +43,8 @@ export const PROBLEM_CODES = [
   ...Object.values(API_ERROR_CODES),
   ...Object.values(IDEMPOTENCY_ERROR_CODES),
   ...Object.values(STEP_UP_ERROR_CODES),
-  ...Object.values(CUSTOMER_ERROR_CODES),
+  // Why a customer may not do something. CUSTOMER_REQUIRED is among them.
+  ...INELIGIBLE_REASONS,
   'ROLE_CHANGE_OWN_ADMIN',
 ] as const
 export type ProblemCode = (typeof PROBLEM_CODES)[number]

@@ -166,6 +166,39 @@ and body already checked and typed. It holds no access logic.
   request and send it again with the same key.
 - Do not call a provider from a handler. Append an outbox event, and
   let its handler make the call (ADR 0006).
+- After appending an event, call `kickBackgroundWork()`. It runs a
+  short drain once the response has been sent, so the customer does
+  not wait for the next scheduled tick (ADR 0007).
+
+### Routes for customers
+
+A session says who is asking. It does not say they are a customer:
+staff sign in too, and have no customer record. Two guards cover that,
+both called first in the handler with the route's `db`:
+
+```ts
+// Reading something of the customer's own, such as balances
+const customer = await requireCustomer(db, session)
+
+// A write that moves money
+const customer = await requireCapability(db, session, 'withdraw')
+```
+
+- `requireCustomer` answers 403 `CUSTOMER_REQUIRED` to a user without
+  a customer record. A closed or unverified customer passes: looking
+  at their own balances and history stays open to them.
+- `requireCapability` also asks the eligibility rules in
+  `src/domain/eligibility` whether the action is open, and answers 403
+  with the reason as the code, such as `IDENTITY_NOT_VERIFIED`. Inside
+  a write it locks the customer row until the commit, so a restriction
+  that lands at the same moment is either seen or comes after.
+- List what the guard can answer in the contract's `problems`:
+  `customerRequiredProblem` for the first, `...ineligibleProblems(action)`
+  for the second. Both are in `contracts/shared.ts`.
+
+The interface reads the same rules from `GET /api/v1/me/capabilities`,
+through `useCapabilities()` and `ActionGate`, to show a disabled button
+with its reason instead of a button that fails.
 
 ### 3. Generate
 

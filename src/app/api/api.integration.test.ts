@@ -14,6 +14,7 @@ import { withTx } from '~server/db/client'
 import {
   auditLog,
   authSession,
+  customers,
   stepUpGrants,
   userRoles,
 } from '~server/db/schema'
@@ -35,6 +36,7 @@ import { GET as getHealth } from './health/route'
 import { GET as getOpenApi } from './openapi.json/route'
 import { POST as assignRoles } from './ops/v1/users/[userId]/roles/route'
 import { GET as listUsers } from './ops/v1/users/route'
+import { GET as getCapabilities } from './v1/me/capabilities/route'
 import { GET as getMe } from './v1/me/route'
 import { POST as revokeOtherSessions } from './v1/me/sessions/revoke-others/route'
 import { GET as listStepUpMethods } from './v1/step-up/methods/route'
@@ -51,6 +53,7 @@ const handlers: Record<string, Handler> = {
   getVersion,
   getOpenApi,
   getMe,
+  getCapabilities,
   revokeOtherSessions,
   listStepUpMethods,
   verifyStepUp,
@@ -169,6 +172,7 @@ async function verify(who: Person, scope: string) {
  */
 const samples: Record<string, (target: Person) => CallOptions> = {
   getMe: () => ({}),
+  getCapabilities: () => ({}),
   revokeOtherSessions: () => ({}),
   listStepUpMethods: () => ({}),
   verifyStepUp: () => ({
@@ -467,6 +471,88 @@ describe('GET /api/v1/me', () => {
     const nobody = await person()
     const response = await call('getMe', { cookie: nobody.cookie })
     expect(await response.json()).toMatchObject({ roles: [], permissions: [] })
+  })
+})
+
+describe('GET /api/v1/me/capabilities', () => {
+  const allowed = { allowed: true }
+  const refused = (reason: string) => ({ allowed: false, reason })
+  const every = (capability: unknown) => ({
+    deposit: capability,
+    withdraw: capability,
+    trade: capability,
+    convert: capability,
+  })
+
+  const capabilitiesOf = async (cookie: string) => {
+    const response = await call('getCapabilities', { cookie })
+    expect(response.status).toBe(200)
+    expect(response.headers.get('cache-control')).toBe('no-store')
+    return ((await response.json()) as { capabilities: unknown }).capabilities
+  }
+
+  /** What the identity checks will do once they exist. */
+  const setCustomer = (
+    userId: string,
+    patch: Partial<typeof customers.$inferInsert>
+  ) => t.db.update(customers).set(patch).where(eq(customers.userId, userId))
+
+  it('refuses everything to a new customer, until identity is verified', async () => {
+    const jordan = await person(['customer'])
+    expect(await capabilitiesOf(jordan.cookie)).toEqual(
+      every(refused('IDENTITY_NOT_VERIFIED'))
+    )
+  })
+
+  it('opens everything to a verified customer with a second factor', async () => {
+    const jordan = await person(['customer'])
+    await setCustomer(jordan.id, { verifiedAt: clock })
+    expect(await capabilitiesOf(jordan.cookie)).toEqual(every(allowed))
+  })
+
+  it('keeps withdrawing closed to a verified customer without a second factor', async () => {
+    const sam = await createTestUser(testAuth, t)
+    await withTx(t.db, (tx) =>
+      setRoles(tx, { userId: sam.id, roles: ['customer'], grantedBy: 'test' })
+    )
+    await setCustomer(sam.id, { verifiedAt: clock })
+    const cookie = await signIn(testAuth, sam)
+
+    expect(await capabilitiesOf(cookie)).toEqual({
+      ...every(allowed),
+      withdraw: refused('SECOND_FACTOR_REQUIRED'),
+    })
+  })
+
+  it('refuses everything on a restricted and on a closed account', async () => {
+    const jordan = await person(['customer'])
+    await setCustomer(jordan.id, { verifiedAt: clock, status: 'restricted' })
+    expect(await capabilitiesOf(jordan.cookie)).toEqual(
+      every(refused('ACCOUNT_RESTRICTED'))
+    )
+
+    await setCustomer(jordan.id, { status: 'closed' })
+    expect(await capabilitiesOf(jordan.cookie)).toEqual(
+      every(refused('ACCOUNT_CLOSED'))
+    )
+  })
+
+  it('tells staff and users without a role that this is for customers', async () => {
+    for (const roles of [['ops_admin'], ['auditor'], []] as Role[][]) {
+      const who = await person(roles)
+      expect(await capabilitiesOf(who.cookie)).toEqual(
+        every(refused('CUSTOMER_REQUIRED'))
+      )
+    }
+  })
+
+  it('follows a change on the very next request', async () => {
+    const jordan = await person(['customer'])
+    expect(await capabilitiesOf(jordan.cookie)).toEqual(
+      every(refused('IDENTITY_NOT_VERIFIED'))
+    )
+    await setCustomer(jordan.id, { verifiedAt: clock })
+    expect(await capabilitiesOf(jordan.cookie)).toEqual(every(allowed))
   })
 })
 
