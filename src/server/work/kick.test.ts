@@ -138,3 +138,99 @@ describe('kickBackgroundWork', () => {
     })
   })
 })
+
+describe('kicks that overlap in one process', () => {
+  /** Lets the scheduled tasks get as far as they can. */
+  const settle = () => new Promise((resolve) => setTimeout(resolve, 0))
+
+  /** A run that waits until the test lets it end, and counts overlaps. */
+  function heldRun() {
+    const ends: (() => void)[] = []
+    const state = { inFlight: 0, most: 0 }
+    const run = vi.fn<typeof runBackgroundWork>(async () => {
+      state.inFlight += 1
+      state.most = Math.max(state.most, state.inFlight)
+      await new Promise<void>((resolve) => ends.push(resolve))
+      state.inFlight -= 1
+      return nothingDone
+    })
+    return { run, state, end: (index: number) => ends[index]() }
+  }
+
+  it('run one at a time, and the kicks that came meanwhile make one more run', async () => {
+    withDatabase()
+    const { tasks, schedule } = collector()
+    const { run, state, end } = heldRun()
+
+    for (let kick = 0; kick < 5; kick += 1) {
+      expect(kickBackgroundWork({ schedule, run })).toBe(true)
+    }
+    const all = Promise.all(tasks.map((task) => task()))
+    await settle()
+    expect(run).toHaveBeenCalledTimes(1)
+
+    end(0)
+    await settle()
+    // The four that waited, folded into one
+    expect(run).toHaveBeenCalledTimes(2)
+
+    end(1)
+    await all
+    expect(run).toHaveBeenCalledTimes(2)
+    expect(state.most).toBe(1)
+  })
+
+  it('drop a kick that comes in during the follow-up, for the tick', async () => {
+    withDatabase()
+    const { tasks, schedule } = collector()
+    const { run, state, end } = heldRun()
+
+    kickBackgroundWork({ schedule, run })
+    kickBackgroundWork({ schedule, run })
+    const first = Promise.all(tasks.map((task) => task()))
+    await settle()
+    end(0)
+    await settle()
+    expect(run).toHaveBeenCalledTimes(2)
+
+    // During the follow-up
+    kickBackgroundWork({ schedule, run })
+    const late = tasks[2]()
+    await settle()
+    end(1)
+    await Promise.all([first, late])
+
+    expect(run).toHaveBeenCalledTimes(2)
+    expect(state.most).toBe(1)
+  })
+
+  it('run again for a kick that comes after the run ended', async () => {
+    withDatabase()
+    const { tasks, schedule } = collector()
+    const run = vi.fn<typeof runBackgroundWork>(async () => nothingDone)
+
+    kickBackgroundWork({ schedule, run })
+    await tasks[0]()
+    kickBackgroundWork({ schedule, run })
+    await tasks[1]()
+
+    expect(run).toHaveBeenCalledTimes(2)
+  })
+
+  it('let the next kick run after a run that failed', async () => {
+    withDatabase()
+    vi.spyOn(console, 'error').mockImplementation(() => {})
+    const { tasks, schedule } = collector()
+    const run = vi
+      .fn<typeof runBackgroundWork>()
+      .mockRejectedValueOnce(new Error('connection terminated'))
+      .mockResolvedValue(nothingDone)
+
+    kickBackgroundWork({ schedule, run })
+    await tasks[0]()
+    kickBackgroundWork({ schedule, run })
+    await tasks[1]()
+
+    expect(run).toHaveBeenCalledTimes(2)
+  })
+})

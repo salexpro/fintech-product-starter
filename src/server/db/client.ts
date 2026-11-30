@@ -52,6 +52,7 @@ export function createDb(pool: Pool): Db {
 // pool lives on globalThis to survive a reload instead of leaking.
 const store = globalThis as typeof globalThis & {
   __acmeDb?: { pool: Pool; db: Db }
+  __acmeMockProviderDb?: { pool: Pool; db: Db }
 }
 
 /** The shared client. It connects on the first query, not here. */
@@ -65,11 +66,44 @@ export function getDb(): Db {
   return store.__acmeDb.db
 }
 
-/** Closes the shared pool. For scripts and tests; the app never calls it. */
+/** Connections in the pool of the mock providers. */
+export const MOCK_PROVIDER_POOL_MAX = 2
+
+/**
+ * The mock providers' own pool, on the same database as the app's.
+ *
+ * A mock keeps its state in the database, through statements of its
+ * own that commit at once (src/server/providers/mock/store.ts). It is
+ * called from a handler that holds a transaction on the app's pool. On
+ * that same pool, runs that overlap could hold every connection, each
+ * waiting for one more for its mock, and nothing would move until the
+ * connect timeout failed a handler. On a pool of its own a mock's
+ * statement never waits behind the transactions that wait for it.
+ *
+ * It is small, made on the first mock call and never by a real
+ * adapter, so a deployment on real providers opens no extra
+ * connection. closeDb closes it with the app's.
+ */
+export function getMockProviderDb(): Db {
+  if (!store.__acmeMockProviderDb) {
+    const pool = createPool(databaseUrl(), {
+      max: MOCK_PROVIDER_POOL_MAX,
+      application_name: 'acme-mock-providers',
+    })
+    store.__acmeMockProviderDb = { pool, db: createDb(pool) }
+  }
+  return store.__acmeMockProviderDb.db
+}
+
+/**
+ * Closes the shared pool, and the mock providers' pool with it. For
+ * scripts and tests; the app never calls it.
+ */
 export async function closeDb() {
-  const current = store.__acmeDb
+  const pools = [store.__acmeDb, store.__acmeMockProviderDb]
   store.__acmeDb = undefined
-  await current?.pool.end()
+  store.__acmeMockProviderDb = undefined
+  await Promise.all(pools.map((current) => current?.pool.end()))
 }
 
 /**

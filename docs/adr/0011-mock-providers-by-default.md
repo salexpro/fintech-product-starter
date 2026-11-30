@@ -42,7 +42,9 @@ a stub.
   a call to a vendor does not roll back when ours does, so a mock call
   does not either. A handler that fails after its call leaves the
   record behind, and the retry meets it under the same idempotency key
-  and gets the first answer.
+  and gets the first answer. It connects through a small pool of its
+  own, two connections to the same database, so a mock never waits
+  for a connection that the handler calling it holds.
 - **A mock takes time.** Something handed to a mock settles a number of
   seconds later, `MOCK_SETTLE_SECONDS`, 20 by default. The mock works
   that out from when the thing was submitted and the clock it is
@@ -120,8 +122,12 @@ demo deployment run on.
   wrong thing. Keep a mock small and boring.
 - A demo deployment runs on mocks. Money in it is not money. The
   interface should say so wherever a person could think otherwise.
-- The mocks need a second database connection, so the pool cannot be
-  one. The environment check refuses that at boot.
+- The mocks need a second database connection while their caller
+  holds one. They take it from a pool of their own, opened on the first
+  mock call, so an instance on mocks can open two connections more than
+  `DATABASE_POOL_MAX`. On the app's pool, background runs that overlap
+  could hold every connection, each waiting for one more for its mock,
+  and freeze the instance.
 - `mock_provider_records` is a table of the product's database that the
   product does not read. On real adapters it stays empty.
 - Polling makes a flow as fast as its sweeper. That is fine against a

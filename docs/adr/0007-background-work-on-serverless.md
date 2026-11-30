@@ -80,11 +80,19 @@ Both routes are built by `defineRoute` from contracts with
 
 ### Rules that make this safe
 
-- **Any number of runs may overlap.** Outbox claims use `SKIP LOCKED`,
-  and a lock per aggregate serializes handlers, so concurrent triggers
-  cost a query or two and never apply an event twice. Sweepers claim
-  their rows with `FOR UPDATE SKIP LOCKED` for the same reason. Each run
-  has a worker id of its own.
+- **Runs may overlap, and are safe when they do.** Outbox claims use
+  `SKIP LOCKED`, and a lock per aggregate serializes handlers, so
+  concurrent triggers cost a query or two and never apply an event
+  twice. Sweepers claim their rows with `FOR UPDATE SKIP LOCKED` for the
+  same reason. Each run has a worker id of its own. The tick, the daily
+  job and the kicks of other instances all overlap freely.
+- **One kick at a time in a process.** A run holds a connection of the
+  instance's pool while a handler works. Kicks that piled up in one
+  instance would take the connections its requests need. So a kick that
+  arrives while another runs in the same process does not start a run
+  of its own: the kicks that arrive meanwhile are folded into one more
+  run after the current one, and any that arrive during that run are
+  dropped. The tick, or the next kick, picks up what they were for.
 - **Every run has a budget.** `budgetMs` is set below the platform's
   function time limit. The budget is checked before each event and
   before each sweeper, not while a handler runs. A drain that runs out

@@ -1,7 +1,7 @@
 import 'server-only'
 
 import { getAuthAdapter, type AuthAdapter } from '~server/auth'
-import { getDb, type Db } from '~server/db/client'
+import { getDb, getMockProviderDb, type Db } from '~server/db/client'
 import { isDatabaseConfigured, serverEnv } from '~server/env'
 
 /** What a route needs from the outside world. */
@@ -9,6 +9,12 @@ export interface RouteRuntime {
   /** False in a production deploy that has no DATABASE_URL yet. */
   readonly databaseConfigured: boolean
   readonly db: Db
+  /**
+   * Where the mock providers keep their state: a small pool of their
+   * own, apart from `db` (see getMockProviderDb). A test that sets `db`
+   * and not this gets its `db` here too.
+   */
+  readonly mockProviderDb: Db
   readonly auth: AuthAdapter
   /** The step-up kill switch. */
   readonly stepUpEnforcement: 'on' | 'off'
@@ -25,6 +31,13 @@ const fromEnvironment: RouteRuntime = {
   },
   get db() {
     return getDb()
+  },
+  get mockProviderDb() {
+    // A runtime a test made with a database of its own, and nothing
+    // said for the mocks: they use that database as well, not the one
+    // in the environment
+    if (this !== fromEnvironment && Object.hasOwn(this, 'db')) return this.db
+    return getMockProviderDb()
   },
   get auth() {
     return getAuthAdapter()

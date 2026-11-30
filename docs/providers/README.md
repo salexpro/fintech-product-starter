@@ -239,20 +239,26 @@ await transfers.update(record.reference, { status: 'settled' })
   first record as it is now, with `replayed: true`. That is how a
   vendor answers a call it has already taken.
 - **It does not roll back with your transaction.** A call to a vendor
-  is a side effect outside the database. The store writes through the
-  app's own pool and commits at once, so a handler that fails after its
+  is a side effect outside the database. The store writes outside your
+  transaction and commits at once, so a handler that fails after its
   mock call leaves the record behind, and the retry meets it under the
   same key. A real adapter has to survive that path, and the mocks walk
   it on every run.
-- **It needs a second connection.** A mock call inside a transaction
-  uses one more connection while the first is held, so
-  `DATABASE_POOL_MAX` has to be at least 2. The environment check
-  refuses to boot on 1.
+- **It connects through a pool of its own.** A mock call inside a
+  transaction needs one more connection while the first is held. It
+  takes it from the mock providers' pool (`getMockProviderDb` in
+  `src/server/db/client.ts`): two connections to the same database,
+  opened on the first mock call. On the app's pool, background runs
+  that overlap could hold every connection and wait for one more, and
+  the instance would freeze. On its own pool a mock's statement never
+  waits behind them. A deployment on real adapters never opens it.
 - **The data is plain JSON.** An amount is a decimal string and a time
   is an ISO string. Anything else is refused.
 - **In a test** the store reaches the database the route runtime points
-  at. Set it with `setRouteRuntime`, or pass
-  `mockStore(kind, { db: () => t.db })`.
+  at: its `mockProviderDb` when the test sets one, else its `db`. Set it
+  with `setRouteRuntime`, or pass `mockStore(kind, { db: () => t.db })`.
+  A test of how runs and mocks share connections sets both, each on a
+  pool of its own.
 
 A mock does not add a table of its own. The table is only for mocks:
 nothing of the product reads it, and a deployment on real adapters

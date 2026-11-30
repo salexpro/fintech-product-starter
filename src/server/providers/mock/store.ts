@@ -45,10 +45,10 @@ export interface MockStore<Data extends object> {
 
 export interface MockStoreOptions {
   /**
-   * The database to keep the records in. Defaults to the app's own
-   * pool, the one routes and background work use outside a
-   * transaction. A test that set its database with setRouteRuntime
-   * gets that one.
+   * The database to keep the records in. Defaults to the mock
+   * providers' own pool, apart from the app's (getMockProviderDb). A
+   * test that set its database with setRouteRuntime gets that one,
+   * unless it also set `mockProviderDb`.
    */
   db?: () => Db
 }
@@ -108,19 +108,20 @@ function assertPlainJson(value: unknown, path: string): void {
  * vendor is a side effect outside the database. When the transaction
  * around it rolls back, the vendor has still taken the call, and the
  * next attempt arrives as a repeat. The mocks behave the same way:
- * every write here goes through the app's own pool and commits at
- * once. An outbox handler that fails after its mock call leaves the
- * mock's record behind, and the retry gets it back under the same
- * idempotency key. That is the path a real adapter has to survive, and
- * the mocks exercise it on every run.
+ * every write here commits at once. An outbox handler that fails after
+ * its mock call leaves the mock's record behind, and the retry gets it
+ * back under the same idempotency key. That is the path a real adapter
+ * has to survive, and the mocks exercise it on every run.
  *
  * Two things follow:
  *
  * - A mock call made inside a transaction needs a second connection
- *   while the first is held. The pool must allow at least two, and the
- *   environment check refuses to boot on one.
+ *   while the first is held. It takes it from a small pool of its own,
+ *   not from the app's, so a mock never waits behind the transactions
+ *   that wait for it, however many runs overlap.
  * - In a test, the store reaches the database the route runtime points
- *   at. Set it with setRouteRuntime, or pass `db`.
+ *   at: its `mockProviderDb` when it sets one, else its `db`. Set it
+ *   with setRouteRuntime, or pass `db`.
  *
  * `data` is plain JSON: an amount as a decimal string, a time as an ISO
  * string. Anything else is refused, because it would not come back as
@@ -130,7 +131,7 @@ export function mockStore<Data extends object>(
   kind: ProviderKind,
   options: MockStoreOptions = {}
 ): MockStore<Data> {
-  const db = options.db ?? (() => getRouteRuntime().db)
+  const db = options.db ?? (() => getRouteRuntime().mockProviderDb)
   const table = mockProviderRecords
 
   const toRecord = (row: Row): MockRecord<Data> => ({

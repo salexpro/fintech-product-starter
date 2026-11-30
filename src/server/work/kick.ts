@@ -22,6 +22,41 @@ export interface KickOptions {
 }
 
 /**
+ * Whether a kick's run is under way in this process, and whether a kick
+ * came in meanwhile. Module state: it is per process, which is what it
+ * guards, the process's pools.
+ */
+const kicks = { running: false, again: false }
+
+/**
+ * One kick's run, unless one is under way. Then it only asks that run
+ * to go once more when it ends, so the event it came for is not left to
+ * the tick when there is time for it now.
+ *
+ * At most one follow-up: a kick that comes in during the follow-up is
+ * dropped, and the tick, or the next kick, picks up what it was for.
+ * That keeps a busy instance from chaining runs onto one response
+ * without end.
+ */
+async function runKick(run: () => Promise<void>) {
+  if (kicks.running) {
+    kicks.again = true
+    return
+  }
+  kicks.running = true
+  try {
+    await run()
+    if (kicks.again) {
+      kicks.again = false
+      await run()
+    }
+  } finally {
+    kicks.running = false
+    kicks.again = false
+  }
+}
+
+/**
  * Asks for a short run of background work once the response of the
  * current request has been sent. It returns at once, and says whether a
  * run was scheduled.
@@ -45,6 +80,14 @@ export interface KickOptions {
  *
  * A run that fails is logged. It cannot fail the request, which has
  * been answered by then.
+ *
+ * One kick runs at a time in a process. Each run holds a connection of
+ * the process's pool while a handler works, so kicks that piled up
+ * would take the connections the requests need. A kick that comes in
+ * while one runs is folded into a single run after it, and any more
+ * are dropped for the tick (ADR 0007). The tick and other instances are
+ * not held back by this: their runs overlap, and the outbox and the
+ * sweepers are built for that.
  */
 export function kickBackgroundWork(options: KickOptions = {}): boolean {
   const { budgetMs = KICK_BUDGET_MS, run = runBackgroundWork } = options
@@ -52,21 +95,23 @@ export function kickBackgroundWork(options: KickOptions = {}): boolean {
 
   try {
     if (!getRouteRuntime().databaseConfigured) return false
-    schedule(async () => {
-      const workerId = `kick:${crypto.randomUUID()}`
-      try {
-        await run(getRouteRuntime().db, { budgetMs, workerId })
-      } catch (error) {
-        console.error(
-          JSON.stringify({
-            event: 'work.kick.failed',
-            workerId,
-            error: error instanceof Error ? error.message : String(error),
-            stack: error instanceof Error ? error.stack : undefined,
-          })
-        )
-      }
-    })
+    schedule(() =>
+      runKick(async () => {
+        const workerId = `kick:${crypto.randomUUID()}`
+        try {
+          await run(getRouteRuntime().db, { budgetMs, workerId })
+        } catch (error) {
+          console.error(
+            JSON.stringify({
+              event: 'work.kick.failed',
+              workerId,
+              error: error instanceof Error ? error.message : String(error),
+              stack: error instanceof Error ? error.stack : undefined,
+            })
+          )
+        }
+      })
+    )
     return true
   } catch {
     // `after` throws when it is called outside a request. That is the

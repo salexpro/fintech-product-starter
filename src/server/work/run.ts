@@ -82,9 +82,11 @@ export const TICK_BUDGET_MS = 20_000
  * drained, then each sweeper moves along the rows of its flow that are
  * due. It returns what it did, as counts.
  *
- * Any number of runs may overlap. The triggers are a kick after a
- * write, a kick from a status poll and the scheduled tick, and none of
- * them has to be reliable alone (ADR 0007).
+ * Runs may overlap, and are safe when they do. The triggers are a kick
+ * after a write, a kick from a status poll and the scheduled tick, and
+ * none of them has to be reliable alone (ADR 0007). Kicks run one at a
+ * time in a process (kick.ts), so their runs do not pile up on the
+ * process's pool.
  *
  * - **The budget.** The outbox goes first, with a share of the budget.
  *   The sweepers split what is left evenly: each gets the remaining

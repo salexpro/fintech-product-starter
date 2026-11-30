@@ -15,8 +15,6 @@ import { AUTH_PROVIDERS } from '~server/auth/provider'
 import {
   MOCK_ADAPTER,
   PROVIDER_ADAPTERS,
-  PROVIDER_ENV,
-  PROVIDER_KINDS,
   type ProviderKind,
 } from '~server/providers/kinds'
 
@@ -66,7 +64,10 @@ export const serverEnvSchema = z.object({
     .optional(),
   /**
    * Most connections one instance of the app opens. Keep it small on
-   * serverless, where every instance has its own pool.
+   * serverless, where every instance has its own pool. One is enough
+   * to run: the mock providers keep their state through a pool of
+   * their own, of MOCK_PROVIDER_POOL_MAX more connections, opened only
+   * when a mock is called.
    */
   DATABASE_POOL_MAX: z.coerce
     .number({ error: 'must be a whole number from 1 to 50' })
@@ -158,23 +159,6 @@ export function validateEnv(
 ): ServerEnv & PublicEnv {
   const server = parseServerEnv(source)
   const pub = parsePublicEnv(source)
-
-  // A mock provider keeps its state through a second connection while
-  // its caller holds a transaction (src/server/providers/mock/store.ts).
-  // With a pool of one that call waits for a connection that never
-  // comes free, so every flow would stall. Say so at boot instead.
-  const usesMock = PROVIDER_KINDS.some(
-    (kind) => server[PROVIDER_ENV[kind]] === MOCK_ADAPTER
-  )
-  if (
-    usesMock &&
-    isDatabaseConfigured(server) &&
-    server.DATABASE_POOL_MAX < 2
-  ) {
-    throw new EnvError(
-      'DATABASE_POOL_MAX is 1, and the mock providers need at least 2: a mock keeps its state through a second connection while its caller holds a transaction. Raise it.'
-    )
-  }
 
   if (server.NODE_ENV === 'production') {
     const placeholders = findPlaceholders(source, checkedNames)

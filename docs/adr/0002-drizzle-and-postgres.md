@@ -36,7 +36,9 @@ The data layer also has to:
   value is then a one-line migration instead of an `ALTER TYPE`.
 - **One small pool per instance** (`src/server/db/client.ts`): five
   connections by default, closed quickly when idle. `withTx` runs a unit
-  of work in one transaction.
+  of work in one transaction. The mock providers have a pool of two of
+  their own, opened on the first mock call
+  ([ADR 0011](0011-mock-providers-by-default.md)).
 - **No session state.** Locks are transaction scoped
   (`pg_advisory_xact_lock`, row locks), and nothing uses `LISTEN`,
   session variables or named prepared statements. The app therefore

@@ -2,7 +2,7 @@ import { eq, sql } from 'drizzle-orm'
 import { afterAll, afterEach, beforeAll, describe, expect, it } from 'vitest'
 
 import { PROVIDER_KINDS } from '~domain/providers/kinds'
-import { withTx } from '~server/db/client'
+import { createDb, createPool, withTx } from '~server/db/client'
 import { mockProviderRecords } from '~server/db/schema'
 import { setRouteRuntime } from '~server/http/runtime'
 import { pgError } from '~test/setup/pg-error'
@@ -362,6 +362,30 @@ describe('the database a store uses', () => {
       .from(mockProviderRecords)
       .where(eq(mockProviderRecords.reference, reference))
     expect(row).toMatchObject({ kind: 'rails', data: accepted() })
+  })
+
+  it('is the one set for the mock providers, when the runtime sets one', async () => {
+    const pool = createPool(t.url, { max: 1 })
+    try {
+      setRouteRuntime({
+        databaseConfigured: true,
+        // Not reachable: the store must not use it
+        db: undefined as never,
+        mockProviderDb: createDb(pool),
+      })
+      const reference = unique('mock_tr')
+      await mockStore<MockTransfer>('rails').create({
+        reference,
+        data: accepted(),
+      })
+      const [row] = await t.db
+        .select()
+        .from(mockProviderRecords)
+        .where(eq(mockProviderRecords.reference, reference))
+      expect(row).toMatchObject({ kind: 'rails' })
+    } finally {
+      await pool.end()
+    }
   })
 
   it('is asked for on every call, so a store made at load follows a test that sets it later', async () => {
