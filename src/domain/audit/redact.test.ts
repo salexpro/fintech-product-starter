@@ -147,6 +147,82 @@ describe('redact', () => {
     )
   })
 
+  it('replaces a NUL character, which Postgres cannot store in jsonb', () => {
+    expect(redact('bad\u0000input')).toBe('bad\uFFFDinput')
+    expect(
+      redact({
+        message: 'bad\u0000input',
+        nested: { list: ['a\u0000', 'b'], deep: [{ text: '\u0000' }] },
+      })
+    ).toEqual({
+      message: 'bad\uFFFDinput',
+      nested: { list: ['a\uFFFD', 'b'], deep: [{ text: '\uFFFD' }] },
+    })
+  })
+
+  it('replaces a NUL character in a key too', () => {
+    expect(redact({ 'field\u0000name': 1 })).toEqual({ 'field\uFFFDname': 1 })
+  })
+
+  it('still masks a sensitive key that has a NUL in it', () => {
+    expect(
+      redact({ 'pass\u0000word': 'hunter2', 'api\u0000Key': 'k' })
+    ).toEqual({
+      'pass\uFFFDword': REDACTED,
+      'api\uFFFDKey': REDACTED,
+    })
+  })
+
+  it('replaces half of a surrogate pair, which Postgres refuses as well', () => {
+    expect(redact('cut\ud83d')).toBe('cut\uFFFD')
+    expect(redact({ 'key\ude00': ['\ud83d', 'whole \ud83d\ude00'] })).toEqual({
+      'key\uFFFD': ['\uFFFD', 'whole \ud83d\ude00'],
+    })
+  })
+
+  it('leaves every other character of a text as it was', () => {
+    const text =
+      'Tab\t, line\n, quote", slash\\, and \u00e9 \u4e2d \ud83d\ude00'
+    expect(redact(text)).toBe(text)
+  })
+
+  it('never returns a NUL character or half a surrogate pair, whatever it is given', () => {
+    // Texts and keys built from the characters Postgres refuses, mixed
+    // with ordinary ones and with a whole pair
+    const unit = fc.constantFrom(
+      'a',
+      ' ',
+      '\u00e9',
+      '\u0000',
+      '\ud83d',
+      '\ude00',
+      '\ud83d\ude00'
+    )
+    const awkward = fc.string({ unit })
+    fc.assert(
+      fc.property(
+        fc.anything({
+          key: awkward,
+          stringUnit: unit,
+          withBigInt: true,
+          withDate: true,
+        }),
+        awkward,
+        (value, text) => {
+          const stored = JSON.stringify(
+            redact({ value, text, [`key ${text}`]: value })
+          )
+          // As JSON writes it, and as the character itself
+          expect(stored).not.toContain('\\u0000')
+          expect(stored).not.toContain('\u0000')
+          // JSON writes half of a pair as an escape, \udXXX
+          expect(stored.isWellFormed()).toBe(true)
+          expect(stored).not.toMatch(/\\ud[89a-f][0-9a-f]{2}/i)
+        }
+      )
+    )
+  })
+
   it('returns something JSON can always serialize', () => {
     fc.assert(
       fc.property(

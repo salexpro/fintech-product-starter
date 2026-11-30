@@ -98,6 +98,38 @@ describe('recordTransition', () => {
     expect(rows[0].stored).not.toMatch(/000123456789|tok_live_abc/)
   })
 
+  it('stores a detail that carries a NUL character, and does not lose the move over it', async () => {
+    const aggregateId = newId()
+    // What a provider might answer: a message with a byte Postgres
+    // cannot keep in jsonb
+    const row = await withTx(t.db, async (tx) => {
+      const recorded = await recordTransition(tx, {
+        aggregateType: 'transfer',
+        aggregateId,
+        from: 'submitted',
+        to: 'failed',
+        reason: 'PROVIDER_REJECTED',
+        detail: {
+          message: 'bad\u0000input',
+          'odd\u0000key': true,
+          // Text cut in the middle of a character outside the basic plane
+          cut: 'half\ud83d',
+        },
+        actor: { type: 'system' },
+      })
+      // The transaction is still usable: the state change commits with it
+      await tx.execute(sql`select 1`)
+      return recorded
+    })
+
+    expect(row.detail).toEqual({
+      message: 'bad\uFFFDinput',
+      'odd\uFFFDkey': true,
+      cut: 'half\uFFFD',
+    })
+    expect(await timelineOf(t.db, 'transfer', aggregateId)).toHaveLength(1)
+  })
+
   it('is part of the transaction that makes the change', async () => {
     const aggregateId = newId()
     await expect(

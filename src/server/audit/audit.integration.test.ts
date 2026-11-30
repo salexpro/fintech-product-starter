@@ -96,6 +96,33 @@ describe('writeAudit', () => {
     })
   })
 
+  it('stores a change that carries a NUL character, and does not abort its transaction', async () => {
+    const id = `nul_${Date.now()}`
+    const row = await withTx(t.db, async (tx) => {
+      const written = await writeAudit(
+        tx,
+        entry({
+          entity: { type: 'system_switch', id },
+          before: { note: 'was\u0000this' },
+          after: { note: 'now\u0000that', 'odd\u0000key': [1, 'x\u0000'] },
+        })
+      )
+      await tx.execute(sql`select 1`)
+      return written
+    })
+
+    expect(row.before).toEqual({ note: 'was\uFFFDthis' })
+    expect(row.after).toEqual({
+      note: 'now\uFFFDthat',
+      'odd\uFFFDkey': [1, 'x\uFFFD'],
+    })
+    const rows = await t.db
+      .select()
+      .from(auditLog)
+      .where(eq(auditLog.entityId, id))
+    expect(rows).toHaveLength(1)
+  })
+
   it('is part of the transaction that makes the change', async () => {
     const id = `sw_${Date.now()}`
     await expect(

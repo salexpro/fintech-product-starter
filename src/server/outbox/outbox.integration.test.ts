@@ -266,6 +266,25 @@ describe('append', () => {
     })
   })
 
+  it('stores a payload that carries a NUL character, in the transaction of its change', async () => {
+    const { eventId } = await withTx(t.db, async (tx) => {
+      const appended = await append(tx, {
+        aggregateType: 'thing',
+        aggregateId: 'nul',
+        type: 'test.step',
+        key: 'nul',
+        payload: { message: 'bad\u0000input', 'odd\u0000key': 'x' },
+      })
+      // The change the event describes can still commit
+      await tx.execute(sql`select 1`)
+      return appended
+    })
+    expect((await eventRow(eventId)).payload).toEqual({
+      message: 'bad\uFFFDinput',
+      'odd\uFFFDkey': 'x',
+    })
+  })
+
   it('refuses an event it could not route or identify', async () => {
     const base = { aggregateType: 'thing', aggregateId: 'a', key: '1' }
     await expect(append(t.db, { ...base, type: 'Step' })).rejects.toThrow(
