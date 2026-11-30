@@ -12,6 +12,15 @@ import {
   getMeContract,
   revokeOtherSessionsContract,
 } from './me'
+import {
+  chooseSandboxOutcomeContract,
+  decideKycApplicationContract,
+  getKycApplicationContract,
+  getOnboardingContract,
+  listKycReviewQueueContract,
+  saveOnboardingDraftContract,
+  submitOnboardingContract,
+} from './onboarding'
 import { assignRolesContract, listUsersContract } from './ops'
 import { listStepUpMethodsContract, verifyStepUpContract } from './step-up'
 import {
@@ -23,6 +32,7 @@ import {
 export * from './balances'
 export * from './cron'
 export * from './me'
+export * from './onboarding'
 export * from './ops'
 export * from './step-up'
 export * from './system'
@@ -42,8 +52,15 @@ export const contracts: readonly RouteContract[] = [
   listStepUpMethodsContract,
   verifyStepUpContract,
   listBalancesContract,
+  getOnboardingContract,
+  saveOnboardingDraftContract,
+  submitOnboardingContract,
+  chooseSandboxOutcomeContract,
   listUsersContract,
   assignRolesContract,
+  listKycReviewQueueContract,
+  getKycApplicationContract,
+  decideKycApplicationContract,
   runCronTickContract,
   runCronDailyContract,
   runCronDailyGetContract,

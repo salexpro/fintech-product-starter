@@ -1,0 +1,388 @@
+import { and, eq } from 'drizzle-orm'
+import { afterAll, beforeAll, describe, expect, it } from 'vitest'
+
+import { can } from '~domain/authz/permissions'
+import { ROLES, type Role } from '~domain/authz/roles'
+import { APPLICATION_AGGREGATE } from '~domain/onboarding/application'
+import { auditLog, customers, stateTransitions } from '~server/db/schema'
+import { contracts } from '~server/http/contracts'
+import { createTestDb, type TestDb } from '~test/setup/test-db'
+import {
+  onboardingHarness,
+  problemOf,
+  type OnboardingHarness,
+} from '~test/support/onboarding'
+
+// The routes staff use for identity applications the provider could not
+// decide: the queue, one application with its moves, and the decision.
+
+let t: TestDb
+let h: OnboardingHarness
+
+beforeAll(async () => {
+  t = await createTestDb({ poolMax: 20 })
+  h = onboardingHarness(t)
+})
+
+afterAll(async () => {
+  h.close()
+  await t.close()
+})
+
+const decide = (
+  reviewer: Awaited<ReturnType<OnboardingHarness['person']>>,
+  applicationId: string,
+  body: Record<string, unknown>,
+  key?: string
+) =>
+  h.call('decideKycApplication', reviewer, {
+    params: { applicationId },
+    body,
+    key,
+  })
+
+describe('GET /api/ops/v1/kyc/applications', () => {
+  it('lists what waits for a reviewer, the longest waiting first', async () => {
+    const first = await h.inReview()
+    const second = await h.inReview()
+    // Not in the queue: the provider is still on it
+    const other = await h.customer()
+    await h.submit(other)
+
+    const riley = await h.person(['ops_reviewer'])
+    const response = await h.call('listKycReviewQueue', riley)
+    expect(response.status).toBe(200)
+    const { applications } = await response.json()
+    const ids = applications.map(
+      (application: { id: string }) => application.id
+    )
+    expect(ids.indexOf(first.applicationId)).toBeLessThan(
+      ids.indexOf(second.applicationId)
+    )
+    expect(ids).not.toContain((await h.view(other)).application!.id)
+    expect(
+      applications.find(
+        (application: { id: string }) => application.id === first.applicationId
+      )
+    ).toMatchObject({
+      customerId: first.customer.id,
+      userId: first.caller.userId,
+      state: 'in_review',
+      version: first.version,
+      answers: { residenceCountry: 'PT' },
+    })
+  })
+})
+
+describe('GET /api/ops/v1/kyc/applications/{applicationId}', () => {
+  it('shows every move, with its reason and who made it', async () => {
+    const { applicationId } = await h.inReview()
+    const avery = await h.person(['auditor'])
+    const response = await h.call('getKycApplication', avery, {
+      params: { applicationId },
+    })
+    expect(response.status).toBe(200)
+    const { application, timeline } = await response.json()
+    expect(application).toMatchObject({
+      id: applicationId,
+      state: 'in_review',
+      providerReference: expect.stringMatching(/^mock_kyc_/),
+    })
+    expect(
+      timeline.map((move: { to: string; reason: string | null }) => [
+        move.to,
+        move.reason,
+      ])
+    ).toEqual([
+      ['draft', null],
+      ['submitted', null],
+      ['hosted_check', null],
+      ['checking', null],
+      ['in_review', 'REFERRED_TO_REVIEW'],
+    ])
+    expect(timeline[1].actor.type).toBe('user')
+    expect(timeline[4].actor).toEqual({ type: 'system', id: null })
+  })
+
+  it('answers 404 for an id it does not know, and 422 for one that is no id', async () => {
+    const riley = await h.person(['ops_reviewer'])
+    const missing = await h.call('getKycApplication', riley, {
+      params: { applicationId: crypto.randomUUID() },
+    })
+    expect(missing.status).toBe(404)
+    expect((await problemOf(missing)).code).toBe('NOT_FOUND')
+
+    const malformed = await h.call('getKycApplication', riley, {
+      params: { applicationId: 'not-an-id' },
+    })
+    expect(malformed.status).toBe(422)
+  })
+})
+
+describe('POST /api/ops/v1/kyc/applications/{applicationId}/decision', () => {
+  it('approves: the customer is verified in the same change, and may move money', async () => {
+    const { caller, customer, applicationId, version } = await h.inReview()
+    const riley = await h.person(['ops_reviewer'])
+
+    const response = await decide(riley, applicationId, {
+      decision: 'approve',
+      expectedVersion: version,
+    })
+    expect(response.status).toBe(200)
+    const { application, timeline } = await response.json()
+    expect(application).toMatchObject({
+      state: 'approved',
+      version: version + 1,
+      outcomeReason: null,
+    })
+    expect(timeline.at(-1)).toMatchObject({
+      from: 'in_review',
+      to: 'approved',
+      actor: { type: 'operator', id: riley.userId },
+    })
+
+    const [row] = await t.db
+      .select()
+      .from(customers)
+      .where(eq(customers.id, customer.id))
+    expect(row.verifiedAt).not.toBeNull()
+    expect(await h.view(caller)).toMatchObject({ status: 'approved' })
+    const capabilities = await (await h.call('getCapabilities', caller)).json()
+    expect(capabilities.capabilities.deposit).toEqual({ allowed: true })
+
+    const audit = await t.db
+      .select()
+      .from(auditLog)
+      .where(eq(auditLog.entityId, applicationId))
+    expect(
+      audit.find((entry) => entry.action === 'onboarding.application.decided')
+    ).toMatchObject({
+      actorType: 'operator',
+      actorId: riley.userId,
+      severity: 'high',
+      after: { state: 'approved', reason: null, retryAllowed: false },
+    })
+    const verified = await t.db
+      .select()
+      .from(auditLog)
+      .where(
+        and(
+          eq(auditLog.action, 'customers.customer.verified'),
+          eq(auditLog.entityId, customer.id)
+        )
+      )
+    expect(verified[0]).toMatchObject({
+      actorType: 'operator',
+      actorId: riley.userId,
+    })
+  })
+
+  it('rejects with a reason the person may hear, and lets them try again', async () => {
+    const { caller, applicationId, version } = await h.inReview()
+    const morgan = await h.person(['ops_admin'])
+    const response = await decide(morgan, applicationId, {
+      decision: 'reject',
+      reason: 'DETAILS_DO_NOT_MATCH',
+      expectedVersion: version,
+    })
+    expect(response.status).toBe(200)
+    expect((await response.json()).application).toMatchObject({
+      state: 'rejected',
+      outcomeReason: 'DETAILS_DO_NOT_MATCH',
+      retryAllowed: true,
+    })
+    expect(await h.view(caller)).toMatchObject({
+      status: 'declined_can_retry',
+      application: { declineReason: 'DETAILS_DO_NOT_MATCH' },
+    })
+  })
+
+  it('rejects for good with a reason the person is not told', async () => {
+    const { caller, applicationId, version } = await h.inReview()
+    const riley = await h.person(['ops_reviewer'])
+    await decide(riley, applicationId, {
+      decision: 'reject',
+      reason: 'SUSPECTED_FRAUD',
+      expectedVersion: version,
+    })
+    const view = await h.view(caller)
+    expect(view).toMatchObject({
+      status: 'declined_final',
+      application: { declineReason: null },
+    })
+    expect(JSON.stringify(view)).not.toContain('SUSPECTED_FRAUD')
+    expect(JSON.stringify(view)).not.toContain(riley.userId)
+  })
+
+  it('refuses a decision made on an old copy, and changes nothing', async () => {
+    const { applicationId, version } = await h.inReview()
+    const riley = await h.person(['ops_reviewer'])
+    const response = await decide(riley, applicationId, {
+      decision: 'approve',
+      expectedVersion: version - 1,
+    })
+    expect(response.status).toBe(409)
+    expect((await problemOf(response)).code).toBe('STALE_RECORD')
+
+    const current = await h.call('getKycApplication', riley, {
+      params: { applicationId },
+    })
+    expect((await current.json()).application).toMatchObject({
+      state: 'in_review',
+      version,
+    })
+  })
+
+  it('refuses to decide an application that is not waiting for a reviewer', async () => {
+    const { applicationId, version } = await h.inReview()
+    const riley = await h.person(['ops_reviewer'])
+    const first = await decide(riley, applicationId, {
+      decision: 'approve',
+      expectedVersion: version,
+    })
+    const { application } = await first.json()
+
+    // On the fresh copy: the answer is about the record, not the copy
+    const second = await decide(riley, applicationId, {
+      decision: 'reject',
+      reason: 'SUSPECTED_FRAUD',
+      expectedVersion: application.version,
+    })
+    expect(second.status).toBe(409)
+    expect((await problemOf(second)).code).toBe('KYC_APPLICATION_NOT_IN_REVIEW')
+  })
+
+  it('lets one of two reviewers who decide at the same moment win', async () => {
+    const { applicationId, version } = await h.inReview()
+    const riley = await h.person(['ops_reviewer'])
+    const morgan = await h.person(['ops_admin'])
+
+    const [approve, reject] = await Promise.all([
+      decide(riley, applicationId, {
+        decision: 'approve',
+        expectedVersion: version,
+      }),
+      decide(morgan, applicationId, {
+        decision: 'reject',
+        reason: 'SUSPECTED_FRAUD',
+        expectedVersion: version,
+      }),
+    ])
+    const statuses = [approve.status, reject.status].sort()
+    expect(statuses).toEqual([200, 409])
+    const loser = approve.status === 409 ? approve : reject
+    expect((await problemOf(loser)).code).toBe('STALE_RECORD')
+
+    const decided = await t.db
+      .select()
+      .from(stateTransitions)
+      .where(
+        and(
+          eq(stateTransitions.aggregateType, APPLICATION_AGGREGATE),
+          eq(stateTransitions.aggregateId, applicationId),
+          eq(stateTransitions.fromState, 'in_review')
+        )
+      )
+    expect(decided).toHaveLength(1)
+  })
+
+  it('runs a repeated decision once', async () => {
+    const { applicationId, version } = await h.inReview()
+    const riley = await h.person(['ops_reviewer'])
+    const key = crypto.randomUUID()
+    const body = { decision: 'approve', expectedVersion: version }
+    const first = await decide(riley, applicationId, body, key)
+    const second = await decide(riley, applicationId, body, key)
+    expect(first.status).toBe(200)
+    expect(second.status).toBe(200)
+    expect(second.headers.get('idempotent-replayed')).toBe('true')
+    expect(await second.json()).toEqual(await first.json())
+  })
+
+  it('does not let a reviewer decide their own application', async () => {
+    const reviewer = await h.person(['customer', 'ops_reviewer'])
+    await h.submit(reviewer)
+    await h.pick(reviewer, 'refer')
+    const view = await h.until(reviewer, 'with_reviewer')
+    const detail = await (
+      await h.call('getKycApplication', reviewer, {
+        params: { applicationId: view.application!.id },
+      })
+    ).json()
+
+    const response = await decide(reviewer, view.application!.id, {
+      decision: 'approve',
+      expectedVersion: detail.application.version,
+    })
+    expect(response.status).toBe(403)
+    expect((await problemOf(response)).code).toBe('KYC_OWN_APPLICATION')
+    expect((await h.view(reviewer)).status).toBe('with_reviewer')
+  })
+
+  it('takes only a reason from the list', async () => {
+    const { applicationId, version } = await h.inReview()
+    const riley = await h.person(['ops_reviewer'])
+    for (const body of [
+      { decision: 'reject', reason: 'NOT_A_REASON', expectedVersion: version },
+      { decision: 'reject', expectedVersion: version },
+      { decision: 'hold', expectedVersion: version },
+      { decision: 'approve' },
+    ]) {
+      const response = await decide(riley, applicationId, body)
+      expect(response.status, JSON.stringify(body)).toBe(422)
+    }
+  })
+})
+
+describe('every role against every ops route', () => {
+  const opsRoutes = contracts.filter((contract) =>
+    contract.path.startsWith('/api/ops/v1/kyc/')
+  )
+
+  it('covers the three routes', () => {
+    expect(opsRoutes.map((contract) => contract.operationId).sort()).toEqual([
+      'decideKycApplication',
+      'getKycApplication',
+      'listKycReviewQueue',
+    ])
+  })
+
+  const rows = [...ROLES, null].flatMap((role) =>
+    opsRoutes.map((contract) => [role ?? 'no role', contract] as const)
+  )
+
+  it.each(rows)('%s calling %s', async (roleName, contract) => {
+    const roles = roleName === 'no role' ? [] : [roleName as Role]
+    const caller = await h.person(roles)
+    const target = await h.inReview()
+    const response = await h.call(contract.operationId, caller, {
+      params: { applicationId: target.applicationId },
+      body:
+        contract.method === 'POST'
+          ? { decision: 'approve', expectedVersion: target.version }
+          : undefined,
+    })
+
+    if (!can(roles, contract.permission!)) {
+      expect(response.status).toBe(403)
+      expect((await problemOf(response)).code).toBe('FORBIDDEN')
+      expect((await h.view(target.caller)).status).toBe('with_reviewer')
+      return
+    }
+    expect(response.status).toBe(200)
+    if (contract.method === 'POST') {
+      expect((await h.view(target.caller)).status).toBe('approved')
+    }
+  })
+
+  it('opens reading to reviewers, admins and auditors, and deciding to reviewers and admins', () => {
+    const allowed = (permission: 'ops:kyc:read' | 'ops:kyc:decide') =>
+      ROLES.filter((role) => can([role], permission))
+    expect(allowed('ops:kyc:read')).toEqual([
+      'ops_reviewer',
+      'ops_admin',
+      'auditor',
+    ])
+    expect(allowed('ops:kyc:decide')).toEqual(['ops_reviewer', 'ops_admin'])
+  })
+})

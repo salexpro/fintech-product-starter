@@ -176,6 +176,86 @@ export interface paths {
     patch?: never
     trace?: never
   }
+  '/api/v1/onboarding': {
+    parameters: {
+      query?: never
+      header?: never
+      path?: never
+      cookie?: never
+    }
+    /**
+     * Where the caller stands with identity verification
+     * @description The status the person is shown, their latest application and its timeline. A verified customer is `approved`, with or without an application. While the provider or the background work has the next step, ask again every few seconds: the status changes by itself.
+     */
+    get: operations['getOnboarding']
+    put?: never
+    post?: never
+    delete?: never
+    options?: never
+    head?: never
+    patch?: never
+    trace?: never
+  }
+  '/api/v1/onboarding/draft': {
+    parameters: {
+      query?: never
+      header?: never
+      path?: never
+      cookie?: never
+    }
+    get?: never
+    /**
+     * Start an application, or change its answers, without sending
+     * @description Starts an application when there is none open and one may be started, or saves the answers of the open one. The answers can change while the application is a draft, and after a check asked for one more thing. Nothing is sent to the provider.
+     */
+    put: operations['saveOnboardingDraft']
+    post?: never
+    delete?: never
+    options?: never
+    head?: never
+    patch?: never
+    trace?: never
+  }
+  '/api/v1/onboarding/submit': {
+    parameters: {
+      query?: never
+      header?: never
+      path?: never
+      cookie?: never
+    }
+    get?: never
+    put?: never
+    /**
+     * Send the answers for an identity check
+     * @description Saves the answers on the open application, or on a new one, and sends it. The answer is `being_checked`: the check is opened in the background, and the result comes later. After a check asked for one more thing, the answers must hold it.
+     */
+    post: operations['submitOnboarding']
+    delete?: never
+    options?: never
+    head?: never
+    patch?: never
+    trace?: never
+  }
+  '/api/v1/onboarding/sandbox/{reference}': {
+    parameters: {
+      query?: never
+      header?: never
+      path?: never
+      cookie?: never
+    }
+    get?: never
+    put?: never
+    /**
+     * Pick the outcome of a sandbox identity check
+     * @description Only with the mock provider. Its identity check reads no document: the person picks how it ends instead, so every path can be tried without a real identity. The first pick stands, and the provider has the result a few seconds later. With a real provider the check is on the provider's side and this answers 404.
+     */
+    post: operations['chooseSandboxOutcome']
+    delete?: never
+    options?: never
+    head?: never
+    patch?: never
+    trace?: never
+  }
   '/api/ops/v1/users': {
     parameters: {
       query?: never
@@ -207,6 +287,63 @@ export interface paths {
      * @description Replaces the roles of the user with the ones given. An empty list removes them all. An admin cannot remove their own admin role.
      */
     post: operations['assignRoles']
+    delete?: never
+    options?: never
+    head?: never
+    patch?: never
+    trace?: never
+  }
+  '/api/ops/v1/kyc/applications': {
+    parameters: {
+      query?: never
+      header?: never
+      path?: never
+      cookie?: never
+    }
+    /**
+     * Identity applications waiting for a reviewer
+     * @description The applications the provider could not decide, the longest waiting first. At most 100.
+     */
+    get: operations['listKycReviewQueue']
+    put?: never
+    post?: never
+    delete?: never
+    options?: never
+    head?: never
+    patch?: never
+    trace?: never
+  }
+  '/api/ops/v1/kyc/applications/{applicationId}': {
+    parameters: {
+      query?: never
+      header?: never
+      path?: never
+      cookie?: never
+    }
+    /** One identity application, with every move it made */
+    get: operations['getKycApplication']
+    put?: never
+    post?: never
+    delete?: never
+    options?: never
+    head?: never
+    patch?: never
+    trace?: never
+  }
+  '/api/ops/v1/kyc/applications/{applicationId}/decision': {
+    parameters: {
+      query?: never
+      header?: never
+      path?: never
+      cookie?: never
+    }
+    get?: never
+    put?: never
+    /**
+     * Approve or reject an application that waits for a reviewer
+     * @description Approving verifies the customer at once. Rejecting takes a reason from a fixed list, and the reason decides whether a new application may follow. A reviewer cannot decide their own application.
+     */
+    post: operations['decideKycApplication']
     delete?: never
     options?: never
     head?: never
@@ -274,6 +411,34 @@ export interface components {
       | 'ops:hold:release'
       | 'ops:role:assign'
       | 'ops:outbox:switch'
+    /** @description What the person answers. Every answer is a choice from a fixed list. `expectedActivity` is asked only when a check wants it. */
+    OnboardingAnswersInput: {
+      /** @enum {string} */
+      residenceCountry: 'AU' | 'BR' | 'CA' | 'DE' | 'JP' | 'PT' | 'GB' | 'US'
+      /** @enum {string} */
+      employmentStatus:
+        'employed' | 'self_employed' | 'student' | 'retired' | 'not_working'
+      /** @enum {string} */
+      sourceOfFunds:
+        | 'salary'
+        | 'savings'
+        | 'business_income'
+        | 'investments'
+        | 'gift_or_inheritance'
+      politicallyExposed: boolean
+      expectedActivity?:
+        ('under_1000' | 'from_1000_to_10000' | 'over_10000') | null
+    }
+    /**
+     * @description Why the application is rejected. Some reasons let the person apply again, and some are never shown to them.
+     * @enum {string}
+     */
+    KycDeclineReason:
+      | 'DOCUMENT_UNREADABLE'
+      | 'DETAILS_DO_NOT_MATCH'
+      | 'INFORMATION_INCOMPLETE'
+      | 'OUTSIDE_RISK_POLICY'
+      | 'SUSPECTED_FRAUD'
     /** @description A problem document (RFC 9457) with a stable code. */
     Problem: {
       /** @description Always about:blank. */
@@ -318,6 +483,13 @@ export interface components {
         | 'SECOND_FACTOR_REQUIRED'
         | 'CUSTOMER_CLOSED'
         | 'ROLE_CHANGE_OWN_ADMIN'
+        | 'ONBOARDING_ALREADY_VERIFIED'
+        | 'ONBOARDING_LOCKED'
+        | 'ONBOARDING_CLOSED'
+        | 'ONBOARDING_INFO_MISSING'
+        | 'KYC_APPLICATION_NOT_IN_REVIEW'
+        | 'KYC_OWN_APPLICATION'
+        | 'KYC_CHECK_NOT_OPEN'
       /** @description What went wrong, for a person to read. */
       detail?: string
       requestId?: string
@@ -347,7 +519,12 @@ export interface components {
      * @description Something a role allows, as area:thing:verb.
      * @enum {string}
      */
-    Permission: 'ops:console:access' | 'ops:users:read' | 'ops:roles:assign'
+    Permission:
+      | 'ops:console:access'
+      | 'ops:users:read'
+      | 'ops:roles:assign'
+      | 'ops:kyc:read'
+      | 'ops:kyc:decide'
     Capabilities: {
       deposit: components['schemas']['Capability']
       withdraw: components['schemas']['Capability']
@@ -403,6 +580,127 @@ export interface components {
      * @example 1250.00
      */
     Amount: string
+    Onboarding: {
+      status: components['schemas']['OnboardingStatus']
+      /** @description The latest application, or null before the first one. */
+      application: components['schemas']['OnboardingApplication'] | null
+      /** @description What happened to the latest application, oldest first. */
+      timeline: components['schemas']['TimelineEntry'][]
+    }
+    /**
+     * @description Where the person stands, in one of nine words: what is going on, and whether the next step is theirs.
+     * @enum {string}
+     */
+    OnboardingStatus:
+      | 'not_started'
+      | 'in_progress'
+      | 'being_checked'
+      | 'more_needed'
+      | 'with_reviewer'
+      | 'approved'
+      | 'declined_can_retry'
+      | 'declined_final'
+      | 'expired'
+    OnboardingApplication: {
+      /** Format: uuid */
+      id: string
+      state: components['schemas']['KycApplicationState']
+      answers: components['schemas']['OnboardingAnswers']
+      requestedInfo: components['schemas']['KycInfoRequest'] | null
+      /** @description Where the person finishes the identity check, while it waits for them. A path in this app with the mock provider. */
+      checkUrl: string | null
+      /** @description Why the application was declined, when it is a reason the person may be told. Null otherwise, also for a decline whose reason stays inside. */
+      declineReason:
+        | (
+            | 'DOCUMENT_UNREADABLE'
+            | 'DETAILS_DO_NOT_MATCH'
+            | 'INFORMATION_INCOMPLETE'
+          )
+        | null
+      submittedAt: string | null
+      decidedAt: string | null
+      /** Format: date-time */
+      createdAt: string
+      /** Format: date-time */
+      updatedAt: string
+    }
+    /**
+     * @description Where an application is in its flow. A person is shown the shorter `status` worked out from it.
+     * @enum {string}
+     */
+    KycApplicationState:
+      | 'draft'
+      | 'submitted'
+      | 'hosted_check'
+      | 'checking'
+      | 'needs_info'
+      | 'in_review'
+      | 'approved'
+      | 'rejected'
+      | 'expired'
+    OnboardingAnswers: {
+      /** @enum {string} */
+      residenceCountry: 'AU' | 'BR' | 'CA' | 'DE' | 'JP' | 'PT' | 'GB' | 'US'
+      /** @enum {string} */
+      employmentStatus:
+        'employed' | 'self_employed' | 'student' | 'retired' | 'not_working'
+      /** @enum {string} */
+      sourceOfFunds:
+        | 'salary'
+        | 'savings'
+        | 'business_income'
+        | 'investments'
+        | 'gift_or_inheritance'
+      politicallyExposed: boolean
+      expectedActivity:
+        ('under_1000' | 'from_1000_to_10000' | 'over_10000') | null
+    }
+    /**
+     * @description The one more answer a check asked for.
+     * @enum {string}
+     */
+    KycInfoRequest: 'expected_activity'
+    TimelineEntry: {
+      /** @description Unique in the list. */
+      id: string
+      /** @description The state the record entered at this step. */
+      state: string
+      /**
+       * Format: date-time
+       * @description When it happened.
+       */
+      at: string
+      /** @description What happened, in words for a person. */
+      title: string
+      description?: string
+      /**
+       * @description How the step stands: `done`, `current` (under way), `upcoming` (not reached yet), `failed`, or `attention` (waiting for someone).
+       * @enum {string}
+       */
+      tone: 'done' | 'current' | 'upcoming' | 'failed' | 'attention'
+    }
+    SandboxCheck: {
+      reference: string
+      /**
+       * @description `open` takes a pick, `picked` has one, `expired` ran out of time.
+       * @enum {string}
+       */
+      phase: 'open' | 'picked' | 'expired'
+      outcome:
+        | (
+            | 'approve'
+            | 'request_info'
+            | 'refer'
+            | 'decline_retry'
+            | 'decline_final'
+            | 'expire'
+          )
+        | null
+      /** @description When the provider has the result of the pick ready. */
+      resultAt: string | null
+      /** Format: date-time */
+      expiresAt: string
+    }
     UserWithRoles: {
       id: string
       name: string
@@ -410,6 +708,42 @@ export interface components {
       /** @description Whether the user has a second factor set up. */
       twoFactorEnabled: boolean
       roles: components['schemas']['Role'][]
+    }
+    KycApplication: {
+      /** Format: uuid */
+      id: string
+      /** Format: uuid */
+      customerId: string
+      userId: string
+      state: components['schemas']['KycApplicationState']
+      /** @description Goes up by one every time the record changes. Send it back as `expectedVersion` when you act on the record. */
+      version: number
+      answers: components['schemas']['OnboardingAnswers']
+      requestedInfo: components['schemas']['KycInfoRequest'] | null
+      /** @description Why the application ended as it did, as a reason code. Never shown to the customer as it is. */
+      outcomeReason: string | null
+      /** @description After a decline: whether a new application may follow. */
+      retryAllowed: boolean
+      providerReference: string | null
+      submissions: number
+      submittedAt: string | null
+      decidedAt: string | null
+      /** Format: date-time */
+      createdAt: string
+      /** Format: date-time */
+      updatedAt: string
+    }
+    KycApplicationMove: {
+      id: string
+      from: string | null
+      to: string
+      reason: string | null
+      actor: {
+        type: string
+        id: string | null
+      }
+      /** Format: date-time */
+      at: string
     }
     /** @description What one run of background work did, as counts. */
     BackgroundWork: {
@@ -1119,6 +1453,528 @@ export interface operations {
       }
     }
   }
+  getOnboarding: {
+    parameters: {
+      query?: never
+      header?: never
+      path?: never
+      cookie?: never
+    }
+    requestBody?: never
+    responses: {
+      /** @description Where the caller stands. */
+      200: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['Onboarding']
+        }
+      }
+      /** @description `UNAUTHENTICATED`: There is no session, or it has ended. */
+      401: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/problem+json': components['schemas']['Problem']
+        }
+      }
+      /** @description `CUSTOMER_REQUIRED`: The signed-in user has no customer record, as with a member of staff. */
+      403: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/problem+json': components['schemas']['Problem']
+        }
+      }
+      /** @description `RATE_LIMITED`: Too many requests. `Retry-After` says when to try again. */
+      429: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/problem+json': components['schemas']['Problem']
+        }
+      }
+      /** @description `INTERNAL_ERROR`: Something went wrong on the server. */
+      500: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/problem+json': components['schemas']['Problem']
+        }
+      }
+      /**
+       * @description `DATABASE_NOT_CONFIGURED`: This deployment has no database yet.
+       *
+       *     `SERVICE_UNAVAILABLE`: The database cannot be reached.
+       *
+       *     `AUTH_NOT_CONFIGURED`: The selected auth provider is not wired.
+       */
+      503: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/problem+json': components['schemas']['Problem']
+        }
+      }
+    }
+  }
+  saveOnboardingDraft: {
+    parameters: {
+      query?: never
+      header: {
+        /** @description A version 4 or version 7 UUID made by the client for this request. Sending the same request again with the same key returns the first result instead of running the work twice. */
+        'Idempotency-Key': string
+      }
+      path?: never
+      cookie?: never
+    }
+    requestBody: {
+      content: {
+        'application/json': components['schemas']['OnboardingAnswersInput']
+      }
+    }
+    responses: {
+      /** @description The answers are saved. Where the caller stands now. */
+      200: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['Onboarding']
+        }
+      }
+      /**
+       * @description `INVALID_JSON`: The body is not valid JSON.
+       *
+       *     `IDEMPOTENCY_KEY_REQUIRED`: The Idempotency-Key header is missing.
+       *
+       *     `IDEMPOTENCY_KEY_INVALID`: The Idempotency-Key is not a version 4 or 7 UUID.
+       */
+      400: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/problem+json': components['schemas']['Problem']
+        }
+      }
+      /** @description `UNAUTHENTICATED`: There is no session, or it has ended. */
+      401: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/problem+json': components['schemas']['Problem']
+        }
+      }
+      /**
+       * @description `CROSS_SITE_REQUEST`: A browser sent this write from another site.
+       *
+       *     `CUSTOMER_REQUIRED`: The signed-in user has no customer record, as with a member of staff.
+       */
+      403: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/problem+json': components['schemas']['Problem']
+        }
+      }
+      /**
+       * @description `IDEMPOTENCY_CONFLICT`: The key was used for a different request.
+       *
+       *     `IDEMPOTENCY_IN_PROGRESS`: The first request with this key is still running.
+       *
+       *     `ONBOARDING_ALREADY_VERIFIED`: The identity of the caller is verified already.
+       *
+       *     `ONBOARDING_LOCKED`: The application is with the provider or a reviewer, and cannot change until it comes back.
+       *
+       *     `ONBOARDING_CLOSED`: The last application was declined for good, so no new one is taken.
+       */
+      409: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/problem+json': components['schemas']['Problem']
+        }
+      }
+      /** @description `PAYLOAD_TOO_LARGE`: The body is larger than 64 KiB. */
+      413: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/problem+json': components['schemas']['Problem']
+        }
+      }
+      /** @description `UNSUPPORTED_MEDIA_TYPE`: The body is not application/json. */
+      415: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/problem+json': components['schemas']['Problem']
+        }
+      }
+      /** @description `VALIDATION_FAILED`: A field is missing or wrong. `errors` says which. */
+      422: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/problem+json': components['schemas']['Problem']
+        }
+      }
+      /** @description `RATE_LIMITED`: Too many requests. `Retry-After` says when to try again. */
+      429: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/problem+json': components['schemas']['Problem']
+        }
+      }
+      /** @description `INTERNAL_ERROR`: Something went wrong on the server. */
+      500: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/problem+json': components['schemas']['Problem']
+        }
+      }
+      /**
+       * @description `DATABASE_NOT_CONFIGURED`: This deployment has no database yet.
+       *
+       *     `SERVICE_UNAVAILABLE`: The database cannot be reached.
+       *
+       *     `AUTH_NOT_CONFIGURED`: The selected auth provider is not wired.
+       */
+      503: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/problem+json': components['schemas']['Problem']
+        }
+      }
+    }
+  }
+  submitOnboarding: {
+    parameters: {
+      query?: never
+      header: {
+        /** @description A version 4 or version 7 UUID made by the client for this request. Sending the same request again with the same key returns the first result instead of running the work twice. */
+        'Idempotency-Key': string
+      }
+      path?: never
+      cookie?: never
+    }
+    requestBody: {
+      content: {
+        'application/json': components['schemas']['OnboardingAnswersInput']
+      }
+    }
+    responses: {
+      /** @description Sent. Where the caller stands now. */
+      200: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['Onboarding']
+        }
+      }
+      /**
+       * @description `INVALID_JSON`: The body is not valid JSON.
+       *
+       *     `IDEMPOTENCY_KEY_REQUIRED`: The Idempotency-Key header is missing.
+       *
+       *     `IDEMPOTENCY_KEY_INVALID`: The Idempotency-Key is not a version 4 or 7 UUID.
+       */
+      400: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/problem+json': components['schemas']['Problem']
+        }
+      }
+      /** @description `UNAUTHENTICATED`: There is no session, or it has ended. */
+      401: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/problem+json': components['schemas']['Problem']
+        }
+      }
+      /**
+       * @description `CROSS_SITE_REQUEST`: A browser sent this write from another site.
+       *
+       *     `CUSTOMER_REQUIRED`: The signed-in user has no customer record, as with a member of staff.
+       */
+      403: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/problem+json': components['schemas']['Problem']
+        }
+      }
+      /**
+       * @description `IDEMPOTENCY_CONFLICT`: The key was used for a different request.
+       *
+       *     `IDEMPOTENCY_IN_PROGRESS`: The first request with this key is still running.
+       *
+       *     `IDEMPOTENCY_RESOURCE_CLOSED`: The stored result is for a record that has since failed or been cancelled.
+       *
+       *     `ONBOARDING_ALREADY_VERIFIED`: The identity of the caller is verified already.
+       *
+       *     `ONBOARDING_LOCKED`: The application is with the provider or a reviewer, and cannot change until it comes back.
+       *
+       *     `ONBOARDING_CLOSED`: The last application was declined for good, so no new one is taken.
+       */
+      409: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/problem+json': components['schemas']['Problem']
+        }
+      }
+      /** @description `PAYLOAD_TOO_LARGE`: The body is larger than 64 KiB. */
+      413: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/problem+json': components['schemas']['Problem']
+        }
+      }
+      /** @description `UNSUPPORTED_MEDIA_TYPE`: The body is not application/json. */
+      415: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/problem+json': components['schemas']['Problem']
+        }
+      }
+      /**
+       * @description `VALIDATION_FAILED`: A field is missing or wrong. `errors` says which.
+       *
+       *     `ONBOARDING_INFO_MISSING`: The check asked for one more answer and the request does not hold it. `errors` names the field.
+       */
+      422: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/problem+json': components['schemas']['Problem']
+        }
+      }
+      /** @description `RATE_LIMITED`: Too many requests. `Retry-After` says when to try again. */
+      429: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/problem+json': components['schemas']['Problem']
+        }
+      }
+      /** @description `INTERNAL_ERROR`: Something went wrong on the server. */
+      500: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/problem+json': components['schemas']['Problem']
+        }
+      }
+      /**
+       * @description `DATABASE_NOT_CONFIGURED`: This deployment has no database yet.
+       *
+       *     `SERVICE_UNAVAILABLE`: The database cannot be reached.
+       *
+       *     `AUTH_NOT_CONFIGURED`: The selected auth provider is not wired.
+       */
+      503: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/problem+json': components['schemas']['Problem']
+        }
+      }
+    }
+  }
+  chooseSandboxOutcome: {
+    parameters: {
+      query?: never
+      header: {
+        /** @description A version 4 or version 7 UUID made by the client for this request. Sending the same request again with the same key returns the first result instead of running the work twice. */
+        'Idempotency-Key': string
+      }
+      path: {
+        reference: string
+      }
+      cookie?: never
+    }
+    requestBody: {
+      content: {
+        'application/json': {
+          /** @enum {string} */
+          outcome:
+            | 'approve'
+            | 'request_info'
+            | 'refer'
+            | 'decline_retry'
+            | 'decline_final'
+            | 'expire'
+        }
+      }
+    }
+    responses: {
+      /** @description The pick is kept. */
+      200: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['SandboxCheck']
+        }
+      }
+      /**
+       * @description `INVALID_JSON`: The body is not valid JSON.
+       *
+       *     `IDEMPOTENCY_KEY_REQUIRED`: The Idempotency-Key header is missing.
+       *
+       *     `IDEMPOTENCY_KEY_INVALID`: The Idempotency-Key is not a version 4 or 7 UUID.
+       */
+      400: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/problem+json': components['schemas']['Problem']
+        }
+      }
+      /** @description `UNAUTHENTICATED`: There is no session, or it has ended. */
+      401: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/problem+json': components['schemas']['Problem']
+        }
+      }
+      /**
+       * @description `CROSS_SITE_REQUEST`: A browser sent this write from another site.
+       *
+       *     `CUSTOMER_REQUIRED`: The signed-in user has no customer record, as with a member of staff.
+       */
+      403: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/problem+json': components['schemas']['Problem']
+        }
+      }
+      /** @description `NOT_FOUND`: There is no sandbox check of the caller with this reference, or the provider is not the mock. */
+      404: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/problem+json': components['schemas']['Problem']
+        }
+      }
+      /**
+       * @description `IDEMPOTENCY_CONFLICT`: The key was used for a different request.
+       *
+       *     `IDEMPOTENCY_IN_PROGRESS`: The first request with this key is still running.
+       *
+       *     `KYC_CHECK_NOT_OPEN`: The check has a pick already, or has run out of time.
+       */
+      409: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/problem+json': components['schemas']['Problem']
+        }
+      }
+      /** @description `PAYLOAD_TOO_LARGE`: The body is larger than 64 KiB. */
+      413: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/problem+json': components['schemas']['Problem']
+        }
+      }
+      /** @description `UNSUPPORTED_MEDIA_TYPE`: The body is not application/json. */
+      415: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/problem+json': components['schemas']['Problem']
+        }
+      }
+      /** @description `VALIDATION_FAILED`: A field is missing or wrong. `errors` says which. */
+      422: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/problem+json': components['schemas']['Problem']
+        }
+      }
+      /** @description `RATE_LIMITED`: Too many requests. `Retry-After` says when to try again. */
+      429: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/problem+json': components['schemas']['Problem']
+        }
+      }
+      /** @description `INTERNAL_ERROR`: Something went wrong on the server. */
+      500: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/problem+json': components['schemas']['Problem']
+        }
+      }
+      /**
+       * @description `DATABASE_NOT_CONFIGURED`: This deployment has no database yet.
+       *
+       *     `SERVICE_UNAVAILABLE`: The database cannot be reached.
+       *
+       *     `AUTH_NOT_CONFIGURED`: The selected auth provider is not wired.
+       */
+      503: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/problem+json': components['schemas']['Problem']
+        }
+      }
+    }
+  }
   listUsers: {
     parameters: {
       query?: never
@@ -1338,6 +2194,345 @@ export interface operations {
        * @description `STEP_UP_UNAVAILABLE`: The grant could not be checked. Nothing was changed.
        *
        *     `DATABASE_NOT_CONFIGURED`: This deployment has no database yet.
+       *
+       *     `SERVICE_UNAVAILABLE`: The database cannot be reached.
+       *
+       *     `AUTH_NOT_CONFIGURED`: The selected auth provider is not wired.
+       */
+      503: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/problem+json': components['schemas']['Problem']
+        }
+      }
+    }
+  }
+  listKycReviewQueue: {
+    parameters: {
+      query?: never
+      header?: never
+      path?: never
+      cookie?: never
+    }
+    requestBody?: never
+    responses: {
+      /** @description The queue. */
+      200: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': {
+            applications: components['schemas']['KycApplication'][]
+          }
+        }
+      }
+      /** @description `UNAUTHENTICATED`: There is no session, or it has ended. */
+      401: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/problem+json': components['schemas']['Problem']
+        }
+      }
+      /** @description `FORBIDDEN`: The caller's role does not hold the permission. */
+      403: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/problem+json': components['schemas']['Problem']
+        }
+      }
+      /** @description `RATE_LIMITED`: Too many requests. `Retry-After` says when to try again. */
+      429: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/problem+json': components['schemas']['Problem']
+        }
+      }
+      /** @description `INTERNAL_ERROR`: Something went wrong on the server. */
+      500: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/problem+json': components['schemas']['Problem']
+        }
+      }
+      /**
+       * @description `DATABASE_NOT_CONFIGURED`: This deployment has no database yet.
+       *
+       *     `SERVICE_UNAVAILABLE`: The database cannot be reached.
+       *
+       *     `AUTH_NOT_CONFIGURED`: The selected auth provider is not wired.
+       */
+      503: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/problem+json': components['schemas']['Problem']
+        }
+      }
+    }
+  }
+  getKycApplication: {
+    parameters: {
+      query?: never
+      header?: never
+      path: {
+        applicationId: string
+      }
+      cookie?: never
+    }
+    requestBody?: never
+    responses: {
+      /** @description The application and its moves. */
+      200: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': {
+            application: components['schemas']['KycApplication']
+            /** @description Every move, oldest first, with its reason code and who made it. */
+            timeline: components['schemas']['KycApplicationMove'][]
+          }
+        }
+      }
+      /** @description `UNAUTHENTICATED`: There is no session, or it has ended. */
+      401: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/problem+json': components['schemas']['Problem']
+        }
+      }
+      /** @description `FORBIDDEN`: The caller's role does not hold the permission. */
+      403: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/problem+json': components['schemas']['Problem']
+        }
+      }
+      /** @description `NOT_FOUND`: There is no application with this id. */
+      404: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/problem+json': components['schemas']['Problem']
+        }
+      }
+      /** @description `VALIDATION_FAILED`: A field is missing or wrong. `errors` says which. */
+      422: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/problem+json': components['schemas']['Problem']
+        }
+      }
+      /** @description `RATE_LIMITED`: Too many requests. `Retry-After` says when to try again. */
+      429: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/problem+json': components['schemas']['Problem']
+        }
+      }
+      /** @description `INTERNAL_ERROR`: Something went wrong on the server. */
+      500: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/problem+json': components['schemas']['Problem']
+        }
+      }
+      /**
+       * @description `DATABASE_NOT_CONFIGURED`: This deployment has no database yet.
+       *
+       *     `SERVICE_UNAVAILABLE`: The database cannot be reached.
+       *
+       *     `AUTH_NOT_CONFIGURED`: The selected auth provider is not wired.
+       */
+      503: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/problem+json': components['schemas']['Problem']
+        }
+      }
+    }
+  }
+  decideKycApplication: {
+    parameters: {
+      query?: never
+      header: {
+        /** @description A version 4 or version 7 UUID made by the client for this request. Sending the same request again with the same key returns the first result instead of running the work twice. */
+        'Idempotency-Key': string
+      }
+      path: {
+        applicationId: string
+      }
+      cookie?: never
+    }
+    requestBody: {
+      content: {
+        'application/json':
+          | {
+              /** @constant */
+              decision: 'approve'
+              /** @description The `version` the record had when it was loaded. If it has changed since, the request is refused with STALE_RECORD and nothing is changed. */
+              expectedVersion: number
+            }
+          | {
+              /** @constant */
+              decision: 'reject'
+              reason: components['schemas']['KycDeclineReason']
+              /** @description The `version` the record had when it was loaded. If it has changed since, the request is refused with STALE_RECORD and nothing is changed. */
+              expectedVersion: number
+            }
+      }
+    }
+    responses: {
+      /** @description Decided. The application and its moves. */
+      200: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': {
+            application: components['schemas']['KycApplication']
+            /** @description Every move, oldest first, with its reason code and who made it. */
+            timeline: components['schemas']['KycApplicationMove'][]
+          }
+        }
+      }
+      /**
+       * @description `INVALID_JSON`: The body is not valid JSON.
+       *
+       *     `IDEMPOTENCY_KEY_REQUIRED`: The Idempotency-Key header is missing.
+       *
+       *     `IDEMPOTENCY_KEY_INVALID`: The Idempotency-Key is not a version 4 or 7 UUID.
+       */
+      400: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/problem+json': components['schemas']['Problem']
+        }
+      }
+      /** @description `UNAUTHENTICATED`: There is no session, or it has ended. */
+      401: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/problem+json': components['schemas']['Problem']
+        }
+      }
+      /**
+       * @description `CROSS_SITE_REQUEST`: A browser sent this write from another site.
+       *
+       *     `FORBIDDEN`: The caller's role does not hold the permission.
+       *
+       *     `KYC_OWN_APPLICATION`: The application belongs to the reviewer.
+       */
+      403: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/problem+json': components['schemas']['Problem']
+        }
+      }
+      /** @description `NOT_FOUND`: There is no application with this id. */
+      404: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/problem+json': components['schemas']['Problem']
+        }
+      }
+      /**
+       * @description `IDEMPOTENCY_CONFLICT`: The key was used for a different request.
+       *
+       *     `IDEMPOTENCY_IN_PROGRESS`: The first request with this key is still running.
+       *
+       *     `STALE_RECORD`: The record changed since it was loaded. Nothing was changed. Load it again and decide again.
+       *
+       *     `KYC_APPLICATION_NOT_IN_REVIEW`: The application is not waiting for a reviewer.
+       */
+      409: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/problem+json': components['schemas']['Problem']
+        }
+      }
+      /** @description `PAYLOAD_TOO_LARGE`: The body is larger than 64 KiB. */
+      413: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/problem+json': components['schemas']['Problem']
+        }
+      }
+      /** @description `UNSUPPORTED_MEDIA_TYPE`: The body is not application/json. */
+      415: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/problem+json': components['schemas']['Problem']
+        }
+      }
+      /** @description `VALIDATION_FAILED`: A field is missing or wrong. `errors` says which. */
+      422: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/problem+json': components['schemas']['Problem']
+        }
+      }
+      /** @description `RATE_LIMITED`: Too many requests. `Retry-After` says when to try again. */
+      429: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/problem+json': components['schemas']['Problem']
+        }
+      }
+      /** @description `INTERNAL_ERROR`: Something went wrong on the server. */
+      500: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/problem+json': components['schemas']['Problem']
+        }
+      }
+      /**
+       * @description `DATABASE_NOT_CONFIGURED`: This deployment has no database yet.
        *
        *     `SERVICE_UNAVAILABLE`: The database cannot be reached.
        *

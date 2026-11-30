@@ -1,0 +1,632 @@
+import { and, eq, sql } from 'drizzle-orm'
+import { afterAll, afterEach, beforeAll, describe, expect, it } from 'vitest'
+
+import { APPLICATION_AGGREGATE } from '~domain/onboarding/application'
+import { withTx } from '~server/db/client'
+import {
+  auditLog,
+  customers,
+  kycApplications,
+  outboxEvents,
+  stateTransitions,
+} from '~server/db/schema'
+import { APPLICATION_EVENTS } from '~server/onboarding/events'
+import { askForResult, openCheck } from '~server/onboarding/checks'
+import { onboardingCheckSweeper } from '~server/onboarding/sweeper'
+import { ProviderError } from '~server/providers'
+import { kycProvider, type KycPort } from '~server/providers/kyc'
+import { MOCK_KYC_SESSION_MINUTES } from '~server/providers/kyc/mock'
+import type { OutboxEvent } from '~server/outbox/handlers'
+import { createTestCustomer } from '~test/setup/test-customer'
+import { pgError } from '~test/setup/pg-error'
+import { createTestDb, type TestDb } from '~test/setup/test-db'
+import {
+  ANSWERS,
+  onboardingHarness,
+  problemOf,
+  type Caller,
+  type OnboardingHarness,
+} from '~test/support/onboarding'
+
+// The customer's side of onboarding, end to end: the routes, the real
+// outbox and sweeper, the mock provider and its sandbox check, on a
+// clock the test moves.
+
+let t: TestDb
+let h: OnboardingHarness
+
+beforeAll(async () => {
+  t = await createTestDb({ poolMax: 20 })
+  h = onboardingHarness(t)
+})
+
+afterAll(async () => {
+  h.close()
+  await t.close()
+})
+
+afterEach(() => kycProvider.override(undefined))
+
+const capabilitiesOf = async (caller: Caller) =>
+  (
+    (await (await h.call('getCapabilities', caller)).json()) as {
+      capabilities: Record<string, { allowed: boolean; reason?: string }>
+    }
+  ).capabilities
+
+const applicationRow = async (id: string) =>
+  (
+    await t.db.select().from(kycApplications).where(eq(kycApplications.id, id))
+  )[0]
+
+const movesOf = async (id: string) =>
+  (
+    await t.db
+      .select()
+      .from(stateTransitions)
+      .where(
+        and(
+          eq(stateTransitions.aggregateType, APPLICATION_AGGREGATE),
+          eq(stateTransitions.aggregateId, id)
+        )
+      )
+      .orderBy(stateTransitions.id)
+  ).map((move) => move.toState)
+
+const eventsOf = (id: string, type: string) =>
+  t.db
+    .select()
+    .from(outboxEvents)
+    .where(and(eq(outboxEvents.aggregateId, id), eq(outboxEvents.type, type)))
+
+describe('GET /api/v1/onboarding', () => {
+  it('is not started for a new customer', async () => {
+    const sam = await h.customer()
+    expect(await h.view(sam)).toEqual({
+      status: 'not_started',
+      application: null,
+      timeline: [],
+    })
+  })
+
+  it('is approved for a customer verified without an application', async () => {
+    const caller = await h.person()
+    await createTestCustomer(t, { userId: caller.userId, verified: true })
+    expect(await h.view(caller)).toMatchObject({
+      status: 'approved',
+      application: null,
+    })
+  })
+
+  it('answers 403 CUSTOMER_REQUIRED to staff', async () => {
+    const staff = await h.person(['ops_reviewer'])
+    const response = await h.call('getOnboarding', staff)
+    expect(response.status).toBe(403)
+    expect((await problemOf(response)).code).toBe('CUSTOMER_REQUIRED')
+  })
+})
+
+describe('approve, end to end', () => {
+  it('moves from a draft to verified, and what the customer may do flips with it', async () => {
+    const sam = await h.customer()
+
+    // A draft: saved, nothing sent
+    const draft = await h.call('saveOnboardingDraft', sam, { body: ANSWERS })
+    expect(draft.status).toBe(200)
+    const saved = await draft.json()
+    expect(saved).toMatchObject({
+      status: 'in_progress',
+      application: {
+        state: 'draft',
+        answers: { ...ANSWERS, expectedActivity: null },
+      },
+    })
+    expect(
+      await eventsOf(saved.application.id, APPLICATION_EVENTS.submitted)
+    ).toEqual([])
+
+    // Sent: the answer is "being checked", never an outcome
+    const sent = await h.call('submitOnboarding', sam, { body: ANSWERS })
+    expect(sent.status).toBe(200)
+    expect(await sent.json()).toMatchObject({
+      status: 'being_checked',
+      application: { state: 'submitted', checkUrl: null },
+    })
+    expect((await capabilitiesOf(sam)).deposit).toEqual({
+      allowed: false,
+      reason: 'IDENTITY_NOT_VERIFIED',
+    })
+
+    // The handler opens the check, which now waits for the person
+    await h.work()
+    const opened = await h.view(sam)
+    expect(opened).toMatchObject({
+      status: 'in_progress',
+      application: { state: 'hosted_check' },
+    })
+    expect(opened.application?.checkUrl).toMatch(
+      /^\/app\/onboarding\/check\/mock_kyc_/
+    )
+
+    // They finish it in the sandbox, and the provider takes a moment
+    const pick = await h.pick(sam, 'approve')
+    expect(pick.status).toBe(200)
+    expect(await pick.json()).toMatchObject({
+      phase: 'picked',
+      outcome: 'approve',
+    })
+    const checking = await h.until(sam, 'being_checked')
+    expect(checking.application?.state).toBe('checking')
+    expect((await capabilitiesOf(sam)).deposit.allowed).toBe(false)
+
+    const approved = await h.until(sam, 'approved')
+    expect(approved.application).toMatchObject({
+      state: 'approved',
+      checkUrl: null,
+      declineReason: null,
+    })
+    expect(await capabilitiesOf(sam)).toMatchObject({
+      deposit: { allowed: true },
+      trade: { allowed: true },
+      convert: { allowed: true },
+    })
+
+    // The state and the verification are one change
+    const [customer] = await t.db
+      .select()
+      .from(customers)
+      .where(eq(customers.id, sam.customer.id))
+    const row = await applicationRow(approved.application!.id)
+    expect(customer.verifiedAt).toEqual(row.decidedAt)
+    const verified = await t.db
+      .select()
+      .from(auditLog)
+      .where(
+        and(
+          eq(auditLog.action, 'customers.customer.verified'),
+          eq(auditLog.entityId, sam.customer.id)
+        )
+      )
+    expect(verified).toHaveLength(1)
+    expect(verified[0]).toMatchObject({
+      actorType: 'system',
+      trigger: 'system',
+    })
+
+    expect(await movesOf(row.id)).toEqual([
+      'draft',
+      'submitted',
+      'hosted_check',
+      'checking',
+      'approved',
+    ])
+    expect(approved.timeline.map((entry) => [entry.title, entry.tone])).toEqual(
+      [
+        ['Application started', 'done'],
+        ['Answers sent', 'done'],
+        ['Identity check opened', 'done'],
+        ['Identity check finished', 'done'],
+        ['Identity verified', 'done'],
+      ]
+    )
+
+    // Verified now, so there is nothing more to send
+    const again = await h.call('saveOnboardingDraft', sam, { body: ANSWERS })
+    expect(again.status).toBe(409)
+    expect((await problemOf(again)).code).toBe('ONBOARDING_ALREADY_VERIFIED')
+  })
+
+  it('reads the result in one step when it is ready by the first poll', async () => {
+    const sam = await h.customer()
+    await h.submit(sam)
+    await h.pick(sam, 'approve')
+    // Nobody polled while the provider decided
+    h.advance(3600)
+    await h.work()
+    await h.work()
+    const view = await h.view(sam)
+    expect(view.status).toBe('approved')
+    expect(await movesOf(view.application!.id)).toEqual([
+      'draft',
+      'submitted',
+      'hosted_check',
+      'approved',
+    ])
+  })
+  it('answers "verified already" to a write that waited for the approval', async () => {
+    const sam = await h.customer()
+    await h.submit(sam)
+    await h.pick(sam, 'approve')
+    await h.until(sam, 'approved')
+    // As a save that read the customer just before the approval
+    // committed, and the open application just after
+    await t.db
+      .update(customers)
+      .set({ verifiedAt: null })
+      .where(eq(customers.id, sam.customer.id))
+    const save = await h.call('saveOnboardingDraft', sam, { body: ANSWERS })
+    expect(save.status).toBe(409)
+    expect((await problemOf(save)).code).toBe('ONBOARDING_ALREADY_VERIFIED')
+  })
+})
+
+describe('one more thing is needed', () => {
+  it('asks for it, refuses a send without it, and checks again once it is there', async () => {
+    const sam = await h.customer()
+    await h.submit(sam)
+    const firstCheck = (await h.view(sam)).application!.checkUrl
+    await h.pick(sam, 'request_info')
+
+    const asked = await h.until(sam, 'more_needed')
+    expect(asked.application).toMatchObject({
+      state: 'needs_info',
+      requestedInfo: 'expected_activity',
+      checkUrl: null,
+    })
+    expect(asked.timeline.at(-1)).toMatchObject({
+      title: 'One more answer asked for',
+      tone: 'attention',
+    })
+
+    // Sent again without the answer: refused, with the field named
+    const without = await h.call('submitOnboarding', sam, { body: ANSWERS })
+    expect(without.status).toBe(422)
+    const problem = await problemOf(without)
+    expect(problem.code).toBe('ONBOARDING_INFO_MISSING')
+    expect(problem.errors).toEqual([
+      { path: 'expectedActivity', message: 'Choose an amount' },
+    ])
+
+    // Saved first, then sent: the answers can change in this state
+    const withAnswer = { ...ANSWERS, expectedActivity: 'under_1000' }
+    const saved = await h.call('saveOnboardingDraft', sam, { body: withAnswer })
+    expect(saved.status).toBe(200)
+    expect(await saved.json()).toMatchObject({
+      status: 'more_needed',
+      application: { answers: { expectedActivity: 'under_1000' } },
+    })
+
+    const resent = await h.submit(sam, withAnswer)
+    expect(resent.application?.state).toBe('hosted_check')
+    // A new check for the second sending
+    expect(resent.application?.checkUrl).not.toBe(firstCheck)
+    const row = await applicationRow(resent.application!.id)
+    expect(row).toMatchObject({ submissions: 2, requestedInfo: null })
+
+    await h.pick(sam, 'approve')
+    await h.until(sam, 'approved')
+    expect(await movesOf(row.id)).toEqual([
+      'draft',
+      'submitted',
+      'hosted_check',
+      'checking',
+      'needs_info',
+      'submitted',
+      'hosted_check',
+      'checking',
+      'approved',
+    ])
+  })
+})
+
+describe('declined', () => {
+  it('with another try: says why, and takes a new application', async () => {
+    const sam = await h.customer()
+    await h.submit(sam)
+    await h.pick(sam, 'decline_retry')
+    const declined = await h.until(sam, 'declined_can_retry')
+    expect(declined.application).toMatchObject({
+      state: 'rejected',
+      declineReason: 'DOCUMENT_UNREADABLE',
+    })
+    const first = declined.application!.id
+    expect(await applicationRow(first)).toMatchObject({
+      outcomeReason: 'DOCUMENT_UNREADABLE',
+      retryAllowed: true,
+    })
+    expect((await capabilitiesOf(sam)).deposit.allowed).toBe(false)
+
+    const again = await h.call('saveOnboardingDraft', sam, { body: ANSWERS })
+    expect(again.status).toBe(200)
+    const restarted = await again.json()
+    expect(restarted).toMatchObject({
+      status: 'in_progress',
+      application: { state: 'draft' },
+    })
+    expect(restarted.application.id).not.toBe(first)
+    // The timeline is of the new application only
+    expect(restarted.timeline).toHaveLength(1)
+  })
+
+  it('for good: tells the person nothing of the reason, and takes no new application', async () => {
+    const sam = await h.customer()
+    await h.submit(sam)
+    await h.pick(sam, 'decline_final')
+    const declined = await h.until(sam, 'declined_final')
+    expect(declined.application).toMatchObject({
+      state: 'rejected',
+      declineReason: null,
+    })
+    // The reason and the provider's reference stay inside
+    const row = await applicationRow(declined.application!.id)
+    expect(row.outcomeReason).toBe('OUTSIDE_RISK_POLICY')
+    const text = JSON.stringify(declined)
+    expect(text).not.toContain('OUTSIDE_RISK_POLICY')
+    expect(text).not.toContain(row.providerReference!)
+
+    for (const operationId of ['saveOnboardingDraft', 'submitOnboarding']) {
+      const response = await h.call(operationId, sam, { body: ANSWERS })
+      expect(response.status, operationId).toBe(409)
+      expect((await problemOf(response)).code).toBe('ONBOARDING_CLOSED')
+    }
+  })
+})
+
+describe('expired', () => {
+  it('when the person lets the check run out, and a new application may follow', async () => {
+    const sam = await h.customer()
+    await h.submit(sam)
+    await h.pick(sam, 'expire')
+    const expired = await h.until(sam, 'expired')
+    const row = await applicationRow(expired.application!.id)
+    expect(row).toMatchObject({
+      state: 'expired',
+      outcomeReason: 'CHECK_EXPIRED',
+      nextAttemptAt: null,
+    })
+    const again = await h.call('submitOnboarding', sam, { body: ANSWERS })
+    expect(again.status).toBe(200)
+    expect((await again.json()).application.id).not.toBe(row.id)
+  })
+
+  it('when nobody finishes the check before the provider closes it', async () => {
+    const sam = await h.customer()
+    await h.submit(sam)
+    h.advance(MOCK_KYC_SESSION_MINUTES * 60)
+    const expired = await h.until(sam, 'expired')
+    expect(expired.timeline.at(-1)).toMatchObject({
+      title: 'Check ran out of time',
+      tone: 'failed',
+    })
+  })
+})
+
+describe('one open application per customer', () => {
+  it('holds when several starts arrive at the same moment', async () => {
+    const sam = await h.customer()
+    const responses = await Promise.all(
+      Array.from({ length: 6 }, (_, index) =>
+        h.call(index % 2 ? 'saveOnboardingDraft' : 'submitOnboarding', sam, {
+          body: ANSWERS,
+        })
+      )
+    )
+    // Every start either lands on the one application or is told it is
+    // being checked already
+    for (const response of responses) {
+      if (response.status === 409) {
+        expect((await problemOf(response)).code).toBe('ONBOARDING_LOCKED')
+      } else {
+        expect(response.status).toBe(200)
+      }
+    }
+    const rows = await t.db
+      .select()
+      .from(kycApplications)
+      .where(eq(kycApplications.customerId, sam.customer.id))
+    expect(rows).toHaveLength(1)
+    expect(await movesOf(rows[0].id)).toEqual(['draft', 'submitted'])
+  })
+
+  it('is also what the database says', async () => {
+    const sam = await h.customer()
+    await h.call('saveOnboardingDraft', sam, { body: ANSWERS })
+    const error = await pgError(
+      t.db.insert(kycApplications).values({
+        customerId: sam.customer.id,
+        residenceCountry: 'PT',
+        employmentStatus: 'employed',
+        sourceOfFunds: 'salary',
+        politicallyExposed: false,
+      })
+    )
+    expect(error).toMatchObject({
+      code: '23505',
+      constraint: 'kyc_applications_one_open',
+    })
+  })
+})
+
+describe('a send that is repeated', () => {
+  it('runs once under one key, and its answer is replayed', async () => {
+    const sam = await h.customer()
+    const key = crypto.randomUUID()
+    const first = await h.call('submitOnboarding', sam, { body: ANSWERS, key })
+    const second = await h.call('submitOnboarding', sam, { body: ANSWERS, key })
+    expect(first.status).toBe(200)
+    expect(second.status).toBe(200)
+    expect(second.headers.get('idempotent-replayed')).toBe('true')
+    const body = await first.json()
+    expect(await second.json()).toEqual(body)
+
+    const id = body.application.id
+    expect(await eventsOf(id, APPLICATION_EVENTS.submitted)).toHaveLength(1)
+    expect(await movesOf(id)).toEqual(['draft', 'submitted'])
+    expect(await applicationRow(id)).toMatchObject({ submissions: 1 })
+  })
+
+  it('is refused once the application it made was declined', async () => {
+    const sam = await h.customer()
+    const key = crypto.randomUUID()
+    await h.call('submitOnboarding', sam, { body: ANSWERS, key })
+    await h.work()
+    await h.pick(sam, 'decline_retry')
+    await h.until(sam, 'declined_can_retry')
+
+    const replay = await h.call('submitOnboarding', sam, { body: ANSWERS, key })
+    expect(replay.status).toBe(409)
+    expect((await problemOf(replay)).code).toBe('IDEMPOTENCY_RESOURCE_CLOSED')
+  })
+
+  it('with a new key while the first is being checked is told so', async () => {
+    const sam = await h.customer()
+    await h.submit(sam)
+    for (const operationId of ['saveOnboardingDraft', 'submitOnboarding']) {
+      const response = await h.call(operationId, sam, { body: ANSWERS })
+      expect(response.status, operationId).toBe(409)
+      expect((await problemOf(response)).code).toBe('ONBOARDING_LOCKED')
+    }
+  })
+})
+
+describe('the sandbox check', () => {
+  it("is not there for someone else's application", async () => {
+    const sam = await h.customer()
+    await h.submit(sam)
+    const reference = (await h.view(sam))
+      .application!.checkUrl!.split('/')
+      .at(-1)!
+    const other = await h.customer()
+    const response = await h.call('chooseSandboxOutcome', other, {
+      params: { reference },
+      body: { outcome: 'approve' },
+    })
+    expect(response.status).toBe(404)
+    expect((await problemOf(response)).code).toBe('NOT_FOUND')
+  })
+
+  it('keeps the first pick and refuses a second', async () => {
+    const sam = await h.customer()
+    await h.submit(sam)
+    expect((await h.pick(sam, 'approve')).status).toBe(200)
+    const second = await h.pick(sam, 'decline_final')
+    expect(second.status).toBe(409)
+    expect((await problemOf(second)).code).toBe('KYC_CHECK_NOT_OPEN')
+    await h.until(sam, 'approved')
+  })
+
+  it('records who picked what', async () => {
+    const sam = await h.customer()
+    const { application } = await h.submit(sam)
+    await h.pick(sam, 'refer')
+    const [row] = await t.db
+      .select()
+      .from(auditLog)
+      .where(
+        and(
+          eq(auditLog.action, 'onboarding.sandbox.outcome_chosen'),
+          eq(auditLog.entityId, application!.id)
+        )
+      )
+    expect(row).toMatchObject({ actorType: 'user', actorId: sam.userId })
+    expect(row.after).toEqual({ outcome: 'refer' })
+  })
+})
+
+describe('the background work', () => {
+  /** The outbox event of a submission, as its handler is handed it. */
+  async function submittedEvent(id: string): Promise<OutboxEvent> {
+    const [row] = await eventsOf(id, APPLICATION_EVENTS.submitted)
+    return { ...row, attempt: 1 }
+  }
+
+  it('does nothing with an event that is delivered again', async () => {
+    const sam = await h.customer()
+    const { application } = await h.submit(sam)
+    const id = application!.id
+    const before = await applicationRow(id)
+
+    const event = await submittedEvent(id)
+    await withTx(t.db, (tx) => openCheck(tx, event))
+    await withTx(t.db, (tx) =>
+      askForResult(tx, {
+        ...event,
+        type: APPLICATION_EVENTS.checkDue,
+        // An event of an earlier sending
+        payload: { submission: 0, attempt: 1 },
+      })
+    )
+    expect(await applicationRow(id)).toEqual(before)
+  })
+
+  it('asks the provider again when it fails for now, and gives up when it says no', async () => {
+    const failing = (retryable: boolean): KycPort => ({
+      createSession: () =>
+        Promise.reject(
+          new ProviderError({
+            code: retryable ? 'PROVIDER_UNAVAILABLE' : 'PROVIDER_REJECTED',
+            retryable,
+            provider: 'kyc',
+          })
+        ),
+      getResult: () => Promise.reject(new Error('not called')),
+    })
+
+    const sam = await h.customer()
+    kycProvider.override(failing(true))
+    const sent = await (
+      await h.call('submitOnboarding', sam, { body: ANSWERS })
+    ).json()
+    await h.work()
+    const [event] = await eventsOf(
+      sent.application.id,
+      APPLICATION_EVENTS.submitted
+    )
+    expect(event).toMatchObject({ status: 'pending', attempts: 1 })
+    expect((await h.view(sam)).application?.state).toBe('submitted')
+
+    kycProvider.override(failing(false))
+    // Past the wait before the next attempt
+    await t.db.execute(
+      sql`UPDATE outbox_events SET next_attempt_at = now() WHERE id = ${event.id}`
+    )
+    await h.work()
+    const closed = await h.view(sam)
+    expect(closed.status).toBe('expired')
+    expect(await applicationRow(sent.application.id)).toMatchObject({
+      outcomeReason: 'PROVIDER_REJECTED',
+    })
+  })
+
+  it('claims only due checks, pushes each one on and queues one question per poll', async () => {
+    const sam = await h.customer()
+    const { application } = await h.submit(sam)
+    const id = application!.id
+    const sweep = () =>
+      onboardingCheckSweeper.run(t.db, { now: h.now(), budgetMs: 5_000 })
+
+    // Not due yet: the first poll is a few seconds after the check opened
+    const polls = () => eventsOf(id, APPLICATION_EVENTS.checkDue)
+    await sweep()
+    expect(await polls()).toHaveLength(0)
+
+    h.advance(5)
+    await sweep()
+    const row = await applicationRow(id)
+    expect(row.attempt).toBe(1)
+    expect(row.nextAttemptAt!.getTime()).toBeGreaterThan(h.now().getTime())
+    expect(await polls()).toHaveLength(1)
+    // Swept again at once: nothing is due
+    await sweep()
+    expect(await polls()).toHaveLength(1)
+  })
+})
+
+it('writes the sending in the audit log, without the answers', async () => {
+  const sam = await h.customer()
+  const response = await h.call('submitOnboarding', sam, { body: ANSWERS })
+  const { application } = await response.json()
+  const rows = await t.db
+    .select()
+    .from(auditLog)
+    .where(eq(auditLog.entityId, application.id))
+    .orderBy(auditLog.id)
+  expect(rows.map((row) => row.action)).toEqual([
+    'onboarding.application.started',
+    'onboarding.application.submitted',
+  ])
+  for (const row of rows) {
+    expect(row).toMatchObject({ actorType: 'user', actorId: sam.userId })
+    expect(JSON.stringify(row.after)).not.toContain('salary')
+  }
+})

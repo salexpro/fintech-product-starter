@@ -1,0 +1,150 @@
+'use client'
+
+import { useQuery, useQueryClient } from '@tanstack/react-query'
+import { useEffect, useState } from 'react'
+
+import {
+  Card,
+  CardDescription,
+  CardHeader,
+  CardTitle,
+  Timeline,
+  type TimelineStep,
+} from '@acme/ui'
+import { capabilitiesQueryKey } from '~components/auth/use-capabilities'
+import type { InfoRequest } from '~domain/onboarding/answers'
+import {
+  onboardingPollMs,
+  upcomingApplicationSteps,
+} from '~domain/onboarding/status'
+
+import {
+  onboardingQueryKey,
+  onboardingQueryOptions,
+  type OnboardingData,
+} from './onboarding-query'
+import { OnboardingForm } from './OnboardingForm'
+import { OnboardingStatusCard } from './OnboardingStatusCard'
+
+/** The steps so far, then the ones still ahead. */
+function stepsOf(view: OnboardingData): TimelineStep[] {
+  const upcoming = upcomingApplicationSteps(view.application?.state ?? null)
+  return [
+    ...view.timeline,
+    ...upcoming.map((title, index) => ({
+      id: `upcoming-${index}`,
+      title,
+      tone: 'upcoming' as const,
+    })),
+  ]
+}
+
+/** Whether the person answers on this page, without pressing anything first. */
+function formOpen(view: OnboardingData): boolean {
+  switch (view.status) {
+    case 'not_started':
+    case 'more_needed':
+      return true
+    case 'in_progress':
+      return view.application?.state === 'draft'
+    default:
+      return false
+  }
+}
+
+export interface OnboardingFlowProps {
+  /** The name on the application: the one the person signed in with. */
+  name: string
+  /** The server's answer, read for this request. */
+  initial: OnboardingData
+}
+
+/**
+ * The onboarding page: where the person stands, the form when the next
+ * step is theirs, and what has happened so far.
+ *
+ * While the provider, the background work or a reviewer has the next
+ * step, it asks the server again every few seconds and stops once the
+ * status is one only the person can change. It shows only what the
+ * server said: a send shows "being checked" because the server
+ * answered that, and an approval shows once the server has made it.
+ */
+export function OnboardingFlow({ name, initial }: OnboardingFlowProps) {
+  const queryClient = useQueryClient()
+  const { data: view = initial } = useQuery({
+    ...onboardingQueryOptions,
+    initialData: initial,
+    refetchInterval: (query) =>
+      onboardingPollMs(
+        query.state.data?.status,
+        query.state.data?.application?.state
+      ),
+  })
+  const [startingAgain, setStartingAgain] = useState(false)
+  const [note, setNote] = useState<string | null>(null)
+
+  // What the person may do follows from the verification. Read it again
+  // once the server says it happened.
+  const approved = view.status === 'approved'
+  useEffect(() => {
+    if (approved) {
+      void queryClient.invalidateQueries({ queryKey: capabilitiesQueryKey })
+    }
+  }, [approved, queryClient])
+
+  const showForm = formOpen(view) || startingAgain
+  const application = view.application
+
+  return (
+    <div className="flex flex-col gap-4">
+      <OnboardingStatusCard
+        view={view}
+        formShown={showForm}
+        onStartAgain={() => setStartingAgain(true)}
+      />
+      <p aria-live="polite" className="sr-only">
+        {note}
+      </p>
+
+      {showForm && (
+        <Card>
+          <CardHeader>
+            <CardTitle as="h2">Your answers</CardTitle>
+            <CardDescription>
+              A few questions every money app has to ask. Then a short identity
+              check, and a decision.
+            </CardDescription>
+          </CardHeader>
+          <OnboardingForm
+            // A new application starts from the last answers, as a
+            // convenience, and is a new form with new keys
+            key={startingAgain ? 'again' : (application?.id ?? 'new')}
+            name={name}
+            answers={application?.answers ?? null}
+            requestedInfo={
+              view.status === 'more_needed'
+                ? ((application?.requestedInfo ?? null) as InfoRequest | null)
+                : null
+            }
+            onDone={(next, how) => {
+              queryClient.setQueryData(onboardingQueryKey, next)
+              setStartingAgain(false)
+              setNote(
+                how === 'saved'
+                  ? 'Your answers are saved.'
+                  : 'Your answers were sent.'
+              )
+            }}
+          />
+        </Card>
+      )}
+
+      <Card>
+        <CardHeader>
+          <CardTitle as="h2">What happened so far</CardTitle>
+        </CardHeader>
+        <Timeline steps={stepsOf(view)} />
+      </Card>
+    </div>
+  )
+}

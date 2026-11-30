@@ -50,12 +50,19 @@ import { createTestDb, type TestDb } from '~test/setup/test-db'
 
 import { GET as getHealth } from './health/route'
 import { GET as getOpenApi } from './openapi.json/route'
+import { POST as decideKycApplication } from './ops/v1/kyc/applications/[applicationId]/decision/route'
+import { GET as getKycApplication } from './ops/v1/kyc/applications/[applicationId]/route'
+import { GET as listKycReviewQueue } from './ops/v1/kyc/applications/route'
 import { POST as assignRoles } from './ops/v1/users/[userId]/roles/route'
 import { GET as listUsers } from './ops/v1/users/route'
 import { GET as listBalances } from './v1/balances/route'
 import { GET as getCapabilities } from './v1/me/capabilities/route'
 import { GET as getMe } from './v1/me/route'
 import { POST as revokeOtherSessions } from './v1/me/sessions/revoke-others/route'
+import { PUT as saveOnboardingDraft } from './v1/onboarding/draft/route'
+import { GET as getOnboarding } from './v1/onboarding/route'
+import { POST as chooseSandboxOutcome } from './v1/onboarding/sandbox/[reference]/route'
+import { POST as submitOnboarding } from './v1/onboarding/submit/route'
 import { GET as listStepUpMethods } from './v1/step-up/methods/route'
 import { POST as verifyStepUp } from './v1/step-up/verify/route'
 import { GET as getVersion } from './version/route'
@@ -77,6 +84,13 @@ const handlers: Record<string, Handler> = {
   listBalances,
   listUsers,
   assignRoles,
+  getOnboarding,
+  saveOnboardingDraft,
+  submitOnboarding,
+  chooseSandboxOutcome,
+  listKycReviewQueue,
+  getKycApplication,
+  decideKycApplication,
 }
 
 let t: TestDb
@@ -183,6 +197,13 @@ async function verify(who: Person, scope: string) {
   return response
 }
 
+const onboardingAnswers = {
+  residenceCountry: 'PT',
+  employmentStatus: 'employed',
+  sourceOfFunds: 'salary',
+  politicallyExposed: false,
+}
+
 /**
  * A valid request for each route that needs a session, so the tests
  * below can call them all. A new route has to be added here, or the
@@ -201,6 +222,21 @@ const samples: Record<string, (target: Person) => CallOptions> = {
   assignRoles: (target) => ({
     params: { userId: target.id },
     body: { roles: ['auditor'] },
+  }),
+  getOnboarding: () => ({}),
+  saveOnboardingDraft: () => ({ body: onboardingAnswers }),
+  submitOnboarding: () => ({ body: onboardingAnswers }),
+  chooseSandboxOutcome: () => ({
+    params: { reference: 'mock_kyc_unknown' },
+    body: { outcome: 'approve' },
+  }),
+  listKycReviewQueue: () => ({}),
+  getKycApplication: () => ({
+    params: { applicationId: crypto.randomUUID() },
+  }),
+  decideKycApplication: () => ({
+    params: { applicationId: crypto.randomUUID() },
+    body: { decision: 'approve', expectedVersion: 1 },
   }),
 }
 
@@ -350,8 +386,13 @@ describe('roles and routes: the whole matrix', () => {
       expect(['STEP_UP_REQUIRED', ...own]).toContain(
         (await problemOf(response)).code
       )
-    } else {
-      expect([200, 422]).toContain(response.status)
+    } else if (response.status !== 200 && response.status !== 422) {
+      // Or another answer the contract lists, such as a 404 for a
+      // record the sample's made-up id does not name
+      const { code } = await problemOf(response)
+      expect(contract.problems ?? []).toContainEqual(
+        expect.objectContaining({ status: response.status, code })
+      )
     }
   })
 
@@ -479,7 +520,13 @@ describe('GET /api/v1/me', () => {
         twoFactorEnabled: true,
       },
       roles: ['ops_admin'],
-      permissions: ['ops:console:access', 'ops:users:read', 'ops:roles:assign'],
+      permissions: [
+        'ops:console:access',
+        'ops:users:read',
+        'ops:roles:assign',
+        'ops:kyc:read',
+        'ops:kyc:decide',
+      ],
       credentialKind: 'session',
       sessionExpiresAt: expect.stringMatching(/^\d{4}-\d{2}-\d{2}T/),
       stepUpEnforced: true,
