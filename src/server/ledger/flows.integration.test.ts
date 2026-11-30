@@ -588,6 +588,192 @@ const walks: Record<string, Walk> = {
       },
     ]
   },
+
+  // The walks below are the commit points of the order and conversion
+  // flows as src/server/orders and src/server/conversions post them:
+  // a poll posts its fills and, when the order ends, the release in one
+  // transaction, and a failed conversion undoes every step in one.
+
+  'a buy the order flow fills in two polls, the last with the release': (
+    customerId
+  ) => {
+    const all = { dollars: usd(50_000n) }
+    const order = { orderId: ref('ord'), customerId, amount: 30_000n }
+    const fillOf = () => ({
+      fillId: ref('fil'),
+      customerId,
+      symbol: 'ACME' as const,
+      quantity: SHARE,
+      price: PRICE,
+    })
+    const [first, second] = [fillOf(), fillOf()]
+    const cost = notional({
+      instrument: ACME,
+      side: 'buy',
+      quantity: SHARE,
+      price: PRICE,
+    })
+    return [
+      ...deposited(customerId, 50_000n),
+      { name: 'buy.locked', journals: [buyLocked(order)], owed: all },
+      {
+        name: 'buy.filled, first poll',
+        journals: [buyFilled(first)],
+        owed: { dollars: all.dollars - usd(cost), shares: { ACME: SHARE } },
+      },
+      {
+        name: 'buy.filled and buy.released, last poll',
+        journals: [
+          buyFilled(second),
+          buyReleased({ ...order, amount: order.amount - 2n * cost }),
+        ],
+        owed: {
+          dollars: all.dollars - usd(2n * cost),
+          shares: { ACME: 2n * SHARE },
+        },
+      },
+    ]
+  },
+
+  'a buy the broker rejects, with its whole lock released': (customerId) => {
+    const all = { dollars: usd(50_000n) }
+    const order = { orderId: ref('ord'), customerId, amount: 30_000n }
+    return [
+      ...deposited(customerId, 50_000n),
+      { name: 'buy.locked', journals: [buyLocked(order)], owed: all },
+      { name: 'buy.released', journals: [buyReleased(order)], owed: all },
+    ]
+  },
+
+  'a sell the order flow fills in part, then cancels, in one poll': (
+    customerId
+  ) => {
+    const { after, steps } = bought(customerId, usd(50_000n))
+    const order = {
+      orderId: ref('ord'),
+      customerId,
+      symbol: 'ACME' as const,
+      quantity: 2n * SHARE,
+    }
+    const fill = {
+      fillId: ref('fil'),
+      customerId,
+      symbol: 'ACME' as const,
+      quantity: SHARE,
+      price: PRICE,
+    }
+    const proceeds = notional({
+      instrument: ACME,
+      side: 'sell',
+      quantity: SHARE,
+      price: PRICE,
+    })
+    return [
+      ...deposited(customerId, 50_000n),
+      ...steps,
+      { name: 'sell.locked', journals: [sellLocked(order)], owed: after },
+      {
+        name: 'sell.filled and sell.released',
+        journals: [
+          sellFilled(fill),
+          sellReleased({ ...order, quantity: SHARE }),
+        ],
+        owed: {
+          dollars: after.dollars + usd(proceeds),
+          shares: { ACME: SHARE },
+        },
+      },
+    ]
+  },
+
+  'a sell the broker rejects, with its whole lock released': (customerId) => {
+    const { after, steps } = bought(customerId, usd(50_000n))
+    const order = {
+      orderId: ref('ord'),
+      customerId,
+      symbol: 'ACME' as const,
+      quantity: 2n * SHARE,
+    }
+    return [
+      ...deposited(customerId, 50_000n),
+      ...steps,
+      { name: 'sell.locked', journals: [sellLocked(order)], owed: after },
+      { name: 'sell.released', journals: [sellReleased(order)], owed: after },
+    ]
+  },
+
+  'a mint that fails on chain, undone by the conversion flow in one commit': (
+    customerId
+  ) => {
+    const mint = {
+      conversionId: ref('mint'),
+      customerId,
+      usdAmount: 40_000n,
+    }
+    const all = { dollars: usd(50_000n) }
+    return [
+      ...deposited(customerId, 50_000n),
+      { name: 'mint.locked', journals: [mintLocked(mint)], owed: all },
+      { name: 'mint.accepted', journals: mintAccepted(mint), owed: all },
+      {
+        name: 'mint.failed',
+        journals: [...mintAccepted.revert(mint), mintLocked.revert(mint)],
+        owed: all,
+      },
+    ]
+  },
+
+  'a burn as the conversion flow posts it, reserve and submit together': (
+    customerId
+  ) => {
+    const burn = {
+      conversionId: ref('burn'),
+      customerId,
+      usdAmount: 15_000n,
+    }
+    const all = { dollars: usd(50_000n) }
+    return [
+      ...deposited(customerId, 50_000n),
+      ...minted(customerId, 40_000n, usd(50_000n)),
+      { name: 'burn.locked', journals: [burnLocked(burn)], owed: all },
+      {
+        name: 'burn.accepted',
+        journals: [burnReserved(burn), burnSubmitted(burn)],
+        owed: all,
+      },
+      { name: 'burn.confirmed', journals: [burnConfirmed(burn)], owed: all },
+    ]
+  },
+
+  'a burn that fails on chain, undone by the conversion flow in one commit': (
+    customerId
+  ) => {
+    const burn = {
+      conversionId: ref('burn'),
+      customerId,
+      usdAmount: 15_000n,
+    }
+    const all = { dollars: usd(50_000n) }
+    return [
+      ...deposited(customerId, 50_000n),
+      ...minted(customerId, 40_000n, usd(50_000n)),
+      { name: 'burn.locked', journals: [burnLocked(burn)], owed: all },
+      {
+        name: 'burn.accepted',
+        journals: [burnReserved(burn), burnSubmitted(burn)],
+        owed: all,
+      },
+      {
+        name: 'burn.failed',
+        journals: [
+          burnSubmitted.revert(burn),
+          burnReserved.revert(burn),
+          burnLocked.revert(burn),
+        ],
+        owed: all,
+      },
+    ]
+  },
 }
 
 describe('every flow, through post()', () => {
