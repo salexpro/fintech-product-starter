@@ -1,0 +1,164 @@
+import 'server-only'
+
+import { OUTBOX_PAUSED_SWITCH } from '~domain/outbox/events'
+import type { Db } from '~server/db/client'
+import { drain, type DrainResult } from '~server/outbox/drain'
+import { outboxHandlers, type HandlerRegistry } from '~server/outbox/handlers'
+import { isSwitchOn } from '~server/system/switches'
+
+import { deadlineAfter } from './budget'
+import { sweepers as appSweepers, type SweeperRegistry } from './sweepers'
+
+export interface BackgroundWorkOptions {
+  /**
+   * How long the run may take. Set it below the time limit of the
+   * function it runs in. It is checked between units of work, so a slow
+   * handler can take the run past it.
+   */
+  budgetMs: number
+  /** A name for this run, recorded on the outbox events it claims. Unique. */
+  workerId: string
+  /** Defaults to the app's outbox handlers. Tests pass their own. */
+  handlers?: HandlerRegistry
+  /** Defaults to the app's sweepers. Tests pass their own. */
+  sweepers?: SweeperRegistry
+  /** The app's clock, handed to each sweeper. */
+  now?: () => Date
+  /** Most outbox events claimed at a time. */
+  batchSize?: number
+}
+
+/** What one sweeper did in a run. */
+export interface SweeperRun {
+  name: string
+  /** Rows it moved along. Zero unless it finished. */
+  handled: number
+  /**
+   * - `done`: it ran to its end
+   * - `failed`: it threw. The error is in the log
+   * - `skipped`: it did not run: the stop was on, or no time was left
+   */
+  status: 'done' | 'failed' | 'skipped'
+}
+
+export interface BackgroundWorkResult {
+  /** True when the emergency stop was on. Nothing ran from that point. */
+  stopped: boolean
+  /** True when work was left because the budget ran out. */
+  outOfTime: boolean
+  /** What the outbox drain did. */
+  outbox: DrainResult
+  /** What each sweeper did, in the order they ran. */
+  sweepers: SweeperRun[]
+  /** Rows the sweepers moved along, all together. */
+  handled: number
+  /** Sweepers that threw. */
+  failed: number
+}
+
+/**
+ * The outbox gets at most this share of the budget when there are
+ * sweepers to run after it. Without the cap a busy outbox would take
+ * every run whole, and nothing would ever ask a provider for a status.
+ */
+export const OUTBOX_BUDGET_SHARE = 0.6
+
+const DEFAULT_BATCH_SIZE = 20
+
+/**
+ * One run of everything that happens after a request: the outbox is
+ * drained, then each sweeper moves along the rows of its flow that are
+ * due. It returns what it did, as counts.
+ *
+ * Any number of runs may overlap. The triggers are a kick after a
+ * write, a kick from a status poll and the scheduled tick, and none of
+ * them has to be reliable alone (ADR 0007).
+ *
+ * - **The budget.** The outbox goes first, with a share of the budget.
+ *   The sweepers split what is left evenly: each gets the remaining
+ *   time divided by the sweepers still to run, so the first cannot
+ *   starve the last.
+ * - **The emergency stop.** The `outbox_paused` switch stops all of
+ *   it, not only the drain. It is read before every outbox batch and
+ *   before every sweeper, so turning it on takes effect within one unit
+ *   of work. Events and due rows stay where they are, and are handled
+ *   once it is off.
+ * - **A sweeper that throws** is logged and counted, and the others
+ *   still run.
+ *
+ * A failure of the run itself, such as the database being unreachable,
+ * is thrown to the caller.
+ */
+export async function runBackgroundWork(
+  db: Db,
+  options: BackgroundWorkOptions
+): Promise<BackgroundWorkResult> {
+  const deadline = deadlineAfter(options.budgetMs)
+  const clock = options.now ?? (() => new Date())
+  const list = (options.sweepers ?? appSweepers).all()
+
+  const outbox = await drain(db, {
+    budgetMs:
+      list.length > 0
+        ? Math.floor(options.budgetMs * OUTBOX_BUDGET_SHARE)
+        : options.budgetMs,
+    batchSize: options.batchSize ?? DEFAULT_BATCH_SIZE,
+    workerId: options.workerId,
+    handlers: options.handlers ?? outboxHandlers,
+  })
+
+  const runs: SweeperRun[] = []
+  let stopped = outbox.stopped
+  let outOfTime = outbox.outOfTime
+
+  for (const [index, sweeper] of list.entries()) {
+    const skip = () =>
+      runs.push({ name: sweeper.name, handled: 0, status: 'skipped' })
+
+    if (stopped) {
+      skip()
+      continue
+    }
+    if (deadline.expired()) {
+      outOfTime = true
+      skip()
+      continue
+    }
+    // Read before every sweeper, as the drain reads it before every
+    // batch: a stop then takes effect within one unit of work
+    if (await isSwitchOn(db, OUTBOX_PAUSED_SWITCH)) {
+      stopped = true
+      skip()
+      continue
+    }
+
+    // An even split of what is left among the sweepers still to run
+    const budgetMs = Math.floor(deadline.remainingMs() / (list.length - index))
+    try {
+      const { handled } = await sweeper.run(db, { now: clock(), budgetMs })
+      runs.push({ name: sweeper.name, handled, status: 'done' })
+    } catch (error) {
+      // One sweeper's failure is not the others'. The log has the
+      // detail, and the count tells whoever reads the result to look.
+      console.error(
+        JSON.stringify({
+          event: 'work.sweeper.failed',
+          sweeper: sweeper.name,
+          workerId: options.workerId,
+          error: error instanceof Error ? error.message : String(error),
+          stack: error instanceof Error ? error.stack : undefined,
+        })
+      )
+      runs.push({ name: sweeper.name, handled: 0, status: 'failed' })
+    }
+  }
+
+  return {
+    stopped,
+    outOfTime,
+    outbox,
+    sweepers: runs,
+    handled: runs.reduce((sum, run) => sum + run.handled, 0),
+    failed: runs.filter((run) => run.status === 'failed').length,
+  }
+}
