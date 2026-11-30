@@ -2,9 +2,10 @@
 
 A customer turns dollars into ACUSD, the stablecoin, or ACUSD back into
 dollars, one to one and in whole cents. A conversion sets aside what it
-takes, is sent to the issuer in the background, and shows the new
-balance as pending until the chain confirms it. Nothing is shown as
-done before it is.
+takes and is sent to the issuer in the background. A mint shows the new
+ACUSD as pending until the chain confirms it. A burn keeps the ACUSD
+locked until the chain confirms it, and the dollars arrive then.
+Nothing is shown as done before it is.
 
 - Rules: `src/domain/conversions`
 - Server: `src/server/conversions`
