@@ -143,7 +143,7 @@ export const orders = pgTable(
       'orders_reason_code_check',
       sql`${table.reasonCode} is null or ${table.reasonCode} ~ ${sql.raw(`'${REASON_CODE_SQL_PATTERN}'`)}`
     ),
-    uniqueIndex('orders_customer_idempotency_key')
+    uniqueIndex('orders_idempotency_key')
       .on(table.customerId, table.idempotencyKey)
       .where(sql`${table.idempotencyKey} is not null`),
     // A customer's orders, newest first

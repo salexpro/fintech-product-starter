@@ -77,7 +77,7 @@ export const conversions = pgTable(
       'conversions_provider_ref_check',
       sql`${table.state} not in ('submitted', 'confirmed') or ${table.providerRef} is not null`
     ),
-    uniqueIndex('conversions_customer_idempotency_key')
+    uniqueIndex('conversions_idempotency_key')
       .on(table.customerId, table.idempotencyKey)
       .where(sql`${table.idempotencyKey} is not null`),
     // A customer's conversions, newest first
