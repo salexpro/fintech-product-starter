@@ -134,6 +134,13 @@
       "when": 1796053147443,
       "tag": "0018_transfers_table",
       "breakpoints": true
+    },
+    {
+      "idx": 19,
+      "version": "7",
+      "when": 1796057035762,
+      "tag": "0019_transfers_destinations",
+      "breakpoints": true
     }
   ]
 }

@@ -11,6 +11,10 @@ import {
 
 import { REASON_CODE_SQL_PATTERN } from '../../../domain/shared/reason-code'
 import {
+  DESTINATION_KINDS,
+  type DestinationKind,
+} from '../../../domain/transfers/destinations'
+import {
   STATES_BY_KIND,
   type TransferState,
 } from '../../../domain/transfers/states'
@@ -24,6 +28,58 @@ import {
 import { assets } from './assets'
 import { minorUnits, oneOf, rowVersion, timestamptz } from './columns'
 import { customers } from './customers'
+
+/**
+ * An address outside the platform that a customer sends ACUSD to. A
+ * row is never deleted: removing an address sets `removed_at`, so a
+ * transfer that went to it still says where. The address never
+ * changes. A send to it is allowed from `usable_after` on.
+ */
+export const withdrawalDestinations = pgTable(
+  'withdrawal_destinations',
+  {
+    id: uuid('id').primaryKey().defaultRandom(),
+    customerId: uuid('customer_id')
+      .notNull()
+      .references(() => customers.id),
+    kind: text('kind').$type<DestinationKind>().notNull(),
+    /** What the customer calls it. Checked by checkLabel. */
+    label: text('label').notNull(),
+    /** 0x and 40 hexadecimal characters, in lower case. */
+    address: text('address').notNull(),
+    /** The end of the cool-off: no send goes to it before this. */
+    usableAfter: timestamptz('usable_after').notNull(),
+    removedAt: timestamptz('removed_at'),
+    version: rowVersion(),
+    createdAt: timestamptz('created_at').notNull().defaultNow(),
+    updatedAt: timestamptz('updated_at')
+      .notNull()
+      .defaultNow()
+      .$onUpdate(() => new Date()),
+  },
+  (table) => [
+    check(
+      'withdrawal_destinations_kind_check',
+      oneOf(table.kind, DESTINATION_KINDS)
+    ),
+    check(
+      'withdrawal_destinations_address_check',
+      sql`${table.address} ~ '^0x[0-9a-f]{40}$'`
+    ),
+    check(
+      'withdrawal_destinations_label_check',
+      sql`char_length(${table.label}) between 1 and 40`
+    ),
+    // An address is on a customer's list once, while it is not removed
+    uniqueIndex('withdrawal_destinations_active_address')
+      .on(table.customerId, table.address)
+      .where(sql`${table.removedAt} is null`),
+    index('withdrawal_destinations_customer_idx').on(
+      table.customerId,
+      table.createdAt
+    ),
+  ]
+)
 
 /**
  * One row per deposit or withdrawal. The row says where the transfer
@@ -74,6 +130,10 @@ export const transfers = pgTable(
      * by the id in src/domain/transfers/funding-sources.ts.
      */
     fundingSourceId: text('funding_source_id'),
+    /** The address a send on chain goes to. */
+    destinationId: uuid('destination_id').references(
+      () => withdrawalDestinations.id
+    ),
     /**
      * The key the request was sent with. Layer three of four
      * (ADR 0005): should the idempotency record be gone or skipped, a
@@ -129,6 +189,11 @@ export const transfers = pgTable(
     check(
       'transfers_bank_source_check',
       sql`${table.rail} <> 'bank' or ${table.fundingSourceId} is not null`
+    ),
+    // A send on chain names the address it goes to
+    check(
+      'transfers_chain_destination_check',
+      sql`${table.rail} <> 'chain' or ${table.destinationId} is not null`
     ),
     uniqueIndex('transfers_idempotency_key')
       .on(table.customerId, table.idempotencyKey)
