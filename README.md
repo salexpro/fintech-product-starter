@@ -64,6 +64,13 @@ and security worked out from the first commit.
   function whether it may go ahead, and gets back clear or a hold. The
   module that keeps holds answers through outbox events. Neither
   imports the other.
+- **Screening holds.** A movement that a check flags waits for a
+  person in ops. House rules, such as a review limit, come first, then
+  the screening provider. Ops reviews a hold at `/ops/holds` and
+  releases it, behind step-up, or rejects it with a reason from a
+  fixed list. Nobody decides a hold about their own money, and the
+  customer is told only that the request is in review.
+  [docs/flows/screening-holds.md](docs/flows/screening-holds.md)
 - **Rows that people act on carry a version.** A write says which
   version it was decided on, and one decided on an old copy is refused
   with `STALE_RECORD` instead of landing on a row that has moved.
@@ -329,6 +336,10 @@ ESLint and a unit test enforce the import rules between `src/domain`,
 - [Providers](docs/providers/README.md): how a kind of outside service
   is wired behind a port, how mocks behave and how to add a real
   adapter.
+- [Screening holds](docs/flows/screening-holds.md): how a flagged
+  movement waits for a person, who may decide it, and what the
+  customer sees. The mock behind it is in
+  [providers/screening.md](docs/providers/screening.md).
 - [Runbook: background work is stuck](docs/runbooks/stuck-background-work.md):
   reading the counts, the emergency stop and requeueing a dead event.
 - Auth providers: [Better Auth](docs/auth/better-auth.md),

@@ -139,7 +139,7 @@ describe('the reasons', () => {
         const message = holdGateMessage(reason, state)
         expect(message).toMatch(/^[A-Z].*\.$/)
         expect(message.length).toBeLessThan(100)
-        expect(message).not.toMatch(/[–—]/)
+        expect(message).not.toMatch(/[\u2013\u2014]/)
         expect(message).not.toContain(reason)
       }
     }
