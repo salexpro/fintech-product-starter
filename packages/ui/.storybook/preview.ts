@@ -31,6 +31,11 @@ const preview: Preview = {
     backgrounds: { disable: true },
     viewport: {
       options: {
+        smallMobile: {
+          name: 'Small phone',
+          styles: { width: '320px', height: '640px' },
+          type: 'mobile',
+        },
         mobile: {
           name: 'Mobile',
           styles: { width: '375px', height: '812px' },

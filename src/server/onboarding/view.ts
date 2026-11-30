@@ -82,11 +82,16 @@ function customerApplicationView(
  * provider reference.
  */
 export function customerTimeline(
-  transitions: readonly StateTransition[]
+  transitions: readonly StateTransition[],
+  application: Pick<Application, 'retryAllowed'>
 ): TimelineEntry[] {
   const last = transitions.at(-1)?.id
   return toTimeline(transitions, (transition) =>
-    describeApplicationMove(transition.toState, transition.id === last)
+    describeApplicationMove(
+      transition.toState,
+      transition.id === last,
+      application
+    )
   )
 }
 
@@ -124,7 +129,8 @@ export async function onboardingViewOf(
     status,
     application: customerApplicationView(latest),
     timeline: customerTimeline(
-      await timelineOf(db, APPLICATION_AGGREGATE, latest.id)
+      await timelineOf(db, APPLICATION_AGGREGATE, latest.id),
+      latest
     ),
   }
 }

@@ -70,6 +70,15 @@ function Demo(props: Partial<ConfirmDialogProps>) {
   )
 }
 
+/**
+ * Opened from state by a button, as the app opens it. Cancel, Escape
+ * and Send money all give focus back to the button.
+ */
+export const OpenedFromAButton: Story = {
+  parameters: { docs: { story: { inline: true } } },
+  render: () => <Demo />,
+}
+
 /** Confirm waits 1.5 seconds, then closes. */
 export const SlowConfirm: Story = {
   render: () => (

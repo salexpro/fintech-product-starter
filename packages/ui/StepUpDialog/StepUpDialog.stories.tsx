@@ -57,7 +57,10 @@ function Demo(props: Partial<StepUpDialogProps>) {
   )
 }
 
-/** Closed until the button is pressed. Any six digits pass. */
+/**
+ * Closed until the button is pressed. Any six digits pass. Cancel,
+ * Escape and a verified code all give focus back to the button.
+ */
 export const Default: Story = {
   parameters: { docs: { story: { inline: true } } },
   render: () => <Demo />,
@@ -93,4 +96,10 @@ export const WrongCode: Story = {
       }}
     />
   ),
+}
+
+/** On a 320 px phone: all six boxes fit, and nothing scrolls sideways. */
+export const SmallPhone: Story = {
+  args: { state: 'ready' },
+  globals: { viewport: { value: 'smallMobile', isRotated: false } },
 }

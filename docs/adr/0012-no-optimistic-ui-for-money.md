@@ -80,7 +80,12 @@ server says the ledger has it.
 - A status page polls. Each poll also starts a short run of background
   work on the server, so a customer who is watching keeps the transfer
   moving ([ADR 0007](0007-background-work-on-serverless.md)). That
-  costs requests, and is bounded by stopping once the transfer is final.
+  costs requests. Stopping once the transfer is final is not enough on
+  its own, because a transfer in review can wait for days. So the page
+  asks every 2 seconds for the first minute after the last change, then
+  every 30 seconds, then every 60, and again when the person comes back
+  to the tab (`pollInterval` in `src/lib/api/polling.ts`). A list polls
+  its first page only, and a 4xx answer stops the polling.
 - A completed bank transfer can still come back later. The page has
   stopped polling by then, and the list and the balances show the change
   the next time they are read. The API documents it on `final`.

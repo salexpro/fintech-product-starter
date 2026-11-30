@@ -6,6 +6,7 @@ import { authClient } from '~lib/auth/auth-client'
 import { createSessionRefreshFetch } from './session-refresh-fetch'
 import { apiErrorFrom } from './errors'
 import { IDEMPOTENCY_KEY_HEADER } from './idempotency'
+import { offlineWriteMiddleware } from './offline'
 import { operations } from './operations.gen'
 import type { paths } from './schema.gen'
 
@@ -24,6 +25,7 @@ import type { paths } from './schema.gen'
  *   and field errors. `data` is never undefined after an await.
  * - A 401 is retried once after a session refresh.
  * - An idempotent operation never leaves without an Idempotency-Key.
+ * - A write is not sent while the browser is offline (offline.ts).
  */
 
 const idempotentRoutes = new Set<string>(
@@ -84,7 +86,11 @@ export function createApiClient(options: ApiClientOptions = {}) {
       fetch: options.fetch,
     }),
   })
-  client.use(idempotencyKeyMiddleware, throwProblemsMiddleware)
+  client.use(
+    offlineWriteMiddleware,
+    idempotencyKeyMiddleware,
+    throwProblemsMiddleware
+  )
   return client
 }
 

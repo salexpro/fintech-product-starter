@@ -56,6 +56,25 @@ build it with `pnpm build-storybook`.
   callback. Whether the code is right, and whether an action needs one,
   is the server's answer. The dialog closes only after that answer, and
   cannot be closed while it waits.
+- **One live region per screen, always mounted.** A `role="status"`
+  element that mounts with its text is often not announced. `LiveRegion`
+  is mounted once around a screen (the app's providers do it) and
+  `useAnnounce()` replaces the words in it: a status that changed by
+  polling, a removal, a notice after a decision. The region is polite,
+  and the same words said twice are read twice.
+- **Focus goes somewhere on purpose after an action.** When an action
+  removes or disables the control that had focus, or an answer marks a
+  field invalid, `useFocusAfter()` moves focus once the screen has
+  rendered: to the status heading (give it `tabIndex={-1}`), or to
+  `firstInvalidField(form)`, whose error is tied to it through
+  `aria-describedby`. `Field` does that wiring for a single control. For
+  a group, such as a set of radio buttons, set `aria-required`,
+  `aria-invalid` and `aria-describedby` on the group yourself.
+- **Tabs have panels.** A `TabsTrigger` points at its `TabsContent`
+  through `aria-controls`, so a tab list always renders a `TabsContent`
+  for every tab, with the content inside it. A switch between two views
+  of one list, with no panel of its own for each choice, is a radio
+  group (`RadioCardGroup`), not tabs.
 - **A story that starts open gets its own frame.** Use `inOwnFrame`
   from `.storybook/own-frame` on any story that opens a dialog, a list
   or a toast on load, with a closed story before it.

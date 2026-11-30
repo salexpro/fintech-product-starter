@@ -936,6 +936,18 @@ describe('GET /api/ops/v1/holds', () => {
         id: "x' OR 1=1",
       }),
     ],
+    // Times JavaScript reads and Postgres does not, which used to reach
+    // the query and answer 500
+    ...[
+      '-271821-04-20T00:00:00.000Z',
+      '+275760-09-13T00:00:00.000Z',
+      '0000-01-01T00:00:00.000Z',
+    ].map((at) => [
+      `a crafted cursor at ${at}`,
+      Buffer.from(JSON.stringify(['open', at, crypto.randomUUID()])).toString(
+        'base64url'
+      ),
+    ]),
   ])('refuses %s', async (_, cursor) => {
     const response = await call('listHolds', {
       cookie: reviewer.cookie,

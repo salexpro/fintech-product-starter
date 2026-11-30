@@ -242,10 +242,12 @@ describe('onboardingPollMs', () => {
   })
 })
 
+const mayRetry = { retryAllowed: true }
+
 describe('describeApplicationMove', () => {
   it.each(APPLICATION_STATES)('has words for a move to %s', (state) => {
     for (const latest of [true, false]) {
-      const described = describeApplicationMove(state, latest)
+      const described = describeApplicationMove(state, latest, mayRetry)
       expect(described).not.toBeNull()
       expect(described!.title.length).toBeGreaterThan(0)
       expect(isTimelineTone(described!.tone)).toBe(true)
@@ -261,7 +263,8 @@ describe('describeApplicationMove', () => {
       'needs_info',
       'in_review',
     ] as const) {
-      expect(describeApplicationMove(state, false)).toEqual({
+      expect(describeApplicationMove(state, false, mayRetry)).toEqual({
+        state: expect.any(String),
         title: expect.any(String),
         tone: 'done',
       })
@@ -272,7 +275,7 @@ describe('describeApplicationMove', () => {
     const tones = Object.fromEntries(
       APPLICATION_STATES.map((state) => [
         state,
-        describeApplicationMove(state, true)!.tone,
+        describeApplicationMove(state, true, mayRetry)!.tone,
       ])
     )
     expect(tones).toEqual({
@@ -288,9 +291,35 @@ describe('describeApplicationMove', () => {
     })
   })
 
+  it('gives each move the status a person is shown, never the state kept', () => {
+    const shown = Object.fromEntries(
+      APPLICATION_STATES.map((state) => [
+        state,
+        describeApplicationMove(state, true, mayRetry)!.state,
+      ])
+    )
+    expect(shown).toEqual({
+      draft: 'in_progress',
+      submitted: 'being_checked',
+      hosted_check: 'in_progress',
+      checking: 'being_checked',
+      needs_info: 'more_needed',
+      in_review: 'with_reviewer',
+      approved: 'approved',
+      rejected: 'declined_can_retry',
+      expired: 'expired',
+    })
+    for (const status of Object.values(shown)) {
+      expect(ONBOARDING_STATUSES).toContain(status)
+    }
+    expect(
+      describeApplicationMove('rejected', true, { retryAllowed: false })!.state
+    ).toBe('declined_final')
+  })
+
   it('shows nothing for a state it does not know', () => {
-    expect(describeApplicationMove('escalated', true)).toBeNull()
-    expect(describeApplicationMove('', false)).toBeNull()
+    expect(describeApplicationMove('escalated', true, mayRetry)).toBeNull()
+    expect(describeApplicationMove('', false, mayRetry)).toBeNull()
   })
 })
 

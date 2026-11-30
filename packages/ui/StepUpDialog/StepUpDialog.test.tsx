@@ -200,3 +200,53 @@ describe('StepUpDialog', () => {
     expect(screen.getByRole('button', { name: 'Verify' })).toBeDisabled()
   })
 })
+
+describe('StepUpDialog, opened from state by a button', () => {
+  function Page() {
+    const [open, setOpen] = useState(false)
+    return (
+      <>
+        <button type="button" onClick={() => setOpen(true)}>
+          Withdraw
+        </button>
+        <StepUpDialog
+          open={open}
+          onOpenChange={setOpen}
+          onVerify={async () => undefined}
+        />
+      </>
+    )
+  }
+
+  const opener = () => screen.getByRole('button', { name: 'Withdraw' })
+
+  it('gives focus back to that button after Cancel', async () => {
+    const user = userEvent.setup()
+    render(<Page />)
+    await user.click(opener())
+    await waitFor(() => expect(code()).toHaveFocus())
+    await user.click(screen.getByRole('button', { name: 'Cancel' }))
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull())
+    await waitFor(() => expect(opener()).toHaveFocus())
+  })
+
+  it('gives focus back after Escape', async () => {
+    const user = userEvent.setup()
+    render(<Page />)
+    await user.click(opener())
+    await waitFor(() => expect(code()).toHaveFocus())
+    await user.keyboard('{Escape}')
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull())
+    await waitFor(() => expect(opener()).toHaveFocus())
+  })
+
+  it('gives focus back once the code is verified', async () => {
+    const user = userEvent.setup()
+    render(<Page />)
+    await user.click(opener())
+    await waitFor(() => expect(code()).toHaveFocus())
+    await user.type(code(), '418207')
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull())
+    await waitFor(() => expect(opener()).toHaveFocus())
+  })
+})
