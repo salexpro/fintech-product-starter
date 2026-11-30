@@ -28,6 +28,7 @@ export default async function CustomerLayout({
     { href: '/app', label: 'Overview', exact: true },
     { href: '/app/trade', label: 'Trade' },
     { href: '/app/orders', label: 'Orders' },
+    { href: '/app/convert', label: 'Convert' },
     { href: '/app/settings/security', label: 'Security' },
     ...(access.permissions.includes('ops:console:access')
       ? [{ href: '/ops', label: 'Ops console' }]
