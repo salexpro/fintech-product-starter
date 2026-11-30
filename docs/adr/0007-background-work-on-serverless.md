@@ -33,13 +33,26 @@ Rules that make this safe:
 
 - **Any number of drains may overlap.** Claims use `SKIP LOCKED`, and a
   lock per aggregate serializes handlers, so concurrent triggers cost a
-  query or two and never apply an event twice.
+  query or two and never apply an event twice. Each drain runs under a
+  worker id of its own.
 - **Every drain has a budget.** `budgetMs` is set below the platform's
-  function time limit. A drain that runs out gives back what it claimed
-  without counting an attempt.
+  function time limit. The budget is checked before each event, not
+  while a handler runs. A drain that runs out gives back the events it
+  claimed but had not started, and no attempt is counted for them. A
+  handler that runs on past the budget can outlast the two minutes of
+  the reclaim. Another drain has then taken over the events that were
+  waiting behind it. The slow drain counts them as lost, not released,
+  and they still used no attempt for the wait.
 - **A killed invocation is expected.** If the platform stops a function
-  mid-handler, the transaction rolls back and the claim goes stale. The
-  next drain reclaims it after two minutes.
+  mid-handler, the connection drops and the transaction rolls back. The
+  attempt was counted before the handler ran, so it stays counted. Two
+  minutes after the run started, the next drain takes the event back,
+  and marks it dead if that was its last attempt. The events the
+  function had claimed but not started go back two minutes after the
+  claim, with no attempt used. This relies on the connection closing
+  when the function stops. A function that is frozen instead keeps its
+  transaction open, and the row lock with it, until Postgres or the
+  pooler closes the connection.
 - **Nothing needs a session.** Locks are transaction scoped, and there
   is no `LISTEN`. The app works behind a transaction pooler, which
   serverless Postgres needs.

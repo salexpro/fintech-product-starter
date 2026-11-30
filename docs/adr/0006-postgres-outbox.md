@@ -34,10 +34,18 @@ does.
   back.
 - **A lock per aggregate.** The handler transaction takes
   `pg_advisory_xact_lock` on the aggregate (the transfer, the order). The
-  lock is transaction scoped, so it works behind a connection pooler.
+  lock is transaction scoped, so it works behind a connection pooler. The
+  transaction locks the event's row before it waits for the aggregate,
+  so a worker that is waiting still holds its event.
 - **Order per aggregate.** Only the first unfinished event of an
   aggregate can be claimed. Events of different aggregates run in
   parallel.
+- **Attempts.** `attempts` counts handler runs that started. A run is
+  counted by a short statement that commits just before the handler's
+  transaction opens. Being claimed is not an attempt. A handler that
+  kills its worker rolls back only its own transaction, so its attempt
+  stays counted, and an event that kills every worker that runs it
+  still ends up dead.
 - **Retries.** A failed attempt schedules the next one with a wait that
   doubles up to a cap, half of it random. The calculation is a pure
   function in `src/domain/outbox/backoff.ts`.
@@ -45,10 +53,19 @@ does.
   an audit row is written. A dead event holds back the later events of
   its aggregate, so a flow never skips a step. An operator fixes the
   cause and calls `requeueDead`.
-- **Stale claims.** A claim older than two minutes whose worker is gone
-  is put back in the queue. A handler that is still running holds a row
-  lock on its event, and the reclaim skips locked rows, so a slow worker
-  is not mistaken for a dead one.
+- **Stale claims.** A handler that is still running holds a row lock on
+  its event, and the reclaim skips locked rows, so the event a slow
+  worker is running is never taken from it. The other events of its
+  batch wait unlocked. A claim that no handler holds is taken back after
+  two minutes, in one of two ways:
+  - **Never started.** The event goes back to `pending` as it was. No
+    attempt was used, so it is never marked dead for this. The two
+    minutes count from the claim. This is what happens to the rest of a
+    batch behind a slow or killed handler, and another drain then runs
+    those events.
+  - **Started, then left.** The worker stopped during the run. The
+    attempt counts, and the event is marked dead if it was the last
+    one. The two minutes count from the start of the run.
 - **Emergency stop.** `system_switches` has `outbox_paused`, which stops
   every drain before its next batch, and one switch per event type.
   Events keep being appended while a switch is on, and are handled when
