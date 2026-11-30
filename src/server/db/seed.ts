@@ -1,6 +1,6 @@
 import 'server-only'
 
-import { sql } from 'drizzle-orm'
+import { and, eq, sql } from 'drizzle-orm'
 
 import type { Role } from '~domain/authz/roles'
 import { ASSETS, INSTRUMENTS } from '~domain/money/assets'
@@ -10,9 +10,16 @@ import { setRoles } from '~server/authz/roles'
 import { verifyCustomer } from '~server/customers/changes'
 import { customerOfUser } from '~server/customers/customers'
 import { ensurePlatformAccounts } from '~server/ledger/accounts'
+import { WATCHED_COUNTERPARTIES } from '~server/providers/screening/mock'
+import { addDestination } from '~server/transfers/destinations'
 
 import { withTx, type Db, type Executor } from './client'
-import { assets, instruments, systemSwitches } from './schema'
+import {
+  assets,
+  instruments,
+  systemSwitches,
+  withdrawalDestinations,
+} from './schema'
 
 /**
  * Writes the reference data the rest of the schema points at: assets,
@@ -202,6 +209,67 @@ export async function seedPersonas(
         await verifyCustomer(tx, {
           customerId: customer.id,
           actor: { type: 'system' },
+        })
+      }
+    })
+  }
+}
+
+/**
+ * The addresses a persona who can move money starts with, ready to
+ * send ACUSD to, with no cool-off to wait out. Both are made up: one
+ * the mock screening provider clears, and one on its watch list, which
+ * it holds for a person in ops.
+ */
+export const PERSONA_ADDRESSES = [
+  {
+    label: 'Demo wallet',
+    address: '0x600d000000000000000000000000000000000001',
+  },
+  {
+    label: 'Watched wallet',
+    address: WATCHED_COUNTERPARTIES.find(
+      (entry) => entry.kind === 'chain_address'
+    )!.reference,
+  },
+] as const
+
+/**
+ * Gives each verified customer persona the addresses above, so a send
+ * on chain, and one that screening holds, can be tried at once. Safe to
+ * run again: an address the persona has, or had and removed, is left as
+ * it is, so removing one by hand survives a re-seed. Run it after
+ * seedPersonas.
+ */
+export async function seedPersonaAddresses(
+  db: Db,
+  personas: readonly Persona[] = PERSONAS,
+  now: Date = new Date()
+) {
+  for (const persona of personas) {
+    if (!persona.verified) continue
+    await withTx(db, async (tx) => {
+      const customer = await customerOfUser(tx, persona.id)
+      if (!customer) return
+      for (const { label, address } of PERSONA_ADDRESSES) {
+        const [known] = await tx
+          .select({ id: withdrawalDestinations.id })
+          .from(withdrawalDestinations)
+          .where(
+            and(
+              eq(withdrawalDestinations.customerId, customer.id),
+              eq(withdrawalDestinations.address, address)
+            )
+          )
+          .limit(1)
+        if (known) continue
+        await addDestination(tx, {
+          customerId: customer.id,
+          label,
+          address,
+          actor: { type: 'system' },
+          now,
+          coolOffHours: 0,
         })
       }
     })

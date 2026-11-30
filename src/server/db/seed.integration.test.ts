@@ -7,6 +7,7 @@ import { provisionUser } from '~server/auth/better-auth/provision'
 import { rolesOf } from '~server/authz/roles'
 import { verifyCustomer } from '~server/customers/changes'
 import { capabilitiesOf } from '~server/eligibility/capabilities'
+import { watchedCounterparty } from '~server/providers/screening/mock'
 import {
   callAuth,
   createTestAuth,
@@ -26,11 +27,14 @@ import {
   customers,
   ledgerAccounts,
   userRoles,
+  withdrawalDestinations,
 } from './schema'
 import {
+  PERSONA_ADDRESSES,
   PERSONA_PASSWORD,
   PERSONAS,
   personaTotpSecret,
+  seedPersonaAddresses,
   seedPersonas,
 } from './seed'
 
@@ -366,5 +370,59 @@ describe('seedPersonas', () => {
       .from(authUser)
       .where(eq(authUser.id, sam.id))
     expect(user.twoFactorEnabled).toBe(true)
+  })
+})
+
+describe('seedPersonaAddresses', () => {
+  const now = new Date('2026-03-02T09:00:00.000Z')
+
+  const addressesOf = async (key: string) => {
+    const persona = PERSONAS.find((each) => each.key === key)!
+    const [customer] = await t.db
+      .select()
+      .from(customers)
+      .where(eq(customers.userId, persona.id))
+    return t.db
+      .select()
+      .from(withdrawalDestinations)
+      .where(eq(withdrawalDestinations.customerId, customer.id))
+      .orderBy(withdrawalDestinations.label)
+  }
+
+  it('gives the verified customer two addresses to send to at once, and nobody else any', async () => {
+    await seedPersonaAddresses(t.db, PERSONAS, now)
+
+    const jordan = await addressesOf('jordan')
+    expect(jordan.map((row) => [row.label, row.address])).toEqual(
+      PERSONA_ADDRESSES.map(({ label, address }) => [label, address])
+    )
+    for (const row of jordan) {
+      expect(row.usableAfter.getTime()).toBeLessThanOrEqual(now.getTime())
+      expect(row.removedAt).toBeNull()
+    }
+    expect(await addressesOf('sam')).toEqual([])
+  })
+
+  it('has one address the mock screening clears and one it holds', () => {
+    const [plain, watched] = PERSONA_ADDRESSES
+    const asCounterparty = (reference: string) => ({
+      kind: 'chain_address' as const,
+      reference,
+    })
+    expect(watchedCounterparty(asCounterparty(plain.address))).toBeNull()
+    expect(watchedCounterparty(asCounterparty(watched.address))).not.toBeNull()
+  })
+
+  it('changes nothing when it runs again, and leaves an address removed by hand removed', async () => {
+    const [first] = await addressesOf('jordan')
+    await t.db
+      .update(withdrawalDestinations)
+      .set({ removedAt: now })
+      .where(eq(withdrawalDestinations.id, first.id))
+    const before = await addressesOf('jordan')
+
+    await seedPersonaAddresses(t.db, PERSONAS, now)
+
+    expect(await addressesOf('jordan')).toEqual(before)
   })
 })
