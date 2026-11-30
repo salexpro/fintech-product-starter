@@ -68,6 +68,13 @@ import {
 } from './v1/conversions/route'
 import { GET as getQuote } from './v1/instruments/[symbol]/quote/route'
 import { GET as listInstruments } from './v1/instruments/route'
+import { POST as createDeposit } from './v1/deposits/route'
+import { DELETE as removeDestination } from './v1/destinations/[destinationId]/route'
+import {
+  GET as listDestinations,
+  POST as addDestination,
+} from './v1/destinations/route'
+import { GET as listFundingSources } from './v1/funding-sources/route'
 import { GET as getCapabilities } from './v1/me/capabilities/route'
 import { GET as getMe } from './v1/me/route'
 import { POST as revokeOtherSessions } from './v1/me/sessions/revoke-others/route'
@@ -80,6 +87,9 @@ import { GET as getOrder } from './v1/orders/[orderId]/route'
 import { GET as listOrders, POST as placeOrder } from './v1/orders/route'
 import { GET as listStepUpMethods } from './v1/step-up/methods/route'
 import { POST as verifyStepUp } from './v1/step-up/verify/route'
+import { GET as getTransfer } from './v1/transfers/[transferId]/route'
+import { GET as listTransfers } from './v1/transfers/route'
+import { POST as createWithdrawal } from './v1/withdrawals/route'
 import { GET as getVersion } from './version/route'
 
 // The routes of the app, called the way Next.js calls them, on a real
@@ -119,6 +129,14 @@ const handlers: Record<string, Handler> = {
   getHold,
   releaseHold,
   rejectHold,
+  listFundingSources,
+  createDeposit,
+  createWithdrawal,
+  listTransfers,
+  getTransfer,
+  listDestinations,
+  addDestination,
+  removeDestination,
 }
 
 let t: TestDb
@@ -305,6 +323,47 @@ const samples: Record<string, (target: Person) => CallOptions> = {
     params: { holdId: nextOpenHold() },
     body: { expectedVersion: 1, note: 'OUTSIDE_POLICY' },
   }),
+  listFundingSources: () => ({}),
+  createDeposit: () => ({
+    body: { amount: '25.00', fundingSourceId: 'fs_demo_checking' },
+  }),
+  createWithdrawal: () => ({
+    body: { amount: '25.00', fundingSourceId: 'fs_demo_checking' },
+  }),
+  listTransfers: () => ({}),
+  getTransfer: () => ({
+    params: { transferId: '00000000-0000-4000-8000-000000000000' },
+  }),
+  listDestinations: () => ({}),
+  addDestination: () => ({
+    body: { label: 'My wallet', address: `0x${'ab'.repeat(20)}` },
+  }),
+  removeDestination: () => ({
+    params: { destinationId: '00000000-0000-4000-8000-000000000000' },
+  }),
+}
+
+/** The status a contract answers with when it succeeds. */
+const successOf = (contract: RouteContract) =>
+  Number(Object.keys(contract.responses)[0])
+
+/**
+ * Someone who can get past a route's own checks: a verified customer
+ * with money for a route that is for customers, an admin otherwise.
+ */
+async function callerFor(contract: RouteContract): Promise<Person> {
+  const forCustomers = (contract.problems ?? []).some(
+    (problem) => problem.code === 'CUSTOMER_REQUIRED'
+  )
+  if (!forCustomers) return person(['ops_admin'])
+  const customer = await person(['customer'])
+  await t.db
+    .update(customers)
+    .set({ verifiedAt: clock })
+    .where(eq(customers.userId, customer.id))
+  const record = await customerOfUser(t.db, customer.id)
+  await fundTestCustomer(t, record!.id, 1_000_00n)
+  return customer
 }
 
 const sessionContracts = contracts.filter(
@@ -488,6 +547,8 @@ describe('roles and routes: the whole matrix', () => {
 
       for (const roles of [['ops_reviewer'], ['ops_admin'], ['auditor'], []]) {
         const staff = await person(roles as Role[])
+        // Step-up comes before the handler, so verify first
+        if (contract.stepUp) await verify(staff, contract.stepUp)
         const response = await call(contract.operationId, {
           ...sample,
           cookie: staff.cookie,
@@ -522,7 +583,7 @@ describe('step-up: contracts, allowlist and routes agree', () => {
   )(
     '%s challenges for the scope of its contract, and passes with a grant for it',
     async (operationId, contract: RouteContract) => {
-      const caller = await person(['ops_admin'])
+      const caller = await callerFor(contract)
       const target = await person()
       const request = {
         ...samples[operationId](target),
@@ -552,7 +613,7 @@ describe('step-up: contracts, allowlist and routes agree', () => {
 
       await verify(caller, contract.stepUp!)
       const passed = await call(operationId, request)
-      expect(passed.status).toBe(200)
+      expect(passed.status).toBe(successOf(contract))
     }
   )
 

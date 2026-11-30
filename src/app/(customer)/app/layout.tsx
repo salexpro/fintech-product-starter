@@ -26,6 +26,7 @@ export default async function CustomerLayout({
 
   const links = [
     { href: '/app', label: 'Overview', exact: true },
+    { href: '/app/transfers', label: 'Transfers' },
     { href: '/app/trade', label: 'Trade' },
     { href: '/app/orders', label: 'Orders' },
     { href: '/app/convert', label: 'Convert' },

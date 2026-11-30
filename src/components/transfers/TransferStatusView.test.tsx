@@ -1,0 +1,185 @@
+import { act, screen, waitFor, within } from '@testing-library/react'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+
+import { balancesQueryKey } from '~components/balances/balances-query'
+import { IN_REVIEW_COPY } from '~domain/transfers/display'
+
+import { json, renderWith, seededClient, transfer } from './test-helpers'
+import {
+  TRANSFER_POLL_MS,
+  transferQueryOptions,
+  type ApiTimelineEntry,
+  type ApiTransfer,
+} from './transfer-queries'
+import { TransferStatusView } from './TransferStatusView'
+
+const never = () => new Promise<Response>(() => {})
+const fetchMock = vi.fn<typeof fetch>(never)
+vi.stubGlobal('fetch', fetchMock)
+
+beforeEach(() => {
+  fetchMock.mockReset()
+  fetchMock.mockImplementation(never)
+})
+
+afterEach(() => vi.useRealTimers())
+
+const id = transfer().id
+
+const step = (
+  title: string,
+  tone: ApiTimelineEntry['tone'],
+  n: number
+): ApiTimelineEntry => ({
+  id: String(n),
+  state: 'created',
+  at: `2026-03-01T10:00:0${n}.000Z`,
+  title,
+  tone,
+})
+
+/** The view, with the transfer already in the cache as the page loaded it. */
+function renderView(shown: ApiTransfer, timeline: ApiTimelineEntry[] = []) {
+  const client = seededClient()
+  client.setQueryData(transferQueryOptions(id).queryKey, {
+    transfer: shown,
+    timeline,
+  })
+  const invalidate = vi.spyOn(client, 'invalidateQueries')
+  renderWith(<TransferStatusView transferId={id} />, client)
+  return { client, invalidate }
+}
+
+describe('TransferStatusView', () => {
+  it('shows a new deposit as processing, with the amount and the steps so far', () => {
+    renderView(transfer(), [step('Deposit requested', 'current', 1)])
+
+    expect(screen.getByText('Processing')).toBeInTheDocument()
+    expect(screen.getByText('$25.00')).toBeInTheDocument()
+    expect(
+      screen.getByText(/You can spend it once it has arrived/)
+    ).toBeInTheDocument()
+    const steps = screen.getByRole('list')
+    expect(within(steps).getByText('Deposit requested')).toBeInTheDocument()
+    expect(
+      screen.getByText('Everyday checking, Example Bank, ending 4821')
+    ).toBeInTheDocument()
+  })
+
+  it('shows a send to an address with its unit and the address it went to', () => {
+    renderView(
+      transfer({
+        kind: 'withdrawal',
+        rail: 'chain',
+        asset: {
+          code: 'ACUSD',
+          name: 'Acme USD',
+          kind: 'stablecoin',
+          scale: 6,
+        },
+        amount: '25.500000',
+        fundingSource: null,
+        destination: {
+          id: 'a1b2c3d4-0000-4000-8000-000000000001',
+          label: 'My wallet',
+          address: `0x${'5e'.repeat(20)}`,
+        },
+      })
+    )
+    expect(screen.getByText('25.50 ACUSD')).toBeInTheDocument()
+    expect(
+      screen.getByText('From your balance to an address outside the platform.')
+    ).toBeInTheDocument()
+    expect(screen.getByText('My wallet, 0x5e5e...5e5e')).toBeInTheDocument()
+    expect(document.body.textContent).not.toMatch(/bank account/)
+  })
+
+  it('says only that a held withdrawal is in review', () => {
+    renderView(transfer({ kind: 'withdrawal', state: 'in_review' }), [
+      step('Withdrawal requested', 'done', 1),
+      step('In review', 'attention', 2),
+    ])
+    expect(screen.getAllByText('In review').length).toBeGreaterThan(0)
+    expect(screen.getByText(IN_REVIEW_COPY)).toBeInTheDocument()
+  })
+
+  it('tells a returned deposit what happened to the money and what to do', () => {
+    renderView(
+      transfer({
+        state: 'returned',
+        final: true,
+        failureCode: 'RETURNED',
+        completedAt: '2026-03-01T10:05:00.000Z',
+      })
+    )
+    expect(screen.getByText('Returned')).toBeInTheDocument()
+    expect(
+      screen.getByText('Your bank sent this deposit back')
+    ).toBeInTheDocument()
+    expect(
+      screen.getByText(/^Nothing was added to your balance\./)
+    ).toBeInTheDocument()
+    expect(
+      screen.getByRole('link', { name: 'Start a new deposit' })
+    ).toHaveAttribute('href', '/app/deposit')
+  })
+
+  it('tells a withdrawal refused after a review the same as any failure', () => {
+    renderView(
+      transfer({
+        kind: 'withdrawal',
+        state: 'failed',
+        final: true,
+        failureCode: 'NOT_COMPLETED',
+      })
+    )
+    expect(
+      screen.getByText('This withdrawal could not be completed')
+    ).toBeInTheDocument()
+    expect(
+      screen.getByText(/^The money is in your available balance again\./)
+    ).toBeInTheDocument()
+    expect(document.body.textContent).not.toMatch(/review|screen/i)
+  })
+
+  it('asks again while the transfer is under way, and reads the balances once it is final', async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true })
+    fetchMock.mockImplementation(async () =>
+      json({
+        transfer: transfer({
+          state: 'completed',
+          final: true,
+          completedAt: '2026-03-01T10:00:30.000Z',
+        }),
+        timeline: [step('Money arrived', 'done', 3)],
+      })
+    )
+    const { invalidate } = renderView(transfer())
+    expect(invalidate).not.toHaveBeenCalledWith({ queryKey: balancesQueryKey })
+
+    await act(() => vi.advanceTimersByTimeAsync(TRANSFER_POLL_MS + 100))
+
+    await waitFor(() =>
+      expect(screen.getByText('Completed')).toBeInTheDocument()
+    )
+    expect(invalidate).toHaveBeenCalledWith({ queryKey: balancesQueryKey })
+
+    // Final: nothing asks again
+    const asked = fetchMock.mock.calls.length
+    await act(() => vi.advanceTimersByTimeAsync(TRANSFER_POLL_MS * 3))
+    expect(fetchMock.mock.calls.length).toBe(asked)
+  })
+
+  it('does not ask again for a transfer that is already final', async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true })
+    renderView(
+      transfer({
+        state: 'completed',
+        final: true,
+        completedAt: '2026-03-01T10:00:30.000Z',
+      })
+    )
+    await act(() => vi.advanceTimersByTimeAsync(TRANSFER_POLL_MS * 3))
+    expect(fetchMock).not.toHaveBeenCalled()
+  })
+})

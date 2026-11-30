@@ -28,6 +28,9 @@
       "name": "Conversions"
     },
     {
+      "name": "Transfers"
+    },
+    {
       "name": "Ops"
     },
     {
@@ -2631,6 +2634,1129 @@
         }
       }
     },
+    "/api/v1/funding-sources": {
+      "get": {
+        "operationId": "listFundingSources",
+        "summary": "The linked bank accounts of the customer",
+        "description": "The accounts a deposit can come from and a bank withdrawal can go to. The demo gives every customer the same two made-up accounts. There is no way to type an account number.",
+        "tags": ["Transfers"],
+        "security": [
+          {
+            "session": []
+          }
+        ],
+        "x-rate-limit": {
+          "limit": 120,
+          "windowSeconds": 60
+        },
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": "The linked accounts.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "fundingSources": {
+                      "type": "array",
+                      "items": {
+                        "$ref": "#/components/schemas/FundingSource"
+                      }
+                    }
+                  },
+                  "required": ["fundingSources"],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "`UNAUTHENTICATED`: There is no session, or it has ended.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "`CUSTOMER_REQUIRED`: The signed-in user has no customer record, as with a member of staff.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "`RATE_LIMITED`: Too many requests. `Retry-After` says when to try again.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "`INTERNAL_ERROR`: Something went wrong on the server.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "`DATABASE_NOT_CONFIGURED`: This deployment has no database yet.\n\n`SERVICE_UNAVAILABLE`: The database cannot be reached.\n\n`AUTH_NOT_CONFIGURED`: The selected auth provider is not wired.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/deposits": {
+      "post": {
+        "operationId": "createDeposit",
+        "summary": "Deposit dollars from a linked bank account",
+        "description": "Starts a bank transfer in. The answer is a transfer that is `processing`. The amount shows as pending in the balances once the bank has taken the instruction, and as available once the transfer settles. An amount below the smallest or above the largest deposit, and a funding source that is not one of the customer's, are answered 422 with the field in `errors`.",
+        "tags": ["Transfers"],
+        "security": [
+          {
+            "session": []
+          }
+        ],
+        "x-idempotent": true,
+        "x-rate-limit": {
+          "limit": 30,
+          "windowSeconds": 60
+        },
+        "parameters": [
+          {
+            "in": "header",
+            "name": "Idempotency-Key",
+            "schema": {
+              "type": "string",
+              "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[47][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$",
+              "description": "A version 4 or version 7 UUID made by the client for this request. Sending the same request again with the same key returns the first result instead of running the work twice."
+            },
+            "required": true,
+            "description": "A version 4 or version 7 UUID made by the client for this request. Sending the same request again with the same key returns the first result instead of running the work twice."
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "amount": {
+                    "$ref": "#/components/schemas/Amount"
+                  },
+                  "fundingSourceId": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 64
+                  }
+                },
+                "required": ["amount", "fundingSourceId"]
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "The transfer was created and is `processing`. Poll `GET /api/v1/transfers/{transferId}` until it is final.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "transfer": {
+                      "$ref": "#/components/schemas/Transfer"
+                    }
+                  },
+                  "required": ["transfer"],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "`INVALID_JSON`: The body is not valid JSON.\n\n`IDEMPOTENCY_KEY_REQUIRED`: The Idempotency-Key header is missing.\n\n`IDEMPOTENCY_KEY_INVALID`: The Idempotency-Key is not a version 4 or 7 UUID.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "`UNAUTHENTICATED`: There is no session, or it has ended.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "`CROSS_SITE_REQUEST`: A browser sent this write from another site.\n\n`CUSTOMER_REQUIRED`: This is for customers, and your sign-in has no customer account.\n\n`ACCOUNT_CLOSED`: This account is closed.\n\n`ACCOUNT_RESTRICTED`: Your account is restricted for now. Contact support to learn more.\n\n`IDENTITY_NOT_VERIFIED`: Verify your identity first. Until then you cannot move money.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "`IDEMPOTENCY_CONFLICT`: The key was used before: for a different request, or for one whose answer is no longer kept. Use a new key.\n\n`IDEMPOTENCY_IN_PROGRESS`: The first request with this key is still running.\n\n`IDEMPOTENCY_RESOURCE_CLOSED`: The stored result is for a record that has since failed or been cancelled.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "413": {
+            "description": "`PAYLOAD_TOO_LARGE`: The body is larger than 64 KiB.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "415": {
+            "description": "`UNSUPPORTED_MEDIA_TYPE`: The body is not application/json.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "`VALIDATION_FAILED`: A field is missing or wrong. `errors` says which.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "`RATE_LIMITED`: Too many requests. `Retry-After` says when to try again.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "`INTERNAL_ERROR`: Something went wrong on the server.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "`DATABASE_NOT_CONFIGURED`: This deployment has no database yet.\n\n`SERVICE_UNAVAILABLE`: The database cannot be reached.\n\n`AUTH_NOT_CONFIGURED`: The selected auth provider is not wired.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/withdrawals": {
+      "post": {
+        "operationId": "createWithdrawal",
+        "summary": "Withdraw dollars to a bank account, or ACUSD to an address",
+        "description": "Starts a transfer out: dollars to a linked bank account with `fundingSourceId`, or ACUSD to an address on the customer's list with `destinationId`. The amount is in the asset of that choice, and is locked in the same transaction, so it cannot be spent twice. The answer is a transfer that is `processing`. Each withdrawal needs a verification of its own: the grant for `withdrawal:create` covers one. An amount outside the limits of one withdrawal, and an account or an address that is not one of the customer's, are answered 422 with the field in `errors`.",
+        "tags": ["Transfers"],
+        "security": [
+          {
+            "session": []
+          }
+        ],
+        "x-step-up": "withdrawal:create",
+        "x-idempotent": true,
+        "x-rate-limit": {
+          "limit": 30,
+          "windowSeconds": 60
+        },
+        "parameters": [
+          {
+            "in": "header",
+            "name": "Idempotency-Key",
+            "schema": {
+              "type": "string",
+              "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[47][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$",
+              "description": "A version 4 or version 7 UUID made by the client for this request. Sending the same request again with the same key returns the first result instead of running the work twice."
+            },
+            "required": true,
+            "description": "A version 4 or version 7 UUID made by the client for this request. Sending the same request again with the same key returns the first result instead of running the work twice."
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "anyOf": [
+                  {
+                    "type": "object",
+                    "properties": {
+                      "amount": {
+                        "description": "In dollars.",
+                        "$ref": "#/components/schemas/Amount"
+                      },
+                      "fundingSourceId": {
+                        "type": "string",
+                        "minLength": 1,
+                        "maxLength": 64
+                      }
+                    },
+                    "required": ["amount", "fundingSourceId"],
+                    "additionalProperties": false
+                  },
+                  {
+                    "type": "object",
+                    "properties": {
+                      "amount": {
+                        "description": "In ACUSD.",
+                        "$ref": "#/components/schemas/Amount"
+                      },
+                      "destinationId": {
+                        "type": "string",
+                        "format": "uuid",
+                        "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+                      }
+                    },
+                    "required": ["amount", "destinationId"],
+                    "additionalProperties": false
+                  }
+                ]
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "The transfer was created and is `processing`. Poll `GET /api/v1/transfers/{transferId}` until it is final.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "transfer": {
+                      "$ref": "#/components/schemas/Transfer"
+                    }
+                  },
+                  "required": ["transfer"],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "`INVALID_JSON`: The body is not valid JSON.\n\n`IDEMPOTENCY_KEY_REQUIRED`: The Idempotency-Key header is missing.\n\n`IDEMPOTENCY_KEY_INVALID`: The Idempotency-Key is not a version 4 or 7 UUID.\n\n`STEP_UP_NOT_SUPPORTED`: The credential cannot show a prompt, so it can never verify.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "`UNAUTHENTICATED`: There is no session, or it has ended.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "`CROSS_SITE_REQUEST`: A browser sent this write from another site.\n\n`STEP_UP_REQUIRED`: There is no usable step-up grant. Verify for `scope`, then send the request again with the same key.\n\n`CUSTOMER_REQUIRED`: This is for customers, and your sign-in has no customer account.\n\n`ACCOUNT_CLOSED`: This account is closed.\n\n`ACCOUNT_RESTRICTED`: Your account is restricted for now. Contact support to learn more.\n\n`IDENTITY_NOT_VERIFIED`: Verify your identity first. Until then you cannot move money.\n\n`SECOND_FACTOR_REQUIRED`: Set up an authenticator app first. Sending money out needs a code from it.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "`IDEMPOTENCY_CONFLICT`: The key was used before: for a different request, or for one whose answer is no longer kept. Use a new key.\n\n`IDEMPOTENCY_IN_PROGRESS`: The first request with this key is still running.\n\n`IDEMPOTENCY_RESOURCE_CLOSED`: The stored result is for a record that has since failed or been cancelled.\n\n`DESTINATION_COOLING_OFF`: The address was added too recently. `detail` says from when it can be used.\n\n`INSUFFICIENT_FUNDS`: The customer does not have the amount available. Nothing was locked.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "413": {
+            "description": "`PAYLOAD_TOO_LARGE`: The body is larger than 64 KiB.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "415": {
+            "description": "`UNSUPPORTED_MEDIA_TYPE`: The body is not application/json.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "`VALIDATION_FAILED`: A field is missing or wrong. `errors` says which.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "`RATE_LIMITED`: Too many requests. `Retry-After` says when to try again.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "`INTERNAL_ERROR`: Something went wrong on the server.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "`STEP_UP_UNAVAILABLE`: The grant could not be checked. Nothing was changed.\n\n`DATABASE_NOT_CONFIGURED`: This deployment has no database yet.\n\n`SERVICE_UNAVAILABLE`: The database cannot be reached.\n\n`AUTH_NOT_CONFIGURED`: The selected auth provider is not wired.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/transfers": {
+      "get": {
+        "operationId": "listTransfers",
+        "summary": "The deposits and withdrawals of the customer",
+        "description": "Newest first, a page at a time. Pass `nextCursor` back as `cursor` for the next page. A cursor this API did not hand out is answered 422.",
+        "tags": ["Transfers"],
+        "security": [
+          {
+            "session": []
+          }
+        ],
+        "x-rate-limit": {
+          "limit": 120,
+          "windowSeconds": 60
+        },
+        "parameters": [
+          {
+            "in": "query",
+            "name": "cursor",
+            "schema": {
+              "description": "The `nextCursor` of the page before.",
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 200
+            },
+            "description": "The `nextCursor` of the page before."
+          },
+          {
+            "in": "query",
+            "name": "limit",
+            "schema": {
+              "default": 20,
+              "description": "How many to return, 20 unless given.",
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 50
+            },
+            "description": "How many to return, 20 unless given."
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "One page of transfers.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "transfers": {
+                      "type": "array",
+                      "items": {
+                        "$ref": "#/components/schemas/Transfer"
+                      }
+                    },
+                    "nextCursor": {
+                      "description": "Null on the last page.",
+                      "type": ["string", "null"]
+                    }
+                  },
+                  "required": ["transfers", "nextCursor"],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "`UNAUTHENTICATED`: There is no session, or it has ended.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "`CUSTOMER_REQUIRED`: The signed-in user has no customer record, as with a member of staff.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "`VALIDATION_FAILED`: A field is missing or wrong. `errors` says which.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "`RATE_LIMITED`: Too many requests. `Retry-After` says when to try again.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "`INTERNAL_ERROR`: Something went wrong on the server.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "`DATABASE_NOT_CONFIGURED`: This deployment has no database yet.\n\n`SERVICE_UNAVAILABLE`: The database cannot be reached.\n\n`AUTH_NOT_CONFIGURED`: The selected auth provider is not wired.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/transfers/{transferId}": {
+      "get": {
+        "operationId": "getTransfer",
+        "summary": "One transfer, with its timeline",
+        "description": "The transfer and the steps it has taken so far, in words for the customer. While the transfer is under way, asking also starts a short run of background work, so a customer who is watching keeps it moving.",
+        "tags": ["Transfers"],
+        "security": [
+          {
+            "session": []
+          }
+        ],
+        "x-rate-limit": {
+          "limit": 240,
+          "windowSeconds": 60
+        },
+        "parameters": [
+          {
+            "in": "path",
+            "name": "transferId",
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+            },
+            "required": true
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The transfer and its timeline, oldest step first.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "transfer": {
+                      "$ref": "#/components/schemas/Transfer"
+                    },
+                    "timeline": {
+                      "type": "array",
+                      "items": {
+                        "$ref": "#/components/schemas/TimelineEntry"
+                      }
+                    }
+                  },
+                  "required": ["transfer", "timeline"],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "`UNAUTHENTICATED`: There is no session, or it has ended.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "`CUSTOMER_REQUIRED`: The signed-in user has no customer record, as with a member of staff.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "`NOT_FOUND`: The customer has no transfer with this id.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "`VALIDATION_FAILED`: A field is missing or wrong. `errors` says which.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "`RATE_LIMITED`: Too many requests. `Retry-After` says when to try again.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "`INTERNAL_ERROR`: Something went wrong on the server.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "`DATABASE_NOT_CONFIGURED`: This deployment has no database yet.\n\n`SERVICE_UNAVAILABLE`: The database cannot be reached.\n\n`AUTH_NOT_CONFIGURED`: The selected auth provider is not wired.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/destinations": {
+      "get": {
+        "operationId": "listDestinations",
+        "summary": "The addresses the customer can send ACUSD to",
+        "description": "Oldest first. A removed address is left out. A new one cannot be used until its cool-off has passed: `usable` says whether it can be now.",
+        "tags": ["Transfers"],
+        "security": [
+          {
+            "session": []
+          }
+        ],
+        "x-rate-limit": {
+          "limit": 120,
+          "windowSeconds": 60
+        },
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": "The addresses, and the cool-off a new one waits.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "destinations": {
+                      "type": "array",
+                      "items": {
+                        "$ref": "#/components/schemas/Destination"
+                      }
+                    },
+                    "coolOffHours": {
+                      "type": "integer",
+                      "minimum": 0,
+                      "maximum": 9007199254740991,
+                      "description": "How long a new address waits before it can be used."
+                    }
+                  },
+                  "required": ["destinations", "coolOffHours"],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "`UNAUTHENTICATED`: There is no session, or it has ended.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "`CUSTOMER_REQUIRED`: The signed-in user has no customer record, as with a member of staff.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "`RATE_LIMITED`: Too many requests. `Retry-After` says when to try again.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "`INTERNAL_ERROR`: Something went wrong on the server.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "`DATABASE_NOT_CONFIGURED`: This deployment has no database yet.\n\n`SERVICE_UNAVAILABLE`: The database cannot be reached.\n\n`AUTH_NOT_CONFIGURED`: The selected auth provider is not wired.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      },
+      "post": {
+        "operationId": "addDestination",
+        "summary": "Add an address to send ACUSD to",
+        "description": "Needs a fresh verification for `destination:add`. The address can be used once its cool-off has passed. A label or an address that is not one is answered 422 with the field in `errors`.",
+        "tags": ["Transfers"],
+        "security": [
+          {
+            "session": []
+          }
+        ],
+        "x-step-up": "destination:add",
+        "x-idempotent": true,
+        "x-rate-limit": {
+          "limit": 10,
+          "windowSeconds": 60
+        },
+        "parameters": [
+          {
+            "in": "header",
+            "name": "Idempotency-Key",
+            "schema": {
+              "type": "string",
+              "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[47][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$",
+              "description": "A version 4 or version 7 UUID made by the client for this request. Sending the same request again with the same key returns the first result instead of running the work twice."
+            },
+            "required": true,
+            "description": "A version 4 or version 7 UUID made by the client for this request. Sending the same request again with the same key returns the first result instead of running the work twice."
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "label": {
+                    "type": "string",
+                    "maxLength": 200
+                  },
+                  "address": {
+                    "type": "string",
+                    "maxLength": 200
+                  }
+                },
+                "required": ["label", "address"]
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "The address was added, and is in its cool-off.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "destination": {
+                      "$ref": "#/components/schemas/Destination"
+                    }
+                  },
+                  "required": ["destination"],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "`INVALID_JSON`: The body is not valid JSON.\n\n`IDEMPOTENCY_KEY_REQUIRED`: The Idempotency-Key header is missing.\n\n`IDEMPOTENCY_KEY_INVALID`: The Idempotency-Key is not a version 4 or 7 UUID.\n\n`STEP_UP_NOT_SUPPORTED`: The credential cannot show a prompt, so it can never verify.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "`UNAUTHENTICATED`: There is no session, or it has ended.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "`CROSS_SITE_REQUEST`: A browser sent this write from another site.\n\n`STEP_UP_REQUIRED`: There is no usable step-up grant. Verify for `scope`, then send the request again with the same key.\n\n`CUSTOMER_REQUIRED`: This is for customers, and your sign-in has no customer account.\n\n`ACCOUNT_CLOSED`: This account is closed.\n\n`ACCOUNT_RESTRICTED`: Your account is restricted for now. Contact support to learn more.\n\n`IDENTITY_NOT_VERIFIED`: Verify your identity first. Until then you cannot move money.\n\n`SECOND_FACTOR_REQUIRED`: Set up an authenticator app first. Sending money out needs a code from it.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "`IDEMPOTENCY_CONFLICT`: The key was used before: for a different request, or for one whose answer is no longer kept. Use a new key.\n\n`IDEMPOTENCY_IN_PROGRESS`: The first request with this key is still running.\n\n`DESTINATION_EXISTS`: The address is on the list already.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "413": {
+            "description": "`PAYLOAD_TOO_LARGE`: The body is larger than 64 KiB.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "415": {
+            "description": "`UNSUPPORTED_MEDIA_TYPE`: The body is not application/json.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "`VALIDATION_FAILED`: A field is missing or wrong. `errors` says which.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "`RATE_LIMITED`: Too many requests. `Retry-After` says when to try again.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "`INTERNAL_ERROR`: Something went wrong on the server.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "`STEP_UP_UNAVAILABLE`: The grant could not be checked. Nothing was changed.\n\n`DATABASE_NOT_CONFIGURED`: This deployment has no database yet.\n\n`SERVICE_UNAVAILABLE`: The database cannot be reached.\n\n`AUTH_NOT_CONFIGURED`: The selected auth provider is not wired.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/destinations/{destinationId}": {
+      "delete": {
+        "operationId": "removeDestination",
+        "summary": "Take an address off the list",
+        "description": "No new withdrawal can go to it. One already under way still goes. Removing an address that is gone already changes nothing.",
+        "tags": ["Transfers"],
+        "security": [
+          {
+            "session": []
+          }
+        ],
+        "x-idempotent": true,
+        "x-rate-limit": {
+          "limit": 30,
+          "windowSeconds": 60
+        },
+        "parameters": [
+          {
+            "in": "path",
+            "name": "destinationId",
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+            },
+            "required": true
+          },
+          {
+            "in": "header",
+            "name": "Idempotency-Key",
+            "schema": {
+              "type": "string",
+              "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[47][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$",
+              "description": "A version 4 or version 7 UUID made by the client for this request. Sending the same request again with the same key returns the first result instead of running the work twice."
+            },
+            "required": true,
+            "description": "A version 4 or version 7 UUID made by the client for this request. Sending the same request again with the same key returns the first result instead of running the work twice."
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The address, removed.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "destination": {
+                      "$ref": "#/components/schemas/Destination"
+                    }
+                  },
+                  "required": ["destination"],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "`IDEMPOTENCY_KEY_REQUIRED`: The Idempotency-Key header is missing.\n\n`IDEMPOTENCY_KEY_INVALID`: The Idempotency-Key is not a version 4 or 7 UUID.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "`UNAUTHENTICATED`: There is no session, or it has ended.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "`CROSS_SITE_REQUEST`: A browser sent this write from another site.\n\n`CUSTOMER_REQUIRED`: The signed-in user has no customer record, as with a member of staff.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "`NOT_FOUND`: The customer has no address with this id.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "`IDEMPOTENCY_CONFLICT`: The key was used before: for a different request, or for one whose answer is no longer kept. Use a new key.\n\n`IDEMPOTENCY_IN_PROGRESS`: The first request with this key is still running.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "`VALIDATION_FAILED`: A field is missing or wrong. `errors` says which.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "`RATE_LIMITED`: Too many requests. `Retry-After` says when to try again.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "`INTERNAL_ERROR`: Something went wrong on the server.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "`DATABASE_NOT_CONFIGURED`: This deployment has no database yet.\n\n`SERVICE_UNAVAILABLE`: The database cannot be reached.\n\n`AUTH_NOT_CONFIGURED`: The selected auth provider is not wired.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/ops/v1/users": {
       "get": {
         "operationId": "listUsers",
@@ -4363,6 +5489,12 @@
         "enum": ["mint", "burn"],
         "description": "`mint` turns dollars into ACUSD. `burn` turns ACUSD into dollars."
       },
+      "Amount": {
+        "type": "string",
+        "pattern": "^(0|[1-9]\\d*)(\\.\\d+)?$",
+        "description": "An amount of an asset as a decimal string with every decimal of that asset, such as \"10.50\" for dollars. Never a number. Its count of decimals is the `scale` of the asset.",
+        "example": "1250.00"
+      },
       "KycDeclineReason": {
         "type": "string",
         "enum": [
@@ -4449,7 +5581,10 @@
               "ORDER_INSUFFICIENT_SHARES",
               "ORDER_NOT_OPEN",
               "PRICE_UNAVAILABLE",
-              "CONVERSION_INSUFFICIENT_FUNDS"
+              "CONVERSION_INSUFFICIENT_FUNDS",
+              "INSUFFICIENT_FUNDS",
+              "DESTINATION_COOLING_OFF",
+              "DESTINATION_EXISTS"
             ],
             "description": "Stable and machine readable. Branch on this."
           },
@@ -4641,12 +5776,6 @@
         },
         "required": ["code", "name", "kind", "scale"],
         "additionalProperties": false
-      },
-      "Amount": {
-        "type": "string",
-        "pattern": "^(0|[1-9]\\d*)(\\.\\d+)?$",
-        "description": "An amount of an asset as a decimal string with every decimal of that asset, such as \"10.50\" for dollars. Never a number. Its count of decimals is the `scale` of the asset.",
-        "example": "1250.00"
       },
       "Onboarding": {
         "type": "object",
@@ -5277,6 +6406,225 @@
         "type": "string",
         "enum": ["in_progress", "confirmed", "failed"],
         "description": "What to tell the customer."
+      },
+      "FundingSource": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "description": "Send it as `fundingSourceId` to use this account."
+          },
+          "label": {
+            "type": "string",
+            "description": "What the customer calls it."
+          },
+          "bankName": {
+            "type": "string"
+          },
+          "accountEnding": {
+            "type": "string",
+            "description": "The last four digits of the account number. The rest is never sent."
+          }
+        },
+        "required": ["id", "label", "bankName", "accountEnding"],
+        "additionalProperties": false,
+        "description": "A bank account of the customer that is linked to the platform. A deposit comes from one and a bank withdrawal goes to one."
+      },
+      "Transfer": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid",
+            "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+          },
+          "kind": {
+            "type": "string",
+            "enum": ["deposit", "withdrawal"]
+          },
+          "rail": {
+            "type": "string",
+            "enum": ["bank", "chain"],
+            "description": "How the money travels: `bank` for dollars, `chain` for the stablecoin."
+          },
+          "asset": {
+            "$ref": "#/components/schemas/Asset"
+          },
+          "amount": {
+            "$ref": "#/components/schemas/Amount"
+          },
+          "state": {
+            "type": "string",
+            "enum": [
+              "processing",
+              "in_review",
+              "completed",
+              "returned",
+              "failed"
+            ],
+            "description": "Where the transfer stands, in words for the customer. `processing` covers every step that is under way. `in_review` means a person is looking at it, and the reason is never given. `completed`, `returned` and `failed` are answers."
+          },
+          "final": {
+            "type": "boolean",
+            "description": "True once the customer has their answer. Stop polling then, and read the balances again. A completed bank transfer can still be sent back by the bank later, and then shows as `returned`."
+          },
+          "failureCode": {
+            "anyOf": [
+              {
+                "type": "string",
+                "enum": ["RETURNED", "DECLINED", "NOT_COMPLETED"]
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Why a transfer was returned or failed, as far as the customer is told. Null for any other state. `NOT_COMPLETED` says only that it did not happen."
+          },
+          "fundingSource": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/FundingSource"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The linked bank account of a bank transfer."
+          },
+          "destination": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/DestinationRef"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The address of a send on chain."
+          },
+          "createdAt": {
+            "type": "string",
+            "format": "date-time",
+            "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z))$"
+          },
+          "completedAt": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time",
+                "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z))$"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "When it settled or ended. Null while it is under way."
+          }
+        },
+        "required": [
+          "id",
+          "kind",
+          "rail",
+          "asset",
+          "amount",
+          "state",
+          "final",
+          "failureCode",
+          "fundingSource",
+          "destination",
+          "createdAt",
+          "completedAt"
+        ],
+        "additionalProperties": false,
+        "description": "A deposit or a withdrawal. A new one is `processing`, and stays so until the ledger says otherwise: nothing is shown as done before it is."
+      },
+      "DestinationRef": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid",
+            "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+          },
+          "label": {
+            "type": "string"
+          },
+          "address": {
+            "type": "string",
+            "description": "0x and 40 hexadecimal characters, in lower case."
+          }
+        },
+        "required": ["id", "label", "address"],
+        "additionalProperties": false,
+        "description": "The address a send on chain went to."
+      },
+      "Destination": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid",
+            "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+          },
+          "kind": {
+            "type": "string",
+            "enum": ["chain_address"]
+          },
+          "label": {
+            "type": "string",
+            "description": "What the customer calls it."
+          },
+          "address": {
+            "type": "string",
+            "description": "0x and 40 hexadecimal characters, in lower case."
+          },
+          "usableAfter": {
+            "type": "string",
+            "format": "date-time",
+            "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z))$",
+            "description": "When the cool-off of a new address ends. No withdrawal goes to it before this."
+          },
+          "usable": {
+            "type": "boolean",
+            "description": "Whether a withdrawal can go to it now."
+          },
+          "removedAt": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time",
+                "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z))$"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "version": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 9007199254740991,
+            "description": "Goes up by one every time the record changes. Send it back as `expectedVersion` when you act on the record."
+          },
+          "createdAt": {
+            "type": "string",
+            "format": "date-time",
+            "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z))$"
+          }
+        },
+        "required": [
+          "id",
+          "kind",
+          "label",
+          "address",
+          "usableAfter",
+          "usable",
+          "removedAt",
+          "version",
+          "createdAt"
+        ],
+        "additionalProperties": false,
+        "description": "An address outside the platform the customer sends ACUSD to."
       },
       "UserWithRoles": {
         "type": "object",

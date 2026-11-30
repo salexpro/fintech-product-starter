@@ -4,6 +4,7 @@ import { conversionSweeper } from '~server/conversions/sweeper'
 import type { Db } from '~server/db/client'
 import { onboardingCheckSweeper } from '~server/onboarding/sweeper'
 import { orderSweeper } from '~server/orders/sweeper'
+import { registerTransferSweepers } from '~server/transfers/sweepers'
 
 export interface SweepContext {
   /**
@@ -135,3 +136,6 @@ export const sweepers = createSweeperRegistry()
   .register(onboardingCheckSweeper)
   .register(orderSweeper)
   .register(conversionSweeper)
+
+// Deposits and withdrawals: src/server/transfers/sweepers.ts
+registerTransferSweepers(sweepers)

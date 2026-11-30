@@ -1,0 +1,393 @@
+import 'server-only'
+
+import {
+  screeningEventPayload,
+  screeningEventType,
+} from '~domain/compliance/screening'
+import { DEFAULT_MAX_ATTEMPTS } from '~domain/outbox/events'
+import {
+  statusDueAttempt,
+  TRANSFER_EVENTS,
+  transferClearedEvent,
+} from '~domain/transfers/events'
+import { TRANSFER_REASONS } from '~domain/transfers/reasons'
+import {
+  MAX_STATUS_CHECKS,
+  RETURN_WATCH_SECONDS,
+  statusCheckDelaySeconds,
+} from '~domain/transfers/schedule'
+import { isWatchedState } from '~domain/transfers/states'
+import { TRANSFER_AGGREGATE } from '~domain/transfers/transfer'
+import { screen } from '~server/compliance/screening'
+import type { Tx } from '~server/db/client'
+import { getRouteRuntime } from '~server/http/runtime'
+import { post } from '~server/ledger/post'
+import { append } from '~server/outbox/append'
+import type {
+  HandlerRegistry,
+  OutboxEvent,
+  OutboxHandler,
+} from '~server/outbox/handlers'
+import { classifyProviderError } from '~server/providers/errors'
+
+import {
+  failTransfer,
+  initiatedJournal,
+  lockTransfer,
+  moveTransfer,
+  parkTransfer,
+  returnTransfer,
+  secondsFromNow,
+  settleTransfer,
+  stopAsking,
+  type Transfer,
+} from './moves'
+import { providerOf } from './provider'
+
+/**
+ * The outbox handlers that move a transfer along. Each one follows the
+ * same steps:
+ *
+ * 1. Lock the transfer's row. The drain already holds the lock of the
+ *    aggregate, and the row lock also keeps out code that is not a
+ *    handler, such as the sweeper that parks.
+ * 2. Return quietly when the transfer has moved past the step. An
+ *    event can be delivered again, and a second delivery changes
+ *    nothing.
+ * 3. Ask the state machine before anything is done.
+ * 4. Call the provider with the event id as the idempotency key. An
+ *    error that is worth another try is thrown, so the outbox retries
+ *    with a growing wait and the transfer stays where it is. On the
+ *    outbox's last attempt the transfer is parked instead, so a person
+ *    sees it and the event does not die. An error that is final ends
+ *    the transfer, with its journals undone in the same transaction.
+ */
+
+/** The app's clock, the one a test moves. Providers are handed its reading. */
+const clock = () => getRouteRuntime().now()
+
+/**
+ * Whether this run of the event is the last one the outbox makes. A
+ * handler that would throw on it parks its transfer instead.
+ */
+const isLastAttempt = (event: OutboxEvent) =>
+  event.attempt >= DEFAULT_MAX_ATTEMPTS
+
+/**
+ * The retry lane. A provider call failed in a way worth another try:
+ * throw, and the outbox tries again with a growing wait while the
+ * transfer stays where it is. On the last attempt, park the transfer
+ * for a person instead. The customer keeps seeing "processing", and
+ * nothing is undone, because the provider may still act on the call.
+ */
+async function retryOrPark(
+  tx: Tx,
+  transfer: Transfer,
+  event: OutboxEvent,
+  error: unknown
+): Promise<void> {
+  if (!isLastAttempt(event)) throw error
+  const failure = classifyProviderError(error)
+  await parkTransfer(tx, transfer, {
+    reason: TRANSFER_REASONS.provider_retries_exhausted,
+    detail: {
+      code: failure.code,
+      message: failure.message,
+      attempts: event.attempt,
+    },
+  })
+}
+
+/** The transfer of an event, locked. An event without one is a bug, and is retried. */
+async function lockedTransferOf(tx: Tx, event: OutboxEvent): Promise<Transfer> {
+  const transfer = await lockTransfer(tx, event.aggregateId)
+  if (!transfer) {
+    throw new Error(`There is no transfer ${event.aggregateId}`)
+  }
+  return transfer
+}
+
+/**
+ * Hands a transfer to its provider: a deposit that was just created,
+ * or a withdrawal that was cleared. The id of the event is the
+ * idempotency key, so the provider takes the transfer once however
+ * often this runs.
+ */
+async function submitToProvider(
+  tx: Tx,
+  transfer: Transfer,
+  event: OutboxEvent
+): Promise<void> {
+  const now = clock()
+  const provider = await providerOf(tx, transfer)
+  let reference: string
+  try {
+    ;({ reference } = await provider.submit({
+      key: event.eventId,
+      now,
+    }))
+  } catch (error) {
+    const failure = classifyProviderError(error)
+    if (failure.retryable) return retryOrPark(tx, transfer, event, error)
+    await failTransfer(tx, transfer, {
+      to: 'failed',
+      reason: failure.code,
+      detail: { message: failure.message },
+      now,
+    })
+    return
+  }
+
+  const submitted = await moveTransfer(tx, transfer, {
+    to: 'submitted',
+    changes: {
+      providerReference: reference,
+      nextAttemptAt: secondsFromNow(statusCheckDelaySeconds(0)),
+    },
+  })
+  // The provider has the deposit: it shows as pending from here on
+  if (submitted.kind === 'deposit') {
+    await post(tx, initiatedJournal(submitted))
+  }
+}
+
+/**
+ * Asks whether a new withdrawal may go out. Clear moves it on to the
+ * payout. A hold stops it here, and it waits for the event that says a
+ * person has decided.
+ */
+async function screenWithdrawal(
+  tx: Tx,
+  transfer: Transfer,
+  event: OutboxEvent
+): Promise<void> {
+  const requestId =
+    typeof event.payload.requestId === 'string'
+      ? event.payload.requestId
+      : undefined
+  const decision = await screen(
+    tx,
+    {
+      subject: { type: TRANSFER_AGGREGATE, id: transfer.id },
+      customerId: transfer.customerId,
+      direction: 'out',
+      asset: transfer.asset as 'USD' | 'ACUSD',
+      amount: transfer.amount,
+      counterparty: (await providerOf(tx, transfer)).counterparty,
+    },
+    { actor: { type: 'system' }, requestId }
+  )
+
+  if (decision.outcome === 'hold') {
+    // The reason is kept in the log for staff. The customer is told
+    // only that the transfer is in review.
+    await moveTransfer(tx, transfer, {
+      to: 'held',
+      reason: decision.reason,
+      detail: { holdId: decision.holdId },
+      requestId,
+      changes: { holdId: decision.holdId },
+    })
+    return
+  }
+  await moveTransfer(tx, transfer, { to: 'submitting', requestId })
+  await append(tx, transferClearedEvent(transfer.id))
+}
+
+/** `transfer.created`: a deposit goes to the provider, a withdrawal to screening. */
+export const onTransferCreated: OutboxHandler = async (tx, event) => {
+  const transfer = await lockedTransferOf(tx, event)
+  if (transfer.state !== 'created') return
+  if (transfer.kind === 'deposit') {
+    await submitToProvider(tx, transfer, event)
+  } else {
+    await screenWithdrawal(tx, transfer, event)
+  }
+}
+
+/** `transfer.cleared`: the payout of a withdrawal goes to the provider. */
+export const onTransferCleared: OutboxHandler = async (tx, event) => {
+  const transfer = await lockedTransferOf(tx, event)
+  if (transfer.kind !== 'withdrawal' || transfer.state !== 'submitting') return
+  await submitToProvider(tx, transfer, event)
+}
+
+/**
+ * The held transfer a screening decision is for, locked, or null when
+ * the transfer is no longer held. A decision can arrive more than once,
+ * and the other decision may have run first: either way there is
+ * nothing left to do. A decision for another hold than the one that
+ * stopped the transfer is a bug on one side of the seam, and throws.
+ */
+async function heldTransferOf(
+  tx: Tx,
+  event: OutboxEvent
+): Promise<{ transfer: Transfer; holdId: string } | null> {
+  const { holdId } = screeningEventPayload(event.payload)
+  const transfer = await lockedTransferOf(tx, event)
+  if (transfer.state !== 'held') return null
+  if (transfer.holdId !== holdId) {
+    throw new Error(
+      `Transfer ${transfer.id} is held by another hold than ${holdId}`
+    )
+  }
+  return { transfer, holdId }
+}
+
+/** A person let a held withdrawal go ahead: on to the payout. */
+export async function onScreeningReleased(
+  tx: Tx,
+  event: OutboxEvent
+): Promise<void> {
+  const held = await heldTransferOf(tx, event)
+  if (!held) return
+  await moveTransfer(tx, held.transfer, {
+    to: 'submitting',
+    reason: TRANSFER_REASONS.screening_released,
+    detail: { holdId: held.holdId },
+  })
+  await append(tx, transferClearedEvent(held.transfer.id))
+}
+
+/** A person refused a held withdrawal: it ends, and the lock is undone. */
+export async function onScreeningRejected(
+  tx: Tx,
+  event: OutboxEvent
+): Promise<void> {
+  const held = await heldTransferOf(tx, event)
+  if (!held) return
+  await failTransfer(tx, held.transfer, {
+    to: 'rejected',
+    reason: TRANSFER_REASONS.screening_rejected,
+    detail: { holdId: held.holdId },
+    now: clock(),
+  })
+}
+
+/**
+ * `transfer.status_due`: asks the provider where the transfer stands
+ * and acts on the answer.
+ *
+ * - Still pending: nothing changes, and the sweeper asks again later.
+ *   After MAX_STATUS_CHECKS the transfer is parked.
+ * - Settled: the journal is posted and the transfer is settled.
+ * - Returned or failed: what was posted is undone and the transfer
+ *   ends.
+ *
+ * A settled bank transfer is asked about for a while longer, because a
+ * bank can send it back. Once RETURN_WATCH_SECONDS have passed the
+ * asking stops.
+ */
+export const onStatusDue: OutboxHandler = async (tx, event) => {
+  const attempt = statusDueAttempt(event.payload)
+  const transfer = await lockedTransferOf(tx, event)
+  if (!isWatchedState(transfer.kind, transfer.state)) return
+  if (!transfer.providerReference) {
+    throw new Error(`Transfer ${transfer.id} has no provider reference`)
+  }
+  const now = clock()
+  const settled = transfer.state === 'settled'
+
+  const provider = await providerOf(tx, transfer)
+  let status
+  try {
+    status = await provider.status(transfer.providerReference, now)
+  } catch (error) {
+    const failure = classifyProviderError(error)
+    if (failure.retryable && !(settled && isLastAttempt(event))) {
+      return retryOrPark(tx, transfer, event, error)
+    }
+    // The provider cannot say where the transfer stands, and will not
+    // be able to later. Undoing it on a guess could undo a transfer
+    // that went through, so a person looks. A settled transfer stays
+    // settled, and is only no longer asked about.
+    if (settled) {
+      await stopAsking(tx, transfer)
+    } else {
+      await parkTransfer(tx, transfer, {
+        reason: TRANSFER_REASONS.status_unreadable,
+        detail: { code: failure.code, message: failure.message },
+      })
+    }
+    return
+  }
+
+  switch (status.status) {
+    case 'pending': {
+      if (settled) return
+      if (attempt >= MAX_STATUS_CHECKS) {
+        await parkTransfer(tx, transfer, {
+          reason: TRANSFER_REASONS.status_checks_exhausted,
+          detail: { checks: attempt },
+        })
+      } else if (
+        transfer.kind === 'deposit' &&
+        transfer.state === 'submitted'
+      ) {
+        await moveTransfer(tx, transfer, { to: 'pending' })
+      }
+      return
+    }
+    case 'settled': {
+      if (!settled) {
+        await settleTransfer(tx, transfer, now)
+      } else if (
+        transfer.completedAt === null ||
+        now.getTime() - transfer.completedAt.getTime() >=
+          RETURN_WATCH_SECONDS * 1000
+      ) {
+        await stopAsking(tx, transfer)
+      }
+      return
+    }
+    case 'returned': {
+      await returnTransfer(tx, transfer, {
+        reason: status.reason ?? TRANSFER_REASONS.returned_by_bank,
+        now,
+      })
+      return
+    }
+    case 'failed': {
+      if (settled) {
+        // A provider that calls a settled transfer failed has
+        // contradicted itself. Nothing is undone on that.
+        await stopAsking(tx, transfer)
+        return
+      }
+      await failTransfer(tx, transfer, {
+        to: 'failed',
+        reason: status.reason ?? TRANSFER_REASONS.provider_failed,
+        now,
+      })
+    }
+  }
+}
+
+/**
+ * The decisions on a screening hold, by event type. The one place they
+ * are registered: the seam is moving to one event type per subject
+ * with the resolution in the payload, and then this map becomes one
+ * entry that picks between the two functions above.
+ */
+export const screeningHandlers: Readonly<Record<string, OutboxHandler>> = {
+  [screeningEventType(TRANSFER_AGGREGATE, 'released')]: onScreeningReleased,
+  [screeningEventType(TRANSFER_AGGREGATE, 'rejected')]: onScreeningRejected,
+}
+
+/** The handlers of a transfer, by event type. */
+export const transferHandlers: Readonly<Record<string, OutboxHandler>> = {
+  [TRANSFER_EVENTS.created]: onTransferCreated,
+  [TRANSFER_EVENTS.cleared]: onTransferCleared,
+  [TRANSFER_EVENTS.status_due]: onStatusDue,
+  ...screeningHandlers,
+}
+
+/** Adds the transfer handlers to a registry. The app's is in outbox/handlers.ts. */
+export function registerTransferHandlers(
+  registry: HandlerRegistry
+): HandlerRegistry {
+  for (const [type, handler] of Object.entries(transferHandlers)) {
+    registry.register(type, handler)
+  }
+  return registry
+}

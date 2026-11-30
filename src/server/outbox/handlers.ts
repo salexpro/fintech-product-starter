@@ -5,6 +5,7 @@ import type { Tx } from '~server/db/client'
 import { askForResult, openCheck } from '~server/onboarding/checks'
 import { APPLICATION_EVENTS } from '~server/onboarding/events'
 import { registerOrderHandlers } from '~server/orders/handlers'
+import { registerTransferHandlers } from '~server/transfers/handlers'
 
 /** An event as its handler sees it. */
 export interface OutboxEvent {
@@ -102,3 +103,6 @@ registerOrderHandlers(outboxHandlers)
 
 // Conversions: conversion.created, conversion.poll
 registerConversionHandlers(outboxHandlers)
+
+// Deposits and withdrawals: src/server/transfers/handlers.ts
+registerTransferHandlers(outboxHandlers)

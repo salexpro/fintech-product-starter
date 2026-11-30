@@ -1,0 +1,259 @@
+import { screen, waitFor } from '@testing-library/react'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+
+import { IDEMPOTENCY_KEY_HEADER } from '~lib/api/idempotency'
+import { stepUpStore } from '~lib/auth/step-up-store'
+import { registerStepUpUi, type StepUpOutcome } from '~lib/auth/step-up-ui'
+
+import userEvent from '@testing-library/user-event'
+
+import {
+  destination,
+  everyAction,
+  fillTransfer,
+  json,
+  problem,
+  renderWith,
+  seedDestinations,
+  seededClient,
+  transfer,
+} from './test-helpers'
+import { WithdrawForm } from './WithdrawForm'
+
+vi.mock('next/navigation', () => ({ useRouter: () => ({ push: vi.fn() }) }))
+
+const never = () => new Promise<Response>(() => {})
+const fetchMock = vi.fn<typeof fetch>(never)
+vi.stubGlobal('fetch', fetchMock)
+
+const verified = (): StepUpOutcome => ({
+  status: 'verified',
+  grant: {
+    scope: 'withdrawal:create',
+    expiresAt: new Date(Date.now() + 300_000),
+    singleUse: true,
+  },
+})
+
+const prompt = vi.fn(async (): Promise<StepUpOutcome> => verified())
+let unregister: () => void = () => {}
+
+beforeEach(() => {
+  fetchMock.mockReset()
+  fetchMock.mockImplementation(never)
+  prompt.mockReset()
+  prompt.mockImplementation(async () => verified())
+  stepUpStore.clear()
+  unregister = registerStepUpUi({ prompt })
+})
+
+afterEach(() => unregister())
+
+const withdrawals = () =>
+  fetchMock.mock.calls
+    .map(([input]) => input as Request)
+    .filter((request) => request.method === 'POST')
+
+const submit = () => screen.getByRole('button', { name: /Withdraw/ })
+
+const created = (patch = {}) =>
+  json({ transfer: transfer({ kind: 'withdrawal', ...patch }) }, 201)
+
+describe('WithdrawForm', () => {
+  it('shows what the customer can spend, from the balances the server sent', () => {
+    renderWith(
+      <WithdrawForm onCreated={vi.fn()} />,
+      seededClient({ available: '379.50' })
+    )
+    expect(screen.getByText(/379\.50/)).toBeInTheDocument()
+  })
+
+  it('checks the form first, and asks for no code when it is wrong', async () => {
+    renderWith(<WithdrawForm onCreated={vi.fn()} />, seededClient())
+    const user = await fillTransfer('10000.01')
+    await user.click(submit())
+
+    expect(await screen.findByRole('alert')).toHaveTextContent(
+      'The largest withdrawal is 10000.00 USD.'
+    )
+    expect(prompt).not.toHaveBeenCalled()
+    expect(withdrawals()).toEqual([])
+  })
+
+  it('asks for a code, then sends one request under a key', async () => {
+    fetchMock.mockImplementation(async () => created({ amount: '75.25' }))
+    const onCreated = vi.fn()
+    renderWith(<WithdrawForm onCreated={onCreated} />, seededClient())
+
+    const user = await fillTransfer('75.25')
+    await user.click(submit())
+
+    await waitFor(() => expect(onCreated).toHaveBeenCalledWith(transfer().id))
+    expect(prompt).toHaveBeenCalledTimes(1)
+    expect(prompt).toHaveBeenCalledWith({ scope: 'withdrawal:create' })
+    const [request] = withdrawals()
+    expect(new URL(request.url).pathname).toBe('/api/v1/withdrawals')
+    expect(request.headers.get(IDEMPOTENCY_KEY_HEADER)).toMatch(
+      /^[0-9a-f-]{36}$/
+    )
+    expect(await request.clone().json()).toEqual({
+      amount: '75.25',
+      fundingSourceId: 'fs_demo_checking',
+    })
+    expect(withdrawals()).toHaveLength(1)
+  })
+
+  it('sends nothing when the person closes the prompt', async () => {
+    prompt.mockImplementation(async () => ({ status: 'cancelled' }))
+    const onCreated = vi.fn()
+    renderWith(<WithdrawForm onCreated={onCreated} />, seededClient())
+
+    const user = await fillTransfer('20.00')
+    await user.click(submit())
+
+    await waitFor(() => expect(prompt).toHaveBeenCalled())
+    await waitFor(() => expect(submit()).not.toHaveAttribute('aria-busy'))
+    expect(withdrawals()).toEqual([])
+    expect(onCreated).not.toHaveBeenCalled()
+  })
+
+  it('asks again when the server still wants a code, and resends the same request', async () => {
+    let calls = 0
+    fetchMock.mockImplementation(async () => {
+      calls += 1
+      return calls === 1
+        ? problem(403, 'STEP_UP_REQUIRED', { scope: 'withdrawal:create' })
+        : created()
+    })
+    const onCreated = vi.fn()
+    renderWith(<WithdrawForm onCreated={onCreated} />, seededClient())
+
+    const user = await fillTransfer('20.00')
+    await user.click(submit())
+
+    await waitFor(() => expect(onCreated).toHaveBeenCalled())
+    expect(prompt).toHaveBeenCalledTimes(2)
+    const [first, second] = withdrawals()
+    expect(second.headers.get(IDEMPOTENCY_KEY_HEADER)).toBe(
+      first.headers.get(IDEMPOTENCY_KEY_HEADER)
+    )
+  })
+
+  it('says so when the money is not there, and shows no success', async () => {
+    fetchMock.mockImplementation(async () =>
+      problem(409, 'INSUFFICIENT_FUNDS', {
+        detail: 'You do not have 600.00 USD available.',
+      })
+    )
+    const onCreated = vi.fn()
+    renderWith(<WithdrawForm onCreated={onCreated} />, seededClient())
+
+    const user = await fillTransfer('600.00')
+    await user.click(submit())
+
+    expect(await screen.findByRole('alert')).toHaveTextContent(
+      'You do not have 600.00 USD available.'
+    )
+    expect(onCreated).not.toHaveBeenCalled()
+  })
+
+  it('sends without asking while the server does not enforce step-up', async () => {
+    fetchMock.mockImplementation(async () => created())
+    const onCreated = vi.fn()
+    renderWith(
+      <WithdrawForm onCreated={onCreated} />,
+      seededClient({ stepUpEnforced: false })
+    )
+
+    const user = await fillTransfer('20.00')
+    await user.click(submit())
+
+    await waitFor(() => expect(onCreated).toHaveBeenCalled())
+    expect(prompt).not.toHaveBeenCalled()
+  })
+
+  it('is disabled, with the reason, for a customer without a second factor', () => {
+    renderWith(
+      <WithdrawForm onCreated={vi.fn()} />,
+      seededClient({
+        capabilities: {
+          ...everyAction({ allowed: true }),
+          withdraw: { allowed: false, reason: 'SECOND_FACTOR_REQUIRED' },
+        },
+      })
+    )
+    expect(submit()).toBeDisabled()
+    expect(
+      screen.getByText(/Set up an authenticator app first/)
+    ).toBeInTheDocument()
+  })
+})
+
+describe('WithdrawForm, to an address', () => {
+  function renderChain(onCreated = vi.fn()) {
+    const client = seededClient()
+    seedDestinations(client, [
+      destination(),
+      destination({
+        id: 'a1b2c3d4-0000-4000-8000-000000000002',
+        label: 'New wallet',
+        usable: false,
+        usableAfter: '2026-03-02T10:00:00.000Z',
+      }),
+    ])
+    renderWith(<WithdrawForm onCreated={onCreated} />, client)
+    return onCreated
+  }
+
+  it('sends ACUSD to an address on the list, under a key, after a code', async () => {
+    fetchMock.mockImplementation(async () =>
+      created({ rail: 'chain', amount: '25.500000' })
+    )
+    const onCreated = renderChain()
+    const user = userEvent.setup()
+
+    await user.click(screen.getByRole('radio', { name: /To an address/ }))
+    await user.type(screen.getByLabelText('Amount'), '25.5')
+    await user.click(screen.getByRole('combobox'))
+    await user.click(
+      await screen.findByRole('option', { name: /My wallet, 0x5e5e/ })
+    )
+    await user.click(submit())
+
+    await waitFor(() => expect(onCreated).toHaveBeenCalled())
+    expect(prompt).toHaveBeenCalledTimes(1)
+    const [request] = withdrawals()
+    expect(await request.clone().json()).toEqual({
+      amount: '25.5',
+      destinationId: destination().id,
+    })
+  })
+
+  it('lists an address in its cool-off, and does not let it be picked', async () => {
+    renderChain()
+    const user = userEvent.setup()
+    await user.click(screen.getByRole('radio', { name: /To an address/ }))
+    await user.click(screen.getByRole('combobox'))
+
+    const waiting = await screen.findByRole('option', { name: /New wallet/ })
+    expect(waiting).toHaveAttribute('aria-disabled', 'true')
+    expect(waiting).toHaveTextContent(/from Mar 2, 2026/)
+  })
+
+  it('checks the ACUSD limits before asking for a code', async () => {
+    renderChain()
+    const user = userEvent.setup()
+    await user.click(screen.getByRole('radio', { name: /To an address/ }))
+    await user.type(screen.getByLabelText('Amount'), '0.5')
+    await user.click(submit())
+
+    expect(await screen.findAllByRole('alert')).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({
+          textContent: 'The smallest withdrawal is 1.000000 ACUSD.',
+        }),
+      ])
+    )
+    expect(prompt).not.toHaveBeenCalled()
+  })
+})

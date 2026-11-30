@@ -7,6 +7,7 @@ import { MARKET_ERROR_CODES } from '~domain/market/quote'
 import { ONBOARDING_ERROR_CODES } from '~domain/onboarding/errors'
 import { ORDER_ERROR_CODES } from '~domain/orders/order'
 import { STEP_UP_ERROR_CODES } from '~domain/step-up/policy'
+import { TRANSFER_ERROR_CODES } from '~domain/transfers/transfer'
 
 /**
  * How the API reports an error: a problem document (RFC 9457) with one
@@ -63,6 +64,7 @@ export const PROBLEM_CODES = [
   ...Object.values(ORDER_ERROR_CODES),
   ...Object.values(MARKET_ERROR_CODES),
   ...Object.values(CONVERSION_ERROR_CODES),
+  ...Object.values(TRANSFER_ERROR_CODES),
 ] as const
 export type ProblemCode = (typeof PROBLEM_CODES)[number]
 

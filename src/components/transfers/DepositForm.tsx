@@ -1,0 +1,135 @@
+'use client'
+
+import { useMutation, useQueryClient } from '@tanstack/react-query'
+import { useRouter } from 'next/navigation'
+import { useState } from 'react'
+
+import { Button, finishAmount } from '@acme/ui'
+import { ActionGate } from '~components/auth/ActionGate'
+import { api } from '~lib/api/client'
+import { errorMessage, isApiError } from '~lib/api/errors'
+import {
+  createIdempotencyKeys,
+  sendWithIdempotencyKey,
+} from '~lib/api/idempotency'
+import { writePolicy } from '~lib/api/query-policy'
+
+import {
+  issuesOf,
+  transferFormSchema,
+  type TransferFormValues,
+} from './transfer-form'
+import { TransferFields } from './TransferFields'
+import { bodyOf, transfersQueryKey } from './transfer-queries'
+
+const ROUTE = '/api/v1/deposits'
+
+export interface TransferFormProps {
+  /**
+   * Called with the id of the transfer the server made. By default the
+   * person is taken to the transfer's page.
+   */
+  onCreated?: (transferId: string) => void
+}
+const schema = transferFormSchema('deposit')
+
+/**
+ * A deposit from a linked bank account.
+ *
+ * The form is checked first, with the server's own limits. Then the
+ * request goes out under the idempotency key of its content, so a
+ * second press after a lost answer is the same request. The button is
+ * busy while it is in flight, and a second press does nothing. On the
+ * server's answer the person is taken to the transfer, which says
+ * "Processing" until the bank has said otherwise.
+ */
+export function DepositForm({ onCreated }: TransferFormProps = {}) {
+  const router = useRouter()
+  const queryClient = useQueryClient()
+  const [keys] = useState(() => createIdempotencyKeys<TransferFormValues>())
+  const [amount, setAmount] = useState('')
+  const [fundingSourceId, setFundingSourceId] = useState('')
+  const [checkErrors, setCheckErrors] = useState<Record<string, string>>({})
+
+  const deposit = useMutation({
+    ...writePolicy('createDeposit'),
+    mutationFn: (request: TransferFormValues) =>
+      sendWithIdempotencyKey(keys, request, async (header) => {
+        const { data } = await api.POST(ROUTE, {
+          params: { header },
+          body: request,
+        })
+        return bodyOf(data)
+      }),
+    onSuccess: async ({ transfer }) => {
+      await queryClient.invalidateQueries({ queryKey: transfersQueryKey })
+      if (onCreated) onCreated(transfer.id)
+      else router.push(`/app/transfers/${transfer.id}`)
+    },
+  })
+
+  const serverErrors = isApiError(deposit.error)
+    ? deposit.error.fieldErrors
+    : {}
+  const errors = { ...serverErrors, ...checkErrors }
+  const formError =
+    deposit.error &&
+    (!isApiError(deposit.error) ||
+      Object.keys(deposit.error.fieldErrors).length === 0)
+      ? errorMessage(deposit.error)
+      : null
+  const busy = deposit.isPending || deposit.isSuccess
+
+  const edit = () => {
+    setCheckErrors({})
+    if (deposit.isError) deposit.reset()
+  }
+
+  return (
+    <form
+      noValidate
+      className="flex flex-col gap-6"
+      onSubmit={(event) => {
+        event.preventDefault()
+        if (busy) return
+        const parsed = schema.safeParse({
+          amount: finishAmount(amount),
+          fundingSourceId,
+        })
+        if (!parsed.success) {
+          setCheckErrors(issuesOf(parsed.error))
+          return
+        }
+        deposit.mutate(parsed.data)
+      }}
+    >
+      <ActionGate action="deposit">
+        <div className="flex flex-col gap-6">
+          <TransferFields
+            kind="deposit"
+            amount={amount}
+            onAmountChange={(value) => {
+              setAmount(value)
+              edit()
+            }}
+            fundingSourceId={fundingSourceId}
+            onFundingSourceChange={(value) => {
+              setFundingSourceId(value)
+              edit()
+            }}
+            errors={errors}
+            disabled={busy}
+          />
+          {formError && (
+            <p role="alert" className="text-body-sm text-danger-100">
+              {formError}
+            </p>
+          )}
+          <Button type="submit" loading={busy} className="self-start">
+            Deposit
+          </Button>
+        </div>
+      </ActionGate>
+    </form>
+  )
+}

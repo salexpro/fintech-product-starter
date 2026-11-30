@@ -1,0 +1,287 @@
+'use client'
+
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
+import { Wallet } from 'lucide-react'
+import { useState, useSyncExternalStore } from 'react'
+
+import {
+  Badge,
+  Button,
+  Card,
+  CardDescription,
+  CardHeader,
+  CardTitle,
+  ContentState,
+  Field,
+  Input,
+  Skeleton,
+  StepUpButton,
+} from '@acme/ui'
+import { useMe } from '~components/auth/use-me'
+import { shortAddress } from '~domain/transfers/destinations'
+import { api } from '~lib/api/client'
+import { errorMessage } from '~lib/api/errors'
+import {
+  createIdempotencyKeys,
+  sendWithIdempotencyKey,
+} from '~lib/api/idempotency'
+import { writePolicy } from '~lib/api/query-policy'
+import { stepUpStore } from '~lib/auth/step-up-store'
+import { useStepUpForm } from '~lib/auth/use-step-up-form'
+import { stepUpScopeFor } from '~lib/auth/with-step-up'
+
+import { destinationFormSchema } from './transfer-form'
+import {
+  bodyOf,
+  destinationsQueryOptions,
+  type ApiDestination,
+} from './transfer-queries'
+
+const ROUTE = '/api/v1/destinations'
+const scope = stepUpScopeFor(ROUTE, 'post')
+
+const whenFormat = new Intl.DateTimeFormat('en-US', {
+  dateStyle: 'medium',
+  timeStyle: 'short',
+})
+
+function waitingTime(hours: number): string {
+  if (hours === 0) return 'A new address can be used at once.'
+  const span = hours === 1 ? 'an hour' : `${hours} hours`
+  return `A new address can be used ${span} after you add it. That gives you time to notice one you did not add.`
+}
+
+/** One address on the list, with a way to take it off. */
+function DestinationRow({ destination }: { destination: ApiDestination }) {
+  const queryClient = useQueryClient()
+  const [keys] = useState(() => createIdempotencyKeys<{ id: string }>())
+  const remove = useMutation({
+    ...writePolicy('removeDestination', destination.id),
+    mutationFn: () =>
+      sendWithIdempotencyKey(keys, { id: destination.id }, async (header) => {
+        const { data } = await api.DELETE(
+          '/api/v1/destinations/{destinationId}',
+          {
+            params: { path: { destinationId: destination.id }, header },
+          }
+        )
+        return bodyOf(data)
+      }),
+    onSuccess: () =>
+      queryClient.invalidateQueries({
+        queryKey: destinationsQueryOptions.queryKey,
+      }),
+  })
+
+  return (
+    <li className="flex flex-wrap items-center justify-between gap-3 border-t border-border px-6 py-4 first:border-t-0">
+      <span className="flex min-w-0 flex-col gap-0.5">
+        <span className="text-body-sm font-medium text-fg">
+          {destination.label}
+        </span>
+        <span
+          className="font-mono text-caption text-fg-muted"
+          title={destination.address}
+        >
+          {shortAddress(destination.address)}
+        </span>
+      </span>
+      <span className="flex flex-wrap items-center gap-3">
+        {destination.usable ? (
+          <Badge tone="success" size="sm">
+            Ready
+          </Badge>
+        ) : (
+          <Badge tone="warning" size="sm">
+            From {whenFormat.format(new Date(destination.usableAfter))}
+          </Badge>
+        )}
+        <Button
+          variant="ghost"
+          size="sm"
+          loading={remove.isPending}
+          onClick={() => remove.mutate()}
+          aria-label={`Remove ${destination.label}`}
+        >
+          Remove
+        </Button>
+      </span>
+      {remove.isError && (
+        <p role="alert" className="w-full text-caption text-danger-100">
+          {errorMessage(remove.error)}
+        </p>
+      )}
+    </li>
+  )
+}
+
+/** The form that adds an address, behind step-up. */
+function AddDestination() {
+  const queryClient = useQueryClient()
+  const me = useMe()
+  const [keys] = useState(() =>
+    createIdempotencyKeys<{ label: string; address: string }>()
+  )
+  const [label, setLabel] = useState('')
+  const [address, setAddress] = useState('')
+
+  useSyncExternalStore(
+    stepUpStore.subscribe,
+    stepUpStore.getSnapshot,
+    stepUpStore.getSnapshot
+  )
+
+  const form = useStepUpForm({
+    schema: destinationFormSchema,
+    scope,
+    enforced: me.data?.stepUpEnforced ?? true,
+    submit: (request) =>
+      sendWithIdempotencyKey(keys, request, async (header) => {
+        const { data } = await api.POST(ROUTE, {
+          params: { header },
+          body: request,
+        })
+        return bodyOf(data)
+      }),
+    onSuccess: async () => {
+      setLabel('')
+      setAddress('')
+      await queryClient.invalidateQueries({
+        queryKey: destinationsQueryOptions.queryKey,
+      })
+    },
+  })
+  const busy = form.status === 'verifying' || form.status === 'submitting'
+
+  return (
+    <form
+      noValidate
+      className="flex flex-col gap-4 border-t border-border px-6 py-5"
+      onSubmit={(event) => {
+        event.preventDefault()
+        if (busy) return
+        void form.submit({ label, address })
+      }}
+    >
+      <div className="grid gap-4 sm:grid-cols-[minmax(0,1fr)_minmax(0,2fr)]">
+        <Field
+          label="Name"
+          error={
+            form.fieldErrors.label ? (
+              <span role="alert">{form.fieldErrors.label}</span>
+            ) : undefined
+          }
+        >
+          <Input
+            value={label}
+            onChange={(event) => {
+              setLabel(event.target.value)
+              if (form.status === 'idle') form.reset()
+            }}
+            placeholder="My wallet"
+            maxLength={40}
+            disabled={busy}
+          />
+        </Field>
+        <Field
+          label="Address"
+          error={
+            form.fieldErrors.address ? (
+              <span role="alert">{form.fieldErrors.address}</span>
+            ) : undefined
+          }
+        >
+          <Input
+            value={address}
+            onChange={(event) => {
+              setAddress(event.target.value)
+              if (form.status === 'idle') form.reset()
+            }}
+            placeholder="0x..."
+            spellCheck={false}
+            autoComplete="off"
+            className="font-mono"
+            disabled={busy}
+          />
+        </Field>
+      </div>
+      {form.formError && (
+        <p role="alert" className="text-body-sm text-danger-100">
+          {form.formError}
+        </p>
+      )}
+      <StepUpButton
+        type="submit"
+        variant="outline"
+        className="self-start"
+        verified={stepUpStore.has(scope)}
+        verifying={form.status === 'verifying'}
+        loading={form.status === 'submitting'}
+      >
+        Add address
+      </StepUpButton>
+    </form>
+  )
+}
+
+/**
+ * The addresses a customer can send ACUSD to, on the withdraw page.
+ * Adding one asks for a code first. A new one waits out its cool-off
+ * before money can go to it, and the list says until when.
+ */
+export function DestinationsCard() {
+  const destinations = useQuery(destinationsQueryOptions)
+  const list = destinations.data?.destinations ?? []
+
+  return (
+    <Card padding="none" className="overflow-hidden">
+      <CardHeader className="p-6 pb-4">
+        <CardTitle as="h2">Your addresses</CardTitle>
+        <CardDescription>
+          Where you can send ACUSD.{' '}
+          {destinations.data
+            ? waitingTime(destinations.data.coolOffHours)
+            : null}
+        </CardDescription>
+      </CardHeader>
+      <ContentState
+        status={
+          destinations.isPending
+            ? 'loading'
+            : destinations.isError
+              ? 'error'
+              : list.length === 0
+                ? 'empty'
+                : 'ready'
+        }
+        minHeight="6rem"
+        loadingLabel="Loading your addresses"
+        loading={
+          <div className="px-6 pb-4">
+            <Skeleton className="h-10 w-full" />
+          </div>
+        }
+        error={{
+          title: 'Your addresses did not load',
+          description: errorMessage(
+            destinations.error,
+            'Nothing was changed. Try again in a moment.'
+          ),
+          onRetry: () => void destinations.refetch(),
+        }}
+        empty={{
+          icon: <Wallet />,
+          title: 'No addresses yet',
+          description: 'Add one below to send ACUSD outside the platform.',
+        }}
+      >
+        <ul className="flex flex-col">
+          {list.map((destination) => (
+            <DestinationRow key={destination.id} destination={destination} />
+          ))}
+        </ul>
+      </ContentState>
+      <AddDestination />
+    </Card>
+  )
+}

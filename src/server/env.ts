@@ -123,6 +123,16 @@ export const serverEnvSchema = z.object({
     .min(0, { error: 'must be a whole number from 0 to 3600' })
     .max(3600, { error: 'must be a whole number from 0 to 3600' })
     .default(20),
+  /**
+   * How long a newly added withdrawal address waits before money can
+   * be sent to it, in hours. Zero allows it at once.
+   */
+  DESTINATION_COOL_OFF_HOURS: z.coerce
+    .number({ error: 'must be a whole number of hours from 0 to 720' })
+    .int({ error: 'must be a whole number of hours from 0 to 720' })
+    .min(0, { error: 'must be a whole number of hours from 0 to 720' })
+    .max(720, { error: 'must be a whole number of hours from 0 to 720' })
+    .default(24),
   /** The commit this build was made from. Vercel sets it. */
   VERCEL_GIT_COMMIT_SHA: z
     .string()

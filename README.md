@@ -53,6 +53,20 @@ and security worked out from the first commit.
 - **Security components.** `OTPInput`, `StepUpDialog` and
   `StepUpButton`, with stories for every state.
 
+**Flows**
+
+- **Deposits and withdrawals.** Dollars in from a linked bank account
+  and out to one, through the outbox, a status sweeper and a mock bank
+  that takes time and can send money back. A withdrawal locks its
+  amount in the request, asks for a fresh code, and waits in review
+  when screening holds it. A bank that stays down parks the transfer
+  for a person, and nothing is shown as done before the ledger says so.
+  ACUSD goes to an address on the customer's list, which can be used
+  only once a cool-off after adding it has passed.
+  [Deposit](docs/flows/deposit.md),
+  [withdrawal](docs/flows/withdrawal.md),
+  [ADR 0012](docs/adr/0012-no-optimistic-ui-for-money.md)
+
 **Foundation for the flows**
 
 - **Customers.** A customer record and a ledger account are opened in
@@ -185,6 +199,11 @@ This posts ledger entries with no transfer behind them: no transfer
 row, no screening and no provider. It is for a local database only, and
 refuses to run in production. As Morgan Diaz, `/app` says that a member
 of staff has no customer account.
+
+As Jordan Lee, `/app/transfers` has Deposit and Withdraw. A deposit
+shows as pending, then as available about 20 seconds later. Amounts
+with certain cents take the rare paths, such as `120.13` for a deposit
+the bank sends back ([the table](docs/providers/rails.md#magic-amounts)).
 
 ### Demo users
 
@@ -367,6 +386,10 @@ ESLint and a unit test enforce the import rules between `src/domain`,
   adapter. [Market data](docs/providers/market-data.md),
   [the broker](docs/providers/broker.md) and
   [the issuer](docs/providers/issuer.md) have pages of their own.
+- Flows: [deposit](docs/flows/deposit.md) and
+  [withdrawal](docs/flows/withdrawal.md), with the bank behind them in
+  [rails](docs/providers/rails.md) and sends on chain in
+  [custody](docs/providers/custody.md).
 - [Onboarding](docs/flows/onboarding.md): the states of an identity
   application, what a person is shown, and what a real product has to
   collect and protect. Its provider:
@@ -395,6 +418,7 @@ ESLint and a unit test enforce the import rules between `src/domain`,
   - [0009: Step-up grants are kept on the server](docs/adr/0009-step-up-grants-on-the-server.md)
   - [0010: OpenAPI from zod contracts, with a drift gate](docs/adr/0010-openapi-from-zod-contracts.md)
   - [0011: Mock providers by default](docs/adr/0011-mock-providers-by-default.md)
+  - [0012: No optimistic UI for money](docs/adr/0012-no-optimistic-ui-for-money.md)
 
 ## License
 

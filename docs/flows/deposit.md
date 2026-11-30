@@ -1,0 +1,196 @@
+# Deposit
+
+A customer brings dollars in from a linked bank account. The money shows
+as pending once the bank has taken the instruction, and as available
+once the bank says it has arrived. Nothing is shown as done before the
+ledger says so ([ADR 0012](../adr/0012-no-optimistic-ui-for-money.md)).
+
+- Rules: `src/domain/transfers`
+- Writes, handlers and sweepers: `src/server/transfers`
+- The bank: the `rails` provider, [docs/providers/rails.md](../providers/rails.md)
+- Routes: `POST /api/v1/deposits`, `GET /api/v1/transfers`,
+  `GET /api/v1/transfers/{transferId}`, `GET /api/v1/funding-sources`
+- Screens: `/app/deposit`, `/app/transfers`, `/app/transfers/{id}`
+
+## The steps
+
+```mermaid
+stateDiagram-v2
+    [*] --> created: POST /api/v1/deposits
+    created --> submitted: the bank takes it
+    created --> failed: the bank refuses it
+    submitted --> pending: the bank says it is on its way
+    submitted --> settled
+    pending --> settled: the money arrived
+    submitted --> returned: sent back before it settled
+    pending --> returned
+    settled --> returned: sent back after it settled
+    settled --> parked: sent back, and the money was spent
+    created --> parked: the retry lane ran out
+    submitted --> parked
+    pending --> parked
+```
+
+| State       | What it means                                       | Ledger                                  |
+| ----------- | --------------------------------------------------- | --------------------------------------- |
+| `created`   | The customer asked. Nothing was sent yet            | Nothing                                 |
+| `submitted` | The bank took the instruction                       | `deposit.initiated`: pending on both    |
+| `pending`   | The bank says the money is on its way               | As before                               |
+| `settled`   | The money arrived and can be spent                  | `deposit.settled`: pending to available |
+| `returned`  | The bank sent it back. An end                       | Both journals reverted                  |
+| `failed`    | The bank refused it. An end                         | Whatever was posted is reverted         |
+| `parked`    | Background work stopped. A person decides what next | Left as it was                          |
+
+`settled` is not an end. A bank can still send a deposit back after it
+arrived, so the app keeps asking for five minutes after the settlement
+(`RETURN_WATCH_SECONDS`). Then it stops asking, and the transfer stays
+settled.
+
+Nothing in this version moves a transfer out of `parked`. The staff
+actions on parked transfers come next, and the row carries a `version`
+for them already.
+
+## The request
+
+`POST /api/v1/deposits` takes an amount as a decimal string and the id
+of a linked account. In one transaction it:
+
+1. asks `requireCapability(db, session, 'deposit')`, which also locks
+   the customer row against a change of status at the same moment,
+2. checks the amount against the fixed limits, 1.00 to 25,000.00
+   dollars, and the account against the list,
+3. writes the row as `created`, under the request's idempotency key,
+4. records the first transition, an audit row and the
+   `transfer.created` event,
+5. answers 201 with the transfer, which is `processing`.
+
+After the answer, `kickBackgroundWork()` runs a short drain, so the
+bank usually has the deposit a moment later. The ledger is not touched
+in the request: a deposit is not money until the bank has taken it.
+
+The route is idempotent and names the transfer as its resource. A
+replay under the same key answers the stored 201 while the transfer is
+under way, and 409 `IDEMPOTENCY_RESOURCE_CLOSED` once it failed or was
+returned, so an old success is never sent for money that did not come.
+
+## Background work
+
+Each step runs in an outbox handler, under the transfer's row lock.
+A handler returns quietly when the transfer has already moved past its
+step, since an event can be delivered again.
+
+- **`transfer.created`** hands the deposit to the bank with the event
+  id as the idempotency key, moves it to `submitted` and posts
+  `deposit.initiated`, in one transaction. A refusal that will not
+  change fails the transfer.
+- **The status sweeper** (`transfers.status_checks`) finds transfers
+  whose `next_attempt_at` is due, with `FOR UPDATE SKIP LOCKED`. For each
+  it counts the check, pushes the time forward and appends
+  `transfer.status_due` keyed by the number of the check. It never
+  calls the bank itself.
+- **`transfer.status_due`** asks the bank where the transfer stands and
+  acts on the answer: `pending`, `settled` (post `deposit.settled`),
+  `returned` (revert) or `failed` (revert).
+
+The first checks come every five seconds, for the person who is
+watching, then the wait doubles up to a minute (`statusCheckDelaySeconds`).
+
+### When the bank sends it back
+
+A return reverts what the ledger holds for the transfer, last journal
+first, in one savepoint. What was posted is read from the ledger, not
+guessed from the state.
+
+A return after settlement takes money out of the customer's available
+balance. If the customer has spent it, the ledger refuses: a customer
+balance never goes below zero. Then the transfer is parked with the
+reason `LATE_RETURN_UNCOVERED`, the ledger stays as it was, and an audit
+row at `high` severity tells staff. The app never forces a negative
+balance. The customer sees the deposit as in review.
+
+## The retry lane
+
+A bank that is down is not a reason to give up, and not a reason to
+keep a customer waiting with no one watching. The lane has three exits:
+
+1. **A retryable failure keeps the transfer where it is.** The handler
+   throws, and the outbox tries again with a growing wait.
+2. **On the outbox's last attempt the transfer is parked** with the
+   reason `PROVIDER_RETRIES_EXHAUSTED`, and the event ends as done. It
+   does not die, so nothing is held back behind it.
+3. **After 40 status checks without an answer** the transfer is parked
+   with `STATUS_CHECKS_EXHAUSTED`.
+
+A second sweeper, `transfers.park_stuck`, is the net under those: a
+transfer still under way with a dead event, for any other reason, is
+parked with `BACKGROUND_WORK_GAVE_UP`. It changes the row itself, since
+an event of its own would wait behind the dead one.
+
+Nothing is undone when a transfer is parked. The bank may still act on
+the instruction, and undoing on a guess could take money back that did
+arrive. The customer keeps seeing "processing".
+
+## What the customer sees
+
+The product's states are for the product. A customer is shown one of a
+short list, from `displayStateOf`:
+
+| Shown        | When                                                        |
+| ------------ | ----------------------------------------------------------- |
+| `processing` | `created`, `submitted`, `pending`, and `parked` in the lane |
+| `completed`  | `settled`                                                   |
+| `returned`   | `returned`                                                  |
+| `failed`     | `failed`                                                    |
+| `in_review`  | `parked` after a late return the customer could not cover   |
+
+A returned or failed transfer carries a public `failureCode`:
+`RETURNED`, `DECLINED` when the bank said no, or `NOT_COMPLETED`. The
+screen turns it into a title, a message that says first what happened
+to the money, and what to do next (`failureCopyFor`). The stored reason
+code stays on the server.
+
+The timeline comes from the transitions log through `toTimeline`. A
+move the customer should not read, such as a hand-over or a parked
+transfer in the lane, is left out.
+
+`/app/transfers/{id}` asks again every two seconds until the transfer
+is final, and each ask also starts a short run of background work. Once
+it is final the page stops asking and reads the balances again.
+
+## Trying it
+
+```bash
+pnpm dev
+```
+
+Sign in as Jordan Lee, open `/app/deposit`, and deposit `120.00`. The
+page shows "Processing", and the balance shows the amount as pending.
+About 20 seconds later (`MOCK_SETTLE_SECONDS`) the deposit is
+completed and the amount is available.
+
+Amounts ending in certain cents take the rare paths. See the table in
+[docs/providers/rails.md](../providers/rails.md#magic-amounts): `120.13`
+comes back before it settles, `120.14` after.
+
+## From server code
+
+The demo seed and scripts create a deposit the way the route does,
+without a session:
+
+```ts
+import { createDeposit } from '~server/transfers'
+
+await withTx(db, (tx) =>
+  createDeposit(tx, {
+    customerId,
+    amount: 120_00n,
+    fundingSourceId: 'fs_demo_checking',
+    actor: { type: 'system' },
+    trigger: 'system',
+    now: new Date(),
+  })
+)
+```
+
+It does not ask whether the customer may deposit. A caller with no
+session decides that itself.
