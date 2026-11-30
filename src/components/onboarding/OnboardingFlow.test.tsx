@@ -1,11 +1,11 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
-import { render, screen } from '@testing-library/react'
+import { act, render, screen } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 
 import type { OnboardingStatus } from '~domain/onboarding/status'
 
-import type { OnboardingData } from './onboarding-query'
+import { onboardingQueryKey, type OnboardingData } from './onboarding-query'
 import { OnboardingFlow } from './OnboardingFlow'
 
 const never = () => new Promise<Response>(() => {})
@@ -52,12 +52,18 @@ function viewOf(
 }
 
 function renderFlow(initial: OnboardingData) {
+  const client = new QueryClient()
   render(
-    <QueryClientProvider client={new QueryClient()}>
+    <QueryClientProvider client={client}>
       <OnboardingFlow name="Sam Patel" initial={initial} />
     </QueryClientProvider>
   )
+  return { client }
 }
+
+/** The page's one polite live region. */
+const announced = () =>
+  document.querySelector('[aria-live="polite"]')?.textContent ?? ''
 
 describe('OnboardingFlow', () => {
   it('moves focus to where the person stands after a sending', async () => {
@@ -97,5 +103,28 @@ describe('OnboardingFlow', () => {
         screen.getByRole('combobox', { name: /Country you live in/ })
       ).toHaveFocus()
     )
+  })
+
+  it('reads out a status that arrives by polling, and not the first one', async () => {
+    const { client } = renderFlow(viewOf('being_checked', 'checking'))
+    expect(document.querySelectorAll('[aria-live="polite"]')).toHaveLength(1)
+    expect(announced()).toBe('')
+
+    // As a poll would bring it
+    act(() => {
+      client.setQueryData(onboardingQueryKey, viewOf('approved', 'approved'))
+    })
+    await vi.waitFor(() =>
+      expect(announced()).toBe('Your identity is verified')
+    )
+  })
+
+  it('reads out what the person did, not the status it led to', async () => {
+    fetchMock.mockResolvedValueOnce(json(viewOf('being_checked', 'submitted')))
+    renderFlow(viewOf('in_progress', 'draft'))
+    await userEvent.click(
+      screen.getByRole('button', { name: 'Send for checking' })
+    )
+    await vi.waitFor(() => expect(announced()).toBe('Your answers were sent.'))
   })
 })

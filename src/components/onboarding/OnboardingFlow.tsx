@@ -14,6 +14,7 @@ import {
 import { capabilitiesQueryKey } from '~components/auth/use-capabilities'
 import type { InfoRequest } from '~domain/onboarding/answers'
 import {
+  ONBOARDING_STATUS_COPY,
   onboardingPollMs,
   upcomingApplicationSteps,
 } from '~domain/onboarding/status'
@@ -81,7 +82,18 @@ export function OnboardingFlow({ name, initial }: OnboardingFlowProps) {
       ),
   })
   const [startingAgain, setStartingAgain] = useState(false)
+  // What the page's live region reads out. One region, always on the
+  // page, whose text is replaced: a region that appears with its text
+  // is often not read at all.
   const [note, setNote] = useState<string | null>(null)
+  // A status that arrives by polling is read out by its title. Not the
+  // first one, which is on the page already, and not one the person's
+  // own save or send led to: that reads out what they did instead.
+  const [heard, setHeard] = useState(view.status)
+  if (view.status !== heard) {
+    setHeard(view.status)
+    setNote(ONBOARDING_STATUS_COPY[view.status].title)
+  }
   // A save or a send can take away the control that had focus: the
   // form closes, or comes back as a new one. Focus then moves to the
   // heading of the status card, which says where the person stands.
@@ -140,6 +152,7 @@ export function OnboardingFlow({ name, initial }: OnboardingFlowProps) {
             focusFirst={startingAgain}
             onDone={(next, how) => {
               queryClient.setQueryData(onboardingQueryKey, next)
+              setHeard(next.status)
               setWritten((count) => count + 1)
               setStartingAgain(false)
               setNote(
