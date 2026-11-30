@@ -62,18 +62,20 @@ async function writableApplication(
   input: CustomerWriteInput
 ): Promise<{ application: Application; started: boolean }> {
   const { customer } = input
-  if (isVerified(customer)) {
-    throw refuse(
+  const verified = () =>
+    refuse(
       409,
       ONBOARDING_ERROR_CODES.already_verified,
       'Your identity is verified already. There is nothing to send.'
     )
-  }
+  if (isVerified(customer)) throw verified()
 
   const open = await openApplicationOf(tx, customer.id, { lock: true })
   if (open) return { application: open, started: false }
 
   const latest = await latestApplicationOf(tx, customer.id)
+  // Approved while this request waited for the row
+  if (latest?.state === 'approved') throw verified()
   if (!mayStartApplication(latest)) {
     throw refuse(
       409,

@@ -233,6 +233,21 @@ describe('approve, end to end', () => {
       'approved',
     ])
   })
+  it('answers "verified already" to a write that waited for the approval', async () => {
+    const sam = await h.customer()
+    await h.submit(sam)
+    await h.pick(sam, 'approve')
+    await h.until(sam, 'approved')
+    // As a save that read the customer just before the approval
+    // committed, and the open application just after
+    await t.db
+      .update(customers)
+      .set({ verifiedAt: null })
+      .where(eq(customers.id, sam.customer.id))
+    const save = await h.call('saveOnboardingDraft', sam, { body: ANSWERS })
+    expect(save.status).toBe(409)
+    expect((await problemOf(save)).code).toBe('ONBOARDING_ALREADY_VERIFIED')
+  })
 })
 
 describe('one more thing is needed', () => {
