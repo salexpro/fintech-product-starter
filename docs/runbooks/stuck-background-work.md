@@ -36,7 +36,7 @@ curl --request POST \
 | `401`                              | The secret you sent is not the deployment's                          |
 | `stopped: true`                    | The emergency stop is on. See step 2                                 |
 | `outOfTime: true`, again and again | There is more work than a run can do. Call the tick a few more times |
-| `retried` above zero               | A handler failed and will be tried again. Read `last_error` below    |
+| `retried` above zero               | A handler failed and will be tried again. See "Read the failures"    |
 | `dead` above zero                  | An event used its last attempt. See step 3                           |
 | A sweeper with `status: failed`    | It threw. Search the log for `work.sweeper.failed` and its name      |
 | All zeros, and the thing is stuck  | Nothing is due. Look at the record's own `next_attempt_at`           |
@@ -67,6 +67,39 @@ A `dead` event holds back the later events of its record, on purpose: a
 flow never skips a step. So one dead event explains every event behind
 it that is still `pending`.
 
+### Read the failures
+
+`last_error` holds the last failure of an event, and the log has a line
+for every failed attempt, with the event `outbox.handler.failed`:
+
+```json
+{
+  "event": "outbox.handler.failed",
+  "eventId": "6f1c...",
+  "type": "transfer.created",
+  "aggregateType": "transfer",
+  "aggregateId": "...",
+  "workerId": "tick:...",
+  "attempt": 3,
+  "maxAttempts": 8,
+  "outcome": "retry",
+  "retryInMs": 38000,
+  "error": "error: division by zero [22012]; via Error: Failed query: select ..."
+}
+```
+
+- `outcome` is `retry` when it runs again after `retryInMs`, `dead`
+  when that was the last attempt, and `lost` when another run had
+  taken the event over by the time this one failed.
+- The error reads the same in both places. The cause comes first, with
+  the Postgres error code in brackets when there is one, then what it
+  came through. A failed query shows a short form of its statement and
+  never its parameters, since those can hold anything a flow stored.
+  So the values of the row a query was writing are not there: find
+  them from the record the event is about.
+- Search the log by `eventId` to see every attempt of one event, or by
+  `type` to see whether one handler fails for everyone.
+
 ### Read the record's story
 
 The transitions log has every move a record made, oldest first, and the
@@ -96,6 +129,15 @@ SELECT at, entity_id, after
   are handled, in order, once the switch is off.
 - Customers can still sign in, read and submit. What they submit waits.
 - The daily clean-up still runs. It moves no flow along.
+
+The daily clean-up removes expired step-up grants, rate limit counters
+and idempotency records. The idempotency records go in batches of a
+thousand. The grants and the counters each go in one `DELETE` with no
+limit, as they did before background work existed. That is fine while
+the job runs every day. After a long gap, with many rows to remove,
+those two statements can take a while and hold their locks for that
+long: run the daily job at a quiet time, or delete in batches by hand
+first.
 
 Turn it on when handlers are doing harm and you need them to stop now:
 a provider is answering nonsense, a release posts wrong journals. Turn
@@ -149,7 +191,7 @@ An event is marked `dead` after its last attempt, eight by default. It
 will not run again on its own.
 
 1. **Find out why.** `last_error` on the row has the last failure. The
-   log has every attempt.
+   log has a line for every attempt (see "Read the failures").
 2. **Fix the cause.** A bug needs a release. A provider outage needs to
    be over. Requeueing without a fix uses up eight more attempts and
    ends in the same place.

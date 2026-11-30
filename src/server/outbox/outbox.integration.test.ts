@@ -1,7 +1,16 @@
 import { asc, eq, inArray, sql } from 'drizzle-orm'
 import { randomUUID } from 'node:crypto'
 import type { PoolClient } from 'pg'
-import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest'
+import {
+  afterAll,
+  afterEach,
+  beforeAll,
+  beforeEach,
+  describe,
+  expect,
+  it,
+  vi,
+} from 'vitest'
 
 import {
   DEFAULT_MAX_ATTEMPTS,
@@ -1195,5 +1204,128 @@ describe('drain', () => {
         .from(outboxEvents)
         .where(inArray(outboxEvents.eventId, [eventId]))
     ).toEqual([{ status: 'done' }])
+  })
+})
+
+describe('a failed attempt', () => {
+  afterEach(() => vi.restoreAllMocks())
+
+  /** The JSON lines the drain logged for failed attempts. */
+  const failureLines = (spy: { mock: { calls: unknown[][] } }) =>
+    spy.mock.calls
+      .map((call) => String(call[0]))
+      .filter((line) => line.includes('outbox.handler.failed'))
+      .map((line) => JSON.parse(line) as Record<string, unknown>)
+
+  it('keeps the cause of a failed query in last_error, with its code', async () => {
+    vi.spyOn(console, 'error').mockImplementation(() => {})
+    const { eventId } = await step('a', 1)
+    await drain(
+      t.db,
+      options('w1', async (tx) => {
+        await tx.execute(sql`select 1/0`)
+      })
+    )
+
+    const { lastError } = await eventRow(eventId)
+    expect(lastError).toMatch(/division by zero/)
+    expect(lastError).toMatch(/22012/)
+    expect(lastError).toMatch(/select 1\/0/)
+    expect(lastError).not.toMatch(/params:/)
+  })
+
+  it.each([
+    [
+      'a row the table refuses',
+      (secret: string) => sql`
+        INSERT INTO handled (event_id, aggregate_id, n, worker)
+        VALUES (${randomUUID()}::uuid, ${secret}, ${null}, ${secret})
+      `,
+      /null value in column "n"/,
+    ],
+    [
+      'a value Postgres cannot read',
+      (secret: string) => sql`
+        INSERT INTO handled (event_id, aggregate_id, n, worker)
+        VALUES (${secret}::uuid, 'a', 1, 'w')
+      `,
+      /invalid input syntax for type uuid/,
+    ],
+  ])(
+    'leaves no parameter of %s in last_error or in the log',
+    async (_, statement, cause) => {
+      const log = vi.spyOn(console, 'error').mockImplementation(() => {})
+      const secret = `acct-4111-${randomUUID()}`
+      const { eventId } = await step('a', 1)
+
+      await drain(
+        t.db,
+        options('w1', async (tx) => {
+          await tx.execute(statement(secret))
+        })
+      )
+
+      const { lastError } = await eventRow(eventId)
+      expect(lastError).toMatch(cause)
+      expect(lastError).not.toContain(secret)
+      const lines = failureLines(log)
+      expect(lines).toHaveLength(1)
+      expect(lines[0].error).toBe(lastError)
+      expect(JSON.stringify(log.mock.calls)).not.toContain(secret)
+    }
+  )
+
+  it('is logged once, with the event, the attempt and what comes next', async () => {
+    const log = vi.spyOn(console, 'error').mockImplementation(() => {})
+    const { eventId } = await step('a', 1)
+    const failing = options(
+      'w1',
+      async () => {
+        throw new TypeError('provider is down')
+      },
+      { maxAttempts: 2 }
+    )
+
+    await drain(t.db, failing)
+    await makeDueNow(eventId)
+    await drain(t.db, failing)
+
+    const common = {
+      event: 'outbox.handler.failed',
+      eventId,
+      type: 'test.step',
+      aggregateType: 'thing',
+      aggregateId: 'a',
+      workerId: 'w1',
+      error: 'TypeError: provider is down',
+    }
+    expect(failureLines(log)).toEqual([
+      {
+        ...common,
+        attempt: 1,
+        maxAttempts: 2,
+        outcome: 'retry',
+        retryInMs: expect.any(Number),
+      },
+      { ...common, attempt: 2, maxAttempts: 2, outcome: 'dead' },
+    ])
+  })
+
+  it('is logged when there is no handler for it', async () => {
+    const log = vi.spyOn(console, 'error').mockImplementation(() => {})
+    const { eventId } = await step('a', 1)
+    // A registry that lists the type, then has no handler for it
+    const registry = createHandlerRegistry().register('test.step', record('w1'))
+    const broken = { ...registry, get: () => undefined }
+
+    await drain(t.db, options('w1', undefined, { handlers: broken }))
+
+    expect(failureLines(log)).toEqual([
+      expect.objectContaining({
+        eventId,
+        outcome: 'retry',
+        error: 'Error: No handler for test.step',
+      }),
+    ])
   })
 })

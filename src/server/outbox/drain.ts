@@ -1,6 +1,15 @@
 import 'server-only'
 
-import { and, asc, eq, inArray, isNotNull, isNull, sql } from 'drizzle-orm'
+import {
+  and,
+  asc,
+  DrizzleQueryError,
+  eq,
+  inArray,
+  isNotNull,
+  isNull,
+  sql,
+} from 'drizzle-orm'
 
 import {
   backoffDelayMs,
@@ -91,11 +100,83 @@ export async function lockAggregate(
   )
 }
 
-const describeError = (error: unknown) =>
-  (error instanceof Error
-    ? `${error.name}: ${error.message}`
-    : String(error)
-  ).slice(0, 500)
+/** The longest `last_error` the drain writes. */
+export const MAX_ERROR_LENGTH = 500
+const MAX_STATEMENT_LENGTH = 120
+const MAX_CAUSES = 5
+
+/** A Postgres error code, such as 22012 for a division by zero. */
+const SQLSTATE = /^[0-9A-Z]{5}$/
+
+const shorten = (text: string, length: number) =>
+  text.length > length ? `${text.slice(0, length - 3)}...` : text
+
+/**
+ * The message of one error in a chain, with nothing of the data in it.
+ * A query error keeps its statement, short, and never its parameters.
+ * Postgres repeats a value it could not read at the end of its message,
+ * as in `invalid input syntax for type uuid: "..."`, so that part goes.
+ */
+function messageOf(error: Error, code: string | undefined): string {
+  if (error instanceof DrizzleQueryError) {
+    const statement = error.query.replace(/\s+/g, ' ').trim()
+    return `Failed query: ${shorten(statement, MAX_STATEMENT_LENGTH)}`
+  }
+  // Whatever copied a query error's message carries its parameters too
+  const cut = error.message.indexOf('\nparams:')
+  let message = (cut === -1 ? error.message : error.message.slice(0, cut))
+    .replace(/\s+/g, ' ')
+    .trim()
+  if (code !== undefined) {
+    message = message
+      .replace(/: ".*"$/, '')
+      .replace(/^value ".*" is out of range/, 'value is out of range')
+  }
+  return message
+}
+
+function describeOne(error: unknown): string {
+  if (!(error instanceof Error)) return String(error)
+  const code =
+    'code' in error &&
+    typeof error.code === 'string' &&
+    SQLSTATE.test(error.code)
+      ? error.code
+      : undefined
+  const message = messageOf(error, code)
+  return `${error.name}: ${message}${code ? ` [${code}]` : ''}`
+}
+
+/**
+ * What a failed attempt records in `last_error` and logs: the cause
+ * first, then what it came through. A query that failed reads
+ * `error: division by zero [22012]; via Error: Failed query: select 1/0`.
+ *
+ * It follows `error.cause` down to the error that started it, because a
+ * query error's own message says only which statement failed. It never
+ * holds the parameters of a query: they can be anything a flow stored,
+ * and the column is read by people and kept with the event. It stays
+ * within MAX_ERROR_LENGTH, with the cause at the front so a long
+ * statement never pushes it out.
+ */
+export function describeError(error: unknown): string {
+  const chain: unknown[] = []
+  for (
+    let current: unknown = error;
+    current !== undefined && current !== null && chain.length < MAX_CAUSES;
+    current = current instanceof Error ? current.cause : undefined
+  ) {
+    if (chain.includes(current)) break
+    chain.push(current)
+  }
+  const [cause, ...through] = chain.reverse().map(describeOne)
+  const text = [cause, ...through.map((outer) => `via ${outer}`)].join('; ')
+  // A text column cannot hold a NUL or half a surrogate pair either
+  return shorten(
+    text.toWellFormed().replaceAll('\u0000', '\uFFFD'),
+    MAX_ERROR_LENGTH
+  )
+}
 
 /**
  * Puts back stale claims, then claims a batch.
@@ -426,7 +507,7 @@ async function handle(
   if (!handler) return { error: new Error(`No handler for ${row.type}`) }
 
   try {
-    return await withTx(db, async (tx) => {
+    const result = await withTx(db, async (tx): Promise<HandledRun> => {
       // Lock the row and check the run is still this worker's. If the
       // run went stale and someone else took the event, leave it.
       const [current] = await tx
@@ -434,7 +515,7 @@ async function handle(
         .from(outboxEvents)
         .where(stillMine(row, onFailure.workerId))
         .for('update')
-      if (!current) return 'lost'
+      if (!current) return { outcome: 'lost' }
 
       // Then wait for the aggregate. The row lock is held while this
       // worker waits, so the reclaim does not take it for a dead one.
@@ -450,7 +531,12 @@ async function handle(
       } catch (error) {
         failure = { error }
       }
-      if (failure) return recordFailure(tx, row, failure.error, onFailure)
+      if (failure) {
+        return {
+          outcome: await recordFailure(tx, row, failure.error, onFailure),
+          failure,
+        }
+      }
 
       await tx
         .update(outboxEvents)
@@ -463,11 +549,52 @@ async function handle(
           lastError: null,
         })
         .where(eq(outboxEvents.id, row.id))
-      return 'done'
+      return { outcome: 'done' }
     })
+    // Logged once the record of the failure has committed
+    if (result.failure && result.outcome !== 'done') {
+      logFailedAttempt(row, result.failure.error, result.outcome, onFailure)
+    }
+    return result.outcome
   } catch (error) {
     return { error }
   }
+}
+
+/** What one run of a handler came to, and the error if it threw. */
+interface HandledRun {
+  outcome: 'done' | Recorded
+  failure?: { error: unknown }
+}
+
+/**
+ * One line per failed attempt, in the JSON style of the other events:
+ * which event, which attempt, what happens next, and the described
+ * error. Like `last_error`, it never holds a query's parameters.
+ */
+function logFailedAttempt(
+  row: ClaimedRow,
+  error: unknown,
+  outcome: Recorded,
+  settings: FailureSettings
+) {
+  console.error(
+    JSON.stringify({
+      event: 'outbox.handler.failed',
+      eventId: row.eventId,
+      type: row.type,
+      aggregateType: row.aggregateType,
+      aggregateId: row.aggregateId,
+      workerId: settings.workerId,
+      attempt: row.attempts,
+      maxAttempts: settings.maxAttempts,
+      // retry: it runs again after the wait. dead: that was the last
+      // attempt. lost: another drain had taken the event over.
+      outcome,
+      retryInMs: outcome === 'retry' ? settings.delayMs : undefined,
+      error: describeError(error),
+    })
+  )
 }
 
 /** Records a failed attempt: schedule the next one, or give up. */
@@ -504,13 +631,17 @@ async function recordFailure(
  * transaction could not. The row is not locked in between, so another
  * drain may have taken the event; then this one reports it lost.
  */
-function fail(
+async function fail(
   db: Db,
   row: ClaimedRow,
   error: unknown,
   options: FailureSettings
 ): Promise<Recorded> {
-  return withTx(db, (tx) => recordFailure(tx, row, error, options))
+  const outcome = await withTx(db, (tx) =>
+    recordFailure(tx, row, error, options)
+  )
+  logFailedAttempt(row, error, outcome, options)
+  return outcome
 }
 
 /**
