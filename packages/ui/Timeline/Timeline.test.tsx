@@ -1,5 +1,7 @@
-import { render, screen, within } from '@testing-library/react'
-import { describe, expect, it } from 'vitest'
+import { act, render, screen, within } from '@testing-library/react'
+import { hydrateRoot } from 'react-dom/client'
+import { renderToString } from 'react-dom/server'
+import { afterEach, describe, expect, it, vi } from 'vitest'
 
 import { Timeline, TIMELINE_TONES, type TimelineStep } from './Timeline'
 
@@ -191,5 +193,78 @@ describe('Timeline', () => {
     })
     expect(screen.getByText(title).closest('p')).toHaveClass('wrap-anywhere')
     expect(screen.getByText(`To ${address}`)).toHaveClass('wrap-anywhere')
+  })
+})
+
+describe('the time of a step, rendered on the server and in the browser', () => {
+  afterEach(() => vi.unstubAllEnvs())
+
+  const step: TimelineStep = {
+    id: 'requested',
+    title: 'Deposit requested',
+    at: '2026-03-01T10:00:00.000Z',
+    tone: 'done',
+  }
+
+  it('is in the zone of the viewer when the list is drawn in the browser', () => {
+    vi.stubEnv('TZ', 'Asia/Tokyo')
+    render(<Timeline steps={[step]} />)
+    expect(
+      screen.getByRole('listitem').querySelector('time')
+    ).toHaveTextContent('Mar 1, 2026, 7:00 PM')
+  })
+
+  it("is named on the server, kept through hydration without a warning, and then the viewer's", async () => {
+    // The server runs in one zone
+    vi.stubEnv('TZ', 'America/New_York')
+    const element = <Timeline steps={[step]} />
+    const html = renderToString(element)
+    // A zone the browser can write the same way, with its name
+    expect(html).toContain('Mar 1, 2026, 10:00 AM UTC')
+
+    // The browser in another
+    vi.stubEnv('TZ', 'Asia/Tokyo')
+    const container = document.createElement('div')
+    container.innerHTML = html
+    document.body.append(container)
+    const errors = vi.spyOn(console, 'error').mockImplementation(() => {})
+    try {
+      let root: ReturnType<typeof hydrateRoot> | undefined
+      await act(async () => {
+        root = hydrateRoot(container, element, {
+          onRecoverableError: (error) => console.error(error),
+        })
+      })
+      expect(errors).not.toHaveBeenCalled()
+      const time = container.querySelector('time')
+      expect(time).toHaveTextContent('Mar 1, 2026, 7:00 PM')
+      expect(time).toHaveAttribute('datetime', '2026-03-01T10:00:00.000Z')
+      act(() => root?.unmount())
+    } finally {
+      errors.mockRestore()
+      container.remove()
+    }
+  })
+
+  it('stays in the zone it is given, on the server and after hydration', async () => {
+    vi.stubEnv('TZ', 'America/New_York')
+    const element = <Timeline steps={[step]} timeZone="Europe/Lisbon" />
+    const html = renderToString(element)
+    expect(html).toContain('Mar 1, 2026, 10:00 AM')
+    expect(html).not.toContain('UTC')
+
+    vi.stubEnv('TZ', 'Asia/Tokyo')
+    const container = document.createElement('div')
+    container.innerHTML = html
+    document.body.append(container)
+    let root: ReturnType<typeof hydrateRoot> | undefined
+    await act(async () => {
+      root = hydrateRoot(container, element)
+    })
+    expect(container.querySelector('time')).toHaveTextContent(
+      'Mar 1, 2026, 10:00 AM'
+    )
+    act(() => root?.unmount())
+    container.remove()
   })
 })

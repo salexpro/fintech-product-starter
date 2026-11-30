@@ -3,6 +3,7 @@ import { cva } from 'class-variance-authority'
 import { Check, TriangleAlert, X } from 'lucide-react'
 
 import { cn } from '../lib/cn'
+import { TimelineTime } from './TimelineTime'
 
 /** Where a step stands. */
 export const TIMELINE_TONES = [
@@ -78,13 +79,19 @@ export interface TimelineProps extends Omit<ComponentProps<'ol'>, 'children'> {
   /** BCP 47 locale for the times. Defaults to en-US. */
   locale?: string
   /**
-   * IANA time zone for the times, such as Europe/Lisbon. Left out, a
-   * time is written in the zone of whoever renders it. Pass one when
-   * the list is rendered on the server, so that the server and the
-   * browser write the same text.
+   * IANA time zone for the times, such as Europe/Lisbon. Every time is
+   * then written in it, on the server and in the browser.
+   *
+   * Left out, a time is for the viewer's own zone. A list drawn on the
+   * server shows it in UTC, with the zone named, until the page is
+   * live in the browser, and in the viewer's zone from then on.
    */
   timeZone?: string
-  /** Replaces how a time is written. */
+  /**
+   * Replaces how a time is written. What it returns is shown as it is,
+   * on the server and in the browser, so the zone is the caller's to
+   * choose.
+   */
   formatTime?: (at: Date) => ReactNode
   /** Other words for the tones, as a screen reader says them. */
   toneLabels?: Partial<Record<TimelineTone, string>>
@@ -111,15 +118,6 @@ export function Timeline({
   className,
   ...props
 }: TimelineProps) {
-  const write =
-    formatTime ??
-    ((at: Date) =>
-      new Intl.DateTimeFormat(locale, {
-        dateStyle: 'medium',
-        timeStyle: 'short',
-        timeZone,
-      }).format(at))
-
   return (
     <ol className={cn('flex flex-col', className)} {...props}>
       {steps.map((step, index) => {
@@ -172,16 +170,21 @@ export function Timeline({
                 </p>
               )}
               {validTime ? (
-                // The zone of the server and of the browser can differ.
-                // The attribute is the same on both, and the text is
-                // allowed to be the browser's.
-                <time
-                  dateTime={at.toISOString()}
-                  suppressHydrationWarning
-                  className="text-caption text-fg-subtle"
-                >
-                  {write(at)}
-                </time>
+                formatTime ? (
+                  <time
+                    dateTime={at.toISOString()}
+                    className="text-caption text-fg-subtle"
+                  >
+                    {formatTime(at)}
+                  </time>
+                ) : (
+                  <TimelineTime
+                    dateTime={at.toISOString()}
+                    locale={locale}
+                    timeZone={timeZone}
+                    className="text-caption text-fg-subtle"
+                  />
+                )
               ) : (
                 // Not a time this can read: shown as it was given
                 typeof step.at === 'string' && (
