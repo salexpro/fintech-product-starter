@@ -1,0 +1,592 @@
+import { and, eq, like, sql } from 'drizzle-orm'
+import {
+  afterAll,
+  afterEach,
+  beforeAll,
+  beforeEach,
+  describe,
+  expect,
+  it,
+} from 'vitest'
+
+import { PLATFORM_ACCOUNTS } from '~domain/ledger/accounts'
+import { ASSETS } from '~domain/money/assets'
+import { rescale } from '~domain/money/decimal'
+import { IDEMPOTENCY_KEY_HEADER } from '~lib/api/idempotency'
+import type { Problem } from '~lib/api/problem'
+import type { components } from '~lib/api/schema.gen'
+import type { Customer } from '~server/customers/customers'
+import {
+  conversions,
+  ledgerAccounts,
+  ledgerBalances,
+  outboxEvents,
+} from '~server/db/schema'
+import type { RouteContext } from '~server/http/define-route'
+import { setRouteRuntime } from '~server/http/runtime'
+import { balanceOf, customerBalances } from '~server/ledger/balances'
+import { health } from '~server/ledger/health'
+import { PROVIDER_ERROR_CODES, ProviderError } from '~server/providers/errors'
+import {
+  createMockIssuer,
+  issuerProvider,
+  type IssuerPort,
+} from '~server/providers/issuer'
+import { runBackgroundWork } from '~server/work/run'
+import {
+  createTestAuth,
+  createTestUser,
+  signIn,
+  TEST_ORIGIN,
+  type TestAuth,
+} from '~test/setup/test-auth'
+import { createTestCustomer, fundTestCustomer } from '~test/setup/test-customer'
+import { createTestDb, type TestDb } from '~test/setup/test-db'
+
+import { GET as getConversionRoute } from './[conversionId]/route'
+import {
+  GET as listConversionsRoute,
+  POST as createConversionRoute,
+} from './route'
+
+// Conversions end to end: the routes, the real outbox and sweepers, and
+// the mock issuer on a clock the test moves. After every commit, the
+// customer's dollars and ACUSD together are what they are owed.
+
+type ApiConversion = components['schemas']['Conversion']
+type Handler = (request: Request, context: RouteContext) => Promise<Response>
+
+const DELAY_SECONDS = 20
+
+let t: TestDb
+let testAuth: TestAuth
+let clock = new Date('2026-03-02T09:00:00.000Z')
+const mockIssuer = () => createMockIssuer({ delaySeconds: () => DELAY_SECONDS })
+
+beforeAll(async () => {
+  t = await createTestDb({ poolMax: 30 })
+  testAuth = createTestAuth(t)
+  setRouteRuntime({
+    databaseConfigured: true,
+    db: t.db,
+    auth: testAuth.adapter,
+    stepUpEnforcement: 'on',
+    now: () => clock,
+  })
+})
+
+afterAll(async () => {
+  issuerProvider.override(undefined)
+  setRouteRuntime(undefined)
+  await t.close()
+})
+
+beforeEach(() => {
+  issuerProvider.override(mockIssuer())
+  clock = new Date(clock.getTime() + 60 * 60 * 1000)
+})
+
+afterEach(async () => {
+  await expectLedgerClean()
+})
+
+interface Holder {
+  customer: Customer
+  cookie: string
+}
+
+async function holder(cents = 0n): Promise<Holder> {
+  const user = await createTestUser(testAuth, t)
+  const customer = await createTestCustomer(t, { userId: user.id })
+  if (cents > 0n) await fundTestCustomer(t, customer.id, cents)
+  return { customer, cookie: await signIn(testAuth, user) }
+}
+
+function request(
+  handler: Handler,
+  method: 'GET' | 'POST',
+  path: string,
+  options: {
+    cookie: string
+    body?: unknown
+    key?: string
+    params?: Record<string, string>
+  }
+) {
+  const headers = new Headers({ origin: TEST_ORIGIN, cookie: options.cookie })
+  if (options.body !== undefined)
+    headers.set('content-type', 'application/json')
+  if (method === 'POST') {
+    headers.set(IDEMPOTENCY_KEY_HEADER, options.key ?? crypto.randomUUID())
+  }
+  return handler(
+    new Request(`${TEST_ORIGIN}${path}`, {
+      method,
+      headers,
+      body:
+        options.body === undefined ? undefined : JSON.stringify(options.body),
+    }),
+    { params: Promise.resolve(options.params ?? {}) }
+  )
+}
+
+const convert = (
+  who: Holder,
+  body: { direction: 'mint' | 'burn'; amount: string },
+  key?: string
+) =>
+  request(createConversionRoute, 'POST', '/api/v1/conversions', {
+    cookie: who.cookie,
+    body,
+    key,
+  })
+
+async function converted(
+  who: Holder,
+  body: { direction: 'mint' | 'burn'; amount: string }
+): Promise<ApiConversion> {
+  const response = await convert(who, body)
+  expect(response.status).toBe(201)
+  return ((await response.json()) as { conversion: ApiConversion }).conversion
+}
+
+async function show(who: Holder, conversionId: string) {
+  const response = await request(
+    getConversionRoute,
+    'GET',
+    `/api/v1/conversions/${conversionId}`,
+    { cookie: who.cookie, params: { conversionId } }
+  )
+  expect(response.status).toBe(200)
+  return (await response.json()) as {
+    conversion: ApiConversion
+    timeline: components['schemas']['TimelineEntry'][]
+  }
+}
+
+const problemOf = async (response: Response) =>
+  (await response.json()) as Problem
+
+const work = () =>
+  runBackgroundWork(t.db, {
+    budgetMs: 10_000,
+    workerId: `test:${crypto.randomUUID()}`,
+    now: () => clock,
+  })
+
+/** Moves the clock, and lets two runs ask the issuer and take the answer. */
+async function advance(seconds: number) {
+  clock = new Date(clock.getTime() + seconds * 1000)
+  for (let run = 0; run < 3; run += 1) await work()
+}
+
+async function balancesOf(who: Holder) {
+  const rows = await customerBalances(t.db, who.customer.id)
+  return Object.fromEntries(
+    rows.map((row) => [
+      row.asset.code,
+      { available: row.available, pending: row.pending, locked: row.locked },
+    ])
+  )
+}
+
+/**
+ * What the customer sees they have, in cents: available, pending and
+ * locked, of dollars and of ACUSD taken one to one.
+ */
+async function visibleTotal(who: Holder): Promise<bigint> {
+  let total = 0n
+  for (const row of await customerBalances(t.db, who.customer.id)) {
+    const sum = row.available + row.pending + row.locked
+    if (row.asset.code === 'USD') total += sum
+    if (row.asset.code === 'ACUSD') {
+      total += rescale(sum, ASSETS.ACUSD.scale, ASSETS.USD.scale, 'down')
+    }
+  }
+  return total
+}
+
+/** The journals of a conversion, in the order they were posted. */
+async function journalsOf(conversionId: string) {
+  const rows = await t.db.execute<{ kind: string }>(sql`
+    SELECT j.kind
+      FROM ledger_journals j
+      JOIN ledger_entries e ON e.journal_id = j.id
+     WHERE j.reference = ${conversionId}
+     GROUP BY j.id, j.kind
+     ORDER BY min(e.id)
+  `)
+  return rows.rows.map((row) => row.kind)
+}
+
+/** After every scenario: balanced, nothing locked, the supply backed. */
+async function expectLedgerClean() {
+  expect(await health(t.db)).toMatchObject({ ok: true })
+
+  const open = await t.db
+    .select({ id: conversions.id })
+    .from(conversions)
+    .where(sql`${conversions.state} in ('locked', 'submitted')`)
+  expect(open).toEqual([])
+
+  const leftOver = await t.db
+    .select({ code: ledgerAccounts.code, bucket: ledgerBalances.bucket })
+    .from(ledgerBalances)
+    .innerJoin(ledgerAccounts, eq(ledgerAccounts.id, ledgerBalances.accountId))
+    .where(
+      and(
+        like(ledgerAccounts.code, 'cust:%'),
+        sql`${ledgerBalances.bucket} in ('locked', 'due', 'pending')`,
+        sql`${ledgerBalances.amount} <> 0`
+      )
+    )
+  expect(leftOver).toEqual([])
+
+  // With nothing in flight, the dollars in the reserve back every ACUSD
+  const reserved = await balanceOf(
+    t.db,
+    PLATFORM_ACCOUNTS.reserve.code,
+    'USD',
+    'reserved'
+  )
+  const issued = await balanceOf(
+    t.db,
+    PLATFORM_ACCOUNTS.circulation.code,
+    'ACUSD',
+    'circulation'
+  )
+  expect(rescale(reserved, 2, 6, 'down')).toBe(issued)
+
+  const dead = await t.db
+    .select({ id: outboxEvents.id })
+    .from(outboxEvents)
+    .where(eq(outboxEvents.status, 'dead'))
+  expect(dead).toEqual([])
+}
+
+describe('dollars to ACUSD', () => {
+  it('locks, then shows the ACUSD as pending once the issuer accepts, then as available', async () => {
+    const who = await holder(500_00n)
+    const owed = await visibleTotal(who)
+
+    const conversion = await converted(who, {
+      direction: 'mint',
+      amount: '120',
+    })
+    expect(conversion).toMatchObject({
+      direction: 'mint',
+      from: 'USD',
+      to: 'ACUSD',
+      usdAmount: '120.00',
+      acusdAmount: '120.000000',
+      state: 'locked',
+      displayState: 'in_progress',
+    })
+    expect(await balancesOf(who)).toEqual({
+      USD: { available: 380_00n, pending: 0n, locked: 120_00n },
+    })
+    expect(await visibleTotal(who)).toBe(owed)
+
+    // The issuer accepts: reserve and submit land in one commit
+    await work()
+    expect((await show(who, conversion.id)).conversion.state).toBe('submitted')
+    expect(await journalsOf(conversion.id)).toEqual([
+      'conversion.mint.locked',
+      'conversion.mint.reserved',
+      'conversion.mint.submitted',
+    ])
+    expect(await balancesOf(who)).toEqual({
+      USD: { available: 380_00n, pending: 0n, locked: 0n },
+      ACUSD: { available: 0n, pending: 120_000_000n, locked: 0n },
+    })
+    expect(await visibleTotal(who)).toBe(owed)
+
+    await advance(DELAY_SECONDS - 5)
+    expect((await show(who, conversion.id)).conversion.displayState).toBe(
+      'in_progress'
+    )
+    await advance(10)
+    const done = await show(who, conversion.id)
+    expect(done.conversion).toMatchObject({
+      state: 'confirmed',
+      displayState: 'confirmed',
+    })
+    expect(done.timeline.map((entry) => [entry.state, entry.tone])).toEqual([
+      ['locked', 'done'],
+      ['submitted', 'done'],
+      ['confirmed', 'done'],
+    ])
+    expect(await balancesOf(who)).toEqual({
+      USD: { available: 380_00n, pending: 0n, locked: 0n },
+      ACUSD: { available: 120_000_000n, pending: 0n, locked: 0n },
+    })
+    expect(await visibleTotal(who)).toBe(owed)
+  })
+})
+
+describe('ACUSD to dollars', () => {
+  it('locks the ACUSD, keeps it locked while the burn is on chain, then pays the dollars', async () => {
+    const who = await holder(200_00n)
+    const mint = await converted(who, { direction: 'mint', amount: '120' })
+    await work()
+    await advance(DELAY_SECONDS + 5)
+    expect((await show(who, mint.id)).conversion.state).toBe('confirmed')
+    const owed = await visibleTotal(who)
+
+    const burn = await converted(who, { direction: 'burn', amount: '50.25' })
+    expect(burn).toMatchObject({ from: 'ACUSD', to: 'USD', state: 'locked' })
+    expect((await balancesOf(who)).ACUSD).toEqual({
+      available: 69_750_000n,
+      pending: 0n,
+      locked: 50_250_000n,
+    })
+    expect(await visibleTotal(who)).toBe(owed)
+
+    await work()
+    expect((await show(who, burn.id)).conversion.state).toBe('submitted')
+    expect((await balancesOf(who)).ACUSD.locked).toBe(50_250_000n)
+    expect(await visibleTotal(who)).toBe(owed)
+
+    await advance(DELAY_SECONDS + 5)
+    expect((await show(who, burn.id)).conversion.state).toBe('confirmed')
+    expect(await journalsOf(burn.id)).toEqual([
+      'conversion.burn.locked',
+      'conversion.burn.reserved',
+      'conversion.burn.submitted',
+      'conversion.burn.confirmed',
+    ])
+    expect(await balancesOf(who)).toEqual({
+      USD: { available: 130_25n, pending: 0n, locked: 0n },
+      ACUSD: { available: 69_750_000n, pending: 0n, locked: 0n },
+    })
+    expect(await visibleTotal(who)).toBe(owed)
+  })
+})
+
+describe('failures', () => {
+  it.each(['mint', 'burn'] as const)(
+    'a %s the issuer refuses at submit fails, with the lock undone',
+    async (direction) => {
+      const who = await holder(100_00n)
+      if (direction === 'burn') {
+        const mint = await converted(who, { direction: 'mint', amount: '50' })
+        await work()
+        await advance(DELAY_SECONDS + 5)
+        expect((await show(who, mint.id)).conversion.state).toBe('confirmed')
+      }
+      const owed = await visibleTotal(who)
+
+      const conversion = await converted(who, { direction, amount: '20.13' })
+      expect(await visibleTotal(who)).toBe(owed)
+      await work()
+      const done = await show(who, conversion.id)
+      expect(done.conversion).toMatchObject({
+        state: 'failed',
+        displayState: 'failed',
+        reasonCode: 'ISSUER_REJECTED',
+        reason: 'The issuer did not accept this conversion.',
+      })
+      expect(done.timeline.at(-1)).toMatchObject({
+        state: 'failed',
+        tone: 'failed',
+      })
+      expect(await journalsOf(conversion.id)).toEqual([
+        `conversion.${direction}.locked`,
+        `conversion.${direction}.locked.reverted`,
+      ])
+      expect(await visibleTotal(who)).toBe(owed)
+    }
+  )
+
+  it.each(['mint', 'burn'] as const)(
+    'a %s that fails on chain after it was accepted has every step undone',
+    async (direction) => {
+      const who = await holder(100_00n)
+      if (direction === 'burn') {
+        await converted(who, { direction: 'mint', amount: '50' })
+        await work()
+        await advance(DELAY_SECONDS + 5)
+      }
+      const before = await balancesOf(who)
+      const owed = await visibleTotal(who)
+
+      const conversion = await converted(who, { direction, amount: '20.66' })
+      await work()
+      expect((await show(who, conversion.id)).conversion.state).toBe(
+        'submitted'
+      )
+      expect(await visibleTotal(who)).toBe(owed)
+
+      await advance(DELAY_SECONDS + 5)
+      expect((await show(who, conversion.id)).conversion).toMatchObject({
+        state: 'failed',
+        reasonCode: 'CHAIN_FAILED',
+      })
+      expect(await journalsOf(conversion.id)).toEqual([
+        `conversion.${direction}.locked`,
+        `conversion.${direction}.reserved`,
+        `conversion.${direction}.submitted`,
+        `conversion.${direction}.submitted.reverted`,
+        `conversion.${direction}.reserved.reverted`,
+        `conversion.${direction}.locked.reverted`,
+      ])
+      // As before, but an asset first touched by the failed steps now
+      // shows, with zeros
+      const none = { available: 0n, pending: 0n, locked: 0n }
+      const after = await balancesOf(who)
+      for (const code of ['USD', 'ACUSD']) {
+        expect(after[code] ?? none, code).toEqual(before[code] ?? none)
+      }
+      expect(await visibleTotal(who)).toBe(owed)
+    }
+  )
+
+  it('keeps the money locked while the issuer is down, and goes on once it is back', async () => {
+    const real = mockIssuer()
+    let calls = 0
+    const flaky: IssuerPort = {
+      ...real,
+      mint: async (input) => {
+        calls += 1
+        if (calls === 1) {
+          throw new ProviderError({
+            code: PROVIDER_ERROR_CODES.unavailable,
+            retryable: true,
+            provider: 'issuer',
+          })
+        }
+        return real.mint(input)
+      },
+    }
+    issuerProvider.override(flaky)
+    const who = await holder(100_00n)
+    const owed = await visibleTotal(who)
+
+    const conversion = await converted(who, { direction: 'mint', amount: '30' })
+    await work()
+    expect((await show(who, conversion.id)).conversion.state).toBe('locked')
+    expect((await balancesOf(who)).USD.locked).toBe(30_00n)
+    expect(await visibleTotal(who)).toBe(owed)
+
+    // The outbox waits up to a second before the next attempt
+    await new Promise((resolve) => setTimeout(resolve, 1_100))
+    await work()
+    expect(calls).toBe(2)
+    expect((await show(who, conversion.id)).conversion.state).toBe('submitted')
+    await advance(DELAY_SECONDS + 5)
+    expect((await show(who, conversion.id)).conversion.state).toBe('confirmed')
+    expect(await visibleTotal(who)).toBe(owed)
+  })
+})
+
+describe('refusals and replays', () => {
+  it('refuses more than is available, in either direction, and keeps nothing', async () => {
+    const who = await holder(10_00n)
+    for (const direction of ['mint', 'burn'] as const) {
+      const response = await convert(who, { direction, amount: '20' })
+      expect(response.status).toBe(409)
+      expect((await problemOf(response)).code).toBe(
+        'CONVERSION_INSUFFICIENT_FUNDS'
+      )
+    }
+    expect(
+      await t.db
+        .select()
+        .from(conversions)
+        .where(eq(conversions.customerId, who.customer.id))
+    ).toEqual([])
+    expect(await balancesOf(who)).toEqual({
+      USD: { available: 10_00n, pending: 0n, locked: 0n },
+    })
+  })
+
+  it('refuses an amount outside the limits or with too many decimals', async () => {
+    const who = await holder(10_00n)
+    for (const amount of ['0.99', '100000.01', '1.005', '-5', 'ten']) {
+      const response = await convert(who, { direction: 'mint', amount })
+      expect(response.status, amount).toBe(422)
+      expect((await problemOf(response)).errors?.[0].path).toBe('amount')
+    }
+  })
+
+  it('answers a replay of a conversion that failed since with 409, not the old 201', async () => {
+    const who = await holder(100_00n)
+    const key = crypto.randomUUID()
+    const body = { direction: 'mint', amount: '20.13' } as const
+    expect((await convert(who, body, key)).status).toBe(201)
+    const early = await convert(who, body, key)
+    expect(early.status).toBe(201)
+    expect(early.headers.get('idempotent-replayed')).toBe('true')
+
+    await work()
+    const replay = await convert(who, body, key)
+    expect(replay.status).toBe(409)
+    expect((await problemOf(replay)).code).toBe('IDEMPOTENCY_RESOURCE_CLOSED')
+  })
+
+  it('makes one conversion and one lock of 20 requests sent at once with one key', async () => {
+    const who = await holder(100_00n)
+    const key = crypto.randomUUID()
+    const responses = await Promise.all(
+      Array.from({ length: 20 }, () =>
+        convert(who, { direction: 'mint', amount: '40' }, key)
+      )
+    )
+    for (const response of responses)
+      expect([201, 409]).toContain(response.status)
+    const rows = await t.db
+      .select()
+      .from(conversions)
+      .where(eq(conversions.customerId, who.customer.id))
+    expect(rows).toHaveLength(1)
+    expect((await balancesOf(who)).USD.locked).toBe(40_00n)
+
+    // Same key, other body
+    const other = await convert(who, { direction: 'mint', amount: '41' }, key)
+    expect(other.status).toBe(409)
+    expect((await problemOf(other)).code).toBe('IDEMPOTENCY_CONFLICT')
+
+    await work()
+    await advance(DELAY_SECONDS + 5)
+  })
+})
+
+describe('reading conversions', () => {
+  it('lists the conversions of the customer, a page at a time, and nobody else', async () => {
+    const who = await holder(100_00n)
+    const other = await holder(100_00n)
+    const first = await converted(who, { direction: 'mint', amount: '10' })
+    clock = new Date(clock.getTime() + 1)
+    const second = await converted(who, { direction: 'mint', amount: '11' })
+    await converted(other, { direction: 'mint', amount: '12' })
+    await work()
+    await advance(DELAY_SECONDS + 5)
+
+    const list = async (query: string) => {
+      const response = await request(
+        listConversionsRoute,
+        'GET',
+        `/api/v1/conversions${query}`,
+        { cookie: who.cookie }
+      )
+      expect(response.status).toBe(200)
+      return (await response.json()) as {
+        conversions: ApiConversion[]
+        nextCursor: string | null
+      }
+    }
+    const page = await list('?limit=1')
+    expect(page.conversions.map((c) => c.id)).toEqual([second.id])
+    const next = await list(`?limit=1&cursor=${page.nextCursor}`)
+    expect(next.conversions.map((c) => c.id)).toEqual([first.id])
+    expect(next.nextCursor).toBeNull()
+
+    const response = await request(
+      getConversionRoute,
+      'GET',
+      `/api/v1/conversions/${first.id}`,
+      { cookie: other.cookie, params: { conversionId: first.id } }
+    )
+    expect(response.status).toBe(404)
+  })
+})

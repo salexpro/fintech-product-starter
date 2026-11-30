@@ -53,6 +53,11 @@ import { GET as getOpenApi } from './openapi.json/route'
 import { POST as assignRoles } from './ops/v1/users/[userId]/roles/route'
 import { GET as listUsers } from './ops/v1/users/route'
 import { GET as listBalances } from './v1/balances/route'
+import { GET as getConversion } from './v1/conversions/[conversionId]/route'
+import {
+  GET as listConversions,
+  POST as createConversion,
+} from './v1/conversions/route'
 import { GET as getQuote } from './v1/instruments/[symbol]/quote/route'
 import { GET as listInstruments } from './v1/instruments/route'
 import { GET as getCapabilities } from './v1/me/capabilities/route'
@@ -86,6 +91,9 @@ const handlers: Record<string, Handler> = {
   listOrders,
   getOrder,
   cancelOrder,
+  createConversion,
+  listConversions,
+  getConversion,
   listUsers,
   assignRoles,
 }
@@ -125,9 +133,12 @@ interface Person {
 }
 
 /** A signed-in user with an authenticator and the given roles. */
-async function person(roles: Role[] = []): Promise<Person> {
+async function person(roles: Role[] = [], name?: string): Promise<Person> {
   const totpSecret = `api-test-${crypto.randomUUID()}`
-  const user = await createTestUser(testAuth, t, { totpSecret })
+  const user = await createTestUser(testAuth, t, {
+    totpSecret,
+    ...(name ? { name } : {}),
+  })
   if (roles.length > 0) {
     await withTx(t.db, (tx) =>
       setRoles(tx, { userId: user.id, roles, grantedBy: 'test' })
@@ -216,6 +227,9 @@ const samples: Record<string, (target: Person) => CallOptions> = {
   listOrders: () => ({}),
   getOrder: () => ({ params: { orderId: crypto.randomUUID() } }),
   cancelOrder: () => ({ params: { orderId: crypto.randomUUID() } }),
+  createConversion: () => ({ body: { direction: 'mint', amount: '10.00' } }),
+  listConversions: () => ({}),
+  getConversion: () => ({ params: { conversionId: crypto.randomUUID() } }),
   listUsers: () => ({}),
   assignRoles: (target) => ({
     params: { userId: target.id },
@@ -1294,8 +1308,10 @@ describe('POST /api/ops/v1/users/{userId}/roles', () => {
 
 describe('GET /api/ops/v1/users', () => {
   it('lists users with their roles', async () => {
-    const auditor = await person(['auditor'])
-    const customer = await person(['customer'])
+    // The list holds the first 200 by name, and the tests above make
+    // hundreds of people: these two sort first
+    const auditor = await person(['auditor'], 'Aa auditor')
+    const customer = await person(['customer'], 'Aa customer')
     const response = await call('listUsers', { cookie: auditor.cookie })
     const { users } = (await response.json()) as {
       users: { id: string; roles: Role[]; twoFactorEnabled: boolean }[]

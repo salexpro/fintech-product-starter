@@ -1,5 +1,6 @@
 import 'server-only'
 
+import { registerConversionHandlers } from '~server/conversions/handlers'
 import type { Tx } from '~server/db/client'
 import { registerOrderHandlers } from '~server/orders/handlers'
 
@@ -66,3 +67,6 @@ export const outboxHandlers = createHandlerRegistry().register(
 
 // Orders: order.created, order.poll, order.cancel_requested
 registerOrderHandlers(outboxHandlers)
+
+// Conversions: conversion.created, conversion.poll
+registerConversionHandlers(outboxHandlers)

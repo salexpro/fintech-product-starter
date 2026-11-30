@@ -280,6 +280,47 @@ export interface paths {
     patch?: never
     trace?: never
   }
+  '/api/v1/conversions': {
+    parameters: {
+      query?: never
+      header?: never
+      path?: never
+      cookie?: never
+    }
+    /** The conversions of the customer, newest first */
+    get: operations['listConversions']
+    put?: never
+    /**
+     * Convert between dollars and ACUSD
+     * @description Sets aside what the conversion takes and sends it to the issuer in the background. It answers with the conversion `locked`. The new balance shows as pending once the issuer accepts it, and as available once the chain confirms it. Poll the conversion to learn how it ends.
+     */
+    post: operations['createConversion']
+    delete?: never
+    options?: never
+    head?: never
+    patch?: never
+    trace?: never
+  }
+  '/api/v1/conversions/{conversionId}': {
+    parameters: {
+      query?: never
+      header?: never
+      path?: never
+      cookie?: never
+    }
+    /**
+     * One conversion, with its timeline
+     * @description Poll this while the conversion is in progress. It also moves waiting work along.
+     */
+    get: operations['getConversion']
+    put?: never
+    post?: never
+    delete?: never
+    options?: never
+    head?: never
+    patch?: never
+    trace?: never
+  }
   '/api/ops/v1/users': {
     parameters: {
       query?: never
@@ -395,6 +436,11 @@ export interface components {
      * @enum {string}
      */
     OrderGroup: 'open' | 'done' | 'closed'
+    /**
+     * @description `mint` turns dollars into ACUSD. `burn` turns ACUSD into dollars.
+     * @enum {string}
+     */
+    ConversionDirection: 'mint' | 'burn'
     /** @description A problem document (RFC 9457) with a stable code. */
     Problem: {
       /** @description Always about:blank. */
@@ -443,6 +489,7 @@ export interface components {
         | 'ORDER_INSUFFICIENT_SHARES'
         | 'ORDER_NOT_OPEN'
         | 'PRICE_UNAVAILABLE'
+        | 'CONVERSION_INSUFFICIENT_FUNDS'
       /** @description What went wrong, for a person to read. */
       detail?: string
       requestId?: string
@@ -648,6 +695,47 @@ export interface components {
        */
       tone: 'done' | 'current' | 'upcoming' | 'failed' | 'attention'
     }
+    Conversion: {
+      /** Format: uuid */
+      id: string
+      direction: components['schemas']['ConversionDirection']
+      /**
+       * @description What it takes.
+       * @enum {string}
+       */
+      from: 'USD' | 'ACUSD'
+      /**
+       * @description What it gives.
+       * @enum {string}
+       */
+      to: 'USD' | 'ACUSD'
+      /** @description In dollars. */
+      usdAmount: components['schemas']['Amount']
+      /** @description The same amount in ACUSD, with its six decimals. */
+      acusdAmount: components['schemas']['Amount']
+      state: components['schemas']['ConversionState']
+      displayState: components['schemas']['ConversionDisplayState']
+      /** @description Why it failed, as a stable code. */
+      reasonCode: string | null
+      /** @description The same, in a sentence for the customer. */
+      reason: string | null
+      /** Format: date-time */
+      createdAt: string
+      /** Format: date-time */
+      updatedAt: string
+      /** @description Goes up by one every time the record changes. Send it back as `expectedVersion` when you act on the record. */
+      version: number
+    }
+    /**
+     * @description `locked`: what it takes is set aside. `submitted`: the issuer accepted it and the chain has not confirmed it. `confirmed` and `failed` are final.
+     * @enum {string}
+     */
+    ConversionState: 'locked' | 'submitted' | 'confirmed' | 'failed'
+    /**
+     * @description What to tell the customer.
+     * @enum {string}
+     */
+    ConversionDisplayState: 'in_progress' | 'confirmed' | 'failed'
     UserWithRoles: {
       id: string
       name: string
@@ -1927,6 +2015,345 @@ export interface operations {
        *     `ORDER_NOT_OPEN`: The order has already ended.
        */
       409: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/problem+json': components['schemas']['Problem']
+        }
+      }
+      /** @description `VALIDATION_FAILED`: A field is missing or wrong. `errors` says which. */
+      422: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/problem+json': components['schemas']['Problem']
+        }
+      }
+      /** @description `RATE_LIMITED`: Too many requests. `Retry-After` says when to try again. */
+      429: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/problem+json': components['schemas']['Problem']
+        }
+      }
+      /** @description `INTERNAL_ERROR`: Something went wrong on the server. */
+      500: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/problem+json': components['schemas']['Problem']
+        }
+      }
+      /**
+       * @description `DATABASE_NOT_CONFIGURED`: This deployment has no database yet.
+       *
+       *     `SERVICE_UNAVAILABLE`: The database cannot be reached.
+       *
+       *     `AUTH_NOT_CONFIGURED`: The selected auth provider is not wired.
+       */
+      503: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/problem+json': components['schemas']['Problem']
+        }
+      }
+    }
+  }
+  listConversions: {
+    parameters: {
+      query?: {
+        /** @description The `nextCursor` of the page before. */
+        cursor?: string
+        /** @description Conversions per page, up to 100. 20 by default. */
+        limit?: number
+      }
+      header?: never
+      path?: never
+      cookie?: never
+    }
+    requestBody?: never
+    responses: {
+      /** @description A page of conversions. */
+      200: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': {
+            conversions: components['schemas']['Conversion'][]
+            /** @description Where the next page starts. Null on the last page. */
+            nextCursor: string | null
+          }
+        }
+      }
+      /** @description `UNAUTHENTICATED`: There is no session, or it has ended. */
+      401: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/problem+json': components['schemas']['Problem']
+        }
+      }
+      /** @description `CUSTOMER_REQUIRED`: The signed-in user has no customer record, as with a member of staff. */
+      403: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/problem+json': components['schemas']['Problem']
+        }
+      }
+      /** @description `VALIDATION_FAILED`: A field is missing or wrong. `errors` says which. */
+      422: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/problem+json': components['schemas']['Problem']
+        }
+      }
+      /** @description `RATE_LIMITED`: Too many requests. `Retry-After` says when to try again. */
+      429: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/problem+json': components['schemas']['Problem']
+        }
+      }
+      /** @description `INTERNAL_ERROR`: Something went wrong on the server. */
+      500: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/problem+json': components['schemas']['Problem']
+        }
+      }
+      /**
+       * @description `DATABASE_NOT_CONFIGURED`: This deployment has no database yet.
+       *
+       *     `SERVICE_UNAVAILABLE`: The database cannot be reached.
+       *
+       *     `AUTH_NOT_CONFIGURED`: The selected auth provider is not wired.
+       */
+      503: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/problem+json': components['schemas']['Problem']
+        }
+      }
+    }
+  }
+  createConversion: {
+    parameters: {
+      query?: never
+      header: {
+        /** @description A version 4 or version 7 UUID made by the client for this request. Sending the same request again with the same key returns the first result instead of running the work twice. */
+        'Idempotency-Key': string
+      }
+      path?: never
+      cookie?: never
+    }
+    requestBody: {
+      content: {
+        'application/json': {
+          direction: components['schemas']['ConversionDirection']
+          /**
+           * @description The dollar amount, with at most two decimals, for both directions: ACUSD converts one to one. From $1.00 to $100000.00.
+           * @example 250.00
+           */
+          amount: string
+        }
+      }
+    }
+    responses: {
+      /** @description The conversion was requested, and what it takes is set aside. */
+      201: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': {
+            conversion: components['schemas']['Conversion']
+          }
+        }
+      }
+      /**
+       * @description `INVALID_JSON`: The body is not valid JSON.
+       *
+       *     `IDEMPOTENCY_KEY_REQUIRED`: The Idempotency-Key header is missing.
+       *
+       *     `IDEMPOTENCY_KEY_INVALID`: The Idempotency-Key is not a version 4 or 7 UUID.
+       */
+      400: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/problem+json': components['schemas']['Problem']
+        }
+      }
+      /** @description `UNAUTHENTICATED`: There is no session, or it has ended. */
+      401: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/problem+json': components['schemas']['Problem']
+        }
+      }
+      /**
+       * @description `CROSS_SITE_REQUEST`: A browser sent this write from another site.
+       *
+       *     `CUSTOMER_REQUIRED`: The signed-in user has no customer record, as with a member of staff.
+       *
+       *     `ACCOUNT_CLOSED`: This account is closed.
+       *
+       *     `ACCOUNT_RESTRICTED`: Your account is restricted for now. Contact support to learn more.
+       *
+       *     `IDENTITY_NOT_VERIFIED`: Verify your identity first. Until then you cannot move money.
+       */
+      403: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/problem+json': components['schemas']['Problem']
+        }
+      }
+      /**
+       * @description `IDEMPOTENCY_CONFLICT`: The key was used for a different request.
+       *
+       *     `IDEMPOTENCY_IN_PROGRESS`: The first request with this key is still running.
+       *
+       *     `IDEMPOTENCY_RESOURCE_CLOSED`: The stored result is for a record that has since failed or been cancelled.
+       *
+       *     `CONVERSION_INSUFFICIENT_FUNDS`: The customer does not have that much available of what the conversion takes.
+       */
+      409: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/problem+json': components['schemas']['Problem']
+        }
+      }
+      /** @description `PAYLOAD_TOO_LARGE`: The body is larger than 64 KiB. */
+      413: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/problem+json': components['schemas']['Problem']
+        }
+      }
+      /** @description `UNSUPPORTED_MEDIA_TYPE`: The body is not application/json. */
+      415: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/problem+json': components['schemas']['Problem']
+        }
+      }
+      /** @description `VALIDATION_FAILED`: A field is missing or wrong. `errors` says which. */
+      422: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/problem+json': components['schemas']['Problem']
+        }
+      }
+      /** @description `RATE_LIMITED`: Too many requests. `Retry-After` says when to try again. */
+      429: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/problem+json': components['schemas']['Problem']
+        }
+      }
+      /** @description `INTERNAL_ERROR`: Something went wrong on the server. */
+      500: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/problem+json': components['schemas']['Problem']
+        }
+      }
+      /**
+       * @description `DATABASE_NOT_CONFIGURED`: This deployment has no database yet.
+       *
+       *     `SERVICE_UNAVAILABLE`: The database cannot be reached.
+       *
+       *     `AUTH_NOT_CONFIGURED`: The selected auth provider is not wired.
+       */
+      503: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/problem+json': components['schemas']['Problem']
+        }
+      }
+    }
+  }
+  getConversion: {
+    parameters: {
+      query?: never
+      header?: never
+      path: {
+        conversionId: string
+      }
+      cookie?: never
+    }
+    requestBody?: never
+    responses: {
+      /** @description The conversion. */
+      200: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': {
+            conversion: components['schemas']['Conversion']
+            timeline: components['schemas']['TimelineEntry'][]
+          }
+        }
+      }
+      /** @description `UNAUTHENTICATED`: There is no session, or it has ended. */
+      401: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/problem+json': components['schemas']['Problem']
+        }
+      }
+      /** @description `CUSTOMER_REQUIRED`: The signed-in user has no customer record, as with a member of staff. */
+      403: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/problem+json': components['schemas']['Problem']
+        }
+      }
+      /** @description `NOT_FOUND`: The customer has no conversion with this id. */
+      404: {
         headers: {
           [name: string]: unknown
         }

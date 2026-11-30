@@ -1,3 +1,4 @@
+import { CONVERSION_ERROR_CODES } from '~domain/conversions/conversion'
 import { CUSTOMER_STATUS_ERROR_CODES } from '~domain/customers/status-change'
 import { INELIGIBLE_REASONS } from '~domain/eligibility/capabilities'
 import { IDEMPOTENCY_ERROR_CODES } from '~domain/idempotency/outcome'
@@ -57,6 +58,7 @@ export const PROBLEM_CODES = [
   'ROLE_CHANGE_OWN_ADMIN',
   ...Object.values(ORDER_ERROR_CODES),
   ...Object.values(MARKET_ERROR_CODES),
+  ...Object.values(CONVERSION_ERROR_CODES),
 ] as const
 export type ProblemCode = (typeof PROBLEM_CODES)[number]
 

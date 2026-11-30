@@ -3,6 +3,11 @@ import 'server-only'
 import type { RouteContract } from '../contract'
 import { listBalancesContract } from './balances'
 import {
+  createConversionContract,
+  getConversionContract,
+  listConversionsContract,
+} from './conversions'
+import {
   runCronDailyContract,
   runCronDailyGetContract,
   runCronTickContract,
@@ -28,6 +33,7 @@ import {
 } from './system'
 
 export * from './balances'
+export * from './conversions'
 export * from './cron'
 export * from './market'
 export * from './me'
@@ -57,6 +63,9 @@ export const contracts: readonly RouteContract[] = [
   listOrdersContract,
   getOrderContract,
   cancelOrderContract,
+  createConversionContract,
+  listConversionsContract,
+  getConversionContract,
   listUsersContract,
   assignRolesContract,
   runCronTickContract,

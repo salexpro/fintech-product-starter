@@ -1,0 +1,238 @@
+import 'server-only'
+
+import { eq } from 'drizzle-orm'
+
+import {
+  CONVERSION_REASONS,
+  conversionMachine,
+  conversionPollDelayMs,
+  type ConversionDirection,
+} from '~domain/conversions/conversion'
+import type { Journal } from '~domain/ledger/journal'
+import {
+  burnConfirmed,
+  burnLocked,
+  burnReserved,
+  burnSubmitted,
+  mintConfirmed,
+  mintLocked,
+  mintReserved,
+  mintSubmitted,
+  type ConversionInput,
+  type Template,
+} from '~domain/ledger/templates'
+import { writeAudit } from '~server/audit/write'
+import type { Tx } from '~server/db/client'
+import { conversions } from '~server/db/schema'
+import { getRouteRuntime } from '~server/http/runtime'
+import { post } from '~server/ledger/post'
+import type { OutboxEvent } from '~server/outbox/handlers'
+import { classifyProviderError } from '~server/providers/errors'
+import { issuerProvider } from '~server/providers/issuer'
+import { recordTransition } from '~server/transitions/record'
+
+import { CONVERSION_AGGREGATE } from './events'
+import { lockConversion, type Conversion } from './store'
+
+/**
+ * The outbox handlers that move a conversion along.
+ *
+ * The ledger has four steps, and the record three states that are not
+ * final. Reserve and submit are posted together, in the transaction
+ * that takes in the issuer's acceptance, so no commit leaves a
+ * conversion with one and not the other. Until the issuer accepts, the
+ * customer's money stays locked and shows in their balances.
+ */
+
+const SYSTEM = { type: 'system' } as const
+
+type Steps = Record<
+  'locked' | 'reserved' | 'submitted' | 'confirmed',
+  Template<ConversionInput>
+>
+
+const STEPS: Record<ConversionDirection, Steps> = {
+  mint: {
+    locked: mintLocked,
+    reserved: mintReserved,
+    submitted: mintSubmitted,
+    confirmed: mintConfirmed,
+  },
+  burn: {
+    locked: burnLocked,
+    reserved: burnReserved,
+    submitted: burnSubmitted,
+    confirmed: burnConfirmed,
+  },
+}
+
+const inputOf = (conversion: Conversion): ConversionInput => ({
+  conversionId: conversion.id,
+  customerId: conversion.customerId,
+  usdAmount: conversion.usdAmount,
+})
+
+/**
+ * The journals of reserve and submit, in the order they are posted.
+ * Always posted together, in one transaction.
+ */
+export function reservedAndSubmitted(conversion: Conversion): Journal[] {
+  const steps = STEPS[conversion.direction]
+  const input = inputOf(conversion)
+  return [steps.reserved(input), steps.submitted(input)]
+}
+
+/**
+ * Fails a conversion: reverts every step it posted, last one first,
+ * and writes the failed state with its transition and an audit row.
+ */
+async function fail(
+  tx: Tx,
+  conversion: Conversion,
+  reason: string,
+  detail: Record<string, unknown> = {}
+) {
+  conversionMachine.assertTransition(conversion.state, 'failed')
+  const steps = STEPS[conversion.direction]
+  const input = inputOf(conversion)
+  const undo =
+    conversion.state === 'submitted'
+      ? [steps.submitted, steps.reserved, steps.locked]
+      : [steps.locked]
+  for (const step of undo) await post(tx, step.revert(input))
+
+  await tx
+    .update(conversions)
+    .set({ state: 'failed', reasonCode: reason, nextAttemptAt: null })
+    .where(eq(conversions.id, conversion.id))
+  await recordTransition(tx, {
+    aggregateType: CONVERSION_AGGREGATE,
+    aggregateId: conversion.id,
+    from: conversion.state,
+    to: 'failed',
+    reason,
+    detail: { ...detail, reverted: undo.map((step) => step.kind) },
+    actor: SYSTEM,
+  })
+  await writeAudit(tx, {
+    actor: SYSTEM,
+    trigger: 'system',
+    action: 'conversions.conversion.failed',
+    entity: { type: 'conversion', id: conversion.id },
+    before: { state: conversion.state },
+    after: { state: 'failed', reason },
+  })
+}
+
+/**
+ * `conversion.created`: sends the conversion to the issuer, with the
+ * event id as the issuer's idempotency key.
+ *
+ * - Accepted: reserve and submit are posted together, and the
+ *   conversion is `submitted`.
+ * - A failure worth another try is thrown for the outbox to retry. The
+ *   money stays locked meanwhile.
+ * - A final refusal fails the conversion and undoes the lock.
+ */
+export async function submitConversion(
+  tx: Tx,
+  event: OutboxEvent
+): Promise<void> {
+  const conversion = await lockConversion(tx, event.aggregateId)
+  if (!conversion || conversion.state !== 'locked') return
+  conversionMachine.assertTransition(conversion.state, 'submitted')
+  const now = getRouteRuntime().now()
+  const issuer = issuerProvider.get()
+  const request = {
+    key: event.eventId,
+    conversionId: conversion.id,
+    usdAmount: conversion.usdAmount,
+    now,
+  }
+
+  let ref: string
+  try {
+    ;({ ref } = await (conversion.direction === 'mint'
+      ? issuer.mint(request)
+      : issuer.burn(request)))
+  } catch (error) {
+    const failure = classifyProviderError(error)
+    if (failure.retryable) throw error
+    return fail(tx, conversion, failure.code, { message: failure.message })
+  }
+
+  for (const journal of reservedAndSubmitted(conversion)) {
+    await post(tx, journal)
+  }
+  await tx
+    .update(conversions)
+    .set({
+      state: 'submitted',
+      providerRef: ref,
+      attempt: 0,
+      nextAttemptAt: new Date(now.getTime() + conversionPollDelayMs(1)),
+    })
+    .where(eq(conversions.id, conversion.id))
+  await recordTransition(tx, {
+    aggregateType: CONVERSION_AGGREGATE,
+    aggregateId: conversion.id,
+    from: 'locked',
+    to: 'submitted',
+    detail: { providerRef: ref },
+    actor: SYSTEM,
+  })
+}
+
+/**
+ * `conversion.poll`: asks the issuer where a submitted conversion
+ * stands. Confirmed posts the last step. Failed reverts submit,
+ * reserve and lock. Pending changes nothing. Every error is thrown:
+ * the issuer holds the request, so this side never gives up on it.
+ */
+export async function pollConversion(
+  tx: Tx,
+  event: OutboxEvent
+): Promise<void> {
+  const conversion = await lockConversion(tx, event.aggregateId)
+  if (
+    !conversion ||
+    conversion.state !== 'submitted' ||
+    !conversion.providerRef
+  ) {
+    return
+  }
+  const answer = await issuerProvider
+    .get()
+    .status(conversion.providerRef, getRouteRuntime().now())
+
+  if (answer.status === 'pending') return
+  if (answer.status === 'failed') {
+    return fail(
+      tx,
+      conversion,
+      answer.reason ?? CONVERSION_REASONS.chain_failed
+    )
+  }
+
+  conversionMachine.assertTransition(conversion.state, 'confirmed')
+  await post(tx, STEPS[conversion.direction].confirmed(inputOf(conversion)))
+  await tx
+    .update(conversions)
+    .set({ state: 'confirmed', nextAttemptAt: null })
+    .where(eq(conversions.id, conversion.id))
+  await recordTransition(tx, {
+    aggregateType: CONVERSION_AGGREGATE,
+    aggregateId: conversion.id,
+    from: 'submitted',
+    to: 'confirmed',
+    actor: SYSTEM,
+  })
+  await writeAudit(tx, {
+    actor: SYSTEM,
+    trigger: 'system',
+    action: 'conversions.conversion.confirmed',
+    entity: { type: 'conversion', id: conversion.id },
+    before: { state: 'submitted' },
+    after: { state: 'confirmed' },
+  })
+}

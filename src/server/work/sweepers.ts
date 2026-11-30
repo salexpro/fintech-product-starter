@@ -1,5 +1,6 @@
 import 'server-only'
 
+import { conversionSweeper } from '~server/conversions/sweeper'
 import type { Db } from '~server/db/client'
 import { orderSweeper } from '~server/orders/sweeper'
 
@@ -105,4 +106,6 @@ export function createSweeperRegistry(): SweeperRegistry {
  *
  * There are none yet. They arrive with the flows.
  */
-export const sweepers = createSweeperRegistry().register(orderSweeper)
+export const sweepers = createSweeperRegistry()
+  .register(orderSweeper)
+  .register(conversionSweeper)
