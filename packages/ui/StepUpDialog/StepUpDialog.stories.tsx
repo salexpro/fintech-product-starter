@@ -97,3 +97,9 @@ export const WrongCode: Story = {
     />
   ),
 }
+
+/** On a 320 px phone: all six boxes fit, and nothing scrolls sideways. */
+export const SmallPhone: Story = {
+  args: { state: 'ready' },
+  globals: { viewport: { value: 'smallMobile', isRotated: false } },
+}
