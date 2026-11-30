@@ -1020,7 +1020,7 @@
             }
           },
           "409": {
-            "description": "`IDEMPOTENCY_CONFLICT`: The key was used for a different request.\n\n`IDEMPOTENCY_IN_PROGRESS`: The first request with this key is still running.\n\n`ONBOARDING_ALREADY_VERIFIED`: The identity of the caller is verified already.\n\n`ONBOARDING_LOCKED`: The application is with the provider or a reviewer, and cannot change until it comes back.\n\n`ONBOARDING_CLOSED`: The last application was declined for good, so no new one is taken.",
+            "description": "`IDEMPOTENCY_CONFLICT`: The key was used before: for a different request, or for one whose answer is no longer kept. Use a new key.\n\n`IDEMPOTENCY_IN_PROGRESS`: The first request with this key is still running.\n\n`ONBOARDING_ALREADY_VERIFIED`: The identity of the caller is verified already.\n\n`ONBOARDING_LOCKED`: The application is with the provider or a reviewer, and cannot change until it comes back.\n\n`ONBOARDING_CLOSED`: The last application was declined for good, so no new one is taken.",
             "content": {
               "application/problem+json": {
                 "schema": {
@@ -1173,7 +1173,7 @@
             }
           },
           "409": {
-            "description": "`IDEMPOTENCY_CONFLICT`: The key was used for a different request.\n\n`IDEMPOTENCY_IN_PROGRESS`: The first request with this key is still running.\n\n`IDEMPOTENCY_RESOURCE_CLOSED`: The stored result is for a record that has since failed or been cancelled.\n\n`ONBOARDING_ALREADY_VERIFIED`: The identity of the caller is verified already.\n\n`ONBOARDING_LOCKED`: The application is with the provider or a reviewer, and cannot change until it comes back.\n\n`ONBOARDING_CLOSED`: The last application was declined for good, so no new one is taken.",
+            "description": "`IDEMPOTENCY_CONFLICT`: The key was used before: for a different request, or for one whose answer is no longer kept. Use a new key.\n\n`IDEMPOTENCY_IN_PROGRESS`: The first request with this key is still running.\n\n`IDEMPOTENCY_RESOURCE_CLOSED`: The stored result is for a record that has since failed or been cancelled.\n\n`ONBOARDING_ALREADY_VERIFIED`: The identity of the caller is verified already.\n\n`ONBOARDING_LOCKED`: The application is with the provider or a reviewer, and cannot change until it comes back.\n\n`ONBOARDING_CLOSED`: The last application was declined for good, so no new one is taken.",
             "content": {
               "application/problem+json": {
                 "schema": {
@@ -1361,7 +1361,7 @@
             }
           },
           "409": {
-            "description": "`IDEMPOTENCY_CONFLICT`: The key was used for a different request.\n\n`IDEMPOTENCY_IN_PROGRESS`: The first request with this key is still running.\n\n`KYC_CHECK_NOT_OPEN`: The check has a pick already, or has run out of time.",
+            "description": "`IDEMPOTENCY_CONFLICT`: The key was used before: for a different request, or for one whose answer is no longer kept. Use a new key.\n\n`IDEMPOTENCY_IN_PROGRESS`: The first request with this key is still running.\n\n`KYC_CHECK_NOT_OPEN`: The check has a pick already, or has run out of time.",
             "content": {
               "application/problem+json": {
                 "schema": {
@@ -2096,7 +2096,7 @@
             }
           },
           "409": {
-            "description": "`IDEMPOTENCY_CONFLICT`: The key was used for a different request.\n\n`IDEMPOTENCY_IN_PROGRESS`: The first request with this key is still running.\n\n`STALE_RECORD`: The record changed since it was loaded. Nothing was changed. Load it again and decide again.\n\n`KYC_APPLICATION_NOT_IN_REVIEW`: The application is not waiting for a reviewer.",
+            "description": "`IDEMPOTENCY_CONFLICT`: The key was used before: for a different request, or for one whose answer is no longer kept. Use a new key.\n\n`IDEMPOTENCY_IN_PROGRESS`: The first request with this key is still running.\n\n`STALE_RECORD`: The record changed since it was loaded. Nothing was changed. Load it again and decide again.\n\n`KYC_APPLICATION_NOT_IN_REVIEW`: The application is not waiting for a reviewer.",
             "content": {
               "application/problem+json": {
                 "schema": {
