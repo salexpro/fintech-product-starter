@@ -12,10 +12,9 @@ import {
 import {
   depositInitiated,
   depositSettled,
+  mintAccepted,
   mintConfirmed,
   mintLocked,
-  mintReserved,
-  mintSubmitted,
 } from '~domain/ledger/templates'
 import { IDEMPOTENCY_KEY_HEADER } from '~lib/api/idempotency'
 import type { Problem } from '~lib/api/problem'
@@ -261,8 +260,7 @@ async function fundAcusdFor(who: Person, cents: bigint) {
       depositInitiated(deposit),
       depositSettled(deposit),
       mintLocked(mint),
-      mintReserved(mint),
-      mintSubmitted(mint),
+      ...mintAccepted(mint),
       mintConfirmed(mint),
     ]) {
       await post(tx, journal)

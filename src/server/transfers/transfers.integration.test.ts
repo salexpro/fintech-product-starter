@@ -14,10 +14,9 @@ import { customerAccountCode } from '~domain/ledger/accounts'
 import {
   depositInitiated,
   depositSettled,
+  mintAccepted,
   mintConfirmed,
   mintLocked,
-  mintReserved,
-  mintSubmitted,
 } from '~domain/ledger/templates'
 import { DEFAULT_MAX_ATTEMPTS } from '~domain/outbox/events'
 import { failureCodeOf } from '~domain/transfers/failure'
@@ -856,8 +855,7 @@ async function fundAcusd(customerId: string, cents: bigint) {
       depositInitiated(deposit),
       depositSettled(deposit),
       mintLocked(mint),
-      mintReserved(mint),
-      mintSubmitted(mint),
+      ...mintAccepted(mint),
       mintConfirmed(mint),
     ]) {
       await post(tx, journal)
