@@ -60,11 +60,30 @@ export class MockStoreError extends Error {
 
 type Row = typeof mockProviderRecords.$inferSelect
 
+/**
+ * Refuses a text Postgres cannot store: one with a NUL character, or
+ * one that is not well formed, as a text cut through the middle of an
+ * emoji is. Postgres answers either with an error of its own, in jsonb
+ * and in a text column alike.
+ */
+function assertStorableText(text: string, what: string): void {
+  if (text.includes('\u0000')) {
+    throw new MockStoreError(`${what} holds a NUL character`)
+  }
+  if (!text.isWellFormed()) {
+    throw new MockStoreError(
+      `${what} is not well formed: it holds half of a surrogate pair`
+    )
+  }
+}
+
 /** What goes in a jsonb column and comes back the same. */
 function assertPlainJson(value: unknown, path: string): void {
   if (value === null) return
   switch (typeof value) {
     case 'string':
+      assertStorableText(value, path)
+      return
     case 'boolean':
       return
     case 'number':
@@ -80,7 +99,9 @@ function assertPlainJson(value: unknown, path: string): void {
       if (Object.getPrototypeOf(value) === Object.prototype) {
         for (const [key, item] of Object.entries(value)) {
           // Left out by JSON, as an optional field that was not given
-          if (item !== undefined) assertPlainJson(item, `${path}.${key}`)
+          if (item === undefined) continue
+          assertStorableText(key, `A key in ${path}`)
+          assertPlainJson(item, `${path}.${key}`)
         }
         return
       }
@@ -125,7 +146,10 @@ function assertPlainJson(value: unknown, path: string): void {
  *
  * `data` is plain JSON: an amount as a decimal string, a time as an ISO
  * string. Anything else is refused, because it would not come back as
- * it went in.
+ * it went in. So is a text Postgres cannot store, with a NUL character
+ * or half of a surrogate pair, in the data, a key, the reference or the
+ * idempotency key: the caller gets a MockStoreError, not a database
+ * error.
  */
 export function mockStore<Data extends object>(
   kind: ProviderKind,
@@ -157,6 +181,10 @@ export function mockStore<Data extends object>(
         throw new MockStoreError(
           `${kind}: an idempotency key is not empty. Leave it out instead.`
         )
+      }
+      assertStorableText(reference, `${kind}: the reference`)
+      if (idempotencyKey !== undefined) {
+        assertStorableText(idempotencyKey, `${kind}: the idempotency key`)
       }
       assertPlainJson(data, 'data')
 
@@ -190,6 +218,10 @@ export function mockStore<Data extends object>(
     },
 
     async get(reference) {
+      // Nothing can be stored under a reference Postgres cannot hold
+      if (reference.includes('\u0000') || !reference.isWellFormed()) {
+        return null
+      }
       const [row] = await db()
         .select()
         .from(table)
@@ -198,6 +230,7 @@ export function mockStore<Data extends object>(
     },
 
     async update(reference, patch) {
+      assertStorableText(reference, `${kind}: the reference`)
       assertPlainJson(patch, 'patch')
       // Merged in the statement, so two updates of different fields at
       // the same moment both land

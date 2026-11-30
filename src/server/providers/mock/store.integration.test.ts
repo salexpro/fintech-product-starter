@@ -271,6 +271,54 @@ describe('mockStore', () => {
     await expect(attempt).rejects.toThrow(`${path} is not plain JSON`)
   })
 
+  it.each<[string, object, string]>([
+    ['a NUL character in a text', { note: 'bad\u0000input' }, 'data.note'],
+    ['half of a surrogate pair', { note: 'cut \ud83d' }, 'data.note'],
+    ['a NUL character in a key', { 'odd\u0000key': 'x' }, 'data'],
+    ['half of a surrogate pair in a key', { '\ude00': 'x' }, 'data'],
+    [
+      'one deep in a list',
+      { legs: [{ memo: 'a\u0000' }] },
+      'data.legs[0].memo',
+    ],
+  ])(
+    'refuses %s with its own error, not one from the database',
+    async (_, data, path) => {
+      const store = mockStore<object>('rails', { db: () => t.db })
+      const attempt = store.create({ reference: unique('mock_tr'), data })
+      await expect(attempt).rejects.toBeInstanceOf(MockStoreError)
+      await expect(attempt).rejects.toThrow(path)
+      await expect(attempt).rejects.toThrow(/NUL character|not well formed/)
+    }
+  )
+
+  it('refuses such text in a patch, a reference or a key, and stores nothing', async () => {
+    const store = railsStore()
+    const reference = unique('mock_tr')
+    await store.create({ reference, data: accepted() })
+
+    await expect(
+      store.update(reference, { note: 'bad\u0000input' })
+    ).rejects.toBeInstanceOf(MockStoreError)
+    await expect(
+      store.create({ reference: 'mock\u0000tr', data: accepted() })
+    ).rejects.toBeInstanceOf(MockStoreError)
+    await expect(
+      store.create({
+        reference: unique('mock_tr'),
+        idempotencyKey: 'key \ud83d',
+        data: accepted(),
+      })
+    ).rejects.toBeInstanceOf(MockStoreError)
+    expect((await store.get(reference))?.data).toEqual(accepted())
+
+    // Nothing can be stored under such a reference, so nothing is found
+    expect(await store.get('mock\u0000tr')).toBeNull()
+    await expect(
+      store.update('mock\u0000tr', { status: 'settled' })
+    ).rejects.toBeInstanceOf(MockStoreError)
+  })
+
   it('leaves out a field that is undefined, in a record and in a patch', async () => {
     const store = railsStore()
     const reference = unique('mock_tr')
