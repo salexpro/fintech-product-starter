@@ -1,5 +1,6 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import {
+  act,
   configure,
   render,
   screen,
@@ -151,13 +152,14 @@ function renderDetail(hold: Hold, viewer: Me = me(['ops_reviewer'])) {
   client.setQueryData(meQueryKey, viewer)
   client.setQueryData(holdQueryOptions(HOLD_ID).queryKey, hold)
   // As in the app: one live region around the screen, always mounted
-  return render(
+  const rendered = render(
     <QueryClientProvider client={client}>
       <LiveRegion>
         <HoldDetail holdId={HOLD_ID} />
       </LiveRegion>
     </QueryClientProvider>
   )
+  return { ...rendered, client }
 }
 
 /** The one region the screen speaks through. */
@@ -572,5 +574,28 @@ describe('HoldDetail: what a person hears, and where focus goes', () => {
       expect(liveRegion()).toHaveTextContent(/Check it, then decide again/)
     )
     await waitFor(() => expect(rejectButton()).toHaveFocus())
+  })
+})
+
+describe('HoldDetail: a load that fails', () => {
+  it('keeps a loaded hold on screen when loading it again fails', async () => {
+    fetchMock.mockImplementation(async () =>
+      problem(500, 'INTERNAL_ERROR', 'Something went wrong on our side.')
+    )
+    const { client } = renderDetail(openHold)
+
+    await act(() =>
+      client.refetchQueries({ queryKey: holdQueryOptions(HOLD_ID).queryKey })
+    )
+
+    expect(
+      await screen.findByText(
+        'This hold could not be loaded again. It is shown as it was when it last loaded.'
+      )
+    ).toBeVisible()
+    expect(screen.getByRole('heading', { level: 1 })).toHaveTextContent(
+      'Withdrawal of $250.66'
+    )
+    expect(screen.queryByText('The hold did not load')).toBeNull()
   })
 })

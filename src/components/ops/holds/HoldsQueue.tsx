@@ -17,6 +17,7 @@ import {
   useFocusAfter,
 } from '@acme/ui'
 import { errorMessage } from '~lib/api/errors'
+import { showsLoadError } from '~lib/api/polling'
 
 import {
   amountDisplayOf,
@@ -112,102 +113,110 @@ function HoldsList({ view }: { view: View }) {
   }
 
   return (
-    <ContentState
-      status={
-        holds.isPending
-          ? 'loading'
-          : holds.isError
-            ? 'error'
-            : rows.length === 0
-              ? 'empty'
-              : 'ready'
-      }
-      minHeight="12rem"
-      loadingLabel="Loading holds"
-      loading={
-        <div className="flex flex-col gap-3 p-4">
-          {Array.from({ length: 4 }, (_, index) => (
-            <Skeleton key={index} className="h-10 w-full" />
-          ))}
-        </div>
-      }
-      error={{
-        title: 'The holds did not load',
-        description: errorMessage(holds.error, 'Try again in a moment.'),
-        onRetry: () => void holds.refetch(),
-      }}
-      empty={empty}
-    >
-      <div className="relative overflow-x-auto">
-        <table className="w-full min-w-xl border-collapse text-body-sm">
-          <caption className="sr-only">{caption}</caption>
-          <thead>
-            <tr className="border-b border-border">
-              <th scope="col" className={heading}>
-                Amount
-              </th>
-              <th scope="col" className={heading}>
-                Why
-              </th>
-              <th scope="col" className={heading}>
-                {view === 'open' ? 'Waiting since' : 'Decided'}
-              </th>
-              <th scope="col" className={heading}>
-                State
-              </th>
-            </tr>
-          </thead>
-          <tbody ref={body}>
-            {rows.map((hold) => {
-              const pill = HOLD_STATE_PILLS[hold.state]
-              return (
-                <tr
-                  key={hold.id}
-                  className="border-b border-border last:border-b-0"
-                >
-                  <th scope="row" className={`${cell} text-left font-normal`}>
-                    <Link
-                      href={`/ops/holds/${hold.id}`}
-                      className="rounded-control font-medium text-fg underline-offset-4 outline-none hover:underline focus-visible:ring-2 focus-visible:ring-ring"
-                    >
-                      <AmountDisplay
-                        value={hold.amount}
-                        {...amountDisplayOf(hold.asset)}
-                      />
-                    </Link>
-                    <span className="block text-fg-muted">
-                      {DIRECTION_LABELS[hold.direction]}
-                    </span>
-                  </th>
-                  <td className={cell}>{hold.reasonLabel}</td>
-                  <td className={`${cell} whitespace-nowrap text-fg-muted`}>
-                    {formatTime(
-                      view === 'open'
-                        ? hold.openedAt
-                        : (hold.decidedAt ?? hold.openedAt)
-                    )}
-                  </td>
-                  <td className={cell}>
-                    <StatusPill status={pill.status} label={pill.label} />
-                  </td>
-                </tr>
-              )
-            })}
-          </tbody>
-        </table>
-      </div>
-      {holds.hasNextPage && (
-        <div className="border-t border-border p-4">
-          <Button
-            variant="outline"
-            size="sm"
-            loading={holds.isFetchingNextPage}
-            onClick={() => void showMore()}
-          >
-            Show more
-          </Button>
-        </div>
+    <>
+      {/* A load that failed with holds on screen keeps them */}
+      {holds.isError && holds.data && (
+        <p className="px-4 pb-2 text-body-sm text-fg-muted">
+          The holds could not be loaded again. These are the ones loaded before.
+        </p>
       )}
-    </ContentState>
+      <ContentState
+        status={
+          holds.isPending
+            ? 'loading'
+            : showsLoadError(holds)
+              ? 'error'
+              : rows.length === 0
+                ? 'empty'
+                : 'ready'
+        }
+        minHeight="12rem"
+        loadingLabel="Loading holds"
+        loading={
+          <div className="flex flex-col gap-3 p-4">
+            {Array.from({ length: 4 }, (_, index) => (
+              <Skeleton key={index} className="h-10 w-full" />
+            ))}
+          </div>
+        }
+        error={{
+          title: 'The holds did not load',
+          description: errorMessage(holds.error, 'Try again in a moment.'),
+          onRetry: () => void holds.refetch(),
+        }}
+        empty={empty}
+      >
+        <div className="relative overflow-x-auto">
+          <table className="w-full min-w-xl border-collapse text-body-sm">
+            <caption className="sr-only">{caption}</caption>
+            <thead>
+              <tr className="border-b border-border">
+                <th scope="col" className={heading}>
+                  Amount
+                </th>
+                <th scope="col" className={heading}>
+                  Why
+                </th>
+                <th scope="col" className={heading}>
+                  {view === 'open' ? 'Waiting since' : 'Decided'}
+                </th>
+                <th scope="col" className={heading}>
+                  State
+                </th>
+              </tr>
+            </thead>
+            <tbody ref={body}>
+              {rows.map((hold) => {
+                const pill = HOLD_STATE_PILLS[hold.state]
+                return (
+                  <tr
+                    key={hold.id}
+                    className="border-b border-border last:border-b-0"
+                  >
+                    <th scope="row" className={`${cell} text-left font-normal`}>
+                      <Link
+                        href={`/ops/holds/${hold.id}`}
+                        className="rounded-control font-medium text-fg underline-offset-4 outline-none hover:underline focus-visible:ring-2 focus-visible:ring-ring"
+                      >
+                        <AmountDisplay
+                          value={hold.amount}
+                          {...amountDisplayOf(hold.asset)}
+                        />
+                      </Link>
+                      <span className="block text-fg-muted">
+                        {DIRECTION_LABELS[hold.direction]}
+                      </span>
+                    </th>
+                    <td className={cell}>{hold.reasonLabel}</td>
+                    <td className={`${cell} whitespace-nowrap text-fg-muted`}>
+                      {formatTime(
+                        view === 'open'
+                          ? hold.openedAt
+                          : (hold.decidedAt ?? hold.openedAt)
+                      )}
+                    </td>
+                    <td className={cell}>
+                      <StatusPill status={pill.status} label={pill.label} />
+                    </td>
+                  </tr>
+                )
+              })}
+            </tbody>
+          </table>
+        </div>
+        {holds.hasNextPage && (
+          <div className="border-t border-border p-4">
+            <Button
+              variant="outline"
+              size="sm"
+              loading={holds.isFetchingNextPage}
+              onClick={() => void showMore()}
+            >
+              Show more
+            </Button>
+          </div>
+        )}
+      </ContentState>
+    </>
   )
 }

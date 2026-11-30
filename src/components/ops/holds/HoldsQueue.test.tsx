@@ -1,5 +1,5 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
-import { render, screen, waitFor, within } from '@testing-library/react'
+import { act, render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 
@@ -108,5 +108,44 @@ describe('HoldsQueue: Show more', () => {
     const first = await screen.findByRole('link', { name: /103\.66/ })
     await waitFor(() => expect(first).toHaveFocus())
     expect(screen.queryByRole('button', { name: 'Show more' })).toBeNull()
+  })
+})
+
+describe('HoldsQueue: a load that fails', () => {
+  it('keeps the loaded holds on screen when loading them again fails', async () => {
+    const client = new QueryClient({
+      defaultOptions: { queries: { retry: false } },
+    })
+    render(
+      <QueryClientProvider client={client}>
+        <HoldsQueue />
+      </QueryClientProvider>
+    )
+    await screen.findByRole('link', { name: /101\.66/ })
+    fetchMock.mockImplementation(
+      async () =>
+        new Response(
+          JSON.stringify({
+            type: 'about:blank',
+            title: 'Internal Server Error',
+            status: 500,
+            code: 'INTERNAL_ERROR',
+          }),
+          {
+            status: 500,
+            headers: { 'content-type': 'application/problem+json' },
+          }
+        )
+    )
+
+    await act(() => client.refetchQueries())
+
+    expect(
+      await screen.findByText(
+        'The holds could not be loaded again. These are the ones loaded before.'
+      )
+    ).toBeVisible()
+    expect(screen.getByRole('link', { name: /101\.66/ })).toBeVisible()
+    expect(screen.queryByText('The holds did not load')).toBeNull()
   })
 })

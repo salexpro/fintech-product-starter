@@ -19,6 +19,7 @@ import {
   Typography,
 } from '@acme/ui'
 import { errorMessage, isApiError } from '~lib/api/errors'
+import { showsLoadError } from '~lib/api/polling'
 
 import { HoldActions } from './HoldActions'
 import {
@@ -220,8 +221,17 @@ export function HoldDetail({ holdId }: { holdId: string }) {
       >
         All holds
       </Link>
+      {/* A load that failed with a hold on screen keeps the hold */}
+      {hold.isError && hold.data && (
+        <Typography variant="body-sm" tone="muted">
+          This hold could not be loaded again. It is shown as it was when it
+          last loaded.
+        </Typography>
+      )}
       <ContentState
-        status={hold.isPending ? 'loading' : hold.isError ? 'error' : 'ready'}
+        status={
+          hold.isPending ? 'loading' : showsLoadError(hold) ? 'error' : 'ready'
+        }
         minHeight="16rem"
         loadingLabel="Loading the hold"
         loading={
