@@ -451,7 +451,7 @@
             }
           },
           "409": {
-            "description": "`IDEMPOTENCY_CONFLICT`: The key was used for a different request.\n\n`IDEMPOTENCY_IN_PROGRESS`: The first request with this key is still running.",
+            "description": "`IDEMPOTENCY_CONFLICT`: The key was used before: for a different request, or for one whose answer is no longer kept. Use a new key.\n\n`IDEMPOTENCY_IN_PROGRESS`: The first request with this key is still running.",
             "content": {
               "application/problem+json": {
                 "schema": {
@@ -1078,7 +1078,7 @@
             }
           },
           "409": {
-            "description": "`IDEMPOTENCY_CONFLICT`: The key was used for a different request.\n\n`IDEMPOTENCY_IN_PROGRESS`: The first request with this key is still running.\n\n`ROLE_CHANGE_OWN_ADMIN`: An admin tried to remove their own admin role.",
+            "description": "`IDEMPOTENCY_CONFLICT`: The key was used before: for a different request, or for one whose answer is no longer kept. Use a new key.\n\n`IDEMPOTENCY_IN_PROGRESS`: The first request with this key is still running.\n\n`ROLE_CHANGE_OWN_ADMIN`: An admin tried to remove their own admin role.",
             "content": {
               "application/problem+json": {
                 "schema": {

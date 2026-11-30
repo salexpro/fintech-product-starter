@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 
-import { isDatabaseUnavailable } from './errors'
+import { isDatabaseUnavailable, isIdempotencyKeyViolation } from './errors'
 
 const withCode = (code: string, message = 'failed') =>
   Object.assign(new Error(message), { code })
@@ -58,5 +58,45 @@ describe('isDatabaseUnavailable', () => {
     expect(isDatabaseUnavailable(new Error('boom'))).toBe(false)
     expect(isDatabaseUnavailable('ECONNREFUSED')).toBe(false)
     expect(isDatabaseUnavailable(null)).toBe(false)
+  })
+})
+
+describe('isIdempotencyKeyViolation', () => {
+  const violation = (constraint: string, code = '23505') =>
+    Object.assign(new Error('duplicate key value violates unique constraint'), {
+      code,
+      constraint,
+    })
+
+  it('finds a unique violation of an index named for an idempotency key, through the causes', () => {
+    const pg = violation('transfers_idempotency_key')
+    expect(isIdempotencyKeyViolation(pg)).toBe(true)
+    expect(
+      isIdempotencyKeyViolation(new Error('Failed query', { cause: pg }))
+    ).toBe(true)
+  })
+
+  it.each([
+    ['another unique index', violation('transfers_reference_key')],
+    [
+      'another error on that index',
+      violation('transfers_idempotency_key', '23503'),
+    ],
+    [
+      'an error with no constraint',
+      Object.assign(new Error('x'), { code: '23505' }),
+    ],
+    [
+      'something that is not an error',
+      { code: '23505', constraint: 'a_idempotency_key' },
+    ],
+  ])('leaves out %s', (_, error) => {
+    expect(isIdempotencyKeyViolation(error)).toBe(false)
+  })
+
+  it('stops at a chain of causes that loops', () => {
+    const first = new Error('first')
+    first.cause = new Error('second', { cause: first })
+    expect(isIdempotencyKeyViolation(first)).toBe(false)
   })
 })

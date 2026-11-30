@@ -55,6 +55,7 @@ executor: the second waits on the unique index, then replays.
 | ----------------------------------------------------------- | ----------------------------- |
 | Same key, same request, first one finished                  | The stored response           |
 | Same key, different request                                 | `IDEMPOTENCY_CONFLICT`        |
+| Same key after its record was purged (layer 3 below)        | `IDEMPOTENCY_CONFLICT`        |
 | Same key, first one still running                           | `IDEMPOTENCY_IN_PROGRESS`     |
 | Stored response for a resource that failed or was cancelled | `IDEMPOTENCY_RESOURCE_CLOSED` |
 | The work threw                                              | Nothing stored: try again     |
@@ -85,6 +86,13 @@ Covers: a bug or a bypass in layer 2. If the idempotency record is
 purged early, written under the wrong namespace or skipped by a new code
 path, the second insert still fails on the index. It also outlives the
 24 hours of the record.
+
+Such an index is named `<table>_idempotency_key`, as
+`transfers_idempotency_key`. A test checks every unique index with an
+`idempotency_key` column against that name. `defineRoute` reads a
+unique violation of one of them in an idempotent route as the key being
+spent: it answers 409 `IDEMPOTENCY_CONFLICT`, and the client drops the
+key, instead of a 500 that it would retry with the same key for ever.
 
 ### 4. The ledger hash
 

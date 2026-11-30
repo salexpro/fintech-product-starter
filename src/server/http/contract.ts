@@ -211,7 +211,8 @@ const describe = {
   mediaType: 'The body is not application/json.',
   keyRequired: 'The Idempotency-Key header is missing.',
   keyInvalid: 'The Idempotency-Key is not a version 4 or 7 UUID.',
-  keyConflict: 'The key was used for a different request.',
+  keyConflict:
+    'The key was used before: for a different request, or for one whose answer is no longer kept. Use a new key.',
   keyInProgress: 'The first request with this key is still running.',
   keyClosed:
     'The stored result is for a record that has since failed or been cancelled.',

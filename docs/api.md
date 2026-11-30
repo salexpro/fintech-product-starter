@@ -117,7 +117,13 @@ each one:
 - `stepUp`: a scope from `src/domain/step-up/policy.ts` for a sensitive
   write, or `null`.
 - `idempotent`: `true` for a write that must not happen twice. Then the
-  route needs an `Idempotency-Key` header.
+  route needs an `Idempotency-Key` header. A record the route creates
+  keeps the key too, under a partial unique index named
+  `<table>_idempotency_key`, such as `transfers_idempotency_key` on
+  `(customer_id, idempotency_key) WHERE idempotency_key IS NOT NULL`.
+  When the same key reaches that index after its idempotency record
+  was purged, `defineRoute` answers 409 `IDEMPOTENCY_CONFLICT`, which
+  tells the client the key is spent. Under another name it would be a 500. A test checks the names of every such index.
 - `resource`: the kind of record the route creates, such as
   `'transfer'`, when that record can fail or be cancelled later.
   Otherwise `null`. A route that names one passes a check to

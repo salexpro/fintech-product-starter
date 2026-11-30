@@ -6,6 +6,7 @@ import type { Permission } from '~domain/authz/permissions'
 import type { Role } from '~domain/authz/roles'
 import type { AuditEntry } from '~domain/audit/types'
 import { requestHash } from '~domain/idempotency/hash'
+import { IDEMPOTENCY_ERROR_CODES } from '~domain/idempotency/outcome'
 import { isIdempotencyKey } from '~domain/idempotency/key'
 import type { Json } from '~domain/shared/json'
 import { STEP_UP_SCOPE_LABELS } from '~domain/step-up/policy'
@@ -28,7 +29,10 @@ import {
 } from '~server/auth/step-up-guard'
 import { accessOf } from '~server/authz/roles'
 import { withTx, type Executor, type Tx } from '~server/db/client'
-import { isDatabaseUnavailable } from '~server/db/errors'
+import {
+  isDatabaseUnavailable,
+  isIdempotencyKeyViolation,
+} from '~server/db/errors'
 import {
   IdempotencyRecordLostError,
   runIdempotent,
@@ -365,6 +369,19 @@ function errorResponse(
       code: API_ERROR_CODES.service_unavailable,
       detail: 'The service is not available right now. Try again shortly.',
       retryAfterSeconds: 5,
+    })
+  }
+
+  // The record this request creates holds its key under a unique index,
+  // and the key is already there: the same request came before, and its
+  // idempotency record has since been purged. The work rolled back.
+  // The key is spent, as for any other reuse (ADR 0005, layer 3).
+  if (contract.idempotent && isIdempotencyKeyViolation(error)) {
+    return respond({
+      status: 409,
+      code: IDEMPOTENCY_ERROR_CODES.conflict,
+      detail:
+        'This idempotency key was used before, and its answer is no longer kept. Use a new key.',
     })
   }
 

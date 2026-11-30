@@ -783,7 +783,7 @@ export interface operations {
         }
       }
       /**
-       * @description `IDEMPOTENCY_CONFLICT`: The key was used for a different request.
+       * @description `IDEMPOTENCY_CONFLICT`: The key was used before: for a different request, or for one whose answer is no longer kept. Use a new key.
        *
        *     `IDEMPOTENCY_IN_PROGRESS`: The first request with this key is still running.
        */
@@ -1275,7 +1275,7 @@ export interface operations {
         }
       }
       /**
-       * @description `IDEMPOTENCY_CONFLICT`: The key was used for a different request.
+       * @description `IDEMPOTENCY_CONFLICT`: The key was used before: for a different request, or for one whose answer is no longer kept. Use a new key.
        *
        *     `IDEMPOTENCY_IN_PROGRESS`: The first request with this key is still running.
        *

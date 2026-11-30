@@ -44,3 +44,41 @@ export function isDatabaseUnavailable(error: unknown): boolean {
   }
   return false
 }
+
+/**
+ * How a unique index that holds a client's idempotency key ends its
+ * name: `<table>_idempotency_key`, as `transfers_idempotency_key` on
+ * `(customer_id, idempotency_key)`. A test checks every unique index
+ * with an `idempotency_key` column against it.
+ */
+export const IDEMPOTENCY_KEY_INDEX_SUFFIX = '_idempotency_key'
+
+/**
+ * Whether an error is a unique violation (SQLSTATE 23505) of an index
+ * that holds an idempotency key: the same key reached the table a
+ * second time. That is layer 3 of idempotency (ADR 0005) doing its job
+ * after the idempotency record has gone, not a bug. It walks the
+ * `cause` chain, as Drizzle wraps the driver's error.
+ */
+export function isIdempotencyKeyViolation(error: unknown): boolean {
+  const seen = new Set<unknown>()
+  for (
+    let current = error;
+    current instanceof Error && !seen.has(current);
+    current = current.cause
+  ) {
+    seen.add(current)
+    const { code, constraint } = current as {
+      code?: unknown
+      constraint?: unknown
+    }
+    if (
+      code === '23505' &&
+      typeof constraint === 'string' &&
+      constraint.endsWith(IDEMPOTENCY_KEY_INDEX_SUFFIX)
+    ) {
+      return true
+    }
+  }
+  return false
+}
