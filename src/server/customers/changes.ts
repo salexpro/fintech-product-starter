@@ -133,7 +133,8 @@ export async function verifyCustomer(
   await writeAudit(tx, {
     actor,
     action: 'customers.customer.verified',
-    entity: { type: 'customer', id: customerId },
+    // The row's own id: the caller's may be in capitals
+    entity: { type: 'customer', id: verified.id },
     severity: 'medium',
     trigger: input.trigger ?? triggerFor(actor),
     requestId: input.requestId,
@@ -200,13 +201,15 @@ export async function setCustomerStatus(
   const [changed] = await tx
     .update(customers)
     .set({ status })
-    .where(eq(customers.id, customerId))
+    .where(eq(customers.id, current.id))
     .returning()
 
   await writeAudit(tx, {
     actor,
     action: 'customers.customer.status_changed',
-    entity: { type: 'customer', id: customerId },
+    // The row's own id: the caller's may be in capitals, and the log
+    // and the timeline are read by the id as it is stored
+    entity: { type: 'customer', id: current.id },
     severity: 'high',
     trigger: input.trigger ?? triggerFor(actor),
     requestId: input.requestId,
@@ -215,7 +218,7 @@ export async function setCustomerStatus(
   })
   await recordTransition(tx, {
     aggregateType: CUSTOMER_AGGREGATE_TYPE,
-    aggregateId: customerId,
+    aggregateId: current.id,
     from: current.status,
     to: status,
     reason: input.reason ?? null,

@@ -223,6 +223,14 @@ describe('verifyCustomer', () => {
     )
   })
 
+  it("records a verification asked for in capitals under the customer's own id", async () => {
+    const customer = await createTestCustomer(t, { verified: false })
+    await verify({ customerId: customer.id.toUpperCase() })
+    expect(
+      await auditOf(customer.id, 'customers.customer.verified')
+    ).toHaveLength(1)
+  })
+
   it('refuses a customer that does not exist', async () => {
     const attempt = verify({ customerId: NOBODY })
     await expect(attempt).rejects.toBeInstanceOf(CustomerNotFoundError)
@@ -471,13 +479,22 @@ describe('setCustomerStatus', () => {
     }
   )
 
-  it('finds a customer whose id is written in capitals', async () => {
+  it('finds a customer whose id is written in capitals, and records the move under its own id', async () => {
     const customer = await createTestCustomer(t)
     const changed = await setStatus({
       customerId: customer.id.toUpperCase(),
       status: 'restricted',
     })
     expect(changed).toMatchObject({ id: customer.id, status: 'restricted' })
+    expect(await movesOf(customer.id)).toEqual([
+      expect.objectContaining({
+        aggregateId: customer.id,
+        toState: 'restricted',
+      }),
+    ])
+    expect(
+      await auditOf(customer.id, 'customers.customer.status_changed')
+    ).toHaveLength(1)
   })
 
   it('is undone, audit row and all, when its transaction fails', async () => {
