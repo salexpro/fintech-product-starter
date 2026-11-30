@@ -510,7 +510,7 @@ describe('POST /api/v1/withdrawals', () => {
     expect(refused.status).toBe(409)
     expect(await problemOf(refused)).toMatchObject({
       code: 'INSUFFICIENT_FUNDS',
-      detail: 'You do not have 60.00 USD available.',
+      detail: 'You do not have $60.00 available.',
     })
     expect(await usdOf(jordan.customerId!)).toEqual({
       available: 50_00n,

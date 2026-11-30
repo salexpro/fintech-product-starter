@@ -1,4 +1,4 @@
-import { screen, waitFor } from '@testing-library/react'
+import { act, screen, waitFor } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
 import { IDEMPOTENCY_KEY_HEADER } from '~lib/api/idempotency'
@@ -139,20 +139,45 @@ describe('WithdrawForm', () => {
     )
   })
 
-  it('says so when the money is not there, and shows no success', async () => {
+  it('checks the amount against what is available before asking for a code', async () => {
+    renderWith(
+      <WithdrawForm onCreated={vi.fn()} />,
+      seededClient({ available: '50.00' })
+    )
+    const user = await fillTransfer('60.00')
+    await user.click(submit())
+
+    expect(await screen.findByRole('alert')).toHaveTextContent(
+      'You have $50.00 available.'
+    )
+    expect(screen.getByLabelText('Amount')).toHaveAccessibleDescription(
+      /You have \$50\.00 available\./
+    )
+    expect(prompt).not.toHaveBeenCalled()
+    expect(withdrawals()).toEqual([])
+  })
+
+  it('shows a refusal for lack of money under the amount, and shows no success', async () => {
+    // The balances on the page were out of date: the server knows better
     fetchMock.mockImplementation(async () =>
       problem(409, 'INSUFFICIENT_FUNDS', {
-        detail: 'You do not have 600.00 USD available.',
+        detail: 'You do not have $600.00 available.',
       })
     )
     const onCreated = vi.fn()
-    renderWith(<WithdrawForm onCreated={onCreated} />, seededClient())
+    renderWith(
+      <WithdrawForm onCreated={onCreated} />,
+      seededClient({ available: '700.00' })
+    )
 
     const user = await fillTransfer('600.00')
     await user.click(submit())
 
     expect(await screen.findByRole('alert')).toHaveTextContent(
-      'You do not have 600.00 USD available.'
+      'You do not have $600.00 available.'
+    )
+    expect(screen.getByLabelText('Amount')).toHaveAccessibleDescription(
+      /You do not have \$600\.00 available\./
     )
     expect(onCreated).not.toHaveBeenCalled()
   })
@@ -227,6 +252,30 @@ describe('WithdrawForm, to an address', () => {
       amount: '25.5',
       destinationId: destination().id,
     })
+  })
+
+  it('forgets an address that leaves the list, and asks for no code', async () => {
+    const client = seededClient()
+    seedDestinations(client, [destination()])
+    renderWith(<WithdrawForm onCreated={vi.fn()} />, client)
+    const user = userEvent.setup()
+    await user.click(screen.getByRole('radio', { name: /To an address/ }))
+    await user.type(screen.getByLabelText('Amount'), '25')
+    await user.click(screen.getByRole('combobox'))
+    await user.click(
+      await screen.findByRole('option', { name: /My wallet, 0x5e5e/ })
+    )
+
+    // Removed meanwhile, in the card under the form or another tab
+    act(() => seedDestinations(client, []))
+    await user.click(submit())
+
+    expect(await screen.findByRole('alert')).toHaveTextContent(
+      'Choose an address.'
+    )
+    expect(screen.getByRole('combobox')).not.toHaveTextContent(/My wallet/)
+    expect(prompt).not.toHaveBeenCalled()
+    expect(withdrawals()).toEqual([])
   })
 
   it('lists an address in its cool-off, and does not let it be picked', async () => {
