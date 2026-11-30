@@ -237,6 +237,90 @@ describe('mockStore', () => {
     })
   })
 
+  it('changes a record only while it is as expected, and says when it was not', async () => {
+    const store = railsStore()
+    const reference = unique('mock_tr')
+    await store.create({ reference, data: accepted() })
+
+    const settled = await store.updateIf(
+      reference,
+      { status: 'accepted' },
+      { status: 'settled' }
+    )
+    expect(settled?.data).toEqual({ ...accepted(), status: 'settled' })
+
+    // No longer accepted: nothing changes
+    expect(
+      await store.updateIf(
+        reference,
+        { status: 'accepted' },
+        { status: 'returned' }
+      )
+    ).toBeNull()
+    expect((await store.get(reference))?.data.status).toBe('settled')
+
+    // Every field given has to match, and a field that is not there
+    // counts as null
+    expect(
+      await store.updateIf(
+        reference,
+        { status: 'settled', amount: '1.00' },
+        { note: 'x' }
+      )
+    ).toBeNull()
+    expect(
+      await store.updateIf(
+        reference,
+        { status: 'settled', note: null as unknown as string },
+        { note: 'first note' }
+      )
+    ).not.toBeNull()
+  })
+
+  it('lets exactly one of two picks at the same moment stand, every time', async () => {
+    const store = mockStore<{ status: string; pick?: string }>('kyc', {
+      db: () => t.db,
+    })
+    for (let round = 0; round < 10; round += 1) {
+      const reference = unique('mock_check')
+      await store.create({ reference, data: { status: 'open' } })
+
+      const picks = await Promise.all(
+        ['first', 'second'].map((pick) =>
+          store.updateIf(
+            reference,
+            { status: 'open' },
+            { status: 'picked', pick }
+          )
+        )
+      )
+
+      const winners = picks.filter((record) => record !== null)
+      expect(winners).toHaveLength(1)
+      expect((await store.get(reference))?.data).toEqual({
+        status: 'picked',
+        pick: winners[0]!.data.pick,
+      })
+    }
+  })
+
+  it('refuses a conditional update of a record it does not have, or with nothing to check', async () => {
+    const store = railsStore()
+    await expect(
+      store.updateIf('mock_tr_nothing', { status: 'accepted' }, { note: 'x' })
+    ).rejects.toThrow(MockStoreError)
+
+    const reference = unique('mock_tr')
+    await store.create({ reference, data: accepted() })
+    await expect(store.updateIf(reference, {}, { note: 'x' })).rejects.toThrow(
+      /needs at least one field to check/
+    )
+    await expect(
+      store.updateIf(reference, { status: 'accepted' }, { amount: 1n as never })
+    ).rejects.toThrow('patch.amount is not plain JSON')
+    expect((await store.get(reference))?.data).toEqual(accepted())
+  })
+
   it('refuses to update a record it does not have', async () => {
     await expect(
       railsStore().update('mock_tr_nothing', { status: 'settled' })

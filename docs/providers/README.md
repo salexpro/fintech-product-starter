@@ -234,6 +234,24 @@ const found = await transfers.get(record.reference)
 await transfers.update(record.reference, { status: 'settled' })
 ```
 
+- **A check and a change are one step.** `updateIf(reference, expected,
+patch)` changes the record only while each field in `expected` still
+  has that value, and answers null when it does not. Use it wherever a
+  mock decides once, such as "the first pick stands": of two calls at
+  the same moment exactly one gets the record back.
+
+  ```ts
+  const picked = await checks.updateIf(
+    record.reference,
+    { status: 'open' },
+    { status: 'picked', pick }
+  )
+  if (!picked) return 'already decided'
+  ```
+
+  `update` changes the record whatever it holds, so a `get` followed by
+  an `update` lets both of two callers through.
+
 - **A repeated call gets the first answer.** `create` with an
   `idempotencyKey` that was seen before stores nothing. It returns the
   first record as it is now, with `replayed: true`. That is how a

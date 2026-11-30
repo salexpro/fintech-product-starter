@@ -41,6 +41,33 @@ export interface MockStore<Data extends object> {
    * whole.
    */
   update(reference: string, patch: Partial<Data>): Promise<MockRecord<Data>>
+  /**
+   * Changes some fields of a record's data, as `update` does, but only
+   * while every field in `expected` still has the value given there. A
+   * field the data does not have counts as null. Answers the changed
+   * record, or null when the record was not as expected, and throws
+   * MockStoreError when there is no such record.
+   *
+   * It is one statement, so it is a check and a change together. Of two
+   * calls at the same moment, the second waits for the first, then
+   * checks against what the first wrote. That is how a mock keeps
+   * "only if it is still open" or "the first pick stands":
+   *
+   *   const picked = await checks.updateIf(
+   *     reference,
+   *     { status: 'open' },
+   *     { status: 'picked', pick }
+   *   )
+   *   if (!picked) return 'already decided'
+   *
+   * Each field of `expected` is compared whole, so give the fields that
+   * decide, such as a status, not a list or an object to match part of.
+   */
+  updateIf(
+    reference: string,
+    expected: Partial<Data>,
+    patch: Partial<Data>
+  ): Promise<MockRecord<Data> | null>
 }
 
 export interface MockStoreOptions {
@@ -227,6 +254,45 @@ export function mockStore<Data extends object>(
         .from(table)
         .where(byReference(reference))
       return row ? toRecord(row) : null
+    },
+
+    async updateIf(reference, expected, patch) {
+      assertStorableText(reference, `${kind}: the reference`)
+      assertPlainJson(expected, 'expected')
+      assertPlainJson(patch, 'patch')
+      const fields = Object.entries(expected).filter(
+        ([, value]) => value !== undefined
+      )
+      if (fields.length === 0) {
+        throw new MockStoreError(
+          `${kind}: updateIf needs at least one field to check. Use update to change a record whatever it holds.`
+        )
+      }
+      // Compared in the statement, under the row lock the update takes
+      const matches = fields.map(
+        ([field, value]) =>
+          sql`coalesce(${table.data} -> ${field}::text, 'null'::jsonb) = ${JSON.stringify(value)}::jsonb`
+      )
+      const [row] = await db()
+        .update(table)
+        .set({
+          data: sql`${table.data} || ${JSON.stringify(patch)}::jsonb`,
+          updatedAt: sql`now()`,
+        })
+        .where(and(byReference(reference), ...matches))
+        .returning()
+      if (row) return toRecord(row)
+
+      const [existing] = await db()
+        .select({ reference: table.reference })
+        .from(table)
+        .where(byReference(reference))
+      if (!existing) {
+        throw new MockStoreError(
+          `${kind}: there is no record with the reference ${reference}`
+        )
+      }
+      return null
     },
 
     async update(reference, patch) {
