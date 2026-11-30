@@ -21,6 +21,8 @@ export const TRANSFER_LIMITS = {
   withdrawal: {
     // One dollar to 10,000 dollars
     USD: { min: 1_00n, max: 10_000_00n },
+    // The same in the stablecoin, which has six decimals
+    ACUSD: { min: 1_000000n, max: 10_000_000000n },
   },
 } as const satisfies Record<
   TransferKind,

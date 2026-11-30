@@ -33,6 +33,7 @@ const defaults = {
   BROKER_PROVIDER: 'mock',
   MARKET_DATA_PROVIDER: 'mock',
   MOCK_SETTLE_SECONDS: 20,
+  DESTINATION_COOL_OFF_HOURS: 24,
 }
 
 describe('parseServerEnv', () => {
@@ -142,6 +143,23 @@ describe('parseServerEnv', () => {
       expect(() => parseServerEnv({ DATABASE_POOL_MAX: value })).toThrow(
         /DATABASE_POOL_MAX: must be a whole number/
       )
+    }
+  })
+
+  it('reads the cool-off of a new withdrawal address, zero included', () => {
+    for (const [value, hours] of [
+      ['0', 0],
+      ['48', 48],
+    ] as const) {
+      expect(
+        parseServerEnv({ DESTINATION_COOL_OFF_HOURS: value })
+          .DESTINATION_COOL_OFF_HOURS
+      ).toBe(hours)
+    }
+    for (const value of ['-1', '721', '1.5', 'soon']) {
+      expect(() =>
+        parseServerEnv({ DESTINATION_COOL_OFF_HOURS: value })
+      ).toThrow(/DESTINATION_COOL_OFF_HOURS: must be a whole number of hours/)
     }
   })
 

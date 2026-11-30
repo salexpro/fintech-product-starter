@@ -70,9 +70,11 @@ function describeWithdrawal(move: TransferMove): TimelineDescription | null {
     case 'held':
       return IN_REVIEW
     case 'submitted':
-      return step(move.rail === 'bank' ? 'Sent to the bank' : 'Sent')
+      return step(
+        move.rail === 'bank' ? 'Sent to the bank' : 'Sent to the network'
+      )
     case 'settled':
-      return step('Money sent')
+      return step(move.rail === 'bank' ? 'Money sent' : 'Confirmed')
     case 'returned':
       return stopped(
         'Sent back by the receiving bank',

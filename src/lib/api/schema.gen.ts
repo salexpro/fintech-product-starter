@@ -424,6 +424,8 @@ export interface components {
         | 'CUSTOMER_CLOSED'
         | 'ROLE_CHANGE_OWN_ADMIN'
         | 'INSUFFICIENT_FUNDS'
+        | 'DESTINATION_COOLING_OFF'
+        | 'DESTINATION_EXISTS'
       /** @description What went wrong, for a person to read. */
       detail?: string
       requestId?: string

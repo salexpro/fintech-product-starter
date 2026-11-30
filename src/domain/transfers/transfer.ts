@@ -55,6 +55,10 @@ export function isTransferRail(value: unknown): value is TransferRail {
 export const TRANSFER_ERROR_CODES = {
   /** The customer does not have the amount available. */
   insufficient_funds: 'INSUFFICIENT_FUNDS',
+  /** The address was added too recently to send to yet. */
+  destination_cooling_off: 'DESTINATION_COOLING_OFF',
+  /** The customer already has this address on their list. */
+  destination_exists: 'DESTINATION_EXISTS',
 } as const
 
 export type TransferErrorCode =

@@ -2192,7 +2192,9 @@
               "SECOND_FACTOR_REQUIRED",
               "CUSTOMER_CLOSED",
               "ROLE_CHANGE_OWN_ADMIN",
-              "INSUFFICIENT_FUNDS"
+              "INSUFFICIENT_FUNDS",
+              "DESTINATION_COOLING_OFF",
+              "DESTINATION_EXISTS"
             ],
             "description": "Stable and machine readable. Branch on this."
           },

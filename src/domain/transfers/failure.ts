@@ -128,14 +128,37 @@ const BANK_COPY: Record<
   },
 }
 
+// A send to an address outside the platform. No bank is involved, and
+// a send that came back is rare, but each code still has its words.
+const CHAIN_WITHDRAWAL_COPY: Record<TransferFailureCode, FailureCopy> = {
+  RETURNED: {
+    title: 'This send came back',
+    message: `${MONEY_BACK} Check the address, then start a new withdrawal.`,
+    action: 'try_again',
+  },
+  DECLINED: {
+    title: 'This send did not go through',
+    message: `${MONEY_BACK} You can try again, or send to another address.`,
+    action: 'try_again',
+  },
+  NOT_COMPLETED: {
+    title: 'This withdrawal could not be completed',
+    message: `${MONEY_BACK} Contact support if you would like to know more.`,
+    action: 'contact_support',
+  },
+}
+
 /**
- * The words for a failure. Every kind and code has an entry, and a
- * test checks that none is missing.
+ * The words for a failure. Every kind, rail and code has an entry, and
+ * a test checks that none is missing. A deposit always comes by bank.
  */
 export function failureCopyFor(failure: {
   kind: TransferKind
   rail: TransferRail
   code: TransferFailureCode
 }): FailureCopy {
+  if (failure.kind === 'withdrawal' && failure.rail === 'chain') {
+    return CHAIN_WITHDRAWAL_COPY[failure.code]
+  }
   return BANK_COPY[failure.kind][failure.code]
 }

@@ -1,3 +1,4 @@
+export * from './destinations'
 export * from './display'
 export * from './events'
 export * from './failure'
