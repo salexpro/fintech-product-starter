@@ -1,0 +1,87 @@
+'use client'
+
+import { infiniteQueryOptions } from '@tanstack/react-query'
+
+import { ASSETS, isAssetCode } from '~domain/money/assets'
+import { $api, api } from '~lib/api/client'
+import { readPolicy } from '~lib/api/query-policy'
+import type { components, paths } from '~lib/api/schema.gen'
+
+export type Hold = components['schemas']['Hold']
+export type HoldSummary = components['schemas']['HoldSummary']
+export type HoldState = components['schemas']['HoldState']
+export type HoldRejectNote = components['schemas']['HoldRejectNote']
+export type HoldActionAnswer = components['schemas']['HoldActionAnswer']
+
+/** Which holds a list shows. */
+export type HoldListFilter = NonNullable<
+  NonNullable<paths['/api/ops/v1/holds']['get']['parameters']['query']>['state']
+>
+
+/** The query for one hold, with its cache key. */
+export const holdQueryOptions = (holdId: string) =>
+  $api.queryOptions(
+    'get',
+    '/api/ops/v1/holds/{holdId}',
+    { params: { path: { holdId } } },
+    readPolicy('getHold')
+  )
+
+/** The start of every key of the hold lists, to refresh them all at once. */
+export const holdListsKey = ['listHolds'] as const
+
+/** One list of holds, a page at a time. */
+export const holdListQueryOptions = (filter: HoldListFilter) =>
+  infiniteQueryOptions({
+    queryKey: [...holdListsKey, filter],
+    initialPageParam: null as string | null,
+    queryFn: async ({ pageParam }) => {
+      const { data } = await api.GET('/api/ops/v1/holds', {
+        params: {
+          query: { state: filter, ...(pageParam ? { cursor: pageParam } : {}) },
+        },
+      })
+      if (!data) throw new Error('No answer')
+      return data
+    },
+    getNextPageParam: (page) => page.nextCursor,
+    ...readPolicy('listHolds'),
+  })
+
+/** How to write an amount of an asset: its symbol and its decimals. */
+export function amountDisplayOf(asset: string) {
+  if (!isAssetCode(asset)) return { currency: asset, minDecimals: 0 }
+  const known = ASSETS[asset]
+  return 'symbol' in known
+    ? { symbol: known.symbol, ...known.display }
+    : { currency: asset, ...known.display }
+}
+
+const dateTime = new Intl.DateTimeFormat('en-US', {
+  dateStyle: 'medium',
+  timeStyle: 'short',
+})
+
+/** A time from the API, for people to read. */
+export function formatTime(iso: string): string {
+  const at = new Date(iso)
+  return Number.isNaN(at.getTime()) ? iso : dateTime.format(at)
+}
+
+/** Which way the money moves, in words for ops. */
+export const DIRECTION_LABELS = {
+  in: 'Coming in',
+  out: 'Going out',
+} as const
+
+export const COUNTERPARTY_KIND_LABELS = {
+  bank_account: 'Bank account',
+  chain_address: 'Address on chain',
+} as const
+
+/** How each state of a hold is shown, with a pill of the kit. */
+export const HOLD_STATE_PILLS = {
+  open: { status: 'held', label: 'Open' },
+  released: { status: 'settled', label: 'Released' },
+  rejected: { status: 'failed', label: 'Rejected' },
+} as const satisfies Record<HoldState, { status: string; label: string }>

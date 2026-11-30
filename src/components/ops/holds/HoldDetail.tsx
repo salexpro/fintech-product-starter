@@ -1,0 +1,211 @@
+'use client'
+
+import { useQuery } from '@tanstack/react-query'
+import Link from 'next/link'
+import type { ReactNode } from 'react'
+
+import {
+  AmountDisplay,
+  Card,
+  CardContent,
+  CardHeader,
+  CardTitle,
+  ContentState,
+  InfoList,
+  InfoRow,
+  Skeleton,
+  StatusPill,
+  Timeline,
+  Typography,
+} from '@acme/ui'
+import { errorMessage, isApiError } from '~lib/api/errors'
+
+import { HoldActions } from './HoldActions'
+import {
+  amountDisplayOf,
+  COUNTERPARTY_KIND_LABELS,
+  DIRECTION_LABELS,
+  formatTime,
+  HOLD_STATE_PILLS,
+  holdQueryOptions,
+  type Hold,
+} from './holds-query'
+
+const SUBJECT_LABELS = { transfer: 'Transfer' } as const
+
+const CUSTOMER_STATUS_LABELS = {
+  active: 'Active',
+  restricted: 'Restricted',
+  closed: 'Closed',
+} as const
+
+/** A value of the provider's details, as text. Nested values as JSON. */
+const detailText = (value: unknown) =>
+  typeof value === 'string' ? value : JSON.stringify(value)
+
+function Section({ title, children }: { title: string; children: ReactNode }) {
+  return (
+    <Card>
+      <CardHeader>
+        <CardTitle as="h2">{title}</CardTitle>
+      </CardHeader>
+      <CardContent>{children}</CardContent>
+    </Card>
+  )
+}
+
+function HoldView({ hold }: { hold: Hold }) {
+  const pill = HOLD_STATE_PILLS[hold.state]
+  const details = Object.entries(hold.details)
+
+  return (
+    <div className="flex flex-col gap-6">
+      <div className="flex flex-col gap-2">
+        <div className="flex flex-wrap items-center gap-3">
+          <Typography variant="h2" as="h1">
+            <AmountDisplay
+              value={hold.amount}
+              {...amountDisplayOf(hold.asset)}
+            />{' '}
+            held for review
+          </Typography>
+          <StatusPill status={pill.status} label={pill.label} />
+        </div>
+        <Typography tone="muted">
+          {hold.reasonLabel}. {hold.reasonMeaning}
+        </Typography>
+      </div>
+
+      <Section title="Decision">
+        {hold.decision ? (
+          <InfoList className="mb-4">
+            <InfoRow
+              label="Decided by"
+              value={hold.decision.by.name ?? hold.decision.by.id}
+            />
+            <InfoRow label="When" value={formatTime(hold.decision.at)} />
+            {hold.decision.noteLabel && (
+              <InfoRow label="Why" value={hold.decision.noteLabel} />
+            )}
+          </InfoList>
+        ) : null}
+        <HoldActions hold={hold} />
+      </Section>
+
+      <div className="grid gap-6 md:grid-cols-2">
+        <Section title="The movement">
+          <InfoList>
+            <InfoRow
+              label="Amount"
+              numeric
+              value={
+                <AmountDisplay
+                  value={hold.amount}
+                  {...amountDisplayOf(hold.asset)}
+                />
+              }
+            />
+            <InfoRow label="Asset" value={hold.asset} />
+            <InfoRow
+              label="Direction"
+              value={DIRECTION_LABELS[hold.direction]}
+            />
+            <InfoRow
+              label="Other side"
+              value={
+                hold.counterparty
+                  ? `${COUNTERPARTY_KIND_LABELS[hold.counterparty.kind]} ${hold.counterparty.reference}`
+                  : 'None named'
+              }
+            />
+            <InfoRow
+              label={SUBJECT_LABELS[hold.subject.type]}
+              value={<code className="break-all">{hold.subject.id}</code>}
+            />
+            <InfoRow label="Held since" value={formatTime(hold.openedAt)} />
+          </InfoList>
+        </Section>
+
+        <Section title="Customer">
+          <InfoList>
+            <InfoRow label="Name" value={hold.customer.name ?? 'Unknown'} />
+            <InfoRow label="Email" value={hold.customer.email ?? 'Unknown'} />
+            <InfoRow
+              label="Account"
+              value={CUSTOMER_STATUS_LABELS[hold.customer.status]}
+            />
+            <InfoRow
+              label="Identity"
+              value={hold.customer.verified ? 'Verified' : 'Not verified'}
+            />
+          </InfoList>
+        </Section>
+
+        <Section title="What the check found">
+          <InfoList>
+            <InfoRow label="Reason" value={<code>{hold.reason}</code>} />
+            <InfoRow
+              label="Provider reference"
+              value={
+                hold.providerReference ? (
+                  <code className="break-all">{hold.providerReference}</code>
+                ) : (
+                  'None: a rule of the app held it'
+                )
+              }
+            />
+            {details.map(([key, value]) => (
+              <InfoRow key={key} label={key} value={detailText(value)} />
+            ))}
+          </InfoList>
+        </Section>
+
+        <Section title="Timeline">
+          <Timeline steps={hold.timeline} />
+        </Section>
+      </div>
+    </div>
+  )
+}
+
+/**
+ * One hold, with what ops needs to decide it: the movement as it was
+ * screened, the customer, what the check found and the moves so far.
+ * Release and Reject are under the decision, each closed with its
+ * reason when the server would refuse it.
+ */
+export function HoldDetail({ holdId }: { holdId: string }) {
+  const hold = useQuery(holdQueryOptions(holdId))
+  const missing = isApiError(hold.error) && hold.error.status === 404
+
+  return (
+    <div className="flex flex-col gap-4">
+      <Link
+        href="/ops/holds"
+        className="self-start rounded-control text-body-sm text-brand-fg underline-offset-4 outline-none hover:underline focus-visible:ring-2 focus-visible:ring-ring"
+      >
+        All holds
+      </Link>
+      <ContentState
+        status={hold.isPending ? 'loading' : hold.isError ? 'error' : 'ready'}
+        minHeight="16rem"
+        loadingLabel="Loading the hold"
+        loading={
+          <div className="flex flex-col gap-4">
+            <Skeleton className="h-9 w-2/3" />
+            <Skeleton className="h-40 w-full" />
+          </div>
+        }
+        error={{
+          title: missing ? 'There is no such hold' : 'The hold did not load',
+          description: missing
+            ? 'Check the link, or go back to the list.'
+            : errorMessage(hold.error, 'Try again in a moment.'),
+          onRetry: missing ? undefined : () => void hold.refetch(),
+        }}
+      >
+        {hold.data && <HoldView hold={hold.data} />}
+      </ContentState>
+    </div>
+  )
+}

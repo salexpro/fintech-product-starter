@@ -1,0 +1,343 @@
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
+import { render, screen, waitFor, within } from '@testing-library/react'
+import userEvent from '@testing-library/user-event'
+import { beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
+
+import { permissionsFor } from '~domain/authz/permissions'
+import type { Role } from '~domain/authz/roles'
+import { holdGateMessage } from '~domain/compliance/gate'
+import { meQueryKey } from '~components/auth/use-me'
+import type { Me } from '~lib/api/types'
+
+import { HoldDetail } from './HoldDetail'
+import {
+  holdQueryOptions,
+  type Hold,
+  type HoldActionAnswer,
+} from './holds-query'
+
+// Radix asks the browser for these, and the test DOM does not have them
+beforeAll(() => {
+  Element.prototype.hasPointerCapture = () => false
+  Element.prototype.setPointerCapture = () => {}
+  Element.prototype.releasePointerCapture = () => {}
+  Element.prototype.scrollIntoView = () => {}
+})
+
+// The screen reads the cache unless a test lets a request through
+const never = () => new Promise<Response>(() => {})
+const fetchMock = vi.fn<typeof fetch>(never)
+vi.stubGlobal('fetch', fetchMock)
+
+beforeEach(() => {
+  fetchMock.mockReset()
+  fetchMock.mockImplementation(never)
+})
+
+const HOLD_ID = '0b9f8a52-4c11-4f7e-9d0a-2a7e5c1d3b64'
+const allowed: HoldActionAnswer = { allowed: true }
+const refused = (
+  reason: 'HOLD_DECIDED' | 'HOLD_DECIDE_NOT_PERMITTED' | 'HOLD_OWN_CUSTOMER',
+  state: Hold['state'] = 'open'
+): HoldActionAnswer => ({
+  allowed: false,
+  reason,
+  message: holdGateMessage(reason, state),
+})
+
+const openHold: Hold = {
+  id: HOLD_ID,
+  state: 'open',
+  reason: 'SCREENING_PROVIDER_REVIEW',
+  reasonLabel: 'Provider asked for a review',
+  reasonMeaning:
+    'The screening provider asked for a person to look at this movement.',
+  subject: { type: 'transfer', id: 'b5d7c1e2-0000-4000-8000-000000000001' },
+  customerId: 'c0ffee00-0000-4000-8000-000000000001',
+  direction: 'out',
+  asset: 'USD',
+  amount: '250.66',
+  counterparty: { kind: 'bank_account', reference: '****4321' },
+  openedAt: '2026-03-02T09:00:00.000Z',
+  decidedAt: null,
+  version: 1,
+  providerReference: 'mock_scr_1',
+  details: { provider: { matched: 'magic_amount' } },
+  customer: {
+    id: 'c0ffee00-0000-4000-8000-000000000001',
+    userId: 'user_jordan',
+    name: 'Jordan Lee',
+    email: 'jordan.lee@example.org',
+    status: 'active',
+    verified: true,
+  },
+  decision: null,
+  timeline: [
+    {
+      id: '1',
+      state: 'open',
+      at: '2026-03-02T09:00:00.000Z',
+      title: 'Held for review',
+      description: 'Provider asked for a review.',
+      tone: 'attention',
+    },
+  ],
+  actions: { release: allowed, reject: allowed },
+}
+
+/** The same hold, decided by someone else while the screen was open. */
+const decidedElsewhere: Hold = {
+  ...openHold,
+  state: 'rejected',
+  decidedAt: '2026-03-02T09:05:00.000Z',
+  version: 2,
+  decision: {
+    by: { id: 'user_morgan', name: 'Morgan Diaz' },
+    at: '2026-03-02T09:05:00.000Z',
+    note: 'OUTSIDE_POLICY',
+    noteLabel: 'Outside what the policy allows',
+  },
+  actions: {
+    release: refused('HOLD_DECIDED', 'rejected'),
+    reject: refused('HOLD_DECIDED', 'rejected'),
+  },
+}
+
+const me = (roles: Role[], stepUpEnforced = true): Me => ({
+  user: {
+    id: 'user_riley',
+    name: 'Riley Chen',
+    email: 'riley.chen@example.org',
+    twoFactorEnabled: true,
+  },
+  roles,
+  permissions: permissionsFor(roles),
+  credentialKind: 'session',
+  sessionExpiresAt: '2030-01-01T00:00:00.000Z',
+  stepUpEnforced,
+})
+
+function renderDetail(hold: Hold, viewer: Me = me(['ops_reviewer'])) {
+  const client = new QueryClient({
+    defaultOptions: { queries: { retry: false, staleTime: Infinity } },
+  })
+  client.setQueryData(meQueryKey, viewer)
+  client.setQueryData(holdQueryOptions(HOLD_ID).queryKey, hold)
+  return render(
+    <QueryClientProvider client={client}>
+      <HoldDetail holdId={HOLD_ID} />
+    </QueryClientProvider>
+  )
+}
+
+const json = (body: unknown, status = 200) =>
+  new Response(JSON.stringify(body), {
+    status,
+    headers: {
+      'content-type':
+        status < 400 ? 'application/json' : 'application/problem+json',
+    },
+  })
+
+const problem = (status: number, code: string, detail: string) =>
+  json({ type: 'about:blank', title: 'Conflict', status, code, detail }, status)
+
+const releaseButton = () => screen.getByRole('button', { name: /^Release/ })
+const rejectButton = () => screen.getByRole('button', { name: 'Reject' })
+
+/** The requests the screen sent, as method and path. */
+const sent = () =>
+  fetchMock.mock.calls.map(([input]) => {
+    const request = input as Request
+    return `${request.method} ${new URL(request.url).pathname}`
+  })
+
+async function rejectWith(note: string) {
+  await userEvent.click(rejectButton())
+  const dialog = await screen.findByRole('dialog')
+  await userEvent.click(
+    within(dialog).getByRole('combobox', { name: /Why it is rejected/ })
+  )
+  await userEvent.click(await screen.findByRole('option', { name: note }))
+  await userEvent.click(within(dialog).getByRole('button', { name: 'Reject' }))
+}
+
+describe('HoldDetail: the snapshot', () => {
+  it('shows the movement, the customer, what was found and the moves', () => {
+    renderDetail(openHold)
+    expect(
+      screen.getByRole('heading', { level: 1, name: /held for review/ })
+    ).toHaveTextContent('$250.66 held for review')
+    expect(screen.getByText('Open')).toBeVisible()
+    expect(screen.getByText('Jordan Lee')).toBeVisible()
+    expect(screen.getByText('Bank account ****4321')).toBeVisible()
+    expect(screen.getByText('mock_scr_1')).toBeVisible()
+    expect(screen.getByRole('list')).toHaveTextContent('Held for review')
+  })
+})
+
+describe('HoldDetail: actions the gate does not allow', () => {
+  it('offers both to a reviewer on an open hold', () => {
+    renderDetail(openHold)
+    expect(releaseButton()).toBeEnabled()
+    expect(rejectButton()).toBeEnabled()
+  })
+
+  it.each([
+    ['released', 'This hold was released already. A hold is decided once.'],
+    ['rejected', 'This hold was rejected already. A hold is decided once.'],
+  ] as const)(
+    'closes both on a hold that was %s, and says why',
+    (state, message) => {
+      renderDetail({
+        ...decidedElsewhere,
+        state,
+        actions: {
+          release: refused('HOLD_DECIDED', state),
+          reject: refused('HOLD_DECIDED', state),
+        },
+      })
+      for (const button of [releaseButton(), rejectButton()]) {
+        expect(button).toBeDisabled()
+        expect(button).toHaveAccessibleDescription(
+          expect.stringContaining(message)
+        )
+      }
+      expect(screen.getAllByText(message)).toHaveLength(2)
+    }
+  )
+
+  it('closes both on a hold about the account of the person looking', () => {
+    renderDetail({
+      ...openHold,
+      actions: {
+        release: refused('HOLD_OWN_CUSTOMER'),
+        reject: refused('HOLD_OWN_CUSTOMER'),
+      },
+    })
+    const message =
+      'This hold is about your own account. Someone else in ops has to decide it.'
+    expect(releaseButton()).toBeDisabled()
+    expect(rejectButton()).toBeDisabled()
+    expect(rejectButton()).toHaveAccessibleDescription(message)
+  })
+
+  it('shows an auditor no buttons, and the reason instead', () => {
+    renderDetail(
+      {
+        ...openHold,
+        actions: {
+          release: refused('HOLD_DECIDE_NOT_PERMITTED'),
+          reject: refused('HOLD_DECIDE_NOT_PERMITTED'),
+        },
+      },
+      me(['auditor'])
+    )
+    expect(screen.queryByRole('button', { name: /^Release/ })).toBeNull()
+    expect(screen.queryByRole('button', { name: 'Reject' })).toBeNull()
+    expect(
+      screen.getByText('Your role can look at holds but cannot decide them.')
+    ).toBeVisible()
+  })
+})
+
+describe('HoldDetail: a write on an old copy', () => {
+  it('loads the hold again, says it changed, and keeps the page', async () => {
+    fetchMock
+      .mockResolvedValueOnce(
+        problem(
+          409,
+          'STALE_RECORD',
+          'This changed since you loaded it. Reload and try again.'
+        )
+      )
+      .mockResolvedValueOnce(json(decidedElsewhere))
+    renderDetail(openHold)
+
+    await rejectWith('Suspected fraud')
+
+    expect(
+      await screen.findByText(/This changed while you were looking at it/)
+    ).toHaveAttribute('role', 'status')
+    // What was sent: the version the person saw, then a fresh read
+    const [post] = fetchMock.mock.calls[0] as [Request]
+    expect(await post.clone().json()).toEqual({
+      expectedVersion: 1,
+      note: 'SUSPECTED_FRAUD',
+    })
+    expect(sent()).toEqual([
+      `POST /api/ops/v1/holds/${HOLD_ID}/reject`,
+      `GET /api/ops/v1/holds/${HOLD_ID}`,
+    ])
+    // The fresh hold is on screen, with its buttons closed and why
+    await waitFor(() => expect(rejectButton()).toBeDisabled())
+    expect(screen.getByText('Morgan Diaz')).toBeVisible()
+    expect(screen.queryByRole('dialog')).toBeNull()
+    // Nothing was sent again by itself
+    expect(sent().filter((line) => line.startsWith('POST'))).toHaveLength(1)
+  })
+
+  it('does the same for a release, once the code is known', async () => {
+    fetchMock
+      .mockResolvedValueOnce(
+        problem(409, 'STALE_RECORD', 'This changed since you loaded it.')
+      )
+      .mockResolvedValueOnce(json(decidedElsewhere))
+    // The kill switch is on, so no code is asked for
+    renderDetail(openHold, me(['ops_reviewer'], false))
+
+    await userEvent.click(releaseButton())
+
+    expect(
+      await screen.findByText(/This changed while you were looking at it/)
+    ).toBeVisible()
+    expect(sent()).toEqual([
+      `POST /api/ops/v1/holds/${HOLD_ID}/release`,
+      `GET /api/ops/v1/holds/${HOLD_ID}`,
+    ])
+    await waitFor(() => expect(releaseButton()).toBeDisabled())
+  })
+})
+
+describe('HoldDetail: a business refusal', () => {
+  it('shows the reason the server gave, and sends nothing again', async () => {
+    const detail = 'This hold was released already. A hold is decided once.'
+    fetchMock
+      .mockResolvedValueOnce(problem(409, 'HOLD_DECIDED', detail))
+      .mockResolvedValue(json(decidedElsewhere))
+    renderDetail(openHold)
+
+    await rejectWith('Outside what the policy allows')
+
+    expect(await screen.findByRole('alert')).toHaveTextContent(detail)
+    expect(sent().filter((line) => line.startsWith('POST'))).toHaveLength(1)
+    expect(screen.queryByRole('dialog')).toBeNull()
+  })
+})
+
+describe('HoldDetail: a decision that goes through', () => {
+  it('shows the decided hold the server sent back', async () => {
+    fetchMock.mockResolvedValueOnce(json(decidedElsewhere))
+    renderDetail(openHold)
+
+    await rejectWith('Outside what the policy allows')
+
+    expect(
+      await screen.findByText('Rejected. The money goes back to the customer.')
+    ).toBeVisible()
+    expect(rejectButton()).toBeDisabled()
+  })
+
+  it('asks for a reason before anything is sent', async () => {
+    renderDetail(openHold)
+    await userEvent.click(rejectButton())
+    const dialog = await screen.findByRole('dialog')
+    await userEvent.click(
+      within(dialog).getByRole('button', { name: 'Reject' })
+    )
+    expect(
+      await within(dialog).findByText('Choose why it is rejected.')
+    ).toBeVisible()
+    expect(sent()).toEqual([])
+  })
+})
