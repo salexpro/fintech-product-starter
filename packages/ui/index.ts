@@ -44,6 +44,7 @@ export * from './InfoCard'
 export * from './InfoRow'
 export * from './ProgressBar'
 export * from './StatusPill'
+export * from './Timeline'
 
 // Loading, empty and error states
 export * from './ContentState'

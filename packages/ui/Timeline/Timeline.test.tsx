@@ -1,0 +1,182 @@
+import { render, screen, within } from '@testing-library/react'
+import { describe, expect, it } from 'vitest'
+
+import { Timeline, TIMELINE_TONES, type TimelineStep } from './Timeline'
+
+const steps: TimelineStep[] = [
+  {
+    id: 'requested',
+    title: 'Deposit requested',
+    description: '250.00 USD from your bank account.',
+    at: '2026-03-01T10:00:00.000Z',
+    tone: 'done',
+  },
+  {
+    id: 'settling',
+    title: 'Settling',
+    at: new Date('2026-03-01T10:00:20.000Z'),
+    tone: 'current',
+  },
+  { id: 'available', title: 'Available in your balance', tone: 'upcoming' },
+]
+
+const renderTimeline = (props: Partial<Parameters<typeof Timeline>[0]> = {}) =>
+  render(
+    <Timeline
+      steps={steps}
+      timeZone="UTC"
+      aria-label="Deposit progress"
+      {...props}
+    />
+  )
+
+describe('Timeline', () => {
+  it('is an ordered list with one item per step, first to last', () => {
+    renderTimeline()
+    const list = screen.getByRole('list', { name: 'Deposit progress' })
+    expect(list.tagName).toBe('OL')
+    const items = within(list).getAllByRole('listitem')
+    expect(items.map((item) => item.getAttribute('data-tone'))).toEqual([
+      'done',
+      'current',
+      'upcoming',
+    ])
+    expect(items[0]).toHaveTextContent('Deposit requested')
+    expect(items[2]).toHaveTextContent('Available in your balance')
+  })
+
+  it('marks the step under way with aria-current, and no other', () => {
+    renderTimeline()
+    const [done, current, upcoming] = screen.getAllByRole('listitem')
+    expect(current).toHaveAttribute('aria-current', 'step')
+    expect(done).not.toHaveAttribute('aria-current')
+    expect(upcoming).not.toHaveAttribute('aria-current')
+  })
+
+  it('marks no step when none is under way', () => {
+    renderTimeline({
+      steps: steps.map((step) => ({ ...step, tone: 'done' as const })),
+    })
+    for (const item of screen.getAllByRole('listitem')) {
+      expect(item).not.toHaveAttribute('aria-current')
+    }
+  })
+
+  it.each([
+    ['done', 'Done'],
+    ['current', 'In progress'],
+    ['upcoming', 'Not started'],
+    ['failed', 'Failed'],
+    ['attention', 'Needs attention'],
+  ] as const)('says the tone %s in words, before the title', (tone, words) => {
+    renderTimeline({ steps: [{ id: 'one', title: 'The step', tone }] })
+    const item = screen.getByRole('listitem')
+    expect(item).toHaveTextContent(`${words}: The step`)
+    // In words for a screen reader only. The mark is hidden from it.
+    expect(screen.getByText(`${words}:`)).toHaveClass('sr-only')
+    expect(item.querySelector('[aria-hidden="true"]')).not.toBeNull()
+  })
+
+  it('has words for every tone', () => {
+    renderTimeline({
+      steps: TIMELINE_TONES.map((tone) => ({ id: tone, title: tone, tone })),
+    })
+    for (const item of screen.getAllByRole('listitem')) {
+      expect(item.querySelector('.sr-only')?.textContent).toMatch(/^\S.*: $/)
+    }
+  })
+
+  it('takes other words for the tones', () => {
+    renderTimeline({ toneLabels: { current: 'Em curso' } })
+    const [done, current] = screen.getAllByRole('listitem')
+    expect(current).toHaveTextContent('Em curso: Settling')
+    expect(done).toHaveTextContent('Done: Deposit requested')
+  })
+
+  it('shows a description where there is one', () => {
+    renderTimeline()
+    const [first, second] = screen.getAllByRole('listitem')
+    expect(
+      within(first).getByText('250.00 USD from your bank account.')
+    ).toBeVisible()
+    expect(second.querySelectorAll('p')).toHaveLength(1)
+  })
+
+  it('writes a time from an ISO string and from a Date, with the exact moment in the markup', () => {
+    renderTimeline()
+    const [first, second, third] = screen.getAllByRole('listitem')
+
+    const fromText = first.querySelector('time')
+    expect(fromText).toHaveAttribute('datetime', '2026-03-01T10:00:00.000Z')
+    expect(fromText).toHaveTextContent('Mar 1, 2026, 10:00 AM')
+
+    const fromDate = second.querySelector('time')
+    expect(fromDate).toHaveAttribute('datetime', '2026-03-01T10:00:20.000Z')
+
+    expect(third.querySelector('time')).toBeNull()
+  })
+
+  it('writes the time in the zone and the language it is given', () => {
+    renderTimeline({ timeZone: 'Asia/Tokyo', locale: 'en-GB' })
+    expect(
+      screen.getAllByRole('listitem')[0].querySelector('time')
+    ).toHaveTextContent('1 Mar 2026, 19:00')
+  })
+
+  it('lets the caller write the time', () => {
+    renderTimeline({ formatTime: (at) => `at ${at.getUTCHours()} o'clock` })
+    const time = screen.getAllByRole('listitem')[0].querySelector('time')
+    expect(time).toHaveTextContent("at 10 o'clock")
+    expect(time).toHaveAttribute('datetime', '2026-03-01T10:00:00.000Z')
+  })
+
+  it('shows text that is not a time as it was given, without calling it one', () => {
+    renderTimeline({
+      steps: [
+        { id: 'one', title: 'Expected', at: 'tomorrow', tone: 'upcoming' },
+      ],
+    })
+    const item = screen.getByRole('listitem')
+    expect(within(item).getByText('tomorrow')).toBeVisible()
+    expect(item.querySelector('time')).toBeNull()
+  })
+
+  it('draws a line to the next step, and none after the last', () => {
+    renderTimeline()
+    const items = screen.getAllByRole('listitem')
+    const lines = items.map((item) => item.querySelector('[data-connector]'))
+    expect(lines[0]).toHaveAttribute('aria-hidden', 'true')
+    expect(lines[1]).not.toBeNull()
+    expect(lines[2]).toBeNull()
+  })
+
+  it('uses a different mark for done and for failed', () => {
+    renderTimeline({
+      steps: [
+        { id: 'a', title: 'Sent', tone: 'done' },
+        { id: 'b', title: 'Returned', tone: 'failed' },
+      ],
+    })
+    const [done, failed] = screen
+      .getAllByRole('listitem')
+      .map((item) =>
+        item.querySelector('[aria-hidden="true"]:not([data-connector])')
+      )
+    expect(done?.className).toContain('text-success-100')
+    expect(failed?.className).toContain('text-danger-100')
+    expect(done?.querySelector('svg')).not.toBeNull()
+    expect(failed?.querySelector('svg')).not.toBeNull()
+  })
+
+  it('is an empty list when there are no steps', () => {
+    renderTimeline({ steps: [] })
+    expect(screen.getByRole('list')).toBeEmptyDOMElement()
+  })
+
+  it('takes a class name and the attributes of a list', () => {
+    renderTimeline({ className: 'max-w-sm', id: 'progress' })
+    const list = screen.getByRole('list')
+    expect(list).toHaveClass('max-w-sm', 'flex')
+    expect(list).toHaveAttribute('id', 'progress')
+  })
+})
