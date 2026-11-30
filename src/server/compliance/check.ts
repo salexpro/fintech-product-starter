@@ -1,10 +1,12 @@
 import 'server-only'
 
+import type { HoldReason } from '~domain/compliance/holds'
 import { houseRuleFor } from '~domain/compliance/rules'
 import type {
   ScreeningDecision,
   ScreeningRequest,
 } from '~domain/compliance/screening'
+import type { Json } from '~domain/shared/json'
 import type { Tx } from '~server/db/client'
 import { classifyProviderError } from '~server/providers/errors'
 import { screeningProvider } from '~server/providers/screening'
@@ -30,6 +32,58 @@ export function screeningProviderKey(
   return `screening:${subject.type}:${subject.id}`
 }
 
+/** What the provider found, in the words of a hold. */
+type ProviderFinding = {
+  /** Null when it found nothing. */
+  reason: HoldReason | null
+  /** Its id for the check. Null when it could not check. */
+  reference: string | null
+  /** What it said, for ops. */
+  details: { [key: string]: Json }
+}
+
+/**
+ * Asks the provider about a request. A failure worth another try is
+ * thrown on. One that will not change is a finding of its own,
+ * SCREENING_CHECK_FAILED: nothing was screened.
+ */
+async function askProvider(
+  request: ScreeningRequest
+): Promise<ProviderFinding> {
+  let verdict
+  try {
+    verdict = await screeningProvider.get().screen({
+      key: screeningProviderKey(request.subject),
+      subject: request.subject,
+      customerId: request.customerId,
+      direction: request.direction,
+      asset: request.asset,
+      amount: request.amount,
+      counterparty: request.counterparty,
+    })
+  } catch (error) {
+    const failure = classifyProviderError(error)
+    if (failure.retryable) throw error
+    return {
+      reason: 'SCREENING_CHECK_FAILED',
+      reference: null,
+      details: { error: failure.code, message: failure.message },
+    }
+  }
+  if (verdict.outcome === 'clear') {
+    return {
+      reason: null,
+      reference: verdict.reference,
+      details: { outcome: 'clear' },
+    }
+  }
+  return {
+    reason: verdict.reason,
+    reference: verdict.reference,
+    details: verdict.details ?? {},
+  }
+}
+
 /**
  * The check behind `screen`: decides whether a movement of money goes
  * ahead or waits for a person, and opens the hold when it waits.
@@ -41,19 +95,25 @@ export function screeningProviderKey(
  * 2. **A subject that was held before is not screened again.** An open
  *    hold is returned as it is. A rejected one too: the movement was
  *    refused, and it stays held under that hold. A released one is
- *    clear, because a person already decided it. So calling again
- *    never opens a second hold.
- * 3. **The house rules**, such as the review limit. They need no
- *    provider, and they hold whatever a provider would say.
- * 4. **The provider.** Clear, or a review with its reason and
- *    reference.
+ *    clear, because a person already decided it, on a hold that had
+ *    the provider's finding on it. So calling again never opens a
+ *    second hold.
+ * 3. **The house rules**, such as the review limit. They add a reason
+ *    to hold. They never stand in for the provider.
+ * 4. **The provider**, for every movement. Clear, or a review with its
+ *    reason and reference.
+ *
+ * A movement that either of them flags gets one hold. The provider's
+ * reason outranks a house rule, because it is the finding a reviewer
+ * must read first, and the hold's details keep both.
  *
  * When the provider cannot answer:
  *
  * - A failure worth another try (an outage, a timeout, anything it did
- *   not recognise) is thrown. The caller's transaction rolls back and
- *   its outbox event is retried. A movement is never passed unscreened
- *   because the provider was down.
+ *   not recognise) is thrown, whether or not a house rule applies. The
+ *   caller's transaction rolls back and its outbox event is retried. A
+ *   movement is never passed or held unscreened because the provider
+ *   was down.
  * - A failure that will not change opens a hold with the reason
  *   SCREENING_CHECK_FAILED, so a person decides in place of the check.
  */
@@ -70,50 +130,16 @@ export async function checkScreening(
   }
 
   const rule = houseRuleFor(request)
-  if (rule) {
-    return held(
-      await openHold(tx, {
-        request,
-        reason: rule.reason,
-        details: rule.details,
-        context,
-      })
-    )
-  }
+  const provider = await askProvider(request)
 
-  let verdict
-  try {
-    verdict = await screeningProvider.get().screen({
-      key: screeningProviderKey(request.subject),
-      subject: request.subject,
-      customerId: request.customerId,
-      direction: request.direction,
-      asset: request.asset,
-      amount: request.amount,
-      counterparty: request.counterparty,
-    })
-  } catch (error) {
-    const failure = classifyProviderError(error)
-    if (failure.retryable) throw error
-    return held(
-      await openHold(tx, {
-        request,
-        reason: 'SCREENING_CHECK_FAILED',
-        details: {
-          provider: { error: failure.code, message: failure.message },
-        },
-        context,
-      })
-    )
-  }
-
-  if (verdict.outcome === 'clear') return { outcome: 'clear' }
+  const reason = provider.reason ?? rule?.reason
+  if (!reason) return { outcome: 'clear' }
   return held(
     await openHold(tx, {
       request,
-      reason: verdict.reason,
-      providerReference: verdict.reference,
-      details: { provider: verdict.details ?? {} },
+      reason,
+      providerReference: provider.reference ?? undefined,
+      details: { ...rule?.details, provider: provider.details },
       context,
     })
   )

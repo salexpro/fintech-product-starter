@@ -34,11 +34,11 @@ and security worked out from the first commit.
   [withdrawal](docs/flows/withdrawal.md),
   [ADR 0012](docs/adr/0012-no-optimistic-ui-for-money.md)
 - **Screening holds.** A movement that a check flags waits for a
-  person in ops. House rules, such as a review limit, come first, then
-  the screening provider. Ops reviews a hold at `/ops/holds` and
-  releases it, behind step-up, or rejects it with a reason from a
-  fixed list. Nobody decides a hold about their own money, and the
-  customer is told only that the request is in review.
+  person in ops. The screening provider checks every movement, and
+  house rules, such as a review limit, add reasons to hold. Ops reviews
+  a hold at `/ops/holds` and releases it, behind step-up, or rejects it
+  with a reason from a fixed list. Nobody decides a hold about their own
+  money, and the customer is told only that the request is in review.
   [docs/flows/screening-holds.md](docs/flows/screening-holds.md)
 
 **Auth and API**

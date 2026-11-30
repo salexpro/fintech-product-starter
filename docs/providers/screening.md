@@ -46,14 +46,18 @@ In one place: the check behind `screen`, in
 handler that runs after a withdrawal was created, so the provider is
 never called from a route (see [the providers guide](README.md)).
 
-- **The house rules come first.** A movement over the review limit is
-  held without asking the provider at all.
+- **Every movement is sent.** A house rule, such as the review limit,
+  adds a reason to hold and never replaces screening. When both flag a
+  movement, the hold carries the provider's reason, and the rule's
+  facts sit next to the provider's finding in its details.
 - **One call per subject.** The key is `screening:<type>:<id>`, the
   same on every attempt. A handler that runs again after a crash gets
   the first answer, and no second case is started on the provider's
   side.
 - **A subject that was held is not sent again.** Once a hold exists
-  for a subject, a person's decision is the answer.
+  for a subject, a person's decision is the answer. The hold was opened
+  after the provider was asked, so a release never lets an unscreened
+  movement through.
 
 ## The mock
 

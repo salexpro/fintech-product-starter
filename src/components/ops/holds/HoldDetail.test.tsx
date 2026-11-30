@@ -174,6 +174,26 @@ describe('HoldDetail: the snapshot', () => {
     expect(screen.getByText('mock_scr_1')).toBeVisible()
     expect(screen.getByRole('list')).toHaveTextContent('Held for review')
   })
+
+  it('says the provider could not check, on a hold with no provider reference', () => {
+    // The provider screens every movement, so a missing reference means
+    // the check failed, never that a rule of the app held it instead
+    renderDetail({
+      ...openHold,
+      reason: 'SCREENING_CHECK_FAILED',
+      reasonLabel: 'Screening could not finish',
+      providerReference: null,
+      details: {
+        rule: 'review_limit',
+        limit: '10000.00',
+        provider: { error: 'PROVIDER_INVALID_REQUEST' },
+      },
+    })
+    expect(
+      screen.getByText('None: the provider could not check it')
+    ).toBeVisible()
+    expect(screen.queryByText(/a rule of the app/)).toBeNull()
+  })
 })
 
 describe('HoldDetail: actions the gate does not allow', () => {

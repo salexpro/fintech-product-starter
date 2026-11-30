@@ -153,7 +153,7 @@ function HoldView({ hold }: { hold: Hold }) {
                 hold.providerReference ? (
                   <code className="break-all">{hold.providerReference}</code>
                 ) : (
-                  'None: a rule of the app held it'
+                  'None: the provider could not check it'
                 )
               }
             />

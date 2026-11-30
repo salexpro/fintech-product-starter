@@ -115,10 +115,11 @@ export const holdSchema = z
     }),
     providerReference: z.string().nullable().meta({
       description:
-        "The screening provider's id for its check. Null when a house rule held it.",
+        "The screening provider's id for its check. Null when the provider could not check the movement.",
     }),
     details: z.record(z.string(), z.unknown()).meta({
-      description: 'What the rule or the provider found, as plain JSON.',
+      description:
+        'What the house rules and the provider found, as plain JSON. The provider finding is under `provider`.',
     }),
     customer: z.object({
       id: z.string(),

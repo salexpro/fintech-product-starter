@@ -1448,9 +1448,9 @@ export interface components {
       version: number
       /** @description What the reason means, and what to look at. */
       reasonMeaning: string
-      /** @description The screening provider's id for its check. Null when a house rule held it. */
+      /** @description The screening provider's id for its check. Null when the provider could not check the movement. */
       providerReference: string | null
-      /** @description What the rule or the provider found, as plain JSON. */
+      /** @description What the house rules and the provider found, as plain JSON. The provider finding is under `provider`. */
       details: {
         [key: string]: unknown
       }

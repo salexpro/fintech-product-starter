@@ -124,8 +124,10 @@ this order:
    calling again never opens a second hold, and a subject whose hold
    was released is clear on the next call.
 3. **House rules.** A movement over the review limit of its asset is
-   held without asking the provider. The limits are
-   `SCREENING_REVIEW_LIMITS` in `src/domain/compliance/rules.ts`:
+   held, whatever the provider says. A rule adds a reason to hold and
+   never takes the place of screening: the provider is asked next all
+   the same. The limits are `SCREENING_REVIEW_LIMITS` in
+   `src/domain/compliance/rules.ts`:
 
    | Asset | Review limit | Held from        |
    | ----- | ------------ | ---------------- |
@@ -133,10 +135,27 @@ this order:
    | ACUSD | 10,000.00    | 10,000.000001    |
    | Share | None         | Never, by amount |
 
-4. **The provider.** Clear, or a review with a reason and the
-   provider's reference. The mock answers review for an amount that
-   ends in 66 and for a few made-up watched counterparties (see
-   [providers/screening.md](../providers/screening.md)).
+4. **The provider**, for every movement. Clear, or a review with a
+   reason and the provider's reference. The mock answers review for an
+   amount that ends in 66 and for a few made-up watched counterparties
+   (see [providers/screening.md](../providers/screening.md)).
+
+When a rule or the provider flags the movement, **one hold** opens:
+
+- **Its reason is the provider's** when the provider flagged it, or
+  could not check it, because that is what a reviewer must read first.
+  Otherwise it is the rule's.
+- **Its details keep both findings**: the rule's facts, such as
+  `{ "rule": "review_limit", "limit": "10000.00" }`, and what the
+  provider said under `provider`, which is `{ "outcome": "clear" }`
+  when it found nothing.
+- **Its provider reference** is the provider's id for the check. It is
+  empty only when the provider could not check the movement.
+
+So a withdrawal of 20,000.00 to a watched account is held as a watched
+counterparty, with the review limit in its details. A release then
+lets it go on a hold that was screened, and the next call is clear
+without a second call to the provider.
 
 ### When the provider is down
 
@@ -144,14 +163,18 @@ this order:
 not answer.**
 
 - A failure that may pass (an outage, a timeout, anything the app does
-  not recognise) is thrown on. The caller's transaction rolls back,
-  and the outbox runs its event again later, with a growing wait.
+  not recognise) is thrown on, whether or not a house rule applies. A
+  movement over the review limit is not held for the limit alone while
+  the provider is down: it waits for the provider like any other. The
+  caller's transaction rolls back, and the outbox runs its event again
+  later, with a growing wait.
   After the last attempt the event is dead and the transfer stays
   where it was, visible to an operator. See
   [the runbook](../runbooks/stuck-background-work.md).
 - A failure that will not change (the provider says it will never
   screen this request) opens a hold with the reason
-  `SCREENING_CHECK_FAILED`. A person decides in place of the check.
+  `SCREENING_CHECK_FAILED`, also over the review limit. A person
+  decides in place of the check.
 
 The provider is called under the key `screening:<type>:<id>`, the
 same on every attempt, so a retry after a crash gets the first answer

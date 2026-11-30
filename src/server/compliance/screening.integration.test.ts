@@ -379,11 +379,11 @@ describe('a request the provider flags', () => {
 })
 
 describe('the house rules', () => {
-  it('hold an amount over the review limit without asking the provider', async () => {
+  it('hold an amount over the review limit, and the provider is asked all the same', async () => {
     const provider: ScreeningPort = {
       screen: vi.fn<ScreeningPort['screen']>(async () => ({
         outcome: 'clear',
-        reference: 'unused',
+        reference: 'ref_clear',
       })),
     }
     screeningProvider.override(provider)
@@ -392,25 +392,125 @@ describe('the house rules', () => {
     const { holdId, reason } = holdOf(await screenIt(request))
 
     expect(reason).toBe('SCREENING_AMOUNT_LIMIT')
-    expect(provider.screen).not.toHaveBeenCalled()
+    expect(provider.screen).toHaveBeenCalledTimes(1)
+    expect(provider.screen).toHaveBeenCalledWith(
+      expect.objectContaining({
+        key: screeningProviderKey(request.subject),
+        amount: 10_000_01n,
+      })
+    )
     expect(await findHold(t.db, holdId)).toMatchObject({
       reason: 'SCREENING_AMOUNT_LIMIT',
-      providerReference: null,
+      providerReference: 'ref_clear',
       amount: 10_000_01n,
-      details: { rule: 'review_limit', limit: '10000.00' },
+      // Both findings: the rule, and that the provider found nothing
+      details: {
+        rule: 'review_limit',
+        limit: '10000.00',
+        provider: { outcome: 'clear' },
+      },
     })
   })
 
-  it('come before the provider, so the limit is the reason when both apply', async () => {
-    // Over the limit, a magic amount and a watched account at once
+  it('never stand in for the provider: a watched account over the limit is held as watched', async () => {
+    // The case of the review: a withdrawal of 20,000.00 to a watched
+    // account was held for the amount alone and never screened
     const request = requestOf({
-      amount: 20_000_66n,
+      amount: 20_000_00n,
       counterparty: { kind: 'bank_account', reference: '9900000001' },
     })
-    expect(holdOf(await screenIt(request)).reason).toBe(
-      'SCREENING_AMOUNT_LIMIT'
+
+    const { holdId, reason } = holdOf(await screenIt(request))
+
+    expect(reason).toBe('SCREENING_COUNTERPARTY_WATCHED')
+    const checks = await providerChecksOf(request)
+    expect(checks).toHaveLength(1)
+    expect(await findHold(t.db, holdId)).toMatchObject({
+      reason: 'SCREENING_COUNTERPARTY_WATCHED',
+      providerReference: checks[0].reference,
+      details: {
+        rule: 'review_limit',
+        limit: '10000.00',
+        provider: {
+          matched: 'counterparty',
+          listedAs: 'Demo watch list, entry A',
+        },
+      },
+    })
+  })
+
+  it('give way to the reason of the provider when both apply, and keep both findings', async () => {
+    // Over the limit and a magic amount at once
+    const request = requestOf({ amount: 20_000_66n })
+
+    const { holdId, reason } = holdOf(await screenIt(request))
+
+    expect(reason).toBe('SCREENING_PROVIDER_REVIEW')
+    expect(await providerChecksOf(request)).toHaveLength(1)
+    expect((await findHold(t.db, holdId))?.details).toEqual({
+      rule: 'review_limit',
+      limit: '10000.00',
+      provider: { matched: 'magic_amount' },
+    })
+  })
+
+  it('open one hold, which a release clears with no second call to the provider', async () => {
+    const request = requestOf({
+      amount: 20_000_00n,
+      counterparty: { kind: 'bank_account', reference: '9900000001' },
+    })
+    const { holdId } = holdOf(await screenIt(request))
+    await decide(holdId, 'release')
+
+    expect(await screenIt(request)).toEqual({ outcome: 'clear' })
+    expect(await holdsOf(request)).toHaveLength(1)
+    // Screened once, before the hold, which is what the person decided on
+    expect(await providerChecksOf(request)).toHaveLength(1)
+  })
+
+  it('do not clear or hold an amount over the limit while the provider is down', async () => {
+    const down = new ProviderError({
+      code: PROVIDER_ERROR_CODES.unavailable,
+      retryable: true,
+      provider: 'screening',
+    })
+    screeningProvider.override(failingWith(down))
+    const request = requestOf({ amount: 50_000_00n })
+
+    await expect(screenIt(request)).rejects.toBe(down)
+
+    expect(await holdsOf(request)).toEqual([])
+    expect(await eventsOf(request)).toEqual([])
+  })
+
+  it('hold an amount over the limit as unscreened when the provider will never answer', async () => {
+    screeningProvider.override(
+      failingWith(
+        new ProviderError({
+          code: PROVIDER_ERROR_CODES.invalid_request,
+          retryable: false,
+          provider: 'screening',
+          message: 'The asset is not supported',
+        })
+      )
     )
-    expect(await providerChecksOf(request)).toEqual([])
+    const request = requestOf({ amount: 50_000_00n })
+
+    const { holdId, reason } = holdOf(await screenIt(request))
+
+    // Nothing was screened: that is what the person has to know first
+    expect(reason).toBe('SCREENING_CHECK_FAILED')
+    expect(await findHold(t.db, holdId)).toMatchObject({
+      providerReference: null,
+      details: {
+        rule: 'review_limit',
+        limit: '10000.00',
+        provider: {
+          error: 'PROVIDER_INVALID_REQUEST',
+          message: 'The asset is not supported',
+        },
+      },
+    })
   })
 })
 

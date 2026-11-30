@@ -722,8 +722,13 @@ describe('GET /api/ops/v1/holds/{holdId}', () => {
       openedAt: hold.createdAt.toISOString(),
       decidedAt: null,
       version: 1,
-      providerReference: null,
-      details: { rule: 'review_limit', limit: '10000.00' },
+      // The provider was asked as well, and found nothing
+      providerReference: expect.stringMatching(/^mock_scr_/),
+      details: {
+        rule: 'review_limit',
+        limit: '10000.00',
+        provider: { outcome: 'clear' },
+      },
       customer: {
         id: customer.id,
         userId: jordan.id,

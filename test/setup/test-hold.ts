@@ -16,8 +16,10 @@ export interface TestHoldOptions {
 
 /**
  * An open hold, opened the way the app opens one: through `screen`,
- * with a withdrawal over the review limit. That rule needs no provider,
- * so the helper works in a test that has not set one up.
+ * with a withdrawal over the review limit. The provider is asked as
+ * for every movement, and the mock clears this one, so the limit is the
+ * reason. The mock keeps its check in the database the route runtime
+ * points at: call setRouteRuntime first.
  *
  * The subject is a transfer with a random id. No transfers table is
  * needed: a hold keeps its own copy of what it holds.
