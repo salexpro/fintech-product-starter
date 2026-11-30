@@ -604,6 +604,25 @@ describe('GET /api/v1/transfers', () => {
       { path: 'cursor', message: 'This is not a cursor of this list.' },
     ])
   })
+
+  // A crafted cursor with a time JavaScript reads and Postgres does not
+  // used to reach the query and answer 500
+  it.each([
+    '-271821-04-20T00:00:00.000Z',
+    '+275760-09-13T00:00:00.000Z',
+    '0000-01-01T00:00:00.000Z',
+  ])('refuses a crafted cursor at %s with 422', async (at) => {
+    const jordan = await person()
+    for (const value of [
+      [at, crypto.randomUUID()],
+      ['transfers', at, crypto.randomUUID()],
+    ]) {
+      const cursor = Buffer.from(JSON.stringify(value)).toString('base64url')
+      const response = await list(jordan, { cursor })
+      expect(response.status).toBe(422)
+      expect((await problemOf(response)).errors?.[0].path).toBe('cursor')
+    }
+  })
 })
 
 describe('GET /api/v1/transfers/{transferId}', () => {

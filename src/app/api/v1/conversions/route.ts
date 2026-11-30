@@ -53,7 +53,9 @@ export const GET = defineRoute(listConversionsContract)(async ({
   query,
 }) => {
   const customer = await requireCustomer(db, session)
-  const after = query.cursor ? decodeOrderCursor(query.cursor) : null
+  const after = query.cursor
+    ? decodeOrderCursor(query.cursor, 'conversions')
+    : null
   if (query.cursor && !after) {
     throw new ApiProblem({
       status: 422,
@@ -71,7 +73,9 @@ export const GET = defineRoute(listConversionsContract)(async ({
     status: 200,
     body: {
       conversions: page.conversions.map(conversionView),
-      nextCursor: page.next ? encodeOrderCursor(page.next) : null,
+      nextCursor: page.next
+        ? encodeOrderCursor(page.next, 'conversions')
+        : null,
     },
   }
 })

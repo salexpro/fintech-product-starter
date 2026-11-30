@@ -25,6 +25,7 @@ import type {
   holdSchema,
   holdSummarySchema,
 } from '~server/http/contracts/holds'
+import { decodeCursor, encodeCursor } from '~server/http/cursor'
 import { assertFresh } from '~server/http/fresh'
 import { ApiProblem } from '~server/http/problem'
 import { timelineOf, toTimeline } from '~server/transitions'
@@ -85,33 +86,18 @@ interface HoldCursor {
   id: string
 }
 
+/** The filter is the list. See src/server/http/cursor.ts. */
 export function encodeHoldCursor(cursor: HoldCursor): string {
-  return Buffer.from(
-    JSON.stringify([cursor.filter, cursor.at, cursor.id])
-  ).toString('base64url')
+  return encodeCursor({ at: new Date(cursor.at), id: cursor.id }, cursor.filter)
 }
-
-const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
 
 /** The cursor, or null for one this server did not write for this list. */
 export function decodeHoldCursor(
   text: string,
   filter: HoldListFilter
 ): HoldCursor | null {
-  try {
-    const value: unknown = JSON.parse(
-      Buffer.from(text, 'base64url').toString('utf8')
-    )
-    if (!Array.isArray(value) || value.length !== 3) return null
-    const [given, at, id] = value as unknown[]
-    if (given !== filter || typeof at !== 'string' || typeof id !== 'string') {
-      return null
-    }
-    if (!UUID.test(id) || Number.isNaN(Date.parse(at))) return null
-    return { filter, at: new Date(at).toISOString(), id }
-  } catch {
-    return null
-  }
+  const cursor = decodeCursor(text, filter)
+  return cursor && { filter, at: cursor.at.toISOString(), id: cursor.id }
 }
 
 const DECIDED_STATES: Record<
