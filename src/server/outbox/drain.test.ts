@@ -123,6 +123,28 @@ describe('describeError', () => {
     ).toBe('AggregateError: Both failed')
   })
 
+  it('never throws, whatever it is given', () => {
+    const bare = Object.create(null) as object
+    const hostile = {
+      toString() {
+        throw new Error('no text for you')
+      },
+    }
+    expect(describeError(bare)).toBe('[object Object]')
+    expect(describeError(hostile)).toBe('[object Object]')
+    expect(describeError(new Error('outer', { cause: bare }))).toBe(
+      '[object Object]; via Error: outer'
+    )
+    expect(describeError(Symbol('odd'))).toBe('Symbol(odd)')
+    const getter = new Error('x')
+    Object.defineProperty(getter, 'cause', {
+      get() {
+        throw new Error('no cause for you')
+      },
+    })
+    expect(describeError(getter)).toBe('An error that could not be described')
+  })
+
   it('holds nothing a text column refuses', () => {
     const described = describeError(new Error('bad\u0000input, cut \ud83d'))
     expect(described).toBe('Error: bad�input, cut �')

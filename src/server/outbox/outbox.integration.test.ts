@@ -1372,6 +1372,24 @@ describe('a failed attempt', () => {
     ])
   })
 
+  it("keeps the handler's own error when what it threw cannot be turned into text", async () => {
+    vi.spyOn(console, 'error').mockImplementation(() => {})
+    const { eventId } = await step('a', 1)
+    const result = await drain(
+      t.db,
+      options('w1', async () => {
+        throw new Error('the provider said no', {
+          cause: Object.create(null),
+        })
+      })
+    )
+
+    expect(result).toMatchObject({ retried: 1, lost: 0 })
+    const { lastError } = await eventRow(eventId)
+    expect(lastError).toContain('the provider said no')
+    expect(lastError).not.toMatch(/Cannot convert object to primitive/)
+  })
+
   it('is logged when there is no handler for it', async () => {
     const log = vi.spyOn(console, 'error').mockImplementation(() => {})
     const { eventId } = await step('a', 1)

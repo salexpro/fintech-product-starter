@@ -142,8 +142,21 @@ function messageOf(error: Error, sqlState: string | undefined): string {
   return message
 }
 
+/**
+ * Text for a value that is not an Error. String() throws for an object
+ * with no prototype or a toString that throws, and a description that
+ * throws would replace the handler's own failure with its own.
+ */
+function textOf(value: unknown): string {
+  try {
+    return String(value)
+  } catch {
+    return Object.prototype.toString.call(value)
+  }
+}
+
 function describeOne(error: unknown): string {
-  if (!(error instanceof Error)) return String(error)
+  if (!(error instanceof Error)) return textOf(error)
   const raw = (error as { code?: unknown }).code
   const code =
     typeof raw === 'string' && (SQLSTATE.test(raw) || SYSTEM_CODE.test(raw))
@@ -186,6 +199,16 @@ function speaking(error: unknown): unknown {
  * statement never pushes it out.
  */
 export function describeError(error: unknown): string {
+  try {
+    return describeChain(error)
+  } catch {
+    // Something in the error itself threw, such as a getter. The
+    // failure is still recorded, if not described.
+    return 'An error that could not be described'
+  }
+}
+
+function describeChain(error: unknown): string {
   const chain: unknown[] = []
   for (
     let current: unknown = error;
