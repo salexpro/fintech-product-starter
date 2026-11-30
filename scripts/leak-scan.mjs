@@ -20,14 +20,16 @@
 //     document information of a PDF, but not text inside compressed data
 //   - the names of the refs being pushed
 // Object ids, timestamps and signatures are left out, since they are not
-// text and would only add chance matches. A signature is left out only
-// where git puts one: a commit's in its gpgsig header, and a tag's at the
-// end of its body, from the last line that starts one (also for a signed
-// tag that a merge holds in its mergetag header). A tag's is left out only
+// text and would only add chance matches. Only these signatures are left
+// out: the gpgsig header of a commit, and the signature at the end of a
+// tag's body, from the last line that starts one (also for a signed tag
+// that a merge holds in its mergetag header). A tag's is left out only
 // when it is what a signer writes: base64 lines and the matching END line,
 // with nothing after it. Otherwise the whole body is read. Armor headers
-// of PGP (Version: GnuPG v2) are read too. A block in a message that only
-// looks like a signature is read as text.
+// of PGP (Version: GnuPG v2) are read too. Any other block that looks like
+// a signature is read as text, in a commit message too, even the copy of
+// a signed tag's signature that git writes, commented out, into the
+// message of a merge of that tag.
 //
 // The denylist is never committed. It comes from, in order:
 //   1. the LEAK_DENYLIST environment variable (CI secret, one term per line)
@@ -159,10 +161,15 @@
 //   - All objects pass through one git cat-file buffer of at most 1 GiB.
 //     Past that, as on a first push of a very large history, the scan
 //     fails closed.
-// Two side effects to know about: a very short term can match by chance in
-// base64, hashes or binary data, and since a new ref is scanned whole, a
-// term already in public history fails the push of every new branch until
-// that history is rewritten.
+// What it may block that is not a new leak. Each of these fails closed:
+//   - A very short term can match by chance in base64, hashes or binary
+//     data.
+//   - A merge of a signed tag whose message holds git's commented copy of
+//     the tag's signature (git merge --no-edit writes one, and so does a
+//     merge that opens no editor) can fail on a chance match in that
+//     base64.
+//   - Since a new ref is scanned whole, a term already in public history
+//     fails the push of every new branch until that history is rewritten.
 import { spawnSync } from 'node:child_process'
 import { createHash } from 'node:crypto'
 import { existsSync, readFileSync, writeFileSync } from 'node:fs'
@@ -463,7 +470,9 @@ const commitsOf = (revs) => [
 ]
 
 // Header lines of a commit or tag that hold object ids or signatures. A
-// commit keeps its signature in gpgsig, so its message holds none.
+// commit keeps its signature in gpgsig. Its message is read whole, even
+// the commented copy of a signed tag's signature that git writes into the
+// message of a merge of that tag (see the header).
 const NOT_TEXT = ['tree', 'parent', 'object', 'gpgsig', 'gpgsig-sha256']
 
 // The lines git starts a signature with
