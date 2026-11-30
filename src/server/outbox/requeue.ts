@@ -1,6 +1,6 @@
 import 'server-only'
 
-import { and, eq } from 'drizzle-orm'
+import { and, eq, sql } from 'drizzle-orm'
 
 import type { AuditActorType } from '~domain/audit/types'
 import { writeAudit } from '~server/audit/write'
@@ -23,7 +23,10 @@ export async function requeueDead(
   return db.transaction(async (tx) => {
     const [event] = await tx
       .update(outboxEvents)
-      .set({ status: 'pending', attempts: 0, nextAttemptAt: new Date() })
+      // The database's clock, like the claim that compares against it.
+      // The app's clock can run ahead, and the event would then not be
+      // due yet for the next drain.
+      .set({ status: 'pending', attempts: 0, nextAttemptAt: sql`now()` })
       .where(
         and(
           eq(outboxEvents.eventId, input.eventId),
