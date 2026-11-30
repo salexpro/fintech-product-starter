@@ -7,6 +7,7 @@ import {
   CONVERSION_BUTTON_STATES,
   CONVERSION_DIRECTIONS,
   CONVERSION_DISPLAY_LABELS,
+  CONVERSION_DISPLAY_STATES,
   CONVERSION_REASONS,
   CONVERSION_STATES,
   CONVERSION_STEPS_POSTED,
@@ -95,6 +96,19 @@ describe('what a customer is told', () => {
         { direction: 'burn' }
       )?.description
     ).toContain('ACUSD')
+  })
+
+  it('gives each move the state a customer is shown, never the one kept', () => {
+    for (const direction of CONVERSION_DIRECTIONS) {
+      for (const state of CONVERSION_STATES) {
+        const described = describeConversionMove(
+          { toState: state, reason: null },
+          { direction }
+        )
+        expect(CONVERSION_DISPLAY_STATES, state).toContain(described!.state)
+        expect(described!.state).toBe(conversionDisplayState(state))
+      }
+    }
   })
 
   it('shows a submitted conversion as under way, never as done', () => {

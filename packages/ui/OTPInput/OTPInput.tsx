@@ -15,7 +15,10 @@ import { cn } from '../lib/cn'
 
 export const otpSlotVariants = cva(
   [
-    'relative flex shrink-0 items-center justify-center rounded-control border border-border-strong bg-surface font-mono text-fg tabular-nums',
+    // A box keeps its width until the row runs out of room, then all of
+    // them narrow together: six boxes at full size are wider than the
+    // step-up dialog's field on a 320 px phone
+    'relative flex min-w-0 items-center justify-center rounded-control border border-border-strong bg-surface font-mono text-fg tabular-nums',
     'transition-[border-color,box-shadow] duration-(--duration-fast) ease-standard',
   ],
   {
@@ -136,12 +139,12 @@ export function OTPInput({
   return (
     <div
       className={cn(
-        'relative inline-flex w-fit',
+        'relative inline-flex w-fit max-w-full',
         props.disabled && 'cursor-not-allowed',
         wrapperClassName
       )}
     >
-      <div aria-hidden className="flex gap-2">
+      <div aria-hidden className="flex min-w-0 gap-2">
         {Array.from({ length }, (_, index) => {
           const active = focused && !props.disabled && index === activeIndex
           return (

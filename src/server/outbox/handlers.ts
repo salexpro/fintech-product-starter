@@ -29,9 +29,15 @@ export interface OutboxEvent {
  * wait, and marked dead after the last attempt.
  *
  * Keep it short and inside the database where possible. A handler that
- * calls a provider must make that call idempotent (send the event id as
- * the provider's idempotency key), because a crash after the call and
- * before the commit means the event is handled again.
+ * calls a provider must make that call idempotent, because a crash after
+ * the call and before the commit means the event is handled again.
+ *
+ * The provider's idempotency key comes from the record and the step,
+ * through providerKey in src/server/providers (`payout:<transferId>`,
+ * `mint:<conversionId>`), and never from the event id. A step can run
+ * under more than one event: a requeue, or a parked record that resumes
+ * under a fresh event. Each must reach the same outside record, and a
+ * key taken from the event would make the provider act twice.
  */
 export type OutboxHandler = (tx: Tx, event: OutboxEvent) => Promise<void>
 

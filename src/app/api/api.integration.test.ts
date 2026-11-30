@@ -269,11 +269,38 @@ const onboardingAnswers = {
 }
 
 /**
+ * A sample request, and the answers other than success and 422 that a
+ * caller the route lets in may get for it.
+ */
+interface Sample extends CallOptions {
+  /**
+   * Statuses beyond the contract's success and 422, each one a problem
+   * the contract lists: a 404 for an id that names no record, a 409 for
+   * a record that cannot take the action. Name only what this sample
+   * really gets, so a new answer fails the matrix until someone looks.
+   */
+  alsoAccept?: readonly number[]
+  /**
+   * In the matrix, a customer calls it before they are verified, as
+   * onboarding is. Otherwise a verified customer with money calls it.
+   */
+  newCustomer?: true
+}
+
+/** The request of a sample, without what the matrix reads. */
+const requestOf = (sample: Sample): CallOptions => ({
+  cookie: sample.cookie,
+  params: sample.params,
+  body: sample.body,
+  key: sample.key,
+})
+
+/**
  * A valid request for each route that needs a session, so the tests
  * below can call them all. A new route has to be added here, or the
  * completeness checks fail.
  */
-const samples: Record<string, (target: Person) => CallOptions> = {
+const samples: Record<string, (target: Person) => Sample> = {
   getMe: () => ({}),
   getCapabilities: () => ({}),
   revokeOtherSessions: () => ({}),
@@ -288,30 +315,42 @@ const samples: Record<string, (target: Person) => CallOptions> = {
     body: { symbol: 'ACME', side: 'buy', type: 'market', quantity: '1' },
   }),
   listOrders: () => ({}),
-  getOrder: () => ({ params: { orderId: crypto.randomUUID() } }),
-  cancelOrder: () => ({ params: { orderId: crypto.randomUUID() } }),
+  getOrder: () => ({
+    params: { orderId: crypto.randomUUID() },
+    alsoAccept: [404],
+  }),
+  cancelOrder: () => ({
+    params: { orderId: crypto.randomUUID() },
+    alsoAccept: [404],
+  }),
   createConversion: () => ({ body: { direction: 'mint', amount: '10.00' } }),
   listConversions: () => ({}),
-  getConversion: () => ({ params: { conversionId: crypto.randomUUID() } }),
+  getConversion: () => ({
+    params: { conversionId: crypto.randomUUID() },
+    alsoAccept: [404],
+  }),
   listUsers: () => ({}),
   assignRoles: (target) => ({
     params: { userId: target.id },
     body: { roles: ['auditor'] },
   }),
   getOnboarding: () => ({}),
-  saveOnboardingDraft: () => ({ body: onboardingAnswers }),
-  submitOnboarding: () => ({ body: onboardingAnswers }),
+  saveOnboardingDraft: () => ({ body: onboardingAnswers, newCustomer: true }),
+  submitOnboarding: () => ({ body: onboardingAnswers, newCustomer: true }),
   chooseSandboxOutcome: () => ({
     params: { reference: 'mock_kyc_unknown' },
     body: { outcome: 'approve' },
+    alsoAccept: [404],
   }),
   listKycReviewQueue: () => ({}),
   getKycApplication: () => ({
     params: { applicationId: crypto.randomUUID() },
+    alsoAccept: [404],
   }),
   decideKycApplication: () => ({
     params: { applicationId: crypto.randomUUID() },
     body: { decision: 'approve', expectedVersion: 1 },
+    alsoAccept: [404],
   }),
   listHolds: () => ({}),
   getHold: () => ({ params: { holdId: readHoldId } }),
@@ -333,6 +372,7 @@ const samples: Record<string, (target: Person) => CallOptions> = {
   listTransfers: () => ({}),
   getTransfer: () => ({
     params: { transferId: '00000000-0000-4000-8000-000000000000' },
+    alsoAccept: [404],
   }),
   listDestinations: () => ({}),
   addDestination: () => ({
@@ -340,6 +380,7 @@ const samples: Record<string, (target: Person) => CallOptions> = {
   }),
   removeDestination: () => ({
     params: { destinationId: '00000000-0000-4000-8000-000000000000' },
+    alsoAccept: [404],
   }),
 }
 
@@ -347,15 +388,23 @@ const samples: Record<string, (target: Person) => CallOptions> = {
 const successOf = (contract: RouteContract) =>
   Number(Object.keys(contract.responses)[0])
 
+/** Whether a route is for customers only. */
+const isForCustomers = (contract: RouteContract) =>
+  (contract.problems ?? []).some(
+    (problem) => problem.code === 'CUSTOMER_REQUIRED'
+  )
+
 /**
  * Someone who can get past a route's own checks: a verified customer
  * with money for a route that is for customers, an admin otherwise.
  */
 async function callerFor(contract: RouteContract): Promise<Person> {
-  const forCustomers = (contract.problems ?? []).some(
-    (problem) => problem.code === 'CUSTOMER_REQUIRED'
-  )
-  if (!forCustomers) return person(['ops_admin'])
+  if (!isForCustomers(contract)) return person(['ops_admin'])
+  return readyCustomer()
+}
+
+/** A verified customer with 1,000.00 USD to spend. */
+async function readyCustomer(): Promise<Person> {
   const customer = await person(['customer'])
   await t.db
     .update(customers)
@@ -459,7 +508,10 @@ describe('every route that needs a session', () => {
     '%s answers 401 without one',
     async (operationId) => {
       const target = await person()
-      const response = await call(operationId, samples[operationId](target))
+      const response = await call(
+        operationId,
+        requestOf(samples[operationId](target))
+      )
       expect(response.status).toBe(401)
       expect((await problemOf(response)).code).toBe('UNAUTHENTICATED')
     }
@@ -486,13 +538,19 @@ describe('roles and routes: the whole matrix', () => {
 
   it.each(rows)('%s calling %s', async (roleName, operationId, contract) => {
     const roles = roleName === 'no role' ? [] : [roleName as Role]
-    const caller = await person(roles)
     const target = await person()
+    const sample = samples[operationId](target)
+    // A customer who may use every customer route, so a route that
+    // should work is seen to work
+    const caller =
+      roles.includes('customer') && !sample.newCustomer
+        ? await readyCustomer()
+        : await person(roles)
     const allowed =
       contract.permission === null || can(roles, contract.permission)
 
     const response = await call(operationId, {
-      ...samples[operationId](target),
+      ...requestOf(sample),
       cookie: caller.cookie,
     })
 
@@ -502,22 +560,31 @@ describe('roles and routes: the whole matrix', () => {
       expect((await problemOf(response)).code).toBe('FORBIDDEN')
       return
     }
-    // Let through by the permission check. What comes next is the
-    // route's own business: a result, a step-up challenge, or a refusal
-    // the contract lists itself, such as "this is for customers".
-    if (response.status === 403) {
-      const own = (contract.problems ?? [])
-        .filter((problem) => problem.status === 403)
-        .map((problem) => problem.code as string)
-      expect(['STEP_UP_REQUIRED', ...own]).toContain(
-        (await problemOf(response)).code
-      )
-    } else if (response.status !== 200 && response.status !== 422) {
-      // Or another answer the contract lists, such as a 404 for a
-      // record the sample's made-up id does not name
-      const { code } = await problemOf(response)
+    // Let through by the permission check. A route that needs step-up
+    // asks for it before anything else.
+    const { status } = response
+    if (contract.stepUp && status === 403) {
+      expect((await problemOf(response)).code).toBe('STEP_UP_REQUIRED')
+      return
+    }
+    // A customer route answers anyone who is not a customer with
+    // CUSTOMER_REQUIRED, and only them
+    if (isForCustomers(contract) && !roles.includes('customer')) {
+      expect(status).toBe(403)
+      expect((await problemOf(response)).code).toBe('CUSTOMER_REQUIRED')
+      return
+    }
+    // Otherwise the contract's success, a 422, or an answer the sample
+    // names. A wider check let any listed problem through for every
+    // route, and hid a route that answered 404 or 409 where it should
+    // have worked.
+    const expected = [successOf(contract), 422, ...(sample.alsoAccept ?? [])]
+    const problem = status >= 400 ? await problemOf(response) : null
+    expect(expected, `${status} ${problem?.code ?? ''}`).toContain(status)
+    if (problem && status !== 422) {
+      // And a problem the contract documents
       expect(contract.problems ?? []).toContainEqual(
-        expect.objectContaining({ status: response.status, code })
+        expect.objectContaining({ status, code: problem.code })
       )
     }
   })
@@ -534,7 +601,7 @@ describe('roles and routes: the whole matrix', () => {
 
     for (const contract of forCustomers) {
       const target = await person()
-      const sample = samples[contract.operationId](target)
+      const sample = requestOf(samples[contract.operationId](target))
 
       const customer = await person(['customer'])
       const asCustomer = await call(contract.operationId, {
@@ -586,7 +653,7 @@ describe('step-up: contracts, allowlist and routes agree', () => {
       const caller = await callerFor(contract)
       const target = await person()
       const request = {
-        ...samples[operationId](target),
+        ...requestOf(samples[operationId](target)),
         cookie: caller.cookie,
         key: crypto.randomUUID(),
       }
@@ -625,7 +692,7 @@ describe('step-up: contracts, allowlist and routes agree', () => {
     const caller = await person(['ops_admin'])
     const target = await person()
     const response = await call(operationId, {
-      ...samples[operationId](target),
+      ...requestOf(samples[operationId](target)),
       cookie: caller.cookie,
     })
     if (response.status >= 400) {

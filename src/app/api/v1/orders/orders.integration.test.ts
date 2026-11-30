@@ -400,9 +400,10 @@ describe('a market buy, then a sell', () => {
         amount: formatDecimal(cost, 2),
       }),
     ])
+    // The states a customer is shown, as the order's displayState
     expect(done.timeline.map((entry) => [entry.state, entry.tone])).toEqual([
-      ['created', 'done'],
-      ['submitted', 'done'],
+      ['open', 'done'],
+      ['open', 'done'],
       ['filled', 'done'],
     ])
     expect(await balancesOf(who)).toEqual({
@@ -1426,6 +1427,43 @@ describe('reading orders and prices', () => {
       }
     )
     expect(bad.status).toBe(422)
+
+    // Times JavaScript reads and Postgres does not, in the old form of
+    // the cursor and the new one. They used to answer 500.
+    for (const at of [
+      '-271821-04-20T00:00:00.000Z',
+      '+275760-09-13T00:00:00.000Z',
+      '0000-01-01T00:00:00.000Z',
+    ]) {
+      for (const text of [
+        `${at}|${crypto.randomUUID()}`,
+        JSON.stringify(['orders', at, crypto.randomUUID()]),
+      ]) {
+        const cursor = Buffer.from(text).toString('base64url')
+        const crafted = await request(
+          listOrdersRoute,
+          'GET',
+          `/api/v1/orders?cursor=${cursor}`,
+          { cookie: who.cookie }
+        )
+        expect(crafted.status).toBe(422)
+      }
+    }
+
+    // A cursor of the conversions list is not one of this list
+    const conversionsCursor = Buffer.from(
+      JSON.stringify(['conversions', open.createdAt, open.id])
+    ).toString('base64url')
+    expect(
+      (
+        await request(
+          listOrdersRoute,
+          'GET',
+          `/api/v1/orders?cursor=${conversionsCursor}`,
+          { cookie: who.cookie }
+        )
+      ).status
+    ).toBe(422)
 
     // Another customer's order is not there for this one
     const response = await request(

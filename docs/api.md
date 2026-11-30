@@ -295,9 +295,9 @@ const transitions = await timelineOf(db, 'transfer', transfer.id)
 const timeline = toTimeline(transitions, (transition) => {
   switch (transition.toState) {
     case 'submitted':
-      return { title: 'Sent to the bank', tone: 'current' }
+      return { state: 'processing', title: 'Sent to the bank', tone: 'current' }
     case 'held':
-      return { title: 'In review', tone: 'attention' }
+      return { state: 'in_review', title: 'In review', tone: 'attention' }
     default:
       return null
   }
@@ -311,7 +311,13 @@ const timeline = toTimeline(transitions, (transition) => {
 - So nothing of a row reaches the timeline by itself. `describe` says
   what to show for each move, in the flow's own words, and returns
   `null` for a move the customer should not see. An entry carries the
-  id, the state, the time, and what `describe` returned.
+  id, the time, and what `describe` returned.
+- That includes the state. `describe` returns the public state of the
+  step, from the same short list as the record's own public state
+  (`in_review`, `failed`), never the row's `toState`. A product keeps
+  states such as `held`, `parked` or `rejected` that tell a customer
+  more than the copy rules allow. Each flow has a test that no such
+  state reaches the customer's timeline.
 - A state `describe` does not know should come back `null`. An entry
   that is missing is better than one that leaks.
 - In the contract the list is `z.array(timelineEntrySchema)`, from

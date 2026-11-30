@@ -31,7 +31,10 @@ export function isTimelineTone(value: unknown): value is TimelineTone {
 export interface TimelineEntry {
   /** Unique in the list. */
   id: string
-  /** The state the record entered at this step. */
+  /**
+   * The state the record entered at this step, as the person is shown
+   * it: the flow's public state, never the one the product keeps.
+   */
   state: string
   /** When, as an ISO date-time string. */
   at: string
@@ -43,6 +46,13 @@ export interface TimelineEntry {
 
 /** What a flow says about one move of its record, for people to read. */
 export interface TimelineDescription {
+  /**
+   * The public state of the step: the state the flow shows the person,
+   * such as `in_review` for a held withdrawal or `failed` for a refused
+   * one. Never the state the product keeps, which can say more than a
+   * customer should read (`held`, `parked`, `rejected`).
+   */
+  state: string
   title: string
   description?: string
   tone: TimelineTone

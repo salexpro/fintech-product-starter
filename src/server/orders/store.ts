@@ -9,6 +9,7 @@ import {
 } from '~domain/orders/order'
 import type { Executor, Tx } from '~server/db/client'
 import { orderFills, orders } from '~server/db/schema'
+import { decodeCursor, encodeCursor } from '~server/http/cursor'
 
 export type Order = typeof orders.$inferSelect
 export type OrderFill = typeof orderFills.$inferSelect
@@ -87,25 +88,27 @@ export interface OrderCursor {
   id: string
 }
 
-const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
+/**
+ * The lists that page by the time a record was made. Each cursor names
+ * its list, so one list refuses a cursor of the other.
+ */
+type TimeList = 'orders' | 'conversions'
 
-export function encodeOrderCursor(cursor: OrderCursor): string {
-  return Buffer.from(
-    `${cursor.createdAt.toISOString()}|${cursor.id}`,
-    'utf8'
-  ).toString('base64url')
+/** The cursor for a page that ended on this order. See src/server/http/cursor.ts. */
+export function encodeOrderCursor(
+  cursor: OrderCursor,
+  list: TimeList = 'orders'
+): string {
+  return encodeCursor({ at: cursor.createdAt, id: cursor.id }, list)
 }
 
 /** The cursor in the string, or null for one this server did not write. */
-export function decodeOrderCursor(text: string): OrderCursor | null {
-  const decoded = Buffer.from(text, 'base64url').toString('utf8')
-  const [at, id, ...rest] = decoded.split('|')
-  if (rest.length > 0 || !at || !id || !UUID.test(id)) return null
-  const createdAt = new Date(at)
-  if (Number.isNaN(createdAt.getTime()) || createdAt.toISOString() !== at) {
-    return null
-  }
-  return { createdAt, id }
+export function decodeOrderCursor(
+  text: string,
+  list: TimeList = 'orders'
+): OrderCursor | null {
+  const cursor = decodeCursor(text, list)
+  return cursor && { createdAt: cursor.at, id: cursor.id }
 }
 
 export interface ListOrdersInput {

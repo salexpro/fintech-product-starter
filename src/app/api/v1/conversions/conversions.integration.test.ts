@@ -316,9 +316,10 @@ describe('dollars to ACUSD', () => {
       state: 'confirmed',
       displayState: 'confirmed',
     })
+    // The states a customer is shown, as the conversion's displayState
     expect(done.timeline.map((entry) => [entry.state, entry.tone])).toEqual([
-      ['locked', 'done'],
-      ['submitted', 'done'],
+      ['in_progress', 'done'],
+      ['in_progress', 'done'],
       ['confirmed', 'done'],
     ])
     expect(await balancesOf(who)).toEqual({
@@ -709,6 +710,32 @@ describe('reading conversions', () => {
     const next = await list(`?limit=1&cursor=${page.nextCursor}`)
     expect(next.conversions.map((c) => c.id)).toEqual([first.id])
     expect(next.nextCursor).toBeNull()
+
+    // Times JavaScript reads and Postgres does not, in the old form of
+    // the cursor and the new one, and a cursor of the orders list. The
+    // crafted times used to answer 500.
+    const refused = [
+      ...[
+        '-271821-04-20T00:00:00.000Z',
+        '+275760-09-13T00:00:00.000Z',
+        '0000-01-01T00:00:00.000Z',
+      ].flatMap((at) => [
+        `${at}|${crypto.randomUUID()}`,
+        JSON.stringify(['conversions', at, crypto.randomUUID()]),
+      ]),
+      JSON.stringify(['orders', first.createdAt, first.id]),
+    ]
+    for (const text of refused) {
+      const cursor = Buffer.from(text).toString('base64url')
+      const crafted = await request(
+        listConversionsRoute,
+        'GET',
+        `/api/v1/conversions?cursor=${cursor}`,
+        { cookie: who.cookie }
+      )
+      expect(crafted.status).toBe(422)
+      expect((await problemOf(crafted)).errors?.[0].path).toBe('cursor')
+    }
 
     const response = await request(
       getConversionRoute,

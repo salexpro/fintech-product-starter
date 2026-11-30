@@ -252,9 +252,9 @@ it. The dead event shows in the counts and in the queue. Requeue it as
 above, and the conversion goes on from where it stopped.
 
 Handlers are written to be run again: database effects commit with the
-event, and a provider call carries the event id as its idempotency key.
-Requeueing an event that had in fact gone through at the provider is
-therefore safe.
+event, and a provider call carries a key made from the record and the
+step (`payout:<transferId>`), the same under any event. Requeueing an
+event that had in fact gone through at the provider is therefore safe.
 
 ## 4. Nothing is dead and nothing moves
 

@@ -77,3 +77,15 @@ export const FourDigits: Story = {
   args: { length: 4 },
   render: (args) => <Code {...args} label="Card PIN check" value="12" />,
 }
+
+/**
+ * In the width the step-up dialog gives its field on a 320 px phone. The
+ * boxes narrow together and the row never scrolls sideways.
+ */
+export const NarrowColumn: Story = {
+  render: (args) => (
+    <div className="w-60 border border-dashed border-border p-0">
+      <Code {...args} value="418207" />
+    </div>
+  ),
+}

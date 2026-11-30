@@ -18,8 +18,11 @@ import type { StateTransition } from './record'
  * So nothing of a row reaches the timeline by itself. For every move
  * the flow's `describe` says what to show, in the flow's own words:
  *
- * - It returns a title, a tone and perhaps a description, and that is
- *   all the entry carries besides the id, the state and the time.
+ * - It returns the public state of the step, a title, a tone and
+ *   perhaps a description, and that is all the entry carries besides
+ *   the id and the time. The state is the one the flow shows the
+ *   person, never the row's `toState`: the product keeps states such as
+ *   `held`, `parked` or `rejected` that a customer is not told.
  * - It returns null for a move the customer should not see at all,
  *   such as a retry or an internal hand-over. The row is then left out.
  *
@@ -44,7 +47,7 @@ export function toTimeline(
     return [
       {
         id: String(transition.id),
-        state: transition.toState,
+        state: described.state,
         at: transition.createdAt.toISOString(),
         title: described.title,
         ...(described.description
