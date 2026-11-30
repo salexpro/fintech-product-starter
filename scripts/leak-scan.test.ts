@@ -1088,6 +1088,9 @@ describe('leak scan', () => {
         '%FF'.repeat(300_000),
         '%'.repeat(300_000),
         '%E2%80'.repeat(100_000),
+        // A run that a lone % follows, where a pattern that looks past the
+        // run would backtrack through all of it from every escape
+        `${'%41'.repeat(200_000)}%zz`,
       ].join('\n')
       commit('docs: add notes', { 'escapes.txt': text })
       const { status, ms } = timed()
