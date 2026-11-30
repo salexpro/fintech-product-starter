@@ -32,6 +32,7 @@ import { customerBalances } from '~server/ledger/balances'
 import { health } from '~server/ledger/health'
 import type { Customer } from '~server/customers/customers'
 import {
+  auditLog,
   ledgerAccounts,
   ledgerBalances,
   ledgerJournals,
@@ -810,6 +811,61 @@ describe('an order the broker fills in many parts', () => {
     expect(await balancesOf(who)).toEqual({
       USD: { available: 100_00n - 10_01n + 10_00n, pending: 0n, locked: 0n },
       ACME: { available: 0n, pending: 0n, locked: 0n },
+    })
+  })
+})
+
+describe('the audit trail of an order', () => {
+  it('has a row for every move a customer can see or that moves money', async () => {
+    const who = await trader(1_000_00n)
+    const fill = { fillId: 'first', quantity: SHARE, price: 10_0000n }
+    const broker = scriptedBroker({ status: 'accepted', fills: [] })
+    brokerProvider.override(broker)
+    const order = await placed(who, {
+      symbol: 'ACME',
+      side: 'buy',
+      type: 'limit',
+      quantity: '3',
+      limitPrice: '10.00',
+    })
+    await work()
+    broker.script = { status: 'partially_filled', fills: [fill] }
+    await advance(5)
+    broker.script = {
+      status: 'partially_filled',
+      fills: [fill, { fillId: 'second', quantity: SHARE, price: 9_0000n }],
+    }
+    await advance(5)
+    expect((await cancel(who, order.id)).status).toBe(202)
+    await work()
+
+    const rows = await t.db
+      .select({ action: auditLog.action, after: auditLog.after })
+      .from(auditLog)
+      .where(
+        and(eq(auditLog.entityType, 'order'), eq(auditLog.entityId, order.id))
+      )
+      .orderBy(auditLog.id)
+    expect(rows.map((row) => row.action)).toEqual([
+      'orders.order.placed',
+      'orders.order.submitted',
+      'orders.order.partially_filled',
+      'orders.order.partially_filled',
+      'orders.order.cancel_requested',
+      'orders.order.cancelled',
+    ])
+    expect(rows[1].after).toMatchObject({
+      state: 'submitted',
+      providerRef: `scripted:${order.id}`,
+    })
+    expect(rows[2].after).toMatchObject({
+      state: 'partially_filled',
+      filledQuantity: '1000000',
+      filledAmount: '1000',
+    })
+    expect(rows[3].after).toMatchObject({
+      filledQuantity: '2000000',
+      filledAmount: '1900',
     })
   })
 })

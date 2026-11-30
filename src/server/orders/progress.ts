@@ -280,6 +280,24 @@ export async function applyBrokerOrder(
         detail: { filledQuantity },
         actor: SYSTEM,
       })
+      // A partial fill moves money, so it has its row like the end does
+      await writeAudit(tx, {
+        actor: SYSTEM,
+        trigger: 'system',
+        action: 'orders.order.partially_filled',
+        entity: { type: 'order', id: orderId },
+        before: {
+          state: order.state,
+          filledQuantity: order.filledQuantity,
+          filledAmount: order.filledAmount,
+        },
+        after: {
+          state: 'partially_filled',
+          filledQuantity,
+          filledAmount,
+          fills: newFills,
+        },
+      })
     }
   }
 }
@@ -339,6 +357,14 @@ export async function submitOrder(tx: Tx, event: OutboxEvent): Promise<void> {
     to: 'submitted',
     detail: { providerRef: ref },
     actor: SYSTEM,
+  })
+  await writeAudit(tx, {
+    actor: SYSTEM,
+    trigger: 'system',
+    action: 'orders.order.submitted',
+    entity: { type: 'order', id: order.id },
+    before: { state: 'created' },
+    after: { state: 'submitted', providerRef: ref },
   })
 }
 

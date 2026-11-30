@@ -235,7 +235,9 @@ money out, so a restricted account may still do it.
 
 Outbox events: `order.created`, `order.poll`, `order.cancel_requested`,
 `order.time_ended`.
-Sweeper: `orders.poll`. Audit actions: `orders.order.placed`,
+Sweeper: `orders.poll`. Audit actions, one for every move a customer
+can see or that moves money: `orders.order.placed`,
+`orders.order.submitted`, `orders.order.partially_filled`,
 `orders.order.cancel_requested`, `orders.order.filled`,
 `orders.order.cancelled`, `orders.order.rejected`,
 `orders.order.expired`.
