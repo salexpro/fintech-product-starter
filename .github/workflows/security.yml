@@ -4,6 +4,8 @@ on:
   pull_request:
   # Every branch and tag. CI runs once a push is public, so it finds what
   # got past the pre-push hook but cannot stop it. The hook is the gate.
+  # GitHub sends no push event at all for tags pushed more than three at a
+  # time. Those are scanned only by the weekly run, which reads every ref.
   push:
     branches: ['**']
     tags: ['**']
@@ -36,7 +38,9 @@ jobs:
       #
       # A pull request scans its own commits. A push scans what it added:
       # from the old tip when this clone has it, or else from the default
-      # branch (a new branch or tag, or a forced push). A new or forced push
+      # branch (a new branch or tag, or a forced push). The lock of that base
+      # also approves binaries, so a tag on a commit from before the lock
+      # passes when its binaries were approved later. A new or forced push
       # to the default branch, the weekly run and a manual run scan the
       # whole history.
       - name: Scan
