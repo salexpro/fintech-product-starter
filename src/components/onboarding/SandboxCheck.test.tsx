@@ -98,6 +98,32 @@ describe('SandboxCheck', () => {
     expect(heldOnTheWay).toBeUndefined()
   })
 
+  it('sends one pick for two presses in one frame', async () => {
+    fetchMock.mockImplementation(() =>
+      Promise.resolve(
+        json({
+          reference: REFERENCE,
+          phase: 'picked',
+          outcome: 'refer',
+          resultAt: '2026-03-02T09:00:20.000Z',
+          expiresAt: '2026-03-02T09:30:00.000Z',
+        })
+      )
+    )
+    renderCheck()
+    await userEvent.click(
+      screen.getByRole('radio', { name: /Send to a reviewer/ })
+    )
+    const button = screen.getByRole('button', { name: 'Finish the check' })
+    act(() => {
+      button.click()
+      button.click()
+    })
+    await vi.waitFor(() => expect(push).toHaveBeenCalled())
+    await new Promise((resolve) => setTimeout(resolve, 50))
+    expect(fetchMock).toHaveBeenCalledOnce()
+  })
+
   it('keeps its button, and asks for a pick when there is none', async () => {
     renderCheck()
     const finish = screen.getByRole('button', { name: 'Finish the check' })

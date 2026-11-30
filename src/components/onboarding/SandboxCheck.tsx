@@ -18,6 +18,7 @@ import {
   sendWithIdempotencyKey,
 } from '~lib/api/idempotency'
 import { writePolicy } from '~lib/api/query-policy'
+import { useSubmitGuard } from '~lib/api/submit-guard'
 
 import { onboardingQueryKey } from './onboarding-query'
 
@@ -87,6 +88,8 @@ export function SandboxCheck({
   const [keys] = useState(() =>
     createIdempotencyKeys<{ outcome: SandboxCheckOutcome }>()
   )
+  // One pick at a time, even for two presses in one frame
+  const { guard, inFlight } = useSubmitGuard()
   const ready = useResultReady(resultAt, resultReady)
   const heading = useId()
   const unpickedId = useId()
@@ -149,12 +152,14 @@ export function SandboxCheck({
           className="flex flex-col gap-4"
           onSubmit={(event) => {
             event.preventDefault()
-            if (pick.isPending) return
             if (!choice) {
               setUnpicked(true)
               return
             }
-            pick.mutate({ outcome: choice })
+            // A failure shows below, from the mutation's own state
+            void guard(() => pick.mutateAsync({ outcome: choice })).catch(
+              () => {}
+            )
           }}
         >
           <p id={heading} className="text-label text-fg">
@@ -171,7 +176,7 @@ export function SandboxCheck({
               setChoice(value as SandboxCheckOutcome)
               setUnpicked(false)
             }}
-            disabled={pick.isPending || pick.isSuccess}
+            disabled={inFlight || pick.isPending || pick.isSuccess}
           >
             {SANDBOX_CHECK_OUTCOMES.map((entry) => (
               <RadioCard
@@ -202,7 +207,7 @@ export function SandboxCheck({
             className="self-start"
             // Never disabled for a missing pick: pressed, it says what
             // is missing, and it stays in the tab order
-            loading={pick.isPending || pick.isSuccess}
+            loading={inFlight || pick.isPending || pick.isSuccess}
           >
             Finish the check
           </Button>

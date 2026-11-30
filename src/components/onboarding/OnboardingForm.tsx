@@ -46,6 +46,7 @@ import {
   sendWithIdempotencyKey,
 } from '~lib/api/idempotency'
 import { writePolicy } from '~lib/api/query-policy'
+import { useSubmitGuard } from '~lib/api/submit-guard'
 
 import type { OnboardingAnswersData, OnboardingData } from './onboarding-query'
 import { ANSWERS_ANCHOR } from './OnboardingStatusCard'
@@ -214,7 +215,9 @@ export function OnboardingForm({
         return answered(data)
       }),
   })
-  const busy = save.isPending || send.isPending
+  // One save or send at a time, even for two presses in one frame
+  const { guard, inFlight } = useSubmitGuard()
+  const busy = inFlight || save.isPending || send.isPending
   const failed = save.error ?? send.error
 
   useEffect(() => {
@@ -255,24 +258,28 @@ export function OnboardingForm({
     })
   }
 
-  /** Sends a request that was built, or shows what is missing. */
-  async function attempt<Request>(
+  /**
+   * Shows what is missing, or sends a request that was built. A send
+   * does not start while another save or send is in flight.
+   */
+  const attempt = <Request,>(
     how: 'saved' | 'sent',
     built: Built<Request>,
     mutate: (request: Request) => Promise<OnboardingData>
-  ) {
-    if (busy) return
+  ) => {
     if (!built.ok) {
       refuse(built.errors)
       return
     }
-    setFieldErrors({})
-    ;(how === 'saved' ? send : save).reset()
-    try {
-      onDone(await mutate(built.request), how)
-    } catch (error) {
-      if (isApiError(error)) refuse({ ...error.fieldErrors })
-    }
+    return guard(async () => {
+      setFieldErrors({})
+      ;(how === 'saved' ? send : save).reset()
+      try {
+        onDone(await mutate(built.request), how)
+      } catch (error) {
+        if (isApiError(error)) refuse({ ...error.fieldErrors })
+      }
+    })
   }
 
   const run = (how: 'saved' | 'sent') =>

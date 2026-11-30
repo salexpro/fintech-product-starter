@@ -1,5 +1,5 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
-import { render, screen } from '@testing-library/react'
+import { act, render, screen } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 
@@ -197,6 +197,21 @@ describe('OnboardingForm', () => {
       },
     })
     await vi.waitFor(() => expect(onDone).toHaveBeenCalledWith(answer, 'sent'))
+  })
+
+  it('sends once for two presses in one frame', async () => {
+    fetchMock.mockImplementation(() => Promise.resolve(json(answer)))
+    const { onDone } = renderForm({ answers: saved })
+    const button = screen.getByRole('button', { name: 'Send for checking' })
+    act(() => {
+      button.click()
+      button.click()
+    })
+    await vi.waitFor(() => expect(onDone).toHaveBeenCalled())
+    // Let a second send, had one been queued, go out
+    await new Promise((resolve) => setTimeout(resolve, 50))
+    expect(fetchMock).toHaveBeenCalledOnce()
+    expect(onDone).toHaveBeenCalledOnce()
   })
 
   it('saves for later without sending', async () => {
