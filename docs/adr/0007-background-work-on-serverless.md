@@ -92,7 +92,10 @@ Both routes are built by `defineRoute` from contracts with
   arrives while another runs in the same process does not start a run
   of its own: the kicks that arrive meanwhile are folded into one more
   run after the current one, and any that arrive during that run are
-  dropped. The tick, or the next kick, picks up what they were for.
+  dropped. The tick, or the next kick, picks up what they were for. A
+  kick's run that never ends is taken for dead once it is 30 seconds
+  past its budget, so one stuck call cannot turn kicks off for the life
+  of the process.
 - **Every run has a budget.** `budgetMs` is set below the platform's
   function time limit. The budget is checked before each event and
   before each sweeper, not while a handler runs. A drain that runs out

@@ -4,7 +4,11 @@ import { EnvError } from '~lib/env'
 import type { Db } from '~server/db/client'
 import { setRouteRuntime } from '~server/http/runtime'
 
-import { KICK_BUDGET_MS, kickBackgroundWork } from './kick'
+import {
+  KICK_BUDGET_MS,
+  KICK_STALE_MARGIN_MS,
+  kickBackgroundWork,
+} from './kick'
 import type { BackgroundWorkResult, runBackgroundWork } from './run'
 
 // No database here. The run itself is tested in work.integration.test.ts.
@@ -233,5 +237,44 @@ describe('kicks that overlap in one process', () => {
     await tasks[1]()
 
     expect(run).toHaveBeenCalledTimes(2)
+  })
+})
+
+describe('a kick whose run never ends', () => {
+  afterEach(() => vi.useRealTimers())
+
+  it('holds back the kicks after it only until its time is well past, then lets one run', async () => {
+    vi.useFakeTimers({ toFake: ['Date'] })
+    const start = new Date('2026-03-01T10:00:00.000Z')
+    vi.setSystemTime(start)
+    withDatabase()
+    const { tasks, schedule } = collector()
+
+    // A run that hangs: a handler stuck on a call that never answers
+    const hung = vi.fn<typeof runBackgroundWork>(() => new Promise(() => {}))
+    kickBackgroundWork({ schedule, run: hung })
+    void tasks[0]()
+    await Promise.resolve()
+    expect(hung).toHaveBeenCalledOnce()
+
+    // While it could still be working, another kick waits for it
+    const later = vi.fn<typeof runBackgroundWork>(async () => nothingDone)
+    vi.setSystemTime(start.getTime() + KICK_BUDGET_MS)
+    kickBackgroundWork({ schedule, run: later })
+    await tasks[1]()
+    expect(later).not.toHaveBeenCalled()
+
+    // Past its budget and the margin, it is taken for dead
+    vi.setSystemTime(
+      start.getTime() + KICK_BUDGET_MS + KICK_STALE_MARGIN_MS + 1
+    )
+    kickBackgroundWork({ schedule, run: later })
+    await tasks[2]()
+    expect(later).toHaveBeenCalledOnce()
+
+    // And kicks work as before from then on
+    kickBackgroundWork({ schedule, run: later })
+    await tasks[3]()
+    expect(later).toHaveBeenCalledTimes(2)
   })
 })

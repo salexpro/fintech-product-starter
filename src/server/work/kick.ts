@@ -22,11 +22,25 @@ export interface KickOptions {
 }
 
 /**
- * Whether a kick's run is under way in this process, and whether a kick
- * came in meanwhile. Module state: it is per process, which is what it
- * guards, the process's pools.
+ * How long past its budget a kick's run may go before the next kick
+ * takes it for dead. The budget is checked between units of work, so a
+ * slow handler can take a run past it, but not by this much.
  */
-const kicks = { running: false, again: false }
+export const KICK_STALE_MARGIN_MS = 30_000
+
+/**
+ * The kick's run under way in this process, if any, and whether a kick
+ * came in meanwhile. Module state: it is per process, which is what it
+ * guards, the process's pools. `token` tells one run from the next, so
+ * a run that was taken for dead and ends after all leaves the state of
+ * the one after it alone.
+ */
+const kicks: {
+  token: symbol | null
+  startedAt: number
+  budgetMs: number
+  again: boolean
+} = { token: null, startedAt: 0, budgetMs: 0, again: false }
 
 /**
  * One kick's run, unless one is under way. Then it only asks that run
@@ -37,22 +51,35 @@ const kicks = { running: false, again: false }
  * dropped, and the tick, or the next kick, picks up what it was for.
  * That keeps a busy instance from chaining runs onto one response
  * without end.
+ *
+ * A run that never ends, such as one stuck on a call that never
+ * answers, does not turn kicks off for the life of the process. Once
+ * it has gone its budget and KICK_STALE_MARGIN_MS past its start, the
+ * next kick takes it for dead and runs. The stuck run holds at most its
+ * own connection, and the outbox takes its claim back as stale.
  */
-async function runKick(run: () => Promise<void>) {
-  if (kicks.running) {
+async function runKick(budgetMs: number, run: () => Promise<void>) {
+  const now = Date.now()
+  const busy =
+    kicks.token !== null &&
+    now - kicks.startedAt <= kicks.budgetMs + KICK_STALE_MARGIN_MS
+  if (busy) {
     kicks.again = true
     return
   }
-  kicks.running = true
+  const token = Symbol('kick')
+  Object.assign(kicks, { token, startedAt: now, budgetMs, again: false })
   try {
     await run()
-    if (kicks.again) {
+    if (kicks.token === token && kicks.again) {
       kicks.again = false
+      kicks.startedAt = Date.now()
       await run()
     }
   } finally {
-    kicks.running = false
-    kicks.again = false
+    if (kicks.token === token) {
+      Object.assign(kicks, { token: null, again: false })
+    }
   }
 }
 
@@ -85,9 +112,10 @@ async function runKick(run: () => Promise<void>) {
  * the process's pool while a handler works, so kicks that piled up
  * would take the connections the requests need. A kick that comes in
  * while one runs is folded into a single run after it, and any more
- * are dropped for the tick (ADR 0007). The tick and other instances are
- * not held back by this: their runs overlap, and the outbox and the
- * sweepers are built for that.
+ * are dropped for the tick (ADR 0007). A run that never ends is taken
+ * for dead after its budget and a margin, so it cannot turn kicks off.
+ * The tick and other instances are not held back by this: their runs
+ * overlap, and the outbox and the sweepers are built for that.
  */
 export function kickBackgroundWork(options: KickOptions = {}): boolean {
   const { budgetMs = KICK_BUDGET_MS, run = runBackgroundWork } = options
@@ -96,7 +124,7 @@ export function kickBackgroundWork(options: KickOptions = {}): boolean {
   try {
     if (!getRouteRuntime().databaseConfigured) return false
     schedule(() =>
-      runKick(async () => {
+      runKick(budgetMs, async () => {
         const workerId = newWorkerId('kick')
         try {
           await run(getRouteRuntime().db, { budgetMs, workerId })
