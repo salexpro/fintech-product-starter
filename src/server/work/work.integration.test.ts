@@ -25,6 +25,7 @@ import { kickBackgroundWork } from './kick'
 import { OUTBOX_BUDGET_SHARE, runBackgroundWork } from './run'
 import {
   createSweeperRegistry,
+  sweepers as appSweepers,
   type SweepContext,
   type Sweeper,
 } from './sweepers'
@@ -227,7 +228,12 @@ describe('runBackgroundWork', () => {
       workerId: 'test:defaults',
     })
     expect(result.outbox.done).toBe(1)
-    expect(result.sweepers).toEqual([])
+    // The flows' own sweepers ran, and found nothing to do here
+    expect(result.sweepers).toEqual(
+      appSweepers
+        .all()
+        .map(({ name }) => ({ name, handled: 0, status: 'done' }))
+    )
     expect(await statusOf(event.eventId)).toBe('done')
   })
 
