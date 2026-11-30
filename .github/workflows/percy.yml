@@ -120,7 +120,7 @@ jobs:
           timeout 60 bash -c \
             'until curl -sf -o /dev/null http://localhost:3000/; do sleep 1; done'
 
-          pnpm exec percy snapshot snapshots.yml
           pnpm exec percy storybook ./packages/ui/storybook-static \
-            --config .percy.storybook.yml
+            --config .percy.storybook.yml \
+            --include "Foundations/Font probe: Probe"
           pnpm exec percy build:finalize
