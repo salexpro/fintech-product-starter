@@ -482,7 +482,10 @@ async function recordFailure(
     .update(outboxEvents)
     .set({
       status: isLast ? 'dead' : 'pending',
-      nextAttemptAt: sql`now() + ${options.delayMs} * interval '1 millisecond'`,
+      // The wait starts when the run failed. now() is the time this
+      // transaction began, which is before the handler ran: after a
+      // slow handler the event would be due again at once.
+      nextAttemptAt: sql`clock_timestamp() + ${options.delayMs} * interval '1 millisecond'`,
       lastError: describeError(error),
       claimedBy: null,
       claimedAt: null,

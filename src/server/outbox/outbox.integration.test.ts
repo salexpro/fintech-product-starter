@@ -418,6 +418,26 @@ describe('drain', () => {
     })
   })
 
+  it('counts the wait from the failure, not from the start of the run', async () => {
+    const { eventId } = await step('slow-then-fails', 1)
+    // The run takes longer than the wait that follows it
+    const slow = options(
+      'w1',
+      async () => {
+        await new Promise((resolve) => setTimeout(resolve, 1_200))
+        throw new TypeError('provider is down')
+      },
+      { backoff: { baseMs: 1_000, factor: 2, capMs: 60_000 } }
+    )
+
+    expect(await drain(t.db, slow)).toMatchObject({ claimed: 1, retried: 1 })
+
+    // Just under a second is left. Counted from the start of the run,
+    // the wait would be over already.
+    expect(await secondsUntilNextAttempt(eventId)).toBeGreaterThan(0.5)
+    expect((await drain(t.db, slow)).claimed).toBe(0)
+  })
+
   it('holds later events of an aggregate behind one that is retrying or dead', async () => {
     const first = await step('held', 1)
     await step('held', 2)
