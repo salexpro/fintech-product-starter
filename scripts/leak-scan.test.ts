@@ -2,6 +2,7 @@ import { spawnSync } from 'node:child_process'
 import {
   mkdirSync,
   mkdtempSync,
+  readFileSync,
   rmSync,
   symlinkSync,
   writeFileSync,
@@ -580,6 +581,54 @@ describe('leak scan', () => {
       expect(scan().output).toContain(
         `rule #2 in logo.png in commit ${short(sha)}`
       )
+    })
+
+    describe('--approve-assets', () => {
+      const HASH = '[0-9a-f]{64}'
+      const approveNow = () => {
+        git('add', '-A')
+        const result = scan(['--approve-assets'])
+        expect(result.status).toBe(0)
+        return result.output
+      }
+
+      it('lists each entry it adds, changes or removes, and no other', () => {
+        write({ 'logo.png': image('one'), 'icon.png': image('icon') })
+        const first = approveNow()
+        expect(first).toMatch(new RegExp(`added icon\\.png ${HASH}`))
+        expect(first).toMatch(new RegExp(`added logo\\.png ${HASH}`))
+        commit('feat: add a logo and an icon')
+        const iconEntry = new RegExp(`"icon\\.png": "${HASH}"`)
+
+        write({ 'logo.png': image('two'), 'badge.png': image('badge') })
+        const second = approveNow()
+        expect(second).toMatch(
+          new RegExp(`changed logo\\.png ${HASH} -> ${HASH}`)
+        )
+        expect(second).toMatch(new RegExp(`added badge\\.png ${HASH}`))
+        expect(second).not.toContain('icon.png')
+        expect(readFileSync(join(repo, 'assets.lock.json'), 'utf8')).toMatch(
+          iconEntry
+        )
+        commit('feat: change the logo, add a badge')
+
+        write({ 'icon.png': null })
+        const third = approveNow()
+        expect(third).toMatch(new RegExp(`removed icon\\.png ${HASH}`))
+        expect(third).not.toContain('logo.png')
+        commit('feat: remove the icon')
+
+        expect(approveNow()).toMatch(/no changes/)
+      })
+
+      it('redacts a path that matches a rule', () => {
+        write({ 'zebra-crossing.png': image() })
+        const output = approveNow()
+        expect(output).toMatch(
+          new RegExp(`added \\[redacted [0-9a-f]{12}\\] ${HASH}`)
+        )
+        expect(output).not.toMatch(/zebra/i)
+      })
     })
   })
 

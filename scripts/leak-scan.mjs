@@ -69,7 +69,10 @@
 //     so like a new ref in --pre-push it takes nothing as public already.
 //     The working copy is not scanned, so commit first.
 //   node scripts/leak-scan.mjs --approve-assets
-//     Records each binary in the index, with its hash, in assets.lock.json
+//     Brings assets.lock.json in line with the binaries in the index, and
+//     prints each entry it adds, changes or removes, with the hash, so you
+//     see exactly what you approve. Entries that did not change are left
+//     alone. It needs the denylist too, to redact a path that matches.
 //
 // Binaries cannot be read like text, so each one needs a person's review,
 // recorded with its SHA-256 in assets.lock.json. A binary is approved when
@@ -317,7 +320,27 @@ const manual = () => ({
   gate: true,
 })
 
-const approveAssets = () => {
+// A lock maps each path to the SHA-256 of its content. Anything else fails
+// closed, with a message that does not repeat what the file holds.
+const parseLock = (text, where) => {
+  let lock
+  try {
+    lock = JSON.parse(text)
+  } catch {
+    lock = undefined
+  }
+  const valid =
+    lock !== null &&
+    typeof lock === 'object' &&
+    !Array.isArray(lock) &&
+    Object.values(lock).every(
+      (hash) => typeof hash === 'string' && /^[0-9a-f]{64}$/.test(hash)
+    )
+  if (!valid) throw new Error(`${where} is not a valid ${ASSETS_LOCK}`)
+  return lock
+}
+
+const approveAssets = (safe) => {
   const entries = git(['ls-files', '-s', '-z'])
     .toString('utf8')
     .split('\0')
@@ -333,16 +356,30 @@ const approveAssets = () => {
   entries.forEach(({ path }, i) => {
     if (isBinary(blobs[i].body)) lock[path] = sha256(blobs[i].body)
   })
+  const before = existsSync(ASSETS_LOCK)
+    ? parseLock(readFileSync(ASSETS_LOCK, 'utf8'), ASSETS_LOCK)
+    : {}
+  const changes = []
+  for (const [path, hash] of Object.entries(lock))
+    if (!(path in before)) changes.push(`added ${safe(path)} ${hash}`)
+    else if (before[path] !== hash)
+      changes.push(`changed ${safe(path)} ${before[path]} -> ${hash}`)
+  for (const [path, hash] of Object.entries(before))
+    if (!(path in lock)) changes.push(`removed ${safe(path)} ${hash}`)
+  if (!changes.length) {
+    console.log(`leak-scan: no changes to ${ASSETS_LOCK}`)
+    return
+  }
   const sorted = Object.fromEntries(Object.entries(lock).sort())
   writeFileSync(ASSETS_LOCK, `${JSON.stringify(sorted, null, 2)}\n`)
   console.log(
-    `leak-scan: recorded ${Object.keys(sorted).length} binary assets from the index`
+    `leak-scan: ${changes.length} change(s) to ${ASSETS_LOCK}. Check each binary before you commit it:`
   )
+  for (const change of changes) console.log(`  ${change}`)
 }
 
 const main = () => {
   process.chdir(git(['rev-parse', '--show-toplevel']).toString('utf8').trim())
-  if (flag('--approve-assets')) return approveAssets()
 
   const denylist = loadDenylist()
   if (!denylist) {
@@ -381,6 +418,8 @@ const main = () => {
   const check = (text, where) => {
     for (const { rule } of matches(text)) report(rule, where)
   }
+
+  if (flag('--approve-assets')) return approveAssets(safe)
 
   const target = flag('--pre-push')
     ? fromPrePush()
@@ -504,7 +543,12 @@ const main = () => {
     readObjects(lockNames.map((name) => `${name}:${ASSETS_LOCK}`)).map(
       ({ type, body }, i) => [
         lockNames[i],
-        type === 'blob' ? JSON.parse(body.toString('utf8')) : null,
+        type === 'blob'
+          ? parseLock(
+              body.toString('utf8'),
+              `the lock of commit ${short(lockNames[i])}`
+            )
+          : null,
       ]
     )
   )
