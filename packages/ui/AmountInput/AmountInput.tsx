@@ -244,6 +244,9 @@ function applyEdit(
   return { value: null, refusal: 'partial', text: inserted }
 }
 
+const isPartialRefusal = (outcome: Outcome) =>
+  outcome.value === null && outcome.refusal === 'partial'
+
 /** The whole text of the field read as a paste, or null if it is not one. */
 function readAnew(text: string, maxDecimals: number) {
   const read = readPastedAmount(text, maxDecimals)
@@ -338,16 +341,31 @@ export function AmountInput({
     const text = input.value
     const selected = selection.current
     selection.current = null
+    const known =
+      selected?.text === display
+        ? editOfSelection(display, text, selected, decimal)
+        : null
     const edit =
-      (selected?.text === display &&
-        editOfSelection(display, text, selected, decimal)) ||
+      known ??
       compareTexts(display, text, input.selectionEnd ?? text.length, decimal)
     // A value the field did not make, such as "1,234" from the parent,
     // cannot be mapped to what is shown, so the whole text is read anew
     const ownValue = isAmountInputValue(value)
-    const outcome: Outcome = ownValue
+    let outcome: Outcome = ownValue
       ? applyEdit(value, edit, maxDecimals)
       : { value: readAnew(text, maxDecimals) }
+    // Without beforeinput the comparison cannot tell a value that was
+    // replaced by text starting like it from an insertion into it. The
+    // text now in the field is all there is to go on, so it is read
+    // whole. The paste rules refuse anything that reads two ways.
+    let readWhole = false
+    if (ownValue && !known && isPartialRefusal(outcome)) {
+      const whole = readPastedAmount(text, maxDecimals)
+      outcome = whole.ok
+        ? { value: whole.value }
+        : { value: null, refusal: whole.reason, text }
+      readWhole = whole.ok
+    }
 
     if (outcome.value === null || outcome.value === value) {
       // Nothing to report (a refused character, for example), but React
@@ -361,9 +379,10 @@ export function AmountInput({
       return
     }
     // The characters after the edit are kept, so the caret goes before them
-    caret.current = ownValue
-      ? Math.max(0, outcome.value.length - (value.length - edit.end))
-      : outcome.value.length
+    caret.current =
+      ownValue && !readWhole
+        ? Math.max(0, outcome.value.length - (value.length - edit.end))
+        : outcome.value.length
     onValueChange(outcome.value)
   }
 

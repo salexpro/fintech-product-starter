@@ -423,6 +423,46 @@ describe('AmountInput, where no beforeinput fires', () => {
     fireEvent.change(field(), { target: { value: '1.234,56' } })
     expect(onValue).toHaveBeenLastCalledWith('1234.56')
   })
+
+  // The comparison sees "1" kept and ".234,56" put in after it
+  it('reads a replaced value that starts like the old one', () => {
+    const onValue = vi.fn()
+    render(<Harness initial="10.50" onValue={onValue} />)
+    fireEvent.change(field(), { target: { value: '1.234,56' } })
+    expect(onValue).toHaveBeenLastCalledWith('1234.56')
+    expect(field()).toHaveValue('1,234.56')
+  })
+
+  it('reads decimals added after its own group marks', () => {
+    const onValue = vi.fn()
+    render(<Harness initial="1234" onValue={onValue} />)
+    fireEvent.change(field(), { target: { value: '1,234.50' } })
+    expect(onValue).toHaveBeenLastCalledWith('1234.50')
+  })
+
+  it('still refuses a text that reads two ways', () => {
+    const onValue = vi.fn()
+    const onPasteRefused = vi.fn()
+    render(
+      <Harness
+        initial="10.50"
+        onValue={onValue}
+        onPasteRefused={onPasteRefused}
+      />
+    )
+    fireEvent.change(field(), { target: { value: '1,234' } })
+    expect(onValue).not.toHaveBeenCalled()
+    expect(onPasteRefused).toHaveBeenCalledWith('ambiguous', '1,234')
+    expect(field()).toHaveValue('10.50')
+  })
+
+  it('still refuses a text that is not an amount', () => {
+    const onValue = vi.fn()
+    render(<Harness initial="1234" onValue={onValue} />)
+    fireEvent.change(field(), { target: { value: '1.5,234' } })
+    expect(onValue).not.toHaveBeenCalled()
+    expect(field()).toHaveValue('1,234')
+  })
 })
 
 describe('AmountInput with a value it did not make', () => {
