@@ -5,10 +5,10 @@ import { TRANSFER_AGGREGATE } from './transfer'
  * The outbox events of a transfer. Each one says what happened, and
  * its handler in src/server/transfers does the step that follows.
  *
- * Two more event types reach a transfer from outside this folder: the
- * screening events `transfer.screening.released` and
- * `transfer.screening.rejected`, which the holds module appends when a
- * person decides a hold (src/domain/compliance/screening.ts).
+ * One more event type reaches a transfer from outside this folder:
+ * `transfer.screening.decided`, which the holds module appends when a
+ * person decides a hold, with the resolution in its payload
+ * (src/domain/compliance/screening.ts).
  */
 export const TRANSFER_EVENTS = {
   /**

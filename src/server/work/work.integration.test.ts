@@ -221,7 +221,7 @@ describe('runBackgroundWork', () => {
   })
 
   it('uses the handlers and sweepers of the app unless it is given others', async () => {
-    // `example.noop` is the one handler the app registers today
+    // `example.noop` is a handler the app registers, and does nothing
     const event = await step(1, 'example.noop')
     const result = await runBackgroundWork(t.db, {
       budgetMs: 10_000,

@@ -28,7 +28,7 @@ let t: TestDb
 
 beforeAll(async () => {
   t = await createTestDb({ poolMax: 10 })
-  // A stand-in for transfers and orders, which arrive in a later version
+  // A stand-in for a flow's own table, such as transfers or orders
   await t.db.execute(sql`
     CREATE TABLE fake_resources (
       id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
