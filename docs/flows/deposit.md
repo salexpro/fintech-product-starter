@@ -24,6 +24,8 @@ stateDiagram-v2
     pending --> settled: the money arrived
     submitted --> returned: sent back before it settled
     pending --> returned
+    submitted --> failed: the bank reports it failed
+    pending --> failed
     settled --> returned: sent back after it settled
     settled --> parked: sent back, and the money was spent
     created --> parked: the retry lane ran out
@@ -38,7 +40,7 @@ stateDiagram-v2
 | `pending`   | The bank says the money is on its way               | As before                               |
 | `settled`   | The money arrived and can be spent                  | `deposit.settled`: pending to available |
 | `returned`  | The bank sent it back. An end                       | Both journals reverted                  |
-| `failed`    | The bank refused it. An end                         | Whatever was posted is reverted         |
+| `failed`    | The bank refused it or reported it failed. An end   | Whatever was posted is reverted         |
 | `parked`    | Background work stopped. A person decides what next | Left as it was                          |
 
 `settled` is not an end. A bank can still send a deposit back after it
