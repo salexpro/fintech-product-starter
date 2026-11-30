@@ -116,6 +116,67 @@ describe('OnboardingForm', () => {
     expect(onDone).not.toHaveBeenCalled()
   })
 
+  it('moves to the first question left open, and ties each message to its question', async () => {
+    renderForm()
+    await userEvent.click(
+      screen.getByRole('button', { name: 'Send for checking' })
+    )
+    expect(
+      screen.getByRole('combobox', { name: /Country you live in/ })
+    ).toHaveFocus()
+
+    const group = screen.getByRole('radiogroup', {
+      name: /senior public office/,
+    })
+    expect(group).toHaveAttribute('aria-required', 'true')
+    expect(group).toHaveAttribute('aria-invalid', 'true')
+    const described = (group.getAttribute('aria-describedby') ?? '')
+      .split(' ')
+      .map((id) => document.getElementById(id)?.textContent)
+    expect(described).toEqual([
+      expect.stringMatching(/politically exposed person/),
+      expect.stringMatching(/Choose yes or no/),
+    ])
+  })
+
+  it('moves to the yes or no question when it is the one left open', async () => {
+    renderForm({ answers: { ...saved, politicallyExposed: null } })
+    const group = screen.getByRole('radiogroup', {
+      name: /senior public office/,
+    })
+    expect(group).not.toHaveAttribute('aria-invalid')
+    await userEvent.click(
+      screen.getByRole('button', { name: 'Send for checking' })
+    )
+    expect(group.contains(document.activeElement)).toBe(true)
+    expect(document.activeElement).toHaveAttribute('role', 'radio')
+  })
+
+  it('moves to the question the server refused', async () => {
+    fetchMock.mockResolvedValueOnce(
+      json(
+        {
+          type: 'about:blank',
+          title: 'Unprocessable Content',
+          status: 422,
+          code: 'VALIDATION_FAILED',
+          detail: 'A field is missing or wrong.',
+          errors: [{ path: 'sourceOfFunds', message: 'Not on the list' }],
+        },
+        422
+      )
+    )
+    renderForm({ answers: saved })
+    await userEvent.click(
+      screen.getByRole('button', { name: 'Send for checking' })
+    )
+    await vi.waitFor(() =>
+      expect(
+        screen.getByRole('combobox', { name: /Where your money comes from/ })
+      ).toHaveFocus()
+    )
+  })
+
   it('sends the answers with a key, and hands on what the server answered', async () => {
     fetchMock.mockResolvedValueOnce(json(answer))
     const { onDone } = renderForm({ answers: saved })

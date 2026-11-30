@@ -1,7 +1,15 @@
 'use client'
 
 import { useMutation } from '@tanstack/react-query'
-import { useId, useState, type FormEvent, type ReactNode } from 'react'
+import {
+  useEffect,
+  useId,
+  useRef,
+  useState,
+  type FormEvent,
+  type ReactNode,
+} from 'react'
+import { CircleAlert } from 'lucide-react'
 
 import {
   Button,
@@ -116,6 +124,15 @@ function requestOf(
   return { ok: true, request: parsed.data }
 }
 
+/** The questions in the order the form shows them, for focus. */
+const FIELD_ORDER: readonly (keyof Values)[] = [
+  'expectedActivity',
+  'residenceCountry',
+  'employmentStatus',
+  'sourceOfFunds',
+  'politicallyExposed',
+]
+
 /** The body of a success. The client throws for every failure. */
 function answered(data: OnboardingData | undefined): OnboardingData {
   if (!data) throw new Error('The server sent an empty answer')
@@ -160,7 +177,14 @@ export function OnboardingForm({
     save: createIdempotencyKeys<OnboardingDraftInput>(),
     send: createIdempotencyKeys<OnboardingAnswersInput>(),
   }))
+  const formId = useId()
+  const idOf = (key: keyof Values) => `${formId}-${key}`
   const pepLabel = useId()
+  const pepHint = useId()
+  const pepError = useId()
+  // Set when an attempt failed on a question, so the next render moves
+  // focus to the first one the person has to fix
+  const focusInvalid = useRef(false)
 
   const save = useMutation({
     ...writePolicy('saveOnboardingDraft'),
@@ -187,6 +211,29 @@ export function OnboardingForm({
   const busy = save.isPending || send.isPending
   const failed = save.error ?? send.error
 
+  // Runs once the questions are enabled again, so a field can take focus
+  useEffect(() => {
+    if (!focusInvalid.current) return
+    focusInvalid.current = false
+    const first = FIELD_ORDER.find((key) => key in fieldErrors)
+    if (!first) return
+    const control = document.getElementById(idOf(first))
+    // A select's trigger, or the first choice of a group of choices
+    const target =
+      control?.getAttribute('role') === 'radiogroup'
+        ? control.querySelector<HTMLElement>(
+            '[role=radio][data-state=checked], [role=radio]'
+          )
+        : control
+    target?.focus()
+  })
+
+  /** Shows field errors, and moves focus to the first of them. */
+  const refuse = (errors: Record<string, string>) => {
+    focusInvalid.current = Object.keys(errors).length > 0
+    setFieldErrors(errors)
+  }
+
   const set = <Key extends keyof Values>(key: Key, value: Values[Key]) => {
     setValues((current) => ({ ...current, [key]: value }))
     setFieldErrors((current) => {
@@ -204,7 +251,7 @@ export function OnboardingForm({
   ) {
     if (busy) return
     if (!built.ok) {
-      setFieldErrors(built.errors)
+      refuse(built.errors)
       return
     }
     setFieldErrors({})
@@ -212,7 +259,7 @@ export function OnboardingForm({
     try {
       onDone(await mutate(built.request), how)
     } catch (error) {
-      if (isApiError(error)) setFieldErrors({ ...error.fieldErrors })
+      if (isApiError(error)) refuse({ ...error.fieldErrors })
     }
   }
 
@@ -245,6 +292,7 @@ export function OnboardingForm({
       {requestedInfo && (
         <Field
           label={INFO_REQUEST_COPY[requestedInfo].question}
+          controlId={idOf('expectedActivity')}
           hint={INFO_REQUEST_COPY[requestedInfo].hint}
           error={errorOf('expectedActivity')}
           required
@@ -270,6 +318,7 @@ export function OnboardingForm({
 
       <Field
         label="Country you live in"
+        controlId={idOf('residenceCountry')}
         error={errorOf('residenceCountry')}
         required
       >
@@ -293,6 +342,7 @@ export function OnboardingForm({
 
       <Field
         label="Employment status"
+        controlId={idOf('employmentStatus')}
         error={errorOf('employmentStatus')}
         required
       >
@@ -316,6 +366,7 @@ export function OnboardingForm({
 
       <Field
         label="Where your money comes from"
+        controlId={idOf('sourceOfFunds')}
         error={errorOf('sourceOfFunds')}
         required
       >
@@ -338,17 +389,26 @@ export function OnboardingForm({
       </Field>
 
       <div className="flex flex-col gap-2">
-        <p id={pepLabel} className="text-label text-fg">
+        {/* Wired as Field wires a select: required, its hint, its error */}
+        <p id={pepLabel} className="inline-flex gap-1 text-label text-fg">
           Do you hold, or have you held, a senior public office?
+          <span aria-hidden className="text-danger-100">
+            *
+          </span>
         </p>
-        <p className="text-caption text-fg-subtle">
+        <p id={pepHint} className="text-caption text-fg-subtle">
           Or are you a close family member or associate of someone who has? This
           is what a politically exposed person means.
         </p>
         <RadioCardGroup
+          id={idOf('politicallyExposed')}
           aria-labelledby={pepLabel}
+          aria-required
           aria-invalid={Boolean(fieldErrors.politicallyExposed) || undefined}
-          className="sm:grid-cols-2"
+          aria-describedby={
+            fieldErrors.politicallyExposed ? `${pepHint} ${pepError}` : pepHint
+          }
+          className="sm:grid-cols-2 aria-invalid:[&_[role=radio]]:border-danger-100"
           value={values.politicallyExposed}
           onValueChange={(value) =>
             set('politicallyExposed', value as Values['politicallyExposed'])
@@ -359,8 +419,12 @@ export function OnboardingForm({
           <RadioCard value="yes" title="Yes" />
         </RadioCardGroup>
         {fieldErrors.politicallyExposed && (
-          <p role="alert" className="text-caption text-danger-100">
-            {fieldErrors.politicallyExposed}
+          <p
+            id={pepError}
+            className="flex items-start gap-1 text-caption text-danger-100"
+          >
+            <CircleAlert aria-hidden className="mt-px size-3.5 shrink-0" />
+            <span role="alert">{fieldErrors.politicallyExposed}</span>
           </p>
         )}
       </div>
