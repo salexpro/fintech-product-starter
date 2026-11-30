@@ -58,8 +58,8 @@
 //   - in NFKC form without zero-width and other invisible format
 //     characters, so full-width letters and a zero-width space inside a
 //     word do not hide a term
-//   - decoded: the NFKC form with the usual written forms of a space or
-//     line break turned into a space. These are HTML entities (&nbsp;,
+//   - decoded: the usual written forms of a space or line break turned
+//     into a space, then the NFKC form. These are HTML entities (&nbsp;,
 //     &#160;, &#xA0;), backslash escapes (\n, \r, \t, \u00a0, \u{20},
 //     \xa0) and %20 in a URL. Other %XX escapes are decoded too, a run of
 //     them as UTF-8 (%26 for &, %27 or %E2%80%99 for an apostrophe), or
@@ -82,7 +82,10 @@
 //
 // Reports name the rule number and the location only, never the matched
 // text, because CI logs of a public repo are public. A path or ref name that
-// itself matches a rule is shown as [redacted <hash>] instead. Errors are
+// itself matches a rule is shown as [redacted <hash>] instead, in findings
+// and in what --approve-assets prints. Whether a location may be printed is
+// decided by the same copies as a finding, so a path that holds a term in
+// any form is redacted. Errors are
 // fixed text: they name a rule by its number, never repeat an argument, and
 // add what git printed only when no rule matches it.
 //
@@ -134,6 +137,8 @@
 //     only in the weekly --history run.
 //   - Text inside compressed data (most images, PDF streams, zip-based
 //     documents) or drawn in an image. That is why binaries need a review.
+//   - Markup between the words of a term that spans lines, or more than
+//     16 tags between them.
 //   - A term written some other way: split inside a word ("zeb ra"),
 //     spelled with look-alike letters from another script, encoded (base64,
 //     hex, rot13) or escaped in a form not listed above, or built from parts
