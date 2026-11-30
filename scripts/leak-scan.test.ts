@@ -1055,5 +1055,30 @@ describe('leak scan', () => {
       expect(shown.status).toBe(2)
       expect(shown.output).toContain('bad numeric config value')
     })
+
+    it('reports what git said when git stops before it has read its input', () => {
+      // More commit ids than a pipe holds. git diff-tree refuses its
+      // configuration and exits without reading them, so the scan is
+      // left writing to a closed pipe.
+      const head = git('symbolic-ref', 'HEAD')
+      const history = Array.from({ length: 2500 }, (_, n) =>
+        [
+          `commit ${head}`,
+          `mark :${n + 1}`,
+          'committer Test <test@example.org> 1700000000 +0000',
+          'data 5',
+          'empty',
+          ...(n > 0 ? [`from :${n}`] : []),
+          '',
+        ].join('\n')
+      ).join('\n')
+      expect(run('git', ['fast-import', '--quiet'], history).status).toBe(0)
+      git('config', 'diff.renameLimit', 'zebra crossing')
+
+      const { status, output } = scan()
+      expect(status).toBe(2)
+      expect(output).toMatch(/git diff-tree failed: \[redacted [0-9a-f]{12}\]/)
+      expect(output).not.toMatch(/zebra/i)
+    })
   })
 })

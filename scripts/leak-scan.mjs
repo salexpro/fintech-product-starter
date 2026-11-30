@@ -179,7 +179,17 @@ const git = (cmd, input = '') => {
     input,
     maxBuffer: 1024 ** 3,
   })
-  if (result.error) fail(`git ${cmd[0]} could not run`, result.error.message)
+  // git can exit before it has read its input, for one when it refuses
+  // its configuration. Writing the rest then fails with a broken pipe.
+  // What git printed says more than that, so its own failure comes
+  // first. A broken pipe from a git that reports success still stops
+  // the scan: it did not read everything it was given.
+  const gaveUpEarly =
+    result.error?.code === 'EPIPE' &&
+    typeof result.status === 'number' &&
+    result.status !== 0
+  if (result.error && !gaveUpEarly)
+    fail(`git ${cmd[0]} could not run`, result.error.message)
   if (result.status !== 0)
     fail(`git ${cmd[0]} failed`, result.stderr.toString().trim())
   return result.stdout
