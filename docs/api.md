@@ -260,6 +260,42 @@ The 409s of an idempotency key are a third kind. They are about the
 key and the request, not about the record
 ([ADR 0005](adr/0005-four-layer-idempotency.md)).
 
+### A timeline for the customer
+
+A record that moves through states has its moves in the transitions
+log (`src/server/transitions`). A route that shows them to the customer
+turns them into a timeline:
+
+```ts
+const transitions = await timelineOf(db, 'transfer', transfer.id)
+const timeline = toTimeline(transitions, (transition) => {
+  switch (transition.toState) {
+    case 'submitted':
+      return { title: 'Sent to the bank', tone: 'current' }
+    case 'held':
+      return { title: 'In review', tone: 'attention' }
+    default:
+      return null
+  }
+})
+```
+
+- The log is written for the product and its staff. A row holds a
+  reason code, the detail of the move and who made it, and some of that
+  is not for the customer: the name of a screening rule, the member of
+  staff who released a hold, what a provider answered.
+- So nothing of a row reaches the timeline by itself. `describe` says
+  what to show for each move, in the flow's own words, and returns
+  `null` for a move the customer should not see. An entry carries the
+  id, the state, the time, and what `describe` returned.
+- A state `describe` does not know should come back `null`. An entry
+  that is missing is better than one that leaks.
+- In the contract the list is `z.array(timelineEntrySchema)`, from
+  `contracts/shared.ts`. In the interface, `Timeline` from the UI kit
+  takes the entries as its `steps`.
+- Steps that have not happened are not in the log. A flow that shows
+  them adds them after the others, with the tone `upcoming`.
+
 ### 3. Generate
 
 ```bash

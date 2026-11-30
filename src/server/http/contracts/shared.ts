@@ -11,6 +11,7 @@ import {
   type Action,
 } from '~domain/eligibility/capabilities'
 import { ROLES } from '~domain/authz/roles'
+import { TIMELINE_TONES } from '~domain/shared/timeline'
 import { STEP_UP_METHODS, STEP_UP_SCOPES } from '~domain/step-up/policy'
 import { API_ERROR_CODES, PROBLEM_CODES } from '~lib/api/problem'
 
@@ -181,3 +182,26 @@ export const staleRecordProblem: RouteProblem = {
   description:
     'The record changed since it was loaded. Nothing was changed. Load it again and decide again.',
 }
+
+/**
+ * One step of a record's story, for the person whose record it is. A
+ * route builds its list with toTimeline in src/server/transitions, and
+ * the Timeline component of the UI kit draws it.
+ */
+export const timelineEntrySchema = z
+  .object({
+    id: z.string().meta({ description: 'Unique in the list.' }),
+    state: z.string().meta({
+      description: 'The state the record entered at this step.',
+    }),
+    at: z.iso.datetime().meta({ description: 'When it happened.' }),
+    title: z.string().meta({
+      description: 'What happened, in words for a person.',
+    }),
+    description: z.string().optional(),
+    tone: z.enum(TIMELINE_TONES).meta({
+      description:
+        'How the step stands: `done`, `current` (under way), `upcoming` (not reached yet), `failed`, or `attention` (waiting for someone).',
+    }),
+  })
+  .meta({ id: 'TimelineEntry' })
