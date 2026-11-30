@@ -9,6 +9,7 @@ import { orders } from '~server/db/schema'
 import { append } from '~server/outbox/append'
 import { deadlineAfter } from '~server/work/budget'
 import type { Sweeper } from '~server/work/sweepers'
+import { noUnfinishedEvent } from '~server/work/unfinished'
 
 import { ORDER_AGGREGATE, ORDER_EVENTS, ORDER_SWEEPER } from './events'
 
@@ -28,6 +29,10 @@ const BATCH = 20
  * Which orders are due is decided with the app's clock, the one the
  * time to ask again was worked out from and the one the broker is
  * asked with. A test that moves that clock makes orders due with it.
+ *
+ * An order with an outbox event that is not done yet is left alone, so
+ * a poll that keeps failing does not queue another behind it on every
+ * run (noUnfinishedEvent).
  */
 export const orderSweeper: Sweeper = {
   name: ORDER_SWEEPER,
@@ -42,7 +47,10 @@ export const orderSweeper: Sweeper = {
           .where(
             and(
               inArray(orders.state, [...ORDER_STATES_AT_BROKER]),
-              lte(orders.nextAttemptAt, now)
+              lte(orders.nextAttemptAt, now),
+              // A poll or a cancel still queued holds the next one
+              // back: leave the order until it is done
+              noUnfinishedEvent(ORDER_AGGREGATE, orders.id)
             )
           )
           .orderBy(asc(orders.nextAttemptAt), asc(orders.id))
@@ -73,6 +81,6 @@ export const orderSweeper: Sweeper = {
       handled += claimed
       if (claimed < BATCH) break
     }
-    return { handled }
+    return { handled, stuck: 0 }
   },
 }

@@ -8,6 +8,7 @@ import { conversions } from '~server/db/schema'
 import { append } from '~server/outbox/append'
 import { deadlineAfter } from '~server/work/budget'
 import type { Sweeper } from '~server/work/sweepers'
+import { noUnfinishedEvent } from '~server/work/unfinished'
 
 import {
   CONVERSION_AGGREGATE,
@@ -23,7 +24,8 @@ const BATCH = 20
  * sets when to ask next and appends a `conversion.poll` event keyed by
  * the attempt, whose handler asks under the conversion's lock. Which
  * rows are due is decided with the app's clock, the one the time to
- * ask again was worked out from.
+ * ask again was worked out from. A conversion with an outbox event
+ * that is not done yet is left alone (noUnfinishedEvent).
  */
 export const conversionSweeper: Sweeper = {
   name: CONVERSION_SWEEPER,
@@ -38,7 +40,10 @@ export const conversionSweeper: Sweeper = {
           .where(
             and(
               eq(conversions.state, 'submitted'),
-              lte(conversions.nextAttemptAt, now)
+              lte(conversions.nextAttemptAt, now),
+              // A poll still queued holds the next one back: leave the
+              // conversion until it is done
+              noUnfinishedEvent(CONVERSION_AGGREGATE, conversions.id)
             )
           )
           .orderBy(asc(conversions.nextAttemptAt), asc(conversions.id))
@@ -69,6 +74,6 @@ export const conversionSweeper: Sweeper = {
       handled += claimed
       if (claimed < BATCH) break
     }
-    return { handled }
+    return { handled, stuck: 0 }
   },
 }
