@@ -197,8 +197,6 @@ export const ORDER_ERROR_CODES = {
   insufficient_shares: 'ORDER_INSUFFICIENT_SHARES',
   /** The order is already filled, cancelled, rejected or expired. */
   not_open: 'ORDER_NOT_OPEN',
-  /** There is no price to size the order with right now. */
-  price_unavailable: 'ORDER_PRICE_UNAVAILABLE',
 } as const
 export type OrderErrorCode =
   (typeof ORDER_ERROR_CODES)[keyof typeof ORDER_ERROR_CODES]

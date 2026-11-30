@@ -13,3 +13,11 @@ export interface Quote {
   /** When to ask again: the price may have changed by then. */
   validUntil: Date
 }
+
+/** The codes the API answers with when it cannot say a price. */
+export const MARKET_ERROR_CODES = {
+  /** The market data provider did not answer. Try again shortly. */
+  price_unavailable: 'PRICE_UNAVAILABLE',
+} as const
+export type MarketErrorCode =
+  (typeof MARKET_ERROR_CODES)[keyof typeof MARKET_ERROR_CODES]
