@@ -1,6 +1,7 @@
 import 'server-only'
 
 import type { Db } from '~server/db/client'
+import { orderSweeper } from '~server/orders/sweeper'
 
 export interface SweepContext {
   /**
@@ -104,4 +105,4 @@ export function createSweeperRegistry(): SweeperRegistry {
  *
  * There are none yet. They arrive with the flows.
  */
-export const sweepers = createSweeperRegistry()
+export const sweepers = createSweeperRegistry().register(orderSweeper)

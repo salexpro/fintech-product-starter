@@ -1,0 +1,157 @@
+import 'server-only'
+
+import { and, asc, desc, eq, inArray, lt, or } from 'drizzle-orm'
+
+import {
+  orderGroupOf,
+  orderStatesIn,
+  type OrderGroup,
+} from '~domain/orders/order'
+import type { Executor, Tx } from '~server/db/client'
+import { orderFills, orders } from '~server/db/schema'
+
+export type Order = typeof orders.$inferSelect
+export type OrderFill = typeof orderFills.$inferSelect
+
+/**
+ * The order with this id, locked until the transaction ends. Every
+ * change to an order goes through here first, so two writers never
+ * decide on the same copy.
+ */
+export async function lockOrder(
+  tx: Tx,
+  orderId: string
+): Promise<Order | null> {
+  const [row] = await tx
+    .select()
+    .from(orders)
+    .where(eq(orders.id, orderId))
+    .for('update')
+  return row ?? null
+}
+
+/**
+ * Whether an order ended without going through: cancelled, rejected or
+ * expired. The place route asks it on a replay, so an old "created" is
+ * never sent again for an order that has since failed.
+ */
+export async function isOrderClosed(
+  db: Executor,
+  orderId: string
+): Promise<boolean> {
+  const [row] = await db
+    .select({ state: orders.state })
+    .from(orders)
+    .where(eq(orders.id, orderId))
+  return row !== undefined && orderGroupOf(row.state) === 'closed'
+}
+
+/** The order with this id if it belongs to the customer, or null. */
+export async function findCustomerOrder(
+  db: Executor,
+  customerId: string,
+  orderId: string
+): Promise<Order | null> {
+  const [row] = await db
+    .select()
+    .from(orders)
+    .where(and(eq(orders.id, orderId), eq(orders.customerId, customerId)))
+  return row ?? null
+}
+
+/** The fills of an order, oldest first. */
+export function fillsOf(db: Executor, orderId: string): Promise<OrderFill[]> {
+  return db
+    .select()
+    .from(orderFills)
+    .where(eq(orderFills.orderId, orderId))
+    .orderBy(asc(orderFills.executedAt), asc(orderFills.id))
+}
+
+/**
+ * Where a page of a list starts: the order it ended on, by time and id.
+ * Sent to the client as an opaque string, so its form can change.
+ */
+export interface OrderCursor {
+  createdAt: Date
+  id: string
+}
+
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
+
+export function encodeOrderCursor(cursor: OrderCursor): string {
+  return Buffer.from(
+    `${cursor.createdAt.toISOString()}|${cursor.id}`,
+    'utf8'
+  ).toString('base64url')
+}
+
+/** The cursor in the string, or null for one this server did not write. */
+export function decodeOrderCursor(text: string): OrderCursor | null {
+  const decoded = Buffer.from(text, 'base64url').toString('utf8')
+  const [at, id, ...rest] = decoded.split('|')
+  if (rest.length > 0 || !at || !id || !UUID.test(id)) return null
+  const createdAt = new Date(at)
+  if (Number.isNaN(createdAt.getTime()) || createdAt.toISOString() !== at) {
+    return null
+  }
+  return { createdAt, id }
+}
+
+export interface ListOrdersInput {
+  customerId: string
+  /** Only the orders of one group. All of them when absent. */
+  group?: OrderGroup
+  /** Where the previous page ended. */
+  after?: OrderCursor | null
+  limit: number
+}
+
+/**
+ * A page of a customer's orders, newest first, and where the next page
+ * starts. Paged by key, not by offset, so an order placed while the
+ * customer reads the list does not shift a page or show twice.
+ *
+ * The key holds `created_at` as a JavaScript date, which keeps
+ * milliseconds. placeOrder writes the time from the app's clock, which
+ * has no finer part, so the key and the column compare exactly.
+ */
+export async function listCustomerOrders(
+  db: Executor,
+  input: ListOrdersInput
+): Promise<{ orders: Order[]; next: OrderCursor | null }> {
+  const { after } = input
+  const rows = await db
+    .select()
+    .from(orders)
+    .where(
+      and(
+        eq(orders.customerId, input.customerId),
+        input.group
+          ? inArray(orders.state, orderStatesIn(input.group))
+          : undefined,
+        after
+          ? or(
+              lt(orders.createdAt, after.createdAt),
+              and(
+                eq(orders.createdAt, after.createdAt),
+                lt(orders.id, after.id)
+              )
+            )
+          : undefined
+      )
+    )
+    .orderBy(desc(orders.createdAt), desc(orders.id))
+    // One more than asked, to learn whether there is a next page
+    .limit(input.limit + 1)
+
+  const page = rows.slice(0, input.limit)
+  const last = page.at(-1)
+  return {
+    orders: page,
+    next:
+      rows.length > input.limit && last
+        ? { createdAt: last.createdAt, id: last.id }
+        : null,
+  }
+}

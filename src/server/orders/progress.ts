@@ -1,0 +1,359 @@
+import 'server-only'
+
+import { eq } from 'drizzle-orm'
+
+import type { AuditAction } from '~domain/audit/types'
+import {
+  buyFilled,
+  buyReleased,
+  sellFilled,
+  sellReleased,
+} from '~domain/ledger/templates'
+import { orderNotional } from '~domain/orders/limits'
+import {
+  isOrderFinal,
+  ORDER_REASONS,
+  ORDER_STATES_AT_BROKER,
+  orderMachine,
+  type OrderState,
+} from '~domain/orders/order'
+import { orderPollDelayMs } from '~domain/orders/polling'
+import { writeAudit } from '~server/audit/write'
+import type { Tx } from '~server/db/client'
+import { orderFills, orders } from '~server/db/schema'
+import { getRouteRuntime } from '~server/http/runtime'
+import { post } from '~server/ledger/post'
+import type { OutboxEvent } from '~server/outbox/handlers'
+import { brokerProvider, type BrokerOrder } from '~server/providers/broker'
+import { classifyProviderError } from '~server/providers/errors'
+import { recordTransition } from '~server/transitions/record'
+
+import { ORDER_AGGREGATE } from './events'
+import { fillsOf, lockOrder, type Order } from './store'
+
+/**
+ * The outbox handlers that move an order along, and the one function
+ * they share to take in what the broker says.
+ *
+ * Each handler locks the order row first and returns quietly when the
+ * order has already moved past its step, because an event can be
+ * delivered again. The drain holds the aggregate's lock around it too,
+ * so the events of one order run one at a time and in order.
+ */
+
+const SYSTEM = { type: 'system' } as const
+
+const isAtBroker = (state: OrderState) =>
+  (ORDER_STATES_AT_BROKER as readonly OrderState[]).includes(state)
+
+const FINAL_AUDIT: Partial<Record<OrderState, AuditAction>> = {
+  filled: 'orders.order.filled',
+  cancelled: 'orders.order.cancelled',
+  rejected: 'orders.order.rejected',
+  expired: 'orders.order.expired',
+}
+
+/**
+ * Ends an order: posts the release of whatever is still locked, writes
+ * the final state with its transition and an audit row. After this the
+ * order holds nothing in the ledger.
+ */
+async function finish(
+  tx: Tx,
+  order: Order,
+  end: {
+    state: 'filled' | 'cancelled' | 'rejected' | 'expired'
+    reason: string | null
+    filledQuantity: bigint
+    filledAmount: bigint
+    detail?: Record<string, unknown>
+  }
+) {
+  orderMachine.assertTransition(order.state, end.state)
+  const { id: orderId, customerId, symbol } = order
+
+  // What the fills did not use comes back
+  let released: bigint
+  if (order.side === 'buy') {
+    released = order.lockedAmount - end.filledAmount
+    if (released > 0n) {
+      await post(tx, buyReleased({ orderId, customerId, amount: released }))
+    }
+  } else {
+    released = order.quantity - end.filledQuantity
+    if (released > 0n) {
+      await post(
+        tx,
+        sellReleased({ orderId, customerId, symbol, quantity: released })
+      )
+    }
+  }
+  if (released < 0n) {
+    // The checks on the row make this impossible. Stop before it lands.
+    throw new Error(`Order ${orderId} spent more than it set aside`)
+  }
+
+  await tx
+    .update(orders)
+    .set({
+      state: end.state,
+      filledQuantity: end.filledQuantity,
+      filledAmount: end.filledAmount,
+      reasonCode: end.reason,
+      nextAttemptAt: null,
+    })
+    .where(eq(orders.id, orderId))
+  await recordTransition(tx, {
+    aggregateType: ORDER_AGGREGATE,
+    aggregateId: orderId,
+    from: order.state,
+    to: end.state,
+    reason: end.reason,
+    detail: { ...end.detail, released },
+    actor: SYSTEM,
+  })
+  await writeAudit(tx, {
+    actor: SYSTEM,
+    trigger: 'system',
+    action: FINAL_AUDIT[end.state]!,
+    entity: { type: 'order', id: orderId },
+    before: { state: order.state },
+    after: {
+      state: end.state,
+      reason: end.reason,
+      filledQuantity: end.filledQuantity,
+      filledAmount: end.filledAmount,
+      released,
+    },
+  })
+}
+
+/**
+ * Takes in where the broker says an order stands: posts every fill it
+ * has not seen yet, then moves the order to the state that follows.
+ *
+ * - A fill is a row in order_fills and a journal of its own, with the
+ *   row's id as the reference. A fill the broker reports again is
+ *   recognised by its id and skipped.
+ * - A final answer ends the order and releases what is left.
+ * - An answer that is not final moves the order to partially_filled
+ *   once something has filled, and otherwise leaves it as it is.
+ *
+ * An answer that breaks the rules, such as more filled than was
+ * ordered, a rejection after a fill, or a fill that costs more than
+ * was set aside, throws. The event is then retried and ends up dead,
+ * where a person sees it, instead of landing in the ledger.
+ */
+export async function applyBrokerOrder(
+  tx: Tx,
+  order: Order,
+  report: BrokerOrder
+): Promise<void> {
+  if (!isAtBroker(order.state)) {
+    throw new Error(`Order ${order.id} is ${order.state}, not at the broker`)
+  }
+  const { id: orderId, customerId, symbol, side } = order
+
+  const known = new Set(
+    (await fillsOf(tx, orderId)).map((fill) => fill.providerFillId)
+  )
+  let { filledQuantity, filledAmount } = order
+  let newFills = 0
+  for (const fill of report.fills) {
+    if (known.has(fill.fillId)) continue
+    if (fill.quantity <= 0n || fill.price <= 0n) {
+      throw new Error(`The broker reported an empty fill for order ${orderId}`)
+    }
+    if (filledQuantity + fill.quantity > order.quantity) {
+      throw new Error(`The broker filled more than order ${orderId} asked for`)
+    }
+    const amount = orderNotional(side, {
+      symbol,
+      quantity: fill.quantity,
+      price: fill.price,
+    })
+    const [row] = await tx
+      .insert(orderFills)
+      .values({
+        orderId,
+        quantity: fill.quantity,
+        price: fill.price,
+        amount,
+        executedAt: fill.executedAt,
+        providerFillId: fill.fillId,
+      })
+      .returning()
+    const input = {
+      fillId: row.id,
+      customerId,
+      symbol,
+      quantity: fill.quantity,
+      price: fill.price,
+    }
+    // A buy fill takes its dollars from the lock, and the database
+    // refuses one that would take more than is there
+    await post(tx, side === 'buy' ? buyFilled(input) : sellFilled(input))
+    filledQuantity += fill.quantity
+    filledAmount += amount
+    newFills += 1
+  }
+
+  switch (report.status) {
+    case 'filled':
+      if (filledQuantity !== order.quantity) {
+        throw new Error(
+          `The broker says order ${orderId} filled, and it did not`
+        )
+      }
+      return finish(tx, order, {
+        state: 'filled',
+        reason: null,
+        filledQuantity,
+        filledAmount,
+      })
+    case 'cancelled':
+      return finish(tx, order, {
+        state: 'cancelled',
+        reason:
+          report.reason ??
+          (order.cancelRequestedAt
+            ? ORDER_REASONS.cancelled_by_customer
+            : null),
+        filledQuantity,
+        filledAmount,
+      })
+    case 'expired':
+      return finish(tx, order, {
+        state: 'expired',
+        reason: ORDER_REASONS.time_expired,
+        filledQuantity,
+        filledAmount,
+      })
+    case 'rejected':
+      return finish(tx, order, {
+        state: 'rejected',
+        reason: report.reason ?? ORDER_REASONS.broker_rejected,
+        filledQuantity,
+        filledAmount,
+      })
+    case 'accepted':
+    case 'partially_filled': {
+      if (newFills === 0) return
+      orderMachine.assertTransition(order.state, 'partially_filled')
+      await tx
+        .update(orders)
+        .set({ state: 'partially_filled', filledQuantity, filledAmount })
+        .where(eq(orders.id, orderId))
+      await recordTransition(tx, {
+        aggregateType: ORDER_AGGREGATE,
+        aggregateId: orderId,
+        from: order.state,
+        to: 'partially_filled',
+        detail: { filledQuantity },
+        actor: SYSTEM,
+      })
+    }
+  }
+}
+
+/**
+ * `order.created`: hands the order to the broker.
+ *
+ * The event id is the broker's idempotency key, so a run that called
+ * the broker and then crashed gets the same order back on its retry.
+ * A failure worth another try is thrown for the outbox to retry. A
+ * final refusal rejects the order and gives everything back.
+ */
+export async function submitOrder(tx: Tx, event: OutboxEvent): Promise<void> {
+  const order = await lockOrder(tx, event.aggregateId)
+  if (!order || order.state !== 'created') return
+  orderMachine.assertTransition(order.state, 'submitted')
+  const now = getRouteRuntime().now()
+
+  let ref: string
+  try {
+    ;({ ref } = await brokerProvider.get().placeOrder({
+      key: event.eventId,
+      orderId: order.id,
+      symbol: order.symbol,
+      side: order.side,
+      type: order.type,
+      quantity: order.quantity,
+      worstPrice: order.worstPrice,
+      expiresAt: order.expiresAt,
+      now,
+    }))
+  } catch (error) {
+    const failure = classifyProviderError(error)
+    if (failure.retryable) throw error
+    return finish(tx, order, {
+      state: 'rejected',
+      reason: failure.code,
+      filledQuantity: 0n,
+      filledAmount: 0n,
+      detail: { message: failure.message },
+    })
+  }
+
+  await tx
+    .update(orders)
+    .set({
+      state: 'submitted',
+      providerRef: ref,
+      attempt: 0,
+      nextAttemptAt: new Date(now.getTime() + orderPollDelayMs(1)),
+    })
+    .where(eq(orders.id, order.id))
+  await recordTransition(tx, {
+    aggregateType: ORDER_AGGREGATE,
+    aggregateId: order.id,
+    from: 'created',
+    to: 'submitted',
+    detail: { providerRef: ref },
+    actor: SYSTEM,
+  })
+}
+
+/**
+ * `order.poll`: asks the broker where the order stands, and takes the
+ * answer in. The sweeper appends one per attempt.
+ *
+ * Every failure is thrown, the final ones too. The broker holds the
+ * order and may fill it, so this side never gives up on it by itself:
+ * a poll that keeps failing ends up dead, where a person sees it.
+ */
+export async function pollOrder(tx: Tx, event: OutboxEvent): Promise<void> {
+  const order = await lockOrder(tx, event.aggregateId)
+  if (!order || !isAtBroker(order.state) || !order.providerRef) return
+  const report = await brokerProvider
+    .get()
+    .getOrder(order.providerRef, getRouteRuntime().now())
+  await applyBrokerOrder(tx, order, report)
+}
+
+/**
+ * `order.cancel_requested`: asks the broker to stop the order, and
+ * takes in its answer. A fill can come first, and then stands: the
+ * order may end filled, or cancelled with a part filled.
+ *
+ * The events of an order run in order, so this one comes after the
+ * order was submitted. Every failure is thrown, as for a poll.
+ */
+export async function cancelOrderAtBroker(
+  tx: Tx,
+  event: OutboxEvent
+): Promise<void> {
+  const order = await lockOrder(tx, event.aggregateId)
+  if (!order || order.cancelRequestedAt === null || isOrderFinal(order.state)) {
+    return
+  }
+  if (!order.providerRef || !isAtBroker(order.state)) {
+    throw new Error(`Order ${order.id} is not at the broker yet`)
+  }
+  const report = await brokerProvider.get().cancelOrder({
+    ref: order.providerRef,
+    key: event.eventId,
+    now: getRouteRuntime().now(),
+  })
+  await applyBrokerOrder(tx, order, report)
+}
