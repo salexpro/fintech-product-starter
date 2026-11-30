@@ -24,11 +24,19 @@ describe('the contracts of the app', () => {
     }
   })
 
-  it('limit the rate of every route that needs a session', () => {
+  it('limit the rate of every route that needs a session or the cron secret', () => {
     for (const contract of contracts) {
-      if (contract.auth === 'session') {
+      if (contract.auth !== 'public') {
         expect(contract.rateLimit, contract.operationId).not.toBeNull()
       }
+    }
+  })
+
+  it('keep the cron routes under /api/cron, and everything else out of it', () => {
+    for (const contract of contracts) {
+      expect(contract.path.startsWith('/api/cron/'), contract.operationId).toBe(
+        contract.auth === 'cron'
+      )
     }
   })
 

@@ -35,6 +35,7 @@ import {
 } from '~server/idempotency/store'
 
 import { ContractError, type RouteContract } from './contract'
+import { assertCronCaller } from './cron-auth'
 import { ApiProblem, problemResponse } from './problem'
 import { readBodyText } from './read-body'
 import { clientAddress, hitRateLimit } from './rate-limit'
@@ -51,7 +52,8 @@ import { getRouteRuntime } from './runtime'
  * The contract says what the route needs, and this function enforces
  * it, in one order for every route:
  *
- *   1. auth          a session, the caller's roles, the permission
+ *   1. auth          a session, the caller's roles, the permission. Or,
+ *                    for a cron route, the scheduler's secret
  *   2. rate limit    per caller and operation
  *   3. the request   path, query and body against the contract
  *   4. replay        a finished request under the same key is answered
@@ -120,7 +122,7 @@ export interface RouteInput<Contract extends RouteContract> {
   request: Request
   requestId: string
   now: Date
-  /** The caller. Null on a public route. */
+  /** The caller. Null on a public route and on a cron route. */
   session: Contract['auth'] extends 'session' ? AuthSession : AuthSession | null
   /** What the caller authenticated with. */
   credentialKind: CredentialKind
@@ -138,7 +140,9 @@ export interface RouteInput<Contract extends RouteContract> {
   /**
    * The database. For a write it is the route's transaction: everything
    * written through it commits with the idempotency record and the
-   * step-up grant, or not at all.
+   * step-up grant, or not at all. A cron route is the exception. It
+   * gets the pool, because the work it starts runs in transactions of
+   * its own.
    *
    * On a deployment without a database, reading this throws. Only a
    * public route can get that far, and it checks `databaseConfigured`
@@ -405,8 +409,10 @@ function buildRoute<Contract extends RouteContract>(
 ): DefinedRoute<Contract> {
   const stepUpGuard = contract.stepUp ? requireStepUp(contract.stepUp) : null
   const isWrite = contract.method !== 'GET'
+  const isCron = contract.auth === 'cron'
   const needsDatabase =
     contract.auth === 'session' ||
+    isCron ||
     contract.rateLimit !== null ||
     contract.idempotent
   const actorType = contract.path.startsWith('/api/ops/') ? 'operator' : 'user'
@@ -451,13 +457,21 @@ function buildRoute<Contract extends RouteContract>(
           detail: 'Your role does not allow this.',
         })
       }
+    } else if (isCron) {
+      // A scheduler, not a person: no session, no roles, and no
+      // same-site check, which is about cookies (see cron-auth.ts)
+      assertCronCaller(request, runtime.cronSecret)
     }
 
     // 2. Rate limit
     if (contract.rateLimit) {
+      // Every scheduler shares one count per operation. It comes after
+      // the secret was checked, so a stranger cannot use it up.
       const caller = session
         ? `user:${session.user.id}`
-        : `ip:${clientAddress(request.headers)}`
+        : isCron
+          ? 'cron'
+          : `ip:${clientAddress(request.headers)}`
       const limit = await hitRateLimit(runtime.db, {
         key: `${contract.operationId}:${caller}`,
         rule: contract.rateLimit,
@@ -497,11 +511,18 @@ function buildRoute<Contract extends RouteContract>(
         })
       }
       const executor = (): Executor => tx ?? runtime.db
-      const auditBase = {
-        actor: { type: actorType, id: session?.user.id },
-        trigger: 'api',
-        requestId,
-      } as const
+      // What a scheduled run writes is the platform's own doing
+      const auditBase = isCron
+        ? ({
+            actor: { type: 'system' },
+            trigger: 'schedule',
+            requestId,
+          } as const)
+        : ({
+            actor: { type: actorType, id: session?.user.id },
+            trigger: 'api',
+            requestId,
+          } as const)
       const result = await handler({
         request,
         requestId,
@@ -637,9 +658,11 @@ function buildRoute<Contract extends RouteContract>(
       }
     }
 
-    // 5 and 6, without a key. A write still gets one transaction.
+    // 5 and 6, without a key. A write still gets one transaction. A
+    // cron route gets none: background work opens and commits its own,
+    // one per event, and must not be held inside another.
     const result =
-      isWrite || stepUpGuard
+      (isWrite && !isCron) || stepUpGuard
         ? await withTx(runtime.db, (tx) => work(tx))
         : await work(null)
     return jsonResponse(result.status, result.body, requestId, result.headers)

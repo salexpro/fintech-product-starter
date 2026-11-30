@@ -12,6 +12,8 @@ export interface RouteRuntime {
   readonly auth: AuthAdapter
   /** The step-up kill switch. */
   readonly stepUpEnforcement: 'on' | 'off'
+  /** What a scheduler has to send to call a cron route. Unset turns them off. */
+  readonly cronSecret: string | undefined
   now(): Date
 }
 
@@ -29,6 +31,9 @@ const fromEnvironment: RouteRuntime = {
   },
   get stepUpEnforcement() {
     return serverEnv().STEP_UP_ENFORCEMENT
+  },
+  get cronSecret() {
+    return serverEnv().CRON_SECRET
   },
   now: () => new Date(),
 }

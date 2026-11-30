@@ -26,6 +26,11 @@ request that fails a step is answered there and goes no further.
 | 5. Step-up     | A grant for the route's scope must exist. A single-use one is spent       | 403 `STEP_UP_REQUIRED`  |
 | 6. The handler | Runs. Its answer is checked against the contract too                      | What the handler throws |
 
+A route for a scheduler has another first step. It reads no session and
+checks the caller's bearer token against `CRON_SECRET`, in constant
+time. A deployment without the secret answers 503 `CRON_NOT_CONFIGURED`
+and runs nothing. See [Routes for schedulers](#routes-for-schedulers).
+
 Steps 4 to 6 share one database transaction. The idempotency record,
 the grant, the handler's writes and its audit rows commit together or
 not at all.
@@ -105,7 +110,8 @@ export const createNoteContract = defineContract({
 Every setting is written out, including the ones that are off. Decide
 each one:
 
-- `auth`: `session` unless anyone on the internet may call it.
+- `auth`: `session` unless anyone on the internet may call it, which is
+  `public`. `cron` is for a route only a scheduler calls.
 - `permission`: a permission from `src/domain/authz/permissions.ts`, or
   `null` when being signed in is enough.
 - `stepUp`: a scope from `src/domain/step-up/policy.ts` for a sensitive
@@ -208,6 +214,27 @@ await api.POST('/api/v1/notes', {
   challenge. See [step-up.md](step-up.md).
 - Give a mutation `writePolicy(operationId)`. It is never retried, and
   two of them cannot be in flight at once.
+
+## Routes for schedulers
+
+The routes under `/api/cron` are called by a scheduler: the platform's
+cron, a workflow, or `curl` in a runbook. Their contracts say
+`auth: 'cron'`.
+
+- The caller sends `Authorization: Bearer <CRON_SECRET>`. Anything else
+  is a 401. There is no session and no user, so such a route cannot ask
+  for a permission, step-up or an idempotency key.
+- Without `CRON_SECRET` in the environment the route answers 503
+  `CRON_NOT_CONFIGURED`. Nothing is open by default.
+- There is no same-site check. That check protects a cookie the browser
+  attaches by itself, and a bearer token is never attached by itself.
+- The rate limit is one count per operation, shared by every caller,
+  and it is counted after the secret was checked.
+- The handler gets the connection pool as `db`, not a transaction.
+  Background work opens and commits its own transactions.
+- Audit rows written through `audit` carry the actor `system` and the
+  trigger `schedule`.
+- In the API reference these operations show bearer auth.
 
 ## Routes that are not built this way
 

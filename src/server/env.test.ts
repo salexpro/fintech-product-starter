@@ -60,6 +60,31 @@ describe('parseServerEnv', () => {
     )
   })
 
+  it('leaves the cron secret unset by default, which turns the cron routes off', () => {
+    expect(parseServerEnv({}).CRON_SECRET).toBeUndefined()
+    expect(parseServerEnv({ CRON_SECRET: '' }).CRON_SECRET).toBeUndefined()
+  })
+
+  it('reads a cron secret that can travel in a header', () => {
+    const secret = 'test-only-cron-secret-0001'
+    expect(parseServerEnv({ CRON_SECRET: secret }).CRON_SECRET).toBe(secret)
+  })
+
+  it('refuses a cron secret that is short or has spaces, without printing it', () => {
+    for (const value of [
+      'hunter2hunter2',
+      'sixteen chars ok but spaced',
+      'line-break-in-the-secret\n',
+      ' leading-space-in-secret',
+    ]) {
+      const attempt = () => parseServerEnv({ CRON_SECRET: value })
+      expect(attempt).toThrow(
+        /CRON_SECRET: must be at least 16 characters, with no spaces/
+      )
+      expect(attempt).not.toThrow(/hunter2|sixteen|line-break|leading/)
+    }
+  })
+
   it('keeps sign-up off unless it is turned on', () => {
     expect(parseServerEnv({}).AUTH_SIGN_UP_ENABLED).toBe(false)
     expect(
@@ -194,6 +219,15 @@ describe('validateEnv', () => {
       validateEnv({ NODE_ENV: 'production', AUTH_SECRET: LOCAL_AUTH_SECRET })
     expect(attempt).toThrow(/AUTH_SECRET is the public development value/)
     expect(attempt).not.toThrow(new RegExp(LOCAL_AUTH_SECRET))
+  })
+
+  it('refuses a placeholder cron secret in production', () => {
+    expect(() =>
+      validateEnv({
+        NODE_ENV: 'production',
+        CRON_SECRET: '<your-cron-secret-here>',
+      })
+    ).toThrow(/CRON_SECRET still looks like a placeholder/)
   })
 
   it('refuses a placeholder auth secret in production', () => {

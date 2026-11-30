@@ -90,6 +90,17 @@ export const serverEnvSchema = z.object({
    * through without a grant and writes a critical audit row for each.
    */
   STEP_UP_ENFORCEMENT: z.enum(['on', 'off']).default('on'),
+  /**
+   * What a scheduler sends as a bearer token to call the routes under
+   * /api/cron. Without it those routes answer 503 and run nothing.
+   * It travels in a header, so no spaces or line breaks.
+   */
+  CRON_SECRET: z
+    .string()
+    .regex(/^[\x21-\x7e]{16,}$/, {
+      error: 'must be at least 16 characters, with no spaces',
+    })
+    .optional(),
   /** The adapter behind each provider port. See docs/providers. */
   KYC_PROVIDER: providerAdapter('kyc'),
   SCREENING_PROVIDER: providerAdapter('screening'),

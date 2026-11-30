@@ -1026,6 +1026,7 @@
               "IDEMPOTENCY_KEY_INVALID",
               "DATABASE_NOT_CONFIGURED",
               "AUTH_NOT_CONFIGURED",
+              "CRON_NOT_CONFIGURED",
               "SERVICE_UNAVAILABLE",
               "INTERNAL_ERROR",
               "IDEMPOTENCY_CONFLICT",
@@ -1148,6 +1149,11 @@
         "in": "cookie",
         "name": "acme.session_token",
         "description": "The session cookie set at sign-in. On HTTPS its name carries the __Secure- prefix."
+      },
+      "cron": {
+        "type": "http",
+        "scheme": "bearer",
+        "description": "For schedulers only: the deployment's CRON_SECRET as a bearer token. A deployment without the secret answers 503 on these routes."
       }
     }
   }

@@ -11,6 +11,22 @@ import type { RateLimitRule } from './rate-limit'
 export const HTTP_METHODS = ['GET', 'POST', 'PUT', 'PATCH', 'DELETE'] as const
 export type HttpMethod = (typeof HTTP_METHODS)[number]
 
+/** Who may call a route. */
+export const ROUTE_AUTH_KINDS = [
+  /** Anyone on the internet. No session is read. */
+  'public',
+  /** A signed-in user. Answers 401 without a session. */
+  'session',
+  /**
+   * A scheduler, such as the platform's cron or a workflow. The caller
+   * sends the deployment's CRON_SECRET as a bearer token. There is no
+   * session and no user, and a deployment without the secret answers
+   * 503 and runs nothing.
+   */
+  'cron',
+] as const
+export type RouteAuth = (typeof ROUTE_AUTH_KINDS)[number]
+
 export interface RequestSpec {
   /** The `{name}` parts of the path. Values arrive as strings. */
   params?: z.ZodObject
@@ -45,7 +61,7 @@ export interface RouteProblem {
 export interface RouteContract<
   Request extends RequestSpec = RequestSpec,
   Responses extends Record<number, ResponseSpec> = Record<number, ResponseSpec>,
-  Auth extends 'public' | 'session' = 'public' | 'session',
+  Auth extends RouteAuth = RouteAuth,
   Resource extends string | null = string | null,
 > {
   /** The name of the operation in the client: camelCase and unique. */
@@ -57,7 +73,10 @@ export interface RouteContract<
   description?: string
   /** Groups operations in the API reference. */
   tag: string
-  /** `public` needs no session. `session` answers 401 without one. */
+  /**
+   * `public` needs no session. `session` answers 401 without one.
+   * `cron` is for a scheduler that sends the CRON_SECRET.
+   */
   auth: Auth
   /** The permission the caller's roles must hold, if any. */
   permission: Permission | null
@@ -105,7 +124,7 @@ function check(contract: RouteContract, ok: boolean, message: string) {
 export function defineContract<
   const Request extends RequestSpec,
   const Responses extends Record<number, ResponseSpec>,
-  const Auth extends 'public' | 'session',
+  const Auth extends RouteAuth,
   const Resource extends string | null,
 >(
   contract: RouteContract<Request, Responses, Auth, Resource>
@@ -152,13 +171,13 @@ export function defineContract<
     'resource must be a name in snake_case'
   )
 
-  if (contract.auth === 'public') {
+  if (contract.auth !== 'session') {
     check(
       contract,
       contract.permission === null &&
         contract.stepUp === null &&
         !contract.idempotent,
-      'a public route cannot ask for a permission, step-up or a key: all three need to know who is asking'
+      `a ${contract.auth} route cannot ask for a permission, step-up or a key: all three need a signed-in user`
     )
   }
 
@@ -175,6 +194,9 @@ export function defineContract<
 
 const describe = {
   unauthenticated: 'There is no session, or it has ended.',
+  cronUnauthenticated: 'The bearer token is missing or is not the CRON_SECRET.',
+  cronNotConfigured:
+    'This deployment has no CRON_SECRET, so its scheduled routes are off.',
   forbidden: "The caller's role does not hold the permission.",
   crossSite: 'A browser sent this write from another site.',
   stepUpRequired:
@@ -207,14 +229,25 @@ const describe = {
 export function problemsOf(contract: RouteContract): RouteProblem[] {
   const { request } = contract
   const session = contract.auth === 'session'
+  const cron = contract.auth === 'cron'
   const hasInput = Boolean(request.params ?? request.query ?? request.body)
   const usesDatabase =
-    session || contract.rateLimit !== null || contract.idempotent
+    session || cron || contract.rateLimit !== null || contract.idempotent
   const problems: (RouteProblem | false)[] = [
     session && {
       status: 401,
       code: 'UNAUTHENTICATED',
       description: describe.unauthenticated,
+    },
+    cron && {
+      status: 401,
+      code: 'UNAUTHENTICATED',
+      description: describe.cronUnauthenticated,
+    },
+    cron && {
+      status: 503,
+      code: 'CRON_NOT_CONFIGURED',
+      description: describe.cronNotConfigured,
     },
     session &&
       contract.method !== 'GET' && {

@@ -215,6 +215,7 @@ export interface components {
         | 'IDEMPOTENCY_KEY_INVALID'
         | 'DATABASE_NOT_CONFIGURED'
         | 'AUTH_NOT_CONFIGURED'
+        | 'CRON_NOT_CONFIGURED'
         | 'SERVICE_UNAVAILABLE'
         | 'INTERNAL_ERROR'
         | 'IDEMPOTENCY_CONFLICT'

@@ -50,6 +50,12 @@ describe('defineContract', () => {
       { auth: 'public', stepUp: 'security:change' },
     ],
     ['a public route with a key', { auth: 'public', idempotent: true }],
+    [
+      'a cron route with a permission',
+      { auth: 'cron', permission: 'ops:users:read' },
+    ],
+    ['a cron route with step-up', { auth: 'cron', stepUp: 'security:change' }],
+    ['a cron route with a key', { auth: 'cron', idempotent: true }],
     ['a resource on a route without a key', { resource: 'thing' }],
     [
       'a resource name that is not snake_case',
@@ -107,6 +113,28 @@ describe('problemsOf', () => {
       '503 SERVICE_UNAVAILABLE',
       '503 AUTH_NOT_CONFIGURED',
     ])
+  })
+
+  it('gives a cron route the answers of its secret, and none of a session', () => {
+    const cron = {
+      ...base,
+      auth: 'cron',
+      rateLimit: { limit: 1, windowSeconds: 1 },
+    } as RouteContract
+    expect(codes(cron)).toEqual([
+      '401 UNAUTHENTICATED',
+      '429 RATE_LIMITED',
+      '500 INTERNAL_ERROR',
+      '503 CRON_NOT_CONFIGURED',
+      '503 DATABASE_NOT_CONFIGURED',
+      '503 SERVICE_UNAVAILABLE',
+    ])
+    // A scheduler has no cookie to protect and no provider to ask
+    expect(codes(cron)).not.toContain('403 CROSS_SITE_REQUEST')
+    expect(codes(cron)).not.toContain('503 AUTH_NOT_CONFIGURED')
+    expect(
+      problemsOf(cron).find((problem) => problem.status === 401)?.description
+    ).toMatch(/bearer token/)
   })
 
   it('adds what each setting implies', () => {

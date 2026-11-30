@@ -31,6 +31,8 @@ export const API_ERROR_CODES = {
   database_not_configured: 'DATABASE_NOT_CONFIGURED',
   /** The selected auth provider is a stub. */
   auth_not_configured: 'AUTH_NOT_CONFIGURED',
+  /** This deployment has no CRON_SECRET, so its scheduled routes are off. */
+  cron_not_configured: 'CRON_NOT_CONFIGURED',
   /** Something the request needs is down. Try again later. */
   service_unavailable: 'SERVICE_UNAVAILABLE',
   internal_error: 'INTERNAL_ERROR',

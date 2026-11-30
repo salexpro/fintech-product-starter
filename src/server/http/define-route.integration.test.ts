@@ -69,7 +69,7 @@ afterEach(() => setRouteRuntime(undefined))
 const noParams: RouteContext = { params: Promise.resolve({}) }
 
 /** How often each test route's handler ran. */
-const calls = { write: 0, read: 0, publicRead: 0, parcel: 0 }
+const calls = { write: 0, read: 0, publicRead: 0, parcel: 0, cron: 0 }
 
 const noteBody = z.object({
   note: z.string().min(1).max(80),
@@ -204,11 +204,67 @@ const parcelRoute = defineRoute(parcelContract, {
   return { status: 201, body: { id }, resource: { type: 'test_parcel', id } }
 })
 
+// Long enough for the environment check, and plainly not a real one
+const CRON_SECRET = 'test-only-cron-secret-0001'
+
+/** What the last run of the cron route was handed. */
+const cronSaw: { db?: unknown; session?: unknown } = {}
+
+const cronSettings = {
+  summary: 'A route for a scheduler',
+  tag: 'Test',
+  auth: 'cron',
+  permission: null,
+  stepUp: null,
+  idempotent: false,
+  resource: null,
+  request: {},
+  responses: {
+    200: { description: 'Ran.', body: z.object({ ran: z.boolean() }) },
+  },
+} as const
+
+const cronContract = defineContract({
+  ...cronSettings,
+  operationId: 'testCron',
+  method: 'POST',
+  path: '/api/test/cron',
+  rateLimit: { limit: 3, windowSeconds: 60 },
+})
+
+const cronRoute = defineRoute(cronContract)(async ({ db, session, audit }) => {
+  calls.cron += 1
+  cronSaw.db = db
+  cronSaw.session = session
+  await audit({
+    action: 'outbox.event.requeued',
+    entity: { type: 'outbox_event', id: 'cron-test' },
+  })
+  return { status: 200, body: { ran: true } }
+})
+
+// The platform's own scheduler calls with GET
+const cronGetContract = defineContract({
+  ...cronSettings,
+  operationId: 'testCronGet',
+  method: 'GET',
+  path: '/api/test/cron',
+  rateLimit: { limit: 1000, windowSeconds: 60 },
+})
+
+const cronGetRoute = defineRoute(cronGetContract)(async () => {
+  calls.cron += 1
+  return { status: 200, body: { ran: true } }
+})
+
 beforeEach(() => {
   calls.write = 0
   calls.read = 0
   calls.publicRead = 0
   calls.parcel = 0
+  calls.cron = 0
+  cronSaw.db = undefined
+  cronSaw.session = undefined
 })
 
 interface Caller {
@@ -813,6 +869,180 @@ describe('routes and the database', () => {
       .from(rateLimitBuckets)
       .where(sql`${rateLimitBuckets.key} like 'testPublic:%'`)
     expect(rows).toHaveLength(0)
+  })
+})
+
+describe('a cron route', () => {
+  const bearer = (secret: string) => ({ authorization: `Bearer ${secret}` })
+
+  const callCron = (headers: Record<string, string> = {}) =>
+    cronRoute(
+      new Request(`${ORIGIN}/api/test/cron`, { method: 'POST', headers }),
+      noParams
+    )
+
+  const withSecret = () =>
+    setRouteRuntime({ ...runtime, cronSecret: CRON_SECRET })
+
+  // Each test starts with the whole quota
+  beforeEach(async () => {
+    await t.db
+      .delete(rateLimitBuckets)
+      .where(sql`${rateLimitBuckets.key} like 'testCron%'`)
+  })
+
+  it('answers 503 and runs nothing on a deployment without the secret', async () => {
+    setRouteRuntime({ ...runtime, cronSecret: undefined })
+    for (const headers of [{}, bearer(CRON_SECRET), bearer('undefined')]) {
+      const response = await callCron(headers)
+      expect(response.status).toBe(503)
+      expect((await problemOf(response)).code).toBe('CRON_NOT_CONFIGURED')
+    }
+    expect(calls.cron).toBe(0)
+  })
+
+  it('answers 401 without the secret, and with a wrong one', async () => {
+    withSecret()
+    for (const headers of [
+      {},
+      bearer('not-the-secret-at-all'),
+      bearer(`${CRON_SECRET}x`),
+      { authorization: CRON_SECRET },
+      { authorization: `Basic ${CRON_SECRET}` },
+    ]) {
+      const response = await callCron(headers)
+      expect(response.status).toBe(401)
+      const problem = await problemOf(response)
+      expect(problem.code).toBe('UNAUTHENTICATED')
+      expect(JSON.stringify(problem)).not.toContain(CRON_SECRET)
+    }
+    expect(calls.cron).toBe(0)
+  })
+
+  it('runs for a caller with the secret, who has no session', async () => {
+    withSecret()
+    const response = await callCron(bearer(CRON_SECRET))
+    expect(response.status).toBe(200)
+    expect(await response.json()).toEqual({ ran: true })
+    expect(response.headers.get('cache-control')).toBe('no-store')
+    expect(calls.cron).toBe(1)
+    expect(cronSaw.session).toBeNull()
+  })
+
+  it('does not take a session in place of the secret', async () => {
+    withSecret()
+    // An admin, signed in. The memory adapter carries the session as a
+    // bearer token, so this is also a wrong token in the right header.
+    const caller = await admin()
+    const response = await cronRoute(
+      new Request(`${ORIGIN}/api/test/cron`, {
+        method: 'POST',
+        headers: caller.headers,
+      }),
+      noParams
+    )
+    expect(response.status).toBe(401)
+    expect(calls.cron).toBe(0)
+  })
+
+  it('has no same-site check: a scheduler is not a browser with a cookie', async () => {
+    withSecret()
+    const fromElsewhere: Record<string, string>[] = [
+      { origin: 'https://scheduler.example.org' },
+      { 'sec-fetch-site': 'cross-site' },
+    ]
+    for (const headers of fromElsewhere) {
+      const response = await callCron({ ...bearer(CRON_SECRET), ...headers })
+      expect(response.status).toBe(200)
+    }
+    // And those headers open nothing on their own
+    expect((await callCron({ 'sec-fetch-site': 'same-origin' })).status).toBe(
+      401
+    )
+  })
+
+  it('answers a GET the same way, for a scheduler that only sends GET', async () => {
+    withSecret()
+    const get = (headers: Record<string, string> = {}) =>
+      cronGetRoute(
+        new Request(`${ORIGIN}/api/test/cron`, { headers }),
+        noParams
+      )
+    expect((await get()).status).toBe(401)
+    expect((await get(bearer(CRON_SECRET))).status).toBe(200)
+    expect(calls.cron).toBe(1)
+  })
+
+  it('counts one limit for every scheduler, and only after the secret', async () => {
+    withSecret()
+    // Strangers cannot use up the quota
+    for (let i = 0; i < 10; i += 1) expect((await callCron()).status).toBe(401)
+
+    const from = (address: string) =>
+      callCron({ ...bearer(CRON_SECRET), 'x-forwarded-for': address })
+    expect((await from('203.0.113.1')).status).toBe(200)
+    expect((await from('203.0.113.2')).status).toBe(200)
+    expect((await from('203.0.113.3')).status).toBe(200)
+
+    const limited = await from('203.0.113.4')
+    expect(limited.status).toBe(429)
+    expect((await problemOf(limited)).code).toBe('RATE_LIMITED')
+    expect(calls.cron).toBe(3)
+
+    const rows = await t.db
+      .select()
+      .from(rateLimitBuckets)
+      .where(sql`${rateLimitBuckets.key} like 'testCron:%'`)
+    expect(rows.map((row) => row.key)).toEqual(['testCron:cron'])
+  })
+
+  it('hands the handler the pool, not a transaction, and audits as the system', async () => {
+    withSecret()
+    const response = await callCron(bearer(CRON_SECRET))
+    expect(response.status).toBe(200)
+    // Background work opens transactions of its own
+    expect(cronSaw.db).toBe(t.db)
+
+    const rows = await t.db
+      .select()
+      .from(auditLog)
+      .where(
+        and(
+          eq(auditLog.entityType, 'outbox_event'),
+          eq(auditLog.requestId, response.headers.get('x-request-id')!)
+        )
+      )
+    expect(rows).toEqual([
+      expect.objectContaining({
+        actorType: 'system',
+        actorId: null,
+        trigger: 'schedule',
+      }),
+    ])
+  })
+
+  it('answers 503 when the deployment has no database', async () => {
+    setRouteRuntime({
+      ...runtime,
+      cronSecret: CRON_SECRET,
+      databaseConfigured: false,
+    })
+    const response = await callCron(bearer(CRON_SECRET))
+    expect(response.status).toBe(503)
+    expect((await problemOf(response)).code).toBe('DATABASE_NOT_CONFIGURED')
+    expect(calls.cron).toBe(0)
+  })
+
+  it('cannot ask for a permission, step-up or a key', () => {
+    expect(() =>
+      defineContract({ ...cronContract, permission: 'ops:users:read' })
+    ).toThrow(ContractError)
+    expect(() =>
+      defineContract({ ...cronContract, stepUp: 'security:change' })
+    ).toThrow(ContractError)
+    expect(() => defineContract({ ...cronContract, idempotent: true })).toThrow(
+      ContractError
+    )
   })
 })
 

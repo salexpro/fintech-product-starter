@@ -13,6 +13,14 @@ import { problemsOf, type RouteContract } from '~server/http/contract'
 import { problemSchema } from '~server/http/contracts/shared'
 
 const SESSION_SCHEME = 'session'
+const CRON_SCHEME = 'cron'
+
+/** Which security scheme an operation asks for, if any. */
+function securityOf(contract: RouteContract) {
+  if (contract.auth === 'session') return [{ [SESSION_SCHEME]: [] }]
+  if (contract.auth === 'cron') return [{ [CRON_SCHEME]: [] }]
+  return []
+}
 
 const idempotencyHeader = z.object({
   [IDEMPOTENCY_KEY_HEADER]: z.string().regex(IDEMPOTENCY_KEY_PATTERN).meta({
@@ -47,7 +55,7 @@ function operation(contract: RouteContract) {
     summary: contract.summary,
     ...(contract.description ? { description: contract.description } : {}),
     tags: [contract.tag],
-    security: contract.auth === 'session' ? [{ [SESSION_SCHEME]: [] }] : [],
+    security: securityOf(contract),
     requestParams: {
       ...(request.params ? { path: request.params } : {}),
       ...(request.query ? { query: request.query } : {}),
@@ -118,6 +126,12 @@ export function buildOpenApiDocument(contracts: readonly RouteContract[]) {
           name: SESSION_COOKIE_NAMES[1],
           description:
             'The session cookie set at sign-in. On HTTPS its name carries the __Secure- prefix.',
+        },
+        [CRON_SCHEME]: {
+          type: 'http',
+          scheme: 'bearer',
+          description:
+            "For schedulers only: the deployment's CRON_SECRET as a bearer token. A deployment without the secret answers 503 on these routes.",
         },
       },
     },
