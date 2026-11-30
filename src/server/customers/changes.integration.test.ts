@@ -1,4 +1,4 @@
-import { and, eq } from 'drizzle-orm'
+import { and, eq, sql } from 'drizzle-orm'
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 
 import type { CustomerStatus } from '~domain/customers/customer'
@@ -31,6 +31,15 @@ beforeAll(async () => {
 afterAll(() => t.close())
 
 const NOBODY = '00000000-0000-4000-8000-000000000000'
+/** Ids no customer can have, as a route might pass them on. */
+const NOT_IDS = [
+  'not-a-uuid',
+  '',
+  `${NOBODY}0`,
+  NOBODY.replace(/-/g, ''),
+  'zzzzzzzz-zzzz-zzzz-zzzz-zzzzzzzzzzzz',
+  "'; drop table customers; --",
+]
 const system = { type: 'system' } as const
 const morgan = { type: 'operator', id: 'op_morgan' } as const
 
@@ -219,6 +228,20 @@ describe('verifyCustomer', () => {
     await expect(attempt).rejects.toBeInstanceOf(CustomerNotFoundError)
     await expect(attempt).rejects.toMatchObject({ customerId: NOBODY })
   })
+
+  it.each(NOT_IDS)(
+    'refuses %j as a customer that does not exist, and leaves the transaction usable',
+    async (customerId) => {
+      const after = await withTx(t.db, async (tx) => {
+        await expect(
+          verifyCustomer(tx, { customerId, actor: system })
+        ).rejects.toMatchObject({ name: 'CustomerNotFoundError', customerId })
+        // A database error would have aborted the transaction
+        return (await tx.execute(sql`select 1 as one`)).rows
+      })
+      expect(after).toEqual([{ one: 1 }])
+    }
+  )
 
   it('is undone, audit row and all, when its transaction fails', async () => {
     const customer = await createTestCustomer(t, { verified: false })
@@ -429,6 +452,32 @@ describe('setCustomerStatus', () => {
     await expect(
       setStatus({ customerId: NOBODY, status: 'restricted' })
     ).rejects.toBeInstanceOf(CustomerNotFoundError)
+  })
+
+  it.each(NOT_IDS)(
+    'refuses %j as a customer that does not exist, and leaves the transaction usable',
+    async (customerId) => {
+      const after = await withTx(t.db, async (tx) => {
+        await expect(
+          setCustomerStatus(tx, {
+            customerId,
+            status: 'restricted',
+            actor: morgan,
+          })
+        ).rejects.toMatchObject({ name: 'CustomerNotFoundError', customerId })
+        return (await tx.execute(sql`select 1 as one`)).rows
+      })
+      expect(after).toEqual([{ one: 1 }])
+    }
+  )
+
+  it('finds a customer whose id is written in capitals', async () => {
+    const customer = await createTestCustomer(t)
+    const changed = await setStatus({
+      customerId: customer.id.toUpperCase(),
+      status: 'restricted',
+    })
+    expect(changed).toMatchObject({ id: customer.id, status: 'restricted' })
   })
 
   it('is undone, audit row and all, when its transaction fails', async () => {

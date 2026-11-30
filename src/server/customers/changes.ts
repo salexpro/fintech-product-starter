@@ -12,6 +12,7 @@ import {
   type CustomerStatusErrorCode,
 } from '~domain/customers/status-change'
 import { isReasonCode } from '~domain/shared/reason-code'
+import { isUuid } from '~domain/shared/uuid'
 import { writeAudit } from '~server/audit/write'
 import type { Tx } from '~server/db/client'
 import { customers } from '~server/db/schema'
@@ -25,7 +26,7 @@ export interface CustomerActor {
   id?: string
 }
 
-/** There is no customer with this id. */
+/** There is no customer with this id, or the id is not a UUID. */
 export class CustomerNotFoundError extends Error {
   override name = 'CustomerNotFoundError'
 
@@ -59,7 +60,17 @@ export class CustomerStatusChangeError extends Error {
 const triggerFor = (actor: CustomerActor): AuditTrigger =>
   actor.type === 'system' ? 'system' : 'api'
 
+/**
+ * Refuses an id no customer can have before it reaches the database.
+ * Postgres answers a text that is not a UUID with an error, and that
+ * would abort the caller's transaction and become a 500.
+ */
+function assertCustomerId(customerId: string) {
+  if (!isUuid(customerId)) throw new CustomerNotFoundError(customerId)
+}
+
 async function lockCustomer(tx: Tx, customerId: string): Promise<Customer> {
+  assertCustomerId(customerId)
   const [customer] = await tx
     .select()
     .from(customers)
@@ -98,6 +109,7 @@ export async function verifyCustomer(
   input: VerifyCustomerInput
 ): Promise<Customer> {
   const { customerId, actor } = input
+  assertCustomerId(customerId)
   const at = input.at ?? new Date()
 
   // The condition is in the statement itself, so the row lock decides

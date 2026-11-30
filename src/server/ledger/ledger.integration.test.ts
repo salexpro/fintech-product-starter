@@ -42,7 +42,7 @@ import { pgError } from '~test/setup/pg-error'
 import { createTestDb, type TestDb } from '~test/setup/test-db'
 
 import { openCustomerAccount } from './accounts'
-import { balanceOf, balances } from './balances'
+import { balanceOf, balances, customerBalances } from './balances'
 import {
   InsufficientFundsError,
   JournalConflictError,
@@ -331,6 +331,21 @@ describe('post', () => {
     expect(await balanceOf(t.db, clearing.code, 'USD', 'due')).toBe(
       before - 3_000n
     )
+  })
+})
+
+describe('customerBalances', () => {
+  it('reads nothing but text for an id that is not a UUID, and leaves the transaction usable', async () => {
+    // It looks the account up by its code, a text column, so an odd id
+    // finds nothing or is refused in code, before any query
+    const after = await withTx(t.db, async (tx) => {
+      expect(await customerBalances(tx, 'not-a-uuid')).toEqual([])
+      await expect(
+        customerBalances(tx, "'; drop table x; --")
+      ).rejects.toBeInstanceOf(RangeError)
+      return (await tx.execute(sql`select 1 as one`)).rows
+    })
+    expect(after).toEqual([{ one: 1 }])
   })
 })
 
