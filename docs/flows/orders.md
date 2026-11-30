@@ -23,7 +23,7 @@ Nothing shows an order as filled before a fill is posted to the ledger.
 | `submitted`        | Handed to the broker, and waiting for it                         | `open`   |
 | `partially_filled` | Part of it has filled. The rest is still at the broker           | `open`   |
 | `filled`           | All of it has filled                                             | `done`   |
-| `cancelled`        | Stopped at the customer's request. A part may have filled        | `closed` |
+| `cancelled`        | Stopped by the customer, or at the end of a market order's time  | `closed` |
 | `rejected`         | The broker refused it. Nothing filled                            | `closed` |
 | `expired`          | A limit order reached the end of its day. A part may have filled | `closed` |
 
@@ -54,13 +54,15 @@ The limits are constants in `src/domain/orders/limits.ts`. A limit that
 depends on the customer or the day belongs in a risk engine, which this
 starter does not have.
 
-| Rule                  | Value                                        |
-| --------------------- | -------------------------------------------- |
-| Smallest order        | 0.01 shares                                  |
-| Largest order         | 1000 shares                                  |
-| Limit price           | More than zero, at most $1,000,000 a share   |
-| Market order buffer   | 2 percent of the quote, rounded away from it |
-| Life of a limit order | One day                                      |
+| Rule                   | Value                                        |
+| ---------------------- | -------------------------------------------- |
+| Smallest order         | 0.01 shares                                  |
+| Largest order          | 1000 shares                                  |
+| Limit price            | More than zero, at most $1,000,000 a share   |
+| Market order buffer    | 2 percent of the quote, rounded away from it |
+| Life of a limit order  | One day                                      |
+| Life of a market order | 15 minutes                                   |
+| Polling stops          | Two days after the order was placed          |
 
 A request outside them is answered 422 with the field that is wrong.
 
@@ -136,6 +138,10 @@ orders.poll sweeper                  (each run of background work)
   due orders, FOR UPDATE SKIP LOCKED
   attempt + 1, next_attempt_at pushed forward
   outbox: order.poll, key attempt:<n>
+    or, once, for a market order past its 15 minutes:
+  outbox: order.time_ended, key time_ended
+  counts as stuck: orders two days old, and orders past their end
+    behind an unfinished event
 
 order.poll handler                   (outbox, under the order's lock)
   broker.getOrder
@@ -150,6 +156,10 @@ POST /api/v1/orders/{orderId}/cancel
 order.cancel_requested handler
   broker.cancelOrder, key = event id
   the same as a poll: a fill that came first stands
+
+order.time_ended handler
+  broker.cancelOrder, key = event id
+  the same as a cancel, with the reason MARKET_TIME_ENDED
 ```
 
 - Every handler locks the order row `FOR UPDATE` and returns quietly
@@ -161,10 +171,25 @@ order.cancel_requested handler
   with a growing wait. A final refusal of the first call rejects the
   order with the provider's code as the reason and releases everything.
   After that the broker holds the order and may fill it, so this side
-  never gives up on its own: a poll or a cancel that keeps failing ends
+  never drops it on its own: a poll or a cancel that keeps failing ends
   up dead, where a person sees it.
+- Every order has an end, and the sweeper keeps it, so it holds while
+  a handler cannot run. A limit order expires at the broker after its
+  day. A market order still open 15 minutes after it was placed
+  (`MARKET_ORDER_LIFETIME_MS`), because the broker filled only part of
+  it, gets one `order.time_ended` event: its handler asks the broker to
+  cancel the rest, a fill that came first stands, and the rest of the
+  lock comes back. The order ends `cancelled` with the reason
+  `MARKET_TIME_ENDED`.
+- Polling stops two days after an order was placed
+  (`ORDER_POLLING_MAX_AGE_MS`), a day past the end of the longest
+  order. An order still open then is left for a person: the sweeper
+  counts it under `stuck` on every run, as it does an order past its
+  end that an unfinished event holds back. See
+  [the runbook](../runbooks/stuck-background-work.md).
 - Waiting on the broker is polling. Polls come after 2, 2, 3, 5, 8, 12,
-  20, 30 and 45 seconds, and then once a minute (`orderPollDelayMs`).
+  20, 30 and 45 seconds, and then once a minute (`orderPollDelayMs`),
+  one at a time: an order with an unfinished event gets no new poll.
 - Which orders are due is decided with the app's clock, the one the
   time to ask again was worked out from and the one the broker is asked
   with. The tests move that clock.
@@ -208,7 +233,8 @@ money out, so a restricted account may still do it.
 | `ORDER_NOT_OPEN`            | 409    | A cancel of an order that has ended          |
 | `PRICE_UNAVAILABLE`         | 503    | Market data gave no price. Try again shortly |
 
-Outbox events: `order.created`, `order.poll`, `order.cancel_requested`.
+Outbox events: `order.created`, `order.poll`, `order.cancel_requested`,
+`order.time_ended`.
 Sweeper: `orders.poll`. Audit actions: `orders.order.placed`,
 `orders.order.cancel_requested`, `orders.order.filled`,
 `orders.order.cancelled`, `orders.order.rejected`,
@@ -258,4 +284,5 @@ As Jordan Lee, give yourself dollars with `pnpm persona:fund jordan
 1000`, open `/app/trade` and pick a share. A market buy shows as open
 for about 20 seconds, the delay of the mock broker, and then as filled.
 Use a quantity that ends in .13 to see a rejection, or .77 to see a
-partial fill that you can then cancel.
+partial fill that you can then cancel. A market order left partly
+filled is cancelled for you 15 minutes after it was placed.

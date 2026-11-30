@@ -1,9 +1,14 @@
 import 'server-only'
 
-import { and, asc, eq, inArray, lte } from 'drizzle-orm'
+import { and, asc, eq, gt, inArray, lte, not, or, sql } from 'drizzle-orm'
 
+import {
+  MARKET_ORDER_LIFETIME_MS,
+  ORDER_POLLING_MAX_AGE_MS,
+} from '~domain/orders/limits'
 import { ORDER_STATES_AT_BROKER } from '~domain/orders/order'
 import { orderPollDelayMs } from '~domain/orders/polling'
+import type { Executor } from '~server/db/client'
 import { withTx } from '~server/db/client'
 import { orders } from '~server/db/schema'
 import { append } from '~server/outbox/append'
@@ -15,6 +20,45 @@ import { ORDER_AGGREGATE, ORDER_EVENTS, ORDER_SWEEPER } from './events'
 
 /** Orders claimed per transaction. */
 const BATCH = 20
+
+const atBroker = inArray(orders.state, [...ORDER_STATES_AT_BROKER])
+const free = noUnfinishedEvent(ORDER_AGGREGATE, orders.id)
+
+/**
+ * Orders the sweeper leaves for a person, counted on every run:
+ *
+ * - placed longer ago than ORDER_POLLING_MAX_AGE_MS, which are no
+ *   longer polled;
+ * - past their end (orderEndsAt) and held back by an unfinished outbox
+ *   event, so nothing can stop them at the broker until a person
+ *   requeues the event.
+ */
+async function countStuck(db: Executor, now: Date): Promise<number> {
+  const marketEnded = new Date(now.getTime() - MARKET_ORDER_LIFETIME_MS)
+  const tooOld = new Date(now.getTime() - ORDER_POLLING_MAX_AGE_MS)
+  const [{ stuck }] = await db
+    .select({ stuck: sql<number>`count(*)::int` })
+    .from(orders)
+    .where(
+      and(
+        atBroker,
+        or(
+          lte(orders.createdAt, tooOld),
+          and(
+            not(free),
+            or(
+              and(
+                eq(orders.type, 'market'),
+                lte(orders.createdAt, marketEnded)
+              ),
+              and(eq(orders.type, 'limit'), lte(orders.expiresAt, now))
+            )
+          )
+        )
+      )
+    )
+  return stuck
+}
 
 /**
  * Asks about the orders the broker holds once their time comes.
@@ -33,24 +77,48 @@ const BATCH = 20
  * An order with an outbox event that is not done yet is left alone, so
  * a poll that keeps failing does not queue another behind it on every
  * run (noUnfinishedEvent).
+ *
+ * It keeps the ends of orders too, here and not only in a handler, so
+ * they hold while the outbox is blocked:
+ *
+ * - A market order still open MARKET_ORDER_LIFETIME_MS after it was
+ *   placed gets one `order.time_ended` event instead of a poll, whose
+ *   handler asks the broker to cancel the rest. If that event has run
+ *   and the order is somehow still open, polling goes on.
+ * - An order placed longer ago than ORDER_POLLING_MAX_AGE_MS is no
+ *   longer polled.
+ *
+ * What it has to leave is counted under `stuck` (countStuck).
  */
 export const orderSweeper: Sweeper = {
   name: ORDER_SWEEPER,
   async run(db, { now, budgetMs }) {
     const deadline = deadlineAfter(budgetMs)
+    // Counted before this run appends anything, so an event it is about
+    // to append does not count as one that holds an order back
+    const stuck = await countStuck(db, now)
+    const marketEnded = new Date(now.getTime() - MARKET_ORDER_LIFETIME_MS)
+    const tooOld = new Date(now.getTime() - ORDER_POLLING_MAX_AGE_MS)
     let handled = 0
     while (!deadline.expired()) {
       const claimed = await withTx(db, async (tx) => {
         const due = await tx
-          .select({ id: orders.id, attempt: orders.attempt })
+          .select({
+            id: orders.id,
+            type: orders.type,
+            createdAt: orders.createdAt,
+            attempt: orders.attempt,
+          })
           .from(orders)
           .where(
             and(
-              inArray(orders.state, [...ORDER_STATES_AT_BROKER]),
+              atBroker,
               lte(orders.nextAttemptAt, now),
+              // Too old to poll: left for a person
+              gt(orders.createdAt, tooOld),
               // A poll or a cancel still queued holds the next one
               // back: leave the order until it is done
-              noUnfinishedEvent(ORDER_AGGREGATE, orders.id)
+              free
             )
           )
           .orderBy(asc(orders.nextAttemptAt), asc(orders.id))
@@ -68,6 +136,17 @@ export const orderSweeper: Sweeper = {
               ),
             })
             .where(eq(orders.id, row.id))
+          if (row.type === 'market' && row.createdAt <= marketEnded) {
+            // Once per order: the same key appends nothing the second time
+            const { appended } = await append(tx, {
+              aggregateType: ORDER_AGGREGATE,
+              aggregateId: row.id,
+              type: ORDER_EVENTS.timeEnded,
+              key: 'time_ended',
+              payload: { orderId: row.id },
+            })
+            if (appended) continue
+          }
           await append(tx, {
             aggregateType: ORDER_AGGREGATE,
             aggregateId: row.id,
@@ -81,6 +160,6 @@ export const orderSweeper: Sweeper = {
       handled += claimed
       if (claimed < BATCH) break
     }
-    return { handled, stuck: 0 }
+    return { handled, stuck }
   },
 }

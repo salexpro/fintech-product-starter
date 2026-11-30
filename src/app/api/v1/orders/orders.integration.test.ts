@@ -939,6 +939,122 @@ describe('a poll that died', () => {
   })
 })
 
+describe('the end of polling', () => {
+  const sweptOf = (result: Awaited<ReturnType<typeof work>>) =>
+    result.sweepers.find((sweeper) => sweeper.name === 'orders.poll')
+
+  it('cancels the rest of a market order still open after 15 minutes, and gives it back', async () => {
+    const who = await trader(1_000_00n)
+    const order = await placed(who, {
+      symbol: 'ORBT',
+      side: 'buy',
+      type: 'market',
+      quantity: '2.77',
+    })
+    const sentAt = clock
+    await work()
+    await advance(DELAY_SECONDS + 5)
+    expect((await show(who, order.id)).order.state).toBe('partially_filled')
+
+    // Still open at 14 minutes
+    await advance(14 * 60 - DELAY_SECONDS - 5)
+    expect((await show(who, order.id)).order.state).toBe('partially_filled')
+
+    await advance(60)
+    const done = await show(who, order.id)
+    expect(done.order).toMatchObject({
+      state: 'cancelled',
+      group: 'closed',
+      reasonCode: 'MARKET_TIME_ENDED',
+      reason:
+        'The order was still open 15 minutes after it was placed, so the rest of it was cancelled.',
+      filledQuantity: '1.385000',
+      cancelRequested: false,
+    })
+    const cost = orderNotional('buy', {
+      symbol: 'ORBT',
+      quantity: 1_385_000n,
+      price: simulatedPriceAt(
+        'ORBT',
+        new Date(sentAt.getTime() + DELAY_SECONDS * 1000)
+      ),
+    })
+    expect(await balancesOf(who)).toEqual({
+      USD: { available: 1_000_00n - cost, pending: 0n, locked: 0n },
+      ORBT: { available: 1_385_000n, pending: 0n, locked: 0n },
+    })
+  })
+
+  it('stops asking about an order two days old, and counts it for a person', async () => {
+    const who = await trader(100_00n)
+    // A broker that never says anything final
+    const broker = scriptedBroker({ status: 'accepted', fills: [] })
+    brokerProvider.override(broker)
+    const order = await placed(who, {
+      symbol: 'NOVA',
+      side: 'buy',
+      type: 'limit',
+      quantity: '1',
+      limitPrice: '10.00',
+    })
+    await work()
+    await advance(LIMIT_ORDER_LIFETIME_MS / 1000)
+    const polls = async () =>
+      (await eventsOf(order.id)).filter((event) => event.type === 'order.poll')
+        .length
+    const before = await polls()
+    expect(sweptOf(await work())).toMatchObject({ stuck: 0 })
+
+    // Two days after it was placed
+    clock = new Date(clock.getTime() + LIMIT_ORDER_LIFETIME_MS)
+    for (let sweep = 0; sweep < 5; sweep += 1) {
+      clock = new Date(clock.getTime() + 60_000)
+      expect(sweptOf(await work())).toMatchObject({ handled: 0, stuck: 1 })
+    }
+    expect(await polls()).toBe(before)
+    expect((await show(who, order.id)).order.state).toBe('submitted')
+
+    // A person ends it, here through the customer's cancel
+    expect((await cancel(who, order.id)).status).toBe(202)
+    await work()
+    expect((await show(who, order.id)).order.state).toBe('cancelled')
+  })
+
+  it('counts a market order past its end behind a dead poll for a person', async () => {
+    vi.spyOn(console, 'error').mockImplementation(() => {})
+    const fill = { quantity: SHARE, price: 10_0000n }
+    const broker = scriptedBroker({ status: 'rejected', fills: [fill] })
+    brokerProvider.override(broker)
+    const who = await trader(1_000_00n)
+    const order = await placed(who, {
+      symbol: 'ACME',
+      side: 'buy',
+      type: 'market',
+      quantity: '1',
+    })
+    await work()
+    await advance(5)
+    const poll = (await eventsOf(order.id)).at(-1)!
+    await t.db
+      .update(outboxEvents)
+      .set({ status: 'dead' })
+      .where(eq(outboxEvents.eventId, poll.eventId))
+
+    clock = new Date(clock.getTime() + 10 * 60_000)
+    expect(sweptOf(await work())).toMatchObject({ stuck: 0 })
+    clock = new Date(clock.getTime() + 6 * 60_000)
+    expect(sweptOf(await work())).toMatchObject({ handled: 0, stuck: 1 })
+
+    broker.script = { status: 'filled', fills: [fill] }
+    await requeueDead(t.db, {
+      eventId: poll.eventId,
+      actor: { type: 'operator', id: 'op_morgan' },
+    })
+    await work()
+    expect((await show(who, order.id)).order.state).toBe('filled')
+  })
+})
+
 describe('refusals', () => {
   it('refuses a buy for more dollars than are available, and keeps nothing', async () => {
     const who = await trader(10_00n)

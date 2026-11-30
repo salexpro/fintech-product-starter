@@ -152,7 +152,14 @@ async function finish(
 export async function applyBrokerOrder(
   tx: Tx,
   order: Order,
-  report: BrokerOrder
+  report: BrokerOrder,
+  options: {
+    /**
+     * The reason for a cancel the customer did not ask for, when the
+     * broker gives none: the platform asked for it.
+     */
+    cancelReason?: string
+  } = {}
 ): Promise<void> {
   if (!isAtBroker(order.state)) {
     throw new Error(`Order ${order.id} is ${order.state}, not at the broker`)
@@ -231,7 +238,7 @@ export async function applyBrokerOrder(
           report.reason ??
           (order.cancelRequestedAt
             ? ORDER_REASONS.cancelled_by_customer
-            : null),
+            : (options.cancelReason ?? null)),
         filledQuantity,
         filledAmount,
       })
@@ -340,8 +347,10 @@ export async function submitOrder(tx: Tx, event: OutboxEvent): Promise<void> {
  * answer in. The sweeper appends one per attempt.
  *
  * Every failure is thrown, the final ones too. The broker holds the
- * order and may fill it, so this side never gives up on it by itself:
- * a poll that keeps failing ends up dead, where a person sees it.
+ * order and may fill it, so this side never drops it by itself: a poll
+ * that keeps failing ends up dead, where a person sees it. What this
+ * side may do is ask the broker to stop a market order at the end of
+ * its time (endMarketOrder).
  */
 export async function pollOrder(tx: Tx, event: OutboxEvent): Promise<void> {
   const order = await lockOrder(tx, event.aggregateId)
@@ -377,4 +386,28 @@ export async function cancelOrderAtBroker(
     now: getRouteRuntime().now(),
   })
   await applyBrokerOrder(tx, order, report)
+}
+
+/**
+ * `order.time_ended`: a market order is still open at the end of its
+ * time (MARKET_ORDER_LIFETIME_MS), because the broker filled only part
+ * of it or none yet. The sweeper appends it. It asks the broker to
+ * cancel the rest and takes in the answer, as a customer's cancel
+ * does: a fill that came first stands, and the rest of the lock comes
+ * back. Every failure is thrown, as for a poll.
+ */
+export async function endMarketOrder(
+  tx: Tx,
+  event: OutboxEvent
+): Promise<void> {
+  const order = await lockOrder(tx, event.aggregateId)
+  if (!order || !isAtBroker(order.state) || !order.providerRef) return
+  const report = await brokerProvider.get().cancelOrder({
+    ref: order.providerRef,
+    key: event.eventId,
+    now: getRouteRuntime().now(),
+  })
+  await applyBrokerOrder(tx, order, report, {
+    cancelReason: ORDER_REASONS.market_time_ended,
+  })
 }

@@ -1,4 +1,5 @@
 import { defineStateMachine } from '../shared/state-machine'
+import { MARKET_ORDER_LIFETIME_MS } from './limits'
 
 /**
  * An order to buy or sell shares, and the states it moves through.
@@ -27,7 +28,10 @@ export const ORDER_STATES = [
   'partially_filled',
   /** All of it has filled. */
   'filled',
-  /** Stopped at the customer's request. A part may have filled first. */
+  /**
+   * Stopped at the customer's request, or at the end of a market
+   * order's time. A part may have filled first.
+   */
   'cancelled',
   /** The broker refused it. Nothing filled. */
   'rejected',
@@ -170,6 +174,8 @@ export const ORDER_REASONS = {
   cancelled_by_customer: 'CANCELLED_BY_CUSTOMER',
   /** A limit order reached the end of its life. */
   time_expired: 'TIME_EXPIRED',
+  /** A market order was still open at the end of its time: the rest was cancelled. */
+  market_time_ended: 'MARKET_TIME_ENDED',
 } as const
 export type OrderReason = (typeof ORDER_REASONS)[keyof typeof ORDER_REASONS]
 
@@ -179,6 +185,7 @@ const REASON_COPY: Record<OrderReason, string> = {
     'The price moved too far before the order could fill, so it was not placed.',
   CANCELLED_BY_CUSTOMER: 'You cancelled this order.',
   TIME_EXPIRED: 'The order reached the end of its time without filling.',
+  MARKET_TIME_ENDED: `The order was still open ${MARKET_ORDER_LIFETIME_MS / 60_000} minutes after it was placed, so the rest of it was cancelled.`,
 }
 
 /** A sentence for a reason code. Never the code itself. */

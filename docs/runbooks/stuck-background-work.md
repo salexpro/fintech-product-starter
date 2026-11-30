@@ -240,6 +240,12 @@ counts it under `stuck` instead of giving up on it or polling again.
 Once the event is requeued and handled, the next run applies the
 deadline.
 
+An order is also counted under `stuck` once it is two days old and
+still open, with or without a dead event: the broker should have said
+something final long before, so the sweeper stops asking. Ask the
+broker where it stands, then end the order through a cancel, or have
+an engineer post what the broker reports.
+
 Handlers are written to be run again: database effects commit with the
 event, and a provider call carries the event id as its idempotency key.
 Requeueing an event that had in fact gone through at the provider is

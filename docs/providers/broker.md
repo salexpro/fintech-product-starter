@@ -60,10 +60,10 @@ decimals: `130000` is a quantity that ends in .13, such as 1.13 shares.
 This table is printed from `brokerOutcomes`, and a test keeps the two
 the same.
 
-| Amount ends in | Outcome    | What happens                                                                                                      |
-| -------------- | ---------- | ----------------------------------------------------------------------------------------------------------------- |
-| `130000`       | `rejected` | The broker takes the order and then rejects it. Nothing fills, and everything that was set aside comes back       |
-| `770000`       | `partial`  | The broker fills half of the order and leaves the rest open, until it is cancelled or, for a limit order, expires |
+| Amount ends in | Outcome    | What happens                                                                                                                                                            |
+| -------------- | ---------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `130000`       | `rejected` | The broker takes the order and then rejects it. Nothing fills, and everything that was set aside comes back                                                             |
+| `770000`       | `partial`  | The broker fills half of the order and leaves the rest open, until it is cancelled (by the product for a market order, after 15 minutes) or, for a limit order, expires |
 
 Any other quantity takes the normal path.
 

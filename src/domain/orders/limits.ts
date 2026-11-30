@@ -52,6 +52,41 @@ const BPS = 10_000n
 /** How long a limit order stays open before it expires: one day. */
 export const LIMIT_ORDER_LIFETIME_MS = 24 * 60 * 60 * 1000
 
+/**
+ * How long a market order may stay open: fifteen minutes. A market
+ * order is meant to fill at once. One that is still open after this,
+ * because the broker filled only part of it, is cancelled at the
+ * broker: what filled stands, and the rest of the lock comes back.
+ */
+export const MARKET_ORDER_LIFETIME_MS = 15 * 60 * 1000
+
+/**
+ * How long after it was placed an order is asked about, at most: two
+ * days, a day past the end of the longest order. The broker should
+ * have said something final long before. An order still open then is
+ * no longer polled: it is left for a person, and the sweeper counts it
+ * under `stuck` on every run until someone ends it.
+ */
+export const ORDER_POLLING_MAX_AGE_MS = 2 * LIMIT_ORDER_LIFETIME_MS
+
+/**
+ * When an order stops working: its expiry for a limit order, and
+ * MARKET_ORDER_LIFETIME_MS after it was placed for a market order.
+ */
+export function orderEndsAt(order: {
+  type: OrderType
+  createdAt: Date
+  expiresAt: Date | null
+}): Date {
+  if (order.type === 'market') {
+    return new Date(order.createdAt.getTime() + MARKET_ORDER_LIFETIME_MS)
+  }
+  if (order.expiresAt === null) {
+    throw new RangeError('A limit order has an expiry')
+  }
+  return order.expiresAt
+}
+
 export interface WorstPriceInput {
   side: OrderSide
   type: OrderType

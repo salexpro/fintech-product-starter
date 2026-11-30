@@ -11,6 +11,8 @@ export const ORDER_EVENTS = {
   poll: 'order.poll',
   /** The customer asked to cancel: tell the broker. */
   cancelRequested: 'order.cancel_requested',
+  /** A market order is still open at the end of its time: cancel the rest. */
+  timeEnded: 'order.time_ended',
 } as const
 
 /** The name of the sweeper that asks about open orders. */

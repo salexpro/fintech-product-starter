@@ -9,10 +9,13 @@ import {
   isLimitPriceInRange,
   LIMIT_ORDER_LIFETIME_MS,
   MARKET_BUFFER_BPS,
+  MARKET_ORDER_LIFETIME_MS,
   MAX_LIMIT_PRICE,
   MAX_ORDER_QUANTITY,
   MIN_ORDER_QUANTITY,
+  orderEndsAt,
   orderNotional,
+  ORDER_POLLING_MAX_AGE_MS,
   worstPriceFor,
 } from './limits'
 import { orderPollDelayMs } from './polling'
@@ -202,6 +205,36 @@ describe('orderNotional', () => {
 describe('the life of a limit order', () => {
   it('is one day', () => {
     expect(LIMIT_ORDER_LIFETIME_MS).toBe(86_400_000)
+  })
+})
+
+describe('the end of an order', () => {
+  const placedAt = new Date('2026-03-02T14:00:00.000Z')
+
+  it('is 15 minutes after it was placed for a market order', () => {
+    expect(MARKET_ORDER_LIFETIME_MS).toBe(15 * 60 * 1000)
+    expect(
+      orderEndsAt({ type: 'market', createdAt: placedAt, expiresAt: null })
+    ).toEqual(new Date('2026-03-02T14:15:00.000Z'))
+  })
+
+  it('is its expiry for a limit order', () => {
+    const expiresAt = new Date(placedAt.getTime() + LIMIT_ORDER_LIFETIME_MS)
+    expect(
+      orderEndsAt({ type: 'limit', createdAt: placedAt, expiresAt })
+    ).toEqual(expiresAt)
+    expect(() =>
+      orderEndsAt({ type: 'limit', createdAt: placedAt, expiresAt: null })
+    ).toThrow(RangeError)
+  })
+
+  it('comes well before polling stops', () => {
+    expect(ORDER_POLLING_MAX_AGE_MS).toBe(2 * 24 * 60 * 60 * 1000)
+    // A day past the end of the longest order, for its last answers
+    expect(ORDER_POLLING_MAX_AGE_MS).toBeGreaterThanOrEqual(
+      LIMIT_ORDER_LIFETIME_MS + 24 * 60 * 60 * 1000
+    )
+    expect(ORDER_POLLING_MAX_AGE_MS).toBeGreaterThan(MARKET_ORDER_LIFETIME_MS)
   })
 })
 
