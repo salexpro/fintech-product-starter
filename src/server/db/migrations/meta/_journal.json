@@ -155,6 +155,20 @@
       "when": 1796063496098,
       "tag": "0021_kyc_row_version",
       "breakpoints": true
+    },
+    {
+      "idx": 22,
+      "version": "7",
+      "when": 1796063825918,
+      "tag": "0022_holds_screening_holds",
+      "breakpoints": true
+    },
+    {
+      "idx": 23,
+      "version": "7",
+      "when": 1796063826464,
+      "tag": "0023_holds_row_version",
+      "breakpoints": true
     }
   ]
 }
