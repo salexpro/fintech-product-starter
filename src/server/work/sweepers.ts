@@ -4,9 +4,17 @@ import type { Db } from '~server/db/client'
 
 export interface SweepContext {
   /**
-   * The reading of the app's clock for this run. Pass it to providers
-   * and mocks. To decide which rows are due, compare `next_attempt_at`
-   * with `now()` in SQL instead, so that every instance agrees.
+   * The reading of the app's clock for this run. Use it for everything
+   * the sweeper decides by time: which rows are due
+   * (`lte(table.nextAttemptAt, now)`), whether a deadline has passed,
+   * when to ask again, and what to hand to providers and mocks.
+   *
+   * One clock writes `next_attempt_at` and the same clock reads it. The
+   * flow writes it from the app's clock, so comparing it with the
+   * database's `now()` would mix two clocks, and a test that moves the
+   * app's clock would not move the sweeper. Instances whose clocks
+   * differ a little only ask a provider a little earlier or later. A
+   * row is still claimed once, by FOR UPDATE SKIP LOCKED.
    */
   now: Date
   /**
