@@ -20,7 +20,7 @@ export const brokerOutcomes = defineMagicAmounts([
     endsWith: '770000',
     outcome: 'partial',
     description:
-      'The broker fills half of the order and leaves the rest open, until it is cancelled or, for a limit order, expires',
+      'The broker fills half of the order and leaves the rest open, until it is cancelled (by the product for a market order, after 15 minutes) or, for a limit order, expires',
   },
 ])
 
