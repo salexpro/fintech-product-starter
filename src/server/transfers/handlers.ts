@@ -36,6 +36,7 @@ import {
   initiatedJournal,
   lockTransfer,
   moveTransfer,
+  type MoveInput,
   parkTransfer,
   returnTransfer,
   secondsAfter,
@@ -43,6 +44,7 @@ import {
   stopAsking,
   type Transfer,
 } from './moves'
+import { isDestinationRemoved } from './destinations'
 import { providerOf } from './provider'
 
 /**
@@ -212,7 +214,40 @@ async function screenWithdrawal(
     })
     return
   }
-  await moveTransfer(tx, transfer, { to: 'submitting', requestId })
+  await clearForPayout(tx, transfer, { requestId })
+}
+
+/**
+ * The move of a withdrawal to `submitting`, with the payout event that
+ * follows it. Screening clearing it and a person releasing its hold
+ * both come here.
+ *
+ * A send to an address the customer has removed since is stopped here
+ * instead: it fails with DESTINATION_REMOVED and its lock is undone.
+ * Removing the address is the customer's one lever after spotting an
+ * address they did not add. This is the last point before the payout
+ * event, so it is the last point at which nothing has been handed to
+ * the custodian. The payout handler does not ask again, because by
+ * then the custodian may already have taken the send.
+ */
+async function clearForPayout(
+  tx: Tx,
+  transfer: Transfer,
+  move: Pick<MoveInput, 'reason' | 'detail' | 'requestId'>
+): Promise<void> {
+  if (
+    transfer.destinationId !== null &&
+    (await isDestinationRemoved(tx, transfer.destinationId))
+  ) {
+    await failTransfer(tx, transfer, {
+      to: 'failed',
+      reason: TRANSFER_REASONS.destination_removed,
+      detail: { ...move.detail, destinationId: transfer.destinationId },
+      now: clock(),
+    })
+    return
+  }
+  await moveTransfer(tx, transfer, { ...move, to: 'submitting' })
   await append(tx, transferClearedEvent(transfer.id))
 }
 
@@ -263,12 +298,10 @@ export async function onScreeningReleased(
 ): Promise<void> {
   const held = await heldTransferOf(tx, event)
   if (!held) return
-  await moveTransfer(tx, held.transfer, {
-    to: 'submitting',
+  await clearForPayout(tx, held.transfer, {
     reason: TRANSFER_REASONS.screening_released,
     detail: { holdId: held.holdId },
   })
-  await append(tx, transferClearedEvent(held.transfer.id))
 }
 
 /** A person refused a held withdrawal: it ends, and the lock is undone. */

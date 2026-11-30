@@ -1073,4 +1073,93 @@ describe('a withdrawal to an address', () => {
       locked: 25_170000n,
     })
   })
+
+  const removeAddress = (customerId: string, destinationId: string) =>
+    withTx(t.db, (tx) =>
+      removeDestination(tx, {
+        customerId,
+        destinationId,
+        actor: jordan,
+        now: clock,
+      })
+    )
+
+  it('stops a send whose address was removed before it went out, and gives the tokens back', async () => {
+    const customer = await createTestCustomer(t)
+    await fundAcusd(customer.id, 50_00n)
+    const destination = await anAddress(customer.id)
+    const { transfer } = await sendTo(customer.id, destination.id, 30_000000n)
+    // The customer spots an address they did not add, and removes it
+    await removeAddress(customer.id, destination.id)
+
+    await work()
+    const failed = await rowOf(transfer.id)
+    expect(failed).toMatchObject({
+      state: 'failed',
+      failureReason: TRANSFER_REASONS.destination_removed,
+      providerReference: null,
+    })
+    expect(await acusdOf(customer.id)).toEqual({
+      available: 50_000000n,
+      locked: 0n,
+    })
+    expect(await journalsOf(transfer.id)).toEqual([
+      'withdrawal.locked',
+      'withdrawal.locked.reverted',
+    ])
+    // Nothing was handed to the custodian
+    expect((await eventsOf(transfer.id)).map((event) => event.type)).toEqual([
+      'transfer.created',
+    ])
+    expect(transferView(failed)).toMatchObject({
+      state: 'failed',
+      failureCode: 'NOT_COMPLETED',
+    })
+  })
+
+  it('stops a held send whose address was removed during the review, when a person releases it', async () => {
+    const customer = await createTestCustomer(t)
+    await fundAcusd(customer.id, 50_00n)
+    const destination = await anAddress(customer.id)
+    const holdId = `hold_${crypto.randomUUID()}`
+    holdEverything(holdId)
+    const { transfer } = await sendTo(customer.id, destination.id, 30_000000n)
+    await work()
+    expect((await rowOf(transfer.id)).state).toBe('held')
+
+    await removeAddress(customer.id, destination.id)
+    await decide(transfer.id, holdId, 'released')
+    await work()
+
+    const failed = await rowOf(transfer.id)
+    expect(failed).toMatchObject({
+      state: 'failed',
+      failureReason: TRANSFER_REASONS.destination_removed,
+      providerReference: null,
+    })
+    expect(await acusdOf(customer.id)).toEqual({
+      available: 50_000000n,
+      locked: 0n,
+    })
+    expect(
+      (await eventsOf(transfer.id)).map((event) => event.type)
+    ).not.toContain('transfer.cleared')
+  })
+
+  it('still sends to an address removed after the send was handed over', async () => {
+    const customer = await createTestCustomer(t)
+    await fundAcusd(customer.id, 50_00n)
+    const destination = await anAddress(customer.id)
+    const { transfer } = await sendTo(customer.id, destination.id, 30_000000n)
+    await work()
+    expect((await rowOf(transfer.id)).state).toBe('submitted')
+
+    await removeAddress(customer.id, destination.id)
+    const settled = await driveUntil(transfer.id, inState('settled'))
+    expect(settled.failureReason).toBeNull()
+    expect(await acusdOf(customer.id)).toEqual({
+      available: 20_000000n,
+      locked: 0n,
+    })
+  })
 })

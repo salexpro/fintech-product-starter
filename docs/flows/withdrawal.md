@@ -28,8 +28,10 @@ stateDiagram-v2
     [*] --> created: POST /api/v1/withdrawals, amount locked
     created --> submitting: screening is clear
     created --> held: screening holds it
+    created --> failed: the address was removed
     held --> submitting: a person releases it
     held --> rejected: a person rejects it
+    held --> failed: the address was removed
     submitting --> submitted: the bank takes the payout
     submitting --> failed: the bank refuses it
     submitted --> settled: the money left
@@ -41,17 +43,17 @@ stateDiagram-v2
     submitted --> parked
 ```
 
-| State        | What it means                                     | Ledger                                   |
-| ------------ | ------------------------------------------------- | ---------------------------------------- |
-| `created`    | The customer asked                                | `withdrawal.locked`: available to locked |
-| `held`       | Screening wants a person to look first            | Still locked                             |
-| `submitting` | Cleared, and about to go to the bank              | Still locked                             |
-| `submitted`  | The bank took the payout                          | Still locked                             |
-| `settled`    | The money left the platform                       | `withdrawal.settled`: locked leaves      |
-| `rejected`   | A person refused it after a hold. An end          | Lock reverted                            |
-| `failed`     | The bank refused it or reported it failed. An end | Lock reverted                            |
-| `returned`   | The payout came back. An end                      | Settlement, if any, and lock reverted    |
-| `parked`     | Background work stopped. A person decides         | Left as it was: the amount stays locked  |
+| State        | What it means                             | Ledger                                   |
+| ------------ | ----------------------------------------- | ---------------------------------------- |
+| `created`    | The customer asked                        | `withdrawal.locked`: available to locked |
+| `held`       | Screening wants a person to look first    | Still locked                             |
+| `submitting` | Cleared, and about to go to the bank      | Still locked                             |
+| `submitted`  | The bank took the payout                  | Still locked                             |
+| `settled`    | The money left the platform               | `withdrawal.settled`: locked leaves      |
+| `rejected`   | A person refused it after a hold. An end  | Lock reverted                            |
+| `failed`     | It was refused, failed or stopped. An end | Lock reverted                            |
+| `returned`   | The payout came back. An end              | Settlement, if any, and lock reverted    |
+| `parked`     | Background work stopped. A person decides | Left as it was: the amount stays locked  |
 
 ## The request
 
@@ -95,10 +97,10 @@ resolution. Its handler, `onScreeningDecided` in
 in the same file, reads the payload with `screeningEventPayload` and
 passes it on by the resolution:
 
-| Resolution | Function              | What it does                            |
-| ---------- | --------------------- | --------------------------------------- |
-| `released` | `onScreeningReleased` | `held` to `submitting`, then the payout |
-| `rejected` | `onScreeningRejected` | `held` to `rejected`, the lock reverted |
+| Resolution | Function              | What it does                                                                |
+| ---------- | --------------------- | --------------------------------------------------------------------------- |
+| `released` | `onScreeningReleased` | `held` to `submitting`, then the payout. A removed address fails it instead |
+| `rejected` | `onScreeningRejected` | `held` to `rejected`, the lock reverted                                     |
 
 Each reads the hold's id through `screeningEventPayload` and acts only
 on a transfer that is still `held` by that hold. A transfer that is no
@@ -154,8 +156,18 @@ and the one of all zeros is refused. Each has a short label.
   an address they did not add and to remove it.
 - **Removing one** is `DELETE /api/v1/destinations/{destinationId}`.
   The row stays with a `removed_at`, so a transfer that went to it
-  still says where. A send already under way still goes. The same
-  address can be added again later, and starts a new cool-off.
+  still says where. The same address can be added again later, and
+  starts a new cool-off.
+- **Removing one stops a send that has not gone out.** Removing an
+  address is the customer's one lever after spotting one they did not
+  add. So when a send is about to be handed to the custodian, after
+  screening clears it or after a person releases its hold, the address
+  row is read `FOR SHARE`. If it was removed, the send fails with the
+  reason `DESTINATION_REMOVED` and its lock is undone. The customer
+  sees a withdrawal that was not completed, with the money available
+  again. A send already handed to the custodian still goes: the payout
+  handler does not ask again, because the custodian may already have
+  it.
 
 The request locks the address row against removal until it commits,
 so an address cannot be removed between the check and the lock of the

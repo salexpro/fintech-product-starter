@@ -67,9 +67,15 @@ describe('the withdrawal machine', () => {
       expect.arrayContaining(['held', 'submitting'])
     )
     expect([...withdrawalMachine.next('held')].sort()).toEqual([
+      'failed',
       'rejected',
       'submitting',
     ])
+  })
+
+  it('can fail before the payout, when the address of a send was removed', () => {
+    expect(withdrawalMachine.canTransition('created', 'failed')).toBe(true)
+    expect(withdrawalMachine.canTransition('held', 'failed')).toBe(true)
   })
 
   it('never pays out a held withdrawal without a decision', () => {

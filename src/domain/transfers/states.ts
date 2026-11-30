@@ -69,8 +69,9 @@ export const depositMachine = defineStateMachine({
  * - `submitted`: the provider took the payout.
  * - `settled`: the money left the platform.
  * - `rejected`: a person refused it after a hold. The lock is undone.
- * - `failed`: the provider refused it or reported it failed. The lock
- *   is undone.
+ * - `failed`: the provider refused it or reported it failed, or the
+ *   customer removed the address of a send before it went out. The
+ *   lock is undone.
  * - `returned`: the payout came back. The money is the customer's
  *   again.
  * - `parked`: waiting for a person. The lock stays.
@@ -93,8 +94,9 @@ export const withdrawalMachine = defineStateMachine({
   states: WITHDRAWAL_STATES,
   initial: 'created',
   transitions: {
-    created: ['held', 'submitting', 'parked'],
-    held: ['submitting', 'rejected'],
+    // `failed` before the payout: the address of a send was removed
+    created: ['held', 'submitting', 'failed', 'parked'],
+    held: ['submitting', 'rejected', 'failed'],
     submitting: ['submitted', 'failed', 'parked'],
     submitted: ['settled', 'returned', 'failed', 'parked'],
     // A payout the receiving bank sends back after it looked final

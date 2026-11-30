@@ -58,8 +58,10 @@ function bankProvider(transfer: Transfer): TransferProvider {
 /**
  * A send of ACUSD to an address. The address is read from the
  * destination row, which is never deleted and whose address never
- * changes, so it is the one the customer chose even if they have
- * removed it from their list since.
+ * changes. Whether the customer has removed it is asked once, before
+ * the send is handed over (clearForPayout in handlers.ts). A send
+ * handed over before the removal still goes to it, and this still
+ * finds the address to ask about it.
  */
 async function chainProvider(
   db: Executor,

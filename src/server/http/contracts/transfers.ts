@@ -363,7 +363,7 @@ export const removeDestinationContract = defineContract({
   path: '/api/v1/destinations/{destinationId}',
   summary: 'Take an address off the list',
   description:
-    'No new withdrawal can go to it. One already under way still goes. Removing an address that is gone already changes nothing.',
+    'No new withdrawal can go to it. A withdrawal to it that has not been sent yet is stopped, and its amount is available again. One already handed to the network still goes. Removing an address that is gone already changes nothing.',
   tag: 'Transfers',
   auth: 'session',
   permission: null,

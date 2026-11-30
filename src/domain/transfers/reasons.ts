@@ -33,6 +33,11 @@ export const TRANSFER_REASONS = {
   screening_released: 'SCREENING_RELEASED',
   /** A person refused a held transfer. */
   screening_rejected: 'SCREENING_REJECTED',
+  /**
+   * The customer took the address of a send off their list before the
+   * send went out. It is stopped and the amount is given back.
+   */
+  destination_removed: 'DESTINATION_REMOVED',
 } as const
 
 export type TransferReason =
