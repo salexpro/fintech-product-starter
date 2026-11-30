@@ -1742,13 +1742,19 @@
                   "maximum": 9007199254740991,
                   "description": "Rows it moved along."
                 },
+                "stuck": {
+                  "type": "integer",
+                  "minimum": 0,
+                  "maximum": 9007199254740991,
+                  "description": "Rows past a deadline of their flow that it had to leave, because an outbox event of theirs is unfinished. They wait for a person."
+                },
                 "status": {
                   "type": "string",
                   "enum": ["done", "failed", "skipped"],
                   "description": "`failed`: it threw, and the log has the error. `skipped`: the stop was on or no time was left."
                 }
               },
-              "required": ["name", "handled", "status"],
+              "required": ["name", "handled", "stuck", "status"],
               "additionalProperties": false
             }
           },
@@ -1757,6 +1763,12 @@
             "minimum": 0,
             "maximum": 9007199254740991,
             "description": "Rows the sweepers moved along, all together."
+          },
+          "stuck": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 9007199254740991,
+            "description": "Overdue rows the sweepers had to leave behind an unfinished event, all together. See the runbook for background work."
           },
           "failed": {
             "type": "integer",
@@ -1771,6 +1783,7 @@
           "outbox",
           "sweepers",
           "handled",
+          "stuck",
           "failed"
         ],
         "additionalProperties": false,

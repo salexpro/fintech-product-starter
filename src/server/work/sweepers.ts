@@ -20,6 +20,12 @@ export interface SweepContext {
 export interface SweepResult {
   /** Rows this run moved along. */
   handled: number
+  /**
+   * Rows past a deadline of the flow that this run had to leave,
+   * because an outbox event of theirs is unfinished. They wait for a
+   * person. Zero when left out.
+   */
+  stuck?: number
 }
 
 /**
@@ -38,13 +44,29 @@ export interface SweepResult {
  *
  * - Claim rows with `FOR UPDATE SKIP LOCKED`, in a transaction per row
  *   or small batch, so two runs never handle the same row and never
- *   wait for each other:
+ *   wait for each other.
+ * - Leave a row alone while an outbox event of its record is
+ *   unfinished, with noUnfinishedEvent (unfinished.ts). Every sweeper
+ *   does this. The outbox holds the later events of a record behind
+ *   one that is pending, retrying or dead, so a sweeper that appended
+ *   anyway would queue one more event on every run, for nothing:
  *
- *     SELECT id FROM transfers
- *      WHERE status = 'submitted' AND next_attempt_at <= now()
- *      ORDER BY next_attempt_at
- *      LIMIT 20
- *        FOR UPDATE SKIP LOCKED
+ *     .where(and(
+ *       eq(transfers.status, 'submitted'),
+ *       lte(transfers.nextAttemptAt, context.now),
+ *       noUnfinishedEvent('transfer', transfers.id),
+ *     ))
+ *     .orderBy(transfers.nextAttemptAt)
+ *     .limit(20)
+ *     .for('update', { skipLocked: true })
+ *
+ * - Keep a deadline the flow promises (an expiry, a give-up after some
+ *   days) in the sweeper itself, not only in a handler. A handler does
+ *   not run while the record's events are held, and the deadline must
+ *   hold all the same. When the record is free, the sweeper applies it
+ *   in its own transaction. When it is held back by an unfinished
+ *   event, the sweeper leaves it for a person, appends nothing, and
+ *   counts it in `stuck`: `not(noUnfinishedEvent(...))` finds those.
  *
  * - Move the row and record the transition in that same transaction.
  * - On a failure that is worth another try, push `next_attempt_at` out

@@ -422,6 +422,8 @@ export interface components {
         name: string
         /** @description Rows it moved along. */
         handled: number
+        /** @description Rows past a deadline of their flow that it had to leave, because an outbox event of theirs is unfinished. They wait for a person. */
+        stuck: number
         /**
          * @description `failed`: it threw, and the log has the error. `skipped`: the stop was on or no time was left.
          * @enum {string}
@@ -430,6 +432,8 @@ export interface components {
       }[]
       /** @description Rows the sweepers moved along, all together. */
       handled: number
+      /** @description Overdue rows the sweepers had to leave behind an unfinished event, all together. See the runbook for background work. */
+      stuck: number
       /** @description Sweepers that threw. */
       failed: number
     }

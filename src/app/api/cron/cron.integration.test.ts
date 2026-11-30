@@ -160,8 +160,9 @@ describe('POST /api/cron/tick', () => {
         stopped: false,
         outOfTime: false,
       },
-      sweepers: [{ name: 'test.sweep', handled: 4, status: 'done' }],
+      sweepers: [{ name: 'test.sweep', handled: 4, stuck: 0, status: 'done' }],
       handled: 4,
+      stuck: 0,
       failed: 0,
     })
     expect(await statusOf(first.eventId)).toBe('done')

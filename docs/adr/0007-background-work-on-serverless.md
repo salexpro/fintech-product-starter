@@ -112,6 +112,23 @@ Both routes are built by `defineRoute` from contracts with
   and before every sweeper. Events keep being appended and rows stay
   due while it is on, and are handled when it is turned off. The daily
   clean-up still runs: removing expired rows moves no flow along.
+- **A sweeper leaves a record alone while one of its events is
+  unfinished.** The outbox holds the later events of a record behind
+  one that is pending, retrying or dead. A sweeper that went on
+  appending would queue another event on every run: a poll that went
+  dead once queued 192 more in eight days of hourly runs, and fifty
+  such records made an unrelated drain forty times slower. So every
+  sweeper picks its rows with `noUnfinishedEvent(aggregateType,
+idColumn)` from `src/server/work/unfinished.ts`, a `NOT EXISTS` on
+  the index of unfinished events, and picks the record up again on the
+  first run after its event is done.
+- **A deadline lives in the sweeper.** An expiry or a give-up after
+  some days that a flow promises is checked by the sweeper itself, not
+  only in a handler, because no handler of that record runs while its
+  events are held. A free record past its deadline is moved on in the
+  sweeper's own transaction. One held back by an unfinished event is
+  left for a person and counted as `stuck` in the run's result; it
+  moves once the event is requeued and handled.
 - **A failure stays where it happened.** A sweeper that throws is
   logged with its name and counted in the result, and the others still
   run. A failed kick is logged and cannot fail the request, which has

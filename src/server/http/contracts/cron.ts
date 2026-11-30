@@ -52,6 +52,10 @@ const backgroundWorkSchema = z
       z.object({
         name: z.string(),
         handled: count.meta({ description: 'Rows it moved along.' }),
+        stuck: count.meta({
+          description:
+            'Rows past a deadline of their flow that it had to leave, because an outbox event of theirs is unfinished. They wait for a person.',
+        }),
         status: z.enum(['done', 'failed', 'skipped']).meta({
           description:
             '`failed`: it threw, and the log has the error. `skipped`: the stop was on or no time was left.',
@@ -60,6 +64,10 @@ const backgroundWorkSchema = z
     ),
     handled: count.meta({
       description: 'Rows the sweepers moved along, all together.',
+    }),
+    stuck: count.meta({
+      description:
+        'Overdue rows the sweepers had to leave behind an unfinished event, all together. See the runbook for background work.',
     }),
     failed: count.meta({ description: 'Sweepers that threw.' }),
   })

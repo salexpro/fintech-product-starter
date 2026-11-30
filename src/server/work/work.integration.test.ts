@@ -238,6 +238,7 @@ describe('runBackgroundWork', () => {
       outbox: expect.objectContaining({ claimed: 0, done: 0 }),
       sweepers: [],
       handled: 0,
+      stuck: 0,
       failed: 0,
     })
   })

@@ -27,6 +27,7 @@ const nothingDone: BackgroundWorkResult = {
   },
   sweepers: [],
   handled: 0,
+  stuck: 0,
   failed: 0,
 }
 

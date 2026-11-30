@@ -42,6 +42,11 @@ export interface SweeperRun {
   /** Rows it moved along. Zero unless it finished. */
   handled: number
   /**
+   * Rows past a deadline of their flow that it had to leave, because an
+   * outbox event of theirs is unfinished. They wait for a person.
+   */
+  stuck: number
+  /**
    * - `done`: it ran to its end
    * - `failed`: it threw. The error is in the log
    * - `skipped`: it did not run: the stop was on, or no time was left
@@ -60,6 +65,8 @@ export interface BackgroundWorkResult {
   sweepers: SweeperRun[]
   /** Rows the sweepers moved along, all together. */
   handled: number
+  /** Overdue rows the sweepers had to leave, all together. */
+  stuck: number
   /** Sweepers that threw. */
   failed: number
 }
@@ -143,7 +150,7 @@ export async function runBackgroundWork(
 
   for (const [index, sweeper] of list.entries()) {
     const skip = () =>
-      runs.push({ name: sweeper.name, handled: 0, status: 'skipped' })
+      runs.push({ name: sweeper.name, handled: 0, stuck: 0, status: 'skipped' })
 
     if (stopped) {
       skip()
@@ -165,8 +172,11 @@ export async function runBackgroundWork(
     // An even split of what is left among the sweepers still to run
     const budgetMs = Math.floor(deadline.remainingMs() / (list.length - index))
     try {
-      const { handled } = await sweeper.run(db, { now: clock(), budgetMs })
-      runs.push({ name: sweeper.name, handled, status: 'done' })
+      const { handled, stuck = 0 } = await sweeper.run(db, {
+        now: clock(),
+        budgetMs,
+      })
+      runs.push({ name: sweeper.name, handled, stuck, status: 'done' })
     } catch (error) {
       // One sweeper's failure is not the others'. The log has the
       // detail, and the count tells whoever reads the result to look.
@@ -179,7 +189,7 @@ export async function runBackgroundWork(
           stack: error instanceof Error ? error.stack : undefined,
         })
       )
-      runs.push({ name: sweeper.name, handled: 0, status: 'failed' })
+      runs.push({ name: sweeper.name, handled: 0, stuck: 0, status: 'failed' })
     }
   }
 
@@ -189,6 +199,7 @@ export async function runBackgroundWork(
     outbox,
     sweepers: runs,
     handled: runs.reduce((sum, run) => sum + run.handled, 0),
+    stuck: runs.reduce((sum, run) => sum + run.stuck, 0),
     failed: runs.filter((run) => run.status === 'failed').length,
   }
 }

@@ -39,6 +39,7 @@ curl --request POST \
 | `retried` above zero               | A handler failed and will be tried again. See "Read the failures"    |
 | `dead` above zero                  | An event used its last attempt. See step 3                           |
 | A sweeper with `status: failed`    | It threw. Search the log for `work.sweeper.failed` and its name      |
+| `stuck` above zero                 | A record is past its deadline behind an unfinished event. See step 3 |
 | All zeros, and the thing is stuck  | Nothing is due. Look at the record's own `next_attempt_at`           |
 
 ### Read the queue
@@ -230,6 +231,12 @@ pnpm exec tsx --conditions=react-server scripts/requeue.ts
 
 4. **Run it.** Call the tick, and read the counts. The event should
    show up under `done`.
+
+A record past its deadline behind a dead event waits for the requeue.
+Its sweeper leaves it alone while an event of it is unfinished, and
+counts it under `stuck` instead of giving up on it or polling again.
+Once the event is requeued and handled, the next run applies the
+deadline.
 
 Handlers are written to be run again: database effects commit with the
 event, and a provider call carries the event id as its idempotency key.
