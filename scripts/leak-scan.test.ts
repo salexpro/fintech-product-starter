@@ -369,6 +369,40 @@ describe('leak scan', () => {
     expect(scan().output).toContain(`rule #2 in commit ${short(sha)}`)
   })
 
+  it('reads the objects a push sends, not local replacements', () => {
+    // git replace makes git show another object in place of one. The push
+    // still sends the original.
+    const added = commit('docs: add notes', { 'notes.md': 'quokka\n' })
+    const cleanFile = join(root, 'clean.txt')
+    writeFileSync(cleanFile, 'Hello\n')
+    git(
+      'replace',
+      git('rev-parse', 'HEAD:notes.md'),
+      git('hash-object', '-w', cleanFile)
+    )
+    const blob = scan()
+    expect(blob.status).toBe(1)
+    expect(blob.output).toContain(
+      `rule #2 in notes.md:1 in commit ${short(added)}`
+    )
+
+    git('replace', '-d', git('rev-parse', 'HEAD:notes.md'))
+    write({ 'notes.md': null })
+    const told = commit('docs: notes for the quokka')
+    const stand = git(
+      'commit-tree',
+      `${told}^{tree}`,
+      '-p',
+      `${told}^`,
+      '-m',
+      'docs: notes'
+    )
+    git('replace', told, stand)
+    const message = scan()
+    expect(message.status).toBe(1)
+    expect(message.output).toContain(`rule #2 in commit ${short(told)}`)
+  })
+
   it('reads the target of a symlink', () => {
     write({ 'README.md': 'Hello\n' })
     symlinkSync('zebra-crossing/notes.md', join(repo, 'link'))

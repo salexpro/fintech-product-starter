@@ -4,7 +4,9 @@
 // assets.lock.json.
 //
 // It reads git objects and never the files on disk, so it checks what is
-// committed and not the working copy. For the commits it scans, it checks:
+// committed and not the working copy. Git runs with GIT_NO_REPLACE_OBJECTS=1,
+// so a local replace ref cannot show it another object than the one a push
+// sends. For the commits it scans, it checks:
 //   - each commit object: the message, the author and the committer
 //   - each annotated tag object: its name, the tagger and the message
 //   - each path a commit adds or changes, and each path in the tip tree
@@ -120,6 +122,12 @@
 //   - A commit message in an encoding other than UTF-8 is read as UTF-8.
 //   - A path is not checked again in the commit that deletes it. It was
 //     checked where it was added, or was public already.
+//   - Grafts (.git/info/grafts), the boundary of a shallow clone and
+//     alternate object stores change what git walks or reads. The scan
+//     trusts them as git does.
+//   - All objects pass through one git cat-file buffer of at most 1 GiB.
+//     Past that, as on a first push of a very large history, the scan
+//     fails closed.
 // Two side effects to know about: a very short term can match by chance in
 // base64, hashes or binary data, and since a new ref is scanned whole, a
 // term already in public history fails the push of every new branch until
@@ -152,9 +160,18 @@ const fail = (message, detail) => {
 }
 let redact
 
+// Every git call reads objects as they are stored. A local replace ref
+// (git replace) would show the scan another object in place of the one the
+// push sends.
+const GIT_ENV = { ...process.env, GIT_NO_REPLACE_OBJECTS: '1' }
+
 // Runs git and returns its output as a Buffer. Any failure stops the scan.
 const git = (cmd, input = '') => {
-  const result = spawnSync('git', cmd, { input, maxBuffer: 1024 ** 3 })
+  const result = spawnSync('git', cmd, {
+    env: GIT_ENV,
+    input,
+    maxBuffer: 1024 ** 3,
+  })
   if (result.error) fail(`git ${cmd[0]} could not run`, result.error.message)
   if (result.status !== 0)
     fail(`git ${cmd[0]} failed`, result.stderr.toString().trim())
@@ -163,7 +180,8 @@ const git = (cmd, input = '') => {
 const gitLines = (cmd, input) =>
   git(cmd, input).toString('utf8').split('\n').filter(Boolean)
 const exists = (name) =>
-  spawnSync('git', ['cat-file', '-e', name], { stdio: 'ignore' }).status === 0
+  spawnSync('git', ['cat-file', '-e', name], { env: GIT_ENV, stdio: 'ignore' })
+    .status === 0
 
 const isZero = (sha) => /^0+$/.test(sha)
 const isSha = (text) => /^[0-9a-f]{40}(?:[0-9a-f]{24})?$/.test(text)
