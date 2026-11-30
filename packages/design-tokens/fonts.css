@@ -16,6 +16,24 @@
     Menlo, monospace;
 }
 
+/*
+ * The font of the page, set outside any cascade layer on purpose.
+ *
+ * Tailwind's reset already sets it, inside the base layer. Percy's
+ * renderer does not honour that one: text that inherits its font from
+ * <html> comes out in the browser's default serif, while every other
+ * layered rule applies. A rule outside the layers is honoured. Found
+ * with probe stories on 30 Nov 2026: a layered rule on html matched and
+ * set other properties, an unlayered one set the font.
+ *
+ * An unlayered rule wins over layered ones, so a font utility on <html>
+ * itself has no effect. On any element below it, utilities work as
+ * usual.
+ */
+html {
+  font-family: var(--font-sans);
+}
+
 @layer base {
   html {
     -webkit-font-smoothing: antialiased;
