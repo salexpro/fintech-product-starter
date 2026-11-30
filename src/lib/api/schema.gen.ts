@@ -176,6 +176,110 @@ export interface paths {
     patch?: never
     trace?: never
   }
+  '/api/v1/instruments': {
+    parameters: {
+      query?: never
+      header?: never
+      path?: never
+      cookie?: never
+    }
+    /**
+     * The instruments the product trades, with their prices now
+     * @description Every instrument with its current quote. The prices in the demo are simulated: the same instrument at the same moment always has the same price.
+     */
+    get: operations['listInstruments']
+    put?: never
+    post?: never
+    delete?: never
+    options?: never
+    head?: never
+    patch?: never
+    trace?: never
+  }
+  '/api/v1/instruments/{symbol}/quote': {
+    parameters: {
+      query?: never
+      header?: never
+      path?: never
+      cookie?: never
+    }
+    /**
+     * What one instrument costs now
+     * @description The price of one whole share right now, and when to ask again. An order is priced again when it is placed, so this is for showing.
+     */
+    get: operations['getQuote']
+    put?: never
+    post?: never
+    delete?: never
+    options?: never
+    head?: never
+    patch?: never
+    trace?: never
+  }
+  '/api/v1/orders': {
+    parameters: {
+      query?: never
+      header?: never
+      path?: never
+      cookie?: never
+    }
+    /**
+     * The orders of the customer, newest first
+     * @description A page of orders and the cursor of the next page. Filter by group to see the open ones, the filled ones or the ones that ended without filling.
+     */
+    get: operations['listOrders']
+    put?: never
+    /**
+     * Buy or sell shares
+     * @description Places an order and sets aside what it needs: the dollars of a buy at its worst price, or the shares of a sell. The order is `created` when this answers, and moves on in the background. It is open until the broker reports a fill, so poll the order to learn how it ends.
+     */
+    post: operations['placeOrder']
+    delete?: never
+    options?: never
+    head?: never
+    patch?: never
+    trace?: never
+  }
+  '/api/v1/orders/{orderId}': {
+    parameters: {
+      query?: never
+      header?: never
+      path?: never
+      cookie?: never
+    }
+    /**
+     * One order, with its fills and its timeline
+     * @description Poll this while the order is open. It also moves waiting work along, so an order someone is watching keeps moving.
+     */
+    get: operations['getOrder']
+    put?: never
+    post?: never
+    delete?: never
+    options?: never
+    head?: never
+    patch?: never
+    trace?: never
+  }
+  '/api/v1/orders/{orderId}/cancel': {
+    parameters: {
+      query?: never
+      header?: never
+      path?: never
+      cookie?: never
+    }
+    get?: never
+    put?: never
+    /**
+     * Ask to stop an open order
+     * @description Notes the request and asks the broker. The broker may fill the order first, so the order shows as `cancelling` until it answers. Then it ends cancelled, with what was not filled given back, or filled. Asking again changes nothing.
+     */
+    post: operations['cancelOrder']
+    delete?: never
+    options?: never
+    head?: never
+    patch?: never
+    trace?: never
+  }
   '/api/ops/v1/users': {
     parameters: {
       query?: never
@@ -274,6 +378,23 @@ export interface components {
       | 'ops:hold:release'
       | 'ops:role:assign'
       | 'ops:outbox:switch'
+    /**
+     * @description The symbol of an instrument the product trades.
+     * @enum {string}
+     */
+    InstrumentSymbol: 'ACME' | 'NOVA' | 'ORBT'
+    /** @enum {string} */
+    OrderSide: 'buy' | 'sell'
+    /**
+     * @description `market` fills at the price of the moment, within a buffer. `limit` fills at its own price or better, and ends after a day.
+     * @enum {string}
+     */
+    OrderType: 'market' | 'limit'
+    /**
+     * @description `open`: still working. `done`: filled in full. `closed`: ended without filling all of it.
+     * @enum {string}
+     */
+    OrderGroup: 'open' | 'done' | 'closed'
     /** @description A problem document (RFC 9457) with a stable code. */
     Problem: {
       /** @description Always about:blank. */
@@ -318,6 +439,10 @@ export interface components {
         | 'SECOND_FACTOR_REQUIRED'
         | 'CUSTOMER_CLOSED'
         | 'ROLE_CHANGE_OWN_ADMIN'
+        | 'ORDER_INSUFFICIENT_FUNDS'
+        | 'ORDER_INSUFFICIENT_SHARES'
+        | 'ORDER_NOT_OPEN'
+        | 'PRICE_UNAVAILABLE'
       /** @description What went wrong, for a person to read. */
       detail?: string
       requestId?: string
@@ -403,6 +528,126 @@ export interface components {
      * @example 1250.00
      */
     Amount: string
+    Instrument: {
+      symbol: components['schemas']['InstrumentSymbol']
+      name: string
+      /** @description The asset bought and sold. */
+      baseAsset: string
+      /** @description The asset prices are quoted in. */
+      quoteAsset: string
+      /** @description Decimal places of a price. */
+      priceScale: number
+      /** @description Decimal places of a quantity. Shares can be bought in parts down to this. */
+      quantityScale: number
+      quote: components['schemas']['Quote']
+    }
+    Quote: {
+      symbol: components['schemas']['InstrumentSymbol']
+      /** @description What one whole share costs, in dollars, with the four decimals of a price. Buying and selling use the same price: the demo has no spread. */
+      price: components['schemas']['Amount']
+      /**
+       * Format: date-time
+       * @description The moment the price is for.
+       */
+      asOf: string
+      /**
+       * Format: date-time
+       * @description When to ask again: the price may have changed by then.
+       */
+      validUntil: string
+    }
+    Order: {
+      /** Format: uuid */
+      id: string
+      symbol: components['schemas']['InstrumentSymbol']
+      side: components['schemas']['OrderSide']
+      type: components['schemas']['OrderType']
+      /** @description Shares asked for. */
+      quantity: components['schemas']['Amount']
+      /** @description Shares filled so far. */
+      filledQuantity: components['schemas']['Amount']
+      /** @description The price of a limit order. Null for a market order. */
+      limitPrice: components['schemas']['Amount'] | null
+      /** @description The price when the order was placed. */
+      quotePrice: components['schemas']['Amount']
+      /** @description The worst price the order may fill at: its limit, or the quote moved by the buffer of a market order. */
+      worstPrice: components['schemas']['Amount']
+      /** @description Dollars a buy set aside when it was placed: its cost at the worst price. "0.00" for a sell, which sets its shares aside. */
+      lockedAmount: components['schemas']['Amount']
+      /** @description Dollars the fills cost (buy) or paid (sell), rounded against the customer by less than a cent. */
+      filledAmount: components['schemas']['Amount']
+      state: components['schemas']['OrderState']
+      displayState: components['schemas']['OrderDisplayState']
+      group: components['schemas']['OrderGroup']
+      /** @description Why it ended without filling, as a stable code. */
+      reasonCode: string | null
+      /** @description The same, in a sentence for the customer. */
+      reason: string | null
+      cancelRequested: boolean
+      /** @description When a limit order ends if it has not filled. */
+      expiresAt: string | null
+      /** Format: date-time */
+      createdAt: string
+      /** Format: date-time */
+      updatedAt: string
+      /** @description Goes up by one every time the record changes. Send it back as `expectedVersion` when you act on the record. */
+      version: number
+    }
+    /**
+     * @description Where the order is in its flow. `filled`, `cancelled`, `rejected` and `expired` are final.
+     * @enum {string}
+     */
+    OrderState:
+      | 'created'
+      | 'submitted'
+      | 'partially_filled'
+      | 'filled'
+      | 'cancelled'
+      | 'rejected'
+      | 'expired'
+    /**
+     * @description What to tell the customer. `cancelling` is an open order whose cancel the broker has not answered yet.
+     * @enum {string}
+     */
+    OrderDisplayState:
+      | 'open'
+      | 'partially_filled'
+      | 'cancelling'
+      | 'filled'
+      | 'cancelled'
+      | 'rejected'
+      | 'expired'
+    OrderFill: {
+      /** Format: uuid */
+      id: string
+      /** @description Shares. */
+      quantity: components['schemas']['Amount']
+      /** @description Dollars per share. */
+      price: components['schemas']['Amount']
+      /** @description Dollars this fill cost (buy) or paid (sell). */
+      amount: components['schemas']['Amount']
+      /** Format: date-time */
+      executedAt: string
+    }
+    TimelineEntry: {
+      /** @description Unique in the list. */
+      id: string
+      /** @description The state the record entered at this step. */
+      state: string
+      /**
+       * Format: date-time
+       * @description When it happened.
+       */
+      at: string
+      /** @description What happened, in words for a person. */
+      title: string
+      description?: string
+      /**
+       * @description How the step stands: `done`, `current` (under way), `upcoming` (not reached yet), `failed`, or `attention` (waiting for someone).
+       * @enum {string}
+       */
+      tone: 'done' | 'current' | 'upcoming' | 'failed' | 'attention'
+    }
     UserWithRoles: {
       id: string
       name: string
@@ -1073,6 +1318,624 @@ export interface operations {
       }
       /** @description `CUSTOMER_REQUIRED`: The signed-in user has no customer record, as with a member of staff. */
       403: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/problem+json': components['schemas']['Problem']
+        }
+      }
+      /** @description `RATE_LIMITED`: Too many requests. `Retry-After` says when to try again. */
+      429: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/problem+json': components['schemas']['Problem']
+        }
+      }
+      /** @description `INTERNAL_ERROR`: Something went wrong on the server. */
+      500: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/problem+json': components['schemas']['Problem']
+        }
+      }
+      /**
+       * @description `DATABASE_NOT_CONFIGURED`: This deployment has no database yet.
+       *
+       *     `SERVICE_UNAVAILABLE`: The database cannot be reached.
+       *
+       *     `AUTH_NOT_CONFIGURED`: The selected auth provider is not wired.
+       */
+      503: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/problem+json': components['schemas']['Problem']
+        }
+      }
+    }
+  }
+  listInstruments: {
+    parameters: {
+      query?: never
+      header?: never
+      path?: never
+      cookie?: never
+    }
+    requestBody?: never
+    responses: {
+      /** @description Every instrument, by symbol. */
+      200: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': {
+            instruments: components['schemas']['Instrument'][]
+          }
+        }
+      }
+      /** @description `UNAUTHENTICATED`: There is no session, or it has ended. */
+      401: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/problem+json': components['schemas']['Problem']
+        }
+      }
+      /** @description `RATE_LIMITED`: Too many requests. `Retry-After` says when to try again. */
+      429: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/problem+json': components['schemas']['Problem']
+        }
+      }
+      /** @description `INTERNAL_ERROR`: Something went wrong on the server. */
+      500: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/problem+json': components['schemas']['Problem']
+        }
+      }
+      /**
+       * @description `PRICE_UNAVAILABLE`: The market data provider gave no price. Nothing was changed. Try again after `retryAfterSeconds`.
+       *
+       *     `DATABASE_NOT_CONFIGURED`: This deployment has no database yet.
+       *
+       *     `SERVICE_UNAVAILABLE`: The database cannot be reached.
+       *
+       *     `AUTH_NOT_CONFIGURED`: The selected auth provider is not wired.
+       */
+      503: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/problem+json': components['schemas']['Problem']
+        }
+      }
+    }
+  }
+  getQuote: {
+    parameters: {
+      query?: never
+      header?: never
+      path: {
+        /** @description The symbol of an instrument the product trades. */
+        symbol: components['schemas']['InstrumentSymbol']
+      }
+      cookie?: never
+    }
+    requestBody?: never
+    responses: {
+      /** @description The quote. */
+      200: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['Quote']
+        }
+      }
+      /** @description `UNAUTHENTICATED`: There is no session, or it has ended. */
+      401: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/problem+json': components['schemas']['Problem']
+        }
+      }
+      /** @description `VALIDATION_FAILED`: A field is missing or wrong. `errors` says which. */
+      422: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/problem+json': components['schemas']['Problem']
+        }
+      }
+      /** @description `RATE_LIMITED`: Too many requests. `Retry-After` says when to try again. */
+      429: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/problem+json': components['schemas']['Problem']
+        }
+      }
+      /** @description `INTERNAL_ERROR`: Something went wrong on the server. */
+      500: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/problem+json': components['schemas']['Problem']
+        }
+      }
+      /**
+       * @description `PRICE_UNAVAILABLE`: The market data provider gave no price. Nothing was changed. Try again after `retryAfterSeconds`.
+       *
+       *     `DATABASE_NOT_CONFIGURED`: This deployment has no database yet.
+       *
+       *     `SERVICE_UNAVAILABLE`: The database cannot be reached.
+       *
+       *     `AUTH_NOT_CONFIGURED`: The selected auth provider is not wired.
+       */
+      503: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/problem+json': components['schemas']['Problem']
+        }
+      }
+    }
+  }
+  listOrders: {
+    parameters: {
+      query?: {
+        group?: components['schemas']['OrderGroup']
+        /** @description The `nextCursor` of the page before. */
+        cursor?: string
+        /** @description Orders per page, up to 100. 20 by default. */
+        limit?: number
+      }
+      header?: never
+      path?: never
+      cookie?: never
+    }
+    requestBody?: never
+    responses: {
+      /** @description A page of orders. */
+      200: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': {
+            orders: components['schemas']['Order'][]
+            /** @description Where the next page starts. Null on the last page. */
+            nextCursor: string | null
+          }
+        }
+      }
+      /** @description `UNAUTHENTICATED`: There is no session, or it has ended. */
+      401: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/problem+json': components['schemas']['Problem']
+        }
+      }
+      /** @description `CUSTOMER_REQUIRED`: The signed-in user has no customer record, as with a member of staff. */
+      403: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/problem+json': components['schemas']['Problem']
+        }
+      }
+      /** @description `VALIDATION_FAILED`: A field is missing or wrong. `errors` says which. */
+      422: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/problem+json': components['schemas']['Problem']
+        }
+      }
+      /** @description `RATE_LIMITED`: Too many requests. `Retry-After` says when to try again. */
+      429: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/problem+json': components['schemas']['Problem']
+        }
+      }
+      /** @description `INTERNAL_ERROR`: Something went wrong on the server. */
+      500: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/problem+json': components['schemas']['Problem']
+        }
+      }
+      /**
+       * @description `DATABASE_NOT_CONFIGURED`: This deployment has no database yet.
+       *
+       *     `SERVICE_UNAVAILABLE`: The database cannot be reached.
+       *
+       *     `AUTH_NOT_CONFIGURED`: The selected auth provider is not wired.
+       */
+      503: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/problem+json': components['schemas']['Problem']
+        }
+      }
+    }
+  }
+  placeOrder: {
+    parameters: {
+      query?: never
+      header: {
+        /** @description A version 4 or version 7 UUID made by the client for this request. Sending the same request again with the same key returns the first result instead of running the work twice. */
+        'Idempotency-Key': string
+      }
+      path?: never
+      cookie?: never
+    }
+    requestBody: {
+      content: {
+        'application/json': {
+          symbol: components['schemas']['InstrumentSymbol']
+          side: components['schemas']['OrderSide']
+          type: components['schemas']['OrderType']
+          /**
+           * @description How many shares, as a decimal string with at most 6 decimals. From 0.01 to 1000.
+           * @example 2.5
+           */
+          quantity: string
+          limitPrice?: string | null
+        }
+      }
+    }
+    responses: {
+      /** @description The order was placed, and what it needs is set aside. */
+      201: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': {
+            order: components['schemas']['Order']
+          }
+        }
+      }
+      /**
+       * @description `INVALID_JSON`: The body is not valid JSON.
+       *
+       *     `IDEMPOTENCY_KEY_REQUIRED`: The Idempotency-Key header is missing.
+       *
+       *     `IDEMPOTENCY_KEY_INVALID`: The Idempotency-Key is not a version 4 or 7 UUID.
+       */
+      400: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/problem+json': components['schemas']['Problem']
+        }
+      }
+      /** @description `UNAUTHENTICATED`: There is no session, or it has ended. */
+      401: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/problem+json': components['schemas']['Problem']
+        }
+      }
+      /**
+       * @description `CROSS_SITE_REQUEST`: A browser sent this write from another site.
+       *
+       *     `CUSTOMER_REQUIRED`: The signed-in user has no customer record, as with a member of staff.
+       *
+       *     `ACCOUNT_CLOSED`: This account is closed.
+       *
+       *     `ACCOUNT_RESTRICTED`: Your account is restricted for now. Contact support to learn more.
+       *
+       *     `IDENTITY_NOT_VERIFIED`: Verify your identity first. Until then you cannot move money.
+       */
+      403: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/problem+json': components['schemas']['Problem']
+        }
+      }
+      /**
+       * @description `IDEMPOTENCY_CONFLICT`: The key was used for a different request.
+       *
+       *     `IDEMPOTENCY_IN_PROGRESS`: The first request with this key is still running.
+       *
+       *     `IDEMPOTENCY_RESOURCE_CLOSED`: The stored result is for a record that has since failed or been cancelled.
+       *
+       *     `ORDER_INSUFFICIENT_FUNDS`: A buy needs more dollars than the customer has available.
+       *
+       *     `ORDER_INSUFFICIENT_SHARES`: A sell is for more shares than the customer has available.
+       */
+      409: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/problem+json': components['schemas']['Problem']
+        }
+      }
+      /** @description `PAYLOAD_TOO_LARGE`: The body is larger than 64 KiB. */
+      413: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/problem+json': components['schemas']['Problem']
+        }
+      }
+      /** @description `UNSUPPORTED_MEDIA_TYPE`: The body is not application/json. */
+      415: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/problem+json': components['schemas']['Problem']
+        }
+      }
+      /** @description `VALIDATION_FAILED`: A field is missing or wrong. `errors` says which. */
+      422: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/problem+json': components['schemas']['Problem']
+        }
+      }
+      /** @description `RATE_LIMITED`: Too many requests. `Retry-After` says when to try again. */
+      429: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/problem+json': components['schemas']['Problem']
+        }
+      }
+      /** @description `INTERNAL_ERROR`: Something went wrong on the server. */
+      500: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/problem+json': components['schemas']['Problem']
+        }
+      }
+      /**
+       * @description `PRICE_UNAVAILABLE`: The market data provider gave no price. Nothing was changed. Try again after `retryAfterSeconds`.
+       *
+       *     `DATABASE_NOT_CONFIGURED`: This deployment has no database yet.
+       *
+       *     `SERVICE_UNAVAILABLE`: The database cannot be reached.
+       *
+       *     `AUTH_NOT_CONFIGURED`: The selected auth provider is not wired.
+       */
+      503: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/problem+json': components['schemas']['Problem']
+        }
+      }
+    }
+  }
+  getOrder: {
+    parameters: {
+      query?: never
+      header?: never
+      path: {
+        orderId: string
+      }
+      cookie?: never
+    }
+    requestBody?: never
+    responses: {
+      /** @description The order. */
+      200: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': {
+            order: components['schemas']['Order']
+            fills: components['schemas']['OrderFill'][]
+            timeline: components['schemas']['TimelineEntry'][]
+          }
+        }
+      }
+      /** @description `UNAUTHENTICATED`: There is no session, or it has ended. */
+      401: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/problem+json': components['schemas']['Problem']
+        }
+      }
+      /** @description `CUSTOMER_REQUIRED`: The signed-in user has no customer record, as with a member of staff. */
+      403: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/problem+json': components['schemas']['Problem']
+        }
+      }
+      /** @description `NOT_FOUND`: The customer has no order with this id. */
+      404: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/problem+json': components['schemas']['Problem']
+        }
+      }
+      /** @description `VALIDATION_FAILED`: A field is missing or wrong. `errors` says which. */
+      422: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/problem+json': components['schemas']['Problem']
+        }
+      }
+      /** @description `RATE_LIMITED`: Too many requests. `Retry-After` says when to try again. */
+      429: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/problem+json': components['schemas']['Problem']
+        }
+      }
+      /** @description `INTERNAL_ERROR`: Something went wrong on the server. */
+      500: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/problem+json': components['schemas']['Problem']
+        }
+      }
+      /**
+       * @description `DATABASE_NOT_CONFIGURED`: This deployment has no database yet.
+       *
+       *     `SERVICE_UNAVAILABLE`: The database cannot be reached.
+       *
+       *     `AUTH_NOT_CONFIGURED`: The selected auth provider is not wired.
+       */
+      503: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/problem+json': components['schemas']['Problem']
+        }
+      }
+    }
+  }
+  cancelOrder: {
+    parameters: {
+      query?: never
+      header: {
+        /** @description A version 4 or version 7 UUID made by the client for this request. Sending the same request again with the same key returns the first result instead of running the work twice. */
+        'Idempotency-Key': string
+      }
+      path: {
+        orderId: string
+      }
+      cookie?: never
+    }
+    requestBody?: never
+    responses: {
+      /** @description The cancel was asked for. */
+      202: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': {
+            order: components['schemas']['Order']
+          }
+        }
+      }
+      /**
+       * @description `IDEMPOTENCY_KEY_REQUIRED`: The Idempotency-Key header is missing.
+       *
+       *     `IDEMPOTENCY_KEY_INVALID`: The Idempotency-Key is not a version 4 or 7 UUID.
+       */
+      400: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/problem+json': components['schemas']['Problem']
+        }
+      }
+      /** @description `UNAUTHENTICATED`: There is no session, or it has ended. */
+      401: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/problem+json': components['schemas']['Problem']
+        }
+      }
+      /**
+       * @description `CROSS_SITE_REQUEST`: A browser sent this write from another site.
+       *
+       *     `CUSTOMER_REQUIRED`: The signed-in user has no customer record, as with a member of staff.
+       */
+      403: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/problem+json': components['schemas']['Problem']
+        }
+      }
+      /** @description `NOT_FOUND`: The customer has no order with this id. */
+      404: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/problem+json': components['schemas']['Problem']
+        }
+      }
+      /**
+       * @description `IDEMPOTENCY_CONFLICT`: The key was used for a different request.
+       *
+       *     `IDEMPOTENCY_IN_PROGRESS`: The first request with this key is still running.
+       *
+       *     `ORDER_NOT_OPEN`: The order has already ended.
+       */
+      409: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/problem+json': components['schemas']['Problem']
+        }
+      }
+      /** @description `VALIDATION_FAILED`: A field is missing or wrong. `errors` says which. */
+      422: {
         headers: {
           [name: string]: unknown
         }

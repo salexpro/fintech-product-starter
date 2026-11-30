@@ -12,7 +12,14 @@ import {
   getMeContract,
   revokeOtherSessionsContract,
 } from './me'
+import { getQuoteContract, listInstrumentsContract } from './market'
 import { assignRolesContract, listUsersContract } from './ops'
+import {
+  cancelOrderContract,
+  getOrderContract,
+  listOrdersContract,
+  placeOrderContract,
+} from './orders'
 import { listStepUpMethodsContract, verifyStepUpContract } from './step-up'
 import {
   getHealthContract,
@@ -22,8 +29,10 @@ import {
 
 export * from './balances'
 export * from './cron'
+export * from './market'
 export * from './me'
 export * from './ops'
+export * from './orders'
 export * from './step-up'
 export * from './system'
 
@@ -42,6 +51,12 @@ export const contracts: readonly RouteContract[] = [
   listStepUpMethodsContract,
   verifyStepUpContract,
   listBalancesContract,
+  listInstrumentsContract,
+  getQuoteContract,
+  placeOrderContract,
+  listOrdersContract,
+  getOrderContract,
+  cancelOrderContract,
   listUsersContract,
   assignRolesContract,
   runCronTickContract,

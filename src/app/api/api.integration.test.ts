@@ -53,9 +53,14 @@ import { GET as getOpenApi } from './openapi.json/route'
 import { POST as assignRoles } from './ops/v1/users/[userId]/roles/route'
 import { GET as listUsers } from './ops/v1/users/route'
 import { GET as listBalances } from './v1/balances/route'
+import { GET as getQuote } from './v1/instruments/[symbol]/quote/route'
+import { GET as listInstruments } from './v1/instruments/route'
 import { GET as getCapabilities } from './v1/me/capabilities/route'
 import { GET as getMe } from './v1/me/route'
 import { POST as revokeOtherSessions } from './v1/me/sessions/revoke-others/route'
+import { POST as cancelOrder } from './v1/orders/[orderId]/cancel/route'
+import { GET as getOrder } from './v1/orders/[orderId]/route'
+import { GET as listOrders, POST as placeOrder } from './v1/orders/route'
 import { GET as listStepUpMethods } from './v1/step-up/methods/route'
 import { POST as verifyStepUp } from './v1/step-up/verify/route'
 import { GET as getVersion } from './version/route'
@@ -75,6 +80,12 @@ const handlers: Record<string, Handler> = {
   listStepUpMethods,
   verifyStepUp,
   listBalances,
+  listInstruments,
+  getQuote,
+  placeOrder,
+  listOrders,
+  getOrder,
+  cancelOrder,
   listUsers,
   assignRoles,
 }
@@ -197,6 +208,14 @@ const samples: Record<string, (target: Person) => CallOptions> = {
     body: { scope: 'security:change', method: 'totp', code: '000000' },
   }),
   listBalances: () => ({}),
+  listInstruments: () => ({}),
+  getQuote: () => ({ params: { symbol: 'ACME' } }),
+  placeOrder: () => ({
+    body: { symbol: 'ACME', side: 'buy', type: 'market', quantity: '1' },
+  }),
+  listOrders: () => ({}),
+  getOrder: () => ({ params: { orderId: crypto.randomUUID() } }),
+  cancelOrder: () => ({ params: { orderId: crypto.randomUUID() } }),
   listUsers: () => ({}),
   assignRoles: (target) => ({
     params: { userId: target.id },
@@ -350,8 +369,13 @@ describe('roles and routes: the whole matrix', () => {
       expect(['STEP_UP_REQUIRED', ...own]).toContain(
         (await problemOf(response)).code
       )
-    } else {
-      expect([200, 422]).toContain(response.status)
+    } else if (![200, 422].includes(response.status)) {
+      // Another refusal the contract lists itself, such as an order
+      // that is not there
+      const own = (contract.problems ?? [])
+        .filter((problem) => problem.status === response.status)
+        .map((problem) => problem.code as string)
+      expect(own).toContain((await problemOf(response)).code)
     }
   })
 
