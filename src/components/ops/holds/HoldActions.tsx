@@ -13,6 +13,8 @@ import {
   SelectTrigger,
   SelectValue,
   StepUpButton,
+  useAnnounce,
+  useFocusAfter,
 } from '@acme/ui'
 import {
   HOLD_REJECT_NOTE_LABELS,
@@ -106,11 +108,25 @@ function useRefusals(actions: Record<'release' | 'reject', HoldActionAnswer>) {
  *
  * One decision is sent at a time: two clicks in one frame, on Release
  * or on the dialog's Reject, send one request.
+ *
+ * Every notice is said through the screen's live region, which is
+ * mounted before it and stays. When an answer leaves both buttons
+ * closed, focus moves to the hold's heading (`headingId`, with
+ * tabIndex={-1}): the button that had it is disabled now, and focus
+ * would fall to the page.
  */
-export function HoldActions({ hold }: { hold: Hold }) {
+export function HoldActions({
+  hold,
+  headingId,
+}: {
+  hold: Hold
+  headingId: string
+}) {
   const queryClient = useQueryClient()
   const me = useMe()
-  const [notice, setNotice] = useState<Notice | null>(null)
+  const announce = useAnnounce()
+  const focusAfter = useFocusAfter()
+  const [notice, setNoticeState] = useState<Notice | null>(null)
   const [verifying, setVerifying] = useState(false)
   const [rejecting, setRejecting] = useState(false)
   const [note, setNote] = useState<HoldRejectNote | ''>('')
@@ -119,6 +135,10 @@ export function HoldActions({ hold }: { hold: Hold }) {
   // The rejection in flight, so a second confirm waits for its answer
   // and the dialog closes only once the server has answered
   const rejectInFlight = useRef<Promise<void> | undefined>(undefined)
+  // Whether the last answer closed both buttons, and whether to move
+  // focus to the heading once the reject dialog has closed
+  const actionsClosed = useRef(false)
+  const focusHeadingOnClose = useRef(false)
   const [keys] = useState(() => ({
     release: createIdempotencyKeys<{ expectedVersion: number }>(),
     reject: createIdempotencyKeys<{
@@ -133,6 +153,13 @@ export function HoldActions({ hold }: { hold: Hold }) {
     stepUpStore.getSnapshot
   )
 
+  const setNotice = (next: Notice | null) => {
+    setNoticeState(next)
+    if (next) announce(next.text)
+  }
+  const focusHeading = () =>
+    focusAfter(() => document.getElementById(headingId))
+
   const refusals = useRefusals(hold.actions)
   const detail = holdQueryOptions(hold.id)
   const refetch = () =>
@@ -145,6 +172,7 @@ export function HoldActions({ hold }: { hold: Hold }) {
     if (conflict.kind === 'stale') {
       // Loaded again before this is called, so this is the fresh copy
       const fresh = queryClient.getQueryData<Hold>(detail.queryKey)
+      actionsClosed.current = fresh !== undefined && fresh.state !== 'open'
       setNotice({
         tone: 'info',
         text:
@@ -154,6 +182,8 @@ export function HoldActions({ hold }: { hold: Hold }) {
       })
       return
     }
+    // A hold that refuses a decision is decided, or closed to this person
+    actionsClosed.current = true
     setNotice({ tone: 'danger', text: conflict.message })
     // A business refusal is not sent again. The screen is brought up to
     // date, so the buttons show why they are closed now.
@@ -214,11 +244,14 @@ export function HoldActions({ hold }: { hold: Hold }) {
         tone: 'success',
         text: 'Released. The movement goes ahead.',
       })
+      focusHeading()
     } catch (error) {
       setVerifying(false)
       if (isStepUpCancelled(error)) return
+      actionsClosed.current = false
       const conflict = await handleWriteConflict(error, { refetch, tell })
       if (!conflict) setNotice({ tone: 'danger', text: errorMessage(error) })
+      else if (actionsClosed.current) focusHeading()
     }
   }
 
@@ -238,10 +271,16 @@ export function HoldActions({ hold }: { hold: Hold }) {
         tone: 'success',
         text: 'Rejected. The money goes back to the customer.',
       })
+      focusHeadingOnClose.current = true
     } catch (error) {
+      actionsClosed.current = false
       const conflict = await handleWriteConflict(error, { refetch, tell })
-      // The dialog closes, and the page says what changed
-      if (conflict) return
+      // The dialog closes, and the page says what changed. While the
+      // hold is still open, the dialog gives focus back to Reject.
+      if (conflict) {
+        focusHeadingOnClose.current = actionsClosed.current
+        return
+      }
       // Anything else keeps the dialog open, to try again
       setRejectError(errorMessage(error))
       throw error
@@ -259,9 +298,9 @@ export function HoldActions({ hold }: { hold: Hold }) {
 
   return (
     <div className="flex flex-col gap-4">
+      {/* Seen here, and heard through the live region */}
       {notice && (
         <p
-          role={notice.tone === 'danger' ? 'alert' : 'status'}
           className={`rounded-control border px-4 py-3 text-body-sm ${NOTICE_STYLES[notice.tone]}`}
         >
           {notice.text}
@@ -312,7 +351,14 @@ export function HoldActions({ hold }: { hold: Hold }) {
 
       <ConfirmDialog
         open={rejecting}
-        onOpenChange={setRejecting}
+        onOpenChange={(open) => {
+          setRejecting(open)
+          // Reject is disabled now and cannot take focus back
+          if (!open && focusHeadingOnClose.current) {
+            focusHeadingOnClose.current = false
+            focusHeading()
+          }
+        }}
         title="Reject this hold?"
         description="The movement is refused and the money goes back to the customer. This cannot be undone."
         confirmLabel="Reject"

@@ -2,7 +2,7 @@
 
 import { useQuery } from '@tanstack/react-query'
 import Link from 'next/link'
-import type { ReactNode } from 'react'
+import { useId, type ReactNode } from 'react'
 
 import {
   AmountDisplay,
@@ -68,12 +68,20 @@ function Section({ title, children }: { title: string; children: ReactNode }) {
 function HoldView({ hold }: { hold: Hold }) {
   const pill = HOLD_STATE_PILLS[hold.state]
   const details = Object.entries(hold.details)
+  const headingId = useId()
 
   return (
     <div className="flex flex-col gap-6">
       <div className="flex flex-col gap-2">
         <div className="flex flex-wrap items-center gap-3">
-          <Typography variant="h2" as="h1">
+          {/* Takes focus after a decision closes both buttons */}
+          <Typography
+            variant="h2"
+            as="h1"
+            id={headingId}
+            tabIndex={-1}
+            className="rounded-control outline-none focus-visible:ring-2 focus-visible:ring-ring"
+          >
             {MOVEMENT_TITLES[hold.direction]}{' '}
             <AmountDisplay
               value={hold.amount}
@@ -100,7 +108,7 @@ function HoldView({ hold }: { hold: Hold }) {
             )}
           </InfoList>
         ) : null}
-        <HoldActions hold={hold} />
+        <HoldActions hold={hold} headingId={headingId} />
       </Section>
 
       <div className="grid grid-cols-1 gap-6 md:grid-cols-2">

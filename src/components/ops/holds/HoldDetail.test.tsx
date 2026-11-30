@@ -1,8 +1,15 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
-import { render, screen, waitFor, within } from '@testing-library/react'
+import {
+  configure,
+  render,
+  screen,
+  waitFor,
+  within,
+} from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
 
+import { LiveRegion } from '@acme/ui'
 import { permissionsFor } from '~domain/authz/permissions'
 import type { Role } from '~domain/authz/roles'
 import { holdGateMessage } from '~domain/compliance/gate'
@@ -23,6 +30,10 @@ beforeAll(() => {
   Element.prototype.releasePointerCapture = () => {}
   Element.prototype.scrollIntoView = () => {}
 })
+
+// Queries find what is on the page. What the live region says, out of
+// sight, is read from the region itself.
+configure({ defaultIgnore: 'script, style, [data-slot="live-region"] *' })
 
 // The screen reads the cache unless a test lets a request through
 const never = () => new Promise<Response>(() => {})
@@ -103,6 +114,22 @@ const decidedElsewhere: Hold = {
   },
 }
 
+/** The same hold, released by the person looking. */
+const released: Hold = {
+  ...decidedElsewhere,
+  state: 'released',
+  decision: {
+    by: { id: 'user_riley', name: 'Riley Chen' },
+    at: '2026-03-02T09:05:00.000Z',
+    note: null,
+    noteLabel: null,
+  },
+  actions: {
+    release: refused('HOLD_DECIDED', 'released'),
+    reject: refused('HOLD_DECIDED', 'released'),
+  },
+}
+
 const me = (roles: Role[], stepUpEnforced = true): Me => ({
   user: {
     id: 'user_riley',
@@ -123,12 +150,19 @@ function renderDetail(hold: Hold, viewer: Me = me(['ops_reviewer'])) {
   })
   client.setQueryData(meQueryKey, viewer)
   client.setQueryData(holdQueryOptions(HOLD_ID).queryKey, hold)
+  // As in the app: one live region around the screen, always mounted
   return render(
     <QueryClientProvider client={client}>
-      <HoldDetail holdId={HOLD_ID} />
+      <LiveRegion>
+        <HoldDetail holdId={HOLD_ID} />
+      </LiveRegion>
     </QueryClientProvider>
   )
 }
+
+/** The one region the screen speaks through. */
+const liveRegion = () =>
+  document.querySelector<HTMLElement>('[data-slot="live-region"]')!
 
 const json = (body: unknown, status = 200) =>
   new Response(JSON.stringify(body), {
@@ -320,7 +354,6 @@ describe('HoldDetail: a write on an old copy', () => {
     const notice = await screen.findByText(
       /This hold was rejected while you were looking at it/
     )
-    expect(notice).toHaveAttribute('role', 'status')
     // Nothing is left to decide, so the person is not asked to
     expect(notice).toHaveTextContent('There is nothing left to decide.')
     expect(notice).not.toHaveTextContent(/decide again/)
@@ -395,7 +428,8 @@ describe('HoldDetail: a business refusal', () => {
 
     await rejectWith('Outside what the policy allows')
 
-    expect(await screen.findByRole('alert')).toHaveTextContent(detail)
+    expect(await screen.findByText(detail)).toBeVisible()
+    expect(liveRegion()).toHaveTextContent(detail)
     expect(sent().filter((line) => line.startsWith('POST'))).toHaveLength(1)
     expect(screen.queryByRole('dialog')).toBeNull()
   })
@@ -429,16 +463,6 @@ describe('HoldDetail: a decision that goes through', () => {
 })
 
 describe('HoldDetail: two clicks in one frame', () => {
-  const released: Hold = {
-    ...decidedElsewhere,
-    state: 'released',
-    decision: { ...decidedElsewhere.decision!, note: null, noteLabel: null },
-    actions: {
-      release: refused('HOLD_DECIDED', 'released'),
-      reject: refused('HOLD_DECIDED', 'released'),
-    },
-  }
-
   it('sends one release', async () => {
     // A fresh answer for every request: a body is read once
     fetchMock.mockImplementation(async () => json(released))
@@ -476,5 +500,77 @@ describe('HoldDetail: two clicks in one frame', () => {
       await screen.findByText('Rejected. The money goes back to the customer.')
     ).toBeVisible()
     expect(sent()).toEqual([`POST /api/ops/v1/holds/${HOLD_ID}/reject`])
+  })
+})
+
+describe('HoldDetail: what a person hears, and where focus goes', () => {
+  const heading = () => screen.getByRole('heading', { level: 1 })
+
+  it('says a release through the live region, and moves focus to the heading', async () => {
+    fetchMock.mockImplementation(async () => json(released))
+    renderDetail(openHold, me(['ops_reviewer'], false))
+
+    await userEvent.click(releaseButton())
+
+    await waitFor(() =>
+      expect(liveRegion()).toHaveTextContent(
+        'Released. The movement goes ahead.'
+      )
+    )
+    // Release is closed now, so focus goes where the person can go on
+    await waitFor(() => expect(heading()).toHaveFocus())
+    expect(screen.getByText('Released. The movement goes ahead.')).toBeVisible()
+    // The notice on the page is not a status of its own, mounted with
+    // its words: the region that was there all along says them
+    expect(screen.getAllByRole('status')).toEqual([liveRegion()])
+  })
+
+  it('does the same for a rejection, once its dialog has closed', async () => {
+    fetchMock.mockImplementation(async () => json(decidedElsewhere))
+    renderDetail(openHold)
+
+    await rejectWith('Suspected fraud')
+
+    await waitFor(() =>
+      expect(liveRegion()).toHaveTextContent(
+        'Rejected. The money goes back to the customer.'
+      )
+    )
+    await waitFor(() => expect(heading()).toHaveFocus())
+    expect(screen.queryByRole('dialog')).toBeNull()
+  })
+
+  it('moves focus to the heading when the hold was decided meanwhile', async () => {
+    fetchMock
+      .mockResolvedValueOnce(
+        problem(409, 'STALE_RECORD', 'This changed since you loaded it.')
+      )
+      .mockResolvedValueOnce(json(decidedElsewhere))
+    renderDetail(openHold)
+
+    await rejectWith('Suspected fraud')
+
+    await waitFor(() =>
+      expect(liveRegion()).toHaveTextContent(
+        /This hold was rejected while you were looking at it/
+      )
+    )
+    await waitFor(() => expect(heading()).toHaveFocus())
+  })
+
+  it('gives focus back to Reject when the hold changed and is still open', async () => {
+    fetchMock
+      .mockResolvedValueOnce(
+        problem(409, 'STALE_RECORD', 'This changed since you loaded it.')
+      )
+      .mockResolvedValueOnce(json({ ...openHold, version: 2 }))
+    renderDetail(openHold)
+
+    await rejectWith('Suspected fraud')
+
+    await waitFor(() =>
+      expect(liveRegion()).toHaveTextContent(/Check it, then decide again/)
+    )
+    await waitFor(() => expect(rejectButton()).toHaveFocus())
   })
 })
