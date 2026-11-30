@@ -11,6 +11,7 @@ import { kycApplications } from '~server/db/schema'
 import { append } from '~server/outbox/append'
 import { deadlineAfter } from '~server/work/budget'
 import type { Sweeper } from '~server/work/sweepers'
+import { noUnfinishedEvent } from '~server/work/unfinished'
 
 import { APPLICATION_EVENTS } from './events'
 
@@ -33,6 +34,10 @@ const BATCH_SIZE = 20
  * so a test that moves that clock moves this sweeper with it. Instances
  * whose clocks differ by a moment ask a moment apart, which polling
  * does not mind.
+ *
+ * An application with an outbox event that is not done yet is left
+ * alone, so a poll that keeps failing does not queue another behind it
+ * on every run (noUnfinishedEvent).
  */
 export const onboardingCheckSweeper: Sweeper = {
   name: 'onboarding.check',
@@ -53,7 +58,10 @@ export const onboardingCheckSweeper: Sweeper = {
           .where(
             and(
               inArray(kycApplications.state, [...POLLED_APPLICATION_STATES]),
-              lte(kycApplications.nextAttemptAt, now)
+              lte(kycApplications.nextAttemptAt, now),
+              // A poll still queued holds the next one back: leave the
+              // application until it is done
+              noUnfinishedEvent(APPLICATION_AGGREGATE, kycApplications.id)
             )
           )
           .orderBy(asc(kycApplications.nextAttemptAt))
@@ -87,6 +95,6 @@ export const onboardingCheckSweeper: Sweeper = {
       handled += claimed
       if (claimed < BATCH_SIZE) break
     }
-    return { handled }
+    return { handled, stuck: 0 }
   },
 }
