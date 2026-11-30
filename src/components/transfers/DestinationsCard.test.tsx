@@ -10,6 +10,7 @@ import { DestinationsCard } from './DestinationsCard'
 import {
   address,
   destination,
+  everyAction,
   json,
   renderWith,
   seedDestinations,
@@ -45,8 +46,11 @@ const writes = () =>
     .map(([input]) => input as Request)
     .filter((request) => request.method !== 'GET')
 
-function renderCard(list = [destination()], coolOffHours = 24) {
-  const client = seededClient()
+function renderCard(
+  list = [destination()],
+  coolOffHours = 24,
+  client = seededClient()
+) {
   seedDestinations(client, list, coolOffHours)
   renderWith(<DestinationsCard />, client)
 }
@@ -111,6 +115,26 @@ describe('DestinationsCard', () => {
     await waitFor(() =>
       expect(screen.getByLabelText('Address')).toHaveValue('')
     )
+  })
+
+  it('keeps adding an address closed, with the reason, for a customer who may not withdraw', async () => {
+    renderCard(
+      [],
+      24,
+      seededClient({
+        capabilities: {
+          ...everyAction({ allowed: true }),
+          withdraw: { allowed: false, reason: 'IDENTITY_NOT_VERIFIED' },
+        },
+      })
+    )
+    const add = screen.getByRole('button', { name: /Add address/ })
+    expect(add).toBeDisabled()
+    expect(screen.getByRole('note')).toHaveTextContent(/identity/i)
+
+    await userEvent.click(add)
+    expect(prompt).not.toHaveBeenCalled()
+    expect(writes()).toEqual([])
   })
 
   it('removes an address with a key, and asks for no code', async () => {

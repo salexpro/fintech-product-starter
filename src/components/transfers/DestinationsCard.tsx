@@ -17,6 +17,7 @@ import {
   Skeleton,
   StepUpButton,
 } from '@acme/ui'
+import { ActionGate } from '~components/auth/ActionGate'
 import { useMe } from '~components/auth/use-me'
 import { shortAddress } from '~domain/transfers/destinations'
 import { api } from '~lib/api/client'
@@ -115,7 +116,12 @@ function DestinationRow({ destination }: { destination: ApiDestination }) {
   )
 }
 
-/** The form that adds an address, behind step-up. */
+/**
+ * The form that adds an address, behind step-up. It sits behind the
+ * same capability as a withdrawal, since an address is only of use for
+ * one: a customer who may not withdraw sees the reason, and is not sent
+ * into the prompt for a request the server would refuse.
+ */
 function AddDestination() {
   const queryClient = useQueryClient()
   const me = useMe()
@@ -163,63 +169,67 @@ function AddDestination() {
         void form.submit({ label, address })
       }}
     >
-      <div className="grid gap-4 sm:grid-cols-[minmax(0,1fr)_minmax(0,2fr)]">
-        <Field
-          label="Name"
-          error={
-            form.fieldErrors.label ? (
-              <span role="alert">{form.fieldErrors.label}</span>
-            ) : undefined
-          }
-        >
-          <Input
-            value={label}
-            onChange={(event) => {
-              setLabel(event.target.value)
-              if (form.status === 'idle') form.reset()
-            }}
-            placeholder="My wallet"
-            maxLength={40}
-            disabled={busy}
-          />
-        </Field>
-        <Field
-          label="Address"
-          error={
-            form.fieldErrors.address ? (
-              <span role="alert">{form.fieldErrors.address}</span>
-            ) : undefined
-          }
-        >
-          <Input
-            value={address}
-            onChange={(event) => {
-              setAddress(event.target.value)
-              if (form.status === 'idle') form.reset()
-            }}
-            placeholder="0x..."
-            spellCheck={false}
-            autoComplete="off"
-            className="font-mono"
-            disabled={busy}
-          />
-        </Field>
-      </div>
-      {form.formError && (
-        <p role="alert" className="text-body-sm text-danger-100">
-          {form.formError}
-        </p>
-      )}
-      <StepUpButton
-        type="submit"
-        variant="outline"
-        className="self-start"
-        verified={stepUpStore.has(scope)}
-        verifying={form.status === 'verifying'}
-        loading={form.status === 'submitting'}
-      >
-        Add address
-      </StepUpButton>
+      <ActionGate action="withdraw">
+        <div className="flex flex-col gap-4">
+          <div className="grid gap-4 sm:grid-cols-[minmax(0,1fr)_minmax(0,2fr)]">
+            <Field
+              label="Name"
+              error={
+                form.fieldErrors.label ? (
+                  <span role="alert">{form.fieldErrors.label}</span>
+                ) : undefined
+              }
+            >
+              <Input
+                value={label}
+                onChange={(event) => {
+                  setLabel(event.target.value)
+                  if (form.status === 'idle') form.reset()
+                }}
+                placeholder="My wallet"
+                maxLength={40}
+                disabled={busy}
+              />
+            </Field>
+            <Field
+              label="Address"
+              error={
+                form.fieldErrors.address ? (
+                  <span role="alert">{form.fieldErrors.address}</span>
+                ) : undefined
+              }
+            >
+              <Input
+                value={address}
+                onChange={(event) => {
+                  setAddress(event.target.value)
+                  if (form.status === 'idle') form.reset()
+                }}
+                placeholder="0x..."
+                spellCheck={false}
+                autoComplete="off"
+                className="font-mono"
+                disabled={busy}
+              />
+            </Field>
+          </div>
+          {form.formError && (
+            <p role="alert" className="text-body-sm text-danger-100">
+              {form.formError}
+            </p>
+          )}
+          <StepUpButton
+            type="submit"
+            variant="outline"
+            className="self-start"
+            verified={stepUpStore.has(scope)}
+            verifying={form.status === 'verifying'}
+            loading={form.status === 'submitting'}
+          >
+            Add address
+          </StepUpButton>
+        </div>
+      </ActionGate>
     </form>
   )
 }
