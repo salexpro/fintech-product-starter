@@ -45,6 +45,12 @@ export const Probe: Story = {
   render: () => (
     <div>
       <style>{css}</style>
+      <p style={{ fontSize: 20, margin: '6px 0' }}>
+        O inherited, no family set here: Hamburgefonstiv 0123456789
+      </p>
+      <button type="button" style={{ fontSize: 20 }}>
+        P a button, inherited: Hamburgefonstiv 0123456789
+      </button>
       {lines.map(([label, family]) => (
         <p
           key={label}
