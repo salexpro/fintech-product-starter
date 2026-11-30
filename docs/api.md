@@ -204,10 +204,11 @@ const customer = await requireCapability(db, session, 'withdraw')
 
 The interface reads the same rules from `GET /api/v1/me/capabilities`,
 through `useCapabilities()` and `ActionGate`, to show a disabled button
-with its reason instead of a button that fails. The gate keeps the
-button focusable, marks it `aria-disabled`, gives it the reason as its
-description, and blocks a click, Enter, Space and a form submit, so a
-person on a keyboard or a screen reader hears why it is off.
+with its reason instead of a button that fails. The gate disables its
+controls with a `<fieldset disabled>`, in the server's markup too, and
+puts the reason in a note before them in the reading order, which is
+also the fieldset's description, so a person on a screen reader hears
+why the action is off.
 
 ### Rows that people act on
 
