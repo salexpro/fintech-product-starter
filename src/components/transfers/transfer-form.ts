@@ -2,8 +2,33 @@ import { z } from 'zod'
 
 import { ASSETS, type AssetCode } from '~domain/money/assets'
 import { MoneyError, parseDecimal } from '~domain/money/decimal'
+import { checkAddress, checkLabel } from '~domain/transfers/destinations'
 import { checkTransferAmount } from '~domain/transfers/limits'
 import type { TransferAsset, TransferKind } from '~domain/transfers/transfer'
+
+/** The amount of a transfer, checked with the server's own limits and words. */
+function amountRule(kind: TransferKind, asset: TransferAsset) {
+  const { scale } = ASSETS[asset]
+  return z.string().superRefine((value, context) => {
+    if (value.trim() === '') {
+      context.addIssue({ code: 'custom', message: 'Enter an amount.' })
+      return
+    }
+    let units: bigint
+    try {
+      units = parseDecimal(value, scale)
+    } catch (error) {
+      if (!(error instanceof MoneyError)) throw error
+      context.addIssue({
+        code: 'custom',
+        message: `Enter an amount with at most ${scale} decimals.`,
+      })
+      return
+    }
+    const check = checkTransferAmount(kind, asset, units)
+    if (!check.ok) context.addIssue({ code: 'custom', message: check.message })
+  })
+}
 
 /**
  * What the deposit and withdraw forms check before anything is sent.
@@ -15,33 +40,36 @@ export function transferFormSchema(
   kind: TransferKind,
   asset: TransferAsset = 'USD'
 ) {
-  const { scale } = ASSETS[asset]
   return z.object({
-    amount: z.string().superRefine((value, context) => {
-      if (value.trim() === '') {
-        context.addIssue({ code: 'custom', message: 'Enter an amount.' })
-        return
-      }
-      let units: bigint
-      try {
-        units = parseDecimal(value, scale)
-      } catch (error) {
-        if (!(error instanceof MoneyError)) throw error
-        context.addIssue({
-          code: 'custom',
-          message: `Enter an amount with at most ${scale} decimals.`,
-        })
-        return
-      }
-      const check = checkTransferAmount(kind, asset, units)
-      if (!check.ok)
-        context.addIssue({ code: 'custom', message: check.message })
-    }),
+    amount: amountRule(kind, asset),
     fundingSourceId: z.string().min(1, { error: 'Choose an account.' }),
   })
 }
 
+/** The form of a withdrawal of ACUSD to an address on the list. */
+export function chainWithdrawalSchema() {
+  return z.object({
+    amount: amountRule('withdrawal', 'ACUSD'),
+    destinationId: z.string().min(1, { error: 'Choose an address.' }),
+  })
+}
+
+/** The form that adds an address, with the server's own checks. */
+export const destinationFormSchema = z.object({
+  label: z.string().superRefine((value, context) => {
+    const check = checkLabel(value)
+    if (!check.ok) context.addIssue({ code: 'custom', message: check.message })
+  }),
+  address: z.string().superRefine((value, context) => {
+    const check = checkAddress(value)
+    if (!check.ok) context.addIssue({ code: 'custom', message: check.message })
+  }),
+})
+
 export type TransferFormValues = z.output<ReturnType<typeof transferFormSchema>>
+export type ChainWithdrawalValues = z.output<
+  ReturnType<typeof chainWithdrawalSchema>
+>
 
 /** How an asset is written in the interface: its symbol and decimals. */
 export function displayOfAsset(code: string, scale: number) {

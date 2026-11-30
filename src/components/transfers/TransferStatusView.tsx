@@ -23,6 +23,7 @@ import {
   FAILURE_ACTION_LABELS,
   failureCopyFor,
 } from '~domain/transfers/failure'
+import { describeDestination } from '~domain/transfers/destinations'
 import { describeFundingSource } from '~domain/transfers/funding-sources'
 import { errorMessage } from '~lib/api/errors'
 
@@ -152,6 +153,18 @@ export function TransferStatusView({ transferId }: { transferId: string }) {
                 <InfoRow
                   label={transfer.kind === 'deposit' ? 'From' : 'To'}
                   value={describeFundingSource(transfer.fundingSource)}
+                />
+              </InfoList>
+            )}
+            {transfer.destination && (
+              <InfoList>
+                <InfoRow
+                  label="To"
+                  value={
+                    <span title={transfer.destination.address}>
+                      {describeDestination(transfer.destination)}
+                    </span>
+                  }
                 />
               </InfoList>
             )}

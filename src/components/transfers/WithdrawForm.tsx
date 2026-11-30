@@ -1,16 +1,19 @@
 'use client'
 
 import { useQuery, useQueryClient } from '@tanstack/react-query'
+import { Building2, Wallet } from 'lucide-react'
 import { useRouter } from 'next/navigation'
 import { useState, useSyncExternalStore } from 'react'
+import type { z } from 'zod'
 
-import { finishAmount, StepUpButton } from '@acme/ui'
+import { finishAmount, RadioCard, RadioCardGroup, StepUpButton } from '@acme/ui'
 import { ActionGate } from '~components/auth/ActionGate'
 import { useMe } from '~components/auth/use-me'
 import {
   balancesQueryKey,
   balancesQueryOptions,
 } from '~components/balances/balances-query'
+import type { TransferRail } from '~domain/transfers/transfer'
 import { api } from '~lib/api/client'
 import {
   createIdempotencyKeys,
@@ -20,8 +23,14 @@ import { stepUpStore } from '~lib/auth/step-up-store'
 import { useStepUpForm } from '~lib/auth/use-step-up-form'
 import { stepUpScopeFor } from '~lib/auth/with-step-up'
 
+import { AddressFields } from './AddressFields'
 import type { TransferFormProps } from './DepositForm'
-import { transferFormSchema, type TransferFormValues } from './transfer-form'
+import {
+  chainWithdrawalSchema,
+  transferFormSchema,
+  type ChainWithdrawalValues,
+  type TransferFormValues,
+} from './transfer-form'
 import { TransferFields } from './TransferFields'
 import { bodyOf, transfersQueryKey } from './transfer-queries'
 
@@ -29,10 +38,18 @@ const ROUTE = '/api/v1/withdrawals'
 // From the generated allowlist: if the route loses its guard, this
 // line stops compiling
 const scope = stepUpScopeFor(ROUTE, 'post')
-const schema = transferFormSchema('withdrawal')
+
+/** What the route takes: dollars to an account, or ACUSD to an address. */
+type WithdrawRequest = TransferFormValues | ChainWithdrawalValues
+
+const SCHEMAS: Record<TransferRail, z.ZodType<WithdrawRequest>> = {
+  bank: transferFormSchema('withdrawal'),
+  chain: chainWithdrawalSchema(),
+}
 
 /**
- * A withdrawal to a linked bank account, behind step-up.
+ * A withdrawal behind step-up: dollars to a linked bank account, or
+ * ACUSD to an address on the customer's list.
  *
  * The form runs in the order that wastes nobody's time: it is checked
  * first, then the person is asked for a code, then the request goes
@@ -42,15 +59,17 @@ const schema = transferFormSchema('withdrawal')
  *
  * Once the server answers, the amount is locked in the ledger, so the
  * balances are read again. The transfer itself says "Processing" until
- * the bank has paid it out.
+ * the money has left.
  */
 export function WithdrawForm({ onCreated }: TransferFormProps = {}) {
   const router = useRouter()
   const queryClient = useQueryClient()
   const me = useMe()
-  const [keys] = useState(() => createIdempotencyKeys<TransferFormValues>())
+  const [keys] = useState(() => createIdempotencyKeys<WithdrawRequest>())
+  const [rail, setRail] = useState<TransferRail>('bank')
   const [amount, setAmount] = useState('')
   const [fundingSourceId, setFundingSourceId] = useState('')
+  const [destinationId, setDestinationId] = useState('')
 
   // Re-render when this tab learns of a grant, or spends one
   useSyncExternalStore(
@@ -60,12 +79,12 @@ export function WithdrawForm({ onCreated }: TransferFormProps = {}) {
   )
 
   const balances = useQuery(balancesQueryOptions)
-  const available = balances.data?.balances.find(
-    (balance) => balance.asset.code === 'USD'
-  )?.available
+  const availableOf = (code: string) =>
+    balances.data?.balances.find((balance) => balance.asset.code === code)
+      ?.available
 
   const form = useStepUpForm({
-    schema,
+    schema: SCHEMAS[rail],
     scope,
     // While the server's kill switch is on it asks for no grant, so
     // the form does not ask for a code either
@@ -106,27 +125,74 @@ export function WithdrawForm({ onCreated }: TransferFormProps = {}) {
       onSubmit={(event) => {
         event.preventDefault()
         if (busy) return
-        void form.submit({ amount: finishAmount(amount), fundingSourceId })
+        const values =
+          rail === 'bank'
+            ? { amount: finishAmount(amount), fundingSourceId }
+            : { amount: finishAmount(amount), destinationId }
+        void form.submit(values)
       }}
     >
       <ActionGate action="withdraw">
         <div className="flex flex-col gap-6">
-          <TransferFields
-            kind="withdrawal"
-            amount={amount}
-            onAmountChange={(value) => {
-              setAmount(value)
+          <RadioCardGroup
+            value={rail}
+            onValueChange={(value) => {
+              setRail(value as TransferRail)
+              // An amount means another asset on the other side
+              setAmount('')
               edit()
             }}
-            fundingSourceId={fundingSourceId}
-            onFundingSourceChange={(value) => {
-              setFundingSourceId(value)
-              edit()
-            }}
-            errors={form.fieldErrors}
-            available={available}
+            aria-label="Where the money goes"
+            className="grid gap-3 sm:grid-cols-2"
             disabled={busy}
-          />
+          >
+            <RadioCard
+              value="bank"
+              icon={<Building2 />}
+              title="To a bank account"
+              description="Dollars to one of your linked accounts."
+            />
+            <RadioCard
+              value="chain"
+              icon={<Wallet />}
+              title="To an address"
+              description="ACUSD to an address on your list."
+            />
+          </RadioCardGroup>
+          {rail === 'bank' ? (
+            <TransferFields
+              kind="withdrawal"
+              amount={amount}
+              onAmountChange={(value) => {
+                setAmount(value)
+                edit()
+              }}
+              fundingSourceId={fundingSourceId}
+              onFundingSourceChange={(value) => {
+                setFundingSourceId(value)
+                edit()
+              }}
+              errors={form.fieldErrors}
+              available={availableOf('USD')}
+              disabled={busy}
+            />
+          ) : (
+            <AddressFields
+              amount={amount}
+              onAmountChange={(value) => {
+                setAmount(value)
+                edit()
+              }}
+              destinationId={destinationId}
+              onDestinationChange={(value) => {
+                setDestinationId(value)
+                edit()
+              }}
+              errors={form.fieldErrors}
+              available={availableOf('ACUSD')}
+              disabled={busy}
+            />
+          )}
           {form.formError && (
             <p role="alert" className="text-body-sm text-danger-100">
               {form.formError}

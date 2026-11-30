@@ -8,6 +8,7 @@ import type { components, paths } from '~lib/api/schema.gen'
 export type ApiTransfer = components['schemas']['Transfer']
 export type ApiFundingSource = components['schemas']['FundingSource']
 export type ApiTimelineEntry = components['schemas']['TimelineEntry']
+export type ApiDestination = components['schemas']['Destination']
 
 /** One transfer with its timeline, as GET /api/v1/transfers/{id} returns it. */
 export type TransferWithTimeline =
@@ -30,6 +31,14 @@ export const fundingSourcesQueryOptions = $api.queryOptions(
   '/api/v1/funding-sources',
   {},
   readPolicy('listFundingSources')
+)
+
+/** The addresses the customer can send ACUSD to. */
+export const destinationsQueryOptions = $api.queryOptions(
+  'get',
+  '/api/v1/destinations',
+  {},
+  readPolicy('listDestinations')
 )
 
 /** One transfer. The status view polls it until it is final. */

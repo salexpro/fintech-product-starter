@@ -1,4 +1,5 @@
 import { Card } from '@acme/ui'
+import { DestinationsCard } from '~components/transfers/DestinationsCard'
 import {
   DemoMoneyNote,
   NoCustomerAccount,
@@ -24,13 +25,16 @@ export default async function WithdrawPage() {
     <div className="flex max-w-xl flex-col gap-8">
       <TransferPageHeader
         title="Withdraw"
-        description="Send dollars to a linked bank account. The amount is set aside from your balance at once, and we ask for a code from your authenticator app first."
+        description="Send dollars to a linked bank account, or ACUSD to an address on your list. The amount is set aside from your balance at once, and we ask for a code from your authenticator app first."
       />
       {customer ? (
-        <Card className="flex flex-col gap-6">
-          <WithdrawForm />
-          <DemoMoneyNote />
-        </Card>
+        <>
+          <Card className="flex flex-col gap-6">
+            <WithdrawForm />
+            <DemoMoneyNote />
+          </Card>
+          <DestinationsCard />
+        </>
       ) : (
         <NoCustomerAccount />
       )}

@@ -5,12 +5,16 @@ import { IDEMPOTENCY_KEY_HEADER } from '~lib/api/idempotency'
 import { stepUpStore } from '~lib/auth/step-up-store'
 import { registerStepUpUi, type StepUpOutcome } from '~lib/auth/step-up-ui'
 
+import userEvent from '@testing-library/user-event'
+
 import {
+  destination,
   everyAction,
   fillTransfer,
   json,
   problem,
   renderWith,
+  seedDestinations,
   seededClient,
   transfer,
 } from './test-helpers'
@@ -182,5 +186,74 @@ describe('WithdrawForm', () => {
     expect(
       screen.getByText(/Set up an authenticator app first/)
     ).toBeInTheDocument()
+  })
+})
+
+describe('WithdrawForm, to an address', () => {
+  function renderChain(onCreated = vi.fn()) {
+    const client = seededClient()
+    seedDestinations(client, [
+      destination(),
+      destination({
+        id: 'a1b2c3d4-0000-4000-8000-000000000002',
+        label: 'New wallet',
+        usable: false,
+        usableAfter: '2026-03-02T10:00:00.000Z',
+      }),
+    ])
+    renderWith(<WithdrawForm onCreated={onCreated} />, client)
+    return onCreated
+  }
+
+  it('sends ACUSD to an address on the list, under a key, after a code', async () => {
+    fetchMock.mockImplementation(async () =>
+      created({ rail: 'chain', amount: '25.500000' })
+    )
+    const onCreated = renderChain()
+    const user = userEvent.setup()
+
+    await user.click(screen.getByRole('radio', { name: /To an address/ }))
+    await user.type(screen.getByLabelText('Amount'), '25.5')
+    await user.click(screen.getByRole('combobox'))
+    await user.click(
+      await screen.findByRole('option', { name: /My wallet, 0x5e5e/ })
+    )
+    await user.click(submit())
+
+    await waitFor(() => expect(onCreated).toHaveBeenCalled())
+    expect(prompt).toHaveBeenCalledTimes(1)
+    const [request] = withdrawals()
+    expect(await request.clone().json()).toEqual({
+      amount: '25.5',
+      destinationId: destination().id,
+    })
+  })
+
+  it('lists an address in its cool-off, and does not let it be picked', async () => {
+    renderChain()
+    const user = userEvent.setup()
+    await user.click(screen.getByRole('radio', { name: /To an address/ }))
+    await user.click(screen.getByRole('combobox'))
+
+    const waiting = await screen.findByRole('option', { name: /New wallet/ })
+    expect(waiting).toHaveAttribute('aria-disabled', 'true')
+    expect(waiting).toHaveTextContent(/from Mar 2, 2026/)
+  })
+
+  it('checks the ACUSD limits before asking for a code', async () => {
+    renderChain()
+    const user = userEvent.setup()
+    await user.click(screen.getByRole('radio', { name: /To an address/ }))
+    await user.type(screen.getByLabelText('Amount'), '0.5')
+    await user.click(submit())
+
+    expect(await screen.findAllByRole('alert')).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({
+          textContent: 'The smallest withdrawal is 1.000000 ACUSD.',
+        }),
+      ])
+    )
+    expect(prompt).not.toHaveBeenCalled()
   })
 })

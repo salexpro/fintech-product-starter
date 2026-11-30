@@ -14,7 +14,9 @@ import {
 import { FUNDING_SOURCES } from '~domain/transfers/funding-sources'
 
 import {
+  destinationsQueryOptions,
   fundingSourcesQueryOptions,
+  type ApiDestination,
   type ApiTransfer,
 } from './transfer-queries'
 
@@ -128,4 +130,35 @@ export async function fillTransfer(amount: string) {
     await screen.findByRole('option', { name: /Everyday checking/ })
   )
   return user
+}
+
+export const address = `0x${'5e'.repeat(20)}`
+
+export function destination(
+  patch: Partial<ApiDestination> = {}
+): ApiDestination {
+  return {
+    id: 'a1b2c3d4-0000-4000-8000-000000000001',
+    kind: 'chain_address',
+    label: 'My wallet',
+    address,
+    usableAfter: '2026-03-01T10:00:00.000Z',
+    usable: true,
+    removedAt: null,
+    version: 1,
+    createdAt: '2026-02-28T10:00:00.000Z',
+    ...patch,
+  }
+}
+
+/** The addresses the page would have loaded. */
+export function seedDestinations(
+  client: QueryClient,
+  destinations: ApiDestination[],
+  coolOffHours = 24
+) {
+  client.setQueryData(destinationsQueryOptions.queryKey, {
+    destinations,
+    coolOffHours,
+  })
 }
