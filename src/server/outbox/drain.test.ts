@@ -86,10 +86,25 @@ describe('describeError', () => {
     expect(describeError(first)).toBe('Error: second; via Error: first')
 
     let deep: Error = new Error('level 0')
-    for (let level = 1; level < 20; level += 1) {
+    for (let level = 1; level < 200; level += 1) {
       deep = new Error(`level ${level}`, { cause: deep })
     }
-    expect(describeError(deep).split('; ')).toHaveLength(5)
+    // The root and the wrappers nearest to it, as many as fit
+    const described = describeError(deep)
+    expect(described).toMatch(
+      /^Error: level 0; via Error: level 1; via Error: level 2; /
+    )
+    expect(described.length).toBeLessThanOrEqual(MAX_ERROR_LENGTH)
+  })
+
+  it('keeps the root of a chain deeper than five', () => {
+    let error: Error = new Error('ROOT CAUSE division by zero')
+    for (let level = 1; level <= 6; level += 1) {
+      error = new Error(`wrap ${level}`, { cause: error })
+    }
+    expect(describeError(error)).toBe(
+      'Error: ROOT CAUSE division by zero; via Error: wrap 1; via Error: wrap 2; via Error: wrap 3; via Error: wrap 4; via Error: wrap 5; via Error: wrap 6'
+    )
   })
 
   it('names a database it could not reach, by the error under the AggregateError', () => {

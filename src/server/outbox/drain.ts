@@ -108,7 +108,8 @@ export async function lockAggregate(
 /** The longest `last_error` the drain writes. */
 export const MAX_ERROR_LENGTH = 500
 const MAX_STATEMENT_LENGTH = 120
-const MAX_CAUSES = 5
+/** A guard against a chain of causes built without end. */
+const MAX_CAUSES = 1_000
 
 /** A Postgres error code, such as 22012 for a division by zero. */
 const SQLSTATE = /^[0-9A-Z]{5}$/
@@ -194,9 +195,10 @@ function speaking(error: unknown): unknown {
  * as ECONNREFUSED, and an AggregateError with no message of its own is
  * read through the first error it holds. It never
  * holds the parameters of a query: they can be anything a flow stored,
- * and the column is read by people and kept with the event. It stays
- * within MAX_ERROR_LENGTH, with the cause at the front so a long
- * statement never pushes it out.
+ * and the column is read by people and kept with the event. It walks
+ * the whole chain and stays within MAX_ERROR_LENGTH: the root comes
+ * first, then the wrappers nearest to it, so what is cut when it is too
+ * long is the outermost.
  */
 export function describeError(error: unknown): string {
   try {
@@ -219,8 +221,17 @@ function describeChain(error: unknown): string {
     if (chain.includes(current)) break
     chain.push(current)
   }
-  const [cause, ...through] = chain.reverse().map(describeOne)
-  const text = [cause, ...through.map((outer) => `via ${outer}`)].join('; ')
+  // Root first, then outwards, until there is no room left
+  const parts: string[] = []
+  let length = 0
+  for (const link of chain.reverse()) {
+    if (length > MAX_ERROR_LENGTH) break
+    const part =
+      parts.length === 0 ? describeOne(link) : `via ${describeOne(link)}`
+    parts.push(part)
+    length += part.length + 2
+  }
+  const text = parts.join('; ')
   // A text column cannot hold a NUL or half a surrogate pair either
   return shorten(
     text.toWellFormed().replaceAll('\u0000', '\uFFFD'),
