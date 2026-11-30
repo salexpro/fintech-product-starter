@@ -137,9 +137,9 @@ on the server. Server calls are not affected by the list.
 - The user directory is part of the adapter. With a hosted provider it
   is an API call, so the ops console's list of users gets slower and
   needs paging before it needs anything else.
-- `user_roles` and `step_up_grants` have no foreign key to the auth
-  tables. A user id is opaque text, because with another provider the
-  user lives outside this database.
+- `user_roles`, `step_up_grants` and `customers` have no foreign key to
+  the auth tables. A user id is opaque text, because with another
+  provider the user lives outside this database.
 - The app decrypts a secret that belongs to Better Auth's schema. An
   upgrade that changes how the secret is stored breaks step-up, and the
   contract suite and the spike test are there to say so first.
