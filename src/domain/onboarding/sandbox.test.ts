@@ -50,7 +50,6 @@ describe('the onboarding error codes', () => {
       already_verified: 'ONBOARDING_ALREADY_VERIFIED',
       locked: 'ONBOARDING_LOCKED',
       closed: 'ONBOARDING_CLOSED',
-      nothing_to_submit: 'ONBOARDING_NOTHING_TO_SUBMIT',
       info_missing: 'ONBOARDING_INFO_MISSING',
       not_in_review: 'KYC_APPLICATION_NOT_IN_REVIEW',
       own_application: 'KYC_OWN_APPLICATION',

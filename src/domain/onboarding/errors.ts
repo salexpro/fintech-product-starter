@@ -13,8 +13,6 @@ export const ONBOARDING_ERROR_CODES = {
   locked: 'ONBOARDING_LOCKED',
   /** The last application was declined for good. No new one is taken. */
   closed: 'ONBOARDING_CLOSED',
-  /** There is no saved application to send. */
-  nothing_to_submit: 'ONBOARDING_NOTHING_TO_SUBMIT',
   /** The check asked for an answer, and it is still missing. */
   info_missing: 'ONBOARDING_INFO_MISSING',
   /** Staff tried to decide an application that is not waiting for a reviewer. */

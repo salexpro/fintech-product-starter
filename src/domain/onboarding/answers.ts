@@ -157,14 +157,18 @@ export const INFO_REQUEST_FIELD = {
   expected_activity: 'expectedActivity',
 } as const satisfies Record<InfoRequest, keyof OnboardingAnswers>
 
-/** What the person is asked, for each request. */
+/**
+ * What the person is asked, for each request, and what they are told
+ * when they send again without an answer.
+ */
 export const INFO_REQUEST_COPY: Record<
   InfoRequest,
-  { question: string; hint: string }
+  { question: string; hint: string; missing: string }
 > = {
   expected_activity: {
     question: 'How much do you expect to move each month?',
     hint: 'An estimate is fine. It helps us tell normal activity from unusual activity.',
+    missing: 'Choose an amount',
   },
 }
 

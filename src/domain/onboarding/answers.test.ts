@@ -134,6 +134,8 @@ describe('the one more thing a check can ask for', () => {
       expect(INFO_REQUEST_FIELD[request]).toBe('expectedActivity')
       expect(INFO_REQUEST_COPY[request].question).toMatch(/\?$/)
       expect(INFO_REQUEST_COPY[request].hint).toMatch(/\.$/)
+      // Shown under the field, like the form's own messages
+      expect(INFO_REQUEST_COPY[request].missing).toMatch(/^[A-Z][^.]+$/)
     }
   })
 
