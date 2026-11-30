@@ -66,6 +66,34 @@ describe('TransferStatusView', () => {
     ).toBeInTheDocument()
   })
 
+  it('shows a send to an address with its unit and the address it went to', () => {
+    renderView(
+      transfer({
+        kind: 'withdrawal',
+        rail: 'chain',
+        asset: {
+          code: 'ACUSD',
+          name: 'Acme USD',
+          kind: 'stablecoin',
+          scale: 6,
+        },
+        amount: '25.500000',
+        fundingSource: null,
+        destination: {
+          id: 'a1b2c3d4-0000-4000-8000-000000000001',
+          label: 'My wallet',
+          address: `0x${'5e'.repeat(20)}`,
+        },
+      })
+    )
+    expect(screen.getByText('25.50 ACUSD')).toBeInTheDocument()
+    expect(
+      screen.getByText('From your balance to an address outside the platform.')
+    ).toBeInTheDocument()
+    expect(screen.getByText('My wallet, 0x5e5e...5e5e')).toBeInTheDocument()
+    expect(document.body.textContent).not.toMatch(/bank account/)
+  })
+
   it('says only that a held withdrawal is in review', () => {
     renderView(transfer({ kind: 'withdrawal', state: 'in_review' }), [
       step('Withdrawal requested', 'done', 1),

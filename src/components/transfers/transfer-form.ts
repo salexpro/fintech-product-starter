@@ -73,11 +73,19 @@ export type ChainWithdrawalValues = z.output<
 
 /** How an asset is written in the interface: its symbol and decimals. */
 export function displayOfAsset(code: string, scale: number) {
+  // The code is written after the number when there is no symbol, so
+  // an asset such as ACUSD never shows as a bare number
   if (!(code in ASSETS)) {
-    return { symbol: undefined, minDecimals: scale, maxDecimals: scale }
+    return {
+      currency: code,
+      symbol: undefined,
+      minDecimals: scale,
+      maxDecimals: scale,
+    }
   }
   const known = ASSETS[code as AssetCode]
   return {
+    currency: code,
     symbol: 'symbol' in known ? known.symbol : undefined,
     ...known.display,
   }

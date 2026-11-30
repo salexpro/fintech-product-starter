@@ -136,7 +136,9 @@ export function TransferStatusView({ transferId }: { transferId: string }) {
               <CardDescription>
                 {transfer.kind === 'deposit'
                   ? 'From your bank account to your balance.'
-                  : 'From your balance to your bank account.'}
+                  : transfer.rail === 'bank'
+                    ? 'From your balance to your bank account.'
+                    : 'From your balance to an address outside the platform.'}
               </CardDescription>
             </CardHeader>
             <AmountDisplay
