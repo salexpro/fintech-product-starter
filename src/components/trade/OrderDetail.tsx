@@ -209,7 +209,8 @@ export function OrderSummary({
             numeric
             value={price(order.quotePrice)}
           />
-          {order.side === 'buy' && (
+          {/* Once the order ends, what was set aside has come back */}
+          {order.side === 'buy' && open && (
             <InfoRow
               label="Set aside"
               numeric
@@ -217,7 +218,15 @@ export function OrderSummary({
             />
           )}
           <InfoRow
-            label={order.side === 'buy' ? 'Cost so far' : 'Proceeds so far'}
+            label={
+              order.side === 'buy'
+                ? open
+                  ? 'Cost so far'
+                  : 'Cost'
+                : open
+                  ? 'Proceeds so far'
+                  : 'Proceeds'
+            }
             numeric
             emphasis
             value={dollars(order.filledAmount)}

@@ -165,6 +165,10 @@ describe('OrderDetail', () => {
     expect(screen.getByText('Open. Nothing has filled yet.')).toBeVisible()
     expect(screen.getByRole('button', { name: 'Cancel order' })).toBeEnabled()
     expect(screen.queryByRole('table')).toBeNull()
+    expect(screen.getByText('Set aside').parentElement).toHaveTextContent(
+      '$261.94'
+    )
+    expect(screen.getByText('Cost so far')).toBeVisible()
 
     const steps = within(screen.getByRole('list')).getAllByRole('listitem')
     expect(steps.map((step) => step.textContent)).toEqual([
@@ -191,9 +195,10 @@ describe('OrderDetail', () => {
     expect(row).toHaveTextContent('2 ACME')
     expect(row).toHaveTextContent('$128.50')
     expect(row).toHaveTextContent('$257.00')
-    expect(screen.getByText('Cost so far').parentElement).toHaveTextContent(
-      '$257.00'
-    )
+    // Ended: the total, and nothing set aside any more
+    expect(screen.getByText('Cost').parentElement).toHaveTextContent('$257.00')
+    expect(screen.queryByText('Cost so far')).toBeNull()
+    expect(screen.queryByText('Set aside')).toBeNull()
     expect(invalidate).toHaveBeenCalledWith({ queryKey: balancesQueryKey })
   })
 
@@ -211,6 +216,8 @@ describe('OrderDetail', () => {
       screen.getByText('The broker did not accept this order.')
     ).toBeVisible()
     expect(screen.queryByText('BROKER_REJECTED')).toBeNull()
+    // Everything came back: no amount is shown as set aside
+    expect(screen.queryByText('Set aside')).toBeNull()
   })
 
   it('shows an order being cancelled as cancelling, without a second button', () => {

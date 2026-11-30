@@ -79,6 +79,24 @@ export function ConversionSummary({
 }) {
   const pill = conversionPill(conversion.displayState)
   const mint = conversion.direction === 'mint'
+  const given = mint ? (
+    <AmountDisplay value={conversion.usdAmount} symbol="$" />
+  ) : (
+    <AmountDisplay
+      value={conversion.acusdAmount}
+      currency="ACUSD"
+      minDecimals={2}
+    />
+  )
+  const got = mint ? (
+    <AmountDisplay
+      value={conversion.acusdAmount}
+      currency="ACUSD"
+      minDecimals={2}
+    />
+  ) : (
+    <AmountDisplay value={conversion.usdAmount} symbol="$" />
+  )
   return (
     <Card>
       <CardHeader>
@@ -94,38 +112,21 @@ export function ConversionSummary({
               : `${conversion.reason ?? 'It did not go through.'} Everything that was set aside is back in your balance.`}
         </CardDescription>
       </CardHeader>
+      {/* Amounts in the tense of the conversion: a failed one got nothing */}
       <InfoList>
-        <InfoRow
-          label="You give"
-          numeric
-          value={
-            mint ? (
-              <AmountDisplay value={conversion.usdAmount} symbol="$" />
-            ) : (
-              <AmountDisplay
-                value={conversion.acusdAmount}
-                currency="ACUSD"
-                minDecimals={2}
-              />
-            )
-          }
-        />
-        <InfoRow
-          label="You get"
-          numeric
-          emphasis
-          value={
-            mint ? (
-              <AmountDisplay
-                value={conversion.acusdAmount}
-                currency="ACUSD"
-                minDecimals={2}
-              />
-            ) : (
-              <AmountDisplay value={conversion.usdAmount} symbol="$" />
-            )
-          }
-        />
+        {conversion.displayState === 'failed' ? (
+          <InfoRow label="Asked to convert" numeric value={given} />
+        ) : conversion.displayState === 'confirmed' ? (
+          <>
+            <InfoRow label="You gave" numeric value={given} />
+            <InfoRow label="You got" numeric emphasis value={got} />
+          </>
+        ) : (
+          <>
+            <InfoRow label="You give" numeric value={given} />
+            <InfoRow label="You get" numeric emphasis value={got} />
+          </>
+        )}
       </InfoList>
       <div className="mt-6">
         <Timeline steps={conversionSteps(conversion, timeline)} />

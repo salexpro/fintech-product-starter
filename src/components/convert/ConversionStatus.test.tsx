@@ -132,5 +132,25 @@ describe('the status of a conversion', () => {
     ).toBeVisible()
     expect(screen.queryByText('CHAIN_FAILED')).toBeNull()
     expect(invalidate).toHaveBeenCalledWith({ queryKey: balancesQueryKey })
+    // Nothing was got: no row says what it gives
+    expect(screen.queryByText('You get')).toBeNull()
+    expect(screen.queryByText('You give')).toBeNull()
+    expect(
+      screen.getByText('Asked to convert').parentElement
+    ).toHaveTextContent('$120.00')
+  })
+
+  it('says what one that went through gave and got, in the past', () => {
+    renderStatus({
+      conversion: conversion({ state: 'confirmed', displayState: 'confirmed' }),
+      timeline: [requested, sent],
+    })
+    expect(screen.getByText('You gave').parentElement).toHaveTextContent(
+      '$120.00'
+    )
+    expect(screen.getByText('You got').parentElement).toHaveTextContent(
+      '120.00 ACUSD'
+    )
+    expect(screen.queryByText('You get')).toBeNull()
   })
 })
