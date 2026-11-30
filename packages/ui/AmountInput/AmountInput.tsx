@@ -280,6 +280,30 @@ function applyEdit(
   return { value: null, refusal: 'partial', text: inserted }
 }
 
+/**
+ * Where the caret goes, in characters of the new value, after the whole
+ * text was read anew. What came after the caret stays at the end of the
+ * value: its digits, and the point when the decimal mark was there.
+ * Decimals cut to the asset come off the end first. It finds the decimal
+ * mark the way readPastedAmount does, so it holds for any text that was
+ * read as an amount.
+ */
+function caretFromEnd(text: string, caret: number, next: string) {
+  const digits = (part: string) => part.replace(/\D/g, '').length
+  const lastPoint = text.lastIndexOf('.')
+  const lastComma = text.lastIndexOf(',')
+  const last = lastPoint > lastComma ? lastPoint : lastComma
+  const mark = last !== -1 && text.indexOf(text[last]) === last ? last : -1
+  const point = next.indexOf('.')
+  const kept = point === -1 ? 0 : next.length - point - 1
+  const cut = mark === -1 ? 0 : digits(text.slice(mark + 1)) - kept
+  let after = digits(text.slice(caret))
+  // The cut decimals are the last digits of the text
+  after -= cut < after ? cut : after
+  if (point !== -1 && mark >= caret) after += 1
+  return next.length > after ? next.length - after : 0
+}
+
 const isPartialRefusal = (outcome: Outcome) =>
   outcome.value === null && outcome.refusal === 'partial'
 
@@ -419,11 +443,13 @@ export function AmountInput({
       }
       return
     }
-    // The characters after the edit are kept, so the caret goes before them
+    // The characters after the edit are kept, so the caret goes before
+    // them. A text read anew keeps what was after the caret at its end.
+    // When the browser gives no caret, it goes to the end.
     caret.current =
       ownValue && !readWhole
         ? Math.max(0, outcome.value.length - (value.length - edit.end))
-        : outcome.value.length
+        : caretFromEnd(text, input.selectionEnd ?? text.length, outcome.value)
     onValueChange(outcome.value)
   }
 

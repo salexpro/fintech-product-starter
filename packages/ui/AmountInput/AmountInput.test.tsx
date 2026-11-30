@@ -550,6 +550,43 @@ describe('AmountInput, where no beforeinput fires', () => {
 })
 
 describe('AmountInput with a value it did not make', () => {
+  it.each<[string, number, string, string, number]>([
+    // Typed before the point of ".5": the caret stays after the 1
+    ['.5', 0, '1', '1.5', 1],
+    // After leading zeros, which are dropped
+    ['0012.5', 4, '9', '129.5', 3],
+    // After the point
+    ['.5', 1, '2', '0.25', 3],
+    // Into decimals the asset does not have room for, which are cut
+    ['01.2345', 3, '9', '1.92', 3],
+    // At the end of a grouped value
+    ['1,234.5', 7, '6', '1234.56', 8],
+  ])(
+    'in %j at %i, typing %j gives %j with the caret at %i',
+    async (initial, at, key, value, caret) => {
+      const onValue = vi.fn()
+      render(<Harness initial={initial} onValue={onValue} />)
+      const input = field()
+      await userEvent.type(input, key, {
+        initialSelectionStart: at,
+        initialSelectionEnd: at,
+      })
+      expect(onValue).toHaveBeenLastCalledWith(value)
+      expect(input.selectionStart).toBe(caret)
+    }
+  )
+
+  it('keeps typing where the caret is', async () => {
+    const onValue = vi.fn()
+    render(<Harness initial=".5" onValue={onValue} />)
+    await userEvent.type(field(), '12', {
+      initialSelectionStart: 0,
+      initialSelectionEnd: 0,
+    })
+    expect(onValue).toHaveBeenLastCalledWith('12.5')
+    expect(field()).toHaveValue('12.5')
+  })
+
   it('shows it as given and reads the text anew on the next edit', async () => {
     const onValue = vi.fn()
     render(<Harness initial="1,234.5" onValue={onValue} />)
