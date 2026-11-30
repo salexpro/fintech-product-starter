@@ -36,32 +36,43 @@ sequenceDiagram
     Note over T,DB: The outbox runs the event's handler
     T->>S: screen(tx, request) in the handler's transaction
     S->>DB: Lock this subject, look for an earlier hold
-    S->>S: House rules, such as the review limit
-    S->>P: Screen it, under the key of the subject
-    P-->>S: Clear, or review with a reason
-    alt Clear
-        S-->>T: clear
-        T->>T: Hands the payout to the bank
-    else Held
-        S->>DB: Opens the hold, its first move, an audit row
-        S-->>T: hold, with the hold's id and reason
-        T->>T: Parks the withdrawal under the hold
-        Customer->>T: Sees "In review"
-        Ops->>H: Release or Reject, with the version they saw
-        H->>DB: Lock, check the version, ask the gate
-        H->>DB: Decide, record the move, audit row at high severity
-        H->>DB: Append the screening event on the transfer
-        Note over T,DB: The outbox runs the transfers handler
-        alt Released
+    alt An earlier hold
+        S-->>T: The open or rejected hold, or clear once released
+        Note over S,P: Not sent to the provider again
+    else First check of this subject
+        S->>S: House rules, such as the review limit
+        S->>P: Screen it, under the key of the subject, rule or not
+        P-->>S: Clear, or review with a reason
+        Note over S,P: Down or silent for 5 s, it throws and the outbox retries
+        alt Neither a rule nor the provider flagged it
+            S-->>T: clear
             T->>T: Hands the payout to the bank
-        else Rejected
-            T->>T: Gives the locked money back
+        else A rule or the provider flagged it
+            S->>DB: Opens one hold, its first move, an audit row
+            Note over S,DB: The provider's reason first, both findings in details
+            S-->>T: hold, with the hold's id and reason
+            T->>T: Parks the withdrawal under the hold
+            Customer->>T: Sees "In review"
+            Ops->>H: Release or Reject, with the version they saw
+            H->>DB: Lock, check the version, ask the gate
+            H->>DB: Decide, record the move, audit row at high severity
+            H->>DB: Append the screening event on the transfer
+            Note over T,DB: The outbox runs the transfers handler
+            alt Released
+                T->>T: Hands the payout to the bank
+            else Rejected
+                T->>T: Gives the locked money back
+            end
         end
     end
 ```
 
 What to notice:
 
+- **An earlier hold answers first.** A subject is screened once. After
+  that, its hold is the answer, and a release is clear without a
+  second call to the provider. Every other movement goes to the
+  provider, whatever the house rules found.
 - **The hold opens in the caller's transaction.** If the handler that
   called `screen` fails later, the hold rolls back with it, and the
   retry screens again. A hold exists exactly when the parked withdrawal
