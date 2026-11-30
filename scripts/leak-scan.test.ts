@@ -254,6 +254,22 @@ describe('leak scan', () => {
       expect(output).toContain(`rule #1 in ${file}:1`)
   })
 
+  it('reads a term that needs decoding inside the attributes of a tag', () => {
+    const files = {
+      'link.html':
+        '<a href="https://maps.example.com/search?q=Zebra%20Crossing">Map</a>\n',
+      'image.html': '<img alt="Pike &amp; Perch">\n',
+      'meta.html': '<meta content="Heron&#39;s Nest">\n',
+      'trans.tsx': '<Trans defaults="Zebra&nbsp;Crossing" />\n',
+    }
+    commit('docs: add pages', files)
+    const { output } = scan()
+    expect(output).toContain('rule #1 in link.html:1')
+    expect(output).toContain('rule #5 in image.html:1')
+    expect(output).toContain('rule #4 in meta.html:1')
+    expect(output).toContain('rule #1 in trans.tsx:1')
+  })
+
   it('reads markup between the words of a term as a gap', () => {
     const files = {
       'strong.html': '<p><strong>Zebra</strong> Crossing</p>\n',
@@ -768,6 +784,33 @@ describe('leak scan', () => {
       const { output } = scan()
       expect(output).toContain(`rule #5 in amp.png in commit ${short(sha)}`)
       expect(output).toContain(`rule #1 in nbsp.png in commit ${short(sha)}`)
+    })
+
+    it('decodes XMP written as attributes on one line', () => {
+      write({
+        'xmp.png': image(
+          '<rdf:Description rdf:about="" dc:creator="Pike &amp; Perch"/>'
+        ),
+      })
+      approve()
+      const sha = commit('feat: add an image')
+      expect(scan().output).toContain(
+        `rule #5 in xmp.png in commit ${short(sha)}`
+      )
+    })
+
+    it('redacts a path that holds a tag with a term in it', () => {
+      const path = '<i title="Zebra&nbsp;Crossing">.png'
+      const sha = commit('feat: add an image', { [path]: image() })
+      const { status, output } = scan()
+      expect(status).toBe(1)
+      expect(output).toMatch(
+        new RegExp(
+          `rule #1 in path \\[redacted [0-9a-f]{12}\\] in commit ${short(sha)}`
+        )
+      )
+      expect(output).toMatch(/unapproved binary \[redacted [0-9a-f]{12}\]/)
+      expect(output).not.toMatch(/zebra/i)
     })
 
     it('reads UTF-16 text in either byte order, at an even or odd offset', () => {

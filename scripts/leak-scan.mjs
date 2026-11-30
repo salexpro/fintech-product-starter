@@ -48,23 +48,31 @@
 // punctuation inside a word is matched as it is. Lines that start with re:
 // are regular expressions (case insensitive; ^ and $ match at each line).
 //
-// Each text is compared three ways:
+// Each text is compared four ways:
 //   - as it is
 //   - in NFKC form without zero-width and other invisible format
 //     characters, so full-width letters and a zero-width space inside a
 //     word do not hide a term
-//   - with the usual written forms of a space or line break turned into a
-//     space: HTML entities (&nbsp;, &#160;, &#xA0;), backslash escapes (\n,
-//     \r, \t, \u00a0, \u{20}, \xa0) and %20 in a URL. Other %XX escapes that
-//     stand for a printable character (%26 for &, %27 for ') are decoded
-//     too. A + in a URL is a separator already. A tag on one line
-//     (<strong>, </p>, <br />) counts as one character of the gap, so
-//     "<p><strong>Acme</strong> Corp</p>" matches. Over 1,000 invented
-//     two-word terms on node_modules, this added 7 matches to 1,000, all
-//     from TypeScript generics such as Array<T>.
-// Each reading of a binary is compared as it is and decoded, without NFKC,
+//   - decoded: the NFKC form with the usual written forms of a space or
+//     line break turned into a space. These are HTML entities (&nbsp;,
+//     &#160;, &#xA0;), backslash escapes (\n, \r, \t, \u00a0, \u{20},
+//     \xa0) and %20 in a URL. Other %XX escapes that stand for a printable
+//     character (%26 for &, %27 for ') are decoded too. A + in a URL is a
+//     separator already.
+//   - decoded with tags as gaps: the same, where each tag on one line
+//     (<strong>, </p>, <br />) first becomes one character of the gap, so
+//     "<p><strong>Acme</strong> Corp</p>" matches. It is a copy of its own
+//     because a tag's attributes can hold a term that needs decoding
+//     (alt="Acme &amp; Co"), which the plain decoded copy still finds. Over
+//     1,000 invented two-word terms on node_modules (40,817 files), this
+//     copy added 7 matches to the 1,363 the other copies found, all from
+//     TypeScript generics such as Array<T>.
+// Each reading of a binary is compared the same ways but without NFKC,
 // which on binary data would only add chance matches. So XMP or other XML
-// metadata that writes & as &amp; is read the way it is meant.
+// metadata that writes & as &amp;, in an element or in an attribute, is
+// read the way it is meant.
+// One function builds these copies for matching and for deciding what may
+// be printed, so the two always agree.
 //
 // Reports name the rule number and the location only, never the matched
 // text, because CI logs of a public repo are public. A path or ref name that
@@ -263,9 +271,11 @@ const TAG = /<\/?[a-z][\w:.-]{0,63}(?:\s[^<>\n]{0,256})?>/gi
 // has only bounded parts after it, so a failed try costs a few steps and
 // the whole text takes one pass. An escape takes one backslash: in a run of
 // them, the others stay as punctuation, which the gap between words allows.
-const decode = (text) =>
-  text
-    .replace(TAG, '/')
+// With tags, each tag first becomes one punctuation character. That is a
+// copy of its own, since a tag's attributes can hold a term that needs
+// decoding (alt="Acme &amp; Co"), which the tag would take with it.
+const decode = (text, tags = false) =>
+  (tags ? text.replace(TAG, '/') : text)
     .replace(
       /&(?:#(\d{1,7})|#x([0-9a-f]{1,6})|([a-z][a-z0-9]{1,31}));/gi,
       (_, decimal, hex, name) =>
@@ -288,6 +298,17 @@ const decode = (text) =>
       if (code >= 0x20 && code < 0x7f) return String.fromCharCode(code)
       return [0x09, 0x0a, 0x0d].includes(code) ? ' ' : escaped
     })
+
+// The texts the rules are tried on (see the header): the text as it is,
+// then for text its NFKC form, decoded, and decoded with tags as gaps, and
+// for a reading of a binary the same without NFKC. A copy that is the same
+// as one before it is left out.
+const copiesOf = (text, { nfkc }) => {
+  const form = nfkc ? normalise : (copy) => copy
+  const copies = [text, form(text), form(decode(text))]
+  if (text.includes('<')) copies.push(form(decode(text, true)))
+  return [...new Set(copies)]
+}
 
 // Between the words of a plain term: any whitespace, and up to 16 other
 // characters that are not letters or digits. Each repeat starts with one of
@@ -578,15 +599,11 @@ const main = () => {
   // A denylist of comments only would pass everything
   if (!rules.length) fail('the denylist has no rules')
   const findings = []
-  // The rules that match a text, each with the line of its first match. The
-  // text is tried as it is, normalised, and normalised after decoding. A
-  // reading of a binary is tried as it is and decoded, without NFKC.
+  // The rules that match a text, each with the line of its first match.
+  // This one function decides both what is a finding and, through safe(),
+  // what may be printed, so the two cannot disagree.
   const matches = (text, { nfkc = true } = {}) => {
-    const texts = [text]
-    const copies = nfkc
-      ? [normalise(text), normalise(decode(text))]
-      : [decode(text)]
-    for (const copy of copies) if (!texts.includes(copy)) texts.push(copy)
+    const texts = copiesOf(text, { nfkc })
     const hits = []
     rules.forEach((rule, i) => {
       for (const t of texts) {
