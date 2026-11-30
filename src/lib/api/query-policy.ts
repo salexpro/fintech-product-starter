@@ -74,6 +74,11 @@ export function readPolicy(operationId: OperationId): ReadPolicy {
  *   guards its submit with useSubmitGuard (submit-guard.ts), which
  *   drops the second click before anything is sent.
  *
+ * - `networkMode: 'always'`. A write is never paused while the browser
+ *   is offline, to go out by itself once the connection returns. It
+ *   runs at once, the client refuses to send it, and the person reads
+ *   "You are offline. Nothing was sent." (offline.ts).
+ *
  * Give `parts` to tell apart writes that may run side by side, such as
  * role changes for two different users.
  */
@@ -85,6 +90,7 @@ export function writePolicy(
   return {
     mutationKey,
     retry: 0,
+    networkMode: 'always',
     scope: { id: mutationKey.join(':') },
   } as const
 }
@@ -97,7 +103,7 @@ export const QUERY_DEFAULTS: DefaultOptions = {
     refetchOnWindowFocus: true,
   },
   // Also for a mutation that forgot to ask for writePolicy
-  mutations: { retry: 0 },
+  mutations: { retry: 0, networkMode: 'always' },
 }
 
 /** A query client with the defaults above. One per browser tab. */

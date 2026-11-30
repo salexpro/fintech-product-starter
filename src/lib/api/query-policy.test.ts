@@ -67,6 +67,7 @@ describe('writePolicy', () => {
     expect(writePolicy('revokeOtherSessions')).toEqual({
       mutationKey: ['revokeOtherSessions'],
       retry: 0,
+      networkMode: 'always',
       scope: { id: 'revokeOtherSessions' },
     })
   })
