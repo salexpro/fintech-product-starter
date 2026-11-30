@@ -236,7 +236,7 @@ describe('POST /api/cron/tick', () => {
       stopped: true,
       outbox: { stopped: true, claimed: 0, done: 0 },
       sweepers: expect.arrayContaining([
-        { name: 'test.sweep', handled: 0, status: 'skipped' },
+        { name: 'test.sweep', handled: 0, stuck: 0, status: 'skipped' },
       ]),
       handled: 0,
     })
@@ -267,7 +267,7 @@ describe('POST /api/cron/tick', () => {
     expect(await response.json()).toMatchObject({
       outbox: { done: 1 },
       sweepers: expect.arrayContaining([
-        { name: 'test.sweep', handled: 0, status: 'failed' },
+        { name: 'test.sweep', handled: 0, stuck: 0, status: 'failed' },
       ]),
       failed: 1,
     })
@@ -435,7 +435,7 @@ describe('/api/cron/daily', () => {
           stopped: false,
           outbox: { done: 1 },
           sweepers: expect.arrayContaining([
-            { name: 'test.sweep', handled: 2, status: 'done' },
+            { name: 'test.sweep', handled: 2, stuck: 0, status: 'done' },
           ]),
           handled: 2,
         },

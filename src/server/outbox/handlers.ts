@@ -86,9 +86,9 @@ export function createHandlerRegistry(): HandlerRegistry {
 }
 
 /**
- * The handlers the app runs. Each feature registers its own here. The
- * one below does nothing and shows the shape; later versions add the
- * handlers that move transfers and orders along.
+ * The handlers the app runs. Each flow registers its own here, one line
+ * per event type, next to its sweepers in src/server/work/sweepers.ts.
+ * `example.noop` does nothing and shows the shape.
  */
 export const outboxHandlers = createHandlerRegistry()
   .register('example.noop', async () => {})

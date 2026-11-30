@@ -127,12 +127,6 @@ export function createSweeperRegistry(): SweeperRegistry {
 
 /**
  * The sweepers the app runs. Each flow registers its own here, one
- * line each, next to its outbox handlers in src/server/outbox/handlers.ts:
- *
- *   export const sweepers = createSweeperRegistry()
- *     .register(transferSweeper)
- *     .register(orderSweeper)
- *
- * There are none yet. They arrive with the flows.
+ * line each, next to its outbox handlers in src/server/outbox/handlers.ts.
  */
 export const sweepers = createSweeperRegistry().register(onboardingCheckSweeper)
