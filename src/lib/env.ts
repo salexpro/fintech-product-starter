@@ -18,6 +18,48 @@ export class EnvError extends Error {
   override name = 'EnvError'
 }
 
+/**
+ * A setting that is a whole number, such as a pool size or a number of
+ * hours. Every number the app reads from the environment goes through
+ * this, never through `z.coerce.number()`.
+ *
+ * Coercion reads too much: " " and a tab become 0, which turned a
+ * withdrawal address's cool-off off, and "0x18", "1e1" and "Infinity"
+ * pass as numbers. Here the value is trimmed, blank means unset and
+ * takes `fallback`, and only plain digits within `min` to `max` pass.
+ * The message names the range, never the value.
+ *
+ *     DESTINATION_COOL_OFF_HOURS: wholeNumber({
+ *       min: 0, max: 720, fallback: 24, unit: 'hours',
+ *     })
+ */
+export function wholeNumber({
+  min,
+  max,
+  fallback,
+  unit,
+}: {
+  min: number
+  max: number
+  fallback: number
+  /** Said in the message: "a whole number of hours". */
+  unit?: string
+}) {
+  const error = `must be a whole number${unit ? ` of ${unit}` : ''} from ${min} to ${max}`
+  const digits = z
+    .string()
+    .regex(/^\d+$/, { error })
+    .transform(Number)
+    .pipe(z.number().int({ error }).min(min, { error }).max(max, { error }))
+  return z
+    .preprocess(
+      (value) =>
+        typeof value === 'string' ? value.trim() || undefined : value,
+      digits.optional()
+    )
+    .transform((value) => value ?? fallback)
+}
+
 /** Treats empty strings as unset, so VAR= in a .env file means "default". */
 export function withoutEmpty(source: Record<string, string | undefined>) {
   return Object.fromEntries(
