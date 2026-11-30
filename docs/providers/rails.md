@@ -43,8 +43,10 @@ interface RailsPort {
   The message is for the log and is never shown to a customer.
 
 A transfer that is `settled` can still come back as `returned` later.
-Banks do send money back after it arrived, so the app keeps asking for
-a few minutes after the settlement (see the flow docs).
+Banks do send money back after it arrived, days or weeks later, so the
+app keeps asking until the return window has passed:
+`BANK_RETURN_WINDOW_HOURS`, 60 days unless set, and one hour with the
+mock ([the deposit flow](../flows/deposit.md#the-return-window)).
 
 ## The mock
 
@@ -75,8 +77,8 @@ For example, a deposit of `120.13` comes back before it settles, and a
 withdrawal of `40.17` waits until the app stops trying and parks it.
 
 A late return comes one mock delay after the first answer that said
-`settled`, and never more than 60 seconds after it, so it lands while
-the app still asks.
+`settled`, and never more than 60 seconds after it, so it lands well
+inside the hour the app watches a transfer of the mock bank.
 
 The table is printed from `railsOutcomes` in the mock, and a test fails
 when the two disagree.

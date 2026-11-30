@@ -66,7 +66,8 @@ export const MOCK_RAILS_RETURN_REASON = 'RETURNED_BY_BANK'
 /**
  * The longest a late return comes after the settlement, in seconds. It
  * comes one more mock delay later, up to this, so that a long delay
- * does not put it past the time the app still asks.
+ * does not put it past the end of the window the app watches with the
+ * mock bank (DEMO_BANK_RETURN_WINDOW_HOURS).
  */
 export const MOCK_RAILS_LATE_RETURN_MAX_SECONDS = 60
 

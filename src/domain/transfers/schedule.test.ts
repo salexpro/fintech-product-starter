@@ -14,9 +14,11 @@ import {
   FUNDING_SOURCES,
 } from './funding-sources'
 import {
+  BANK_RETURN_WINDOW_HOURS,
+  DEMO_BANK_RETURN_WINDOW_HOURS,
   MAX_STATUS_CHECKS,
-  RETURN_WATCH_INTERVAL_SECONDS,
-  RETURN_WATCH_SECONDS,
+  nextReturnCheckAt,
+  returnCheckDelaySeconds,
   statusCheckDelaySeconds,
 } from './schedule'
 
@@ -41,11 +43,81 @@ describe('the wait between status checks', () => {
     expect(() => statusCheckDelaySeconds(-1)).toThrow(RangeError)
     expect(() => statusCheckDelaySeconds(1.5)).toThrow(RangeError)
   })
+})
 
-  it('watches a settled transfer more than once before it stops', () => {
+describe('the watch for a return after a bank transfer settled', () => {
+  const settledAt = new Date('2026-03-01T10:00:00.000Z')
+  const at = (seconds: number) => new Date(settledAt.getTime() + seconds * 1000)
+  const DAY = 86_400
+
+  it('is 60 days for a real bank, and short for the demo', () => {
+    expect(BANK_RETURN_WINDOW_HOURS).toBe(60 * 24)
+    expect(DEMO_BANK_RETURN_WINDOW_HOURS).toBeLessThan(24)
+    expect(DEMO_BANK_RETURN_WINDOW_HOURS).toBeGreaterThan(0)
+  })
+
+  it('asks every 30 seconds for five minutes, then hourly for a day, then daily', () => {
+    expect(returnCheckDelaySeconds(0)).toBe(30)
+    expect(returnCheckDelaySeconds(299)).toBe(30)
+    expect(returnCheckDelaySeconds(300)).toBe(3600)
+    expect(returnCheckDelaySeconds(DAY - 1)).toBe(3600)
+    expect(returnCheckDelaySeconds(DAY)).toBe(DAY)
+    expect(returnCheckDelaySeconds(59 * DAY)).toBe(DAY)
+  })
+
+  it('refuses a time before the settlement', () => {
+    expect(() => returnCheckDelaySeconds(-1)).toThrow(RangeError)
+  })
+
+  it('never asks later than the end of the window, and asks right at its end', () => {
+    const windowSeconds = 3600
+    expect(nextReturnCheckAt({ settledAt, now: at(0), windowSeconds })).toEqual(
+      at(30)
+    )
+    // An hourly wait would pass the end: the check comes at the end
     expect(
-      RETURN_WATCH_SECONDS / RETURN_WATCH_INTERVAL_SECONDS
-    ).toBeGreaterThan(1)
+      nextReturnCheckAt({ settledAt, now: at(600), windowSeconds })
+    ).toEqual(at(3600))
+  })
+
+  it('stops once the window has closed', () => {
+    for (const now of [at(3600), at(3601), at(90 * DAY)]) {
+      expect(
+        nextReturnCheckAt({ settledAt, now, windowSeconds: 3600 })
+      ).toBeNull()
+    }
+    expect(
+      nextReturnCheckAt({ settledAt, now: at(0), windowSeconds: 0 })
+    ).toBeNull()
+  })
+
+  it('asks about a hundred times over 60 days, and once at the very end', () => {
+    const windowSeconds = BANK_RETURN_WINDOW_HOURS * 3600
+    const checks: Date[] = []
+    let next = nextReturnCheckAt({ settledAt, now: settledAt, windowSeconds })
+    while (next) {
+      checks.push(next)
+      next = nextReturnCheckAt({ settledAt, now: next, windowSeconds })
+    }
+    // 10 in the first five minutes, about 24 more in the first day, then
+    // one a day
+    expect(checks.length).toBeGreaterThan(85)
+    expect(checks.length).toBeLessThan(100)
+    expect(checks.at(-1)).toEqual(at(windowSeconds))
+    for (const [index, check] of checks.entries()) {
+      expect(check.getTime()).toBeGreaterThan(
+        (checks[index - 1] ?? settledAt).getTime()
+      )
+    }
+  })
+
+  it('refuses a window that is not a whole number of seconds', () => {
+    expect(() =>
+      nextReturnCheckAt({ settledAt, now: settledAt, windowSeconds: -1 })
+    ).toThrow(RangeError)
+    expect(() =>
+      nextReturnCheckAt({ settledAt, now: settledAt, windowSeconds: 1.5 })
+    ).toThrow(RangeError)
   })
 })
 

@@ -21,7 +21,10 @@ import {
 import { DEFAULT_MAX_ATTEMPTS } from '~domain/outbox/events'
 import { failureCodeOf } from '~domain/transfers/failure'
 import { TRANSFER_REASONS } from '~domain/transfers/reasons'
-import { MAX_STATUS_CHECKS } from '~domain/transfers/schedule'
+import {
+  DEMO_BANK_RETURN_WINDOW_HOURS,
+  MAX_STATUS_CHECKS,
+} from '~domain/transfers/schedule'
 import { overrideScreening } from '~server/compliance/screening'
 import { withTx } from '~server/db/client'
 import { isIdempotencyKeyViolation } from '~server/db/errors'
@@ -37,6 +40,7 @@ import { balanceOf, customerBalances, health, post } from '~server/ledger'
 import { append } from '~server/outbox/append'
 import { createHandlerRegistry } from '~server/outbox/handlers'
 import { requeueDead } from '~server/outbox/requeue'
+import { ProviderError } from '~server/providers/errors'
 import { railsProvider } from '~server/providers/rails'
 import { timelineOf } from '~server/transitions/record'
 import { runBackgroundWork } from '~server/work/run'
@@ -243,6 +247,14 @@ const decide = (
     })
   )
 
+/** A bank that answers every status check with `answer`. */
+const bankSays = (answer: { status: 'returned' | 'failed'; reason: string }) =>
+  railsProvider.override({
+    submitDeposit: () => Promise.reject(new Error('not called')),
+    submitPayout: () => Promise.reject(new Error('not called')),
+    getTransfer: async (reference) => ({ reference, ...answer }),
+  })
+
 describe('a deposit', () => {
   it('is created with nothing posted, shows as pending once the bank takes it, and settles', async () => {
     const customer = await createTestCustomer(t)
@@ -304,17 +316,152 @@ describe('a deposit', () => {
     ])
   })
 
-  it('stops asking about a settled deposit once a return can no longer come', async () => {
+  /** Sets the app's clock to `seconds` after `from`. */
+  const setClock = (from: Date, seconds: number) => {
+    clock = new Date(from.getTime() + seconds * 1000)
+  }
+
+  /** The checks for a return queued for a transfer so far. */
+  const checksOf = async (transferId: string) =>
+    (await eventsOf(transferId)).filter(
+      (event) => event.type === 'transfer.status_due'
+    ).length
+
+  // The tests run with the mock bank, so the window is the demo's
+  const WINDOW_SECONDS = DEMO_BANK_RETURN_WINDOW_HOURS * 3600
+
+  it('asks about a settled deposit every 30 seconds at first, then at the end of its return window, and then stops', async () => {
     const customer = await createTestCustomer(t)
     const created = await deposit(customer.id, 40_00n)
-    await driveUntil(created.id, inState('settled'))
-
-    advance(301)
-    const done = await driveUntil(
-      created.id,
-      (transfer) => transfer.nextAttemptAt === null
+    const settled = await driveUntil(created.id, inState('settled'))
+    const settledAt = settled.completedAt!
+    expect(settled.nextAttemptAt).toEqual(
+      new Date(settledAt.getTime() + 30_000)
     )
-    expect(done.state).toBe('settled')
+
+    // Past the first five minutes, the next check waits for the end
+    setClock(settledAt, 360)
+    await makeDue(created.id)
+    await work() // the sweeper queues a check
+    await work() // its handler asks the bank
+    const watched = await rowOf(created.id)
+    expect(watched.state).toBe('settled')
+    expect(watched.nextAttemptAt).toEqual(
+      new Date(settledAt.getTime() + WINDOW_SECONDS * 1000)
+    )
+
+    // At the end of the window the bank is asked one last time
+    setClock(settledAt, WINDOW_SECONDS)
+    const before = await checksOf(created.id)
+    await work()
+    await work()
+    expect(await rowOf(created.id)).toMatchObject({
+      state: 'settled',
+      nextAttemptAt: null,
+    })
+    expect(await checksOf(created.id)).toBe(before + 1)
+
+    advance(3600)
+    await work()
+    expect(await checksOf(created.id)).toBe(before + 1)
+  })
+
+  it('books a return that comes late in the window', async () => {
+    const customer = await createTestCustomer(t)
+    const created = await deposit(customer.id, 45_00n)
+    const settled = await driveUntil(created.id, inState('settled'))
+    const settledAt = settled.completedAt!
+    setClock(settledAt, 360)
+    await makeDue(created.id)
+    await work()
+    await work()
+
+    // The bank takes it back 50 minutes after it settled
+    bankSays({ status: 'returned', reason: 'RETURNED_BY_BANK' })
+    setClock(settledAt, 50 * 60)
+    await work()
+    expect((await rowOf(created.id)).state).toBe('settled')
+
+    // and the check at the end of the window books it
+    setClock(settledAt, WINDOW_SECONDS)
+    await work()
+    await work()
+    expect((await rowOf(created.id)).state).toBe('returned')
+    expect(await usdOf(customer.id)).toEqual({
+      available: 0n,
+      pending: 0n,
+      locked: 0n,
+    })
+  })
+
+  it('ends the watch in the sweeper when the window closed while no check ran', async () => {
+    const customer = await createTestCustomer(t)
+    const created = await deposit(customer.id, 46_00n)
+    const settled = await driveUntil(created.id, inState('settled'))
+    const before = await checksOf(created.id)
+
+    // Nothing ran for two days
+    setClock(settled.completedAt!, 2 * 86_400)
+    await work()
+    // One last check is queued, and the watch ends with it
+    expect(await rowOf(created.id)).toMatchObject({
+      state: 'settled',
+      nextAttemptAt: null,
+    })
+    expect(await checksOf(created.id)).toBe(before + 1)
+    await work()
+    advance(86_400)
+    await work()
+    expect(await checksOf(created.id)).toBe(before + 1)
+  })
+
+  it('asks again later when the bank cannot answer the last check of the window', async () => {
+    const customer = await createTestCustomer(t)
+    const created = await deposit(customer.id, 47_00n)
+    const settled = await driveUntil(created.id, inState('settled'))
+    // A registry of its own, whose transfer handlers give up after one try
+    const handlers = registerTransferHandlers(createHandlerRegistry(), {
+      maxAttempts: 1,
+    })
+    const workWith = () =>
+      runBackgroundWork(t.db, {
+        budgetMs: 20_000,
+        workerId: `test:${crypto.randomUUID()}`,
+        handlers,
+      })
+
+    railsProvider.override({
+      submitDeposit: () => Promise.reject(new Error('not called')),
+      submitPayout: () => Promise.reject(new Error('not called')),
+      getTransfer: () =>
+        Promise.reject(
+          new ProviderError({
+            code: 'PROVIDER_UNAVAILABLE',
+            retryable: true,
+            provider: 'rails',
+          })
+        ),
+    })
+    setClock(settled.completedAt!, WINDOW_SECONDS)
+    await workWith() // the last check of the window is queued
+    await workWith() // and the bank is down for it
+    const waiting = await rowOf(created.id)
+    expect(waiting.state).toBe('settled')
+    // Not the end of the watch: the bank is asked again
+    expect(waiting.nextAttemptAt).not.toBeNull()
+    // and the check ended without dying, so nothing is held back
+    expect(
+      (await eventsOf(created.id)).map((event) => event.status)
+    ).not.toContain('dead')
+
+    railsProvider.override(undefined)
+    clock = waiting.nextAttemptAt!
+    await workWith()
+    await workWith()
+    expect(await rowOf(created.id)).toMatchObject({
+      state: 'settled',
+      nextAttemptAt: null,
+    })
   })
 
   it('is undone when the bank sends it back before it settles', async () => {
@@ -369,17 +516,6 @@ describe('a deposit', () => {
       ])
     )
   })
-
-  /** A bank that answers every status check with `answer`. */
-  const bankSays = (answer: {
-    status: 'returned' | 'failed'
-    reason: string
-  }) =>
-    railsProvider.override({
-      submitDeposit: () => Promise.reject(new Error('not called')),
-      submitPayout: () => Promise.reject(new Error('not called')),
-      getTransfer: async (reference) => ({ reference, ...answer }),
-    })
 
   const lastMoveOf = async (transferId: string) =>
     (await timelineOf(t.db, 'transfer', transferId)).at(-1)

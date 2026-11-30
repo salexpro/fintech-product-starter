@@ -12,7 +12,10 @@ import {
   type Template,
 } from '~domain/ledger/templates'
 import { TRANSFER_REASONS } from '~domain/transfers/reasons'
-import { RETURN_WATCH_INTERVAL_SECONDS } from '~domain/transfers/schedule'
+import {
+  nextReturnCheckAt,
+  returnCheckDelaySeconds,
+} from '~domain/transfers/schedule'
 import { machineFor, type TransferState } from '~domain/transfers/states'
 import { TRANSFER_AGGREGATE } from '~domain/transfers/transfer'
 import { writeAudit } from '~server/audit/write'
@@ -21,6 +24,8 @@ import { ledgerJournals, transfers } from '~server/db/schema'
 import { InsufficientFundsError } from '~server/ledger/errors'
 import { post } from '~server/ledger/post'
 import { recordTransition } from '~server/transitions/record'
+
+import { returnWindowSeconds } from './return-window'
 
 /**
  * The moves of a transfer. Every change of state goes through
@@ -226,7 +231,8 @@ async function revertPosted(tx: Tx, transfer: Transfer): Promise<void> {
 /**
  * The provider says the money arrived, or left. The journal is posted
  * and the transfer is settled. A bank transfer is then still asked
- * about for a while, because a bank can send it back.
+ * about until its return window closes, because a bank can send it
+ * back (nextReturnCheckAt).
  */
 export async function settleTransfer(
   tx: Tx,
@@ -239,24 +245,49 @@ export async function settleTransfer(
     to: 'settled',
     changes: {
       completedAt: now,
-      nextAttemptAt:
-        transfer.rail === 'bank'
-          ? secondsAfter(now, RETURN_WATCH_INTERVAL_SECONDS)
-          : null,
+      nextAttemptAt: nextReturnCheckAt({
+        settledAt: now,
+        now,
+        windowSeconds: returnWindowSeconds(transfer.rail),
+      }),
     },
   })
 }
 
 /**
- * Ends the asking about a transfer and leaves its state as it is. For
- * a settled bank transfer once the time a bank could still send it
- * back has passed. It is not a move, so the transitions log gets no
- * entry.
+ * Ends the asking about a transfer and leaves its state as it is: for
+ * a settled transfer whose provider cannot say where it stands, and
+ * will not be able to later. It is not a move, so the transitions log
+ * gets no entry. The end of a return window is the sweeper's to apply.
  */
 export async function stopAsking(tx: Tx, transfer: Transfer): Promise<void> {
   await tx
     .update(transfers)
     .set({ nextAttemptAt: null })
+    .where(eq(transfers.id, transfer.id))
+}
+
+/**
+ * Asks about a settled bank transfer again, at the next time of its
+ * watch, when the provider could not answer a check for a return. A
+ * check the provider did not answer does not count: if it was the last
+ * one of the window, the window waits for an answer. So a return the
+ * bank sent within the window is booked, however long the bank was
+ * down. The sweeper ends the watch once a check is answered after the
+ * window closed.
+ */
+export async function askAgainLater(
+  tx: Tx,
+  transfer: Transfer,
+  now: Date
+): Promise<void> {
+  if (transfer.nextAttemptAt !== null || transfer.completedAt === null) return
+  const since = Math.max(0, now.getTime() - transfer.completedAt.getTime())
+  await tx
+    .update(transfers)
+    .set({
+      nextAttemptAt: secondsAfter(now, returnCheckDelaySeconds(since / 1000)),
+    })
     .where(eq(transfers.id, transfer.id))
 }
 

@@ -13,7 +13,6 @@ import {
 import { reasonFromProvider, TRANSFER_REASONS } from '~domain/transfers/reasons'
 import {
   MAX_STATUS_CHECKS,
-  RETURN_WATCH_SECONDS,
   statusCheckDelaySeconds,
 } from '~domain/transfers/schedule'
 import { isWatchedState } from '~domain/transfers/states'
@@ -32,6 +31,7 @@ import type {
 import { classifyProviderError } from '~server/providers/errors'
 
 import {
+  askAgainLater,
   failTransfer,
   initiatedJournal,
   lockTransfer,
@@ -334,9 +334,11 @@ const providerDetail = (providerReason: string | null) =>
  *   ends. The provider's reason is mapped to a code of the product
  *   first (reasonFromProvider), and its own words go in the detail.
  *
- * A settled bank transfer is asked about for a while longer, because a
- * bank can send it back. Once RETURN_WATCH_SECONDS have passed the
- * asking stops.
+ * A settled bank transfer is asked about until its return window
+ * closes, because a bank can send it back. The sweeper keeps that
+ * watch and ends it. A check the provider could not answer, on the
+ * outbox's last attempt, is asked again later (askAgainLater), so the
+ * window never closes on a check that went unanswered.
  */
 export const onStatusDue: TransferHandler = async (tx, event, run) => {
   const attempt = statusDueAttempt(event.payload)
@@ -354,7 +356,13 @@ export const onStatusDue: TransferHandler = async (tx, event, run) => {
     status = await provider.status(transfer.providerReference, now)
   } catch (error) {
     const failure = classifyProviderError(error)
-    if (failure.retryable && !(settled && isLastAttempt(event, run))) {
+    if (failure.retryable && settled && isLastAttempt(event, run)) {
+      // Down for every try of this check. The money stays where it is,
+      // and the check for a return comes again later.
+      await askAgainLater(tx, transfer, now)
+      return
+    }
+    if (failure.retryable) {
       return retryOrPark(tx, transfer, event, run, error)
     }
     // The provider cannot say where the transfer stands, and will not
@@ -389,15 +397,8 @@ export const onStatusDue: TransferHandler = async (tx, event, run) => {
       return
     }
     case 'settled': {
-      if (!settled) {
-        await settleTransfer(tx, transfer, now)
-      } else if (
-        transfer.completedAt === null ||
-        now.getTime() - transfer.completedAt.getTime() >=
-          RETURN_WATCH_SECONDS * 1000
-      ) {
-        await stopAsking(tx, transfer)
-      }
+      // Still settled: nothing to do. The sweeper keeps the watch.
+      if (!settled) await settleTransfer(tx, transfer, now)
       return
     }
     case 'returned': {

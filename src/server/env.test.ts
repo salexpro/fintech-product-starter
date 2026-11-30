@@ -163,6 +163,28 @@ describe('parseServerEnv', () => {
     }
   })
 
+  it('reads how long a settled bank transfer is watched for a return, zero included', () => {
+    expect(parseServerEnv({}).BANK_RETURN_WINDOW_HOURS).toBeUndefined()
+    for (const [value, hours] of [
+      ['0', 0],
+      ['1', 1],
+      ['1440', 1440],
+      ['4320', 4320],
+    ] as const) {
+      expect(
+        parseServerEnv({ BANK_RETURN_WINDOW_HOURS: value })
+          .BANK_RETURN_WINDOW_HOURS
+      ).toBe(hours)
+    }
+    // Whitespace, hexadecimal and exponents would read as a number and
+    // turn the watch off or change it without anyone meaning to
+    for (const value of ['-1', '4321', '1.5', '0x18', '1e1', ' ', 'long']) {
+      expect(() => parseServerEnv({ BANK_RETURN_WINDOW_HOURS: value })).toThrow(
+        /BANK_RETURN_WINDOW_HOURS: must be a whole number of hours/
+      )
+    }
+  })
+
   it('reads the analytics toggle', () => {
     expect(
       parseServerEnv({ ANALYTICS_ENABLED: 'true' }).ANALYTICS_ENABLED

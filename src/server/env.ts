@@ -133,6 +133,27 @@ export const serverEnvSchema = z.object({
     .min(0, { error: 'must be a whole number of hours from 0 to 720' })
     .max(720, { error: 'must be a whole number of hours from 0 to 720' })
     .default(24),
+  /**
+   * How long after a bank transfer settled the app keeps asking the
+   * bank whether it was sent back, in hours. Zero stops at once.
+   * Unset, it is 1440 (60 days), which fits a real bank, and 1 with
+   * the mock bank, whose late returns come within a minute
+   * (bankReturnWindowHours in src/server/transfers/return-window.ts).
+   * Only digits are taken: a space, `0x18` or `1e1` would read as a
+   * number and change the watch without anyone meaning to.
+   */
+  BANK_RETURN_WINDOW_HOURS: z
+    .string()
+    .regex(/^\d{1,4}$/, {
+      error: 'must be a whole number of hours from 0 to 4320',
+    })
+    .transform(Number)
+    .pipe(
+      z
+        .number()
+        .max(4320, { error: 'must be a whole number of hours from 0 to 4320' })
+    )
+    .optional(),
   /** The commit this build was made from. Vercel sets it. */
   VERCEL_GIT_COMMIT_SHA: z
     .string()

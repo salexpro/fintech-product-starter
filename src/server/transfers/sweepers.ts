@@ -14,11 +14,14 @@ import {
 
 import { statusDueEvent } from '~domain/transfers/events'
 import {
-  RETURN_WATCH_INTERVAL_SECONDS,
+  nextReturnCheckAt,
   statusCheckDelaySeconds,
 } from '~domain/transfers/schedule'
 import { IN_FLIGHT_STATES } from '~domain/transfers/states'
-import { TRANSFER_AGGREGATE } from '~domain/transfers/transfer'
+import {
+  TRANSFER_AGGREGATE,
+  type TransferRail,
+} from '~domain/transfers/transfer'
 import { withTx, type Db, type Executor } from '~server/db/client'
 import { outboxEvents, transfers } from '~server/db/schema'
 import { append } from '~server/outbox/append'
@@ -27,8 +30,38 @@ import type { Sweeper, SweeperRegistry } from '~server/work/sweepers'
 import { noUnfinishedEvent } from '~server/work/unfinished'
 
 import { secondsAfter } from './moves'
+import { returnWindowSeconds } from './return-window'
 
 const BATCH = 20
+
+/**
+ * When to ask about a transfer after the check this sweep queues, or
+ * null when this check is the last.
+ *
+ * One still under way is asked about quickly at first and then less
+ * often. A settled one is only watched for a return, until its return
+ * window closes. The sweeper applies that end itself: at or after it,
+ * the check it queues is the last, and it never depends on a handler
+ * running to stop the watch.
+ */
+function nextCheckAt(
+  row: {
+    state: string
+    rail: TransferRail
+    completedAt: Date | null
+  },
+  attempt: number,
+  now: Date
+): Date | null {
+  if (row.state !== 'settled') {
+    return secondsAfter(now, statusCheckDelaySeconds(attempt))
+  }
+  return nextReturnCheckAt({
+    settledAt: row.completedAt ?? now,
+    now,
+    windowSeconds: returnWindowSeconds(row.rail),
+  })
+}
 
 /**
  * Finds the transfers whose next status check is due and queues the
@@ -65,7 +98,9 @@ export const transferStatusSweeper: Sweeper = {
           .select({
             id: transfers.id,
             state: transfers.state,
+            rail: transfers.rail,
             attempt: transfers.attempt,
+            completedAt: transfers.completedAt,
           })
           .from(transfers)
           .where(
@@ -80,16 +115,9 @@ export const transferStatusSweeper: Sweeper = {
 
         for (const row of due) {
           const attempt = row.attempt + 1
-          // A settled transfer is only watched for a late return, at a
-          // steady pace. One still under way is asked about quickly at
-          // first and then less often.
-          const wait =
-            row.state === 'settled'
-              ? RETURN_WATCH_INTERVAL_SECONDS
-              : statusCheckDelaySeconds(attempt)
           await tx
             .update(transfers)
-            .set({ attempt, nextAttemptAt: secondsAfter(now, wait) })
+            .set({ attempt, nextAttemptAt: nextCheckAt(row, attempt, now) })
             .where(eq(transfers.id, row.id))
           await append(tx, statusDueEvent(row.id, attempt))
         }

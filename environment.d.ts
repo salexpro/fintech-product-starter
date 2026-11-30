@@ -19,6 +19,7 @@ declare namespace NodeJS {
     BROKER_PROVIDER?: string
     MARKET_DATA_PROVIDER?: string
     MOCK_SETTLE_SECONDS?: string
+    BANK_RETURN_WINDOW_HOURS?: string
     VERCEL_GIT_COMMIT_SHA?: string
     NEXT_PUBLIC_SITE_URL?: string
   }

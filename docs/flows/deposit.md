@@ -42,9 +42,8 @@ stateDiagram-v2
 | `parked`    | Background work stopped. A person decides what next | Left as it was                          |
 
 `settled` is not an end. A bank can still send a deposit back after it
-arrived, so the app keeps asking for five minutes after the settlement
-(`RETURN_WATCH_SECONDS`). Then it stops asking, and the transfer stays
-settled.
+arrived, days or weeks later, so the app keeps asking until the return
+window has passed. See [the return window](#the-return-window).
 
 Nothing in this version moves a transfer out of `parked`. The staff
 actions on parked transfers come next, and the row carries a `version`
@@ -117,6 +116,46 @@ balance never goes below zero. Then the transfer is parked with the
 reason `LATE_RETURN_UNCOVERED`, the ledger stays as it was, and an audit
 row at `high` severity tells staff. The app never forces a negative
 balance. The customer sees the deposit as in review.
+
+## The return window
+
+A real bank can send a payment back long after it settled: for a closed
+account, a payment the account holder disputes, or one they never
+allowed. With no callback in this phase, the only way to learn of a
+return is to ask. So the status sweeper keeps asking about a settled
+bank transfer until its return window has passed:
+
+- every 30 seconds for the first five minutes, for the person who is
+  watching,
+- then hourly for the rest of the first day,
+- then daily until the window ends, with the last check right at its
+  end (`nextReturnCheckAt`).
+
+The window is a setting of the rail, `BANK_RETURN_WINDOW_HOURS`. Unset,
+it is 60 days (1440 hours), which fits a real bank, and one hour with
+the mock bank, whose late returns come within a minute. That is the
+demo's setting. Zero stops the watch at settlement. A send on chain has
+no window: once the network confirms it, it is final.
+
+The sweeper applies the end of the window itself. At or after the end,
+the check it queues is the last one, and nothing is asked after it. A
+check the bank could not answer, even on the outbox's last attempt,
+does not count: the watch goes on until a check is answered after the
+window closed. So a return the bank sends within the window is always
+booked, or parked when the customer has spent the money. While a dead
+event holds the watch back, the transfer is counted as stuck (see the
+retry lane below).
+
+A return within the window takes the amount back out of the customer's
+available balance. If they spent it, the ledger refuses and the
+transfer is parked (above). A product can avoid that case by holding
+deposited money from withdrawal until the window has passed, and
+letting it be spent inside the platform meanwhile. The starter does not
+do that by default: with a window of 60 days it would keep a new
+customer's first deposit out of reach for two months, and which money
+to hold, for how long and for whom is a decision about risk that each
+product makes for itself. The parked late return is the place where
+such a rule would show its worth.
 
 ## The retry lane
 
