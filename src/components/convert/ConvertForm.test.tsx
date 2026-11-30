@@ -94,7 +94,7 @@ describe('ConvertForm', () => {
 
   it('checks a burn against the ACUSD held', async () => {
     renderForm()
-    await userEvent.click(screen.getByRole('tab', { name: 'ACUSD to dollars' }))
+    await userEvent.click(screen.getByRole('tab', { name: 'To dollars' }))
     await userEvent.type(amount(), '12.51')
     expect(button()).toBeDisabled()
     expect(button()).toHaveAccessibleDescription(
@@ -143,6 +143,16 @@ describe('ConvertForm', () => {
     await waitFor(() => expect(button()).toHaveTextContent('Enter an amount'))
     expect(reads).toBe(2)
     expect(screen.queryByRole('button', { name: 'Try again' })).toBeNull()
+  })
+
+  it('names the directions in words short enough for a phone', () => {
+    renderForm()
+    // Two short labels fit side by side at 320 pixels
+    expect(screen.getAllByRole('tab').map((tab) => tab.textContent)).toEqual([
+      'To ACUSD',
+      'To dollars',
+    ])
+    expect(screen.getByRole('tablist')).toHaveAccessibleName('What to convert')
   })
 
   it('tells the smallest conversion', async () => {

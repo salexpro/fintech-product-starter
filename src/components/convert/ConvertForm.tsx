@@ -149,11 +149,12 @@ export function ConvertForm({
           }
         >
           <TabsList aria-label="What to convert" className="w-full">
+            {/* Short, so the two fit side by side at 320 pixels */}
             <TabsTrigger value="mint" className="flex-1">
-              Dollars to ACUSD
+              To ACUSD
             </TabsTrigger>
             <TabsTrigger value="burn" className="flex-1">
-              ACUSD to dollars
+              To dollars
             </TabsTrigger>
           </TabsList>
         </Tabs>
