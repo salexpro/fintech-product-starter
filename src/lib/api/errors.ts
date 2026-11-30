@@ -80,6 +80,19 @@ export function isUnauthenticated(error: unknown): boolean {
 }
 
 /**
+ * Whether a write was refused because the record changed after it was
+ * loaded. The answer to that is to load the record again and let the
+ * person look before they act, never to send the same request again.
+ */
+export function isStaleRecord(error: unknown): boolean {
+  return (
+    isApiError(error) &&
+    error.status === 409 &&
+    error.code === API_ERROR_CODES.stale_record
+  )
+}
+
+/**
  * The scope the server wants a verification for, or null when the error
  * is anything else. Matched by status and code together, and only for a
  * scope this build knows.

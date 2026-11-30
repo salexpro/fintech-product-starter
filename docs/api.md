@@ -200,6 +200,66 @@ The interface reads the same rules from `GET /api/v1/me/capabilities`,
 through `useCapabilities()` and `ActionGate`, to show a disabled button
 with its reason instead of a button that fails.
 
+### Rows that people act on
+
+A member of staff opens a hold, reads it, and presses Release. In
+between, a colleague may have decided it, or a background step may
+have moved it on. A write that was decided on an old state must not
+land on the new one.
+
+So a row that people act on carries a version, and a write says which
+version it was decided on:
+
+- **The column.** `version: rowVersion()` in the schema, from
+  `src/server/db/schema/columns.ts`: `integer not null default 1`. It
+  starts at 1, and Drizzle adds one on every update made through the
+  query builder. A statement written by hand has to add
+  `version = version + 1` itself.
+- **The response.** The record is sent with its `version`
+  (`versionSchema` in `contracts/shared.ts`).
+- **The request.** The write carries `expectedVersion`, the version the
+  person was looking at (`expectedVersionSchema`).
+- **The check.** The handler locks the row, then compares:
+
+  ```ts
+  const [hold] = await tx
+    .select()
+    .from(holds)
+    .where(eq(holds.id, params.holdId))
+    .for('update')
+  assertFresh(hold.version, body.expectedVersion)
+  ```
+
+  `assertFresh` is in `src/server/http/fresh.ts`. When the versions
+  differ it answers 409 with the code `STALE_RECORD` and the detail
+  "This changed since you loaded it. Reload and try again." Nothing is
+  changed. Lock first, or two requests with the same version could both
+  pass.
+
+- **The contract.** List `staleRecordProblem` among its `problems`.
+- **The interface.** On `isStaleRecord(error)` it loads the record again
+  and lets the person look before they act. It never sends the same
+  request again by itself.
+
+#### A stale row is not a business refusal
+
+Both are a 409, and they mean different things:
+
+|              | Stale row                              | Business refusal                            |
+| ------------ | -------------------------------------- | ------------------------------------------- |
+| Code         | `STALE_RECORD`, the same everywhere    | A code of its own, such as `HOLD_DECIDED`   |
+| It says      | "You were looking at an old copy"      | "The record does not allow this"            |
+| Reloading    | Helps: the person sees what changed    | Does not help: the answer stays the same    |
+| What to show | The fresh record, and the choice again | The reason, and no way to repeat the action |
+
+Check for a stale row first, then for what the record allows. A person
+whose copy is old should be told to reload, not be given a refusal
+about a state they have not seen.
+
+The 409s of an idempotency key are a third kind. They are about the
+key and the request, not about the record
+([ADR 0005](adr/0005-four-layer-idempotency.md)).
+
 ### 3. Generate
 
 ```bash

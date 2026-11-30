@@ -290,6 +290,7 @@ export interface components {
         | 'FORBIDDEN'
         | 'CROSS_SITE_REQUEST'
         | 'NOT_FOUND'
+        | 'STALE_RECORD'
         | 'INVALID_JSON'
         | 'UNSUPPORTED_MEDIA_TYPE'
         | 'PAYLOAD_TOO_LARGE'

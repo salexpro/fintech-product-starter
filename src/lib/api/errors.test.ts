@@ -6,6 +6,7 @@ import {
   errorMessage,
   fieldErrorsOf,
   isApiError,
+  isStaleRecord,
   isUnauthenticated,
   stepUpScopeOf,
 } from './errors'
@@ -176,6 +177,27 @@ describe('telling errors apart', () => {
     expect(isUnauthenticated(signedOut)).toBe(true)
     expect(isUnauthenticated(new ApiError(403, problem()))).toBe(false)
     expect(isApiError(new Error('nope'))).toBe(false)
+  })
+
+  it('knows a record that changed under the caller from every other 409', () => {
+    const stale = new ApiError(
+      409,
+      problem({ status: 409, code: 'STALE_RECORD' })
+    )
+    expect(isStaleRecord(stale)).toBe(true)
+
+    // A key that was reused and a refusal of the record itself are
+    // conflicts too, and reloading helps with neither
+    for (const code of ['IDEMPOTENCY_CONFLICT', 'ROLE_CHANGE_OWN_ADMIN']) {
+      expect(
+        isStaleRecord(new ApiError(409, problem({ status: 409, code })))
+      ).toBe(false)
+    }
+    // The code alone, under another status, is not it
+    expect(
+      isStaleRecord(new ApiError(500, problem({ code: 'STALE_RECORD' })))
+    ).toBe(false)
+    expect(isStaleRecord(new Error('STALE_RECORD'))).toBe(false)
   })
 })
 

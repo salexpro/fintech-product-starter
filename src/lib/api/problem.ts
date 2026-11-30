@@ -19,6 +19,11 @@ export const API_ERROR_CODES = {
   /** A write that came from another site. Browsers only. */
   cross_site_request: 'CROSS_SITE_REQUEST',
   not_found: 'NOT_FOUND',
+  /**
+   * The record changed since the caller loaded it. Load it again and
+   * decide again. Nothing was changed by this request.
+   */
+  stale_record: 'STALE_RECORD',
   /** The request body is not JSON. */
   invalid_json: 'INVALID_JSON',
   unsupported_media_type: 'UNSUPPORTED_MEDIA_TYPE',

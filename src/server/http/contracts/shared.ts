@@ -12,7 +12,7 @@ import {
 } from '~domain/eligibility/capabilities'
 import { ROLES } from '~domain/authz/roles'
 import { STEP_UP_METHODS, STEP_UP_SCOPES } from '~domain/step-up/policy'
-import { PROBLEM_CODES } from '~lib/api/problem'
+import { API_ERROR_CODES, PROBLEM_CODES } from '~lib/api/problem'
 
 import type { RouteProblem } from '../contract'
 
@@ -151,4 +151,33 @@ export function ineligibleProblems(action: Action): RouteProblem[] {
     code: reason,
     description: INELIGIBLE_REASON_COPY[reason],
   }))
+}
+
+/**
+ * In a response: how often the record has changed. A record that
+ * people act on carries one.
+ */
+export const versionSchema = z.int().min(1).meta({
+  description:
+    'Goes up by one every time the record changes. Send it back as `expectedVersion` when you act on the record.',
+})
+
+/**
+ * In the body of a write that acts on a record a person looked at:
+ * the `version` it had when they looked.
+ */
+export const expectedVersionSchema = z.int().min(1).meta({
+  description:
+    'The `version` the record had when it was loaded. If it has changed since, the request is refused with STALE_RECORD and nothing is changed.',
+})
+
+/**
+ * For the `problems` of a contract whose route calls assertFresh: the
+ * record is no longer what the caller looked at.
+ */
+export const staleRecordProblem: RouteProblem = {
+  status: 409,
+  code: API_ERROR_CODES.stale_record,
+  description:
+    'The record changed since it was loaded. Nothing was changed. Load it again and decide again.',
 }
