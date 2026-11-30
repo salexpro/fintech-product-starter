@@ -37,6 +37,7 @@ import {
   IdempotencyRecordLostError,
   runIdempotent,
 } from '~server/idempotency/store'
+import { describeError, stackFrames } from '~server/outbox/drain'
 
 import { ContractError, type RouteContract } from './contract'
 import { assertCronCaller } from './cron-auth'
@@ -391,8 +392,8 @@ function errorResponse(
       event: 'api.error',
       operationId: contract.operationId,
       requestId,
-      error: error instanceof Error ? error.message : String(error),
-      stack: error instanceof Error ? error.stack : undefined,
+      error: describeError(error),
+      stack: stackFrames(error),
     })
   )
   return respond({

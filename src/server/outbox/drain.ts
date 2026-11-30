@@ -240,6 +240,20 @@ function describeChain(error: unknown): string {
 }
 
 /**
+ * Where an error was thrown, for a log line: the frames of its stack,
+ * without the message the stack starts with. That message is the raw
+ * one, which for a failed query holds its parameters. Log it next to
+ * describeError(error).
+ */
+export function stackFrames(error: unknown): string | undefined {
+  if (!(error instanceof Error) || typeof error.stack !== 'string') {
+    return undefined
+  }
+  const frames = error.stack.split('\n').filter((line) => /^\s+at /.test(line))
+  return frames.length > 0 ? frames.join('\n') : undefined
+}
+
+/**
  * Puts back stale claims, then claims a batch.
  *
  * Only the first unfinished event of an aggregate can be claimed, which

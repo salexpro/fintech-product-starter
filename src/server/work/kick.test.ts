@@ -1,3 +1,4 @@
+import { DrizzleQueryError } from 'drizzle-orm'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 
 import { EnvError } from '~lib/env'
@@ -139,8 +140,33 @@ describe('kickBackgroundWork', () => {
     expect(JSON.parse(String(error.mock.calls[0][0]))).toMatchObject({
       event: 'work.kick.failed',
       workerId: expect.stringMatching(/^kick:/),
-      error: 'connection terminated',
+      error: 'Error: connection terminated',
     })
+  })
+
+  it('logs a failed query by its cause, never its parameters', async () => {
+    withDatabase()
+    const error = vi.spyOn(console, 'error').mockImplementation(() => {})
+    const { tasks, schedule } = collector()
+    const secret = 'acct-4111-1111-1111'
+    const run = vi.fn<typeof runBackgroundWork>(async () => {
+      throw new DrizzleQueryError(
+        'select * from switches where key = $1',
+        [secret],
+        Object.assign(new Error('timeout exceeded when trying to connect'), {})
+      )
+    })
+
+    kickBackgroundWork({ schedule, run })
+    await tasks[0]()
+
+    const logged = String(error.mock.calls[0][0])
+    expect(JSON.parse(logged)).toMatchObject({
+      event: 'work.kick.failed',
+      error:
+        'Error: timeout exceeded when trying to connect; via Error: Failed query: select * from switches where key = $1',
+    })
+    expect(logged).not.toContain(secret)
   })
 })
 

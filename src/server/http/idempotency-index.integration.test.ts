@@ -170,13 +170,19 @@ describe('a key whose idempotency record is gone', () => {
 
   it('is not mixed up with another unique index, which stays a 500', async () => {
     const caller = memory.signIn(memory.addUser().id)
-    vi.spyOn(console, 'error').mockImplementation(() => {})
+    const log = vi.spyOn(console, 'error').mockImplementation(() => {})
     const reference = `ref_${crypto.randomUUID()}`
     expect((await create(caller, crypto.randomUUID(), reference)).status).toBe(
       201
     )
     const clash = await create(caller, crypto.randomUUID(), reference)
     expect(clash.status).toBe(500)
+
+    // The log names the cause, and holds no parameter of the query
+    const logged = log.mock.calls.map((call) => String(call[0])).join('\n')
+    expect(logged).toContain('api.error')
+    expect(logged).toContain('test_payments_reference_key')
+    expect(logged).not.toContain(reference)
   })
 })
 

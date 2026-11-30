@@ -3,7 +3,12 @@ import 'server-only'
 import { OUTBOX_PAUSED_SWITCH } from '~domain/outbox/events'
 import type { Db } from '~server/db/client'
 import { getRouteRuntime } from '~server/http/runtime'
-import { drain, type DrainResult } from '~server/outbox/drain'
+import {
+  describeError,
+  drain,
+  stackFrames,
+  type DrainResult,
+} from '~server/outbox/drain'
 import { outboxHandlers, type HandlerRegistry } from '~server/outbox/handlers'
 import { isSwitchOn } from '~server/system/switches'
 
@@ -185,8 +190,8 @@ export async function runBackgroundWork(
           event: 'work.sweeper.failed',
           sweeper: sweeper.name,
           workerId: options.workerId,
-          error: error instanceof Error ? error.message : String(error),
-          stack: error instanceof Error ? error.stack : undefined,
+          error: describeError(error),
+          stack: stackFrames(error),
         })
       )
       runs.push({ name: sweeper.name, handled: 0, stuck: 0, status: 'failed' })

@@ -3,6 +3,7 @@ import 'server-only'
 import { after } from 'next/server'
 
 import { getRouteRuntime } from '~server/http/runtime'
+import { describeError, stackFrames } from '~server/outbox/drain'
 
 import { newWorkerId, runBackgroundWork } from './run'
 
@@ -133,8 +134,8 @@ export function kickBackgroundWork(options: KickOptions = {}): boolean {
             JSON.stringify({
               event: 'work.kick.failed',
               workerId,
-              error: error instanceof Error ? error.message : String(error),
-              stack: error instanceof Error ? error.stack : undefined,
+              error: describeError(error),
+              stack: stackFrames(error),
             })
           )
         }

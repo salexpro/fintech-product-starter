@@ -388,11 +388,29 @@ describe('a sweeper that throws', () => {
       event: 'work.sweeper.failed',
       sweeper: 'broken.one',
       workerId: 'test:throwing',
-      error: 'the provider table is missing',
+      error: 'Error: the provider table is missing',
     })
-    expect(line.stack).toEqual(
-      expect.stringContaining('the provider table is missing')
-    )
+    // Where it was thrown, without the message again
+    expect(line.stack).toMatch(/^\s+at /)
+  })
+
+  it('logs a failed query of a sweeper by its cause, never its parameters', async () => {
+    const error = vi.spyOn(console, 'error').mockImplementation(() => {})
+    const secret = `acct-4111-${crypto.randomUUID()}`
+    await run({
+      sweepers: createSweeperRegistry().register({
+        name: 'leaky.one',
+        async run(db) {
+          await db.execute(sql`select ${secret}::int`)
+          return { handled: 0 }
+        },
+      }),
+    })
+
+    const logged = error.mock.calls.map((call) => String(call[0])).join('\n')
+    expect(logged).toContain('work.sweeper.failed')
+    expect(logged).toContain('invalid input syntax for type integer')
+    expect(logged).not.toContain(secret)
   })
 
   it('counts every one that failed, and logs something that is not an Error', async () => {
