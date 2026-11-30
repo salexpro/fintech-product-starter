@@ -103,6 +103,11 @@ How it behaves:
   provider, for `MOCK_SETTLE_SECONDS` (20 by default), and then the
   outcome. Worked out from the stored times and the clock it is
   handed, so nothing sleeps and a test moves its clock.
+- **Letting it expire is not finishing it.** After that pick the check
+  stays `pending`, waiting for the customer, as one nobody finished
+  would. After the same wait it answers `expired`, and the sandbox
+  page reads it as closed. So the application goes from
+  `hosted_check` to `expired` and never reads as a finished check.
 - **A session closes after 30 minutes** without a pick, and then
   answers `expired`.
 - **It declines with codes from the product's list:**

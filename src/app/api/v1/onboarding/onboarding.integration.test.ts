@@ -447,6 +447,16 @@ describe('expired', () => {
       outcomeReason: 'CHECK_EXPIRED',
       nextAttemptAt: null,
     })
+    // Nobody finished the check, so it never reads as finished
+    expect(await movesOf(row.id)).toEqual([
+      'draft',
+      'submitted',
+      'hosted_check',
+      'expired',
+    ])
+    expect(expired.timeline.map((entry) => entry.title)).not.toContain(
+      'Identity check finished'
+    )
     const again = await h.call('submitOnboarding', sam, { body: ANSWERS })
     expect(again.status).toBe(200)
     expect((await again.json()).application.id).not.toBe(row.id)
