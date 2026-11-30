@@ -326,9 +326,10 @@ describe('a market buy, then a sell', () => {
         amount: formatDecimal(cost, 2),
       }),
     ])
+    // The states a customer is shown, as the order's displayState
     expect(done.timeline.map((entry) => [entry.state, entry.tone])).toEqual([
-      ['created', 'done'],
-      ['submitted', 'done'],
+      ['open', 'done'],
+      ['open', 'done'],
       ['filled', 'done'],
     ])
     expect(await balancesOf(who)).toEqual({
