@@ -82,6 +82,15 @@ and security worked out from the first commit.
   a cron secret, and one switch stops all of it.
   [ADR 0007](docs/adr/0007-background-work-on-serverless.md)
 
+**Trading**
+
+- **Buying and selling shares.** Market and limit orders on made-up
+  instruments, with prices from a simulated walk that every instance
+  works out the same. An order locks what it could spend, is handed to
+  the broker in the background and stays open until a fill is posted
+  to the ledger. A cancel waits for the broker, which may fill first.
+  [docs/flows/orders.md](docs/flows/orders.md)
+
 **Money core**
 
 - **Exact money.** Amounts are `bigint` minor units from the form field
@@ -328,7 +337,10 @@ ESLint and a unit test enforce the import rules between `src/domain`,
   posts, and the rules the database enforces.
 - [Providers](docs/providers/README.md): how a kind of outside service
   is wired behind a port, how mocks behave and how to add a real
-  adapter.
+  adapter. [Market data](docs/providers/market-data.md) and
+  [the broker](docs/providers/broker.md) have pages of their own.
+- [Orders](docs/flows/orders.md): the states of an order, what it sets
+  aside, how it moves along and the routes.
 - [Runbook: background work is stuck](docs/runbooks/stuck-background-work.md):
   reading the counts, the emergency stop and requeueing a dead event.
 - Auth providers: [Better Auth](docs/auth/better-auth.md),
