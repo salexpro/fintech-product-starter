@@ -92,6 +92,28 @@
 //   - --history does not gate older binaries. History still holds images
 //     from before the gate that went public long ago, and every commit since
 //     was gated when it was pushed. They are still read as text.
+//
+// What it cannot catch:
+//   - A push made with --no-verify or HUSKY=0, or from a clone where the
+//     hooks were never installed. CI runs after the push, once it is
+//     public, so it finds such a leak but cannot stop it. GitHub sends no
+//     event for tags pushed more than three at a time, so CI sees those
+//     only in the weekly --history run.
+//   - Text inside compressed data (most images, PDF streams, zip-based
+//     documents) or drawn in an image. That is why binaries need a review.
+//   - A term written some other way: split inside a word ("zeb ra"),
+//     spelled with look-alike letters from another script, encoded (base64,
+//     hex, rot13) or escaped in a form not listed above, or built from parts
+//     that are far apart.
+//   - The contents of a submodule or of Git LFS objects, which are not in
+//     this repository's objects. The paths are checked.
+//   - A commit message in an encoding other than UTF-8 is read as UTF-8.
+//   - A path is not checked again in the commit that deletes it. It was
+//     checked where it was added, or was public already.
+// Two side effects to know about: a very short term can match by chance in
+// base64, hashes or binary data, and since a new ref is scanned whole, a
+// term already in public history fails the push of every new branch until
+// that history is rewritten.
 import { spawnSync } from 'node:child_process'
 import { createHash } from 'node:crypto'
 import { existsSync, readFileSync, writeFileSync } from 'node:fs'

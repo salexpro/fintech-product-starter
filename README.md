@@ -74,8 +74,11 @@ and security worked out from the first commit.
   scripts need approval.
 - A leak scan checks every commit, tag, file, path and ref name a push
   would publish against a private denylist, and asks for a review of
-  each new binary. It runs before every push and again in CI. See
-  `scripts/leak-scan.mjs` for what it reads.
+  each new binary. It runs before every push, and again in CI, which can
+  only report what is already public. It cannot read text inside
+  compressed images or documents, or stop a push made with
+  `--no-verify`. See `scripts/leak-scan.mjs` for what it reads and
+  what it misses.
 
 ### What you can try
 
@@ -201,7 +204,7 @@ tests are real: users sign in through the auth endpoints.
 | `pnpm api:check`        | Fails when those files do not match the contracts    |
 | `pnpm format`           | Formats the code with Prettier                       |
 | `pnpm check:build`      | Checks that static pages hold their content in HTML  |
-| `pnpm leak-scan`        | Checks unpushed commits against a private denylist   |
+| `pnpm leak-scan`        | Checks HEAD's history against a private denylist     |
 | `pnpm analyze`          | Opens the production bundle analyzer                 |
 
 ## Layout
