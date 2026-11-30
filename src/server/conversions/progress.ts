@@ -14,10 +14,9 @@ import {
   burnLocked,
   burnReserved,
   burnSubmitted,
+  mintAccepted,
   mintConfirmed,
   mintLocked,
-  mintReserved,
-  mintSubmitted,
   type ConversionInput,
   type Template,
 } from '~domain/ledger/templates'
@@ -46,24 +45,15 @@ import { lockConversion, type Conversion } from './store'
 
 const SYSTEM = { type: 'system' } as const
 
-type Steps = Record<
-  'locked' | 'reserved' | 'submitted' | 'confirmed',
-  Template<ConversionInput>
->
+/**
+ * The steps that are one journal each. Reserve and submit are two
+ * journals that are one step: see reservedAndSubmitted.
+ */
+type Steps = Record<'locked' | 'confirmed', Template<ConversionInput>>
 
 const STEPS: Record<ConversionDirection, Steps> = {
-  mint: {
-    locked: mintLocked,
-    reserved: mintReserved,
-    submitted: mintSubmitted,
-    confirmed: mintConfirmed,
-  },
-  burn: {
-    locked: burnLocked,
-    reserved: burnReserved,
-    submitted: burnSubmitted,
-    confirmed: burnConfirmed,
-  },
+  mint: { locked: mintLocked, confirmed: mintConfirmed },
+  burn: { locked: burnLocked, confirmed: burnConfirmed },
 }
 
 const inputOf = (conversion: Conversion): ConversionInput => ({
@@ -74,12 +64,30 @@ const inputOf = (conversion: Conversion): ConversionInput => ({
 
 /**
  * The journals of reserve and submit, in the order they are posted.
- * Always posted together, in one transaction.
+ * Always posted together, in one transaction. A mint takes them from
+ * mintAccepted, the one way the ledger posts them, so its reserve is
+ * never posted without its submit.
  */
-export function reservedAndSubmitted(conversion: Conversion): Journal[] {
-  const steps = STEPS[conversion.direction]
+export function reservedAndSubmitted(
+  conversion: Conversion
+): readonly Journal[] {
   const input = inputOf(conversion)
-  return [steps.reserved(input), steps.submitted(input)]
+  return conversion.direction === 'mint'
+    ? mintAccepted(input)
+    : [burnReserved(input), burnSubmitted(input)]
+}
+
+/**
+ * The journals that undo reservedAndSubmitted, the submit first. Posted
+ * together, in one transaction, as the two they undo were.
+ */
+function reservedAndSubmittedReverted(
+  conversion: Conversion
+): readonly Journal[] {
+  const input = inputOf(conversion)
+  return conversion.direction === 'mint'
+    ? mintAccepted.revert(input)
+    : [burnSubmitted.revert(input), burnReserved.revert(input)]
 }
 
 /**
@@ -93,13 +101,12 @@ async function fail(
   detail: Record<string, unknown> = {}
 ) {
   conversionMachine.assertTransition(conversion.state, 'failed')
-  const steps = STEPS[conversion.direction]
-  const input = inputOf(conversion)
+  const unlock = STEPS[conversion.direction].locked.revert(inputOf(conversion))
   const undo =
     conversion.state === 'submitted'
-      ? [steps.submitted, steps.reserved, steps.locked]
-      : [steps.locked]
-  for (const step of undo) await post(tx, step.revert(input))
+      ? [...reservedAndSubmittedReverted(conversion), unlock]
+      : [unlock]
+  for (const journal of undo) await post(tx, journal)
 
   await tx
     .update(conversions)
@@ -111,7 +118,7 @@ async function fail(
     from: conversion.state,
     to: 'failed',
     reason,
-    detail: { ...detail, reverted: undo.map((step) => step.kind) },
+    detail: { ...detail, reverted: undo.map((journal) => journal.kind) },
     actor: SYSTEM,
   })
   await writeAudit(tx, {

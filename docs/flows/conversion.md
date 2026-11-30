@@ -54,6 +54,12 @@ closes that gap. Until the issuer accepts, the dollars stay locked,
 where the customer sees them. A burn has no such gap, and follows the
 same rule so the two directions read the same.
 
+A mint takes the two journals from `mintAccepted` in
+`src/domain/ledger/templates/conversion.ts`, and a failure on chain
+undoes them with `mintAccepted.revert`, so no code posts one without
+the other. `reservedAndSubmitted` in `src/server/conversions/progress.ts`
+is where the flow picks them.
+
 What the customer sees at each commit, in cents of dollars and ACUSD
 taken one to one, is never less than they are owed:
 
