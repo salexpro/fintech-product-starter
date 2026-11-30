@@ -8,8 +8,12 @@ import type {
 } from '~domain/compliance/screening'
 import type { Json } from '~domain/shared/json'
 import type { Tx } from '~server/db/client'
+import { withDeadline } from '~server/providers/deadline'
 import { classifyProviderError } from '~server/providers/errors'
-import { screeningProvider } from '~server/providers/screening'
+import {
+  SCREENING_PROVIDER_DEADLINE_MS,
+  screeningProvider,
+} from '~server/providers/screening'
 
 import {
   latestHoldOf,
@@ -43,24 +47,31 @@ type ProviderFinding = {
 }
 
 /**
- * Asks the provider about a request. A failure worth another try is
- * thrown on. One that will not change is a finding of its own,
- * SCREENING_CHECK_FAILED: nothing was screened.
+ * Asks the provider about a request, for at most
+ * SCREENING_PROVIDER_DEADLINE_MS. A failure worth another try, a
+ * timeout among them, is thrown on. One that will not change is a
+ * finding of its own, SCREENING_CHECK_FAILED: nothing was screened.
  */
 async function askProvider(
   request: ScreeningRequest
 ): Promise<ProviderFinding> {
   let verdict
   try {
-    verdict = await screeningProvider.get().screen({
-      key: screeningProviderKey(request.subject),
-      subject: request.subject,
-      customerId: request.customerId,
-      direction: request.direction,
-      asset: request.asset,
-      amount: request.amount,
-      counterparty: request.counterparty,
-    })
+    verdict = await withDeadline(
+      'screening',
+      SCREENING_PROVIDER_DEADLINE_MS,
+      (signal) =>
+        screeningProvider.get().screen({
+          key: screeningProviderKey(request.subject),
+          subject: request.subject,
+          customerId: request.customerId,
+          direction: request.direction,
+          asset: request.asset,
+          amount: request.amount,
+          counterparty: request.counterparty,
+          signal,
+        })
+    )
   } catch (error) {
     const failure = classifyProviderError(error)
     if (failure.retryable) throw error
@@ -110,7 +121,9 @@ async function askProvider(
  * When the provider cannot answer:
  *
  * - A failure worth another try (an outage, a timeout, anything it did
- *   not recognise) is thrown, whether or not a house rule applies. The
+ *   not recognise) is thrown, whether or not a house rule applies. A
+ *   provider that has not answered after SCREENING_PROVIDER_DEADLINE_MS
+ *   has timed out, so it never holds the transaction open. The
  *   caller's transaction rolls back and its outbox event is retried. A
  *   movement is never passed or held unscreened because the provider
  *   was down.

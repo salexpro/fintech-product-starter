@@ -594,6 +594,32 @@ describe('when the provider cannot answer', () => {
     expect(await holdsOf(request)).toEqual([])
   })
 
+  it('gives up on a provider that hangs, and lets go of the subject', async () => {
+    let signal: AbortSignal | undefined
+    screeningProvider.override({
+      screen: vi.fn<ScreeningPort['screen']>((request) => {
+        signal = request.signal
+        // Never answers, and does not listen to the signal either
+        return new Promise(() => {})
+      }),
+    })
+    const request = requestOf({ amount: 50_000_00n })
+
+    const error = await screenIt(request).catch((caught: unknown) => caught)
+
+    expect(error).toBeInstanceOf(ProviderError)
+    expect(error).toMatchObject({ code: 'PROVIDER_TIMEOUT', retryable: true })
+    expect(isRetryable(error)).toBe(true)
+    expect(signal?.aborted).toBe(true)
+    expect(await holdsOf(request)).toEqual([])
+    // The transaction ended with the call, so the next attempt for the
+    // subject does not wait behind it
+    screeningProvider.override(undefined)
+    expect(holdOf(await screenIt(request)).reason).toBe(
+      'SCREENING_AMOUNT_LIMIT'
+    )
+  })
+
   it('screens the same subject once the provider is back', async () => {
     const request = requestOf({ amount: 18_66n })
     screeningProvider.override(

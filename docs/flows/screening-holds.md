@@ -167,10 +167,14 @@ not answer.**
   movement over the review limit is not held for the limit alone while
   the provider is down: it waits for the provider like any other. The
   caller's transaction rolls back, and the outbox runs its event again
-  later, with a growing wait.
-  After the last attempt the event is dead and the transfer stays
-  where it was, visible to an operator. See
+  later, with a growing wait. After the last attempt the event is dead
+  and the transfer stays where it was, visible to an operator. See
   [the runbook](../runbooks/stuck-background-work.md).
+- A provider that does not answer within five seconds
+  (`SCREENING_PROVIDER_DEADLINE_MS`) has timed out, which is the first
+  kind of failure. The call runs in the caller's transaction with the
+  subject locked, so the deadline keeps a hung provider from holding
+  them open.
 - A failure that will not change (the provider says it will never
   screen this request) opens a hold with the reason
   `SCREENING_CHECK_FAILED`, also over the review limit. A person

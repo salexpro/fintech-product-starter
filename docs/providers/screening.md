@@ -105,6 +105,14 @@ does with it:
 Either way the movement is not cleared. A withdrawal is never passed
 unscreened because the provider was down.
 
+**The check waits at most five seconds**, `SCREENING_PROVIDER_DEADLINE_MS`
+in the port. The call is made in the flow's transaction, with the
+subject locked, so a provider that hangs must not hold them open. At
+the deadline the request's `signal` is aborted, the wait ends even if
+the adapter ignores it, and the call counts as a retryable
+`PROVIDER_TIMEOUT`. The provider may have taken the call all the same:
+the retry sends the same key and gets that first answer.
+
 ## Adding a real adapter
 
 The steps are in [the providers guide](README.md). For this kind:
@@ -116,3 +124,5 @@ The steps are in [the providers guide](README.md). For this kind:
    entry, a score. No credentials, and nothing a customer should see.
 4. Map an outage or a timeout to a retryable `ProviderError`, and a
    request the vendor refuses for good to one that is not retryable.
+5. Hand `request.signal` to the vendor request, so it stops when the
+   app stops waiting.

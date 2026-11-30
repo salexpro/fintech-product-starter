@@ -19,6 +19,15 @@ import type { Json } from '~domain/shared/json'
  * docs/providers/screening.md.
  */
 
+/**
+ * How long the app waits for the provider to screen one movement. The
+ * call is made in the transaction of the flow that asks, with the
+ * subject locked, so a provider that hangs must not hold them open.
+ * Past this the call counts as a timeout, which is retried like an
+ * outage.
+ */
+export const SCREENING_PROVIDER_DEADLINE_MS = 5_000
+
 /** One movement, as it is handed to the provider. */
 export interface ScreeningProviderRequest {
   /**
@@ -35,6 +44,11 @@ export interface ScreeningProviderRequest {
   amount: bigint
   /** The other side, with its whole reference. Null when there is none. */
   counterparty: { kind: CounterpartyKind; reference: string } | null
+  /**
+   * Aborted when the app stops waiting, at
+   * SCREENING_PROVIDER_DEADLINE_MS. Hand it to the vendor request.
+   */
+  signal?: AbortSignal
 }
 
 /** What the provider says about one movement. */
@@ -57,7 +71,8 @@ export interface ScreeningPort {
   /**
    * Screens one movement. Throws ProviderError when the provider could
    * not answer: retryable for an outage or a timeout, not retryable
-   * for a request it will never accept.
+   * for a request it will never accept. The app waits for it at most
+   * SCREENING_PROVIDER_DEADLINE_MS.
    */
   screen(request: ScreeningProviderRequest): Promise<ScreeningVerdict>
 }
