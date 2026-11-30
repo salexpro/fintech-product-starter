@@ -92,6 +92,20 @@
       "when": 1795996308086,
       "tag": "0012_outbox_started_at",
       "breakpoints": true
+    },
+    {
+      "idx": 13,
+      "version": "7",
+      "when": 1796008422123,
+      "tag": "0013_state_transitions",
+      "breakpoints": true
+    },
+    {
+      "idx": 14,
+      "version": "7",
+      "when": 1796008426335,
+      "tag": "0014_state_transitions_guards",
+      "breakpoints": true
     }
   ]
 }
