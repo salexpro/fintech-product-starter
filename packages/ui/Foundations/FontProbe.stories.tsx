@@ -26,7 +26,9 @@ html { --probe-2: "matched"; }
 :root, :host { --probe-4: "matched"; }
 @layer probe { html, :host { --probe-5: "matched"; } }
 @layer probe { html { --probe-6: "matched"; } }
-@layer probe { html, :host { font-style: italic; } }
+html::before { content: "html::before, the font of html itself: Hamburgefonstiv 0123456789"; display: block; font-size: 20px; }
+body::before { content: "body::before, the font of body itself: Hamburgefonstiv 0123456789"; display: block; font-size: 20px; }
+#storybook-root::before { content: "#storybook-root::before: Hamburgefonstiv 0123456789"; display: block; font-size: 20px; }
 .marker::after { font-family: monospace; }
 .m1::after { content: var(--probe-1, "NOT matched"); }
 .m2::after { content: var(--probe-2, "NOT matched"); }
@@ -89,6 +91,45 @@ export const Probe: Story = {
       </p>
       <p style={{ fontSize: 20, margin: '6px 0' }}>
         O inherited, no family set here: Hamburgefonstiv 0123456789
+      </p>
+      <p
+        style={{
+          fontSize: 20,
+          margin: '6px 0',
+          fontFamily: 'var(--default-font-family)',
+        }}
+      >
+        R var(--default-font-family) alone: Hamburgefonstiv 0123456789
+      </p>
+      <p
+        style={{
+          fontSize: 20,
+          margin: '6px 0',
+          fontFamily:
+            'var(--default-font-family, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", "Noto Sans", Arial, sans-serif, "Apple Color Emoji", "Segoe UI Emoji", "Segoe UI Symbol", "Noto Color Emoji")',
+        }}
+      >
+        S the declaration of the reset, inline: Hamburgefonstiv 0123456789
+      </p>
+      <p
+        style={{
+          fontSize: 20,
+          margin: '6px 0',
+          fontFamily:
+            '-apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", "Noto Sans", Arial, sans-serif, "Apple Color Emoji", "Segoe UI Emoji", "Segoe UI Symbol", "Noto Color Emoji"',
+        }}
+      >
+        T the fallback list of the reset alone: Hamburgefonstiv 0123456789
+      </p>
+      <p
+        style={{
+          fontSize: 20,
+          margin: '6px 0',
+          fontFamily:
+            'var(--font-geist-sans, "Geist Variable"), ui-sans-serif, system-ui, sans-serif',
+        }}
+      >
+        U the value of the variable, inline: Hamburgefonstiv 0123456789
       </p>
       <button type="button" style={{ fontSize: 20 }}>
         P a button, inherited: Hamburgefonstiv 0123456789

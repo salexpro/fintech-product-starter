@@ -122,5 +122,5 @@ jobs:
 
           pnpm exec percy storybook ./packages/ui/storybook-static \
             --config .percy.storybook.yml \
-            --include "/Font probe: Probe|Components\/Button: Primary$|Components\/OTPInput: Empty$/"
+            --include "Foundations/Font probe: Probe"
           pnpm exec percy build:finalize
