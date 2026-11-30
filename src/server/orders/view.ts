@@ -39,7 +39,9 @@ export function orderView(order: Order) {
     displayState: orderDisplayState({ state: order.state, cancelRequested }),
     group: orderGroupOf(order.state),
     reasonCode: order.reasonCode,
-    reason: orderReasonCopy(order.reasonCode),
+    reason: orderReasonCopy(order.reasonCode, {
+      filled: order.filledQuantity > 0n,
+    }),
     cancelRequested,
     expiresAt: order.expiresAt?.toISOString() ?? null,
     createdAt: order.createdAt.toISOString(),

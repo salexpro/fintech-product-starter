@@ -201,6 +201,36 @@ describe('order reasons and error codes', () => {
     }
   })
 
+  it('never say nothing filled of an order that filled in part', () => {
+    expect(orderReasonCopy('TIME_EXPIRED')).toBe(
+      'The order reached the end of its time without filling.'
+    )
+    expect(orderReasonCopy('TIME_EXPIRED', { filled: true })).toBe(
+      'The order reached the end of its time. The part that filled stands, and the rest did not fill.'
+    )
+    expect(orderReasonCopy('MARKET_TIME_ENDED')).toBe(
+      'The order did not fill within 15 minutes, so it was cancelled.'
+    )
+    expect(orderReasonCopy('MARKET_TIME_ENDED', { filled: true })).toBe(
+      'The order was still open 15 minutes after it was placed, so the rest of it was cancelled.'
+    )
+    expect(orderReasonCopy('CANCELLED_BY_CUSTOMER', { filled: true })).toBe(
+      'You cancelled this order after part of it filled.'
+    )
+    for (const reason of Object.values(ORDER_REASONS)) {
+      expect(orderReasonCopy(reason, { filled: true })).not.toMatch(
+        /without filling|nothing filled/
+      )
+    }
+  })
+
+  it('never say an order that went to the broker was not placed', () => {
+    // A move the broker refused is shown under "Order placed"
+    for (const reason of Object.values(ORDER_REASONS)) {
+      expect(orderReasonCopy(reason)).not.toMatch(/not placed/)
+    }
+  })
+
   it('have a sentence each, and a fallback for a code of a provider', () => {
     for (const reason of Object.values(ORDER_REASONS)) {
       expect(orderReasonCopy(reason)).toMatch(/\.$/)

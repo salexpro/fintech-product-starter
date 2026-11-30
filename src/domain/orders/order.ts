@@ -179,21 +179,50 @@ export const ORDER_REASONS = {
 } as const
 export type OrderReason = (typeof ORDER_REASONS)[keyof typeof ORDER_REASONS]
 
-const REASON_COPY: Record<OrderReason, string> = {
-  BROKER_REJECTED: 'The broker did not accept this order.',
-  PRICE_MOVED:
-    'The price moved too far before the order could fill, so it was not placed.',
-  CANCELLED_BY_CUSTOMER: 'You cancelled this order.',
-  TIME_EXPIRED: 'The order reached the end of its time without filling.',
-  MARKET_TIME_ENDED: `The order was still open ${MARKET_ORDER_LIFETIME_MS / 60_000} minutes after it was placed, so the rest of it was cancelled.`,
+const MARKET_MINUTES = MARKET_ORDER_LIFETIME_MS / 60_000
+
+/**
+ * The sentence for each reason, with nothing filled and with a part
+ * filled, so the reason never contradicts the fills shown under it.
+ * A rejection never has fills: the broker refuses an order whole.
+ */
+const REASON_COPY: Record<OrderReason, { none: string; part: string }> = {
+  BROKER_REJECTED: {
+    none: 'The broker did not accept this order.',
+    part: 'The broker did not accept this order.',
+  },
+  PRICE_MOVED: {
+    none: 'The price moved too far before the order could fill, so the broker turned it down.',
+    part: 'The price moved too far before the order could fill, so the broker turned it down.',
+  },
+  CANCELLED_BY_CUSTOMER: {
+    none: 'You cancelled this order.',
+    part: 'You cancelled this order after part of it filled.',
+  },
+  TIME_EXPIRED: {
+    none: 'The order reached the end of its time without filling.',
+    part: 'The order reached the end of its time. The part that filled stands, and the rest did not fill.',
+  },
+  MARKET_TIME_ENDED: {
+    none: `The order did not fill within ${MARKET_MINUTES} minutes, so it was cancelled.`,
+    part: `The order was still open ${MARKET_MINUTES} minutes after it was placed, so the rest of it was cancelled.`,
+  },
 }
 
-/** A sentence for a reason code. Never the code itself. */
-export function orderReasonCopy(reason: string | null): string | null {
+/**
+ * A sentence for a reason code. Never the code itself. `filled` says
+ * whether part of the order filled before it ended.
+ */
+export function orderReasonCopy(
+  reason: string | null,
+  { filled = false }: { filled?: boolean } = {}
+): string | null {
   if (reason === null) return null
-  return Object.hasOwn(REASON_COPY, reason)
-    ? REASON_COPY[reason as OrderReason]
-    : 'The order could not be completed.'
+  if (!Object.hasOwn(REASON_COPY, reason)) {
+    return 'The order could not be completed.'
+  }
+  const copy = REASON_COPY[reason as OrderReason]
+  return filled ? copy.part : copy.none
 }
 
 /** The codes the API answers with when it refuses something about an order. */

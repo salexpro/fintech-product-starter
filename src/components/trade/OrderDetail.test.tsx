@@ -10,7 +10,7 @@ import {
 } from '~domain/orders/order'
 
 import { OrderDetail, orderSteps, orderTitle } from './OrderDetail'
-import { orderPill } from './order-status'
+import { orderPill, orderStatusText } from './order-status'
 import { orderQueryOptions } from './queries'
 import type { ApiOrder, ApiOrderFill, ApiTimelineEntry } from './types'
 
@@ -113,6 +113,39 @@ describe('the status of an order', () => {
     )
   })
 
+  it('says what is true of the fills in every state', () => {
+    expect(orderStatusText(order())).toBe('Open. Nothing has filled yet.')
+    expect(
+      orderStatusText(
+        order({
+          state: 'partially_filled',
+          displayState: 'partially_filled',
+          filledQuantity: '0.885000',
+        })
+      )
+    ).toBe('Part of it has filled. The rest is still open at the broker.')
+    expect(
+      orderStatusText(
+        order({ displayState: 'cancelling', cancelRequested: true })
+      )
+    ).toBe('Asked to cancel. The broker may still fill some of it first.')
+    expect(
+      orderStatusText(
+        order({ state: 'filled', displayState: 'filled', group: 'done' })
+      )
+    ).toBe('Filled in full.')
+    expect(
+      orderStatusText(
+        order({
+          state: 'expired',
+          displayState: 'expired',
+          group: 'closed',
+          reason: 'From the server.',
+        })
+      )
+    ).toBe('From the server.')
+  })
+
   it('adds the fill still to come while the order is open, and only then', () => {
     expect(orderSteps(order(), [placedStep]).at(-1)).toMatchObject({
       title: 'Filled',
@@ -129,9 +162,7 @@ describe('OrderDetail', () => {
     renderDetail({ order: order() })
     expect(screen.getByRole('heading', { name: 'Buy ACME' })).toBeVisible()
     expect(screen.getByText('Open', { selector: '*' })).toBeVisible()
-    expect(
-      screen.getByText('Open. It stays open until the broker reports a fill.')
-    ).toBeVisible()
+    expect(screen.getByText('Open. Nothing has filled yet.')).toBeVisible()
     expect(screen.getByRole('button', { name: 'Cancel order' })).toBeEnabled()
     expect(screen.queryByRole('table')).toBeNull()
 
@@ -187,7 +218,9 @@ describe('OrderDetail', () => {
       order: order({ displayState: 'cancelling', cancelRequested: true }),
     })
     expect(
-      screen.getByText('Asked to cancel. The broker may still fill it first.')
+      screen.getByText(
+        'Asked to cancel. The broker may still fill some of it first.'
+      )
     ).toBeVisible()
     expect(screen.queryByRole('button', { name: 'Cancel order' })).toBeNull()
   })
@@ -219,8 +252,6 @@ describe('OrderDetail', () => {
       ).toBe(true)
     )
     // The order on screen is still the one the server last sent
-    expect(
-      screen.getByText('Open. It stays open until the broker reports a fill.')
-    ).toBeVisible()
+    expect(screen.getByText('Open. Nothing has filled yet.')).toBeVisible()
   })
 })

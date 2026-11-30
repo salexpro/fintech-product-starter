@@ -27,7 +27,7 @@ import { createIdempotencyKeys } from '~lib/api/idempotency'
 import { writePolicy } from '~lib/api/query-policy'
 import { sendWrite } from '~lib/api/write'
 
-import { orderPill } from './order-status'
+import { orderPill, orderStatusText } from './order-status'
 import { ORDERS_LIST_KEY, orderQueryOptions } from './queries'
 import type { ApiOrder, ApiOrderFill, ApiTimelineEntry } from './types'
 
@@ -184,16 +184,7 @@ export function OrderSummary({
             <CardTitle as="h2">{orderTitle(order)}</CardTitle>
             <StatusPill status={pill.status} label={pill.label} />
           </div>
-          <CardDescription>
-            {open
-              ? order.cancelRequested
-                ? 'Asked to cancel. The broker may still fill it first.'
-                : 'Open. It stays open until the broker reports a fill.'
-              : (order.reason ??
-                (order.state === 'filled'
-                  ? 'Filled in full.'
-                  : 'This order has ended.'))}
-          </CardDescription>
+          <CardDescription>{orderStatusText(order)}</CardDescription>
         </CardHeader>
         <InfoList>
           <InfoRow
