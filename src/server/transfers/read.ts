@@ -1,0 +1,243 @@
+import 'server-only'
+
+import { and, desc, eq, sql } from 'drizzle-orm'
+
+import { getAsset } from '~domain/money/assets'
+import { formatDecimal } from '~domain/money/decimal'
+import type { TimelineEntry } from '~domain/shared/timeline'
+import {
+  displayStateOf,
+  isFinalDisplayState,
+  type TransferDisplayState,
+} from '~domain/transfers/display'
+import {
+  failureCodeOf,
+  type TransferFailureCode,
+} from '~domain/transfers/failure'
+import {
+  findFundingSource,
+  type FundingSource,
+} from '~domain/transfers/funding-sources'
+import { isClosedState, isInFlightState } from '~domain/transfers/states'
+import {
+  describeTransferMove,
+  toneOfLatestStep,
+} from '~domain/transfers/timeline'
+import {
+  TRANSFER_AGGREGATE,
+  type TransferKind,
+  type TransferRail,
+} from '~domain/transfers/transfer'
+import type { Executor, Tx } from '~server/db/client'
+import { transfers } from '~server/db/schema'
+import { timelineOf } from '~server/transitions/record'
+import { toTimeline } from '~server/transitions/timeline'
+
+import type { Transfer } from './moves'
+
+/**
+ * A transfer as its customer may see it. The state is the one made for
+ * people, and the stored reason code is reduced to a public failure
+ * code. The product's own state, the reason, the provider's reference
+ * and the count of checks stay on the server.
+ */
+export interface TransferView {
+  id: string
+  kind: TransferKind
+  rail: TransferRail
+  asset: {
+    code: string
+    name: string
+    kind: 'fiat' | 'stablecoin' | 'equity'
+    scale: number
+  }
+  /** A decimal string with every decimal of the asset. */
+  amount: string
+  state: TransferDisplayState
+  /** Whether the customer has their answer. */
+  final: boolean
+  failureCode: TransferFailureCode | null
+  fundingSource: FundingSource | null
+  createdAt: string
+  completedAt: string | null
+}
+
+export function transferView(transfer: Transfer): TransferView {
+  const asset = getAsset(transfer.asset)
+  const state = displayStateOf(transfer)
+  const source = transfer.fundingSourceId
+    ? findFundingSource(transfer.fundingSourceId)
+    : null
+  return {
+    id: transfer.id,
+    kind: transfer.kind,
+    rail: transfer.rail,
+    asset: {
+      code: asset.code,
+      name: asset.name,
+      kind: asset.kind,
+      scale: asset.scale,
+    },
+    amount: formatDecimal(transfer.amount, asset.scale),
+    state,
+    final: isFinalDisplayState(state),
+    failureCode: failureCodeOf(transfer),
+    // Field by field: only what a customer is shown of the account
+    fundingSource: source
+      ? {
+          id: source.id,
+          label: source.label,
+          bankName: source.bankName,
+          accountEnding: source.accountEnding,
+        }
+      : null,
+    createdAt: transfer.createdAt.toISOString(),
+    completedAt: transfer.completedAt?.toISOString() ?? null,
+  }
+}
+
+/**
+ * Whether background work can still move the transfer by itself. A
+ * read route kicks a run of it while this holds (ADR 0007). A held or
+ * parked transfer waits for a person, and a kick would do nothing.
+ */
+export function isMovingByItself(transfer: Transfer): boolean {
+  return isInFlightState(transfer.kind, transfer.state)
+}
+
+/** One transfer of a customer, or null. Another customer's is null too. */
+export async function transferOfCustomer(
+  db: Executor,
+  customerId: string,
+  transferId: string
+): Promise<Transfer | null> {
+  const [row] = await db
+    .select()
+    .from(transfers)
+    .where(
+      and(eq(transfers.id, transferId), eq(transfers.customerId, customerId))
+    )
+  return row ?? null
+}
+
+/** Where a page of the list ended: the time and id of its last row. */
+interface Cursor {
+  createdAt: Date
+  id: string
+}
+
+const UUID = /^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/
+
+/** A cursor as the API hands it out: opaque, and safe in a URL. */
+export function encodeCursor(cursor: Cursor): string {
+  return Buffer.from(
+    JSON.stringify([cursor.createdAt.toISOString(), cursor.id])
+  ).toString('base64url')
+}
+
+/** Reads a cursor back, or returns null for anything this did not write. */
+export function decodeCursor(text: string): Cursor | null {
+  try {
+    const parsed: unknown = JSON.parse(
+      Buffer.from(text, 'base64url').toString('utf8')
+    )
+    if (!Array.isArray(parsed) || parsed.length !== 2) return null
+    const [at, id] = parsed as unknown[]
+    if (typeof at !== 'string' || typeof id !== 'string') return null
+    const createdAt = new Date(at)
+    if (Number.isNaN(createdAt.getTime()) || !UUID.test(id)) return null
+    return { createdAt, id }
+  } catch {
+    return null
+  }
+}
+
+export interface TransferPage {
+  transfers: Transfer[]
+  /** Pass it back to get the next page. Null on the last one. */
+  nextCursor: string | null
+}
+
+/**
+ * A customer's transfers, newest first, a page at a time. A page
+ * starts after the row its cursor names, so a transfer made while
+ * someone pages through the list never shifts a row onto two pages.
+ */
+export async function listTransfers(
+  db: Executor,
+  customerId: string,
+  options: { limit: number; after?: Cursor | null }
+): Promise<TransferPage> {
+  const { limit, after } = options
+  const rows = await db
+    .select()
+    .from(transfers)
+    .where(
+      and(
+        eq(transfers.customerId, customerId),
+        after
+          ? sql`(${transfers.createdAt}, ${transfers.id}) < (${after.createdAt.toISOString()}::timestamptz, ${after.id}::uuid)`
+          : undefined
+      )
+    )
+    .orderBy(desc(transfers.createdAt), desc(transfers.id))
+    // One more than asked for, to learn whether there is a next page
+    .limit(limit + 1)
+
+  const page = rows.slice(0, limit)
+  const last = page.at(-1)
+  return {
+    transfers: page,
+    nextCursor:
+      rows.length > limit && last
+        ? encodeCursor({ createdAt: last.createdAt, id: last.id })
+        : null,
+  }
+}
+
+/**
+ * The story of a transfer for its customer: the moves in the
+ * transitions log that the flow has words for, oldest first. The last
+ * one shown is marked as under way, or as waiting for someone, while
+ * the transfer is not final.
+ */
+export async function transferTimeline(
+  db: Executor,
+  transfer: Transfer
+): Promise<TimelineEntry[]> {
+  const transitions = await timelineOf(db, TRANSFER_AGGREGATE, transfer.id)
+  const describe = (transition: (typeof transitions)[number]) =>
+    describeTransferMove({
+      kind: transfer.kind,
+      rail: transfer.rail,
+      toState: transition.toState,
+      reason: transition.reason,
+    })
+  const latest = transitions.findLast(
+    (transition) => describe(transition) !== null
+  )
+  const shown = displayStateOf(transfer)
+
+  return toTimeline(transitions, (transition) => {
+    const described = describe(transition)
+    if (described === null || transition.id !== latest?.id) return described
+    return toneOfLatestStep(described, shown)
+  })
+}
+
+/**
+ * Whether a transfer has ended without happening: failed, rejected or
+ * returned. The check a route gives defineRoute, so a replay of the
+ * request that made the transfer answers 409 and never the stored
+ * "created" (ADR 0005).
+ */
+export async function isTransferClosed(
+  tx: Tx,
+  transferId: string
+): Promise<boolean> {
+  const [row] = await tx
+    .select({ state: transfers.state })
+    .from(transfers)
+    .where(eq(transfers.id, transferId))
+  return row ? isClosedState(row.state) : false
+}

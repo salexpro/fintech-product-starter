@@ -1497,7 +1497,8 @@
               "IDENTITY_NOT_VERIFIED",
               "SECOND_FACTOR_REQUIRED",
               "CUSTOMER_CLOSED",
-              "ROLE_CHANGE_OWN_ADMIN"
+              "ROLE_CHANGE_OWN_ADMIN",
+              "INSUFFICIENT_FUNDS"
             ],
             "description": "Stable and machine readable. Branch on this."
           },

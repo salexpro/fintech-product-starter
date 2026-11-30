@@ -1,6 +1,7 @@
 import 'server-only'
 
 import type { Db } from '~server/db/client'
+import { registerTransferSweepers } from '~server/transfers/sweepers'
 
 export interface SweepContext {
   /**
@@ -105,3 +106,6 @@ export function createSweeperRegistry(): SweeperRegistry {
  * There are none yet. They arrive with the flows.
  */
 export const sweepers = createSweeperRegistry()
+
+// Deposits and withdrawals: src/server/transfers/sweepers.ts
+registerTransferSweepers(sweepers)

@@ -1,6 +1,7 @@
 import 'server-only'
 
 import type { Tx } from '~server/db/client'
+import { registerTransferHandlers } from '~server/transfers/handlers'
 
 /** An event as its handler sees it. */
 export interface OutboxEvent {
@@ -62,3 +63,6 @@ export const outboxHandlers = createHandlerRegistry().register(
   'example.noop',
   async () => {}
 )
+
+// Deposits and withdrawals: src/server/transfers/handlers.ts
+registerTransferHandlers(outboxHandlers)

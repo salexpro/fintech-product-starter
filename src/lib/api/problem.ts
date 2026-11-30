@@ -2,6 +2,7 @@ import { CUSTOMER_STATUS_ERROR_CODES } from '~domain/customers/status-change'
 import { INELIGIBLE_REASONS } from '~domain/eligibility/capabilities'
 import { IDEMPOTENCY_ERROR_CODES } from '~domain/idempotency/outcome'
 import { STEP_UP_ERROR_CODES } from '~domain/step-up/policy'
+import { TRANSFER_ERROR_CODES } from '~domain/transfers/transfer'
 
 /**
  * How the API reports an error: a problem document (RFC 9457) with one
@@ -53,6 +54,7 @@ export const PROBLEM_CODES = [
   ...INELIGIBLE_REASONS,
   ...Object.values(CUSTOMER_STATUS_ERROR_CODES),
   'ROLE_CHANGE_OWN_ADMIN',
+  ...Object.values(TRANSFER_ERROR_CODES),
 ] as const
 export type ProblemCode = (typeof PROBLEM_CODES)[number]
 
