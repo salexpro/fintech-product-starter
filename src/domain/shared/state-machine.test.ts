@@ -225,6 +225,77 @@ describe('a definition that contradicts itself', () => {
   })
 })
 
+describe('a typo in a definition', () => {
+  // The states come from `states` alone. A name that is not among them
+  // is an error for the compiler, and still an error when it runs.
+  const states = ['pending', 'settled', 'failed'] as const
+
+  it('is flagged in the initial state', () => {
+    expect(() =>
+      defineStateMachine({
+        states,
+        // @ts-expect-error pendng is not one of the states
+        initial: 'pendng',
+        transitions: { pending: ['settled', 'failed'] },
+        terminal: ['settled', 'failed'],
+      })
+    ).toThrow(/initial state pendng is not listed/)
+  })
+
+  it('is flagged in the target of a move', () => {
+    expect(() =>
+      defineStateMachine({
+        states,
+        initial: 'pending',
+        // @ts-expect-error setled is not one of the states
+        transitions: { pending: ['setled', 'failed'] },
+        terminal: ['settled', 'failed'],
+      })
+    ).toThrow(/pending leads to setled/)
+  })
+
+  it('is flagged in the state a move starts at', () => {
+    expect(() =>
+      defineStateMachine({
+        states,
+        initial: 'pending',
+        transitions: {
+          pending: ['settled', 'failed'],
+          // @ts-expect-error faild is not one of the states
+          faild: ['pending'],
+        },
+        terminal: ['settled', 'failed'],
+      })
+    ).toThrow(/transitions start at faild/)
+  })
+
+  it('is flagged in a terminal state', () => {
+    expect(() =>
+      defineStateMachine({
+        states,
+        initial: 'pending',
+        transitions: { pending: ['settled', 'failed'] },
+        // @ts-expect-error faild is not one of the states
+        terminal: ['settled', 'faild'],
+      })
+    ).toThrow(/terminal state faild is not listed/)
+  })
+
+  it('leaves the states of a sound machine as narrow as they were written', () => {
+    const machine = defineStateMachine({
+      states,
+      initial: 'pending',
+      transitions: { pending: ['settled', 'failed'] },
+      terminal: ['settled', 'failed'],
+    })
+    // @ts-expect-error refunded is not a state of this machine
+    expect(machine.canTransition('pending', 'refunded')).toBe(false)
+    const next: readonly ('pending' | 'settled' | 'failed')[] =
+      machine.next('pending')
+    expect(next).toEqual(['settled', 'failed'])
+  })
+})
+
 /**
  * A random machine that is sound by construction: states s0..sN, the
  * last `ends` of them terminal. The live states form a chain from s0,

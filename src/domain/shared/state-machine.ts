@@ -40,20 +40,25 @@ export class StateMachineDefinitionError extends Error {
   override name = 'StateMachineDefinitionError'
 }
 
+/**
+ * The states are read from `states` and from nowhere else. The other
+ * three fields are checked against that list, so a typo in one of them
+ * is an error for the compiler and does not quietly add a state.
+ */
 export interface StateMachineDefinition<State extends string> {
   /** What the machine is for, such as `transfer`. Shown in errors. */
   name?: string
   /** Every state, each once. */
   states: readonly State[]
   /** The state a new record starts in. */
-  initial: State
+  initial: NoInfer<State>
   /**
    * The allowed moves: for each state, the states it can go to next. A
    * state that stays where it is on some event lists itself.
    */
-  transitions: { readonly [From in State]?: readonly State[] }
+  transitions: NoInfer<{ readonly [From in State]?: readonly State[] }>
   /** The states a record never leaves. They have no moves. */
-  terminal: readonly State[]
+  terminal: readonly NoInfer<State>[]
 }
 
 export interface StateMachine<State extends string> {
