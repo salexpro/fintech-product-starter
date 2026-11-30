@@ -51,10 +51,8 @@ export interface TimelineDescription {
    * such as `in_review` for a held withdrawal or `failed` for a refused
    * one. Never the state the product keeps, which can say more than a
    * customer should read (`held`, `parked`, `rejected`).
-   *
-   * Optional only while the flows adopt it. It becomes required next.
    */
-  state?: string
+  state: string
   title: string
   description?: string
   tone: TimelineTone

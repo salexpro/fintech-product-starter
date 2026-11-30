@@ -47,8 +47,7 @@ export function toTimeline(
     return [
       {
         id: String(transition.id),
-        // The fallback goes once every flow gives its public state
-        state: described.state ?? transition.toState,
+        state: described.state,
         at: transition.createdAt.toISOString(),
         title: described.title,
         ...(described.description
