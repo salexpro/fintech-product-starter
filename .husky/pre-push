@@ -1,1 +1,3 @@
-node scripts/leak-scan.mjs
+# Git passes the remote's name as $1 and lists the refs being pushed on
+# stdin, which the scan reads to check exactly what the push publishes
+node scripts/leak-scan.mjs --pre-push "$1"

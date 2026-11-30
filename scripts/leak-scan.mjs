@@ -1,11 +1,25 @@
 #!/usr/bin/env node
-// Leak scan: fails when tracked files, file names, commit messages or author
-// emails contain a term from a private denylist, or when a binary asset
-// changed without being approved in assets.lock.json.
+// Leak scan: fails when anything a push would publish contains a term from a
+// private denylist, or when a binary changed without being approved in
+// assets.lock.json.
+//
+// It reads git objects and never the files on disk, so it checks what is
+// committed and not the working copy. For the commits it scans, it checks:
+//   - each commit object: the message, the author and the committer
+//   - each annotated tag object: its name, the tagger and the message
+//   - each path a commit adds or changes, and each path in the tip tree
+//   - the whole content of the blobs those paths point to. The blob of a
+//     symlink is its target. A binary is also read as latin1, UTF-8 and
+//     UTF-16 text, which finds plain-text metadata but not text inside
+//     compressed data
+//   - the names of the refs being pushed
+// Object ids, timestamps and signatures are left out. They are not text and
+// would only add chance matches.
 //
 // The denylist is never committed. It comes from, in order:
 //   1. the LEAK_DENYLIST environment variable (CI secret, one term per line)
-//   2. the file in LEAK_DENYLIST_FILE
+//   2. the file in LEAK_DENYLIST_FILE. When it is set, the default file is
+//      never read
 //   3. ~/.config/leak-scan/denylist.txt
 // Without a denylist the scan fails closed.
 //
@@ -20,30 +34,72 @@
 // match at each line).
 //
 // Reports name the rule number and the location only, never the matched
-// text, because CI logs of a public repo are public. A path that itself
-// matches a rule is shown as [redacted <hash>] instead.
+// text, because CI logs of a public repo are public. A path or ref name that
+// itself matches a rule is shown as [redacted <hash>] instead.
 //
 // Usage:
-//   node scripts/leak-scan.mjs                 scan tracked files + unpushed commits
-//   node scripts/leak-scan.mjs --range A..B    scan tracked files + commits in range
-//   node scripts/leak-scan.mjs --history       scan tracked files + every commit
-//   node scripts/leak-scan.mjs --approve-assets  record current binary hashes
-import { execFileSync } from 'node:child_process'
+//   node scripts/leak-scan.mjs --pre-push <remote>
+//     What .husky/pre-push runs. Git writes one line per ref to the hook's
+//     stdin: <local ref> <local sha> <remote ref> <remote sha>. A new ref is
+//     scanned from <local sha> down to what the tracking refs of <remote>
+//     hold. An update also stops at <remote sha>. A deletion publishes
+//     nothing and is skipped.
+//   node scripts/leak-scan.mjs --range A..B [--ref <name>]...
+//     The commits in A..B, the tree of B and the ref names given (CI)
+//   node scripts/leak-scan.mjs --history
+//     Every object reachable from any ref, and every ref name
+//   node scripts/leak-scan.mjs
+//     HEAD and the commits that are on no remote. The working copy is not
+//     scanned, so commit first.
+//   node scripts/leak-scan.mjs --approve-assets
+//     Records each binary in the index, with its hash, in assets.lock.json
+//
+// Binaries cannot be read like text, so each one needs a person's review,
+// recorded in assets.lock.json:
+//   - In every mode, each binary in a tip tree must be in that tip's lock
+//     with its hash. In --history the tip is HEAD.
+//   - With --pre-push, --range and no argument, each binary a scanned commit
+//     adds or changes must also be in a lock with the same path and hash:
+//     the lock of that commit or of a tip. A commit without a lock is older
+//     than the gate and is skipped.
+//   - --history does not gate older binaries. History still holds images
+//     from before the gate that went public long ago, and every commit since
+//     was gated when it was pushed. They are still read as text.
+import { spawnSync } from 'node:child_process'
 import { createHash } from 'node:crypto'
 import { existsSync, readFileSync, writeFileSync } from 'node:fs'
 import { homedir } from 'node:os'
 import { join } from 'node:path'
 
 const ASSETS_LOCK = 'assets.lock.json'
+// Regular files, and symlinks, whose blob is the link target
+const FILE_MODES = ['100644', '100755']
+const BLOB_MODES = [...FILE_MODES, '120000']
+
 const args = process.argv.slice(2)
 const flag = (name) => args.includes(name)
 const option = (name) => {
   const i = args.indexOf(name)
   return i >= 0 ? args[i + 1] : undefined
 }
+const options = (name) =>
+  args.flatMap((arg, i) => (arg === name && args[i + 1] ? [args[i + 1]] : []))
 
-const git = (...cmd) =>
-  execFileSync('git', cmd, { encoding: 'utf8', maxBuffer: 256 * 1024 * 1024 })
+// Runs git and returns its output as a Buffer. Any failure stops the scan.
+const git = (cmd, input = '') => {
+  const result = spawnSync('git', cmd, { input, maxBuffer: 1024 ** 3 })
+  if (result.error) throw result.error
+  if (result.status !== 0)
+    throw new Error(`git ${cmd[0]} failed: ${result.stderr.toString().trim()}`)
+  return result.stdout
+}
+const gitLines = (cmd, input) =>
+  git(cmd, input).toString('utf8').split('\n').filter(Boolean)
+const exists = (name) =>
+  spawnSync('git', ['cat-file', '-e', name], { stdio: 'ignore' }).status === 0
+
+const isZero = (sha) => /^0+$/.test(sha)
+const short = (sha) => sha.slice(0, 10)
 
 const loadDenylist = () => {
   if (process.env.LEAK_DENYLIST?.trim()) return process.env.LEAK_DENYLIST
@@ -85,7 +141,128 @@ const isBinary = (buf) => buf.subarray(0, 8000).includes(0)
 
 const sha256 = (buf) => createHash('sha256').update(buf).digest('hex')
 
+// Reads objects through one git cat-file --batch. Each one comes back as a
+// header, <id> <type> <size>, and then exactly <size> bytes, so nothing an
+// object holds can pass for a separator. A name git cannot find comes back
+// with the type "missing".
+const readObjects = (names) => {
+  if (!names.length) return []
+  const out = git(['cat-file', '--batch'], `${names.join('\n')}\n`)
+  let at = 0
+  return names.map((name) => {
+    const eol = out.indexOf(10, at)
+    const [id, type, size] = out.toString('latin1', at, eol).split(' ')
+    at = eol + 1
+    if (type === 'missing') return { name, type }
+    const body = out.subarray(at, at + Number(size))
+    at += Number(size) + 1
+    return { name, id, type, body }
+  })
+}
+
+// Header lines of a commit or tag that hold object ids or signatures
+const NOT_TEXT = ['tree', 'parent', 'object', 'gpgsig', 'gpgsig-sha256']
+const SIGNATURE =
+  /-----BEGIN [A-Z ]*SIGNATURE-----[\s\S]*?-----END [A-Z ]*SIGNATURE-----/g
+
+// The parts of a commit or tag object that a person wrote: names, emails,
+// the tag name and the message
+const writtenParts = (raw) => {
+  const end = raw.indexOf('\n\n')
+  const headers = end === -1 ? raw : raw.slice(0, end)
+  const message = end === -1 ? '' : raw.slice(end + 2)
+  const kept = []
+  let skip = false
+  for (const line of headers.split('\n')) {
+    // A line that starts with a space continues the header above it
+    if (!line.startsWith(' ')) skip = NOT_TEXT.includes(line.split(' ')[0])
+    if (!skip) kept.push(line.replace(/ \d+ [+-]\d{4}$/, ''))
+  }
+  return `${kept.join('\n')}\n\n${message}`.replace(SIGNATURE, '')
+}
+
+// What to scan: the commits reachable from positives and not from
+// negatives, the trees of the tips and the names of the refs
+const fromPrePush = () => {
+  const remote = option('--pre-push')
+  const target = { positives: [], negatives: [], tips: [], refs: [] }
+  for (const line of readFileSync(0, 'utf8').split('\n')) {
+    if (!line.trim()) continue
+    const [, localSha, remoteRef, remoteSha] = line.trim().split(' ')
+    if (!remoteSha) throw new Error('unexpected line on stdin')
+    // A deletion publishes nothing
+    if (isZero(localSha)) continue
+    target.positives.push(localSha)
+    target.tips.push(localSha)
+    target.refs.push(remoteRef)
+    // What the remote has already is public. After a forced push from
+    // elsewhere it may be missing here, and then more is scanned, not less.
+    if (!isZero(remoteSha) && exists(remoteSha))
+      target.negatives.push(remoteSha)
+  }
+  if (remote && gitLines(['remote']).includes(remote))
+    target.negatives.push(`--remotes=${remote}`)
+  return { ...target, gate: true }
+}
+
+const fromRange = () => {
+  const [base, tip, ...rest] = (option('--range') ?? '').split('..')
+  if (!base || !tip || rest.length) throw new Error('--range needs A..B')
+  for (const rev of [base, tip])
+    if (!exists(`${rev}^{commit}`))
+      throw new Error(`${rev} of --range is not a commit here`)
+  return {
+    positives: [tip],
+    negatives: [base],
+    tips: [tip],
+    refs: options('--ref'),
+    gate: true,
+  }
+}
+
+const fromHistory = () => ({
+  positives: ['--all'],
+  negatives: [],
+  tips: ['HEAD'],
+  refs: gitLines(['for-each-ref', '--format=%(refname)']),
+  gate: false,
+})
+
+const unpushed = () => ({
+  positives: ['HEAD'],
+  negatives: ['--remotes'],
+  tips: ['HEAD'],
+  refs: [],
+  gate: true,
+})
+
+const approveAssets = () => {
+  const entries = git(['ls-files', '-s', '-z'])
+    .toString('utf8')
+    .split('\0')
+    .filter(Boolean)
+    .map((entry) => {
+      const tab = entry.indexOf('\t')
+      const [mode, id] = entry.slice(0, tab).split(' ')
+      return { mode, id, path: entry.slice(tab + 1) }
+    })
+    .filter(({ mode }) => FILE_MODES.includes(mode))
+  const blobs = readObjects(entries.map(({ id }) => id))
+  const lock = {}
+  entries.forEach(({ path }, i) => {
+    if (isBinary(blobs[i].body)) lock[path] = sha256(blobs[i].body)
+  })
+  const sorted = Object.fromEntries(Object.entries(lock).sort())
+  writeFileSync(ASSETS_LOCK, `${JSON.stringify(sorted, null, 2)}\n`)
+  console.log(
+    `leak-scan: recorded ${Object.keys(sorted).length} binary assets from the index`
+  )
+}
+
 const main = () => {
+  process.chdir(git(['rev-parse', '--show-toplevel']).toString('utf8').trim())
+  if (flag('--approve-assets')) return approveAssets()
+
   const denylist = loadDenylist()
   if (!denylist) {
     console.error(
@@ -96,10 +273,12 @@ const main = () => {
   const rules = compileRules(denylist)
   const findings = []
   // The rules that match a text, each with the line of its first match
-  const matches = (text) => {
+  const matches = (text, { normalised = true } = {}) => {
     const texts = [text]
-    const normalised = normalise(text)
-    if (normalised !== text) texts.push(normalised)
+    if (normalised) {
+      const plain = normalise(text)
+      if (plain !== text) texts.push(plain)
+    }
     const hits = []
     rules.forEach((rule, i) => {
       for (const t of texts) {
@@ -122,63 +301,170 @@ const main = () => {
     for (const { rule } of matches(text)) report(rule, where)
   }
 
-  // Tracked files: names and contents. A text file is tested whole, so a
-  // term wrapped across lines still matches.
-  const files = git('ls-files', '-z').split('\0').filter(Boolean)
-  const lock = existsSync(ASSETS_LOCK)
-    ? JSON.parse(readFileSync(ASSETS_LOCK, 'utf8'))
-    : {}
-  const binaries = {}
-  for (const file of files) {
-    check(file, `path ${safe(file)}`)
-    if (!existsSync(file)) continue
-    const buf = readFileSync(file)
-    if (isBinary(buf)) {
-      binaries[file] = sha256(buf)
+  const target = flag('--pre-push')
+    ? fromPrePush()
+    : flag('--range')
+      ? fromRange()
+      : flag('--history')
+        ? fromHistory()
+        : unpushed()
+  const walk = [...target.positives, '--not', ...target.negatives]
+  const tips = [
+    ...new Set(
+      readObjects(target.tips.map((tip) => `${tip}^{commit}`))
+        .filter(({ type }) => type === 'commit')
+        .map(({ id }) => id)
+    ),
+  ]
+
+  for (const ref of target.refs) check(ref, `ref ${safe(ref)}`)
+
+  // The paths each commit adds or changes. A merge is compared with each of
+  // its parents, so whatever it brings in is listed.
+  const commits = target.positives.length ? gitLines(['rev-list', ...walk]) : []
+  const origins = new Map() // blob id -> the path and commit it was seen at
+  const added = [] // the regular files that the commits add or change
+  const paths = new Set()
+  const checkPath = (path, commit) => {
+    if (paths.has(path)) return
+    paths.add(path)
+    check(path, `path ${safe(path)} in commit ${short(commit)}`)
+  }
+  const diff = commits.length
+    ? git(
+        [
+          'diff-tree',
+          '--stdin',
+          '-r',
+          '-m',
+          '--root',
+          '--raw',
+          '-z',
+          '--no-abbrev',
+          '--no-renames',
+        ],
+        `${commits.join('\n')}\n`
+      )
+    : Buffer.alloc(0)
+  const tokens = diff.toString('utf8').split('\0')
+  let commit = ''
+  for (let i = 0; i < tokens.length; i++) {
+    if (!tokens[i]) continue
+    // A commit id, then one entry per change:
+    // :<old mode> <new mode> <old id> <new id> <status>, then the path
+    if (!tokens[i].startsWith(':')) {
+      commit = tokens[i].trim()
       continue
     }
-    for (const { rule, line } of matches(buf.toString('utf8')))
-      report(rule, `${safe(file)}:${line}`)
+    const [, mode, , id] = tokens[i].slice(1).split(' ')
+    const path = tokens[++i]
+    // A deleted path was public already, or is checked where it was added
+    if (isZero(mode)) continue
+    checkPath(path, commit)
+    if (BLOB_MODES.includes(mode) && !origins.has(id))
+      origins.set(id, { path, commit })
+    if (FILE_MODES.includes(mode)) added.push({ commit, path, id })
   }
 
-  if (flag('--approve-assets')) {
-    const sorted = Object.fromEntries(Object.entries(binaries).sort())
-    writeFileSync(ASSETS_LOCK, `${JSON.stringify(sorted, null, 2)}\n`)
-    console.log(
-      `leak-scan: recorded ${Object.keys(sorted).length} binary assets`
-    )
-  } else {
-    for (const [file, hash] of Object.entries(binaries)) {
-      if (lock[file] !== hash)
-        findings.push(
-          `unapproved binary ${safe(file)} (review it, then run pnpm leak-scan --approve-assets)`
-        )
+  // The tip trees, whole, so that a term added to the denylist later is
+  // found in files that did not change
+  const tipFiles = []
+  for (const tip of tips) {
+    const tree = git(['ls-tree', '-r', '-z', '--full-tree', tip])
+    for (const entry of tree.toString('utf8').split('\0')) {
+      if (!entry) continue
+      const tab = entry.indexOf('\t')
+      const [mode, , id] = entry.slice(0, tab).split(' ')
+      const path = entry.slice(tab + 1)
+      checkPath(path, tip)
+      if (BLOB_MODES.includes(mode) && !origins.has(id))
+        origins.set(id, { path, commit: tip })
+      if (FILE_MODES.includes(mode)) tipFiles.push({ tip, path, id })
     }
   }
 
-  // Commits: messages, author and committer names and emails
-  const range = flag('--history')
-    ? ['--all']
-    : option('--range')
-      ? [option('--range')]
-      : ['HEAD', '--not', '--remotes']
-  const log = git(
-    'log',
-    ...range,
-    '--format=%H%x1f%an%x1f%ae%x1f%cn%x1f%ce%x1f%B%x1e'
+  // Every object the push would send, and the blobs of the tip trees
+  const ids = new Set(
+    target.positives.length
+      ? gitLines(['rev-list', '--objects', '--no-object-names', ...walk])
+      : []
   )
-  for (const record of log.split('\x1e')) {
-    const [sha, ...fields] = record.trim().split('\x1f')
-    if (!sha) continue
-    check(fields.join('\n'), `commit ${sha.slice(0, 10)}`)
+  for (const id of origins.keys()) ids.add(id)
+  const binaries = new Map() // blob id -> sha256 of its content
+  let blobs = 0
+  for (const { name, id, type, body } of readObjects([...ids])) {
+    if (type === 'missing') throw new Error(`object ${short(name)} is missing`)
+    if (type === 'commit' || type === 'tag')
+      check(writtenParts(body.toString('utf8')), `${type} ${short(id)}`)
+    if (type !== 'blob') continue
+    blobs++
+    const origin = origins.get(id)
+    const where = (line) =>
+      origin
+        ? `${safe(origin.path)}${line ? `:${line}` : ''} in commit ${short(origin.commit)}`
+        : `blob ${short(id)}`
+    if (isBinary(body)) {
+      binaries.set(id, sha256(body))
+      // As it is: binary data is not text, and NFKC would only add chance
+      // matches
+      for (const encoding of ['latin1', 'utf8', 'utf16le'])
+        for (const { rule } of matches(body.toString(encoding), {
+          normalised: false,
+        }))
+          report(rule, where())
+    } else {
+      for (const { rule, line } of matches(body.toString('utf8')))
+        report(rule, where(line))
+    }
   }
 
-  if (findings.length) {
-    console.error(`leak-scan: ${findings.length} finding(s)`)
-    for (const f of [...new Set(findings)]) console.error(`  ${f}`)
+  // The binary gate (see the header)
+  const gated = target.gate ? added.filter(({ id }) => binaries.has(id)) : []
+  const lockNames = [
+    ...new Set([...tips, ...gated.map(({ commit }) => commit)]),
+  ]
+  const locks = new Map(
+    readObjects(lockNames.map((name) => `${name}:${ASSETS_LOCK}`)).map(
+      ({ type, body }, i) => [
+        lockNames[i],
+        type === 'blob' ? JSON.parse(body.toString('utf8')) : null,
+      ]
+    )
+  )
+  const approve = (path, id, where, candidates) => {
+    if (!candidates.some((lock) => lock?.[path] === binaries.get(id)))
+      findings.push(
+        `unapproved binary ${safe(path)} ${where} (review it, then run pnpm leak-scan --approve-assets)`
+      )
+  }
+  const atTips = new Set()
+  for (const { tip, path, id } of tipFiles) {
+    if (!binaries.has(id)) continue
+    atTips.add(`${path}\0${id}`)
+    approve(path, id, `at ${short(tip)}`, [locks.get(tip)])
+  }
+  const tipLocks = tips.map((tip) => locks.get(tip))
+  for (const { commit, path, id } of gated) {
+    const own = locks.get(commit)
+    // Checked at the tip already, or older than the gate
+    if (atTips.has(`${path}\0${id}`) || own === null) continue
+    approve(path, id, `in commit ${short(commit)}`, [own, ...tipLocks])
+  }
+
+  const unique = [...new Set(findings)]
+  if (unique.length) {
+    console.error(`leak-scan: ${unique.length} finding(s)`)
+    for (const finding of unique) console.error(`  ${finding}`)
     process.exit(1)
   }
-  console.log(`leak-scan: clean (${files.length} files, ${rules.length} rules)`)
+  console.log(
+    `leak-scan: clean (${commits.length} commits, ${blobs} blobs, ${paths.size} paths, ${rules.length} rules)`
+  )
 }
 
-main()
+try {
+  main()
+} catch (error) {
+  console.error(`leak-scan: ${error.message}. Failing closed.`)
+  process.exit(2)
+}
