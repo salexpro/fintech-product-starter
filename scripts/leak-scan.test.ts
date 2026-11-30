@@ -583,6 +583,24 @@ describe('leak scan', () => {
       )
     })
 
+    it('reads UTF-16 text in either byte order, at an even or odd offset', () => {
+      const little = Buffer.from('quokka', 'utf16le')
+      const big = Buffer.from(little).swap16()
+      const odd = Buffer.from([0x41])
+      const files = {
+        // PDF document information: big-endian after a byte order mark
+        'big.pdf': Buffer.concat([image(), Buffer.from([0xfe, 0xff]), big]),
+        'odd-little.bin': Buffer.concat([image(), odd, little]),
+        'odd-big.bin': Buffer.concat([image(), odd, big]),
+      }
+      write(files)
+      approve()
+      const sha = commit('feat: add documents')
+      const { output } = scan()
+      for (const file of Object.keys(files))
+        expect(output).toContain(`rule #2 in ${file} in commit ${short(sha)}`)
+    })
+
     describe('--approve-assets', () => {
       const HASH = '[0-9a-f]{64}'
       const approveNow = () => {

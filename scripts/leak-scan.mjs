@@ -9,9 +9,10 @@
 //   - each annotated tag object: its name, the tagger and the message
 //   - each path a commit adds or changes, and each path in the tip tree
 //   - the whole content of the blobs those paths point to. The blob of a
-//     symlink is its target. A binary is also read as latin1, UTF-8 and
-//     UTF-16 text, which finds plain-text metadata but not text inside
-//     compressed data
+//     symlink is its target. A binary is also read as text six ways:
+//     latin1, UTF-8, and UTF-16 in both byte orders from an even and from
+//     an odd offset. That finds plain-text metadata, such as the UTF-16
+//     document information of a PDF, but not text inside compressed data
 //   - the names of the refs being pushed
 // Object ids, timestamps and signatures are left out. They are not text and
 // would only add chance matches.
@@ -230,6 +231,20 @@ const compileRules = (text) =>
 const lineOf = (text, index) => text.slice(0, index).split('\n').length
 
 const isBinary = (buf) => buf.subarray(0, 8000).includes(0)
+
+// The ways a binary is read as text: latin1, UTF-8, and UTF-16 in both byte
+// orders, from an even and from an odd offset
+const binaryTexts = (buf) => {
+  const texts = [buf.toString('latin1'), buf.toString('utf8')]
+  for (const offset of [0, 1]) {
+    const pairs = buf.subarray(offset, offset + ((buf.length - offset) & ~1))
+    texts.push(
+      pairs.toString('utf16le'),
+      Buffer.from(pairs).swap16().toString('utf16le')
+    )
+  }
+  return texts
+}
 
 const sha256 = (buf) => createHash('sha256').update(buf).digest('hex')
 
@@ -540,10 +555,8 @@ const main = () => {
       binaries.set(id, sha256(body))
       // As it is: binary data is not text, and NFKC would only add chance
       // matches
-      for (const encoding of ['latin1', 'utf8', 'utf16le'])
-        for (const { rule } of matches(body.toString(encoding), {
-          normalised: false,
-        }))
+      for (const text of binaryTexts(body))
+        for (const { rule } of matches(text, { normalised: false }))
           report(rule, where())
     } else {
       for (const { rule, line } of matches(body.toString('utf8')))
