@@ -2,8 +2,11 @@ name: Security
 
 on:
   pull_request:
+  # Every branch and tag. CI runs once a push is public, so it finds what
+  # got past the pre-push hook but cannot stop it. The hook is the gate.
   push:
-    branches: [main]
+    branches: ['**']
+    tags: ['**']
   schedule:
     # Weekly full-history scan
     - cron: '17 3 * * 1'
@@ -15,6 +18,9 @@ permissions:
 jobs:
   leak-scan:
     name: Leak scan
+    # Deleting a branch or tag publishes nothing and leaves nothing to check
+    # out
+    if: github.event_name != 'push' || !github.event.deleted
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -27,18 +33,34 @@ jobs:
 
       # The denylist lives in a repository secret and never in the repo. The
       # scan fails closed when it is missing (for example on fork PRs).
+      #
+      # A pull request scans its own commits. A push scans what it added:
+      # from the old tip when this clone has it, or else from the default
+      # branch (a new branch or tag, or a forced push). A new or forced push
+      # to the default branch, the weekly run and a manual run scan the
+      # whole history.
       - name: Scan
         env:
           LEAK_DENYLIST: ${{ secrets.LEAK_DENYLIST }}
           EVENT: ${{ github.event_name }}
           PR_BASE: ${{ github.event.pull_request.base.sha }}
-          PUSH_BASE: ${{ github.event.before }}
+          PR_HEAD: ${{ github.event.pull_request.head.sha }}
+          BEFORE: ${{ github.event.before }}
+          AFTER: ${{ github.event.after }}
+          REF: ${{ github.ref }}
+          DEFAULT_BRANCH: ${{ github.event.repository.default_branch }}
         run: |
           case "$EVENT" in
-            pull_request) node scripts/leak-scan.mjs --range "$PR_BASE..HEAD" ;;
+            pull_request)
+              node scripts/leak-scan.mjs --range "$PR_BASE..$PR_HEAD" ;;
             push)
-              if [ -n "$PUSH_BASE" ] && ! printf '%s' "$PUSH_BASE" | grep -qE '^0+$'; then
-                node scripts/leak-scan.mjs --range "$PUSH_BASE..HEAD"
+              # The tag object holds the tag's message, so scan the ref
+              tip="$AFTER"
+              case "$REF" in refs/tags/*) tip="$REF" ;; esac
+              if git cat-file -e "$BEFORE^{commit}" 2>/dev/null; then
+                node scripts/leak-scan.mjs --range "$BEFORE..$tip" --ref "$REF"
+              elif [ "$REF" != "refs/heads/$DEFAULT_BRANCH" ]; then
+                node scripts/leak-scan.mjs --range "origin/$DEFAULT_BRANCH..$tip" --ref "$REF"
               else
                 node scripts/leak-scan.mjs --history
               fi ;;
@@ -47,6 +69,9 @@ jobs:
 
   gitleaks:
     name: Secret scan
+    # On the triggers it had before: pull requests, pushes to main, the
+    # weekly run and manual runs
+    if: github.event_name != 'push' || github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
