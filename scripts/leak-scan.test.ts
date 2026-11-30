@@ -46,6 +46,14 @@ const git = (...args: string[]) => {
   return result.stdout.toString().trim()
 }
 
+// git with input on stdin
+const gitIn = (input: string, ...args: string[]) => {
+  const result = run('git', args, input)
+  if (result.status !== 0)
+    throw new Error(`git ${args[0]} failed: ${result.stderr}`)
+  return result.stdout.toString().trim()
+}
+
 const write = (files: Files) => {
   for (const [path, content] of Object.entries(files)) {
     const file = join(repo, path)
@@ -469,30 +477,107 @@ describe('leak scan', () => {
     expect(scan(['--history']).output).toContain(`rule #2 in tag ${short(tag)}`)
   })
 
-  it('leaves a signature block out, but not text after a lone BEGIN line', () => {
-    commit('docs: add a readme', { 'README.md': 'Hello\n' })
-    // Base64 in a real signature can spell a short term by chance
-    const signed = [
-      'Release',
-      '',
-      '-----BEGIN SSH SIGNATURE-----',
-      'quokka',
-      '-----END SSH SIGNATURE-----',
-    ].join('\n')
-    git('tag', '-a', 'v1.0.0', '-m', signed)
-    git(
-      'tag',
-      '-a',
-      'v2.0.0',
-      '-m',
-      'Release\n\n-----BEGIN SSH SIGNATURE-----\nquokka'
-    )
-    const [one, two] = ['v1.0.0', 'v2.0.0'].map((tag) =>
-      git('rev-parse', `refs/tags/${tag}`)
-    )
-    const { output } = scan(['--history'])
-    expect(output).not.toContain(`tag ${short(one)}`)
-    expect(output).toContain(`rule #2 in tag ${short(two)}`)
+  describe('signatures', () => {
+    const block = (kind: string, body: string) =>
+      [`-----BEGIN ${kind}-----`, body, `-----END ${kind}-----`].join('\n')
+    const stamp = 'Test <test@example.com> 1700000000 +0000'
+
+    // A tag object as git writes it: headers, the message, then the
+    // signature at the end
+    const tagObject = (name: string, target: string, body: string) => {
+      const sha = gitIn(
+        [
+          `object ${target}`,
+          'type commit',
+          `tag ${name}`,
+          `tagger ${stamp}`,
+          '',
+          body,
+        ].join('\n'),
+        'mktag'
+      )
+      git('update-ref', `refs/tags/${name}`, sha)
+      return sha
+    }
+
+    it('scans a block that only looks like a signature in a commit message', () => {
+      const shas = ['SIGNED MESSAGE', 'PGP SIGNATURE'].map((kind) =>
+        commit(`docs: add notes\n\n${block(kind, 'quokka')}\n`)
+      )
+      const { output } = scan()
+      for (const sha of shas)
+        expect(output).toContain(`rule #2 in commit ${short(sha)}`)
+    })
+
+    it('leaves out the signature at the end of a tag, and scans the rest', () => {
+      const head = commit('docs: add a readme', { 'README.md': 'Hello\n' })
+      // Base64 in a real signature can spell a short term by chance
+      const signed = tagObject(
+        'v1.0.0',
+        head,
+        `Release\n${block('PGP SIGNATURE', 'quokka')}\n`
+      )
+      const message = tagObject(
+        'v1.1.0',
+        head,
+        `Release for the zebra crossing\n${block('SSH SIGNATURE', 'AAAA')}\n`
+      )
+      // Only the last block is the signature. One before it is text.
+      const earlier = tagObject(
+        'v1.2.0',
+        head,
+        [
+          'Release',
+          block('PGP SIGNATURE', 'quokka'),
+          'More notes',
+          block('PGP SIGNATURE', 'AAAA'),
+          '',
+        ].join('\n')
+      )
+      const { output } = scan(['--history'])
+      expect(output).not.toContain(`tag ${short(signed)}`)
+      expect(output).toContain(`rule #1 in tag ${short(message)}`)
+      expect(output).toContain(`rule #2 in tag ${short(earlier)}`)
+    })
+
+    it('leaves out the signature of a tag a merge commit holds', () => {
+      const head = commit('docs: add a readme', { 'README.md': 'Hello\n' })
+      const embedded = [
+        `object ${head}`,
+        'type commit',
+        'tag v0.9.0',
+        `tagger ${stamp}`,
+        '',
+        'Notes for the zebra crossing',
+        block('PGP SIGNATURE', 'quokka'),
+      ]
+      const merge = gitIn(
+        [
+          `tree ${git('rev-parse', 'HEAD^{tree}')}`,
+          `parent ${head}`,
+          `author ${stamp}`,
+          `committer ${stamp}`,
+          `mergetag ${embedded[0]}`,
+          ...embedded
+            .slice(1)
+            .join('\n')
+            .split('\n')
+            .map((line) => ` ${line}`),
+          '',
+          'Merge tag v0.9.0',
+          '',
+        ].join('\n'),
+        'hash-object',
+        '-t',
+        'commit',
+        '-w',
+        '--stdin'
+      )
+      git('update-ref', 'refs/heads/main', merge)
+      const { output } = scan()
+      expect(output).toContain(`rule #1 in commit ${short(merge)}`)
+      expect(output).not.toContain(`rule #2 in commit ${short(merge)}`)
+    })
   })
 
   it('checks the name of a pushed ref and keeps it out of the output', () => {
@@ -983,7 +1068,7 @@ describe('leak scan', () => {
       expect(ms).toBeLessThan(4000)
     }, 30_000)
 
-    it('leaves out signatures in linear time', () => {
+    it('reads many signature lines in a commit or a tag in linear time', () => {
       const message = join(root, 'message.txt')
       writeFileSync(
         message,
@@ -992,7 +1077,8 @@ describe('leak scan', () => {
       write({ 'README.md': 'Hello\n' })
       git('add', '-A')
       git('commit', '-q', '--cleanup=verbatim', '-F', message)
-      const { status, ms } = timed()
+      git('tag', '-a', '--cleanup=verbatim', 'v1.0.0', '-F', message)
+      const { status, ms } = timed(['--history'])
       expect(status).toBe(0)
       expect(ms).toBeLessThan(4000)
     }, 30_000)

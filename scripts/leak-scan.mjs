@@ -19,8 +19,12 @@
 //     an odd offset. That finds plain-text metadata, such as the UTF-16
 //     document information of a PDF, but not text inside compressed data
 //   - the names of the refs being pushed
-// Object ids, timestamps and signatures are left out. They are not text and
-// would only add chance matches.
+// Object ids, timestamps and signatures are left out, since they are not
+// text and would only add chance matches. A signature is left out only
+// where git puts one: a commit's in its gpgsig header, and a tag's at the
+// end of its body, from the last line that starts one (also for a signed
+// tag that a merge holds in its mergetag header). A block in a message
+// that only looks like a signature is read as text.
 //
 // The denylist is never committed. It comes from, in order:
 //   1. the LEAK_DENYLIST environment variable (CI secret, one term per line)
@@ -422,42 +426,65 @@ const commitsOf = (revs) => [
   ),
 ]
 
-// Header lines of a commit or tag that hold object ids or signatures
+// Header lines of a commit or tag that hold object ids or signatures. A
+// commit keeps its signature in gpgsig, so its message holds none.
 const NOT_TEXT = ['tree', 'parent', 'object', 'gpgsig', 'gpgsig-sha256']
-const BEGIN = /-----BEGIN (?:[A-Z ]{0,40}SIGNATURE|SIGNED MESSAGE)-----/g
-const END = /-----END (?:[A-Z ]{0,40}SIGNATURE|SIGNED MESSAGE)-----/g
 
-// The text without its signature blocks: from a BEGIN line to the next END
-// line. A BEGIN with no END after it ends the search, so many BEGIN lines
-// cost one pass, not one pass each.
-const withoutSignatures = (text) => {
-  let kept = ''
-  let at = 0
-  BEGIN.lastIndex = 0
-  for (let begin = BEGIN.exec(text); begin; begin = BEGIN.exec(text)) {
-    END.lastIndex = BEGIN.lastIndex
-    if (!END.exec(text)) break
-    kept += text.slice(at, begin.index)
-    at = END.lastIndex
-    BEGIN.lastIndex = at
+// The lines git starts a signature with
+const SIGNATURE_STARTS = [
+  '-----BEGIN PGP SIGNATURE-----',
+  '-----BEGIN PGP MESSAGE-----',
+  '-----BEGIN SSH SIGNATURE-----',
+  '-----BEGIN SIGNED MESSAGE-----',
+]
+
+// The body of a tag without its signature. Git appends the signature to
+// the body and takes the last line that starts one as its start, so only
+// that block, to the end, is left out. A block earlier in the body is
+// text. lastIndexOf keeps it to one pass.
+const withoutTagSignature = (body) => {
+  let start = -1
+  for (const marker of SIGNATURE_STARTS) {
+    const after = body.lastIndexOf(`\n${marker}`)
+    if (after !== -1) start = Math.max(start, after + 1)
+    else if (body.startsWith(marker)) start = Math.max(start, 0)
   }
-  return kept + text.slice(at)
+  return start === -1 ? body : body.slice(0, start)
 }
 
+const withoutTime = (line) => line.replace(/ \d+ [+-]\d{4}$/, '')
+
 // The parts of a commit or tag object that a person wrote: names, emails,
-// the tag name and the message
-const writtenParts = (raw) => {
+// the tag name and the message. A tag loses the signature at its end. A
+// merge of a signed tag holds that tag in its mergetag header, which is
+// read the same way.
+const writtenParts = (raw, type) => {
   const end = raw.indexOf('\n\n')
   const headers = end === -1 ? raw : raw.slice(0, end)
   const message = end === -1 ? '' : raw.slice(end + 2)
   const kept = []
   let skip = false
+  let mergetag = null
+  const closeMergetag = () => {
+    if (mergetag) kept.push(writtenParts(mergetag.join('\n'), 'tag'))
+    mergetag = null
+  }
   for (const line of headers.split('\n')) {
     // A line that starts with a space continues the header above it
-    if (!line.startsWith(' ')) skip = NOT_TEXT.includes(line.split(' ')[0])
-    if (!skip) kept.push(line.replace(/ \d+ [+-]\d{4}$/, ''))
+    if (line.startsWith(' ')) {
+      if (mergetag) mergetag.push(line.slice(1))
+      else if (!skip) kept.push(withoutTime(line))
+      continue
+    }
+    closeMergetag()
+    const key = line.split(' ')[0]
+    skip = NOT_TEXT.includes(key)
+    if (key === 'mergetag') mergetag = [line.slice(key.length + 1)]
+    else if (!skip) kept.push(withoutTime(line))
   }
-  return withoutSignatures(`${kept.join('\n')}\n\n${message}`)
+  closeMergetag()
+  const body = type === 'tag' ? withoutTagSignature(message) : message
+  return `${kept.join('\n')}\n\n${body}`
 }
 
 // What to scan: the commits reachable from positives and not from
@@ -734,7 +761,7 @@ const main = () => {
   for (const { name, id, type, body } of readObjects([...ids])) {
     if (type === 'missing') fail(`object ${short(name)} is missing`)
     if (type === 'commit' || type === 'tag')
-      check(writtenParts(body.toString('utf8')), `${type} ${short(id)}`)
+      check(writtenParts(body.toString('utf8'), type), `${type} ${short(id)}`)
     if (type !== 'blob') continue
     blobs++
     const origin = origins.get(id)
