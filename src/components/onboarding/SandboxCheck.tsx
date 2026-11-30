@@ -1,6 +1,7 @@
 'use client'
 
 import { useMutation, useQueryClient } from '@tanstack/react-query'
+import { CircleAlert } from 'lucide-react'
 import Link from 'next/link'
 import { useRouter } from 'next/navigation'
 import { useEffect, useId, useState } from 'react'
@@ -182,12 +183,13 @@ export function SandboxCheck({
             ))}
           </RadioCardGroup>
           {unpicked && (
+            // Drawn as a field's error is
             <p
               id={unpickedId}
-              role="alert"
-              className="text-body-sm text-danger-100"
+              className="flex items-start gap-1 text-caption text-danger-100"
             >
-              Pick how the check ends
+              <CircleAlert aria-hidden className="mt-px size-3.5 shrink-0" />
+              <span role="alert">Pick how the check ends</span>
             </p>
           )}
           {pick.isError && (

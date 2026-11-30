@@ -109,9 +109,9 @@ describe('SandboxCheck', () => {
     )
     const group = screen.getByRole('radiogroup')
     expect(group).toHaveAttribute('aria-invalid', 'true')
-    expect(group.getAttribute('aria-describedby')).toBe(
-      screen.getByRole('alert').id
-    )
+    expect(
+      document.getElementById(group.getAttribute('aria-describedby')!)
+    ).toHaveTextContent('Pick how the check ends')
     expect(fetchMock).not.toHaveBeenCalled()
 
     // Picking clears it

@@ -402,8 +402,8 @@ export function OnboardingForm({
 
       <div className="flex flex-col gap-2">
         {/* Wired as Field wires a select: required, its hint, its error */}
-        <p id={pepLabel} className="inline-flex gap-1 text-label text-fg">
-          Do you hold, or have you held, a senior public office?
+        <p id={pepLabel} className="text-label text-fg">
+          Do you hold, or have you held, a senior public office?{' '}
           <span aria-hidden className="text-danger-100">
             *
           </span>
