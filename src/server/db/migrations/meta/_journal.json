@@ -190,6 +190,20 @@
       "when": 1796064954060,
       "tag": "0026_orders_row_version",
       "breakpoints": true
+    },
+    {
+      "idx": 27,
+      "version": "7",
+      "when": 1796065414407,
+      "tag": "0027_transfers_tables",
+      "breakpoints": true
+    },
+    {
+      "idx": 28,
+      "version": "7",
+      "when": 1796065414961,
+      "tag": "0028_transfers_row_version",
+      "breakpoints": true
     }
   ]
 }
