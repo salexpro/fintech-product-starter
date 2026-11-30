@@ -17,6 +17,7 @@ import {
 import type { TimelineDescription } from '~domain/shared/timeline'
 import { API_ERROR_CODES } from '~lib/api/problem'
 import type { AuthAdapter, AuthUser } from '~server/auth/adapter'
+import { accessOf } from '~server/authz/roles'
 import type { Executor, Tx } from '~server/db/client'
 import { customers, screeningHolds } from '~server/db/schema'
 import type {
@@ -330,8 +331,11 @@ export interface DecideRequest {
  * 1. Lock the row, so two decisions happen one after the other.
  * 2. Compare the version the person looked at. An old copy is 409
  *    STALE_RECORD: reloading shows them what changed.
- * 3. Ask the action gate. A decided hold is 409 HOLD_DECIDED, a hold
- *    about the person's own account is 403 HOLD_OWN_CUSTOMER.
+ * 3. Ask the action gate, with the person's roles read again in this
+ *    transaction: the permission was checked before it began, and a
+ *    role taken away since is seen here. A decided hold is 409
+ *    HOLD_DECIDED, a hold about the person's own account is 403
+ *    HOLD_OWN_CUSTOMER.
  * 4. Decide: the state, the transitions log, an audit row at high
  *    severity and the event for the flow, all in this transaction.
  *
@@ -348,10 +352,12 @@ export async function decideHoldRequest(
     .select({ userId: customers.userId })
     .from(customers)
     .where(eq(customers.id, hold.customerId))
+  const { permissions } = await accessOf(tx, input.viewer.id)
+  const viewer = { id: input.viewer.id, permissions }
   const answer = holdActionGate({
     hold,
-    permissions: input.viewer.permissions,
-    actorId: input.viewer.id,
+    permissions,
+    actorId: viewer.id,
     customerUserId: customer.userId,
   })[input.action]
   if (!answer.allowed) throw refusalOf(answer)
@@ -364,5 +370,5 @@ export async function decideHoldRequest(
     at: input.now,
     requestId: input.requestId,
   })
-  return holdView(tx, { hold: decided, auth: input.auth, viewer: input.viewer })
+  return holdView(tx, { hold: decided, auth: input.auth, viewer })
 }

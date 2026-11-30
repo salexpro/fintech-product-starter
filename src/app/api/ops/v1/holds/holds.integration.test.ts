@@ -12,7 +12,11 @@ import { IDEMPOTENCY_KEY_HEADER } from '~lib/api/idempotency'
 import type { Problem } from '~lib/api/problem'
 import type { components } from '~lib/api/schema.gen'
 import { setRoles } from '~server/authz/roles'
-import { findHold, type ScreeningHold } from '~server/compliance/holds'
+import {
+  findHold,
+  lockHold,
+  type ScreeningHold,
+} from '~server/compliance/holds'
 import { encodeHoldCursor } from '~server/compliance/ops'
 import { customerOfUser } from '~server/customers'
 import { withTx } from '~server/db/client'
@@ -577,6 +581,32 @@ describe('POST /api/ops/v1/holds/{holdId}/reject', () => {
       expect((await problemOf(response)).code).toBe('VALIDATION_FAILED')
     }
     expect((await findHold(t.db, hold.id))?.state).toBe('open')
+  })
+
+  it("looks at the person's roles again once it holds the row", async () => {
+    const reviewer = await person(['ops_reviewer'])
+    const hold = await openTestHold(t)
+
+    // An admin takes the role away while the request waits for the row.
+    // The request passed the check made before its transaction began.
+    let settled = false
+    const { request } = await withTx(t.db, async (tx) => {
+      await lockHold(tx, hold.id)
+      await setRoles(tx, { userId: reviewer.id, roles: [], grantedBy: 'x' })
+      const request = reject(reviewer, hold).finally(() => {
+        settled = true
+      })
+      await new Promise((resolve) => setTimeout(resolve, 300))
+      expect(settled).toBe(false)
+      // In an object, so the transaction does not wait for the request
+      return { request }
+    })
+
+    const response = await request
+    expect(response.status).toBe(403)
+    expect((await problemOf(response)).code).toBe('FORBIDDEN')
+    expect((await findHold(t.db, hold.id))?.state).toBe('open')
+    expect(await eventsOf(hold)).toEqual([])
   })
 
   it('runs a repeated request once', async () => {
