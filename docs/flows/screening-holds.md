@@ -191,9 +191,11 @@ not answer.**
   `SCREENING_CHECK_FAILED`, also over the review limit. A person
   decides in place of the check.
 
-The provider is called under the key `screening:<type>:<id>`, the
-same on every attempt, so a retry after a crash gets the first answer
-and starts no second case on the provider's side.
+The provider is called under the key `screening:<type>:<id>`, made by
+`providerKey` from the step and the subject and never from the event.
+It is the same on every attempt, so a retry after a crash or a
+timeout, or a requeued event, gets the first answer and starts no
+second case on the provider's side.
 
 ### The reasons
 

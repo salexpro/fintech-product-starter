@@ -50,10 +50,12 @@ never called from a route (see [the providers guide](README.md)).
   adds a reason to hold and never replaces screening. When both flag a
   movement, the hold carries the provider's reason, and the rule's
   facts sit next to the provider's finding in its details.
-- **One call per subject.** The key is `screening:<type>:<id>`, the
-  same on every attempt. A handler that runs again after a crash gets
-  the first answer, and no second case is started on the provider's
-  side.
+- **One call per subject.** The key is
+  `providerKey('screening', type, id)`, which is `screening:<type>:<id>`.
+  It names the step and the subject, never the outbox event, so it is
+  the same on every attempt: a handler that runs again after a crash, a
+  requeued event, or a try after a timeout. Each gets the first answer,
+  and no second case is started on the provider's side.
 - **A subject that was held is not sent again.** Once a hold exists
   for a subject, a person's decision is the answer. The hold was opened
   after the provider was asked, so a release never lets an unscreened

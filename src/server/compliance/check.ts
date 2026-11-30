@@ -10,6 +10,7 @@ import type { Json } from '~domain/shared/json'
 import type { Tx } from '~server/db/client'
 import { withDeadline } from '~server/providers/deadline'
 import { classifyProviderError } from '~server/providers/errors'
+import { providerKey } from '~server/providers/key'
 import {
   SCREENING_PROVIDER_DEADLINE_MS,
   screeningProvider,
@@ -29,11 +30,16 @@ const held = (hold: ScreeningHold): ScreeningDecision => ({
   reason: hold.reason,
 })
 
-/** The key a subject's screening is always sent to the provider under. */
+/**
+ * The key a subject's screening is always sent to the provider under:
+ * `screening:<type>:<id>`. It names the step and the subject, never the
+ * event that runs the check, so a retry, a requeue or a timeout that
+ * is tried again reaches the provider's first check.
+ */
 export function screeningProviderKey(
   subject: ScreeningRequest['subject']
 ): string {
-  return `screening:${subject.type}:${subject.id}`
+  return providerKey('screening', subject.type, subject.id)
 }
 
 /** What the provider found, in the words of a hold. */
@@ -55,6 +61,9 @@ type ProviderFinding = {
 async function askProvider(
   request: ScreeningRequest
 ): Promise<ProviderFinding> {
+  // Outside the try: a key that cannot be made is a bug, not a
+  // provider failure
+  const key = screeningProviderKey(request.subject)
   let verdict
   try {
     verdict = await withDeadline(
@@ -62,7 +71,7 @@ async function askProvider(
       SCREENING_PROVIDER_DEADLINE_MS,
       (signal) =>
         screeningProvider.get().screen({
-          key: screeningProviderKey(request.subject),
+          key,
           subject: request.subject,
           customerId: request.customerId,
           direction: request.direction,

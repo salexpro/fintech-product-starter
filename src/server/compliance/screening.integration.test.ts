@@ -35,7 +35,9 @@ import {
   PROVIDER_ERROR_CODES,
   ProviderError,
 } from '~server/providers/errors'
+import { providerKey } from '~server/providers/key'
 import { screeningProvider } from '~server/providers/screening'
+import { createMockScreening } from '~server/providers/screening/mock'
 import type { ScreeningPort } from '~server/providers/screening/port'
 import { timelineOf } from '~server/transitions/record'
 import { pgError } from '~test/setup/pg-error'
@@ -594,6 +596,36 @@ describe('when the provider cannot answer', () => {
     expect(await holdsOf(request)).toEqual([])
   })
 
+  it('reaches the check the provider took on a call that timed out, on the next try', async () => {
+    // The provider takes the call and keeps the check under its key,
+    // then never answers. The retry, under the same key, gets that
+    // check back: one outside call, and its reference on the hold.
+    const mock = createMockScreening()
+    let calls = 0
+    screeningProvider.override({
+      screen: async (request) => {
+        calls += 1
+        const answer = mock.screen(request)
+        if (calls > 1) return answer
+        await answer
+        return new Promise(() => {})
+      },
+    })
+    const request = requestOf({ amount: 250_66n })
+
+    await expect(screenIt(request)).rejects.toMatchObject({
+      code: 'PROVIDER_TIMEOUT',
+    })
+    const { holdId } = holdOf(await screenIt(request))
+
+    expect(calls).toBe(2)
+    const checks = await providerChecksOf(request)
+    expect(checks).toHaveLength(1)
+    expect((await findHold(t.db, holdId))?.providerReference).toBe(
+      checks[0].reference
+    )
+  })
+
   it('gives up on a provider that hangs, and lets go of the subject', async () => {
     let signal: AbortSignal | undefined
     screeningProvider.override({
@@ -665,6 +697,40 @@ describe('when the provider cannot answer', () => {
         },
       },
     })
+  })
+})
+
+describe('the key the provider is called under', () => {
+  it('names the step and the subject, through providerKey', () => {
+    const subject = { type: 'transfer' as const, id: crypto.randomUUID() }
+    expect(screeningProviderKey(subject)).toBe(
+      providerKey('screening', 'transfer', subject.id)
+    )
+    expect(screeningProviderKey(subject)).toBe(
+      `screening:transfer:${subject.id}`
+    )
+    // A colon in an id would let two subjects share a key
+    expect(() => screeningProviderKey({ type: 'transfer', id: 'a:b' })).toThrow(
+      RangeError
+    )
+  })
+
+  it('makes one outside call for a screening run again under another event', async () => {
+    const request = requestOf()
+
+    // The handler of the first event asks, then fails later and rolls
+    // back. The next event screens the same subject again.
+    await expect(
+      withTx(t.db, async (tx) => {
+        await screen(tx, request, { ...context, requestId: 'req_event_1' })
+        throw new Error('the handler failed after screening')
+      })
+    ).rejects.toThrow('the handler failed after screening')
+    expect(
+      await screenIt(request, { ...context, requestId: 'req_event_2' })
+    ).toEqual({ outcome: 'clear' })
+
+    expect(await providerChecksOf(request)).toHaveLength(1)
   })
 })
 
