@@ -551,11 +551,17 @@ describe('POST /api/v1/withdrawals', () => {
     expect(await response.json()).toMatchObject({
       transfer: { state: 'in_review', final: false, failureCode: null },
       timeline: [
-        { title: 'Withdrawal requested', tone: 'done' },
-        { title: 'In review', tone: 'attention' },
+        { state: 'processing', title: 'Withdrawal requested', tone: 'done' },
+        { state: 'in_review', title: 'In review', tone: 'attention' },
       ],
     })
-    for (const secret of ['SCREENING', 'hold_route_test']) {
+    // Neither the reason nor a state the product keeps for itself
+    for (const secret of [
+      'SCREENING',
+      'hold_route_test',
+      '"held"',
+      '"created"',
+    ]) {
       expect(text).not.toContain(secret)
     }
   })
