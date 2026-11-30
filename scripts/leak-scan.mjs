@@ -23,6 +23,11 @@
 //      never read
 //   3. ~/.config/leak-scan/denylist.txt
 // Without a denylist, or with one that has no rules, the scan fails closed.
+// It also fails closed on a denylist that is not UTF-8 (a NUL byte, or the
+// UTF-16 byte order mark that Windows PowerShell's > writes), and on a rule
+// that would flag every file: a plain term with no letter or digit (---, &,
+// and) or a re: pattern that matches an empty text. Lines may end in \n,
+// \r\n or \r.
 //
 // Denylist format: one term per line, # for comments. Plain terms match case
 // insensitively. Between their words may come any amount of whitespace,
@@ -165,11 +170,26 @@ const isSha = (text) => /^[0-9a-f]{40}(?:[0-9a-f]{24})?$/.test(text)
 const short = (sha) => sha.slice(0, 10)
 
 const loadDenylist = () => {
-  if (process.env.LEAK_DENYLIST?.trim()) return process.env.LEAK_DENYLIST
   const file =
     process.env.LEAK_DENYLIST_FILE ??
     join(homedir(), '.config', 'leak-scan', 'denylist.txt')
-  return existsSync(file) ? readFileSync(file, 'utf8') : null
+  const bytes = process.env.LEAK_DENYLIST?.trim()
+    ? Buffer.from(process.env.LEAK_DENYLIST, 'utf8')
+    : existsSync(file)
+      ? readFileSync(file)
+      : null
+  if (!bytes) return null
+  // UTF-16, which Windows PowerShell writes with >, has a NUL in every other
+  // byte and starts with a byte order mark. Read as UTF-8, its rules would
+  // match nothing.
+  const utf16 =
+    (bytes[0] === 0xff && bytes[1] === 0xfe) ||
+    (bytes[0] === 0xfe && bytes[1] === 0xff)
+  if (utf16 || bytes.includes(0))
+    fail('the denylist is not UTF-8 text. Save it as UTF-8')
+  const text = bytes.toString('utf8')
+  // A UTF-8 byte order mark would stick to the first rule
+  return text.charCodeAt(0) === 0xfeff ? text.slice(1) : text
 }
 
 const escape = (s) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
@@ -239,13 +259,19 @@ const APOSTROPHE = `[${String.fromCodePoint(0x27, 0x2018, 0x2019, 0x2bc, 0x60, 0
 const OPTIONAL_APOSTROPHE = `(?:\\\\?${APOSTROPHE}){0,2}`
 
 // A plain term as a pattern (see the header)
-const plainTerm = (line) =>
-  normalise(line)
+const plainTerm = (line, number) => {
+  const tokens = normalise(line)
     .split(/[\s\-_./]+/)
     .flatMap((word) => word.split(/(&)/))
     .filter(Boolean)
+  const isAnd = (token) => token === '&' || token.toLowerCase() === 'and'
+  // Without a letter or digit (---, &, ', and) the pattern is empty or
+  // nearly so, and would flag every file
+  if (!tokens.some((token) => !isAnd(token) && /[\p{L}\p{N}]/u.test(token)))
+    fail(`rule #${number} has no letters or digits`)
+  return tokens
     .map((token) =>
-      token === '&' || token.toLowerCase() === 'and'
+      isAnd(token)
         ? AND
         : escape(token).replace(
             new RegExp(APOSTROPHE, 'gu'),
@@ -253,21 +279,29 @@ const plainTerm = (line) =>
           )
     )
     .join(GAP)
+}
+
+// A pattern from the secret, compiled. The error JavaScript throws would
+// quote it, so it is replaced by the rule's number.
+const compile = (source, flags, number) => {
+  try {
+    return new RegExp(source, flags)
+  } catch {
+    return fail(`rule #${number} is not a valid regular expression`)
+  }
+}
 
 const compileRules = (text) =>
   text
-    .split(/\r?\n/)
+    .split(/\r\n?|\n/)
     .map((line) => line.trim())
     .filter((line) => line && !line.startsWith('#'))
     .map((line, i) => {
-      try {
-        // Texts are tested whole, so m keeps ^ and $ matching at each line
-        if (line.startsWith('re:')) return new RegExp(line.slice(3), 'im')
-        return new RegExp(plainTerm(line), 'iu')
-      } catch {
-        // The error would quote the rule, which comes from the secret
-        return fail(`rule #${i + 1} is not a valid regular expression`)
-      }
+      if (!line.startsWith('re:')) return compile(plainTerm(line, i + 1), 'iu')
+      // Texts are tested whole, so m keeps ^ and $ matching at each line
+      const rule = compile(line.slice(3), 'im', i + 1)
+      if (rule.test('')) fail(`rule #${i + 1} matches an empty text`)
+      return rule
     })
 
 const lineOf = (text, index) => text.slice(0, index).split('\n').length

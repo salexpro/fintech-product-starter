@@ -768,8 +768,49 @@ describe('leak scan', () => {
   })
 
   describe('errors', () => {
-    const denylist = (text: string) =>
+    const denylist = (text: string | Buffer) =>
       writeFileSync(join(root, 'denylist.txt'), text)
+
+    it('fails closed on a denylist saved as UTF-16', () => {
+      // What Windows PowerShell writes with >
+      const terms = 'zebra crossing\r\nquokka\r\n'
+      for (const text of [
+        Buffer.concat([
+          Buffer.from([0xff, 0xfe]),
+          Buffer.from(terms, 'utf16le'),
+        ]),
+        Buffer.from(terms, 'utf16le'),
+      ]) {
+        denylist(text)
+        commit('docs: add notes', { 'notes.md': 'quokka\n' })
+        const { status, output } = scan()
+        expect(status).toBe(2)
+        expect(output).toContain('the denylist is not UTF-8 text')
+        expect(output).not.toMatch(/zebra|quokka/i)
+      }
+    })
+
+    it('splits a denylist on any line ending', () => {
+      denylist('zebra crossing\rquokka\r')
+      commit('docs: add notes', { 'notes.md': 'A quokka\n' })
+      expect(scan().output).toContain('rule #2 in notes.md:1')
+    })
+
+    it('fails closed on a rule that would match everywhere', () => {
+      for (const [rule, message] of [
+        ['---', 'has no letters or digits'],
+        ['&', 'has no letters or digits'],
+        ["'", 'has no letters or digits'],
+        ['and', 'has no letters or digits'],
+        ['re:x*', 'matches an empty text'],
+      ]) {
+        denylist(`quokka\n${rule}\n`)
+        commit('docs: add a readme', { 'README.md': 'Hello\n' })
+        const { status, output } = scan()
+        expect(status).toBe(2)
+        expect(output).toContain(`rule #2 ${message}`)
+      }
+    })
 
     it('names an invalid regex rule by its number only', () => {
       denylist('quokka\nre:(zebra[crossing\n')
