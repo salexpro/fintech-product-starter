@@ -9,6 +9,7 @@ import {
   capabilitiesOf,
   requireCapability,
 } from '~server/eligibility/capabilities'
+import { timelineOf } from '~server/transitions/record'
 import { createTestCustomer } from '~test/setup/test-customer'
 import { createTestDb, type TestDb } from '~test/setup/test-db'
 
@@ -56,6 +57,10 @@ const auditOf = (customerId: string, action: string) =>
         eq(auditLog.action, action)
       )
     )
+
+/** The moves of a customer after the first, which opening it wrote. */
+const movesOf = async (customerId: string) =>
+  (await timelineOf(t.db, 'customer', customerId)).slice(1)
 
 const rowOf = async (customerId: string) =>
   (await t.db.select().from(customers).where(eq(customers.id, customerId)))[0]
@@ -263,6 +268,69 @@ describe('setCustomerStatus', () => {
     ])
   })
 
+  it('writes the move to the transitions log, with its reason, actor and request', async () => {
+    const customer = await createTestCustomer(t)
+
+    await setStatus({
+      customerId: customer.id,
+      status: 'restricted',
+      reason: 'SCREENING_HIT',
+      requestId: 'req_status_move',
+    })
+    await setStatus({
+      customerId: customer.id,
+      status: 'active',
+      actor: system,
+    })
+
+    expect(await movesOf(customer.id)).toEqual([
+      expect.objectContaining({
+        aggregateType: 'customer',
+        aggregateId: customer.id,
+        fromState: 'active',
+        toState: 'restricted',
+        reason: 'SCREENING_HIT',
+        actorType: 'operator',
+        actorId: 'op_morgan',
+        requestId: 'req_status_move',
+      }),
+      expect.objectContaining({
+        fromState: 'restricted',
+        toState: 'active',
+        reason: null,
+        actorType: 'system',
+        actorId: null,
+        requestId: null,
+      }),
+    ])
+  })
+
+  it('writes no move when the status stays, is refused, or rolls back', async () => {
+    const customer = await createTestCustomer(t)
+    await setStatus({ customerId: customer.id, status: 'active' })
+    await setStatus({ customerId: customer.id, status: 'closed' })
+    await expect(
+      setStatus({ customerId: customer.id, status: 'active' })
+    ).rejects.toBeInstanceOf(CustomerStatusChangeError)
+
+    const other = await createTestCustomer(t)
+    await expect(
+      withTx(t.db, async (tx) => {
+        await setCustomerStatus(tx, {
+          customerId: other.id,
+          status: 'restricted',
+          actor: morgan,
+        })
+        throw new Error('the rest of the route failed')
+      })
+    ).rejects.toThrow('the rest of the route failed')
+
+    expect(
+      (await movesOf(customer.id)).map((move) => [move.fromState, move.toState])
+    ).toEqual([['active', 'closed']])
+    expect(await movesOf(other.id)).toEqual([])
+  })
+
   it('records a change without a reason, and one made by the system', async () => {
     const customer = await createTestCustomer(t)
     await setStatus({
@@ -424,5 +492,6 @@ describe('setCustomerStatus', () => {
     expect(
       await auditOf(customer.id, 'customers.customer.status_changed')
     ).toHaveLength(1)
+    expect(await movesOf(customer.id)).toHaveLength(1)
   })
 })

@@ -14,6 +14,13 @@ export const CUSTOMER_STATUSES = [
 ] as const
 export type CustomerStatus = (typeof CUSTOMER_STATUSES)[number]
 
+/**
+ * What the transitions log calls a customer, as its `aggregate_type`.
+ * Every change of a customer's status is a row there, the first one
+ * when the customer is opened.
+ */
+export const CUSTOMER_AGGREGATE_TYPE = 'customer'
+
 export function isCustomerStatus(value: unknown): value is CustomerStatus {
   return (
     typeof value === 'string' &&

@@ -2,9 +2,11 @@ import 'server-only'
 
 import { eq } from 'drizzle-orm'
 
+import { CUSTOMER_AGGREGATE_TYPE } from '~domain/customers/customer'
 import type { Executor, Tx } from '~server/db/client'
 import { customers } from '~server/db/schema'
 import { openCustomerAccount } from '~server/ledger/accounts'
+import { recordTransition } from '~server/transitions/record'
 
 export type Customer = typeof customers.$inferSelect
 
@@ -27,7 +29,10 @@ export async function customerOfUser(
  * of them insert, and the other waits for it and then reads its row.
  *
  * A new customer starts `active` and not verified, so it can look
- * around and cannot move money until the identity checks pass.
+ * around and cannot move money until the identity checks pass. The
+ * customer that is made here gets its first row in the transitions
+ * log, from no state to `active`, made by the system. A call that
+ * finds the customer there writes none.
  *
  * It takes a transaction so that the record and the account exist
  * together or not at all.
@@ -40,6 +45,15 @@ export async function openCustomer(tx: Tx, userId: string): Promise<Customer> {
     .values({ userId })
     .onConflictDoNothing({ target: customers.userId })
     .returning()
+  if (inserted) {
+    await recordTransition(tx, {
+      aggregateType: CUSTOMER_AGGREGATE_TYPE,
+      aggregateId: inserted.id,
+      from: null,
+      to: inserted.status,
+      actor: { type: 'system' },
+    })
+  }
   const customer = inserted ?? (await customerOfUser(tx, userId))
   if (!customer) {
     // The insert found a row and the read did not. Customers are never

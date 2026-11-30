@@ -9,6 +9,7 @@ import { withTx } from '~server/db/client'
 import { migrationsFolder } from '~server/db/migrate'
 import { customers, ledgerAccounts, userRoles } from '~server/db/schema'
 import { ApiProblem } from '~server/http/problem'
+import { timelineOf } from '~server/transitions/record'
 import { pgError } from '~test/setup/pg-error'
 import { createTestDb, type TestDb } from '~test/setup/test-db'
 
@@ -37,6 +38,8 @@ const grant = (userId: string, roles: Role[]) =>
 const customersOf = (userId: string) =>
   t.db.select().from(customers).where(eq(customers.userId, userId))
 
+const movesOf = (customerId: string) => timelineOf(t.db, 'customer', customerId)
+
 const accountsOf = (customerId: string) =>
   t.db
     .select()
@@ -64,6 +67,33 @@ describe('openCustomer', () => {
         allowNegative: false,
       }),
     ])
+  })
+
+  it('writes the first move of the new customer to the transitions log, once', async () => {
+    const userId = newUserId()
+    const opened = await Promise.all(
+      Array.from({ length: 4 }, () => open(userId))
+    )
+    await open(userId)
+
+    expect(await movesOf(opened[0].id)).toEqual([
+      expect.objectContaining({
+        aggregateType: 'customer',
+        aggregateId: opened[0].id,
+        fromState: null,
+        toState: 'active',
+        reason: null,
+        actorType: 'system',
+        actorId: null,
+      }),
+    ])
+  })
+
+  it('writes no first move for a customer it did not make', async () => {
+    const userId = newUserId()
+    const [bare] = await t.db.insert(customers).values({ userId }).returning()
+    await open(userId)
+    expect(await movesOf(bare.id)).toEqual([])
   })
 
   it('returns the record that is there when it is called again', async () => {
@@ -135,6 +165,22 @@ describe('the customer role', () => {
     const customer = await customerOfUser(t.db, userId)
     expect(customer).toMatchObject({ status: 'active', verifiedAt: null })
     expect(await accountsOf(customer!.id)).toHaveLength(1)
+  })
+
+  it('comes with one first move, however often the role is given', async () => {
+    const userId = newUserId()
+    await Promise.all([
+      grant(userId, ['customer']),
+      grant(userId, ['customer']),
+    ])
+    await grant(userId, ['customer', 'auditor'])
+    const customer = await customerOfUser(t.db, userId)
+    expect(
+      (await movesOf(customer!.id)).map((move) => [
+        move.fromState,
+        move.toState,
+      ])
+    ).toEqual([[null, 'active']])
   })
 
   it('makes one customer and one ledger account from two grants at once', async () => {
@@ -343,5 +389,88 @@ describe('the backfill migration', () => {
     expect(rules((await accountsOf(viaSql.id))[0])).toEqual(
       rules((await accountsOf(viaCode.id))[0])
     )
+  })
+})
+
+describe('the migration that writes the first moves', () => {
+  const statements = readFileSync(
+    `${migrationsFolder}/0019_customers_first_moves.sql`,
+    'utf8'
+  ).split('--> statement-breakpoint')
+
+  const backfill = async () => {
+    for (const statement of statements) await t.db.execute(sql.raw(statement))
+  }
+
+  /** A customer as the code before the rule made one: no moves at all. */
+  const unlogged = async (status: 'active' | 'restricted' | 'closed') => {
+    const [row] = await t.db
+      .insert(customers)
+      .values({
+        userId: newUserId(),
+        status,
+        createdAt: new Date('2026-01-02T03:04:05Z'),
+        updatedAt: new Date('2026-02-03T04:05:06Z'),
+      })
+      .returning()
+    return row
+  }
+
+  const steps = async (customerId: string) =>
+    (await movesOf(customerId)).map((move) => ({
+      from: move.fromState,
+      to: move.toState,
+      at: move.createdAt.toISOString(),
+      actor: move.actorType,
+      detail: move.detail,
+    }))
+
+  it('gives a customer without moves its first one, dated when it was made', async () => {
+    const customer = await unlogged('active')
+    await backfill()
+    expect(await steps(customer.id)).toEqual([
+      {
+        from: null,
+        to: 'active',
+        at: '2026-01-02T03:04:05.000Z',
+        actor: 'system',
+        detail: { backfilled: true },
+      },
+    ])
+  })
+
+  it('ends the timeline of a customer at the status it has', async () => {
+    const restricted = await unlogged('restricted')
+    const closed = await unlogged('closed')
+    await backfill()
+    for (const [customer, status] of [
+      [restricted, 'restricted'],
+      [closed, 'closed'],
+    ] as const) {
+      expect(await steps(customer.id)).toEqual([
+        expect.objectContaining({ from: null, to: 'active' }),
+        {
+          from: 'active',
+          to: status,
+          at: '2026-02-03T04:05:06.000Z',
+          actor: 'system',
+          detail: { backfilled: true },
+        },
+      ])
+    }
+  })
+
+  it('leaves a customer whose moves are logged alone, and changes nothing when it runs again', async () => {
+    const logged = await open(newUserId())
+    const customer = await unlogged('restricted')
+    await backfill()
+    const before = [await steps(logged.id), await steps(customer.id)]
+
+    await backfill()
+
+    expect([await steps(logged.id), await steps(customer.id)]).toEqual(before)
+    expect(before[0]).toEqual([
+      expect.objectContaining({ from: null, to: 'active', detail: {} }),
+    ])
   })
 })

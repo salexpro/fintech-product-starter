@@ -3,7 +3,10 @@ import 'server-only'
 import { and, eq, isNull } from 'drizzle-orm'
 
 import type { AuditActorType, AuditTrigger } from '~domain/audit/types'
-import type { CustomerStatus } from '~domain/customers/customer'
+import {
+  CUSTOMER_AGGREGATE_TYPE,
+  type CustomerStatus,
+} from '~domain/customers/customer'
 import {
   decideStatusChange,
   type CustomerStatusErrorCode,
@@ -12,6 +15,7 @@ import { isReasonCode } from '~domain/shared/reason-code'
 import { writeAudit } from '~server/audit/write'
 import type { Tx } from '~server/db/client'
 import { customers } from '~server/db/schema'
+import { recordTransition } from '~server/transitions/record'
 
 import type { Customer } from './customers'
 
@@ -133,7 +137,7 @@ export interface SetCustomerStatusInput {
   actor: CustomerActor
   /**
    * Why, as a stable code in upper snake case, such as SCREENING_HIT.
-   * It goes in the audit row. Never a sentence.
+   * It goes in the audit row and the transitions log. Never a sentence.
    */
   reason?: string
   requestId?: string
@@ -150,8 +154,9 @@ export interface SetCustomerStatusInput {
  *   throws CustomerStatusChangeError with the code CUSTOMER_CLOSED.
  * - Asking for the status the customer already has changes nothing and
  *   writes nothing, so the same call can be made again.
- * - The change and its audit row, with the status before and after,
- *   are written together in the caller's transaction.
+ * - The change, its audit row with the status before and after, and
+ *   its row in the transitions log are written together in the
+ *   caller's transaction.
  *
  * The customer row is locked first. A write that has already passed
  * requireCapability holds the row shared until it commits, so a
@@ -195,6 +200,15 @@ export async function setCustomerStatus(
     requestId: input.requestId,
     before: { status: current.status },
     after: { status, reason: input.reason ?? null },
+  })
+  await recordTransition(tx, {
+    aggregateType: CUSTOMER_AGGREGATE_TYPE,
+    aggregateId: customerId,
+    from: current.status,
+    to: status,
+    reason: input.reason ?? null,
+    actor,
+    requestId: input.requestId,
   })
   return changed
 }
