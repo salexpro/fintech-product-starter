@@ -23,8 +23,11 @@
 // text and would only add chance matches. A signature is left out only
 // where git puts one: a commit's in its gpgsig header, and a tag's at the
 // end of its body, from the last line that starts one (also for a signed
-// tag that a merge holds in its mergetag header). A block in a message
-// that only looks like a signature is read as text.
+// tag that a merge holds in its mergetag header). A tag's is left out only
+// when it is what a signer writes: base64 lines and the matching END line,
+// with nothing after it. Otherwise the whole body is read. Armor headers
+// of PGP (Version: GnuPG v2) are read too. A block in a message that only
+// looks like a signature is read as text.
 //
 // The denylist is never committed. It comes from, in order:
 //   1. the LEAK_DENYLIST environment variable (CI secret, one term per line)
@@ -139,6 +142,8 @@
 //     documents) or drawn in an image. That is why binaries need a review.
 //   - Markup between the words of a term that spans lines, or more than
 //     16 tags between them.
+//   - A word alone on a line of what has the shape of a signature at the
+//     end of a tag, since base64 can spell a word.
 //   - A term written some other way: split inside a word ("zeb ra"),
 //     spelled with look-alike letters from another script, encoded (base64,
 //     hex, rot13) or escaped in a form not listed above, or built from parts
@@ -465,10 +470,19 @@ const SIGNATURE_STARTS = [
   '-----BEGIN SIGNED MESSAGE-----',
 ]
 
+// What a signer writes between the start and the END line: base64, the
+// =XXXX checksum of PGP and empty lines, after any armor headers of PGP
+// (Version: GnuPG v2). See git's gitformat-signature documentation.
+const BASE64_LINE = /^=?[A-Za-z0-9+/]*={0,2}$/
+const ARMOR_HEADER = /^[A-Za-z][A-Za-z0-9-]*: /
+
 // The body of a tag without its signature. Git appends the signature to
-// the body and takes the last line that starts one as its start, so only
-// that block, to the end, is left out. A block earlier in the body is
-// text. lastIndexOf keeps it to one pass.
+// the body and takes the last line that starts one as its start. That
+// block is left out only when it is what a signer writes: the start line,
+// armor headers, base64 lines, the matching END line and nothing after it.
+// Anything else there is text git would show, so the body is read whole.
+// The armor headers are read too. A block earlier in the body is text.
+// lastIndexOf and one look at each line keep it to one pass.
 const withoutTagSignature = (body) => {
   let start = -1
   for (const marker of SIGNATURE_STARTS) {
@@ -476,7 +490,17 @@ const withoutTagSignature = (body) => {
     if (after !== -1) start = Math.max(start, after + 1)
     else if (body.startsWith(marker)) start = Math.max(start, 0)
   }
-  return start === -1 ? body : body.slice(0, start)
+  if (start === -1) return body
+  const lines = body.slice(start).trimEnd().split(/\r?\n/)
+  const [first] = lines
+  const last = lines.length - 1
+  if (!SIGNATURE_STARTS.includes(first)) return body
+  if (last < 2 || lines[last] !== first.replace('BEGIN', 'END')) return body
+  let i = 1
+  while (i < last && ARMOR_HEADER.test(lines[i])) i++
+  for (let line = i; line < last; line++)
+    if (!BASE64_LINE.test(lines[line])) return body
+  return [body.slice(0, start), ...lines.slice(1, i)].join('\n')
 }
 
 const withoutTime = (line) => line.replace(/ \d+ [+-]\d{4}$/, '')
