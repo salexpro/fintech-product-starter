@@ -2,7 +2,7 @@
 
 import { useInfiniteQuery } from '@tanstack/react-query'
 import Link from 'next/link'
-import { useState } from 'react'
+import { useRef, useState } from 'react'
 
 import {
   AmountDisplay,
@@ -14,6 +14,7 @@ import {
   TabsContent,
   TabsList,
   TabsTrigger,
+  useFocusAfter,
 } from '@acme/ui'
 import { errorMessage } from '~lib/api/errors'
 
@@ -88,11 +89,27 @@ export function HoldsQueue() {
   )
 }
 
-/** One list of holds, in the panel of its tab. */
+/**
+ * One list of holds, in the panel of its tab.
+ *
+ * Show more moves focus to the link of the first row it added. On the
+ * last page the button goes away, and focus would fall to the page.
+ */
 function HoldsList({ view }: { view: View }) {
   const holds = useInfiniteQuery(holdListQueryOptions(view))
   const rows = holds.data?.pages.flatMap((page) => page.holds) ?? []
   const { caption, empty } = VIEWS[view]
+  const body = useRef<HTMLTableSectionElement>(null)
+  const focusAfter = useFocusAfter()
+
+  const showMore = async () => {
+    const shown = rows.length
+    const next = await holds.fetchNextPage()
+    if (next.isError) return
+    focusAfter(() =>
+      body.current?.querySelectorAll('tr').item(shown)?.querySelector('a')
+    )
+  }
 
   return (
     <ContentState
@@ -140,7 +157,7 @@ function HoldsList({ view }: { view: View }) {
               </th>
             </tr>
           </thead>
-          <tbody>
+          <tbody ref={body}>
             {rows.map((hold) => {
               const pill = HOLD_STATE_PILLS[hold.state]
               return (
@@ -185,7 +202,7 @@ function HoldsList({ view }: { view: View }) {
             variant="outline"
             size="sm"
             loading={holds.isFetchingNextPage}
-            onClick={() => void holds.fetchNextPage()}
+            onClick={() => void showMore()}
           >
             Show more
           </Button>

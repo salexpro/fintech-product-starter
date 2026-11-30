@@ -1,5 +1,5 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
-import { render, screen, within } from '@testing-library/react'
+import { render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 
@@ -94,5 +94,19 @@ describe('HoldsQueue: the tabs', () => {
       await within(decided).findByRole('link', { name: /104\.66/ })
     ).toBeVisible()
     expect(within(decided).getByRole('table')).toHaveTextContent(/105\.66/)
+  })
+})
+
+describe('HoldsQueue: Show more', () => {
+  it('moves focus to the first new row when the last page takes the button away', async () => {
+    renderQueue()
+
+    await userEvent.click(
+      await screen.findByRole('button', { name: 'Show more' })
+    )
+
+    const first = await screen.findByRole('link', { name: /103\.66/ })
+    await waitFor(() => expect(first).toHaveFocus())
+    expect(screen.queryByRole('button', { name: 'Show more' })).toBeNull()
   })
 })
