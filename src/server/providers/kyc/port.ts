@@ -16,9 +16,11 @@ export interface KycPort {
   /**
    * Opens a check for one submission of an application.
    *
-   * `key` is the id of the outbox event that asked for it. A second
-   * call with the same key must open nothing new and return the first
-   * session, because the handler runs again after a crash.
+   * `key` names the application and its submission
+   * (`kyc-session:<applicationId>:<submission>`, from providerKey). A
+   * second call with the same key must open nothing new and return the
+   * first session, because the step runs again after a crash, a retry
+   * or a requeue, each time under whatever event carries it.
    */
   createSession(input: KycSessionInput): Promise<KycSession>
   /**

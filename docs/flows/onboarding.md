@@ -128,7 +128,7 @@ the person         the API                   the outbox and the sweeper        t
 sends answers  ->  submit: draft->submitted
                    appends kyc_application.submitted
                    answers "being checked"
-                                         ->  handler: createSession(key = event id) -> opens a check
+                                         ->  handler: createSession(key)            -> opens a check
                                              submitted->hosted_check, next_attempt_at
 finishes the check on the provider's page ---------------------------------------->  keeps the pick
                                              sweeper onboarding.check: the row is due,
@@ -153,7 +153,10 @@ polls GET      ->  approved
    more thing, a save needs every answer of the first form too.
 2. **Opening the check.** The handler of
    `kyc_application.submitted` locks the application, returns if it has
-   moved on, and calls `createSession` with the event id as the key.
+   moved on, and calls `createSession`. Its idempotency key names the
+   application and the submission, `kyc-session:<applicationId>:<submission>`,
+   never the event: a retry, a requeue or a run after a crash, under any
+   event, reaches the same check.
 3. **Asking for the result.** The `onboarding.check` sweeper picks due
    applications in `hosted_check` and `checking` with
    `FOR UPDATE SKIP LOCKED`, pushes `next_attempt_at` forward, counts

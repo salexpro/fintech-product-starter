@@ -26,7 +26,7 @@ export interface KycPort {
 
 **`createSession`** opens a check for one submission of an application.
 It gets the answers, the ids of the application and the customer, the
-app's clock, and `key`, the id of the outbox event that asked for it.
+app's clock, and `key`, its idempotency key for this step.
 It returns:
 
 - `reference`, the provider's own id for the check. The app stores it
@@ -36,7 +36,12 @@ It returns:
 - `expiresAt`, when the provider closes a check nobody finished.
 
 A second call with the same `key` must open nothing new and return the
-first session. The handler that calls it can run again after a crash.
+first session. The step can run again after a crash, a retry or a
+requeue, each time under whatever outbox event carries it, so the key
+names the application and the submission, never the event:
+`kyc-session:<applicationId>:<submission>`, from `providerKey` in
+`src/server/providers/key.ts`. A new sending after a request for more
+is a new submission, and opens a new check.
 
 **`getResult`** says where a check stands at `now`. It can be asked any
 number of times.
@@ -56,8 +61,8 @@ An unknown reference is a `ProviderError` that is not retryable.
 
 Never a route. Two outbox handlers in `src/server/onboarding/checks.ts`:
 
-- `kyc_application.submitted` calls `createSession` with the event id
-  as the key.
+- `kyc_application.submitted` calls `createSession` with the key
+  `kyc-session:<applicationId>:<submission>`.
 - `kyc_application.check_due` calls `getResult`. The `onboarding.check`
   sweeper appends that event when a check is due to be asked about
   again.
@@ -127,9 +132,9 @@ the mock and add its factory to the `defineProvider` call, as in
 [the providers guide](README.md#adding-a-real-adapter). For this kind
 in particular:
 
-- Send the answers the provider needs, and the event id as its
-  idempotency key. If it has none, keep a map from key to session on
-  your side before you call it.
+- Send the answers the provider needs, and `key` as its idempotency
+  key. If it has none, keep a map from key to session on your side
+  before you call it.
 - Return the provider's hosted page as `checkUrl`, with the return
   address set to `/app/onboarding`.
 - Map every result to the six statuses above. A decline reason the

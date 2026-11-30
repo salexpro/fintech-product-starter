@@ -7,6 +7,7 @@ import {
   auditLog,
   customers,
   kycApplications,
+  mockProviderRecords,
   outboxEvents,
   stateTransitions,
 } from '~server/db/schema'
@@ -630,6 +631,45 @@ describe('the background work', () => {
       })
     )
     expect(await applicationRow(id)).toEqual(before)
+  })
+
+  it('opens one check per sending, even when the step runs again under another event', async () => {
+    const sam = await h.customer()
+    const sent = await (
+      await h.call('submitOnboarding', sam, { body: ANSWERS })
+    ).json()
+    const id = sent.application.id
+    const event = await submittedEvent(id)
+
+    // The provider opens the check, and the handler's transaction is
+    // lost before it commits, as in a crash
+    await t.db
+      .transaction(async (tx) => {
+        await openCheck(tx, event)
+        throw new Error('crashed after the call')
+      })
+      .catch(() => {})
+    expect((await applicationRow(id)).state).toBe('submitted')
+
+    // The step runs again under a fresh event, as a requeue would
+    await withTx(t.db, (tx) =>
+      openCheck(tx, { ...event, eventId: crypto.randomUUID() })
+    )
+    const sessions = await t.db
+      .select()
+      .from(mockProviderRecords)
+      .where(
+        and(
+          eq(mockProviderRecords.kind, 'kyc'),
+          sql`${mockProviderRecords.data}->>'applicationId' = ${id}`
+        )
+      )
+    expect(sessions).toHaveLength(1)
+    expect(sessions[0].idempotencyKey).toBe(`kyc-session:${id}:1`)
+    expect(await applicationRow(id)).toMatchObject({
+      state: 'hosted_check',
+      providerReference: sessions[0].reference,
+    })
   })
 
   it('asks the provider again when it fails for now, and gives up when it says no', async () => {

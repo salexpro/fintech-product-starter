@@ -12,7 +12,11 @@ import { verifyCustomer } from '~server/customers/changes'
 import type { Tx } from '~server/db/client'
 import { getRouteRuntime } from '~server/http/runtime'
 import type { OutboxEvent } from '~server/outbox/handlers'
-import { classifyProviderError, PROVIDER_ERROR_CODES } from '~server/providers'
+import {
+  classifyProviderError,
+  PROVIDER_ERROR_CODES,
+  providerKey,
+} from '~server/providers'
 import { kycProvider, type KycResult } from '~server/providers/kyc'
 
 import {
@@ -122,9 +126,12 @@ async function callProvider<Result>(
 
 /**
  * `kyc_application.submitted`: opens the provider's check for this
- * submission and stores where the person finishes it. The event id is
- * the provider's idempotency key, so a run after a crash gets the same
- * session back.
+ * submission and stores where the person finishes it. The provider's
+ * idempotency key names the application and the submission
+ * (`kyc-session:<applicationId>:<submission>`), never the event, so a
+ * run after a crash, a retry or a requeue under a fresh event gets the
+ * same session back. A new sending after a request for more is a new
+ * submission, and opens a new check.
  */
 export async function openCheck(tx: Tx, event: OutboxEvent): Promise<void> {
   const application = await applicationFor(
@@ -145,7 +152,11 @@ export async function openCheck(tx: Tx, event: OutboxEvent): Promise<void> {
   const now = getRouteRuntime().now()
   const call = await callProvider(() =>
     kycProvider.get().createSession({
-      key: event.eventId,
+      key: providerKey(
+        'kyc-session',
+        application.id,
+        String(application.submissions)
+      ),
       applicationId: application.id,
       customerId: application.customerId,
       answers,
