@@ -33,6 +33,7 @@ import { health } from '~server/ledger/health'
 import type { Customer } from '~server/customers/customers'
 import {
   auditLog,
+  idempotencyRecords,
   ledgerAccounts,
   ledgerBalances,
   ledgerJournals,
@@ -1227,6 +1228,33 @@ describe('idempotency', () => {
       )
     expect(locks).toHaveLength(1)
     expect((await balancesOf(who)).USD.locked).toBe(rows[0].lockedAmount)
+
+    await work()
+    await advance(DELAY_SECONDS + 5)
+  })
+
+  it('answers a key whose record was purged as spent, from the unique index on the order', async () => {
+    const who = await trader(1_000_00n)
+    const key = crypto.randomUUID()
+    const body: OrderBody = {
+      symbol: 'NOVA',
+      side: 'buy',
+      type: 'market',
+      quantity: '1',
+    }
+    expect((await place(who, body, key)).status).toBe(201)
+    // As the daily job does after 24 hours
+    await t.db.delete(idempotencyRecords).where(eq(idempotencyRecords.key, key))
+
+    const again = await place(who, body, key)
+    expect(again.status).toBe(409)
+    expect((await problemOf(again)).code).toBe('IDEMPOTENCY_CONFLICT')
+    expect(
+      await t.db
+        .select({ id: orders.id })
+        .from(orders)
+        .where(eq(orders.customerId, who.customer.id))
+    ).toHaveLength(1)
 
     await work()
     await advance(DELAY_SECONDS + 5)

@@ -20,6 +20,7 @@ import type { Customer } from '~server/customers/customers'
 import {
   auditLog,
   conversions,
+  idempotencyRecords,
   ledgerAccounts,
   ledgerBalances,
   outboxEvents,
@@ -628,6 +629,28 @@ describe('refusals and replays', () => {
     const replay = await convert(who, body, key)
     expect(replay.status).toBe(409)
     expect((await problemOf(replay)).code).toBe('IDEMPOTENCY_RESOURCE_CLOSED')
+  })
+
+  it('answers a key whose record was purged as spent, from the unique index on the conversion', async () => {
+    const who = await holder(100_00n)
+    const key = crypto.randomUUID()
+    const body = { direction: 'mint', amount: '25' } as const
+    expect((await convert(who, body, key)).status).toBe(201)
+    // As the daily job does after 24 hours
+    await t.db.delete(idempotencyRecords).where(eq(idempotencyRecords.key, key))
+
+    const again = await convert(who, body, key)
+    expect(again.status).toBe(409)
+    expect((await problemOf(again)).code).toBe('IDEMPOTENCY_CONFLICT')
+    expect(
+      await t.db
+        .select({ id: conversions.id })
+        .from(conversions)
+        .where(eq(conversions.customerId, who.customer.id))
+    ).toHaveLength(1)
+
+    await work()
+    await advance(DELAY_SECONDS + 5)
   })
 
   it('makes one conversion and one lock of 20 requests sent at once with one key', async () => {
