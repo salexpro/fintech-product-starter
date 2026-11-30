@@ -590,8 +590,8 @@ describe('leak scan', () => {
         `Release\n${block('PGP SIGNATURE', 'AAAA')}\nThanks, quokka\n`,
         // An END line of another kind
         'Release\n-----BEGIN SSH SIGNATURE-----\nquokka\n-----END PGP SIGNATURE-----\n',
-        // More on the start line
-        'Release\n-----BEGIN PGP SIGNATURE----- quokka\nAAAA\n-----END PGP SIGNATURE-----\n',
+        // More on the start line, and the same on the END line
+        'Release\n-----BEGIN PGP SIGNATURE----- quokka\nAAAA\n-----END PGP SIGNATURE----- quokka\n',
         // Words, not base64
         `Notes\n\n${block('PGP MESSAGE', 'quoted from the quokka list')}\n`,
       ]
