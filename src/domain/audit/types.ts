@@ -60,6 +60,7 @@ export const AUDIT_ACTIONS = [
   'conversions.conversion.confirmed',
   'conversions.conversion.failed',
   'conversions.conversion.requested',
+  'conversions.conversion.submitted',
   'customers.customer.status_changed',
   'customers.customer.verified',
   'ledger.account.opened',

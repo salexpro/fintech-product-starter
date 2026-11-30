@@ -133,8 +133,10 @@ progress, and the screen polls it every two seconds until it is final,
 then loads the balances again.
 
 Outbox events: `conversion.created`, `conversion.poll`. Sweeper:
-`conversions.poll`. Audit actions: `conversions.conversion.requested`,
-`conversions.conversion.confirmed`, `conversions.conversion.failed`.
+`conversions.poll`. Audit actions, one for every move a customer can
+see: `conversions.conversion.requested`,
+`conversions.conversion.submitted`, `conversions.conversion.confirmed`,
+`conversions.conversion.failed`.
 
 ## Requesting a conversion from server code
 

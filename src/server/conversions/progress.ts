@@ -188,6 +188,15 @@ export async function submitConversion(
     detail: { providerRef: ref },
     actor: SYSTEM,
   })
+  // Reserve and submit moved money the customer sees: the move has its row
+  await writeAudit(tx, {
+    actor: SYSTEM,
+    trigger: 'system',
+    action: 'conversions.conversion.submitted',
+    entity: { type: 'conversion', id: conversion.id },
+    before: { state: 'locked' },
+    after: { state: 'submitted', providerRef: ref },
+  })
 }
 
 /**

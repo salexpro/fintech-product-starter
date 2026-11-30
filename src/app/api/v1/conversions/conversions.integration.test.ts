@@ -18,6 +18,7 @@ import type { Problem } from '~lib/api/problem'
 import type { components } from '~lib/api/schema.gen'
 import type { Customer } from '~server/customers/customers'
 import {
+  auditLog,
   conversions,
   ledgerAccounts,
   ledgerBalances,
@@ -325,6 +326,44 @@ describe('dollars to ACUSD', () => {
     })
     expect(await visibleTotal(who)).toBe(owed)
   })
+})
+
+describe('the audit trail of a conversion', () => {
+  it.each(['mint', 'burn'] as const)(
+    'has a row for every move of a %s',
+    async (direction) => {
+      const who = await holder(100_00n)
+      if (direction === 'burn') {
+        await converted(who, { direction: 'mint', amount: '50' })
+        await work()
+        await advance(DELAY_SECONDS + 5)
+      }
+      const conversion = await converted(who, { direction, amount: '30' })
+      await work()
+      await advance(DELAY_SECONDS + 5)
+      expect((await show(who, conversion.id)).conversion.state).toBe(
+        'confirmed'
+      )
+
+      const rows = await t.db
+        .select({ action: auditLog.action, after: auditLog.after })
+        .from(auditLog)
+        .where(
+          and(
+            eq(auditLog.entityType, 'conversion'),
+            eq(auditLog.entityId, conversion.id)
+          )
+        )
+        .orderBy(auditLog.id)
+      expect(rows.map((row) => row.action)).toEqual([
+        'conversions.conversion.requested',
+        'conversions.conversion.submitted',
+        'conversions.conversion.confirmed',
+      ])
+      expect(rows[1].after).toMatchObject({ state: 'submitted' })
+      expect(rows[1].after).toHaveProperty('providerRef')
+    }
+  )
 })
 
 describe('ACUSD to dollars', () => {
