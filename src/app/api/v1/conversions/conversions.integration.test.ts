@@ -56,6 +56,26 @@ import {
   POST as createConversionRoute,
 } from './route'
 
+// A detail read can be caught between two commits. This hook lets a
+// test commit a move after the row was read and before its moves are,
+// to show the parts of one answer still agree (one snapshot).
+const betweenReads = vi.hoisted(() => ({
+  run: null as null | (() => Promise<unknown>),
+}))
+vi.mock('~server/transitions/record', async (importOriginal) => {
+  const actual =
+    await importOriginal<typeof import('~server/transitions/record')>()
+  return {
+    ...actual,
+    timelineOf: async (...args: Parameters<typeof actual.timelineOf>) => {
+      const run = betweenReads.run
+      betweenReads.run = null
+      if (run) await run()
+      return actual.timelineOf(...args)
+    },
+  }
+})
+
 // Conversions end to end: the routes, the real outbox and sweepers, and
 // the mock issuer on a clock the test moves. After every commit, the
 // customer's dollars and ACUSD together are what they are owed.
@@ -523,6 +543,41 @@ describe('failures', () => {
     await advance(DELAY_SECONDS + 5)
     expect((await show(who, conversion.id)).conversion.state).toBe('confirmed')
     expect(await visibleTotal(who)).toBe(owed)
+  })
+})
+
+describe('reading one conversion', () => {
+  it('reads the row and its moves at one moment, so the card never contradicts its timeline', async () => {
+    const who = await holder(100_00n)
+    // The mock issuer refuses an amount that ends in 13 cents
+    const conversion = await converted(who, {
+      direction: 'mint',
+      amount: '20.13',
+    })
+    // The issuer refuses it after the row is read and before its moves are
+    betweenReads.run = () =>
+      withTx(t.db, (tx) =>
+        submitConversion(tx, {
+          id: 0n,
+          eventId: crypto.randomUUID(),
+          aggregateType: 'conversion',
+          aggregateId: conversion.id,
+          type: 'conversion.created',
+          payload: { conversionId: conversion.id },
+          attempt: 1,
+          createdAt: clock,
+        })
+      )
+    const caught = await show(who, conversion.id)
+    expect(betweenReads.run).toBeNull()
+    expect(caught.conversion.displayState).toBe('in_progress')
+    expect(caught.timeline.map((entry) => entry.tone)).not.toContain('failed')
+
+    // The next read has both
+    const after = await show(who, conversion.id)
+    expect(after.conversion.state).toBe('failed')
+    expect(after.timeline.at(-1)).toMatchObject({ tone: 'failed' })
+    await work()
   })
 })
 

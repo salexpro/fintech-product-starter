@@ -53,6 +53,7 @@ import { withTx } from '~server/db/client'
 import {
   cancelOrderAtBroker,
   endMarketOrder,
+  pollOrder,
   submitOrder,
 } from '~server/orders/progress'
 import type { OutboxEvent, OutboxHandler } from '~server/outbox/handlers'
@@ -73,6 +74,26 @@ import { GET as listInstrumentsRoute } from '../instruments/route'
 import { POST as cancelRoute } from './[orderId]/cancel/route'
 import { GET as getOrderRoute } from './[orderId]/route'
 import { GET as listOrdersRoute, POST as placeOrderRoute } from './route'
+
+// A detail read can be caught between two commits. This hook lets a
+// test commit a move after the row was read and before its moves are,
+// to show the parts of one answer still agree (one snapshot).
+const betweenReads = vi.hoisted(() => ({
+  run: null as null | (() => Promise<unknown>),
+}))
+vi.mock('~server/transitions/record', async (importOriginal) => {
+  const actual =
+    await importOriginal<typeof import('~server/transitions/record')>()
+  return {
+    ...actual,
+    timelineOf: async (...args: Parameters<typeof actual.timelineOf>) => {
+      const run = betweenReads.run
+      betweenReads.run = null
+      if (run) await run()
+      return actual.timelineOf(...args)
+    },
+  }
+})
 
 // Orders end to end: the routes the way Next.js calls them, the real
 // outbox and sweepers, and the mock broker on a clock the test moves.
@@ -1117,6 +1138,46 @@ describe('the end of polling', () => {
     })
     await work()
     expect((await show(who, order.id)).order.state).toBe('filled')
+  })
+})
+
+describe('reading one order', () => {
+  it('reads the row, its fills and its moves at one moment, so they never disagree', async () => {
+    const who = await trader(100_00n)
+    const fill = { quantity: SHARE, price: 10_0000n }
+    brokerProvider.override(scriptedBroker({ status: 'filled', fills: [fill] }))
+    const order = await placed(who, {
+      symbol: 'ACME',
+      side: 'buy',
+      type: 'limit',
+      quantity: '1',
+      limitPrice: '10.00',
+    })
+    await work()
+    // The order fills after its row and fills are read, before its moves
+    betweenReads.run = () =>
+      withTx(t.db, (tx) =>
+        pollOrder(tx, {
+          id: 0n,
+          eventId: crypto.randomUUID(),
+          aggregateType: 'order',
+          aggregateId: order.id,
+          type: 'order.poll',
+          payload: { orderId: order.id },
+          attempt: 1,
+          createdAt: clock,
+        })
+      )
+    const caught = await show(who, order.id)
+    expect(betweenReads.run).toBeNull()
+    expect(caught.order.state).toBe('submitted')
+    expect(caught.fills).toEqual([])
+    expect(caught.timeline.map((entry) => entry.title)).not.toContain('Filled')
+
+    const after = await show(who, order.id)
+    expect(after.order.state).toBe('filled')
+    expect(after.fills).toHaveLength(1)
+    expect(after.timeline.at(-1)).toMatchObject({ title: 'Filled' })
   })
 })
 
