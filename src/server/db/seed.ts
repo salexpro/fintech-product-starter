@@ -7,6 +7,8 @@ import { ASSETS, INSTRUMENTS } from '~domain/money/assets'
 import { OUTBOX_PAUSED_SWITCH } from '~domain/outbox/events'
 import type { UserProvisioner } from '~server/auth/adapter'
 import { setRoles } from '~server/authz/roles'
+import { verifyCustomer } from '~server/customers/changes'
+import { customerOfUser } from '~server/customers/customers'
 import { ensurePlatformAccounts } from '~server/ledger/accounts'
 
 import { withTx, type Db, type Executor } from './client'
@@ -85,6 +87,11 @@ export interface Persona {
   roles: readonly Role[]
   /** Whether the persona starts with an authenticator app set up. */
   authenticator: boolean
+  /**
+   * Whether the persona starts with their identity verified. Only a
+   * customer can be: staff have no customer record to verify.
+   */
+  verified: boolean
   about: string
 }
 
@@ -96,7 +103,9 @@ export const PERSONAS: readonly Persona[] = [
     email: 'jordan.lee@example.org',
     roles: ['customer'],
     authenticator: true,
-    about: 'A customer with an authenticator app',
+    verified: true,
+    about:
+      'A customer with a verified identity and an authenticator app, who can move money',
   },
   {
     key: 'sam',
@@ -105,7 +114,9 @@ export const PERSONAS: readonly Persona[] = [
     email: 'sam.patel@example.org',
     roles: ['customer'],
     authenticator: false,
-    about: 'A new customer who has not set up a second factor',
+    verified: false,
+    about:
+      'A new customer who has not verified their identity or set up a second factor',
   },
   {
     key: 'riley',
@@ -114,6 +125,7 @@ export const PERSONAS: readonly Persona[] = [
     email: 'riley.chen@example.org',
     roles: ['ops_reviewer'],
     authenticator: true,
+    verified: false,
     about: 'Ops staff who review',
   },
   {
@@ -123,6 +135,7 @@ export const PERSONAS: readonly Persona[] = [
     email: 'morgan.diaz@example.org',
     roles: ['ops_admin'],
     authenticator: true,
+    verified: false,
     about: 'Ops staff who can also change roles',
   },
   {
@@ -132,6 +145,7 @@ export const PERSONAS: readonly Persona[] = [
     email: 'avery.kim@example.org',
     roles: ['auditor'],
     authenticator: true,
+    verified: false,
     about: 'An auditor with read-only access',
   },
 ]
@@ -151,9 +165,16 @@ export function personaTotpSecret(persona: Pick<Persona, 'key'>): string {
  *
  * A persona that starts without an authenticator keeps whatever second
  * factor it has, so trying the enrolment by hand survives a re-seed.
+ * The same goes for identity: a persona that starts verified is
+ * verified here, once, and one that starts unverified is left as it
+ * is, so walking through onboarding by hand survives a re-seed too.
  */
-export async function seedPersonas(db: Db, provision: UserProvisioner) {
-  for (const persona of PERSONAS) {
+export async function seedPersonas(
+  db: Db,
+  provision: UserProvisioner,
+  personas: readonly Persona[] = PERSONAS
+) {
+  for (const persona of personas) {
     await withTx(db, async (tx) => {
       await provision(tx, {
         id: persona.id,
@@ -169,6 +190,20 @@ export async function seedPersonas(db: Db, provision: UserProvisioner) {
         roles: persona.roles,
         grantedBy: 'system',
       })
+      if (persona.verified) {
+        // The role above opened the customer record. Verifying is a
+        // no-op the second time: the first time and its audit row stay.
+        const customer = await customerOfUser(tx, persona.id)
+        if (!customer) {
+          throw new Error(
+            `${persona.name} is marked verified and has no customer record. Only a persona with the customer role can be verified.`
+          )
+        }
+        await verifyCustomer(tx, {
+          customerId: customer.id,
+          actor: { type: 'system' },
+        })
+      }
     })
   }
 }

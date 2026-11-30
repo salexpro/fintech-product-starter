@@ -42,12 +42,17 @@ async function main() {
       `The demo personas are in place. They all sign in with the password "${PERSONA_PASSWORD}".`
     )
     for (const persona of PERSONAS) {
+      const identity = !persona.roles.includes('customer')
+        ? ''
+        : persona.verified
+          ? ', identity verified'
+          : ', identity not verified yet'
       console.log(
         `  ${persona.email.padEnd(26)} ${persona.roles.join(', ').padEnd(13)} ${
           persona.authenticator
             ? `code: pnpm persona:code ${persona.key}`
             : 'no authenticator yet'
-        }`
+        }${identity}`
       )
     }
   } finally {

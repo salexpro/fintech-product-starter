@@ -133,17 +133,23 @@ member of staff has no customer account.
 `pnpm db:seed` adds five made-up people, one for each kind of user.
 They share one public password, which the seed prints.
 
-| Person      | Email                     | Role         | Authenticator                  |
-| ----------- | ------------------------- | ------------ | ------------------------------ |
-| Jordan Lee  | `jordan.lee@example.org`  | Customer     | `pnpm persona:code jordan`     |
-| Sam Patel   | `sam.patel@example.org`   | Customer     | None yet. Set one up to try it |
-| Riley Chen  | `riley.chen@example.org`  | Ops reviewer | `pnpm persona:code riley`      |
-| Morgan Diaz | `morgan.diaz@example.org` | Ops admin    | `pnpm persona:code morgan`     |
-| Avery Kim   | `avery.kim@example.org`   | Auditor      | `pnpm persona:code avery`      |
+| Person      | Email                     | Role         | Identity     | Authenticator                  |
+| ----------- | ------------------------- | ------------ | ------------ | ------------------------------ |
+| Jordan Lee  | `jordan.lee@example.org`  | Customer     | Verified     | `pnpm persona:code jordan`     |
+| Sam Patel   | `sam.patel@example.org`   | Customer     | Not verified | None yet. Set one up to try it |
+| Riley Chen  | `riley.chen@example.org`  | Ops reviewer |              | `pnpm persona:code riley`      |
+| Morgan Diaz | `morgan.diaz@example.org` | Ops admin    |              | `pnpm persona:code morgan`     |
+| Avery Kim   | `avery.kim@example.org`   | Auditor      |              | `pnpm persona:code avery`      |
 
 `pnpm persona:code` prints the code that person's authenticator app
 would show right now. Their credentials are public, so the seed leaves
 them out in production unless it is run with `--personas`.
+
+Jordan Lee starts with a verified identity and can move money. Sam
+Patel starts without one, and is the persona who walks through
+onboarding. Staff have no customer record, so there is nothing to
+verify. The seed verifies once and never takes a verification away, so
+one you earn by hand as Sam survives a re-seed.
 
 ### Without a database
 

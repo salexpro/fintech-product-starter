@@ -1,10 +1,12 @@
-import { count, eq, inArray } from 'drizzle-orm'
+import { and, count, eq, inArray } from 'drizzle-orm'
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 
 import { ROLES } from '~domain/authz/roles'
 import { customerAccountCode } from '~domain/ledger/accounts'
 import { provisionUser } from '~server/auth/better-auth/provision'
 import { rolesOf } from '~server/authz/roles'
+import { verifyCustomer } from '~server/customers/changes'
+import { capabilitiesOf } from '~server/eligibility/capabilities'
 import {
   callAuth,
   createTestAuth,
@@ -15,7 +17,9 @@ import {
 } from '~test/setup/test-auth'
 import { createTestDb, type TestDb } from '~test/setup/test-db'
 
+import { withTx } from './client'
 import {
+  auditLog,
   authAccount,
   authTwoFactor,
   authUser,
@@ -105,14 +109,84 @@ describe('seedPersonas', () => {
     expect(rows.map((row) => row.userId).sort()).toEqual(expected.sort())
 
     for (const customer of rows) {
-      // Not verified yet: the identity checks come later
-      expect(customer).toMatchObject({ status: 'active', verifiedAt: null })
+      expect(customer.status).toBe('active')
       const accounts = await t.db
         .select()
         .from(ledgerAccounts)
         .where(eq(ledgerAccounts.code, customerAccountCode(customer.id)))
       expect(accounts).toHaveLength(1)
     }
+  })
+
+  it('verifies the identity of the persona who starts verified, and of nobody else', async () => {
+    expect(
+      PERSONAS.filter((persona) => persona.verified).map(
+        (persona) => persona.key
+      )
+    ).toEqual(['jordan'])
+    // Only a customer has a record to verify
+    for (const persona of PERSONAS) {
+      if (persona.verified) expect(persona.roles).toContain('customer')
+    }
+
+    const rows = await t.db
+      .select()
+      .from(customers)
+      .where(inArray(customers.userId, personaIds))
+    for (const customer of rows) {
+      const persona = PERSONAS.find((p) => p.id === customer.userId)!
+      expect(customer.verifiedAt !== null, persona.name).toBe(persona.verified)
+    }
+  })
+
+  it('lets the verified persona move money, and sends the new one to onboarding first', async () => {
+    const capabilitiesFor = async (key: string) => {
+      const persona = PERSONAS.find((candidate) => candidate.key === key)!
+      const user = await testAuth.adapter.users.find(t.db, persona.id)
+      return capabilitiesOf(t.db, { user: user! })
+    }
+
+    // Jordan: verified, with an authenticator
+    expect(await capabilitiesFor('jordan')).toEqual({
+      deposit: { allowed: true },
+      withdraw: { allowed: true },
+      trade: { allowed: true },
+      convert: { allowed: true },
+    })
+    // Sam: the persona who walks through onboarding
+    const sam = await capabilitiesFor('sam')
+    for (const capability of Object.values(sam)) {
+      expect(capability).toEqual({
+        allowed: false,
+        reason: 'IDENTITY_NOT_VERIFIED',
+      })
+    }
+    // Staff have no customer record at all
+    const riley = await capabilitiesFor('riley')
+    expect(riley.deposit).toEqual({
+      allowed: false,
+      reason: 'CUSTOMER_REQUIRED',
+    })
+  })
+
+  it('writes one audit row for the verification, by the system', async () => {
+    const jordan = PERSONAS.find((persona) => persona.key === 'jordan')!
+    const [customer] = await t.db
+      .select()
+      .from(customers)
+      .where(eq(customers.userId, jordan.id))
+    const rows = await t.db
+      .select()
+      .from(auditLog)
+      .where(
+        and(
+          eq(auditLog.action, 'customers.customer.verified'),
+          eq(auditLog.entityId, customer.id)
+        )
+      )
+    expect(rows).toEqual([
+      expect.objectContaining({ actorType: 'system', trigger: 'system' }),
+    ])
   })
 
   it('lets each one sign in, with the second factor where they have one', async () => {
@@ -179,6 +253,12 @@ describe('seedPersonas', () => {
         .select()
         .from(ledgerAccounts)
         .where(eq(ledgerAccounts.kind, 'customer')),
+      verifications: (
+        await t.db
+          .select({ id: auditLog.id })
+          .from(auditLog)
+          .where(eq(auditLog.action, 'customers.customer.verified'))
+      ).length,
     })
     const byId = <Row extends { id: string }>(rows: Row[]) =>
       [...rows].sort((a, b) => a.id.localeCompare(b.id))
@@ -192,9 +272,12 @@ describe('seedPersonas', () => {
     expect(byId(after.accounts)).toEqual(byId(before.accounts))
     expect(byId(after.factors)).toEqual(byId(before.factors))
     expect(after.roles).toHaveLength(before.roles.length)
-    // The same customers, with the ids and the accounts they had
+    // The same customers, with the ids and the accounts they had, and
+    // the same time of verification: it is set once and kept
     expect(byId(after.customers)).toEqual(byId(before.customers))
     expect(byId(after.customerAccounts)).toEqual(byId(before.customerAccounts))
+    expect(after.verifications).toBe(before.verifications)
+    expect(after.verifications).toBe(1)
     const [{ users }] = await t.db
       .select({ users: count() })
       .from(authUser)
@@ -218,6 +301,52 @@ describe('seedPersonas', () => {
       .from(authUser)
       .where(eq(authUser.id, morgan.id))
     expect(user.name).toBe('Morgan Diaz')
+  })
+
+  it('keeps a verification that a persona who starts without one got by hand', async () => {
+    const sam = PERSONAS.find((persona) => persona.key === 'sam')!
+    const [customer] = await t.db
+      .select()
+      .from(customers)
+      .where(eq(customers.userId, sam.id))
+    const at = new Date('2026-03-01T10:00:00.000Z')
+    await withTx(t.db, (tx) =>
+      verifyCustomer(tx, {
+        customerId: customer.id,
+        actor: { type: 'system' },
+        at,
+      })
+    )
+
+    await seed()
+
+    const [after] = await t.db
+      .select()
+      .from(customers)
+      .where(eq(customers.id, customer.id))
+    expect(after.verifiedAt).toEqual(at)
+  })
+
+  it('refuses a persona marked verified who is not a customer', async () => {
+    const staff = {
+      ...PERSONAS.find((persona) => persona.key === 'avery')!,
+      id: 'persona_test_verified_staff',
+      email: 'verified.staff@example.org',
+      verified: true,
+    }
+    await expect(
+      seedPersonas(
+        t.db,
+        (db, input) => provisionUser(testAuth.auth, db, input),
+        [staff]
+      )
+    ).rejects.toThrow(/marked verified and has no customer record/)
+    // Nothing of that persona was kept
+    const users = await t.db
+      .select()
+      .from(authUser)
+      .where(eq(authUser.id, staff.id))
+    expect(users).toHaveLength(0)
   })
 
   it('keeps an authenticator that a persona without one set up by hand', async () => {
