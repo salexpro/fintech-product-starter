@@ -87,15 +87,18 @@ account as the counterparty.
   reason goes into the transitions log for staff. Nothing more happens
   until a person decides.
 
-The holds module tells the transfer what a person decided with an
-outbox event on the transfer's own aggregate. Each decision has a
-function of its own in `src/server/transfers/handlers.ts`, and both are
-registered in one place, `screeningHandlers` in the same file:
+The holds module tells the transfer what a person decided with one
+outbox event on the transfer's own aggregate,
+`transfer.screening.decided`, whose payload holds the hold's id and the
+resolution. Its handler, `onScreeningDecided` in
+`src/server/transfers/handlers.ts`, registered in `screeningHandlers`
+in the same file, reads the payload with `screeningEventPayload` and
+passes it on by the resolution:
 
-| Event                         | Function              | What it does                            |
-| ----------------------------- | --------------------- | --------------------------------------- |
-| `transfer.screening.released` | `onScreeningReleased` | `held` to `submitting`, then the payout |
-| `transfer.screening.rejected` | `onScreeningRejected` | `held` to `rejected`, the lock reverted |
+| Resolution | Function              | What it does                            |
+| ---------- | --------------------- | --------------------------------------- |
+| `released` | `onScreeningReleased` | `held` to `submitting`, then the payout |
+| `rejected` | `onScreeningRejected` | `held` to `rejected`, the lock reverted |
 
 Each reads the hold's id through `screeningEventPayload` and acts only
 on a transfer that is still `held` by that hold. A transfer that is no

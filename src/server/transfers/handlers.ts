@@ -24,6 +24,7 @@ import { getRouteRuntime } from '~server/http/runtime'
 import { post } from '~server/ledger/post'
 import { append } from '~server/outbox/append'
 import type {
+  HandlerOptions,
   HandlerRegistry,
   OutboxEvent,
   OutboxHandler,
@@ -66,12 +67,29 @@ import { providerOf } from './provider'
 /** The app's clock, the one a test moves. Providers are handed its reading. */
 const clock = () => getRouteRuntime().now()
 
+/** What a transfer handler knows of the run it is in. */
+interface HandlerRun {
+  /**
+   * The attempts the outbox makes at this event before it marks it
+   * dead: the maximum the handler was registered with, read from the
+   * registry (registerTransferHandlers).
+   */
+  maxAttempts: number
+}
+
+/** A transfer handler, which also gets the run it is in. */
+type TransferHandler = (
+  tx: Tx,
+  event: OutboxEvent,
+  run: HandlerRun
+) => Promise<void>
+
 /**
  * Whether this run of the event is the last one the outbox makes. A
  * handler that would throw on it parks its transfer instead.
  */
-const isLastAttempt = (event: OutboxEvent) =>
-  event.attempt >= DEFAULT_MAX_ATTEMPTS
+const isLastAttempt = (event: OutboxEvent, run: HandlerRun) =>
+  event.attempt >= run.maxAttempts
 
 /**
  * The retry lane. A provider call failed in a way worth another try:
@@ -84,9 +102,10 @@ async function retryOrPark(
   tx: Tx,
   transfer: Transfer,
   event: OutboxEvent,
+  run: HandlerRun,
   error: unknown
 ): Promise<void> {
-  if (!isLastAttempt(event)) throw error
+  if (!isLastAttempt(event, run)) throw error
   const failure = classifyProviderError(error)
   await parkTransfer(tx, transfer, {
     reason: TRANSFER_REASONS.provider_retries_exhausted,
@@ -116,7 +135,8 @@ async function lockedTransferOf(tx: Tx, event: OutboxEvent): Promise<Transfer> {
 async function submitToProvider(
   tx: Tx,
   transfer: Transfer,
-  event: OutboxEvent
+  event: OutboxEvent,
+  run: HandlerRun
 ): Promise<void> {
   const now = clock()
   const provider = await providerOf(tx, transfer)
@@ -128,7 +148,9 @@ async function submitToProvider(
     }))
   } catch (error) {
     const failure = classifyProviderError(error)
-    if (failure.retryable) return retryOrPark(tx, transfer, event, error)
+    if (failure.retryable) {
+      return retryOrPark(tx, transfer, event, run, error)
+    }
     await failTransfer(tx, transfer, {
       to: 'failed',
       reason: failure.code,
@@ -195,21 +217,21 @@ async function screenWithdrawal(
 }
 
 /** `transfer.created`: a deposit goes to the provider, a withdrawal to screening. */
-export const onTransferCreated: OutboxHandler = async (tx, event) => {
+export const onTransferCreated: TransferHandler = async (tx, event, run) => {
   const transfer = await lockedTransferOf(tx, event)
   if (transfer.state !== 'created') return
   if (transfer.kind === 'deposit') {
-    await submitToProvider(tx, transfer, event)
+    await submitToProvider(tx, transfer, event, run)
   } else {
     await screenWithdrawal(tx, transfer, event)
   }
 }
 
 /** `transfer.cleared`: the payout of a withdrawal goes to the provider. */
-export const onTransferCleared: OutboxHandler = async (tx, event) => {
+export const onTransferCleared: TransferHandler = async (tx, event, run) => {
   const transfer = await lockedTransferOf(tx, event)
   if (transfer.kind !== 'withdrawal' || transfer.state !== 'submitting') return
-  await submitToProvider(tx, transfer, event)
+  await submitToProvider(tx, transfer, event, run)
 }
 
 /**
@@ -278,7 +300,7 @@ export async function onScreeningRejected(
  * bank can send it back. Once RETURN_WATCH_SECONDS have passed the
  * asking stops.
  */
-export const onStatusDue: OutboxHandler = async (tx, event) => {
+export const onStatusDue: TransferHandler = async (tx, event, run) => {
   const attempt = statusDueAttempt(event.payload)
   const transfer = await lockedTransferOf(tx, event)
   if (!isWatchedState(transfer.kind, transfer.state)) return
@@ -294,8 +316,8 @@ export const onStatusDue: OutboxHandler = async (tx, event) => {
     status = await provider.status(transfer.providerReference, now)
   } catch (error) {
     const failure = classifyProviderError(error)
-    if (failure.retryable && !(settled && isLastAttempt(event))) {
-      return retryOrPark(tx, transfer, event, error)
+    if (failure.retryable && !(settled && isLastAttempt(event, run))) {
+      return retryOrPark(tx, transfer, event, run, error)
     }
     // The provider cannot say where the transfer stands, and will not
     // be able to later. Undoing it on a guess could undo a transfer
@@ -364,30 +386,54 @@ export const onStatusDue: OutboxHandler = async (tx, event) => {
 }
 
 /**
- * The decisions on a screening hold, by event type. The one place they
- * are registered: the seam is moving to one event type per subject
- * with the resolution in the payload, and then this map becomes one
- * entry that picks between the two functions above.
+ * `transfer.screening.decided`: a person decided the hold of a held
+ * withdrawal. The payload says which way, and the transfer goes on to
+ * the payout or ends with its lock undone.
+ */
+export const onScreeningDecided: OutboxHandler = async (tx, event) => {
+  const { resolution } = screeningEventPayload(event.payload)
+  return resolution === 'released'
+    ? onScreeningReleased(tx, event)
+    : onScreeningRejected(tx, event)
+}
+
+/**
+ * The decision on a screening hold, by event type: one type for both
+ * decisions, with the resolution in the payload.
  */
 export const screeningHandlers: Readonly<Record<string, OutboxHandler>> = {
-  [screeningEventType(TRANSFER_AGGREGATE, 'released')]: onScreeningReleased,
-  [screeningEventType(TRANSFER_AGGREGATE, 'rejected')]: onScreeningRejected,
+  [screeningEventType(TRANSFER_AGGREGATE)]: onScreeningDecided,
 }
 
 /** The handlers of a transfer, by event type. */
-export const transferHandlers: Readonly<Record<string, OutboxHandler>> = {
+export const transferHandlers: Readonly<Record<string, TransferHandler>> = {
   [TRANSFER_EVENTS.created]: onTransferCreated,
   [TRANSFER_EVENTS.cleared]: onTransferCleared,
   [TRANSFER_EVENTS.status_due]: onStatusDue,
   ...screeningHandlers,
 }
 
-/** Adds the transfer handlers to a registry. The app's is in outbox/handlers.ts. */
+/**
+ * Adds the transfer handlers to a registry. The app's is in
+ * outbox/handlers.ts. `options` applies to every one of them, as
+ * `register` takes it. Each handler reads its own maximum of attempts
+ * back from the registry, so it parks its transfer on the attempt the
+ * outbox really makes last.
+ */
 export function registerTransferHandlers(
-  registry: HandlerRegistry
+  registry: HandlerRegistry,
+  options: HandlerOptions = {}
 ): HandlerRegistry {
-  for (const [type, handler] of Object.entries(transferHandlers)) {
-    registry.register(type, handler)
+  for (const [type, handle] of Object.entries(transferHandlers)) {
+    registry.register(
+      type,
+      (tx, event) =>
+        handle(tx, event, {
+          maxAttempts:
+            registry.optionsOf(type).maxAttempts ?? DEFAULT_MAX_ATTEMPTS,
+        }),
+      options
+    )
   }
   return registry
 }
