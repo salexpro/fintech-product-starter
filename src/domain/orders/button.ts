@@ -2,6 +2,8 @@ import type { InstrumentSymbol } from '../money/assets'
 import { formatMoney } from '../money/format'
 import {
   checkOrderSize,
+  MAX_LIMIT_PRICE,
+  MAX_LIMIT_PRICE_TEXT,
   MAX_ORDER_QUANTITY,
   MIN_ORDER_QUANTITY,
 } from './limits'
@@ -30,6 +32,8 @@ export const ORDER_BUTTON_STATES = [
   'enter_quantity',
   /** A limit order with no price yet. */
   'enter_price',
+  /** A limit price above the highest the product takes. */
+  'limit_price_too_high',
   /** Less than the smallest order. */
   'below_minimum',
   /** More than the largest order. */
@@ -81,6 +85,13 @@ export function orderButtonState(facts: OrderButtonFacts): OrderButtonState {
     (facts.limitPrice === null || facts.limitPrice <= 0n)
   ) {
     return 'enter_price'
+  }
+  if (
+    facts.type === 'limit' &&
+    facts.limitPrice !== null &&
+    facts.limitPrice > MAX_LIMIT_PRICE
+  ) {
+    return 'limit_price_too_high'
   }
   const size = checkOrderSize(facts.quantity)
   if (size !== 'ok') return size
@@ -144,6 +155,11 @@ export function orderButtonView(
       return off('Enter a quantity', 'Say how many shares.')
     case 'enter_price':
       return off('Enter a limit price', 'A limit order needs your price.')
+    case 'limit_price_too_high':
+      return off(
+        action,
+        `The highest limit price is ${MAX_LIMIT_PRICE_TEXT} a share.`
+      )
     case 'below_minimum':
       return off(
         action,

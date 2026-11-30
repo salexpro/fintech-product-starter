@@ -1,5 +1,11 @@
-import { getInstrument, type InstrumentSymbol } from '../money/assets'
-import { divide } from '../money/decimal'
+import {
+  ASSETS,
+  getInstrument,
+  PRICE_SCALE,
+  type InstrumentSymbol,
+} from '../money/assets'
+import { divide, rescale } from '../money/decimal'
+import { formatMoney } from '../money/format'
 import { notional } from '../money/notional'
 import type { OrderSide, OrderType } from './order'
 
@@ -20,6 +26,13 @@ export const MAX_ORDER_QUANTITY = 1_000_000_000n
 
 /** The highest limit price the product takes: one million dollars a share. */
 export const MAX_LIMIT_PRICE = 10_000_000_000n
+
+/** The highest limit price as people read it: $1,000,000. */
+export const MAX_LIMIT_PRICE_TEXT = formatMoney(
+  rescale(MAX_LIMIT_PRICE, PRICE_SCALE, ASSETS.USD.scale, 'down'),
+  'USD',
+  { minDecimals: 0 }
+)
 
 export type OrderSizeCheck = 'ok' | 'below_minimum' | 'above_maximum'
 

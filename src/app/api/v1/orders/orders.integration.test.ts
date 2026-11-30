@@ -1148,6 +1148,24 @@ describe('refusals', () => {
     expect((await problemOf(response)).code).toBe('ORDER_INSUFFICIENT_SHARES')
   })
 
+  it('says the highest limit price in dollars when a limit price is over it', async () => {
+    const who = await trader(10_00n)
+    const response = await place(who, {
+      symbol: 'ACME',
+      side: 'buy',
+      type: 'limit',
+      quantity: '1',
+      limitPrice: '1000000.0001',
+    })
+    expect(response.status).toBe(422)
+    expect((await problemOf(response)).errors).toEqual([
+      {
+        path: 'limitPrice',
+        message: 'A limit price is more than zero and at most $1,000,000',
+      },
+    ])
+  })
+
   it('refuses a size outside the limits and a limit order with no price', async () => {
     const who = await trader(10_00n)
     for (const [body, path] of [

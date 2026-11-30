@@ -1,6 +1,10 @@
 import { describe, expect, it } from 'vitest'
 
-import { MAX_ORDER_QUANTITY, MIN_ORDER_QUANTITY } from './limits'
+import {
+  MAX_LIMIT_PRICE,
+  MAX_ORDER_QUANTITY,
+  MIN_ORDER_QUANTITY,
+} from './limits'
 import {
   ORDER_BUTTON_STATES,
   orderButtonState,
@@ -50,6 +54,11 @@ describe('orderButtonState', () => {
       { type: 'limit', limitPrice: 0n },
     ],
     [
+      'limit_price_too_high',
+      'a limit price is one unit over the highest',
+      { type: 'limit', limitPrice: MAX_LIMIT_PRICE + 1n },
+    ],
+    [
       'below_minimum',
       'the quantity is one unit under the smallest',
       { quantity: MIN_ORDER_QUANTITY - 1n },
@@ -87,6 +96,15 @@ describe('orderButtonState', () => {
   it('ignores a limit price on a market order', () => {
     expect(stateOf({ type: 'market', limitPrice: null })).toBe('ready')
     expect(stateOf({ type: 'market', limitPrice: 0n })).toBe('ready')
+    expect(stateOf({ type: 'market', limitPrice: MAX_LIMIT_PRICE + 1n })).toBe(
+      'ready'
+    )
+  })
+
+  it('takes the highest limit price', () => {
+    expect(stateOf({ type: 'limit', limitPrice: MAX_LIMIT_PRICE })).toBe(
+      'ready'
+    )
   })
 
   it('tells the person the first thing in the way, in a fixed order', () => {
@@ -109,6 +127,7 @@ describe('orderButtonState', () => {
       [{ mayTrade: true }, 'loading'],
       [{ loaded: true }, 'enter_quantity'],
       [{ quantity: 1n }, 'enter_price'],
+      [{ limitPrice: MAX_LIMIT_PRICE + 1n }, 'limit_price_too_high'],
       [{ limitPrice: 1_000_000n }, 'below_minimum'],
       [{ quantity: MAX_ORDER_QUANTITY * 2n }, 'above_maximum'],
       [{ quantity: 2_000_000n }, 'insufficient_funds'],
@@ -136,7 +155,7 @@ describe('orderButtonState, the whole matrix', () => {
     MAX_ORDER_QUANTITY,
     MAX_ORDER_QUANTITY + 1n,
   ]
-  const limitPrices = [null, 0n, 1_250_000n]
+  const limitPrices = [null, 0n, 1_250_000n, MAX_LIMIT_PRICE + 1n]
   // What the order needs against 25,000 free: less, the same, more,
   // and each side of the comparison missing
   const balances: [bigint | null, bigint | null][] = [
@@ -188,6 +207,10 @@ describe('orderButtonState, the whole matrix', () => {
       ['loading', !facts.loaded],
       ['enter_quantity', !hasQuantity],
       ['enter_price', !hasPrice],
+      [
+        'limit_price_too_high',
+        facts.type === 'limit' && facts.limitPrice! > MAX_LIMIT_PRICE,
+      ],
       ['below_minimum', hasQuantity && facts.quantity! < MIN_ORDER_QUANTITY],
       ['above_maximum', hasQuantity && facts.quantity! > MAX_ORDER_QUANTITY],
       ['loading', !known],
@@ -204,7 +227,7 @@ describe('orderButtonState, the whole matrix', () => {
   }
 
   it('covers thousands of combinations', () => {
-    expect(matrix).toHaveLength(2 * 2 * 3 * 2 * 2 * 7 * 3 * 6)
+    expect(matrix).toHaveLength(2 * 2 * 3 * 2 * 2 * 7 * 4 * 6)
   })
 
   it('gives every combination the state the rules give it', () => {
@@ -228,7 +251,10 @@ describe('orderButtonState, the whole matrix', () => {
       expect(facts.loaded).toBe(true)
       expect(facts.quantity! >= MIN_ORDER_QUANTITY).toBe(true)
       expect(facts.quantity! <= MAX_ORDER_QUANTITY).toBe(true)
-      if (facts.type === 'limit') expect(facts.limitPrice! > 0n).toBe(true)
+      if (facts.type === 'limit') {
+        expect(facts.limitPrice! > 0n).toBe(true)
+        expect(facts.limitPrice! <= MAX_LIMIT_PRICE).toBe(true)
+      }
       expect(facts.needed! <= facts.available!).toBe(true)
     }
   })
@@ -279,6 +305,13 @@ describe('orderButtonView', () => {
         ['submitting', 'checking', 'loading'].includes(view.state)
       )
     }
+  })
+
+  it('says the highest limit price in dollars', () => {
+    expect(
+      orderButtonView('limit_price_too_high', { side: 'buy', symbol: 'ACME' })
+        .reason
+    ).toBe('The highest limit price is $1,000,000 a share.')
   })
 
   it('says the limits in shares of the instrument', () => {
