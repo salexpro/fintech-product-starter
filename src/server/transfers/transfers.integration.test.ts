@@ -1095,6 +1095,45 @@ describe('a decision on a hold', () => {
     return { ...event, key: `bad:${crypto.randomUUID()}`, payload }
   }
 
+  it('that died leaves the transfer in review and counts it as stuck, until it is requeued', async () => {
+    const customer = await createTestCustomer(t)
+    await fundTestCustomer(t, customer.id, 100_00n)
+    const holdId = `hold_${crypto.randomUUID()}`
+    holdEverything(holdId)
+    const created = await withdraw(customer.id, 20_00n)
+    await work()
+    expect((await rowOf(created.id)).state).toBe('held')
+    const stuckBefore = await stuckTransfers(t.db)
+
+    await decide(created.id, holdId, 'released')
+    const [decision] = await t.db
+      .update(outboxEvents)
+      .set({ status: 'dead', attempts: DEFAULT_MAX_ATTEMPTS })
+      .where(
+        and(
+          eq(outboxEvents.aggregateId, created.id),
+          eq(outboxEvents.type, 'transfer.screening.decided')
+        )
+      )
+      .returning()
+
+    const run = await work()
+    expect(
+      run.sweepers.find((sweeper) => sweeper.name === 'transfers.status_checks')
+    ).toMatchObject({ stuck: stuckBefore + 1 })
+    expect(transferView(await rowOf(created.id))).toMatchObject({
+      state: 'in_review',
+    })
+    expect((await usdOf(customer.id)).locked).toBe(20_00n)
+
+    await requeueDead(t.db, {
+      eventId: decision.eventId,
+      actor: { type: 'operator', id: 'op_morgan' },
+    })
+    await driveUntil(created.id, inState('settled'))
+    expect(await stuckTransfers(t.db)).toBe(stuckBefore)
+  })
+
   it('that is malformed changes nothing for a transfer no longer held, and holds nothing back', async () => {
     const customer = await createTestCustomer(t)
     await fundTestCustomer(t, customer.id, 100_00n)

@@ -138,6 +138,9 @@ export const transferStatusSweeper: Sweeper = {
  * background work), so the run counts them as stuck:
  *
  * - one still under way, which background work would move on by itself,
+ * - a held withdrawal, whose decision is an outbox event. Behind a dead
+ *   one it stays in review with its money locked, and nothing times
+ *   out.
  * - a settled bank transfer still watched for a return. Its checks
  *   stop with the dead event, and a return the bank sends meanwhile
  *   would not be booked.
@@ -149,7 +152,7 @@ export async function stuckTransfers(db: Executor): Promise<number> {
     .where(
       and(
         or(
-          inArray(transfers.state, [...IN_FLIGHT_STATES]),
+          inArray(transfers.state, [...IN_FLIGHT_STATES, 'held']),
           and(
             eq(transfers.state, 'settled'),
             isNotNull(transfers.nextAttemptAt)

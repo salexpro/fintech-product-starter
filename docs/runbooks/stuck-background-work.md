@@ -244,6 +244,9 @@ For transfers, `transfers.status_checks` counts as stuck every transfer
 with a dead event that background work would otherwise move:
 
 - one still under way (`created`, `submitted`, `pending`, `submitting`),
+- a held withdrawal whose decision event died. The customer sees it in
+  review, its money stays locked, and nothing times out: the hold was
+  decided, and the transfer waits for that event,
 - a settled bank transfer that is still watched for a return. Its
   checks stop with the dead event, and a return the bank sends
   meanwhile is not booked: the money stays in the customer's available

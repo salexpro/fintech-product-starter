@@ -114,6 +114,12 @@ checks. For a transfer that is still held, a payload that cannot be
 read, or a decision for another hold, is a bug on one side of the seam
 and throws.
 
+A held withdrawal has no deadline of its own: it waits for a person.
+If the event that carries their decision dies, the transfer stays in
+review with its money locked. The status sweeper counts it as `stuck`
+in every run until the event is requeued
+([runbook](../runbooks/stuck-background-work.md)).
+
 ### What the customer is told
 
 A held withdrawal is `in_review`, with the same sentence whatever the
