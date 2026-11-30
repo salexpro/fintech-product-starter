@@ -27,6 +27,7 @@ import {
   createSweeperRegistry,
   type SweepContext,
   type Sweeper,
+  sweepers as appSweepers,
 } from './sweepers'
 
 let t: TestDb
@@ -227,7 +228,12 @@ describe('runBackgroundWork', () => {
       workerId: 'test:defaults',
     })
     expect(result.outbox.done).toBe(1)
-    expect(result.sweepers).toEqual([])
+    // Every sweeper a flow registered ran, and found nothing due
+    expect(result.sweepers).toEqual(
+      appSweepers
+        .all()
+        .map(({ name }) => ({ name, handled: 0, status: 'done' }))
+    )
     expect(await statusOf(event.eventId)).toBe('done')
   })
 
