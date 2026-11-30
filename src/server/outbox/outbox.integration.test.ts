@@ -536,6 +536,47 @@ describe('drain', () => {
     })
   })
 
+  it('keeps the error of a slow handler that fails while others sweep', async () => {
+    const event = await step('slow-fail', 1)
+    let release!: () => void
+    const gate = new Promise<void>((resolve) => (release = resolve))
+    let started!: () => void
+    const running = new Promise<void>((resolve) => (started = resolve))
+
+    const slow = drain(
+      t.db,
+      options('w1', async () => {
+        started()
+        await gate
+        throw new Error('The provider said no')
+      })
+    )
+    await running
+
+    // Other drains sweep without pause, and every claim is stale to them.
+    // Nothing may take the event between the error and its record.
+    let sweeping = true
+    const sweeps = (async () => {
+      let reclaimed = 0
+      while (sweeping) reclaimed += (await drain(t.db, sweeper('w2'))).reclaimed
+      return reclaimed
+    })()
+
+    release()
+    expect(await slow).toMatchObject({ retried: 1, lost: 0, dead: 0 })
+    sweeping = false
+    expect(await sweeps).toBe(0)
+
+    expect(await eventRow(event.eventId)).toMatchObject({
+      status: 'pending',
+      attempts: 1,
+      lastError: expect.stringContaining('The provider said no'),
+      claimedBy: null,
+      startedAt: null,
+    })
+    expect(await secondsUntilNextAttempt(event.eventId)).toBeGreaterThan(0)
+  })
+
   it('does not reclaim a claim whose worker is waiting for the aggregate lock', async () => {
     const { eventId } = await step('a', 1)
     let unlock!: () => void

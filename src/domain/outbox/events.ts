@@ -22,9 +22,10 @@ export type OutboxStatus = (typeof OUTBOX_STATUSES)[number]
 export const DEFAULT_MAX_ATTEMPTS = 8
 
 /**
- * How long a claim can go without a running handler holding it before
- * another drain takes it back. Its attempt counts only if its handler
- * had started.
+ * How old a claim that no running handler holds must be before another
+ * drain takes it back. Counted from the claim, and from the start of
+ * the run once the handler has started. Its attempt counts only if its
+ * handler had started.
  */
 export const STALE_CLAIM_MS = 2 * 60_000
 

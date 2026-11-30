@@ -302,10 +302,15 @@ const toEvent = (row: ClaimedRow): OutboxEvent => ({
  *   attempt, and the event is marked `dead` after `maxAttempts`.
  * - A dead event holds back the later events of its aggregate until an
  *   operator requeues it, so steps never run out of order.
- * - A claim that no running handler has held for `staleClaimMs` is put
- *   back in the queue. If its handler never started, it goes back with
- *   no attempt used and is never marked dead for it. If the handler
- *   started and its worker stopped responding, the attempt counts.
+ * - A claim that is `staleClaimMs` old and that no running handler
+ *   holds is put back in the queue. The time counts from the claim,
+ *   and from the start of the run once the handler has started. If the
+ *   handler never started, the event goes back with no attempt used
+ *   and is never marked dead for it. If it started and its worker
+ *   stopped responding, the attempt counts.
+ * - A handler that throws has its failure recorded before its event is
+ *   let go, so a run that was merely slow and then failed keeps its own
+ *   error and its wait.
  * - The `outbox_paused` switch stops every drain. A switch per event
  *   type stops one handler.
  * - Event types with no registered handler are left alone.
@@ -381,21 +386,21 @@ export async function drain(
         continue
       }
 
-      const outcome = await handle(db, started, options, settings.workerId)
-      if (outcome === 'done') {
-        result.done += 1
-      } else if (outcome === 'lost') {
-        result.lost += 1
-      } else {
-        const next = await fail(db, started, outcome.error, {
-          workerId: settings.workerId,
-          maxAttempts: settings.maxAttempts,
-          delayMs: backoffDelayMs(started.attempts, random(), backoff),
-        })
-        if (next === 'dead') result.dead += 1
-        else if (next === 'retry') result.retried += 1
-        else result.lost += 1
+      const onFailure = {
+        workerId: settings.workerId,
+        maxAttempts: settings.maxAttempts,
+        delayMs: backoffDelayMs(started.attempts, random(), backoff),
       }
+      let outcome = await handle(db, started, options, onFailure)
+      // The run's own transaction could not record what happened (the
+      // connection dropped, or there is no handler), so record it apart
+      if (typeof outcome === 'object') {
+        outcome = await fail(db, started, outcome.error, onFailure)
+      }
+      if (outcome === 'done') result.done += 1
+      else if (outcome === 'dead') result.dead += 1
+      else if (outcome === 'retry') result.retried += 1
+      else result.lost += 1
     }
     if (result.outOfTime) break
   }
@@ -403,12 +408,20 @@ export async function drain(
   return result
 }
 
+interface FailureSettings {
+  workerId: string
+  maxAttempts: number
+  delayMs: number
+}
+
+type Recorded = 'retry' | 'dead' | 'lost'
+
 async function handle(
   db: Db,
   row: ClaimedRow,
   options: DrainOptions,
-  workerId: string
-): Promise<'done' | 'lost' | { error: unknown }> {
+  onFailure: FailureSettings
+): Promise<'done' | Recorded | { error: unknown }> {
   const handler = options.handlers.get(row.type)
   if (!handler) return { error: new Error(`No handler for ${row.type}`) }
 
@@ -419,7 +432,7 @@ async function handle(
       const [current] = await tx
         .select({ id: outboxEvents.id })
         .from(outboxEvents)
-        .where(stillMine(row, workerId))
+        .where(stillMine(row, onFailure.workerId))
         .for('update')
       if (!current) return 'lost'
 
@@ -427,7 +440,17 @@ async function handle(
       // worker waits, so the reclaim does not take it for a dead one.
       await lockAggregate(tx, row.aggregateType, row.aggregateId)
 
-      await handler(tx, toEvent(row))
+      // The handler runs in a savepoint. If it throws, its own writes
+      // are undone and this transaction goes on, still holding the row
+      // lock, to record the failure. No other drain can take the event
+      // between the error and its record, however long the run was.
+      let failure: { error: unknown } | undefined
+      try {
+        await tx.transaction((savepoint) => handler(savepoint, toEvent(row)))
+      } catch (error) {
+        failure = { error }
+      }
+      if (failure) return recordFailure(tx, row, failure.error, onFailure)
 
       await tx
         .update(outboxEvents)
@@ -448,31 +471,43 @@ async function handle(
 }
 
 /** Records a failed attempt: schedule the next one, or give up. */
-async function fail(
+async function recordFailure(
+  tx: Tx,
+  row: ClaimedRow,
+  error: unknown,
+  options: FailureSettings
+): Promise<Recorded> {
+  const isLast = row.attempts >= options.maxAttempts
+  const updated = await tx
+    .update(outboxEvents)
+    .set({
+      status: isLast ? 'dead' : 'pending',
+      nextAttemptAt: sql`now() + ${options.delayMs} * interval '1 millisecond'`,
+      lastError: describeError(error),
+      claimedBy: null,
+      claimedAt: null,
+      startedAt: null,
+    })
+    .where(stillMine(row, options.workerId))
+    .returning({ id: outboxEvents.id })
+  if (updated.length === 0) return 'lost'
+  if (!isLast) return 'retry'
+  await auditDead(tx, row.id)
+  return 'dead'
+}
+
+/**
+ * Records a failure in a transaction of its own, for a run whose own
+ * transaction could not. The row is not locked in between, so another
+ * drain may have taken the event; then this one reports it lost.
+ */
+function fail(
   db: Db,
   row: ClaimedRow,
   error: unknown,
-  options: { workerId: string; maxAttempts: number; delayMs: number }
-): Promise<'retry' | 'dead' | 'lost'> {
-  const isLast = row.attempts >= options.maxAttempts
-  return withTx(db, async (tx) => {
-    const updated = await tx
-      .update(outboxEvents)
-      .set({
-        status: isLast ? 'dead' : 'pending',
-        nextAttemptAt: sql`now() + ${options.delayMs} * interval '1 millisecond'`,
-        lastError: describeError(error),
-        claimedBy: null,
-        claimedAt: null,
-        startedAt: null,
-      })
-      .where(stillMine(row, options.workerId))
-      .returning({ id: outboxEvents.id })
-    if (updated.length === 0) return 'lost'
-    if (!isLast) return 'retry'
-    await auditDead(tx, row.id)
-    return 'dead'
-  })
+  options: FailureSettings
+): Promise<Recorded> {
+  return withTx(db, (tx) => recordFailure(tx, row, error, options))
 }
 
 /**

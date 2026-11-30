@@ -56,16 +56,22 @@ does.
 - **Stale claims.** A handler that is still running holds a row lock on
   its event, and the reclaim skips locked rows, so the event a slow
   worker is running is never taken from it. The other events of its
-  batch wait unlocked. A claim that no handler holds is taken back after
-  two minutes, in one of two ways:
+  batch wait unlocked. A claim that no handler holds is taken back once
+  it is two minutes old, in one of two ways:
   - **Never started.** The event goes back to `pending` as it was. No
     attempt was used, so it is never marked dead for this. The two
     minutes count from the claim. This is what happens to the rest of a
     batch behind a slow or killed handler, and another drain then runs
     those events.
-  - **Started, then left.** The worker stopped during the run. The
-    attempt counts, and the event is marked dead if it was the last
-    one. The two minutes count from the start of the run.
+  - **Started, then left.** The run began and nothing holds the event
+    any more: the worker stopped during it. The attempt counts, and the
+    event is marked dead if it was the last one. The two minutes count
+    from the start of the run, not from when the worker let go.
+- **A handler that throws.** It runs in a savepoint. Its writes are
+  undone, and the same transaction, still holding the event's row,
+  records the error and the wait before the next attempt. So a run that
+  took longer than two minutes and then failed is not mistaken for one
+  whose worker stopped: no other drain can take the event in between.
 - **Emergency stop.** `system_switches` has `outbox_paused`, which stops
   every drain before its next batch, and one switch per event type.
   Events keep being appended while a switch is on, and are handled when
