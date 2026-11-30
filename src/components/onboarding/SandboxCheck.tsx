@@ -1,6 +1,6 @@
 'use client'
 
-import { useMutation } from '@tanstack/react-query'
+import { useMutation, useQueryClient } from '@tanstack/react-query'
 import Link from 'next/link'
 import { useRouter } from 'next/navigation'
 import { useId, useState } from 'react'
@@ -17,6 +17,8 @@ import {
   sendWithIdempotencyKey,
 } from '~lib/api/idempotency'
 import { writePolicy } from '~lib/api/query-policy'
+
+import { onboardingQueryKey } from './onboarding-query'
 
 export interface SandboxCheckProps {
   reference: string
@@ -37,6 +39,7 @@ const labelOf = (outcome: SandboxCheckOutcome) =>
  */
 export function SandboxCheck({ reference, phase, outcome }: SandboxCheckProps) {
   const router = useRouter()
+  const queryClient = useQueryClient()
   const [choice, setChoice] = useState<SandboxCheckOutcome | ''>('')
   const [keys] = useState(() =>
     createIdempotencyKeys<{ outcome: SandboxCheckOutcome }>()
@@ -53,7 +56,13 @@ export function SandboxCheck({ reference, phase, outcome }: SandboxCheckProps) {
         )
         return data
       }),
-    onSuccess: () => router.push('/app/onboarding'),
+    onSuccess: () => {
+      // The onboarding page would show what it held before the check,
+      // which still offers to finish it, until its next poll. Dropped,
+      // the page starts from the answer the server renders for it.
+      queryClient.removeQueries({ queryKey: onboardingQueryKey })
+      router.push('/app/onboarding')
+    },
   })
 
   const back = (

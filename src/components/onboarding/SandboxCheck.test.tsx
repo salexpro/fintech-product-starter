@@ -1,0 +1,98 @@
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
+import { render, screen } from '@testing-library/react'
+import userEvent from '@testing-library/user-event'
+import { beforeEach, describe, expect, it, vi } from 'vitest'
+
+import { onboardingQueryKey, type OnboardingData } from './onboarding-query'
+import { SandboxCheck, type SandboxCheckProps } from './SandboxCheck'
+
+const push = vi.fn()
+vi.mock('next/navigation', () => ({ useRouter: () => ({ push }) }))
+
+const fetchMock = vi.fn<typeof fetch>()
+vi.stubGlobal('fetch', fetchMock)
+
+beforeEach(() => {
+  fetchMock.mockReset()
+  push.mockReset()
+})
+
+const REFERENCE = 'mock_kyc_1'
+
+const json = (body: unknown, status = 200) =>
+  new Response(JSON.stringify(body), {
+    status,
+    headers: {
+      'content-type':
+        status < 400 ? 'application/json' : 'application/problem+json',
+    },
+  })
+
+/** What the onboarding page held before the person left for the check. */
+const before: OnboardingData = {
+  status: 'in_progress',
+  application: {
+    id: '0193a1f2-5b7c-7d3e-9f10-2a3b4c5d6e7f',
+    state: 'hosted_check',
+    answers: {
+      residenceCountry: 'PT',
+      employmentStatus: 'employed',
+      sourceOfFunds: 'salary',
+      politicallyExposed: false,
+      expectedActivity: null,
+    },
+    requestedInfo: null,
+    checkUrl: `/app/onboarding/check/${REFERENCE}`,
+    declineReason: null,
+    submittedAt: '2026-03-02T09:00:00.000Z',
+    decidedAt: null,
+    createdAt: '2026-03-02T09:00:00.000Z',
+    updatedAt: '2026-03-02T09:00:00.000Z',
+  },
+  timeline: [],
+}
+
+function renderCheck(props: Partial<SandboxCheckProps> = {}) {
+  const client = new QueryClient()
+  client.setQueryData(onboardingQueryKey, before)
+  render(
+    <QueryClientProvider client={client}>
+      <SandboxCheck
+        reference={REFERENCE}
+        phase="open"
+        outcome={null}
+        {...props}
+      />
+    </QueryClientProvider>
+  )
+  return { client }
+}
+
+describe('SandboxCheck', () => {
+  it('drops what the onboarding page held before it goes back there', async () => {
+    fetchMock.mockResolvedValueOnce(
+      json({
+        reference: REFERENCE,
+        phase: 'picked',
+        outcome: 'approve',
+        resultAt: '2026-03-02T09:00:20.000Z',
+        expiresAt: '2026-03-02T09:30:00.000Z',
+      })
+    )
+    const { client } = renderCheck()
+    let heldOnTheWay: unknown = 'not asked'
+    push.mockImplementation(() => {
+      heldOnTheWay = client.getQueryData(onboardingQueryKey)
+    })
+
+    await userEvent.click(screen.getByRole('radio', { name: /Approve/ }))
+    await userEvent.click(
+      screen.getByRole('button', { name: 'Finish the check' })
+    )
+
+    await vi.waitFor(() => expect(push).toHaveBeenCalledWith('/app/onboarding'))
+    // The page then starts from the server's answer, not from a copy
+    // that still offers to finish the check
+    expect(heldOnTheWay).toBeUndefined()
+  })
+})
