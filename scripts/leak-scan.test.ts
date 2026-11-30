@@ -73,8 +73,13 @@ const commit = (message: string, files: Files = {}, ...extra: string[]) => {
   return git('rev-parse', 'HEAD')
 }
 
-const scan = (args: string[] = [], stdin = '') => {
-  const result = run(process.execPath, [SCRIPT, ...args], stdin)
+const scan = (args: string[] = [], stdin = '', timeout?: number) => {
+  const result = spawnSync(process.execPath, [SCRIPT, ...args], {
+    cwd: repo,
+    env,
+    input: stdin,
+    timeout,
+  })
   return {
     status: result.status,
     output: `${result.stdout}${result.stderr}`,
@@ -368,6 +373,32 @@ describe('leak scan', () => {
     expect(status).toBe(1)
     expect(output).toContain(`rule #2 in tag ${short(tag)}`)
     expect(scan(['--history']).output).toContain(`rule #2 in tag ${short(tag)}`)
+  })
+
+  it('leaves a signature block out, but not text after a lone BEGIN line', () => {
+    commit('docs: add a readme', { 'README.md': 'Hello\n' })
+    // Base64 in a real signature can spell a short term by chance
+    const signed = [
+      'Release',
+      '',
+      '-----BEGIN SSH SIGNATURE-----',
+      'quokka',
+      '-----END SSH SIGNATURE-----',
+    ].join('\n')
+    git('tag', '-a', 'v1.0.0', '-m', signed)
+    git(
+      'tag',
+      '-a',
+      'v2.0.0',
+      '-m',
+      'Release\n\n-----BEGIN SSH SIGNATURE-----\nquokka'
+    )
+    const [one, two] = ['v1.0.0', 'v2.0.0'].map((tag) =>
+      git('rev-parse', `refs/tags/${tag}`)
+    )
+    const { output } = scan(['--history'])
+    expect(output).not.toContain(`tag ${short(one)}`)
+    expect(output).toContain(`rule #2 in tag ${short(two)}`)
   })
 
   it('checks the name of a pushed ref and keeps it out of the output', () => {
@@ -670,6 +701,40 @@ describe('leak scan', () => {
     commit('docs: add a readme', { 'README.md': 'Hello\n' })
     const { status } = scan(['--range', `${'1'.repeat(40)}..HEAD`])
     expect(status).toBe(2)
+  })
+
+  describe('running time', () => {
+    // A pattern that rescans a run of text from each of its characters takes
+    // time that grows with the square of the run. Each text below took many
+    // seconds that way, and takes well under one now.
+    const timed = (args: string[] = []) => {
+      const start = Date.now()
+      const result = scan(args, '', 25_000)
+      return { ...result, ms: Date.now() - start }
+    }
+
+    it('decodes a long run of backslashes in linear time', () => {
+      commit('docs: add notes', {
+        'slashes.txt': `${'\\'.repeat(160_000)}q\n`,
+      })
+      const { status, ms } = timed()
+      expect(status).toBe(0)
+      expect(ms).toBeLessThan(4000)
+    }, 30_000)
+
+    it('leaves out signatures in linear time', () => {
+      const message = join(root, 'message.txt')
+      writeFileSync(
+        message,
+        `docs: add a readme\n\n${'-----BEGIN SSH SIGNATURE-----\n'.repeat(64_000)}`
+      )
+      write({ 'README.md': 'Hello\n' })
+      git('add', '-A')
+      git('commit', '-q', '--cleanup=verbatim', '-F', message)
+      const { status, ms } = timed()
+      expect(status).toBe(0)
+      expect(ms).toBeLessThan(4000)
+    }, 30_000)
   })
 
   describe('errors', () => {

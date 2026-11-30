@@ -187,8 +187,10 @@ const decoded = (codePoint) => {
 const ENTITIES = { amp: '&', apos: "'", lsquo: '‘', rsquo: '’', quot: '"' }
 
 // The text with the written forms of a space or line break turned into a
-// space (see the header). Each pattern is a plain alternation of bounded
-// parts, so it runs in one pass.
+// space (see the header). Each pattern starts with one fixed character and
+// has only bounded parts after it, so a failed try costs a few steps and
+// the whole text takes one pass. An escape takes one backslash: in a run of
+// them, the others stay as punctuation, which the gap between words allows.
 const decode = (text) =>
   text
     .replace(
@@ -201,7 +203,7 @@ const decode = (text) =>
             : (ENTITIES[name.toLowerCase()] ?? ' ')
     )
     .replace(
-      /\\+(?:u\{([0-9a-f]{1,6})\}|u([0-9a-f]{4})|x([0-9a-f]{2})|[nrtfv0])/gi,
+      /\\(?:u\{([0-9a-f]{1,6})\}|u([0-9a-f]{4})|x([0-9a-f]{2})|[nrtfv0])/gi,
       (_, braces, unicode, byte) => {
         const hex = braces ?? unicode ?? byte
         return hex ? decoded(parseInt(hex, 16)) : ' '
@@ -302,8 +304,25 @@ const commitsOf = (revs) => [
 
 // Header lines of a commit or tag that hold object ids or signatures
 const NOT_TEXT = ['tree', 'parent', 'object', 'gpgsig', 'gpgsig-sha256']
-const SIGNATURE =
-  /-----BEGIN [A-Z ]*SIGNATURE-----[\s\S]*?-----END [A-Z ]*SIGNATURE-----/g
+const BEGIN = /-----BEGIN (?:[A-Z ]{0,40}SIGNATURE|SIGNED MESSAGE)-----/g
+const END = /-----END (?:[A-Z ]{0,40}SIGNATURE|SIGNED MESSAGE)-----/g
+
+// The text without its signature blocks: from a BEGIN line to the next END
+// line. A BEGIN with no END after it ends the search, so many BEGIN lines
+// cost one pass, not one pass each.
+const withoutSignatures = (text) => {
+  let kept = ''
+  let at = 0
+  BEGIN.lastIndex = 0
+  for (let begin = BEGIN.exec(text); begin; begin = BEGIN.exec(text)) {
+    END.lastIndex = BEGIN.lastIndex
+    if (!END.exec(text)) break
+    kept += text.slice(at, begin.index)
+    at = END.lastIndex
+    BEGIN.lastIndex = at
+  }
+  return kept + text.slice(at)
+}
 
 // The parts of a commit or tag object that a person wrote: names, emails,
 // the tag name and the message
@@ -318,7 +337,7 @@ const writtenParts = (raw) => {
     if (!line.startsWith(' ')) skip = NOT_TEXT.includes(line.split(' ')[0])
     if (!skip) kept.push(line.replace(/ \d+ [+-]\d{4}$/, ''))
   }
-  return `${kept.join('\n')}\n\n${message}`.replace(SIGNATURE, '')
+  return withoutSignatures(`${kept.join('\n')}\n\n${message}`)
 }
 
 // What to scan: the commits reachable from positives and not from
