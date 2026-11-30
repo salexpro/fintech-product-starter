@@ -29,7 +29,8 @@ export default async function SandboxCheckPage({
   const sandbox = kycSandbox()
   if (!customer || !sandbox) notFound()
   // Someone else's check is not there, as far as this person knows
-  const check = await sandbox.read(reference, new Date())
+  const now = new Date()
+  const check = await sandbox.read(reference, now)
   if (!check || check.customerId !== customer.id) notFound()
 
   return (
@@ -47,6 +48,8 @@ export default async function SandboxCheckPage({
           reference={check.reference}
           phase={check.phase}
           outcome={check.outcome}
+          resultAt={check.resultAt?.toISOString() ?? null}
+          resultReady={check.resultAt !== null && check.resultAt <= now}
         />
       </Card>
     </div>

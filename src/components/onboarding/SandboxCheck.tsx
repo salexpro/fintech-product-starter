@@ -3,7 +3,7 @@
 import { useMutation, useQueryClient } from '@tanstack/react-query'
 import Link from 'next/link'
 import { useRouter } from 'next/navigation'
-import { useId, useState } from 'react'
+import { useEffect, useId, useState } from 'react'
 
 import { Button, InfoCard, RadioCard, RadioCardGroup } from '@acme/ui'
 import {
@@ -25,10 +25,44 @@ export interface SandboxCheckProps {
   /** `open` takes a pick. `picked` has one. `expired` ran out of time. */
   phase: 'open' | 'picked' | 'expired'
   outcome: SandboxCheckOutcome | null
+  /** When the provider has the result of the pick, as an ISO string. */
+  resultAt: string | null
+  /** Whether it had the result by the time the server drew the page. */
+  resultReady: boolean
 }
 
 const labelOf = (outcome: SandboxCheckOutcome) =>
   SANDBOX_CHECK_OUTCOMES.find((entry) => entry.outcome === outcome)?.label
+
+/**
+ * Whether the result of a pick is ready: as the server saw it when it
+ * drew the page, then by the browser's clock once `resultAt` passes,
+ * so the page never says "in a few seconds" after the result is there.
+ */
+function useResultReady(resultAt: string | null, readyOnServer: boolean) {
+  const [ready, setReady] = useState(readyOnServer)
+  useEffect(() => {
+    if (ready || resultAt === null) return
+    const wait = Math.max(0, Date.parse(resultAt) - Date.now())
+    const timer = setTimeout(() => setReady(true), wait)
+    return () => clearTimeout(timer)
+  }, [ready, resultAt])
+  return ready
+}
+
+/** What the page says about a pick, before and after its result. */
+function pickedText(outcome: SandboxCheckOutcome, ready: boolean): string {
+  if (outcome === 'expire') {
+    // Never finished, so never "finished"
+    return ready
+      ? 'This check has closed because it was not finished in time.'
+      : 'You let this check run out. It closes in a few seconds, as one nobody finished would.'
+  }
+  const picked = `This check is finished. You picked: ${labelOf(outcome)}.`
+  return ready
+    ? `${picked} The result is ready. Go back to your application to see where it stands.`
+    : `${picked} The provider is deciding. The result is ready in a few seconds.`
+}
 
 /**
  * The mock provider's identity check. A real provider shows its own
@@ -37,7 +71,13 @@ const labelOf = (outcome: SandboxCheckOutcome) =>
  * the panel says so plainly. The result reaches the application a few
  * seconds later, the way a real decision would.
  */
-export function SandboxCheck({ reference, phase, outcome }: SandboxCheckProps) {
+export function SandboxCheck({
+  reference,
+  phase,
+  outcome,
+  resultAt,
+  resultReady,
+}: SandboxCheckProps) {
   const router = useRouter()
   const queryClient = useQueryClient()
   const [choice, setChoice] = useState<SandboxCheckOutcome | ''>('')
@@ -46,6 +86,7 @@ export function SandboxCheck({ reference, phase, outcome }: SandboxCheckProps) {
   const [keys] = useState(() =>
     createIdempotencyKeys<{ outcome: SandboxCheckOutcome }>()
   )
+  const ready = useResultReady(resultAt, resultReady)
   const heading = useId()
   const unpickedId = useId()
 
@@ -84,9 +125,9 @@ export function SandboxCheck({ reference, phase, outcome }: SandboxCheckProps) {
 
       {phase === 'picked' && outcome && (
         <>
-          <p className="text-body text-fg">
-            This check is finished. You picked: {labelOf(outcome)}. The result
-            reaches your application in a few seconds.
+          {/* Polite, so the change when the result is ready is read out */}
+          <p aria-live="polite" className="text-body text-fg">
+            {pickedText(outcome, ready)}
           </p>
           {back}
         </>

@@ -1,5 +1,5 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
-import { render, screen } from '@testing-library/react'
+import { act, render, screen } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 
@@ -61,6 +61,8 @@ function renderCheck(props: Partial<SandboxCheckProps> = {}) {
         reference={REFERENCE}
         phase="open"
         outcome={null}
+        resultAt={null}
+        resultReady={false}
         {...props}
       />
     </QueryClientProvider>
@@ -115,5 +117,51 @@ describe('SandboxCheck', () => {
     // Picking clears it
     await userEvent.click(screen.getByRole('radio', { name: /Approve/ }))
     expect(screen.queryByRole('alert')).toBeNull()
+  })
+
+  describe('once picked', () => {
+    const resultAt = new Date(Date.now() + 20_000).toISOString()
+
+    it('says the result is on its way, and says so no more once it is ready', () => {
+      vi.useFakeTimers()
+      try {
+        renderCheck({ phase: 'picked', outcome: 'approve', resultAt })
+        expect(screen.getByText(/You picked: Approve/)).toBeInTheDocument()
+        expect(screen.getByText(/in a few seconds/)).toBeInTheDocument()
+
+        act(() => vi.advanceTimersByTime(21_000))
+        expect(screen.queryByText(/in a few seconds/)).toBeNull()
+        expect(screen.getByText(/The result is ready/)).toBeInTheDocument()
+      } finally {
+        vi.useRealTimers()
+      }
+    })
+
+    it('says the result is ready when it was by the time the page was drawn', () => {
+      renderCheck({
+        phase: 'picked',
+        outcome: 'refer',
+        resultAt: '2026-03-02T09:00:20.000Z',
+        resultReady: true,
+      })
+      expect(screen.getByText(/The result is ready/)).toBeInTheDocument()
+      expect(screen.queryByText(/in a few seconds/)).toBeNull()
+    })
+
+    it('never calls a check left to run out finished', () => {
+      vi.useFakeTimers()
+      try {
+        renderCheck({ phase: 'picked', outcome: 'expire', resultAt })
+        expect(screen.queryByText(/is finished/)).toBeNull()
+        expect(screen.getByText(/closes in a few seconds/)).toBeInTheDocument()
+
+        act(() => vi.advanceTimersByTime(21_000))
+        expect(
+          screen.getByText(/closed because it was not finished in time/)
+        ).toBeInTheDocument()
+      } finally {
+        vi.useRealTimers()
+      }
+    })
   })
 })
