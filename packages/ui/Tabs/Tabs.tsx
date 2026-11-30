@@ -112,9 +112,13 @@ function useActiveTabBox(listRef: RefObject<HTMLElement | null>) {
   return box
 }
 
+/**
+ * There is no asChild. The list renders its tabs and the sliding
+ * indicator, and Radix's asChild takes exactly one child.
+ */
 export interface TabsListProps
   extends
-    ComponentProps<typeof TabsPrimitive.List>,
+    Omit<ComponentProps<typeof TabsPrimitive.List>, 'asChild'>,
     VariantProps<typeof tabsListVariants> {}
 
 export function TabsList({

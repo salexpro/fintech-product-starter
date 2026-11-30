@@ -138,4 +138,11 @@ describe('Tabs', () => {
 
     expect(ref.current).toBe(screen.getByRole('tablist'))
   })
+
+  it('takes no asChild, since the list renders the tabs and the indicator', () => {
+    // Radix's asChild takes exactly one child, so the prop is left out
+    // of TabsListProps. Type checking fails if it comes back.
+    // @ts-expect-error asChild is not a TabsList prop
+    expect(<TabsList asChild />).toBeTruthy()
+  })
 })
