@@ -27,8 +27,8 @@ export interface DataTableColumn<Row> {
   numeric?: boolean
   /**
    * Left out of the card a row becomes on a phone, for a column that
-   * only adds detail. The first column always shows: it names the row
-   * and holds its link.
+   * only adds detail. Its header goes with it. The first column always
+   * shows: it names the row and holds its link.
    */
   hideOnSmall?: boolean
 }
@@ -230,6 +230,9 @@ export function DataTable<Row>({
                 scope="col"
                 className={cn(
                   'px-4 py-2.5 text-left text-caption font-medium whitespace-nowrap text-fg-muted',
+                  // Out with its cells, or a screen reader would pair
+                  // the cells after it with the wrong header
+                  column.hideOnSmall && 'hidden sm:table-cell',
                   alignOf(column)
                 )}
               >

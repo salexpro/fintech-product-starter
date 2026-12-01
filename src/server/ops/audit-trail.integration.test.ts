@@ -1,8 +1,9 @@
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 
 import type { AuditEntry } from '~domain/audit/types'
+import { permissionsFor } from '~domain/authz/permissions'
 import { writeAudit } from '~server/audit/write'
-import { auditTrailEntrySchema } from '~server/http/contracts/shared'
+import { auditTrailSchema } from '~server/http/contracts/shared'
 import { createMemoryAuth } from '~test/support/memory-auth'
 import { createTestDb, type TestDb } from '~test/setup/test-db'
 
@@ -15,6 +16,17 @@ beforeAll(async () => {
 })
 
 afterAll(() => t.close())
+
+const ADMIN = permissionsFor(['ops_admin'])
+
+/** The trail as an admin reads it. */
+async function trailOf(
+  input: Omit<Parameters<typeof auditTrail>[1], 'permissions'>
+) {
+  const trail = await auditTrail(t.db, { ...input, permissions: ADMIN })
+  if (!trail) throw new Error('An admin reads the audit log')
+  return trail
+}
 
 let count = 0
 const target = () => {
@@ -60,10 +72,11 @@ describe('auditTrail', () => {
     await writeAudit(t.db, row(other))
     await writeAudit(t.db, row(mine))
 
-    const trail = await auditTrail(t.db, {
+    const { entries: trail, truncated } = await trailOf({
       targetType: 'transfer',
       targetId: mine,
     })
+    expect(truncated).toBe(false)
 
     expect(trail.map((entry) => entry.action)).toEqual([
       'transfers.transfer.created',
@@ -96,7 +109,10 @@ describe('auditTrail', () => {
     })
     expect(Number(trail[0].id)).toBeLessThan(Number(trail[1].id))
     // The shape a route sends, as the shared contract schema reads it
-    expect(auditTrailEntrySchema.array().parse(trail)).toEqual(trail)
+    expect(auditTrailSchema.parse({ entries: trail, truncated })).toEqual({
+      entries: trail,
+      truncated,
+    })
     expect(new Date(trail[0].at).toISOString()).toBe(trail[0].at)
   })
 
@@ -117,7 +133,7 @@ describe('auditTrail', () => {
       row(transfer, { actor: { type: 'operator', id: 'user_gone' } })
     )
 
-    const trail = await auditTrail(t.db, {
+    const { entries: trail } = await trailOf({
       targetType: 'transfer',
       targetId: transfer,
       auth: memory.adapter,
@@ -148,10 +164,9 @@ describe('auditTrail', () => {
       })
     )
 
-    const [entry] = await auditTrail(t.db, {
-      targetType: 'transfer',
-      targetId: transfer,
-    })
+    const {
+      entries: [entry],
+    } = await trailOf({ targetType: 'transfer', targetId: transfer })
 
     expect(entry.changes.map((change) => change.field)).toEqual([
       'state',
@@ -170,7 +185,7 @@ describe('auditTrail', () => {
     }
   })
 
-  it('gives the latest rows, oldest first, when there are more than the limit', async () => {
+  it('gives the latest rows, oldest first, and says rows were left out, past the limit', async () => {
     const transfer = target()
     for (const attempt of [1, 2, 3, 4, 5]) {
       await writeAudit(
@@ -183,22 +198,51 @@ describe('auditTrail', () => {
       )
     }
 
-    const trail = await auditTrail(t.db, {
+    const cut = await trailOf({
       targetType: 'transfer',
       targetId: transfer,
       limit: 3,
     })
-
-    expect(trail.map((entry) => entry.changes[0].after)).toEqual([
+    expect(cut.entries.map((entry) => entry.changes[0].after)).toEqual([
       '3',
       '4',
       '5',
     ])
+    expect(cut.truncated).toBe(true)
+
+    // Exactly as many rows as the limit: nothing was left out
+    const whole = await trailOf({
+      targetType: 'transfer',
+      targetId: transfer,
+      limit: 5,
+    })
+    expect(whole.entries).toHaveLength(5)
+    expect(whole.truncated).toBe(false)
   })
 
   it('answers an empty list for a record with no rows', async () => {
-    expect(
-      await auditTrail(t.db, { targetType: 'order', targetId: target() })
-    ).toEqual([])
+    expect(await trailOf({ targetType: 'order', targetId: target() })).toEqual({
+      entries: [],
+      truncated: false,
+    })
+  })
+
+  it('is read only by the roles that read the audit log', async () => {
+    const transfer = target()
+    await writeAudit(t.db, row(transfer))
+    const read = (roles: Parameters<typeof permissionsFor>[0]) =>
+      auditTrail(t.db, {
+        targetType: 'transfer',
+        targetId: transfer,
+        permissions: permissionsFor(roles),
+      })
+
+    // A reviewer reads transfers, and not what every member of staff did
+    expect(await read(['ops_reviewer'])).toBeNull()
+    expect(await read(['customer'])).toBeNull()
+    expect(await read([])).toBeNull()
+    for (const role of ['ops_admin', 'auditor'] as const) {
+      expect((await read([role]))?.entries, role).toHaveLength(1)
+    }
   })
 })
