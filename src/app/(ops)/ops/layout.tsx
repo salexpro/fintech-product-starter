@@ -5,6 +5,8 @@ import type { ReactNode } from 'react'
 import { Button } from '@acme/ui'
 import { AreaNotice } from '~components/app/AreaNotice'
 import { Shell } from '~components/app/Shell'
+import { opsNavFor } from '~components/ops/ops-nav'
+import { OpsNav } from '~components/ops/OpsNav'
 import { AppProviders } from '~components/providers/AppProviders'
 import { getMeta } from '~lib/metadata'
 import { serverEnv } from '~server/env'
@@ -42,11 +44,8 @@ export default async function OpsLayout({ children }: { children: ReactNode }) {
       <Shell
         home="/ops"
         area="Ops"
-        links={[
-          { href: '/ops/users', label: 'Users' },
-          { href: '/ops/holds', label: 'Holds' },
-          { href: '/app', label: 'Your account', exact: true },
-        ]}
+        links={[{ href: '/app', label: 'Your account', exact: true }]}
+        sidebar={<OpsNav groups={opsNavFor(access.permissions)} />}
         user={access.session.user}
       >
         {serverEnv().STEP_UP_ENFORCEMENT === 'off' && (
