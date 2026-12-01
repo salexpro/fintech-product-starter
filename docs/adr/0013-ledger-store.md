@@ -49,9 +49,10 @@ Start with TigerBeetle when most of these hold:
 - The team can run a replicated cluster (TigerBeetle recommends six
   replicas in production) or pay for the managed service, and keep it
   on a private network. TigerBeetle has no authentication of its own.
-- The team accepts two systems from the first day: ids derived from the
-  record and step, the business intent written to Postgres before the
-  transfer is written to TigerBeetle, and a reconciliation between them.
+- The team accepts two systems from the first day: transfer ids chosen
+  before the first attempt and stored with the business intent, the
+  intent written to Postgres before the transfer is written to
+  TigerBeetle, and a reconciliation between them.
 - Moving a live ledger later would cost a lot. Transfers in TigerBeetle
   cannot be changed or deleted, and history brought in from elsewhere
   has to be imported in order.
@@ -69,25 +70,27 @@ move when the first group starts to describe it.
 ## Alternatives
 
 - **TigerBeetle as the default.** Rejected for now. The one-transaction
-  guarantee would go, the demo (serverless functions and a free Postgres)
-  has no private place to run a cluster, and the work is three to six
-  weeks.
+  guarantee would go, the default deployment runs on serverless
+  functions ([ADR 0007](0007-background-work-on-serverless.md)) and has
+  no private network for a cluster, and the work is three to six weeks.
 - **A ledger service of our own, in front of Postgres.** The same split
   into two systems, without the guarantees TigerBeetle's engine gives.
 
 ## Consequences
 
 - The rules in [docs/ledger.md](../ledger.md) hold as they are, and so
-  do the gaps it lists: `TRUNCATE`, schema changes, and a balance cache
-  that `health()` has to check.
+  do the gaps it lists, such as `TRUNCATE`, schema changes, and a
+  balance cache that `health()` has to check.
 - Hot accounts serialize ([ADR 0004](0004-ledger-buckets.md)). When that
   becomes the limit, the first steps are batching and splitting the
   platform account; the next is TigerBeetle.
-- Milestone 2 adds a TigerBeetle adapter behind a ledger port, tested
-  with the same ledger contract tests and the in-memory model as the
-  Postgres ledger, in a CI job of its own. Wiring the flows to it is the
-  larger step, and [docs/ledger-tigerbeetle.md](../ledger-tigerbeetle.md)
-  lists what it needs.
+- A later milestone adds a TigerBeetle adapter behind a ledger port.
+  Today's ledger integration tests become contract tests, like
+  `test/contracts/auth-adapter.ts`, and both adapters run them and the
+  random run against `createBook()`, the TigerBeetle one in a CI job of
+  its own. Wiring the flows to it is the larger step, and
+  [docs/ledger-tigerbeetle.md](../ledger-tigerbeetle.md) lists what it
+  needs.
 
 ## Sources
 
@@ -95,5 +98,6 @@ TigerBeetle's documentation, read on 1 December 2026 (version 0.18.0):
 [system architecture](https://docs.tigerbeetle.com/coding/system-architecture/),
 [data modeling](https://docs.tigerbeetle.com/coding/data-modeling/),
 [two-phase transfers](https://docs.tigerbeetle.com/coding/two-phase-transfers/),
+[linked events](https://docs.tigerbeetle.com/coding/linked-events/),
 [cluster](https://docs.tigerbeetle.com/operating/cluster/) and
 [performance](https://docs.tigerbeetle.com/concepts/performance/).
