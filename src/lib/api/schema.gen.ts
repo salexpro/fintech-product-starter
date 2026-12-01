@@ -1931,11 +1931,7 @@ export interface components {
       version: number
       actions: components['schemas']['OutboxEventActions']
       /** @description When it died and who requeued it, oldest first. Null for a role that does not read the audit log. */
-      auditTrail: {
-        entries: components['schemas']['AuditTrailEntry'][]
-        /** @description True when only the latest rows are here. */
-        truncated: boolean
-      } | null
+      auditTrail: components['schemas']['AuditTrail'] | null
     }
     OutboxEventActions: {
       requeue: components['schemas']['OutboxEventActionAnswer']
@@ -1957,6 +1953,12 @@ export interface components {
           /** @description The same, in a sentence. */
           message: string
         }
+    AuditTrail: {
+      /** @description The rows about the record, oldest first. */
+      entries: components['schemas']['AuditTrailEntry'][]
+      /** @description True when the record has more rows than were sent. The latest ones are sent. */
+      truncated: boolean
+    }
     AuditTrailEntry: {
       id: string
       /** Format: date-time */
