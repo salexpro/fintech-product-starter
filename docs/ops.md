@@ -180,6 +180,11 @@ Each area of the console adds its screens the same way.
 5. **Filters.** `defineUrlState` and `useUrlState` (`src/lib/url-state.ts`)
    keep them in the query string. `FilterBar` and `CursorPager` in
    `src/components/data` show them, and the cursor stays in the URL.
+   Keep the page before on screen while the next one loads
+   (`placeholderData: keepPreviousData` on the query), and pass the
+   pager `loading={query.isPending || query.isPlaceholderData}` and the
+   table's id as `focusTarget`. Focus then moves to the new page once
+   it shows, never to the old one or to a skeleton.
 6. **List.** `DataTable` from the UI kit, with the row's link in its
    first cell. It turns each row into a card on a phone.
 7. **Actions.** A gate in `src/domain`, its answers in the record, and
