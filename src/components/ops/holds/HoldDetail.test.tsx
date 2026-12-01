@@ -232,6 +232,24 @@ describe('HoldDetail: the snapshot', () => {
   })
 })
 
+describe('HoldDetail: what the provider said', () => {
+  it('shows nested details as labelled rows, never as raw JSON', () => {
+    renderDetail({
+      ...openHold,
+      details: {
+        provider: { matched: 'counterparty', listedAs: 'Entry C' },
+        limit: '10000.00',
+      },
+    })
+    expect(screen.getByText('Provider matched')).toBeVisible()
+    expect(screen.getByText('counterparty')).toBeVisible()
+    expect(screen.getByText('Provider listed as')).toBeVisible()
+    expect(screen.getByText('Entry C')).toBeVisible()
+    expect(screen.getByText('Limit')).toBeVisible()
+    expect(document.body.textContent).not.toMatch(/[{}"]/)
+  })
+})
+
 describe('HoldDetail: at phone width', () => {
   // The test DOM has no layout, so this checks the classes that keep a
   // 320 px screen from scrolling sideways. The page was 412 px wide.
@@ -263,7 +281,7 @@ describe('HoldDetail: at phone width', () => {
       'break-all'
     )
     for (const value of [
-      JSON.stringify(listedAs),
+      'Demo watch list, entry C',
       'Address on chain 0xbad0...0001',
       'jordan.lee@example.org',
     ]) {
