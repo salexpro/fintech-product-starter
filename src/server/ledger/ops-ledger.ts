@@ -1,0 +1,274 @@
+import 'server-only'
+
+import { and, desc, eq, inArray, or, sql, type SQL } from 'drizzle-orm'
+import type { z } from 'zod'
+
+import { BUCKET_LABELS, isBucket } from '~domain/ledger/buckets'
+import { formatDecimal } from '~domain/money/decimal'
+import { API_ERROR_CODES } from '~lib/api/problem'
+import type { Executor } from '~server/db/client'
+import {
+  assets,
+  ledgerAccounts,
+  ledgerEntries,
+  ledgerJournals,
+} from '~server/db/schema'
+import type {
+  journalSchema,
+  journalSummarySchema,
+  ledgerHealthSchema,
+} from '~server/http/contracts/ops-system'
+import { decodeCursor, encodeCursor } from '~server/http/cursor'
+import { ApiProblem } from '~server/http/problem'
+import { postingsFor } from '~server/ops/postings'
+
+import { health } from './health'
+
+/**
+ * What the ops console reads of the ledger, for the routes under
+ * /api/ops/v1/ledger. It only reads: the ledger is changed by post()
+ * alone. Amounts leave as decimal strings of their asset's scale.
+ */
+
+export type LedgerHealthBody = z.input<typeof ledgerHealthSchema>
+export type JournalSummaryBody = z.input<typeof journalSummarySchema>
+export type JournalBody = z.input<typeof journalSchema>
+
+export const JOURNAL_PAGE_SIZE = 25
+
+/** The decimals of each asset, by code. */
+async function scalesOf(
+  db: Executor,
+  codes: readonly string[]
+): Promise<Map<string, number>> {
+  const unique = [...new Set(codes)]
+  if (unique.length === 0) return new Map()
+  const rows = await db
+    .select({ code: assets.code, scale: assets.scale })
+    .from(assets)
+    .where(inArray(assets.code, unique))
+  return new Map(rows.map((row) => [row.code, row.scale]))
+}
+
+const plural = (count: number, one: string, many: string) =>
+  `${count} ${count === 1 ? one : many}`
+
+/** "A", "A and B", "A, B and C". */
+const andList = (items: readonly string[]) =>
+  items.length <= 1
+    ? items.join('')
+    : `${items.slice(0, -1).join(', ')} and ${items.at(-1)}`
+
+/**
+ * What health() finds, in words: whether the ledger balances, and each
+ * balance the cache holds that its entries disagree with. A healthy
+ * ledger has three empty lists.
+ */
+export async function ledgerHealthView(
+  db: Executor
+): Promise<LedgerHealthBody> {
+  const report = await health(db)
+  const scales = await scalesOf(db, [
+    ...report.assetImbalances.map((row) => row.asset),
+    ...report.unbalancedJournals.map((row) => row.asset),
+    ...report.balanceMismatches.map((row) => row.asset),
+  ])
+  const amount = (units: bigint, asset: string) =>
+    formatDecimal(units, scales.get(asset) ?? 0)
+
+  const codes = [...new Set(report.balanceMismatches.map((row) => row.account))]
+  const accounts =
+    codes.length === 0
+      ? []
+      : await db
+          .select({ code: ledgerAccounts.code, name: ledgerAccounts.name })
+          .from(ledgerAccounts)
+          .where(inArray(ledgerAccounts.code, codes))
+  const names = new Map(accounts.map((row) => [row.code, row.name]))
+
+  const problems = [
+    report.assetImbalances.length > 0 &&
+      `${plural(report.assetImbalances.length, 'asset does', 'assets do')} not balance`,
+    report.unbalancedJournals.length > 0 &&
+      `${plural(report.unbalancedJournals.length, 'journal does', 'journals do')} not balance`,
+    report.balanceMismatches.length > 0 &&
+      `${plural(report.balanceMismatches.length, 'cached balance disagrees', 'cached balances disagree')} with the entries`,
+  ].filter((problem): problem is string => Boolean(problem))
+
+  return {
+    balanced: report.ok,
+    summary: report.ok
+      ? 'The ledger balances, and every cached balance agrees with its entries.'
+      : `The ledger does not agree with itself: ${andList(problems)}. Something wrote to the ledger tables without posting a journal. Find it before anything else.`,
+    assetImbalances: report.assetImbalances.map((row) => ({
+      asset: row.asset,
+      net: amount(row.net, row.asset),
+    })),
+    unbalancedJournals: report.unbalancedJournals.map((row) => ({
+      journalId: row.journalId,
+      asset: row.asset,
+      net: amount(row.net, row.asset),
+    })),
+    balanceMismatches: report.balanceMismatches.map((row) => {
+      const bucket = isBucket(row.bucket) ? row.bucket : 'available'
+      const cached = amount(row.balance, row.asset)
+      const entries = amount(row.entries, row.asset)
+      return {
+        account: { code: row.account, name: names.get(row.account) ?? '' },
+        asset: row.asset,
+        bucket: { code: bucket, name: BUCKET_LABELS[bucket] },
+        cached,
+        entries,
+        description: `The cache says ${row.account} holds ${cached} ${row.asset} in ${BUCKET_LABELS[bucket]}, and its entries add up to ${entries} ${row.asset}.`,
+      }
+    }),
+  }
+}
+
+// The list
+
+const JOURNAL_LIST = 'journals'
+
+export interface JournalListFilters {
+  /** One kind with its reverts, or the first word of a kind. */
+  kind?: string
+  reference?: string
+  /** An account code: journals with an entry on it. */
+  account?: string
+}
+
+/** The cursor, or null for one this server did not write for the list. */
+export function decodeJournalCursor(text: string) {
+  return decodeCursor(text, JOURNAL_LIST)
+}
+
+// Postgres keeps microseconds and a cursor milliseconds, so the list
+// is ordered by the time as the cursor holds it
+const postedAtMs = sql`date_trunc('milliseconds', ${ledgerJournals.postedAt})`
+
+/**
+ * One page of journals, newest first. The cursor is the posting time
+ * and the id of the page's last journal.
+ */
+export async function listJournals(
+  db: Executor,
+  input: JournalListFilters & {
+    cursor: { at: Date; id: string } | null
+    limit: number
+  }
+): Promise<{ journals: JournalSummaryBody[]; nextCursor: string | null }> {
+  const j = ledgerJournals
+  const conditions: SQL[] = []
+  if (input.kind) {
+    // starts_with, not LIKE: an underscore in a kind is not a wildcard
+    conditions.push(
+      or(
+        eq(j.kind, input.kind),
+        sql`starts_with(${j.kind}, ${`${input.kind}.`})`
+      )!
+    )
+  }
+  if (input.reference) conditions.push(eq(j.reference, input.reference))
+  if (input.account) {
+    conditions.push(sql`exists (
+      select 1 from ${ledgerEntries}
+        join ${ledgerAccounts} on ${ledgerAccounts.id} = ${ledgerEntries.accountId}
+       where ${ledgerEntries.journalId} = ${j.id}
+         and ${ledgerAccounts.code} = ${input.account})`)
+  }
+  if (input.cursor) {
+    conditions.push(
+      sql`(${postedAtMs}, ${j.id}) < (${input.cursor.at.toISOString()}::timestamptz, ${input.cursor.id}::uuid)`
+    )
+  }
+
+  const rows = await db
+    .select()
+    .from(j)
+    .where(and(...conditions))
+    .orderBy(desc(postedAtMs), desc(j.id))
+    .limit(input.limit + 1)
+  const page = rows.slice(0, input.limit)
+
+  // What each journal moved: its debits per asset
+  const totals =
+    page.length === 0
+      ? []
+      : await db
+          .select({
+            journalId: ledgerEntries.journalId,
+            asset: ledgerEntries.asset,
+            scale: assets.scale,
+            amount: sql<string>`sum(${ledgerEntries.amount})::text`,
+          })
+          .from(ledgerEntries)
+          .innerJoin(assets, eq(assets.code, ledgerEntries.asset))
+          .where(
+            and(
+              inArray(
+                ledgerEntries.journalId,
+                page.map((journal) => journal.id)
+              ),
+              eq(ledgerEntries.direction, 'debit')
+            )
+          )
+          .groupBy(ledgerEntries.journalId, ledgerEntries.asset, assets.scale)
+          .orderBy(ledgerEntries.asset)
+
+  const last = page.at(-1)
+  return {
+    journals: page.map((journal) => ({
+      id: journal.id,
+      kind: journal.kind,
+      reference: journal.reference,
+      postedAt: journal.postedAt.toISOString(),
+      memo: journal.memo,
+      reversesJournalId: journal.reversesJournalId,
+      amounts: totals
+        .filter((total) => total.journalId === journal.id)
+        .map((total) => ({
+          asset: total.asset,
+          amount: formatDecimal(BigInt(total.amount), total.scale),
+        })),
+    })),
+    nextCursor:
+      rows.length > input.limit && last
+        ? encodeCursor({ at: last.postedAt, id: last.id }, JOURNAL_LIST)
+        : null,
+  }
+}
+
+// One journal
+
+/**
+ * A journal with its entries, the account and bucket of each in words,
+ * and the journal that undid it, if any.
+ */
+export async function journalView(
+  db: Executor,
+  journalId: string
+): Promise<JournalBody> {
+  const [journal] = await db
+    .select({ reference: ledgerJournals.reference })
+    .from(ledgerJournals)
+    .where(eq(ledgerJournals.id, journalId))
+  if (!journal) {
+    throw new ApiProblem({
+      status: 404,
+      code: API_ERROR_CODES.not_found,
+      detail: 'There is no journal with this id.',
+    })
+  }
+
+  const posting = (await postingsFor(db, [journal.reference])).find(
+    (candidate) => candidate.id === journalId
+  )
+  // A journal has at least two entries: a deferred trigger checks it
+  if (!posting) throw new Error(`Journal ${journalId} has no entries`)
+
+  const [reversal] = await db
+    .select({ id: ledgerJournals.id })
+    .from(ledgerJournals)
+    .where(eq(ledgerJournals.reversesJournalId, journalId))
+  return { ...posting, reversedBy: reversal?.id ?? null }
+}

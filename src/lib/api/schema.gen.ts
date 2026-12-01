@@ -719,6 +719,226 @@ export interface paths {
     patch?: never
     trace?: never
   }
+  '/api/ops/v1/outbox/summary': {
+    parameters: {
+      query?: never
+      header?: never
+      path?: never
+      cookie?: never
+    }
+    /**
+     * How the outbox stands
+     * @description Events by status and by type, how long the oldest pending one has waited, and the switches.
+     */
+    get: operations['getOutboxSummary']
+    put?: never
+    post?: never
+    delete?: never
+    options?: never
+    head?: never
+    patch?: never
+    trace?: never
+  }
+  '/api/ops/v1/outbox/events': {
+    parameters: {
+      query?: never
+      header?: never
+      path?: never
+      cookie?: never
+    }
+    /**
+     * Outbox events, a page at a time
+     * @description Dead events first, then the others oldest first, in the order they were appended. Pass `nextCursor` back as `cursor` for the next page.
+     */
+    get: operations['listOutboxEvents']
+    put?: never
+    post?: never
+    delete?: never
+    options?: never
+    head?: never
+    patch?: never
+    trace?: never
+  }
+  '/api/ops/v1/outbox/events/{eventId}': {
+    parameters: {
+      query?: never
+      header?: never
+      path?: never
+      cookie?: never
+    }
+    /**
+     * One outbox event
+     * @description The event, the record it is about, its attempts and its last error in words, the ids of its payload, and whether the caller may requeue it now.
+     */
+    get: operations['getOutboxEvent']
+    put?: never
+    post?: never
+    delete?: never
+    options?: never
+    head?: never
+    patch?: never
+    trace?: never
+  }
+  '/api/ops/v1/outbox/events/{eventId}/requeue': {
+    parameters: {
+      query?: never
+      header?: never
+      path?: never
+      cookie?: never
+    }
+    get?: never
+    put?: never
+    /**
+     * Requeue a dead event
+     * @description Puts a dead event back with a fresh set of attempts, and frees the events of its record that wait behind it. Fix the cause first: without a fix it uses another hour or two of attempts and dies again. Send the `version` you looked at as `expectedVersion`, and why, as a note from the fixed list.
+     */
+    post: operations['requeueOutboxEvent']
+    delete?: never
+    options?: never
+    head?: never
+    patch?: never
+    trace?: never
+  }
+  '/api/ops/v1/switches': {
+    parameters: {
+      query?: never
+      header?: never
+      path?: never
+      cookie?: never
+    }
+    /**
+     * The switches of background work
+     * @description The emergency stop, which stops every drain and sweeper, and one pause per event type that has a handler.
+     */
+    get: operations['listOutboxSwitches']
+    put?: never
+    post?: never
+    delete?: never
+    options?: never
+    head?: never
+    patch?: never
+    trace?: never
+  }
+  '/api/ops/v1/switches/{key}': {
+    parameters: {
+      query?: never
+      header?: never
+      path?: never
+      cookie?: never
+    }
+    get?: never
+    /**
+     * Turn a switch on or off
+     * @description Sets one switch the code knows, and records who did it and why. A drain reads the switches before each batch, so a stop takes effect within one batch on every worker. Send the `version` you looked at as `expectedVersion`.
+     */
+    put: operations['setOutboxSwitch']
+    post?: never
+    delete?: never
+    options?: never
+    head?: never
+    patch?: never
+    trace?: never
+  }
+  '/api/ops/v1/ledger/health': {
+    parameters: {
+      query?: never
+      header?: never
+      path?: never
+      cookie?: never
+    }
+    /**
+     * Whether the ledger agrees with itself
+     * @description Checks every entry: each asset and each journal must balance, and each cached balance must equal the sum of its entries. It reads the whole ledger, so it is not fast.
+     */
+    get: operations['getLedgerHealth']
+    put?: never
+    post?: never
+    delete?: never
+    options?: never
+    head?: never
+    patch?: never
+    trace?: never
+  }
+  '/api/ops/v1/ledger/journals': {
+    parameters: {
+      query?: never
+      header?: never
+      path?: never
+      cookie?: never
+    }
+    /**
+     * Ledger journals, a page at a time
+     * @description Newest first. Pass `nextCursor` back as `cursor` for the next page.
+     */
+    get: operations['listJournals']
+    put?: never
+    post?: never
+    delete?: never
+    options?: never
+    head?: never
+    patch?: never
+    trace?: never
+  }
+  '/api/ops/v1/ledger/journals/{journalId}': {
+    parameters: {
+      query?: never
+      header?: never
+      path?: never
+      cookie?: never
+    }
+    /**
+     * One ledger journal
+     * @description The journal and its entries, debits first, with each account and bucket in words.
+     */
+    get: operations['getJournal']
+    put?: never
+    post?: never
+    delete?: never
+    options?: never
+    head?: never
+    patch?: never
+    trace?: never
+  }
+  '/api/ops/v1/audit': {
+    parameters: {
+      query?: never
+      header?: never
+      path?: never
+      cookie?: never
+    }
+    /**
+     * The audit log, a page at a time
+     * @description Newest first. Every filter narrows the list. Pass `nextCursor` back as `cursor` for the next page.
+     */
+    get: operations['listAuditEntries']
+    put?: never
+    post?: never
+    delete?: never
+    options?: never
+    head?: never
+    patch?: never
+    trace?: never
+  }
+  '/api/ops/v1/audit/{auditId}': {
+    parameters: {
+      query?: never
+      header?: never
+      path?: never
+      cookie?: never
+    }
+    /**
+     * One audit row
+     * @description Who did what, to which record, and the fields that are safe to show, before and after.
+     */
+    get: operations['getAuditEntry']
+    put?: never
+    post?: never
+    delete?: never
+    options?: never
+    head?: never
+    patch?: never
+    trace?: never
+  }
   '/api/cron/tick': {
     parameters: {
       query?: never
@@ -868,6 +1088,22 @@ export interface components {
       | 'COUNTERPARTY_NOT_VERIFIED'
       | 'CUSTOMER_REQUEST'
       | 'OUTSIDE_POLICY'
+    /**
+     * @description Why a person requeues a dead event, from a fixed list.
+     * @enum {string}
+     */
+    OutboxRequeueNote:
+      'FIX_RELEASED' | 'PROVIDER_RECOVERED' | 'DATA_CORRECTED' | 'CAUSE_PASSED'
+    /**
+     * @description Why a person turns a switch on or off, from a fixed list.
+     * @enum {string}
+     */
+    OutboxSwitchNote:
+      | 'HANDLERS_DOING_HARM'
+      | 'PROVIDER_FAILING'
+      | 'PLANNED_WORK'
+      | 'CAUSE_FIXED'
+      | 'PLANNED_WORK_DONE'
     /** @description A problem document (RFC 9457) with a stable code. */
     Problem: {
       /** @description Always about:blank. */
@@ -930,6 +1166,8 @@ export interface components {
         | 'INSUFFICIENT_FUNDS'
         | 'DESTINATION_COOLING_OFF'
         | 'DESTINATION_EXISTS'
+        | 'OUTBOX_EVENT_NOT_DEAD'
+        | 'OUTBOX_SWITCH_UNKNOWN'
       /** @description What went wrong, for a person to read. */
       detail?: string
       requestId?: string
@@ -1546,6 +1784,409 @@ export interface components {
           /** @description The same, in a sentence. */
           message: string
         }
+    OutboxSummary: {
+      counts: {
+        pending: number
+        processing: number
+        done: number
+        dead: number
+      }
+      /** @description The same counts per event type, by type. */
+      byType: {
+        type: string
+        handled: boolean
+        pending: number
+        processing: number
+        done: number
+        dead: number
+      }[]
+      /** @description The pending event that was appended first, if any. */
+      oldestPending: {
+        /** Format: uuid */
+        eventId: string
+        type: string
+        /** Format: date-time */
+        createdAt: string
+        ageSeconds: number
+      } | null
+      /** @description The event types this version of the code handles. */
+      handlerTypes: string[]
+      /** @description The emergency stop first, then one switch per handler. */
+      switches: components['schemas']['OutboxSwitch'][]
+    }
+    /** @description A switch of background work. */
+    OutboxSwitch: {
+      /** @description `outbox_paused` for the emergency stop, or `outbox_handler_paused:<event type>`. */
+      key: string
+      /** @enum {string} */
+      kind: 'emergency_stop' | 'handler'
+      /** @description The event type a handler switch pauses. */
+      eventType: string | null
+      label: string
+      /** @description What stops while it is on. */
+      stops: string
+      on: boolean
+      /** @description Who set it last. Null for a switch nobody has set. */
+      changedBy: {
+        id: string
+        name: string | null
+      } | null
+      changedAt: string | null
+      /** @description Goes up by one every time the switch changes, and is 0 for a switch nobody has set. Send it back as `expectedVersion`. */
+      version: number
+      actions: components['schemas']['OutboxSwitchActions']
+    }
+    OutboxSwitchActions: {
+      set: components['schemas']['OutboxSwitchActionAnswer']
+    }
+    /** @description Whether the caller may take one action on the switch now, and if not, why. The server asks the same rules when the action is sent. */
+    OutboxSwitchActionAnswer:
+      | {
+          /** @constant */
+          allowed: true
+        }
+      | {
+          /** @constant */
+          allowed: false
+          /**
+           * @description Why not, as a stable code: OUTBOX_SWITCH_UNKNOWN or OUTBOX_MANAGE_NOT_PERMITTED.
+           * @enum {string}
+           */
+          reason: 'OUTBOX_SWITCH_UNKNOWN' | 'OUTBOX_MANAGE_NOT_PERMITTED'
+          /** @description The same, in a sentence. */
+          message: string
+        }
+    /** @description An event, as a list shows it. */
+    OutboxEventSummary: {
+      /** Format: uuid */
+      eventId: string
+      /** @description Such as transfer.created. */
+      type: string
+      /** @description The record the event is about. */
+      aggregate: components['schemas']['OpsRecordRef']
+      status: components['schemas']['OutboxStatus']
+      /** @description Handler runs that started. Being claimed is not one. */
+      attempts: number
+      /** @description Runs before the event is marked dead. */
+      maxAttempts: number
+      /**
+       * Format: date-time
+       * @description When a drain may run it next, while it is pending.
+       */
+      nextAttemptAt: string
+      /** Format: date-time */
+      createdAt: string
+      processedAt: string | null
+    }
+    OpsRecordRef: {
+      /** @description The kind of record, such as transfer or order. */
+      type: string
+      id: string
+      /** @description The page of the ops console that shows the record, or null when there is none. */
+      opsPath: string | null
+    }
+    /**
+     * @description `pending` while it waits for a drain or its next attempt, `processing` while a worker holds it, `done` once handled, and `dead` after its last attempt, until a person requeues it.
+     * @enum {string}
+     */
+    OutboxStatus: 'pending' | 'processing' | 'done' | 'dead'
+    /** @description An event, with what ops needs. */
+    OutboxEvent: {
+      /** Format: uuid */
+      eventId: string
+      /** @description Such as transfer.created. */
+      type: string
+      /** @description The record the event is about. */
+      aggregate: components['schemas']['OpsRecordRef']
+      status: components['schemas']['OutboxStatus']
+      /** @description Handler runs that started. Being claimed is not one. */
+      attempts: number
+      /** @description Runs before the event is marked dead. */
+      maxAttempts: number
+      /**
+       * Format: date-time
+       * @description When a drain may run it next, while it is pending.
+       */
+      nextAttemptAt: string
+      /** Format: date-time */
+      createdAt: string
+      processedAt: string | null
+      /** @description Whether this version of the code has a handler for the type. A drain never claims an event without one. */
+      handled: boolean
+      claimedAt: string | null
+      startedAt: string | null
+      /** @description The last failure, as the drain described it in its log: the cause first, with its code, and never a query's parameters. */
+      lastError: string | null
+      /** @description The ids in the payload, such as orderId. Nothing else of the payload is sent. */
+      payloadIds: {
+        key: string
+        value: string
+      }[]
+      /** @description How long a fresh set of attempts keeps failing before the event is dead again: what a requeue without a fix costs. */
+      retryWindow: {
+        shortestMinutes: number
+        longestMinutes: number
+      }
+      /** @description Stands in for a row version, which an event does not have: attempts times 4, plus 0 for pending, 1 for processing, 2 for done or 3 for dead, plus 1. It changes when a drain moves the event. Send it back as `expectedVersion` to requeue. */
+      version: number
+      actions: components['schemas']['OutboxEventActions']
+      /** @description When it died and who requeued it, oldest first. Null for a role that does not read the audit log. */
+      auditTrail: {
+        entries: components['schemas']['AuditTrailEntry'][]
+        /** @description True when only the latest rows are here. */
+        truncated: boolean
+      } | null
+    }
+    OutboxEventActions: {
+      requeue: components['schemas']['OutboxEventActionAnswer']
+    }
+    /** @description Whether the caller may take one action on the event now, and if not, why. The server asks the same rules when the action is sent. */
+    OutboxEventActionAnswer:
+      | {
+          /** @constant */
+          allowed: true
+        }
+      | {
+          /** @constant */
+          allowed: false
+          /**
+           * @description Why not, as a stable code: OUTBOX_EVENT_NOT_DEAD or OUTBOX_MANAGE_NOT_PERMITTED.
+           * @enum {string}
+           */
+          reason: 'OUTBOX_EVENT_NOT_DEAD' | 'OUTBOX_MANAGE_NOT_PERMITTED'
+          /** @description The same, in a sentence. */
+          message: string
+        }
+    AuditTrailEntry: {
+      id: string
+      /** Format: date-time */
+      at: string
+      actor: {
+        /** @enum {string} */
+        type: 'user' | 'operator' | 'api_key' | 'system'
+        /** @description A user id for a person, null for the system. */
+        id: string | null
+        name: string | null
+      }
+      /** @description What was done: area.thing.verb. */
+      action: string
+      /** @enum {string} */
+      severity: 'info' | 'low' | 'medium' | 'high' | 'critical'
+      /** @enum {string} */
+      trigger: 'api' | 'manual' | 'webhook' | 'schedule' | 'system'
+      requestId: string | null
+      /** @description A few plain fields, before and after. Provider answers, errors and anything nested are never here. */
+      changes: {
+        /** @enum {string} */
+        field:
+          | 'state'
+          | 'status'
+          | 'reason'
+          | 'note'
+          | 'outcome'
+          | 'value'
+          | 'roles'
+          | 'kind'
+          | 'rail'
+          | 'direction'
+          | 'side'
+          | 'symbol'
+          | 'type'
+          | 'asset'
+          | 'amount'
+          | 'scope'
+          | 'method'
+          | 'singleUse'
+          | 'retryAllowed'
+          | 'parkedFrom'
+          | 'aggregateType'
+          | 'aggregateId'
+          | 'attempts'
+          | 'revoked'
+          | 'customerId'
+        label: string
+        before: string | null
+        after: string | null
+      }[]
+    }
+    LedgerHealth: {
+      /** @description True when every asset and every journal balances and every cached balance agrees with its entries. */
+      balanced: boolean
+      /** @description The answer in a sentence. */
+      summary: string
+      assetImbalances: {
+        asset: string
+        net: components['schemas']['SignedAmount']
+      }[]
+      unbalancedJournals: {
+        journalId: string
+        asset: string
+        net: components['schemas']['SignedAmount']
+      }[]
+      /** @description Balances the cache holds that the entries disagree with, at most 100. */
+      balanceMismatches: {
+        account: {
+          /** @description cust:<customer id> or plat:<name>. */
+          code: string
+          name: string
+        }
+        asset: string
+        bucket: {
+          /** @enum {string} */
+          code:
+            | 'available'
+            | 'locked'
+            | 'reserved'
+            | 'due'
+            | 'pending'
+            | 'circulation'
+          name: string
+        }
+        /** @description What the balance row holds. */
+        cached: components['schemas']['SignedAmount']
+        /** @description What the entries of that bucket add up to. */
+        entries: components['schemas']['SignedAmount']
+        description: string
+      }[]
+    }
+    /**
+     * @description An amount as a decimal string with every decimal of its asset, with a minus sign when it is below zero. Never a number.
+     * @example -12.50
+     */
+    SignedAmount: string
+    /** @description A journal, as a list shows it. */
+    JournalSummary: {
+      id: string
+      /** @description Such as deposit.settled. */
+      kind: string
+      /** @description The record it happened to: a transfer, an order, a fill. */
+      reference: string
+      /** Format: date-time */
+      postedAt: string
+      memo: string | null
+      reversesJournalId: string | null
+      /** @description What it moved per asset: its debits, which equal its credits. */
+      amounts: {
+        asset: string
+        amount: components['schemas']['Amount']
+      }[]
+    }
+    /** @description A journal and its entries. */
+    Journal: {
+      id: string
+      /** @description Such as deposit.settled. */
+      kind: string
+      /** @description The record it happened to: a transfer, an order, a fill. */
+      reference: string
+      /** Format: date-time */
+      postedAt: string
+      memo: string | null
+      /** @description The journal this one undoes, for a .reverted kind. */
+      reversesJournalId: string | null
+      entries: {
+        account: {
+          code: string
+          name: string
+          /** @enum {string} */
+          kind: 'customer' | 'platform'
+          customerId: string | null
+        }
+        bucket: {
+          /** @enum {string} */
+          code:
+            | 'available'
+            | 'locked'
+            | 'reserved'
+            | 'due'
+            | 'pending'
+            | 'circulation'
+          name: string
+        }
+        asset: string
+        amount: components['schemas']['Amount']
+        /** @enum {string} */
+        side: 'debit' | 'credit'
+      }[]
+      /** @description The journal that undid this one, if any. */
+      reversedBy: string | null
+    }
+    /** @description An audit row, as a list shows it. */
+    AuditEntrySummary: {
+      id: string
+      /** Format: date-time */
+      at: string
+      actor: {
+        /** @enum {string} */
+        type: 'user' | 'operator' | 'api_key' | 'system'
+        /** @description A user id for a person, null for the system. */
+        id: string | null
+        name: string | null
+      }
+      /** @description What was done: area.thing.verb. */
+      action: string
+      /** @enum {string} */
+      severity: 'info' | 'low' | 'medium' | 'high' | 'critical'
+      /** @enum {string} */
+      trigger: 'api' | 'manual' | 'webhook' | 'schedule' | 'system'
+      requestId: string | null
+      /** @description The record the row is about. */
+      target: components['schemas']['OpsRecordRef']
+    }
+    /** @description An audit row, with the same safe summary of what changed that a record shows. */
+    AuditEntry: {
+      id: string
+      /** Format: date-time */
+      at: string
+      actor: {
+        /** @enum {string} */
+        type: 'user' | 'operator' | 'api_key' | 'system'
+        /** @description A user id for a person, null for the system. */
+        id: string | null
+        name: string | null
+      }
+      /** @description What was done: area.thing.verb. */
+      action: string
+      /** @enum {string} */
+      severity: 'info' | 'low' | 'medium' | 'high' | 'critical'
+      /** @enum {string} */
+      trigger: 'api' | 'manual' | 'webhook' | 'schedule' | 'system'
+      requestId: string | null
+      /** @description A few plain fields, before and after. Provider answers, errors and anything nested are never here. */
+      changes: {
+        /** @enum {string} */
+        field:
+          | 'state'
+          | 'status'
+          | 'reason'
+          | 'note'
+          | 'outcome'
+          | 'value'
+          | 'roles'
+          | 'kind'
+          | 'rail'
+          | 'direction'
+          | 'side'
+          | 'symbol'
+          | 'type'
+          | 'asset'
+          | 'amount'
+          | 'scope'
+          | 'method'
+          | 'singleUse'
+          | 'retryAllowed'
+          | 'parkedFrom'
+          | 'aggregateType'
+          | 'aggregateId'
+          | 'attempts'
+          | 'revoked'
+          | 'customerId'
+        label: string
+        before: string | null
+        after: string | null
+      }[]
+      /** @description The record the row is about. */
+      target: components['schemas']['OpsRecordRef']
+    }
     /** @description What one run of background work did, as counts. */
     BackgroundWork: {
       /** @description Whether the emergency stop was on. Nothing ran from that point, and nothing is lost: it runs once the switch is off. */
@@ -5704,6 +6345,1135 @@ export interface operations {
       }
       /** @description `UNSUPPORTED_MEDIA_TYPE`: The body is not application/json. */
       415: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/problem+json': components['schemas']['Problem']
+        }
+      }
+      /** @description `VALIDATION_FAILED`: A field is missing or wrong. `errors` says which. */
+      422: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/problem+json': components['schemas']['Problem']
+        }
+      }
+      /** @description `RATE_LIMITED`: Too many requests. `Retry-After` says when to try again. */
+      429: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/problem+json': components['schemas']['Problem']
+        }
+      }
+      /** @description `INTERNAL_ERROR`: Something went wrong on the server. */
+      500: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/problem+json': components['schemas']['Problem']
+        }
+      }
+      /**
+       * @description `DATABASE_NOT_CONFIGURED`: This deployment has no database yet.
+       *
+       *     `SERVICE_UNAVAILABLE`: The database cannot be reached.
+       *
+       *     `AUTH_NOT_CONFIGURED`: The selected auth provider is not wired.
+       */
+      503: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/problem+json': components['schemas']['Problem']
+        }
+      }
+    }
+  }
+  getOutboxSummary: {
+    parameters: {
+      query?: never
+      header?: never
+      path?: never
+      cookie?: never
+    }
+    requestBody?: never
+    responses: {
+      /** @description The summary. */
+      200: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['OutboxSummary']
+        }
+      }
+      /** @description `UNAUTHENTICATED`: There is no session, or it has ended. */
+      401: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/problem+json': components['schemas']['Problem']
+        }
+      }
+      /** @description `FORBIDDEN`: The caller's role does not hold the permission. */
+      403: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/problem+json': components['schemas']['Problem']
+        }
+      }
+      /** @description `RATE_LIMITED`: Too many requests. `Retry-After` says when to try again. */
+      429: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/problem+json': components['schemas']['Problem']
+        }
+      }
+      /** @description `INTERNAL_ERROR`: Something went wrong on the server. */
+      500: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/problem+json': components['schemas']['Problem']
+        }
+      }
+      /**
+       * @description `DATABASE_NOT_CONFIGURED`: This deployment has no database yet.
+       *
+       *     `SERVICE_UNAVAILABLE`: The database cannot be reached.
+       *
+       *     `AUTH_NOT_CONFIGURED`: The selected auth provider is not wired.
+       */
+      503: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/problem+json': components['schemas']['Problem']
+        }
+      }
+    }
+  }
+  listOutboxEvents: {
+    parameters: {
+      query?: {
+        /** @description `unfinished` (the default) for every event that is not done, one status, or `all`. */
+        status?:
+          'unfinished' | 'pending' | 'processing' | 'done' | 'dead' | 'all'
+        /** @description One event type, such as transfer.created. */
+        type?: string
+        /** @description The kind of record, such as transfer. */
+        aggregateType?: string
+        /** @description The id of one record, in full. */
+        aggregateId?: string
+        /** @description The `nextCursor` of the page before. */
+        cursor?: string
+        /** @description Events per page, 25 by default. */
+        limit?: number
+      }
+      header?: never
+      path?: never
+      cookie?: never
+    }
+    requestBody?: never
+    responses: {
+      /** @description One page of events. */
+      200: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': {
+            events: components['schemas']['OutboxEventSummary'][]
+            /** @description Null on the last page. */
+            nextCursor: string | null
+          }
+        }
+      }
+      /** @description `UNAUTHENTICATED`: There is no session, or it has ended. */
+      401: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/problem+json': components['schemas']['Problem']
+        }
+      }
+      /** @description `FORBIDDEN`: The caller's role does not hold the permission. */
+      403: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/problem+json': components['schemas']['Problem']
+        }
+      }
+      /** @description `VALIDATION_FAILED`: A field is missing or wrong. `errors` says which. */
+      422: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/problem+json': components['schemas']['Problem']
+        }
+      }
+      /** @description `RATE_LIMITED`: Too many requests. `Retry-After` says when to try again. */
+      429: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/problem+json': components['schemas']['Problem']
+        }
+      }
+      /** @description `INTERNAL_ERROR`: Something went wrong on the server. */
+      500: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/problem+json': components['schemas']['Problem']
+        }
+      }
+      /**
+       * @description `DATABASE_NOT_CONFIGURED`: This deployment has no database yet.
+       *
+       *     `SERVICE_UNAVAILABLE`: The database cannot be reached.
+       *
+       *     `AUTH_NOT_CONFIGURED`: The selected auth provider is not wired.
+       */
+      503: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/problem+json': components['schemas']['Problem']
+        }
+      }
+    }
+  }
+  getOutboxEvent: {
+    parameters: {
+      query?: never
+      header?: never
+      path: {
+        /** @description The `eventId` of the event. */
+        eventId: string
+      }
+      cookie?: never
+    }
+    requestBody?: never
+    responses: {
+      /** @description The event. */
+      200: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['OutboxEvent']
+        }
+      }
+      /** @description `UNAUTHENTICATED`: There is no session, or it has ended. */
+      401: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/problem+json': components['schemas']['Problem']
+        }
+      }
+      /** @description `FORBIDDEN`: The caller's role does not hold the permission. */
+      403: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/problem+json': components['schemas']['Problem']
+        }
+      }
+      /** @description `NOT_FOUND`: There is no event with this id. */
+      404: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/problem+json': components['schemas']['Problem']
+        }
+      }
+      /** @description `VALIDATION_FAILED`: A field is missing or wrong. `errors` says which. */
+      422: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/problem+json': components['schemas']['Problem']
+        }
+      }
+      /** @description `RATE_LIMITED`: Too many requests. `Retry-After` says when to try again. */
+      429: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/problem+json': components['schemas']['Problem']
+        }
+      }
+      /** @description `INTERNAL_ERROR`: Something went wrong on the server. */
+      500: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/problem+json': components['schemas']['Problem']
+        }
+      }
+      /**
+       * @description `DATABASE_NOT_CONFIGURED`: This deployment has no database yet.
+       *
+       *     `SERVICE_UNAVAILABLE`: The database cannot be reached.
+       *
+       *     `AUTH_NOT_CONFIGURED`: The selected auth provider is not wired.
+       */
+      503: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/problem+json': components['schemas']['Problem']
+        }
+      }
+    }
+  }
+  requeueOutboxEvent: {
+    parameters: {
+      query?: never
+      header: {
+        /** @description A version 4 or version 7 UUID made by the client for this request. Sending the same request again with the same key returns the first result instead of running the work twice. */
+        'Idempotency-Key': string
+      }
+      path: {
+        /** @description The `eventId` of the event. */
+        eventId: string
+      }
+      cookie?: never
+    }
+    requestBody: {
+      content: {
+        'application/json': {
+          note: components['schemas']['OutboxRequeueNote']
+          /** @description The `version` the event had when it was loaded. If a drain has moved it since, the request is refused with STALE_RECORD and nothing is changed. */
+          expectedVersion: number
+        }
+      }
+    }
+    responses: {
+      /** @description The event, pending again. */
+      200: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['OutboxEvent']
+        }
+      }
+      /**
+       * @description `INVALID_JSON`: The body is not valid JSON.
+       *
+       *     `IDEMPOTENCY_KEY_REQUIRED`: The Idempotency-Key header is missing.
+       *
+       *     `IDEMPOTENCY_KEY_INVALID`: The Idempotency-Key is not a version 4 or 7 UUID.
+       *
+       *     `STEP_UP_NOT_SUPPORTED`: The credential cannot show a prompt, so it can never verify.
+       */
+      400: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/problem+json': components['schemas']['Problem']
+        }
+      }
+      /** @description `UNAUTHENTICATED`: There is no session, or it has ended. */
+      401: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/problem+json': components['schemas']['Problem']
+        }
+      }
+      /**
+       * @description `CROSS_SITE_REQUEST`: A browser sent this write from another site.
+       *
+       *     `FORBIDDEN`: The caller's role does not hold the permission.
+       *
+       *     `STEP_UP_REQUIRED`: There is no usable step-up grant. Verify for `scope`, then send the request again with the same key.
+       */
+      403: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/problem+json': components['schemas']['Problem']
+        }
+      }
+      /** @description `NOT_FOUND`: There is no event with this id. */
+      404: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/problem+json': components['schemas']['Problem']
+        }
+      }
+      /**
+       * @description `IDEMPOTENCY_CONFLICT`: The key was used before: for a different request, or for one whose answer is no longer kept. Use a new key.
+       *
+       *     `IDEMPOTENCY_IN_PROGRESS`: The first request with this key is still running.
+       *
+       *     `STALE_RECORD`: The record changed since it was loaded. Nothing was changed. Load it again and decide again.
+       *
+       *     `OUTBOX_EVENT_NOT_DEAD`: The event is not dead. It runs again by itself, or it has run.
+       */
+      409: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/problem+json': components['schemas']['Problem']
+        }
+      }
+      /** @description `PAYLOAD_TOO_LARGE`: The body is larger than 64 KiB. */
+      413: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/problem+json': components['schemas']['Problem']
+        }
+      }
+      /** @description `UNSUPPORTED_MEDIA_TYPE`: The body is not application/json. */
+      415: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/problem+json': components['schemas']['Problem']
+        }
+      }
+      /** @description `VALIDATION_FAILED`: A field is missing or wrong. `errors` says which. */
+      422: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/problem+json': components['schemas']['Problem']
+        }
+      }
+      /** @description `RATE_LIMITED`: Too many requests. `Retry-After` says when to try again. */
+      429: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/problem+json': components['schemas']['Problem']
+        }
+      }
+      /** @description `INTERNAL_ERROR`: Something went wrong on the server. */
+      500: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/problem+json': components['schemas']['Problem']
+        }
+      }
+      /**
+       * @description `STEP_UP_UNAVAILABLE`: The grant could not be checked. Nothing was changed.
+       *
+       *     `DATABASE_NOT_CONFIGURED`: This deployment has no database yet.
+       *
+       *     `SERVICE_UNAVAILABLE`: The database cannot be reached.
+       *
+       *     `AUTH_NOT_CONFIGURED`: The selected auth provider is not wired.
+       */
+      503: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/problem+json': components['schemas']['Problem']
+        }
+      }
+    }
+  }
+  listOutboxSwitches: {
+    parameters: {
+      query?: never
+      header?: never
+      path?: never
+      cookie?: never
+    }
+    requestBody?: never
+    responses: {
+      /** @description Every switch the code knows. */
+      200: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': {
+            switches: components['schemas']['OutboxSwitch'][]
+          }
+        }
+      }
+      /** @description `UNAUTHENTICATED`: There is no session, or it has ended. */
+      401: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/problem+json': components['schemas']['Problem']
+        }
+      }
+      /** @description `FORBIDDEN`: The caller's role does not hold the permission. */
+      403: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/problem+json': components['schemas']['Problem']
+        }
+      }
+      /** @description `RATE_LIMITED`: Too many requests. `Retry-After` says when to try again. */
+      429: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/problem+json': components['schemas']['Problem']
+        }
+      }
+      /** @description `INTERNAL_ERROR`: Something went wrong on the server. */
+      500: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/problem+json': components['schemas']['Problem']
+        }
+      }
+      /**
+       * @description `DATABASE_NOT_CONFIGURED`: This deployment has no database yet.
+       *
+       *     `SERVICE_UNAVAILABLE`: The database cannot be reached.
+       *
+       *     `AUTH_NOT_CONFIGURED`: The selected auth provider is not wired.
+       */
+      503: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/problem+json': components['schemas']['Problem']
+        }
+      }
+    }
+  }
+  setOutboxSwitch: {
+    parameters: {
+      query?: never
+      header: {
+        /** @description A version 4 or version 7 UUID made by the client for this request. Sending the same request again with the same key returns the first result instead of running the work twice. */
+        'Idempotency-Key': string
+      }
+      path: {
+        /** @description `outbox_paused`, or `outbox_handler_paused:<event type>`. */
+        key: string
+      }
+      cookie?: never
+    }
+    requestBody: {
+      content: {
+        'application/json': {
+          /** @description True to turn it on. */
+          value: boolean
+          note: components['schemas']['OutboxSwitchNote']
+          /** @description The `version` the switch had when it was loaded, 0 for one nobody has set. If it has changed since, the request is refused with STALE_RECORD. */
+          expectedVersion: number
+        }
+      }
+    }
+    responses: {
+      /** @description The switch, as set. */
+      200: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['OutboxSwitch']
+        }
+      }
+      /**
+       * @description `INVALID_JSON`: The body is not valid JSON.
+       *
+       *     `IDEMPOTENCY_KEY_REQUIRED`: The Idempotency-Key header is missing.
+       *
+       *     `IDEMPOTENCY_KEY_INVALID`: The Idempotency-Key is not a version 4 or 7 UUID.
+       *
+       *     `STEP_UP_NOT_SUPPORTED`: The credential cannot show a prompt, so it can never verify.
+       */
+      400: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/problem+json': components['schemas']['Problem']
+        }
+      }
+      /** @description `UNAUTHENTICATED`: There is no session, or it has ended. */
+      401: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/problem+json': components['schemas']['Problem']
+        }
+      }
+      /**
+       * @description `CROSS_SITE_REQUEST`: A browser sent this write from another site.
+       *
+       *     `FORBIDDEN`: The caller's role does not hold the permission.
+       *
+       *     `STEP_UP_REQUIRED`: There is no usable step-up grant. Verify for `scope`, then send the request again with the same key.
+       */
+      403: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/problem+json': components['schemas']['Problem']
+        }
+      }
+      /** @description `OUTBOX_SWITCH_UNKNOWN`: No switch of that name exists in this version of the code. Only the emergency stop and the pause of a type that has a handler can be set. */
+      404: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/problem+json': components['schemas']['Problem']
+        }
+      }
+      /**
+       * @description `IDEMPOTENCY_CONFLICT`: The key was used before: for a different request, or for one whose answer is no longer kept. Use a new key.
+       *
+       *     `IDEMPOTENCY_IN_PROGRESS`: The first request with this key is still running.
+       *
+       *     `STALE_RECORD`: The record changed since it was loaded. Nothing was changed. Load it again and decide again.
+       */
+      409: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/problem+json': components['schemas']['Problem']
+        }
+      }
+      /** @description `PAYLOAD_TOO_LARGE`: The body is larger than 64 KiB. */
+      413: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/problem+json': components['schemas']['Problem']
+        }
+      }
+      /** @description `UNSUPPORTED_MEDIA_TYPE`: The body is not application/json. */
+      415: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/problem+json': components['schemas']['Problem']
+        }
+      }
+      /** @description `VALIDATION_FAILED`: A field is missing or wrong. `errors` says which. */
+      422: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/problem+json': components['schemas']['Problem']
+        }
+      }
+      /** @description `RATE_LIMITED`: Too many requests. `Retry-After` says when to try again. */
+      429: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/problem+json': components['schemas']['Problem']
+        }
+      }
+      /** @description `INTERNAL_ERROR`: Something went wrong on the server. */
+      500: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/problem+json': components['schemas']['Problem']
+        }
+      }
+      /**
+       * @description `STEP_UP_UNAVAILABLE`: The grant could not be checked. Nothing was changed.
+       *
+       *     `DATABASE_NOT_CONFIGURED`: This deployment has no database yet.
+       *
+       *     `SERVICE_UNAVAILABLE`: The database cannot be reached.
+       *
+       *     `AUTH_NOT_CONFIGURED`: The selected auth provider is not wired.
+       */
+      503: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/problem+json': components['schemas']['Problem']
+        }
+      }
+    }
+  }
+  getLedgerHealth: {
+    parameters: {
+      query?: never
+      header?: never
+      path?: never
+      cookie?: never
+    }
+    requestBody?: never
+    responses: {
+      /** @description The check. */
+      200: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['LedgerHealth']
+        }
+      }
+      /** @description `UNAUTHENTICATED`: There is no session, or it has ended. */
+      401: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/problem+json': components['schemas']['Problem']
+        }
+      }
+      /** @description `FORBIDDEN`: The caller's role does not hold the permission. */
+      403: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/problem+json': components['schemas']['Problem']
+        }
+      }
+      /** @description `RATE_LIMITED`: Too many requests. `Retry-After` says when to try again. */
+      429: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/problem+json': components['schemas']['Problem']
+        }
+      }
+      /** @description `INTERNAL_ERROR`: Something went wrong on the server. */
+      500: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/problem+json': components['schemas']['Problem']
+        }
+      }
+      /**
+       * @description `DATABASE_NOT_CONFIGURED`: This deployment has no database yet.
+       *
+       *     `SERVICE_UNAVAILABLE`: The database cannot be reached.
+       *
+       *     `AUTH_NOT_CONFIGURED`: The selected auth provider is not wired.
+       */
+      503: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/problem+json': components['schemas']['Problem']
+        }
+      }
+    }
+  }
+  listJournals: {
+    parameters: {
+      query?: {
+        /** @description One kind, such as deposit.settled, with its reverts, or the first word of one, such as deposit, for all of them. */
+        kind?: string
+        /** @description The record, in full: a transfer, an order, a fill. */
+        reference?: string
+        /** @description Journals with an entry on this account. */
+        account?: string
+        /** @description The `nextCursor` of the page before. */
+        cursor?: string
+        /** @description Journals per page, 25 by default. */
+        limit?: number
+      }
+      header?: never
+      path?: never
+      cookie?: never
+    }
+    requestBody?: never
+    responses: {
+      /** @description One page of journals. */
+      200: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': {
+            journals: components['schemas']['JournalSummary'][]
+            /** @description Null on the last page. */
+            nextCursor: string | null
+          }
+        }
+      }
+      /** @description `UNAUTHENTICATED`: There is no session, or it has ended. */
+      401: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/problem+json': components['schemas']['Problem']
+        }
+      }
+      /** @description `FORBIDDEN`: The caller's role does not hold the permission. */
+      403: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/problem+json': components['schemas']['Problem']
+        }
+      }
+      /** @description `VALIDATION_FAILED`: A field is missing or wrong. `errors` says which. */
+      422: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/problem+json': components['schemas']['Problem']
+        }
+      }
+      /** @description `RATE_LIMITED`: Too many requests. `Retry-After` says when to try again. */
+      429: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/problem+json': components['schemas']['Problem']
+        }
+      }
+      /** @description `INTERNAL_ERROR`: Something went wrong on the server. */
+      500: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/problem+json': components['schemas']['Problem']
+        }
+      }
+      /**
+       * @description `DATABASE_NOT_CONFIGURED`: This deployment has no database yet.
+       *
+       *     `SERVICE_UNAVAILABLE`: The database cannot be reached.
+       *
+       *     `AUTH_NOT_CONFIGURED`: The selected auth provider is not wired.
+       */
+      503: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/problem+json': components['schemas']['Problem']
+        }
+      }
+    }
+  }
+  getJournal: {
+    parameters: {
+      query?: never
+      header?: never
+      path: {
+        /** @description The id of the journal. */
+        journalId: string
+      }
+      cookie?: never
+    }
+    requestBody?: never
+    responses: {
+      /** @description The journal. */
+      200: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['Journal']
+        }
+      }
+      /** @description `UNAUTHENTICATED`: There is no session, or it has ended. */
+      401: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/problem+json': components['schemas']['Problem']
+        }
+      }
+      /** @description `FORBIDDEN`: The caller's role does not hold the permission. */
+      403: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/problem+json': components['schemas']['Problem']
+        }
+      }
+      /** @description `NOT_FOUND`: There is no journal with this id. */
+      404: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/problem+json': components['schemas']['Problem']
+        }
+      }
+      /** @description `VALIDATION_FAILED`: A field is missing or wrong. `errors` says which. */
+      422: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/problem+json': components['schemas']['Problem']
+        }
+      }
+      /** @description `RATE_LIMITED`: Too many requests. `Retry-After` says when to try again. */
+      429: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/problem+json': components['schemas']['Problem']
+        }
+      }
+      /** @description `INTERNAL_ERROR`: Something went wrong on the server. */
+      500: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/problem+json': components['schemas']['Problem']
+        }
+      }
+      /**
+       * @description `DATABASE_NOT_CONFIGURED`: This deployment has no database yet.
+       *
+       *     `SERVICE_UNAVAILABLE`: The database cannot be reached.
+       *
+       *     `AUTH_NOT_CONFIGURED`: The selected auth provider is not wired.
+       */
+      503: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/problem+json': components['schemas']['Problem']
+        }
+      }
+    }
+  }
+  listAuditEntries: {
+    parameters: {
+      query?: {
+        /** @description Who acted: a customer, staff, an API key or the system. */
+        actorType?: 'user' | 'operator' | 'api_key' | 'system'
+        /** @description The user id of the person who acted. */
+        actorId?: string
+        /** @description One action, such as outbox.event.requeued. */
+        action?: string
+        /** @description The kind of record, such as transfer. */
+        targetType?:
+          | 'api_operation'
+          | 'conversion'
+          | 'customer'
+          | 'kyc_application'
+          | 'ledger_account'
+          | 'ledger_journal'
+          | 'order'
+          | 'outbox_event'
+          | 'screening_hold'
+          | 'step_up_grant'
+          | 'system_switch'
+          | 'transfer'
+          | 'user'
+          | 'withdrawal_destination'
+        /** @description The id of one record, in full. */
+        targetId?: string
+        /** @description This severity and the ones above it. */
+        minSeverity?: 'info' | 'low' | 'medium' | 'high' | 'critical'
+        /** @description Rows at this time or later. */
+        from?: string
+        /** @description Rows before this time. */
+        to?: string
+        /** @description The `nextCursor` of the page before. */
+        cursor?: string
+        /** @description Rows per page, 50 by default. */
+        limit?: number
+      }
+      header?: never
+      path?: never
+      cookie?: never
+    }
+    requestBody?: never
+    responses: {
+      /** @description One page of rows. */
+      200: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': {
+            entries: components['schemas']['AuditEntrySummary'][]
+            /** @description Null on the last page. */
+            nextCursor: string | null
+          }
+        }
+      }
+      /** @description `UNAUTHENTICATED`: There is no session, or it has ended. */
+      401: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/problem+json': components['schemas']['Problem']
+        }
+      }
+      /** @description `FORBIDDEN`: The caller's role does not hold the permission. */
+      403: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/problem+json': components['schemas']['Problem']
+        }
+      }
+      /** @description `VALIDATION_FAILED`: A field is missing or wrong. `errors` says which. */
+      422: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/problem+json': components['schemas']['Problem']
+        }
+      }
+      /** @description `RATE_LIMITED`: Too many requests. `Retry-After` says when to try again. */
+      429: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/problem+json': components['schemas']['Problem']
+        }
+      }
+      /** @description `INTERNAL_ERROR`: Something went wrong on the server. */
+      500: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/problem+json': components['schemas']['Problem']
+        }
+      }
+      /**
+       * @description `DATABASE_NOT_CONFIGURED`: This deployment has no database yet.
+       *
+       *     `SERVICE_UNAVAILABLE`: The database cannot be reached.
+       *
+       *     `AUTH_NOT_CONFIGURED`: The selected auth provider is not wired.
+       */
+      503: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/problem+json': components['schemas']['Problem']
+        }
+      }
+    }
+  }
+  getAuditEntry: {
+    parameters: {
+      query?: never
+      header?: never
+      path: {
+        /** @description The id of the row. */
+        auditId: string
+      }
+      cookie?: never
+    }
+    requestBody?: never
+    responses: {
+      /** @description The row. */
+      200: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['AuditEntry']
+        }
+      }
+      /** @description `UNAUTHENTICATED`: There is no session, or it has ended. */
+      401: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/problem+json': components['schemas']['Problem']
+        }
+      }
+      /** @description `FORBIDDEN`: The caller's role does not hold the permission. */
+      403: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/problem+json': components['schemas']['Problem']
+        }
+      }
+      /** @description `NOT_FOUND`: There is no audit row with this id. */
+      404: {
         headers: {
           [name: string]: unknown
         }
