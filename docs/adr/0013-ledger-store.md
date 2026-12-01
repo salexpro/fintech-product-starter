@@ -24,9 +24,11 @@ database the app has.
 That choice is made once, when the app starts, and it holds for every
 flow:
 
-- Every flow posts to the same ledger, so the two cannot be mixed. A
-  trade moves two assets in one step, and one step cannot commit across
-  two databases.
+- Every flow moves the same balances. A customer's dollars are touched
+  by deposits, withdrawals, orders and conversions, so each balance can
+  live in only one store.
+- A step's postings, such as a trade's two assets, must land together,
+  which one store can do and two cannot.
 - Moving a live ledger later means rewriting every flow at once and
   importing the whole history, in order, into a store where nothing can
   be edited.
@@ -86,9 +88,9 @@ The demo is in the second group.
   ([ADR 0007](0007-background-work-on-serverless.md)) and has no private
   network for a cluster, and a small team on that deployment is better
   served by the one-transaction guarantee.
-- **Both stores, or a store per flow.** Rejected. A step that moves two
-  assets cannot commit across two databases, and two copies of the
-  ledger would need a reconciliation of their own.
+- **Both stores, or a store per flow.** Rejected. The flows share
+  balances, so a balance split across two stores has no single truth,
+  and two copies of the ledger would need a reconciliation of their own.
 - **Starting on Postgres and moving when needed.** Possible, but it is
   the costly path: every flow changes at once, and the history has to be
   imported in order. A product that expects the first group above to
@@ -108,8 +110,12 @@ The demo is in the second group.
   TigerBeetle adapter, and rewrites the flows to work with either store:
   ids chosen and stored with the intent, accounts created before their
   first transfer, and the journals of each commit point posted once. The
-  Postgres adapter keeps writing inside the caller's transaction, so a
-  Postgres app keeps the one-transaction guarantee.
+  Postgres adapter keeps writing inside the caller's transaction, so
+  with Postgres each commit point's journals still commit with its
+  state, audit row and outbox event. A record the TigerBeetle path must
+  commit before its journals, such as a fill, is committed first with
+  either store, so with Postgres that record no longer commits together
+  with its journals. That is the price of writing the flows once.
 - In that milestone, the ledger tests that describe behaviour, not
   Postgres itself, become contract tests like
   `test/contracts/auth-adapter.ts`. Both adapters run them and the

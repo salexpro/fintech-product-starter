@@ -92,7 +92,7 @@ against the version you use.
 | This ledger                                                                                 | In TigerBeetle                                                                                                                                                                                                                                                                                                                                                                                |
 | ------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | An asset: USD, ACUSD, each share                                                            | A ledger number, added to the asset list in `src/domain/money/assets.ts` next to the scale and name. TigerBeetle has no record for a ledger, only the number on each account and transfer, so it has nowhere to keep them. The Postgres `assets` table keeps mirroring the list so other tables can point at an asset.                                                                        |
-| A balance: account, asset and bucket                                                        | An account, created before its first transfer, with an id chosen and stored in the Postgres account map before it is created. `ledger` is the asset, `code` the bucket, `user_data_128` the customer id. The app caches the map, because TigerBeetle advises that starting a transfer should not wait on a read from the general purpose database.                                            |
+| A balance: account, asset and bucket                                                        | An account, created before its first transfer, with an id chosen and stored in the Postgres account map before it is created. `ledger` is the asset, `code` the bucket, `user_data_128` the customer id. The app caches the map, because TigerBeetle advises that starting a transfer should not require fetching metadata from the general purpose database.                                 |
 | A customer balance never below zero                                                         | `debits_must_not_exceed_credits` on customer accounts and other credit-normal accounts, `credits_must_not_exceed_debits` on debit-normal platform accounts, and no flag on `plat:clearing`, which may go either way.                                                                                                                                                                          |
 | The normal side of an account                                                               | Not stored. The app reads a balance as credits minus debits, or the reverse, from `accountDefinition()`.                                                                                                                                                                                                                                                                                      |
 | A journal                                                                                   | A linked chain of transfers, one per pair of a debit and a credit. Every posting template already pairs up this way. A conversion or a trade, with legs in two assets, is one chain across two ledgers.                                                                                                                                                                                       |
@@ -144,8 +144,9 @@ changes in seven ways.
 - **Locks taken in the request.** A withdrawal, an order and a
   conversion lock money in the request today, so a refusal answers 409
   at once. To keep that, the request posts the lock to TigerBeetle
-  before its Postgres commit, with an id derived from the customer and
-  the idempotency key. That id is derived rather than taken from
+  before its Postgres commit, with an id derived from the customer, the
+  route and the idempotency key, since keys are unique per route
+  ([ADR 0005](adr/0005-four-layer-idempotency.md)). That id is derived rather than taken from
   `id()`, because nothing in Postgres holds it yet when the client sends
   the request again. A refused lock spends that id. Today the client
   keeps its key after a refusal and may send the same request again, so
@@ -246,8 +247,12 @@ team that chooses TigerBeetle makes.
   accounts, maps journals to chains, reads balances, and reconciles.
 - **`src/domain/ledger`.** Registries from kind and bucket to code, and a
   check that a journal pairs up. The templates already do.
-- **The flows.** They are written once and work with either store.
-  Every `post()` call becomes "collect the journals of this commit
+- **The flows.** They are written once and work with either store. A
+  record that has to be committed before its journals, such as a fill,
+  is committed first with Postgres too, so there it no longer commits
+  together with its journals; each commit point's journals still commit
+  with its state, audit row and outbox event. Every `post()` call
+  becomes "collect the journals of this commit
   point and post them once", in `src/server/transfers`,
   `src/server/orders`, `src/server/conversions`,
   `src/server/db/persona-fund.ts` and the test helpers.

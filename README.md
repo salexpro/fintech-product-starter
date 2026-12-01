@@ -139,8 +139,8 @@ and security worked out from the first commit.
   edits to posted entries. [docs/ledger.md](docs/ledger.md)
 - **The ledger store, chosen at the start.** Which database holds the
   ledger is decided once, when the app starts, for every flow. The
-  ledger is in Postgres by default; the docs say when TigerBeetle is the
-  better choice and what that choice needs. A later version makes it a
+  ledger is in Postgres, the only store this version ships; the docs say
+  when TigerBeetle is the better choice and what that choice needs. A later version makes it a
   setting. [ADR 0013](docs/adr/0013-ledger-store.md),
   [docs/ledger-tigerbeetle.md](docs/ledger-tigerbeetle.md)
 - **Idempotent writes.** A key from the client, a record on the server

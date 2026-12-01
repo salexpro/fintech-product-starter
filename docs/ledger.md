@@ -324,8 +324,9 @@ balance.
 ## Choosing the ledger store
 
 Which database holds the ledger is chosen once, when the app starts,
-and the choice holds for every flow. This document describes the
-default, Postgres, where a money move commits together with its record,
+and the choice holds for every flow. This document describes Postgres,
+the store this version ships, where a money move commits together with
+its record,
 its audit row and its outbox event. A product whose core is a high
 volume of transfers on a few hot accounts may be better served by
 TigerBeetle, a database built for ledgers, chosen from the start.
