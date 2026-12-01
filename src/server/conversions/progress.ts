@@ -190,6 +190,8 @@ export async function submitConversion(
       providerRef: ref,
       attempt: 0,
       nextAttemptAt: new Date(now.getTime() + conversionPollDelayMs(1)),
+      // Polling starts now, and its maximum age is counted from here
+      pollingSince: now,
     })
     .where(eq(conversions.id, conversion.id))
   await recordTransition(tx, {

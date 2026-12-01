@@ -123,7 +123,9 @@ conversion has moved past its step. A poll that keeps failing is thrown
 and ends up dead, where a person sees it: once the issuer has the
 request, this side never gives up on it by itself. Polls come after 2,
 2, 3, 5, 8, 12, 20, 30 and 45 seconds, then once a minute, for a day
-at most (`CONVERSION_POLLING_MAX_AGE_MS`). A conversion still submitted
+at most (`CONVERSION_POLLING_MAX_AGE_MS`). The day is counted from
+`polling_since`, set when the issuer takes the request, and not from
+`created_at`, which the customer sees. A conversion still submitted
 after that is no longer polled. It is left for a person and counted as
 `stuck` in every run, as is one whose poll is held back by a dead
 event.

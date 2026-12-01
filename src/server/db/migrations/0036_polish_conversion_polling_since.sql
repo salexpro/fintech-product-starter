@@ -1,0 +1,1 @@
+ALTER TABLE "conversions" ADD COLUMN "polling_since" timestamp with time zone;

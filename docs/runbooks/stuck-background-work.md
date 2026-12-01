@@ -273,10 +273,18 @@ A conversion left `locked` behind a dead `conversion.created` event is
 not counted either, for the same reason. Requeue it as above, and the
 conversion goes on from where it stopped. A conversion that is
 `submitted` is counted under `stuck` when its poll is held back by a
-dead event, and once it is a day old, when polling stops. Ask the
-issuer where it stands, then fix the cause and set the conversion's
-`created_at` back to now so that polling takes it up again, or have an
-engineer end it.
+dead event, and once it has been polled for a day, when polling stops.
+Ask the issuer where it stands, then fix the cause and set the
+conversion's `polling_since` back to now so that polling takes it up
+again, or have an engineer end it. Leave `created_at` alone: it is the
+date the customer sees, and it orders their list.
+
+```sql
+-- Poll a conversion again, from now, for up to a day
+UPDATE conversions
+   SET polling_since = now(), next_attempt_at = now()
+ WHERE id = '<conversion id>' AND state = 'submitted';
+```
 
 For transfers, `transfers.status_checks` counts as stuck every transfer
 with a dead event that background work would otherwise move:

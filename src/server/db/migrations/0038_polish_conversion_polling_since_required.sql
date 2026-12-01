@@ -1,0 +1,1 @@
+ALTER TABLE "conversions" ADD CONSTRAINT "conversions_polling_since_check" CHECK ("conversions"."state" <> 'submitted' or "conversions"."polling_since" is not null);

@@ -85,8 +85,9 @@ export function conversionPollDelayMs(attempt: number): number {
 }
 
 /**
- * How long after it was placed a conversion is asked about, at most:
- * one day. An issuer confirms or fails a mint or a burn within minutes.
+ * How long a conversion is asked about, at most: one day from when the
+ * issuer took it (`polling_since`), not from when it was placed. An
+ * issuer confirms or fails a mint or a burn within minutes.
  * A conversion still submitted then is no longer polled: it is left
  * for a person, and the sweeper counts it under `stuck` on every run
  * until someone ends it. Without an end, one that never finishes would

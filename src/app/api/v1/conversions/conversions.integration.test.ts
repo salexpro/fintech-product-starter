@@ -1,3 +1,5 @@
+import { readFileSync } from 'node:fs'
+
 import { and, desc, eq, like, sql } from 'drizzle-orm'
 import {
   afterAll,
@@ -34,6 +36,7 @@ import { health } from '~server/ledger/health'
 import { CONVERSION_SWEEPER } from '~server/conversions/events'
 import { submitConversion } from '~server/conversions/progress'
 import { withTx } from '~server/db/client'
+import { migrationsFolder } from '~server/db/migrate'
 import type { OutboxEvent } from '~server/outbox/handlers'
 import { requeueDead } from '~server/outbox/requeue'
 import { PROVIDER_ERROR_CODES, ProviderError } from '~server/providers/errors'
@@ -846,15 +849,91 @@ describe('an issuer that never finishes', () => {
     }
     expect(await pollsOf()).toBe(polls)
 
-    // A person fixes what the issuer lacked: it confirms, and the age
-    // is counted from now, so that polling picks the conversion up again
+    // A person fixes what the issuer lacked, and sets the start of
+    // polling back to now, as the runbook says: polling picks the
+    // conversion up again and it confirms
     issuerProvider.override(real)
     await t.db
       .update(conversions)
-      .set({ createdAt: clock, nextAttemptAt: clock })
+      .set({ pollingSince: clock, nextAttemptAt: clock })
       .where(eq(conversions.id, conversion.id))
     await advance(DELAY_SECONDS)
+    const shown = (await show(who, conversion.id)).conversion
+    expect(shown.state).toBe('confirmed')
+    // The date the customer sees, and the conversion's place in their
+    // list, did not move
+    expect(shown.createdAt).toBe(conversion.createdAt)
+  })
+
+  it('is asked about for the full age from when the issuer took it, however late that was', async () => {
+    // The drain logs each failed attempt, and these fail on purpose
+    vi.spyOn(console, 'error').mockImplementation(() => {})
+    const real = mockIssuer()
+    let down = true
+    issuerProvider.override({
+      ...real,
+      mint: async (input) => {
+        if (down) {
+          throw new ProviderError({
+            code: PROVIDER_ERROR_CODES.unavailable,
+            retryable: true,
+            provider: 'issuer',
+          })
+        }
+        return real.mint(input)
+      },
+    })
+    const who = await holder(100_00n)
+    const conversion = await converted(who, { direction: 'mint', amount: '30' })
+    await work()
+    expect((await show(who, conversion.id)).conversion.state).toBe('locked')
+
+    // The issuer takes it most of a day after it was placed
+    down = false
+    clock = new Date(clock.getTime() + CONVERSION_POLLING_MAX_AGE_MS - 60_000)
+    await t.db
+      .update(outboxEvents)
+      .set({ nextAttemptAt: sql`now()` })
+      .where(eq(outboxEvents.aggregateId, conversion.id))
+    await work()
+    expect((await show(who, conversion.id)).conversion.state).toBe('submitted')
+
+    // Past a day since it was placed, it is still asked about, and confirms
+    clock = new Date(clock.getTime() + 5 * 60_000)
+    await advance(DELAY_SECONDS)
     expect((await show(who, conversion.id)).conversion.state).toBe('confirmed')
+  })
+})
+
+describe('the migration that gives conversions a start of polling', () => {
+  it('starts the polling age of a conversion from before the column where it was placed', async () => {
+    const who = await holder()
+    const placedAt = new Date('2026-01-05T08:00:00.000Z')
+    const [old] = await t.db
+      .insert(conversions)
+      .values({
+        customerId: who.customer.id,
+        direction: 'mint',
+        usdAmount: 12_00n,
+        state: 'confirmed',
+        providerRef: 'ref_from_before',
+        createdAt: placedAt,
+      })
+      .returning()
+    expect(old.pollingSince).toBeNull()
+
+    const statements = readFileSync(
+      `${migrationsFolder}/0037_polish_conversion_polling_since_backfill.sql`,
+      'utf8'
+    ).split('--> statement-breakpoint')
+    for (const statement of statements) await t.db.execute(sql.raw(statement))
+
+    const [after] = await t.db
+      .select()
+      .from(conversions)
+      .where(eq(conversions.id, old.id))
+    expect(after.pollingSince).toEqual(placedAt)
+    expect(after.createdAt).toEqual(placedAt)
   })
 })
 

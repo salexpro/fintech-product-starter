@@ -44,6 +44,14 @@ export const conversions = pgTable(
     attempt: integer('attempt').notNull().default(0),
     /** When to ask again. Null until it is submitted and once it is final. */
     nextAttemptAt: timestamptz('next_attempt_at'),
+    /**
+     * When polling started: set when the issuer takes the conversion.
+     * The maximum polling age (CONVERSION_POLLING_MAX_AGE_MS) is
+     * measured from it, never from `created_at`, which the customer
+     * sees and which orders their list. A person resets it to have
+     * polling take the conversion up again (see the runbook).
+     */
+    pollingSince: timestamptz('polling_since'),
     /** The issuer's reference. Null until the issuer has accepted it. */
     providerRef: text('provider_ref'),
     /** Why it failed, as a stable code. */
@@ -76,6 +84,11 @@ export const conversions = pgTable(
     check(
       'conversions_provider_ref_check',
       sql`${table.state} not in ('submitted', 'confirmed') or ${table.providerRef} is not null`
+    ),
+    // Polled means its polling age is known
+    check(
+      'conversions_polling_since_check',
+      sql`${table.state} <> 'submitted' or ${table.pollingSince} is not null`
     ),
     uniqueIndex('conversions_idempotency_key')
       .on(table.customerId, table.idempotencyKey)

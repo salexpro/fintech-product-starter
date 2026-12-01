@@ -33,8 +33,8 @@ const deadEvent = sql`exists (
  * The conversions the sweeper leaves for a person, counted on every
  * run, as the transfer sweeper counts its own:
  *
- * - placed longer ago than CONVERSION_POLLING_MAX_AGE_MS and still
- *   submitted, which are no longer polled;
+ * - polled for longer than CONVERSION_POLLING_MAX_AGE_MS (counted from
+ *   `polling_since`) and still submitted, which are no longer polled;
  * - submitted and held back by a dead outbox event, until a person
  *   requeues it.
  *
@@ -49,7 +49,7 @@ async function countStuck(db: Executor, now: Date): Promise<number> {
     .where(
       and(
         eq(conversions.state, 'submitted'),
-        or(lte(conversions.createdAt, tooOld), deadEvent)
+        or(lte(conversions.pollingSince, tooOld), deadEvent)
       )
     )
   return stuck
@@ -62,8 +62,9 @@ async function countStuck(db: Executor, now: Date): Promise<number> {
  * the attempt, whose handler asks under the conversion's lock. Which
  * rows are due is decided with the app's clock, the one the time to
  * ask again was worked out from. A conversion with an outbox event
- * that is not done yet is left alone (noUnfinishedEvent). One placed
- * longer ago than CONVERSION_POLLING_MAX_AGE_MS is no longer polled.
+ * that is not done yet is left alone (noUnfinishedEvent). One polled
+ * for longer than CONVERSION_POLLING_MAX_AGE_MS since its
+ * `polling_since` is no longer polled.
  * What it has to leave is counted under `stuck` (countStuck).
  */
 export const conversionSweeper: Sweeper = {
@@ -84,8 +85,8 @@ export const conversionSweeper: Sweeper = {
             and(
               eq(conversions.state, 'submitted'),
               lte(conversions.nextAttemptAt, now),
-              // Too old to poll: left for a person
-              gt(conversions.createdAt, tooOld),
+              // Polled too long: left for a person
+              gt(conversions.pollingSince, tooOld),
               // A poll still queued holds the next one back: leave the
               // conversion until it is done
               noUnfinishedEvent(CONVERSION_AGGREGATE, conversions.id)
