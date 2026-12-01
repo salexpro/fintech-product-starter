@@ -50,7 +50,12 @@ export interface BrokerOrder {
   status: BrokerOrderStatus
   /** Every fill so far, oldest first. The list only grows. */
   fills: BrokerFill[]
-  /** Why, as a reason code, when the order was rejected. Null otherwise. */
+  /**
+   * Why, as a reason code, when the order was rejected or cancelled.
+   * Null otherwise. A real broker may send its own words instead: the
+   * flow keeps only its own codes and puts anything else in the
+   * transition's detail as `providerReason` (orderReasonFromProvider).
+   */
   reason: string | null
 }
 

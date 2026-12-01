@@ -105,6 +105,13 @@ conversion.poll handler
   failed: revert submit, reserve and lock, failed
 ```
 
+A reason from the issuer is stored only as one of the conversion's own
+codes (`conversionReasonFromProvider`): free text such as `R-17 price
+limit` would fail the CHECK on the reason columns and freeze the
+conversion. Anything else is stored as `ISSUER_REJECTED` at submit or
+`CHAIN_FAILED` after it, with the issuer's words in the transition's
+detail as `providerReason`.
+
 The issuer's idempotency key names the conversion and the step, never
 the event (`providerKey` in `src/server/providers/key.ts`):
 `mint:<conversionId>` or `burn:<conversionId>`. A retry, or a requeue

@@ -24,6 +24,7 @@ import {
   type ConversionButtonFacts,
   type ConversionButtonState,
   type ConversionState,
+  conversionReasonFromProvider,
 } from './conversion'
 
 describe('conversionMachine', () => {
@@ -151,6 +152,21 @@ describe('sizes and assets', () => {
   it('takes dollars for a mint and ACUSD for a burn', () => {
     expect(conversionAssets('mint')).toEqual({ from: 'USD', to: 'ACUSD' })
     expect(conversionAssets('burn')).toEqual({ from: 'ACUSD', to: 'USD' })
+  })
+})
+
+describe('conversionReasonFromProvider', () => {
+  it('keeps a reason of ours, and books anything else under the fallback', () => {
+    expect(
+      conversionReasonFromProvider('ISSUER_REJECTED', 'CHAIN_FAILED')
+    ).toEqual({ code: 'ISSUER_REJECTED', providerReason: null })
+    expect(
+      conversionReasonFromProvider('R-17 price limit', 'CHAIN_FAILED')
+    ).toEqual({ code: 'CHAIN_FAILED', providerReason: 'R-17 price limit' })
+    expect(conversionReasonFromProvider(null, 'CHAIN_FAILED')).toEqual({
+      code: 'CHAIN_FAILED',
+      providerReason: null,
+    })
   })
 })
 

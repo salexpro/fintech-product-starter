@@ -1,4 +1,4 @@
-import { and, eq, like, sql } from 'drizzle-orm'
+import { and, desc, eq, like, sql } from 'drizzle-orm'
 import {
   afterAll,
   afterEach,
@@ -21,6 +21,7 @@ import {
   auditLog,
   conversions,
   idempotencyRecords,
+  stateTransitions,
   ledgerAccounts,
   ledgerBalances,
   outboxEvents,
@@ -542,6 +543,43 @@ describe('failures', () => {
     expect((await show(who, conversion.id)).conversion.state).toBe('submitted')
     await advance(DELAY_SECONDS + 5)
     expect((await show(who, conversion.id)).conversion.state).toBe('confirmed')
+    expect(await visibleTotal(who)).toBe(owed)
+  })
+})
+
+describe('a reason from the issuer that is not one of ours', () => {
+  it('books a failure on chain under our code, with the issuer text in the detail', async () => {
+    const real = mockIssuer()
+    issuerProvider.override({
+      ...real,
+      status: async (ref) => ({
+        ref,
+        status: 'failed',
+        reason: 'R-17 price limit',
+      }),
+    })
+    const who = await holder(100_00n)
+    const owed = await visibleTotal(who)
+    const conversion = await converted(who, { direction: 'mint', amount: '30' })
+    await work()
+    await advance(5)
+    expect((await show(who, conversion.id)).conversion).toMatchObject({
+      state: 'failed',
+      reasonCode: 'CHAIN_FAILED',
+    })
+    const [last] = await t.db
+      .select({
+        reason: stateTransitions.reason,
+        detail: stateTransitions.detail,
+      })
+      .from(stateTransitions)
+      .where(eq(stateTransitions.aggregateId, conversion.id))
+      .orderBy(desc(stateTransitions.id))
+      .limit(1)
+    expect(last).toMatchObject({
+      reason: 'CHAIN_FAILED',
+      detail: expect.objectContaining({ providerReason: 'R-17 price limit' }),
+    })
     expect(await visibleTotal(who)).toBe(owed)
   })
 })

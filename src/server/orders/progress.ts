@@ -13,8 +13,10 @@ import { fillAmountFor, type PricedFill } from '~domain/orders/fills'
 import {
   isOrderFinal,
   ORDER_REASONS,
+  orderReasonFromProvider,
   ORDER_STATES_AT_BROKER,
   orderMachine,
+  type OrderReason,
   type OrderState,
 } from '~domain/orders/order'
 import { orderPollDelayMs } from '~domain/orders/polling'
@@ -157,9 +159,9 @@ export async function applyBrokerOrder(
   options: {
     /**
      * The reason for a cancel the customer did not ask for, when the
-     * broker gives none: the platform asked for it.
+     * broker gives none of ours: the platform asked for it.
      */
-    cancelReason?: string
+    cancelReason?: OrderReason
   } = {}
 ): Promise<void> {
   if (!isAtBroker(order.state)) {
@@ -219,6 +221,20 @@ export async function applyBrokerOrder(
     known.add(fill.fillId)
   }
 
+  // The broker's reason as one of ours, its own words kept in the detail
+  const fromBroker = (
+    fallback: Parameters<typeof orderReasonFromProvider>[1]
+  ) => {
+    const { code, providerReason } = orderReasonFromProvider(
+      report.reason,
+      fallback
+    )
+    return {
+      reason: code,
+      ...(providerReason === null ? {} : { detail: { providerReason } }),
+    }
+  }
+
   switch (report.status) {
     case 'filled':
       if (filledQuantity !== order.quantity) {
@@ -235,11 +251,11 @@ export async function applyBrokerOrder(
     case 'cancelled':
       return finish(tx, order, {
         state: 'cancelled',
-        reason:
-          report.reason ??
-          (order.cancelRequestedAt
+        ...fromBroker(
+          order.cancelRequestedAt
             ? ORDER_REASONS.cancelled_by_customer
-            : (options.cancelReason ?? null)),
+            : (options.cancelReason ?? null)
+        ),
         filledQuantity,
         filledAmount,
       })
@@ -261,7 +277,7 @@ export async function applyBrokerOrder(
       }
       return finish(tx, order, {
         state: 'rejected',
-        reason: report.reason ?? ORDER_REASONS.broker_rejected,
+        ...fromBroker(ORDER_REASONS.broker_rejected),
         filledQuantity,
         filledAmount,
       })
@@ -335,12 +351,19 @@ export async function submitOrder(tx: Tx, event: OutboxEvent): Promise<void> {
   } catch (error) {
     const failure = classifyProviderError(error)
     if (failure.retryable) throw error
+    const { code, providerReason } = orderReasonFromProvider(
+      failure.code,
+      ORDER_REASONS.broker_rejected
+    )
     return finish(tx, order, {
       state: 'rejected',
-      reason: failure.code,
+      reason: code,
       filledQuantity: 0n,
       filledAmount: 0n,
-      detail: { message: failure.message },
+      detail: {
+        message: failure.message,
+        ...(providerReason === null ? {} : { providerReason }),
+      },
     })
   }
 

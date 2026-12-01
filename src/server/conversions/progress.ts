@@ -4,6 +4,7 @@ import { eq } from 'drizzle-orm'
 
 import {
   CONVERSION_REASONS,
+  conversionReasonFromProvider,
   conversionMachine,
   conversionPollDelayMs,
   type ConversionDirection,
@@ -169,7 +170,14 @@ export async function submitConversion(
   } catch (error) {
     const failure = classifyProviderError(error)
     if (failure.retryable) throw error
-    return fail(tx, conversion, failure.code, { message: failure.message })
+    const { code, providerReason } = conversionReasonFromProvider(
+      failure.code,
+      CONVERSION_REASONS.issuer_rejected
+    )
+    return fail(tx, conversion, code, {
+      message: failure.message,
+      ...(providerReason === null ? {} : { providerReason }),
+    })
   }
 
   for (const journal of reservedAndSubmitted(conversion)) {
@@ -227,10 +235,16 @@ export async function pollConversion(
 
   if (answer.status === 'pending') return
   if (answer.status === 'failed') {
+    // The issuer's reason as one of ours, its own words in the detail
+    const { code, providerReason } = conversionReasonFromProvider(
+      answer.reason,
+      CONVERSION_REASONS.chain_failed
+    )
     return fail(
       tx,
       conversion,
-      answer.reason ?? CONVERSION_REASONS.chain_failed
+      code,
+      providerReason === null ? {} : { providerReason }
     )
   }
 

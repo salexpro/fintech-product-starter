@@ -16,6 +16,7 @@ import {
   orderGroupOf,
   orderMachine,
   orderReasonCopy,
+  orderReasonFromProvider,
   orderStatesIn,
   type OrderState,
 } from './order'
@@ -188,6 +189,42 @@ describe('orderDisplayState', () => {
     expect(Object.keys(ORDER_DISPLAY_LABELS).sort()).toEqual(
       [...ORDER_DISPLAY_STATES].sort()
     )
+  })
+})
+
+describe('orderReasonFromProvider', () => {
+  it('keeps a reason of ours, and books anything else under the fallback', () => {
+    expect(orderReasonFromProvider('PRICE_MOVED', 'BROKER_REJECTED')).toEqual({
+      code: 'PRICE_MOVED',
+      providerReason: null,
+    })
+    expect(orderReasonFromProvider(null, 'BROKER_REJECTED')).toEqual({
+      code: 'BROKER_REJECTED',
+      providerReason: null,
+    })
+    for (const raw of [
+      'R-17 price limit',
+      'PROVIDER_REJECTED',
+      'toString',
+      '',
+    ]) {
+      expect(orderReasonFromProvider(raw, 'BROKER_REJECTED')).toEqual({
+        code: 'BROKER_REJECTED',
+        providerReason: raw === '' ? null : raw,
+      })
+    }
+    // A cancel nobody asked for may have no reason of ours at all
+    expect(orderReasonFromProvider('R-17 price limit', null)).toEqual({
+      code: null,
+      providerReason: 'R-17 price limit',
+    })
+  })
+
+  it('keeps no more of the text than fits a note', () => {
+    const long = 'x'.repeat(1_000)
+    expect(
+      orderReasonFromProvider(long, 'BROKER_REJECTED').providerReason
+    ).toHaveLength(200)
   })
 })
 

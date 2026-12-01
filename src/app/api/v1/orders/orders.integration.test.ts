@@ -34,6 +34,7 @@ import type { Customer } from '~server/customers/customers'
 import {
   auditLog,
   idempotencyRecords,
+  stateTransitions,
   ledgerAccounts,
   ledgerBalances,
   ledgerJournals,
@@ -896,6 +897,83 @@ describe('the audit trail of an order', () => {
     expect(rows[3].after).toMatchObject({
       filledQuantity: '2000000',
       filledAmount: '1900',
+    })
+  })
+})
+
+describe('a reason from the broker that is not one of ours', () => {
+  /** The last move of an order: its reason and detail. */
+  const lastMoveOf = async (orderId: string) => {
+    const moves = await t.db
+      .select({
+        toState: stateTransitions.toState,
+        reason: stateTransitions.reason,
+        detail: stateTransitions.detail,
+      })
+      .from(stateTransitions)
+      .where(
+        and(
+          eq(stateTransitions.aggregateType, 'order'),
+          eq(stateTransitions.aggregateId, orderId)
+        )
+      )
+      .orderBy(stateTransitions.id)
+    return moves.at(-1)
+  }
+
+  const limitBuy: OrderBody = {
+    symbol: 'ACME',
+    side: 'buy',
+    type: 'limit',
+    quantity: '1',
+    limitPrice: '10.00',
+  }
+
+  it('books a rejection under our code, with the broker text in the detail', async () => {
+    const who = await trader(100_00n)
+    brokerProvider.override(
+      scriptedBroker({
+        status: 'rejected',
+        fills: [],
+        reason: 'R-17 price limit',
+      })
+    )
+    const order = await placed(who, limitBuy)
+    await work()
+    await advance(5)
+    expect((await show(who, order.id)).order).toMatchObject({
+      state: 'rejected',
+      reasonCode: 'BROKER_REJECTED',
+      reason: 'The broker did not accept this order.',
+    })
+    expect(await lastMoveOf(order.id)).toMatchObject({
+      toState: 'rejected',
+      reason: 'BROKER_REJECTED',
+      detail: expect.objectContaining({ providerReason: 'R-17 price limit' }),
+    })
+    expect((await balancesOf(who)).USD.locked).toBe(0n)
+  })
+
+  it('books a cancel under our code, with the broker text in the detail', async () => {
+    const who = await trader(100_00n)
+    brokerProvider.override(
+      scriptedBroker({
+        status: 'accepted',
+        fills: [],
+        reason: 'R-17 price limit',
+      })
+    )
+    const order = await placed(who, limitBuy)
+    await work()
+    expect((await cancel(who, order.id)).status).toBe(202)
+    await work()
+    expect((await show(who, order.id)).order).toMatchObject({
+      state: 'cancelled',
+      reasonCode: 'CANCELLED_BY_CUSTOMER',
+    })
+    expect(await lastMoveOf(order.id)).toMatchObject({
+      reason: 'CANCELLED_BY_CUSTOMER',
+      detail: expect.objectContaining({ providerReason: 'R-17 price limit' }),
     })
   })
 })

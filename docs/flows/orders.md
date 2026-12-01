@@ -185,6 +185,13 @@ order.time_ended handler
   After that the broker holds the order and may fill it, so this side
   never drops it on its own: a poll or a cancel that keeps failing ends
   up dead, where a person sees it.
+- A reason from the broker is stored only as one of the order's own
+  codes (`orderReasonFromProvider`). The port asks for a code, but a
+  real broker can send free text such as `R-17 price limit`, which the
+  CHECK on the reason columns would refuse, freezing the order. Anything
+  that is not one of ours is stored under the fallback, such as
+  `BROKER_REJECTED`, with the broker's words in the transition's detail
+  as `providerReason`.
 - Every order has an end, and the sweeper keeps it, so it holds while
   a handler cannot run. A limit order expires at the broker after its
   day. A market order still open 15 minutes after it was placed

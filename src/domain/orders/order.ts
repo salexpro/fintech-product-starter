@@ -161,9 +161,9 @@ export const ORDER_DISPLAY_LABELS: Record<OrderDisplayState, string> = {
 
 /**
  * Why an order ended without filling, as stable codes. They are stored
- * with the order and in the transitions log. A code of a provider that
- * is not listed here is kept as it came and shown with the fallback
- * sentence.
+ * with the order and in the transitions log, both under a CHECK that
+ * takes only reason codes. A reason from the broker is one of these
+ * before it is stored (orderReasonFromProvider).
  */
 export const ORDER_REASONS = {
   /** The broker refused the order. */
@@ -223,6 +223,33 @@ export function orderReasonCopy(
   }
   const copy = REASON_COPY[reason as OrderReason]
   return filled ? copy.part : copy.none
+}
+
+/** The most of a provider's own words kept with a move. */
+const PROVIDER_REASON_MAX = 200
+
+/**
+ * A reason the broker gave, as one of ours. The broker's port says a
+ * reason is a code, but nothing makes a real broker keep to that: it
+ * can send free text or its own format, such as "R-17 price limit".
+ * Stored as it came, that fails the CHECK on the reason columns, the
+ * transaction aborts, and the order freezes.
+ *
+ * A reason of ours is kept. Anything else becomes `fallback`, and the
+ * broker's words come back as `providerReason`, for the transition's
+ * detail, where a person can read them.
+ */
+export function orderReasonFromProvider<Fallback extends OrderReason | null>(
+  raw: string | null | undefined,
+  fallback: Fallback
+): { code: OrderReason | Fallback; providerReason: string | null } {
+  if (raw && Object.values(ORDER_REASONS).includes(raw as OrderReason)) {
+    return { code: raw as OrderReason, providerReason: null }
+  }
+  return {
+    code: fallback,
+    providerReason: raw ? raw.slice(0, PROVIDER_REASON_MAX) : null,
+  }
 }
 
 /** The codes the API answers with when it refuses something about an order. */
