@@ -1,6 +1,17 @@
 import 'server-only'
 
-import { and, asc, eq, gt, inArray, lte, not, or, sql } from 'drizzle-orm'
+import {
+  and,
+  asc,
+  eq,
+  gt,
+  inArray,
+  lte,
+  not,
+  or,
+  sql,
+  type SQL,
+} from 'drizzle-orm'
 
 import {
   MARKET_ORDER_LIFETIME_MS,
@@ -25,38 +36,42 @@ const atBroker = inArray(orders.state, [...ORDER_STATES_AT_BROKER])
 const free = noUnfinishedEvent(ORDER_AGGREGATE, orders.id)
 
 /**
- * Orders the sweeper leaves for a person, counted on every run:
+ * The condition "the sweeper leaves this order for a person", for the
+ * WHERE of a query on `orders`:
  *
  * - placed longer ago than ORDER_POLLING_MAX_AGE_MS, which are no
  *   longer polled;
  * - past their end (orderEndsAt) and held back by an unfinished outbox
  *   event, so nothing can stop them at the broker until a person
  *   requeues the event.
+ *
+ * The sweeper counts these under `stuck` on every run, and the ops list
+ * of stuck orders shows the same rows.
  */
-async function countStuck(db: Executor, now: Date): Promise<number> {
+export function stuckOrders(now: Date): SQL {
   const marketEnded = new Date(now.getTime() - MARKET_ORDER_LIFETIME_MS)
   const tooOld = new Date(now.getTime() - ORDER_POLLING_MAX_AGE_MS)
-  const [{ stuck }] = await db
-    .select({ stuck: sql<number>`count(*)::int` })
-    .from(orders)
-    .where(
+  return and(
+    atBroker,
+    or(
+      lte(orders.createdAt, tooOld),
       and(
-        atBroker,
+        not(free),
         or(
-          lte(orders.createdAt, tooOld),
-          and(
-            not(free),
-            or(
-              and(
-                eq(orders.type, 'market'),
-                lte(orders.createdAt, marketEnded)
-              ),
-              and(eq(orders.type, 'limit'), lte(orders.expiresAt, now))
-            )
-          )
+          and(eq(orders.type, 'market'), lte(orders.createdAt, marketEnded)),
+          and(eq(orders.type, 'limit'), lte(orders.expiresAt, now))
         )
       )
     )
+  )!
+}
+
+/** The orders the sweeper leaves for a person, counted (stuckOrders). */
+async function countStuck(db: Executor, now: Date): Promise<number> {
+  const [{ stuck }] = await db
+    .select({ stuck: sql<number>`count(*)::int` })
+    .from(orders)
+    .where(stuckOrders(now))
   return stuck
 }
 
