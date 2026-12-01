@@ -1,6 +1,6 @@
 'use client'
 
-import { infiniteQueryOptions } from '@tanstack/react-query'
+import { queryOptions } from '@tanstack/react-query'
 
 import { ASSETS, isAssetCode } from '~domain/money/assets'
 import { $api, api } from '~lib/api/client'
@@ -13,10 +13,15 @@ export type HoldState = components['schemas']['HoldState']
 export type HoldRejectNote = components['schemas']['HoldRejectNote']
 export type HoldActionAnswer = components['schemas']['HoldActionAnswer']
 
-/** Which holds a list shows. */
-export type HoldListFilter = NonNullable<
-  NonNullable<paths['/api/ops/v1/holds']['get']['parameters']['query']>['state']
+type HoldListQuery = NonNullable<
+  paths['/api/ops/v1/holds']['get']['parameters']['query']
 >
+
+/** Which holds a list shows. */
+export type HoldListFilter = NonNullable<HoldListQuery['state']>
+
+/** Why a hold was opened, as a list can be narrowed to it. */
+export type HoldReason = NonNullable<HoldListQuery['reason']>
 
 /** The query for one hold, with its cache key. */
 export const holdQueryOptions = (holdId: string) =>
@@ -30,21 +35,32 @@ export const holdQueryOptions = (holdId: string) =>
 /** The start of every key of the hold lists, to refresh them all at once. */
 export const holdListsKey = ['listHolds'] as const
 
-/** One list of holds, a page at a time. */
-export const holdListQueryOptions = (filter: HoldListFilter) =>
-  infiniteQueryOptions({
-    queryKey: [...holdListsKey, filter],
-    initialPageParam: null as string | null,
-    queryFn: async ({ pageParam }) => {
+/** One page of one list of holds: the filters, and where the page starts. */
+export interface HoldListPage {
+  state: HoldListFilter
+  /** Every reason when null. */
+  reason: HoldReason | null
+  /** The first page when null. */
+  cursor: string | null
+}
+
+/** One page of a list of holds, with its cache key. */
+export const holdListQueryOptions = ({ state, reason, cursor }: HoldListPage) =>
+  queryOptions({
+    queryKey: [...holdListsKey, { state, reason, cursor }],
+    queryFn: async () => {
       const { data } = await api.GET('/api/ops/v1/holds', {
         params: {
-          query: { state: filter, ...(pageParam ? { cursor: pageParam } : {}) },
+          query: {
+            state,
+            ...(reason ? { reason } : {}),
+            ...(cursor ? { cursor } : {}),
+          },
         },
       })
       if (!data) throw new Error('No answer')
       return data
     },
-    getNextPageParam: (page) => page.nextCursor,
     ...readPolicy('listHolds'),
   })
 

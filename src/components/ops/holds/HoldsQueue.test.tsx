@@ -1,16 +1,45 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { act, render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
-import { beforeEach, describe, expect, it, vi } from 'vitest'
+import {
+  afterEach,
+  beforeAll,
+  beforeEach,
+  describe,
+  expect,
+  it,
+  vi,
+} from 'vitest'
+
+import { fakeBrowser } from '~test/support/fake-navigation'
 
 import { HoldsQueue } from './HoldsQueue'
 import type { HoldState, HoldSummary } from './holds-query'
 
-const summary = (n: number, state: HoldState = 'open'): HoldSummary => ({
+vi.mock('next/navigation', async () =>
+  (await import('~test/support/fake-navigation')).navigationModule()
+)
+
+// Radix asks the browser for these, and the test DOM does not have them
+beforeAll(() => {
+  Element.prototype.hasPointerCapture = () => false
+  Element.prototype.setPointerCapture = () => {}
+  Element.prototype.releasePointerCapture = () => {}
+  Element.prototype.scrollIntoView = () => {}
+})
+
+const summary = (
+  n: number,
+  state: HoldState = 'open',
+  reason = 'SCREENING_PROVIDER_REVIEW'
+): HoldSummary => ({
   id: `0b9f8a52-4c11-4f7e-9d0a-${String(n).padStart(12, '0')}`,
   state,
-  reason: 'SCREENING_PROVIDER_REVIEW',
-  reasonLabel: 'Provider asked for a review',
+  reason,
+  reasonLabel:
+    reason === 'SCREENING_AMOUNT_LIMIT'
+      ? 'Over the review limit'
+      : 'Provider asked for a review',
   subject: {
     type: 'transfer',
     id: `b5d7c1e2-0000-4000-8000-${String(n).padStart(12, '0')}`,
@@ -25,117 +54,203 @@ const summary = (n: number, state: HoldState = 'open'): HoldSummary => ({
   version: state === 'open' ? 1 : 2,
 })
 
-/** Two pages of open holds, and one of decided ones. */
+/** Pages by state, reason and cursor, as the server would answer. */
 const PAGES: Record<
   string,
   { holds: HoldSummary[]; nextCursor: string | null }
 > = {
-  'open:': { holds: [summary(1), summary(2)], nextCursor: 'page-2' },
-  'open:page-2': { holds: [summary(3)], nextCursor: null },
-  'decided:': {
+  'open::': { holds: [summary(1), summary(2)], nextCursor: 'page-2' },
+  'open::page-2': { holds: [summary(3)], nextCursor: null },
+  'open:SCREENING_AMOUNT_LIMIT:': {
+    holds: [summary(6, 'open', 'SCREENING_AMOUNT_LIMIT')],
+    nextCursor: null,
+  },
+  'decided::': {
     holds: [summary(4, 'released'), summary(5, 'rejected')],
     nextCursor: null,
   },
+  'released:SCREENING_CHECK_FAILED:': { holds: [], nextCursor: null },
 }
 
 const fetchMock = vi.fn<typeof fetch>()
 vi.stubGlobal('fetch', fetchMock)
 
+const json = (body: unknown, status = 200) =>
+  new Response(JSON.stringify(body), {
+    status,
+    headers: {
+      'content-type':
+        status < 400 ? 'application/json' : 'application/problem+json',
+    },
+  })
+
+/** The query of every request the list sent, as `state:reason:cursor`. */
+const asked = () =>
+  fetchMock.mock.calls.map(([input]) => {
+    const url = new URL((input as Request).url)
+    return ['state', 'reason', 'cursor']
+      .map((name) => url.searchParams.get(name) ?? '')
+      .join(':')
+  })
+
 beforeEach(() => {
+  fakeBrowser.reset('/ops/holds')
   fetchMock.mockReset()
   fetchMock.mockImplementation(async (input) => {
     const url = new URL((input as Request).url)
-    const page =
-      PAGES[
-        `${url.searchParams.get('state')}:${url.searchParams.get('cursor') ?? ''}`
-      ]
-    return new Response(JSON.stringify(page), {
-      headers: { 'content-type': 'application/json' },
-    })
+    const key = ['state', 'reason', 'cursor']
+      .map((name) => url.searchParams.get(name) ?? '')
+      .join(':')
+    const page = PAGES[key]
+    return page
+      ? json(page)
+      : json(
+          {
+            type: 'about:blank',
+            title: 'Unprocessable Content',
+            status: 422,
+            code: 'VALIDATION_FAILED',
+            detail: 'The request is not valid.',
+          },
+          422
+        )
   })
 })
+
+afterEach(() => fakeBrowser.restore())
 
 function renderQueue() {
   const client = new QueryClient({
     defaultOptions: { queries: { retry: false } },
   })
-  return render(
+  const rendered = render(
     <QueryClientProvider client={client}>
       <HoldsQueue />
     </QueryClientProvider>
   )
+  return { ...rendered, client }
 }
 
-describe('HoldsQueue: the tabs', () => {
-  it('renders a panel for every tab, with the list inside the open one', async () => {
+async function choose(label: string, option: string) {
+  await userEvent.click(screen.getByRole('combobox', { name: label }))
+  await userEvent.click(await screen.findByRole('option', { name: option }))
+}
+
+describe('HoldsQueue: the filters in the URL', () => {
+  it('shows the open holds, the longest waiting first, on the plain path', async () => {
     renderQueue()
-    await screen.findByRole('table')
-
-    const tabs = screen.getAllByRole('tab')
-    expect(tabs.map((tab) => tab.textContent)).toEqual(['Open', 'Decided'])
-    for (const tab of tabs) {
-      // Each tab names a panel that is there to name
-      const panel = document.getElementById(tab.getAttribute('aria-controls')!)
-      expect(panel, tab.textContent!).not.toBeNull()
-      expect(panel).toHaveAttribute('role', 'tabpanel')
-    }
-    const open = screen.getByRole('tabpanel', { name: 'Open' })
-    expect(within(open).getByRole('table')).toHaveTextContent(/101\.66/)
-  })
-
-  it('shows the decided holds inside the panel of their tab', async () => {
-    renderQueue()
-    await screen.findByRole('table')
-
-    await userEvent.click(screen.getByRole('tab', { name: 'Decided' }))
-
-    const decided = await screen.findByRole('tabpanel', { name: 'Decided' })
-    expect(
-      await within(decided).findByRole('link', { name: /104\.66/ })
-    ).toBeVisible()
-    expect(within(decided).getByRole('table')).toHaveTextContent(/105\.66/)
-  })
-})
-
-describe('HoldsQueue: Show more', () => {
-  it('moves focus to the first new row when the last page takes the button away', async () => {
-    renderQueue()
-
-    await userEvent.click(
-      await screen.findByRole('button', { name: 'Show more' })
+    expect(await screen.findByRole('link', { name: /101\.66/ })).toBeVisible()
+    expect(screen.getByRole('table')).toHaveAccessibleName(
+      'Open holds, the one that has waited longest first'
     )
-
-    const first = await screen.findByRole('link', { name: /103\.66/ })
-    await waitFor(() => expect(first).toHaveFocus())
-    expect(screen.queryByRole('button', { name: 'Show more' })).toBeNull()
+    expect(asked()).toEqual(['open::'])
+    expect(fakeBrowser.search).toBe('')
   })
-})
 
-describe('HoldsQueue: a load that fails', () => {
-  it('keeps the loaded holds on screen when loading them again fails', async () => {
-    const client = new QueryClient({
-      defaultOptions: { queries: { retry: false } },
-    })
-    render(
-      <QueryClientProvider client={client}>
-        <HoldsQueue />
-      </QueryClientProvider>
-    )
+  it('narrows to a reason, keeps it in the query string, and goes back with Back', async () => {
+    renderQueue()
     await screen.findByRole('link', { name: /101\.66/ })
-    fetchMock.mockImplementation(
-      async () =>
-        new Response(
-          JSON.stringify({
-            type: 'about:blank',
-            title: 'Internal Server Error',
-            status: 500,
-            code: 'INTERNAL_ERROR',
-          }),
-          {
-            status: 500,
-            headers: { 'content-type': 'application/problem+json' },
-          }
-        )
+
+    await choose('Reason', 'Over the review limit')
+
+    expect(await screen.findByRole('link', { name: /106\.66/ })).toBeVisible()
+    expect(screen.queryByRole('link', { name: /101\.66/ })).toBeNull()
+    expect(fakeBrowser.search).toBe('reason=SCREENING_AMOUNT_LIMIT')
+
+    act(() => fakeBrowser.back())
+    expect(await screen.findByRole('link', { name: /101\.66/ })).toBeVisible()
+    expect(fakeBrowser.search).toBe('')
+  })
+
+  it('reads the filters from a link, and shows the decided holds by their decision', async () => {
+    fakeBrowser.reset('/ops/holds', 'state=decided')
+    renderQueue()
+    const table = await screen.findByRole('table', {
+      name: 'Decided holds, the latest decision first',
+    })
+    expect(within(table).getByRole('link', { name: /104\.66/ })).toBeVisible()
+    expect(table).toHaveTextContent('Decided')
+    expect(asked()).toEqual(['decided::'])
+  })
+
+  it('reads a value it does not know as the default', async () => {
+    fakeBrowser.reset('/ops/holds', 'state=held&reason=NOT_A_REASON')
+    renderQueue()
+    expect(await screen.findByRole('link', { name: /101\.66/ })).toBeVisible()
+    expect(asked()).toEqual(['open::'])
+  })
+})
+
+describe('HoldsQueue: the pager', () => {
+  it('moves to the next page with its cursor in the URL, and back to the first', async () => {
+    renderQueue()
+    await screen.findByRole('link', { name: /101\.66/ })
+
+    await userEvent.click(screen.getByRole('button', { name: /Next/ }))
+
+    expect(await screen.findByRole('link', { name: /103\.66/ })).toBeVisible()
+    expect(fakeBrowser.search).toBe('cursor=page-2')
+    expect(screen.queryByRole('button', { name: /Next/ })).toBeNull()
+    await waitFor(() => expect(screen.getByRole('table')).toHaveFocus())
+
+    await userEvent.click(screen.getByRole('button', { name: /First page/ }))
+    expect(await screen.findByRole('link', { name: /101\.66/ })).toBeVisible()
+    expect(fakeBrowser.search).toBe('')
+  })
+
+  it('drops the cursor when a filter changes', async () => {
+    fakeBrowser.reset('/ops/holds', 'cursor=page-2')
+    renderQueue()
+    await screen.findByRole('link', { name: /103\.66/ })
+
+    await choose('Reason', 'Over the review limit')
+
+    expect(fakeBrowser.search).toBe('reason=SCREENING_AMOUNT_LIMIT')
+  })
+})
+
+describe('HoldsQueue: nothing to show', () => {
+  it('says no hold matches, and offers to clear the filters', async () => {
+    fakeBrowser.reset(
+      '/ops/holds',
+      'state=released&reason=SCREENING_CHECK_FAILED'
+    )
+    renderQueue()
+
+    expect(
+      await screen.findByText('No hold matches these filters')
+    ).toBeVisible()
+    const clear = screen.getAllByRole('button', { name: 'Clear filters' })
+    await userEvent.click(clear.at(-1)!)
+
+    expect(await screen.findByRole('link', { name: /101\.66/ })).toBeVisible()
+    expect(fakeBrowser.search).toBe('')
+  })
+
+  it('says the list did not load, with the reason, and tries again', async () => {
+    fakeBrowser.reset('/ops/holds', 'cursor=not-a-cursor')
+    renderQueue()
+
+    expect(await screen.findByText('The holds did not load')).toBeVisible()
+    expect(screen.getByText('The request is not valid.')).toBeVisible()
+    // An old cursor: the way back to the first page is still there
+    await userEvent.click(screen.getByRole('button', { name: /First page/ }))
+    expect(await screen.findByRole('link', { name: /101\.66/ })).toBeVisible()
+  })
+
+  it('keeps the loaded holds on screen when loading them again fails', async () => {
+    const { client } = renderQueue()
+    await screen.findByRole('link', { name: /101\.66/ })
+    fetchMock.mockImplementation(async () =>
+      json(
+        {
+          type: 'about:blank',
+          title: 'Internal Server Error',
+          status: 500,
+          code: 'INTERNAL_ERROR',
+        },
+        500
+      )
     )
 
     await act(() => client.refetchQueries())
