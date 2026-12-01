@@ -8,6 +8,7 @@ import { withdrawalDestinations } from '~server/db/schema'
 import { custodyProvider } from '~server/providers/custody'
 import { railsProvider } from '~server/providers/rails'
 
+import { fundingAccountNumber } from './funding-accounts'
 import type { Transfer } from './moves'
 
 /**
@@ -39,7 +40,12 @@ function bankProvider(transfer: Transfer): TransferProvider {
     throw new Error(`Bank transfer ${transfer.id} names no funding source`)
   }
   return {
-    counterparty: { kind: 'bank_account', reference: fundingSourceId },
+    // Screening is given the account number, which a real provider
+    // reads, and never the app's id for the linked account
+    counterparty: {
+      kind: 'bank_account',
+      reference: fundingAccountNumber(fundingSourceId),
+    },
     submit({ key, now }) {
       const rails = railsProvider.get()
       const input = {

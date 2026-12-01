@@ -290,25 +290,67 @@ export async function settleTransfer(
     changes: {
       completedAt: now,
       settledAt: now,
-      nextAttemptAt: nextReturnCheckAt({
-        settledAt: now,
-        now,
-        windowSeconds: returnWindowSeconds(transfer.rail),
-      }),
+      // A transfer the provider never had, such as a payout a person
+      // settled from a park, has nobody to ask about a return
+      nextAttemptAt: transfer.providerReference
+        ? nextReturnCheckAt({
+            settledAt: now,
+            now,
+            windowSeconds: returnWindowSeconds(transfer.rail),
+          })
+        : null,
     },
   })
 }
 
 /**
- * Ends the asking about a transfer and leaves its state as it is: for
- * a settled transfer whose provider cannot say where it stands, and
- * will not be able to later. It is not a move, so the transitions log
- * gets no entry. The end of a return window is the sweeper's to apply.
+ * A settled transfer's provider gave an answer the app cannot read: an
+ * error that will not pass, or a contradiction such as `failed` for a
+ * transfer that settled. The watch for a return never ends on that,
+ * because a return the bank sends later would not be booked and the
+ * customer would keep money the bank took back.
+ *
+ * The state stays as it is, so there is no move. The transfer is marked
+ * with STATUS_UNREADABLE in `failure_reason` (which a settled transfer
+ * does not otherwise have), so the status sweeper counts it as stuck for
+ * as long as its answers stay unreadable. The first time, a high
+ * severity audit row says so. The watch goes on at its own pace: the
+ * checks the sweeper queues, and, when the last one of the window was
+ * unreadable, a later one (askAgainLater).
  */
-export async function stopAsking(tx: Tx, transfer: Transfer): Promise<void> {
+export async function keepAskingUnreadable(
+  tx: Tx,
+  transfer: Transfer,
+  now: Date,
+  detail: Record<string, unknown>
+): Promise<void> {
+  if (transfer.failureReason !== TRANSFER_REASONS.status_unreadable) {
+    await tx
+      .update(transfers)
+      .set({ failureReason: TRANSFER_REASONS.status_unreadable })
+      .where(eq(transfers.id, transfer.id))
+    await writeAudit(tx, {
+      actor: SYSTEM_ACTOR,
+      action: 'transfers.transfer.status_unreadable',
+      entity: { type: 'transfer', id: transfer.id },
+      severity: 'high',
+      trigger: 'system',
+      before: { state: transfer.state },
+      after: { state: transfer.state, reason: 'STATUS_UNREADABLE', ...detail },
+    })
+  }
+  await askAgainLater(tx, transfer, now)
+}
+
+/** A settled transfer's provider gave a readable answer: it is no longer flagged. */
+export async function answerWasReadable(
+  tx: Tx,
+  transfer: Transfer
+): Promise<void> {
+  if (transfer.failureReason !== TRANSFER_REASONS.status_unreadable) return
   await tx
     .update(transfers)
-    .set({ nextAttemptAt: null })
+    .set({ failureReason: null })
     .where(eq(transfers.id, transfer.id))
 }
 

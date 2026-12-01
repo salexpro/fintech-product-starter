@@ -4,7 +4,7 @@ import type { CustomerStatus } from '~domain/customers/customer'
 import { depositInitiated, depositSettled } from '~domain/ledger/templates'
 import { openCustomer, type Customer } from '~server/customers/customers'
 import { withTx } from '~server/db/client'
-import { customers } from '~server/db/schema'
+import { customers, userRoles } from '~server/db/schema'
 import { post } from '~server/ledger/post'
 
 import type { TestDb } from './test-db'
@@ -38,7 +38,14 @@ export async function createTestCustomer(
 ): Promise<Customer> {
   count += 1
   const userId = options.userId ?? `test_customer_${count}_${Date.now()}`
-  const opened = await withTx(t.db, (tx) => openCustomer(tx, userId))
+  const opened = await withTx(t.db, async (tx) => {
+    // A customer holds the customer role, as one made through setRoles does
+    await tx
+      .insert(userRoles)
+      .values({ userId, role: 'customer', grantedBy: 'test' })
+      .onConflictDoNothing()
+    return openCustomer(tx, userId)
+  })
   const [customer] = await t.db
     .update(customers)
     .set({
