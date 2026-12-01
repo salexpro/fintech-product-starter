@@ -64,6 +64,8 @@ export interface Caller {
 
 export interface CallOptions {
   params?: Record<string, string>
+  /** The query string, as names and values. */
+  query?: Record<string, string>
   body?: unknown
   /** The idempotency key. A new one per call unless given. */
   key?: string
@@ -161,6 +163,9 @@ export function onboardingHarness(t: TestDb): OnboardingHarness {
         /\{(\w+)\}/g,
         (_, name: string) => options.params?.[name] ?? ''
       )
+      const search = options.query
+        ? `?${new URLSearchParams(options.query).toString()}`
+        : ''
       const headers = new Headers(caller?.headers)
       headers.set('origin', ORIGIN)
       if (options.body !== undefined) {
@@ -170,7 +175,7 @@ export function onboardingHarness(t: TestDb): OnboardingHarness {
         headers.set(IDEMPOTENCY_KEY_HEADER, options.key ?? crypto.randomUUID())
       }
       return handlers[operationId](
-        new Request(`${ORIGIN}${path}`, {
+        new Request(`${ORIGIN}${path}${search}`, {
           method: contract.method,
           headers,
           body:

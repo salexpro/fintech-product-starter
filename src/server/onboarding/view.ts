@@ -1,5 +1,6 @@
 import 'server-only'
 
+import type { Permission } from '~domain/authz/permissions'
 import type { DraftAnswers, InfoRequest } from '~domain/onboarding/answers'
 import {
   APPLICATION_AGGREGATE,
@@ -7,12 +8,14 @@ import {
   type ApplicationState,
   type CustomerDeclineReason,
 } from '~domain/onboarding/application'
+import { kycActionGate, type KycActionGate } from '~domain/onboarding/ops-gate'
 import {
   describeApplicationMove,
   onboardingStatusOf,
   type OnboardingStatus,
 } from '~domain/onboarding/status'
 import type { TimelineEntry } from '~domain/shared/timeline'
+import type { AuthAdapter, AuthUser } from '~server/auth/adapter'
 import type { Customer } from '~server/customers/customers'
 import type { Db, Executor } from '~server/db/client'
 import { readSnapshot } from '~server/db/snapshot'
@@ -165,8 +168,14 @@ export interface StaffTimelineEntry {
    * route carries it.
    */
   providerReason: string | null
-  actor: { type: string; id: string | null }
+  actor: { type: string; id: string | null; name: string | null }
   at: string
+}
+
+/** The person who applied, as they signed in. */
+export interface ApplicantView {
+  name: string | null
+  email: string | null
 }
 
 /** An application as staff see it: everything, including the reasons. */
@@ -174,6 +183,7 @@ export interface StaffApplicationView {
   id: string
   customerId: string
   userId: string
+  applicant: ApplicantView
   state: ApplicationState
   version: number
   answers: DraftAnswers
@@ -188,14 +198,39 @@ export interface StaffApplicationView {
   updatedAt: string
 }
 
-export function staffApplicationView({
-  application,
-  userId,
-}: ApplicationWithUser): StaffApplicationView {
+/** One application, its moves, and what the viewer may do with it. */
+export interface StaffApplicationDetail {
+  application: StaffApplicationView
+  timeline: StaffTimelineEntry[]
+  actions: KycActionGate
+}
+
+/** The person asking, as the gate needs them. */
+export interface StaffViewer {
+  id: string
+  permissions: readonly Permission[]
+}
+
+/** The users with these ids, by id. One the provider no longer has is null. */
+async function usersOf(
+  db: Executor,
+  auth: AuthAdapter,
+  ids: readonly string[]
+): Promise<Map<string, AuthUser | null>> {
+  const unique = [...new Set(ids)]
+  const users = await Promise.all(unique.map((id) => auth.users.find(db, id)))
+  return new Map(unique.map((id, index) => [id, users[index]]))
+}
+
+export function staffApplicationView(
+  { application, userId }: ApplicationWithUser,
+  user: AuthUser | null
+): StaffApplicationView {
   return {
     id: application.id,
     customerId: application.customerId,
     userId,
+    applicant: { name: user?.name ?? null, email: user?.email ?? null },
     state: application.state,
     version: application.version,
     answers: answersOf(application),
@@ -211,9 +246,26 @@ export function staffApplicationView({
   }
 }
 
+/** Applications as a list shows them, each with the name of who applied. */
+export async function staffApplicationViews(
+  db: Executor,
+  auth: AuthAdapter,
+  rows: readonly ApplicationWithUser[]
+): Promise<StaffApplicationView[]> {
+  const users = await usersOf(
+    db,
+    auth,
+    rows.map((row) => row.userId)
+  )
+  return rows.map((row) =>
+    staffApplicationView(row, users.get(row.userId) ?? null)
+  )
+}
+
 /** Every move of an application, for staff: states, reasons and who. */
 export function staffTimeline(
-  transitions: readonly StateTransition[]
+  transitions: readonly StateTransition[],
+  names: ReadonlyMap<string, AuthUser | null> = new Map()
 ): StaffTimelineEntry[] {
   return transitions.map((transition) => ({
     id: String(transition.id),
@@ -221,7 +273,48 @@ export function staffTimeline(
     to: transition.toState,
     reason: transition.reason,
     providerReason: providerReasonOf(transition.detail),
-    actor: { type: transition.actorType, id: transition.actorId },
+    actor: {
+      type: transition.actorType,
+      id: transition.actorId,
+      name: transition.actorId
+        ? (names.get(transition.actorId)?.name ?? null)
+        : null,
+    },
     at: transition.createdAt.toISOString(),
   }))
+}
+
+/**
+ * Everything the detail screen shows of an application: the
+ * application with who applied, every move with who made it, and for
+ * approve and reject whether this viewer may take them now.
+ *
+ * It reads the moves after the application. Pass a transaction that
+ * sees one moment: readSnapshot for a read, or the transaction of a
+ * decision that holds the row's lock.
+ */
+export async function staffApplicationDetail(
+  db: Executor,
+  input: { found: ApplicationWithUser; auth: AuthAdapter; viewer: StaffViewer }
+): Promise<StaffApplicationDetail> {
+  const { found, auth, viewer } = input
+  const transitions = await timelineOf(
+    db,
+    APPLICATION_AGGREGATE,
+    found.application.id
+  )
+  const users = await usersOf(db, auth, [
+    found.userId,
+    ...transitions.flatMap((move) => (move.actorId ? [move.actorId] : [])),
+  ])
+  return {
+    application: staffApplicationView(found, users.get(found.userId) ?? null),
+    timeline: staffTimeline(transitions, users),
+    actions: kycActionGate({
+      application: found.application,
+      permissions: viewer.permissions,
+      actorId: viewer.id,
+      applicantUserId: found.userId,
+    }),
+  }
 }

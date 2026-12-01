@@ -4051,8 +4051,8 @@
     "/api/ops/v1/kyc/applications": {
       "get": {
         "operationId": "listKycReviewQueue",
-        "summary": "Identity applications waiting for a reviewer",
-        "description": "The applications the provider could not decide, the longest waiting first. At most 100.",
+        "summary": "Identity applications, a page at a time",
+        "description": "By default the applications the provider could not decide, the longest waiting first. Narrowed to another state, or to `all`, the newest application comes first. Pass `nextCursor` back as `cursor` for the next page. Your own application is never listed.",
         "tags": ["Ops"],
         "security": [
           {
@@ -4064,10 +4064,65 @@
           "limit": 60,
           "windowSeconds": 60
         },
-        "parameters": [],
+        "parameters": [
+          {
+            "in": "query",
+            "name": "state",
+            "schema": {
+              "description": "Which applications: `in_review` (the default), one other state, or `all`.",
+              "type": "string",
+              "enum": [
+                "draft",
+                "submitted",
+                "hosted_check",
+                "checking",
+                "needs_info",
+                "in_review",
+                "approved",
+                "rejected",
+                "expired",
+                "all"
+              ]
+            },
+            "description": "Which applications: `in_review` (the default), one other state, or `all`."
+          },
+          {
+            "in": "query",
+            "name": "id",
+            "schema": {
+              "description": "One application, by its exact id. The state filter still applies.",
+              "type": "string",
+              "format": "uuid",
+              "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+            },
+            "description": "One application, by its exact id. The state filter still applies."
+          },
+          {
+            "in": "query",
+            "name": "cursor",
+            "schema": {
+              "description": "The `nextCursor` of the page before, for the same filters.",
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 200
+            },
+            "description": "The `nextCursor` of the page before, for the same filters."
+          },
+          {
+            "in": "query",
+            "name": "limit",
+            "schema": {
+              "description": "Applications per page, 100 by default.",
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 100
+            },
+            "description": "Applications per page, 100 by default."
+          }
+        ],
         "responses": {
           "200": {
-            "description": "The queue.",
+            "description": "One page of applications.",
             "content": {
               "application/json": {
                 "schema": {
@@ -4078,9 +4133,13 @@
                       "items": {
                         "$ref": "#/components/schemas/KycApplication"
                       }
+                    },
+                    "nextCursor": {
+                      "description": "Null on the last page.",
+                      "type": ["string", "null"]
                     }
                   },
-                  "required": ["applications"],
+                  "required": ["applications", "nextCursor"],
                   "additionalProperties": false
                 }
               }
@@ -4098,6 +4157,16 @@
           },
           "403": {
             "description": "`FORBIDDEN`: The caller's role does not hold the permission.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "`VALIDATION_FAILED`: A field is missing or wrong. `errors` says which.",
             "content": {
               "application/problem+json": {
                 "schema": {
@@ -4143,6 +4212,7 @@
       "get": {
         "operationId": "getKycApplication",
         "summary": "One identity application, with every move it made",
+        "description": "The application, its moves and, for approve and reject, whether the caller may take them now. Your own application answers 404, as one that does not exist.",
         "tags": ["Ops"],
         "security": [
           {
@@ -4172,21 +4242,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "type": "object",
-                  "properties": {
-                    "application": {
-                      "$ref": "#/components/schemas/KycApplication"
-                    },
-                    "timeline": {
-                      "type": "array",
-                      "items": {
-                        "$ref": "#/components/schemas/KycApplicationMove"
-                      },
-                      "description": "Every move, oldest first, with its reason code and who made it."
-                    }
-                  },
-                  "required": ["application", "timeline"],
-                  "additionalProperties": false
+                  "$ref": "#/components/schemas/KycApplicationDetail"
                 }
               }
             }
@@ -4357,21 +4413,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "type": "object",
-                  "properties": {
-                    "application": {
-                      "$ref": "#/components/schemas/KycApplication"
-                    },
-                    "timeline": {
-                      "type": "array",
-                      "items": {
-                        "$ref": "#/components/schemas/KycApplicationMove"
-                      },
-                      "description": "Every move, oldest first, with its reason code and who made it."
-                    }
-                  },
-                  "required": ["application", "timeline"],
-                  "additionalProperties": false
+                  "$ref": "#/components/schemas/KycApplicationDetail"
                 }
               }
             }
@@ -6771,6 +6813,20 @@
           "userId": {
             "type": "string"
           },
+          "applicant": {
+            "type": "object",
+            "properties": {
+              "name": {
+                "type": ["string", "null"]
+              },
+              "email": {
+                "type": ["string", "null"]
+              }
+            },
+            "required": ["name", "email"],
+            "additionalProperties": false,
+            "description": "The person who applied, as they signed in. Null where the sign-in provider no longer knows them."
+          },
           "state": {
             "$ref": "#/components/schemas/KycApplicationState"
           },
@@ -6848,6 +6904,7 @@
           "id",
           "customerId",
           "userId",
+          "applicant",
           "state",
           "version",
           "answers",
@@ -6861,6 +6918,27 @@
           "createdAt",
           "updatedAt"
         ],
+        "additionalProperties": false
+      },
+      "KycApplicationDetail": {
+        "type": "object",
+        "properties": {
+          "application": {
+            "$ref": "#/components/schemas/KycApplication"
+          },
+          "timeline": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/KycApplicationMove"
+            },
+            "description": "Every move, oldest first, with its reason code and who made it."
+          },
+          "actions": {
+            "description": "For approve and reject, whether the caller may take it now, and if not, why.",
+            "$ref": "#/components/schemas/KycApplicationActions"
+          }
+        },
+        "required": ["application", "timeline", "actions"],
         "additionalProperties": false
       },
       "KycApplicationMove": {
@@ -6890,9 +6968,13 @@
               },
               "id": {
                 "type": ["string", "null"]
+              },
+              "name": {
+                "description": "The name of the person who made the move, if known.",
+                "type": ["string", "null"]
               }
             },
-            "required": ["type", "id"],
+            "required": ["type", "id", "name"],
             "additionalProperties": false
           },
           "at": {
@@ -6910,6 +6992,60 @@
           "actor",
           "at"
         ],
+        "additionalProperties": false
+      },
+      "KycApplicationActionAnswer": {
+        "oneOf": [
+          {
+            "type": "object",
+            "properties": {
+              "allowed": {
+                "type": "boolean",
+                "const": true
+              }
+            },
+            "required": ["allowed"],
+            "additionalProperties": false
+          },
+          {
+            "type": "object",
+            "properties": {
+              "allowed": {
+                "type": "boolean",
+                "const": false
+              },
+              "reason": {
+                "type": "string",
+                "enum": [
+                  "KYC_APPLICATION_NOT_IN_REVIEW",
+                  "KYC_DECIDE_NOT_PERMITTED",
+                  "KYC_OWN_APPLICATION"
+                ],
+                "description": "Why not, as a stable code: KYC_APPLICATION_NOT_IN_REVIEW, KYC_DECIDE_NOT_PERMITTED or KYC_OWN_APPLICATION."
+              },
+              "message": {
+                "type": "string",
+                "description": "The same, in a sentence."
+              }
+            },
+            "required": ["allowed", "reason", "message"],
+            "additionalProperties": false
+          }
+        ],
+        "description": "Whether the caller may take one action on the application now, and if not, why. The server asks the same rules when the action is sent.",
+        "type": "object"
+      },
+      "KycApplicationActions": {
+        "type": "object",
+        "properties": {
+          "approve": {
+            "$ref": "#/components/schemas/KycApplicationActionAnswer"
+          },
+          "reject": {
+            "$ref": "#/components/schemas/KycApplicationActionAnswer"
+          }
+        },
+        "required": ["approve", "reject"],
         "additionalProperties": false
       },
       "HoldSummary": {
