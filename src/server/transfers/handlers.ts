@@ -73,8 +73,13 @@ import { providerOf } from './provider'
  *    thrown, so the outbox retries
  *    with a growing wait and the transfer stays where it is. On the
  *    outbox's last attempt the transfer is parked instead, so a person
- *    sees it and the event does not die. An error that is final ends
- *    the transfer, with its journals undone in the same transaction.
+ *    sees it and the event does not die. That holds for the calls to
+ *    the bank and the custodian. Screening is the exception: a
+ *    withdrawal whose screening is down on every attempt has its
+ *    `transfer.created` event die, and stays `created` with its money
+ *    locked until a person requeues the event. The status sweeper
+ *    counts it as stuck. An error that is final ends the transfer,
+ *    with its journals undone in the same transaction.
  */
 
 /** The app's clock, the one a test moves. Providers are handed its reading. */

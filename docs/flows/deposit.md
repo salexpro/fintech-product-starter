@@ -182,6 +182,18 @@ booked, or parked when the customer has spent the money. While a dead
 event holds the watch back, the transfer is counted as stuck (see the
 retry lane below).
 
+An answer the app cannot read never ends the watch either. That is an
+error that will not pass, such as an invalid request, or a bank that
+calls a settled transfer failed. The transfer stays settled, nothing is
+undone, and the checks go on at their pace, also after the window
+closed, until an answer can be read. The first time, a high severity
+audit row (`transfers.transfer.status_unreadable`) says so, and the
+transfer carries `STATUS_UNREADABLE` in `failure_reason` and is counted
+as `stuck` in every run while its answers stay unreadable. The next
+answer that can be read clears the mark. A settled transfer that never
+had a provider reference, such as a payout a person settled from a
+park, has nobody to ask and starts no watch.
+
 A return within the window takes the amount back out of the customer's
 available balance. If they spent it, the ledger refuses and the
 transfer is parked (above). A product can avoid that case by holding
@@ -204,7 +216,11 @@ keep a customer waiting with no one watching. The lane has three exits:
    reason `PROVIDER_RETRIES_EXHAUSTED`, and the event ends as done. It
    does not die, so nothing is held back behind it. The last attempt is
    the one the handler was registered with (33 by default, about one to
-   two hours of retries), read back from the registry.
+   two hours of retries), read back from the registry. This holds for
+   a call to the bank. The one call that is not parked is screening: a
+   withdrawal whose screening is down on every attempt has its
+   `transfer.created` event die, stays `created` with the money locked,
+   and is counted as stuck until a person requeues the event.
 3. **After 40 status checks without an answer** the transfer is parked
    with `STATUS_CHECKS_EXHAUSTED`.
 
@@ -217,6 +233,10 @@ watched for a return: its checks stop with the dead event, so it is
 counted until the event is requeued. Once a person requeues the event,
 the transfer goes on from where it stopped
 ([runbook](../runbooks/stuck-background-work.md)).
+
+A parked transfer is counted as `stuck` too, in every run, until a
+person moves it out of `parked`. The runbook has the query that finds
+them and the script that moves one.
 
 Nothing is undone when a transfer is parked. The bank may still act on
 the instruction, and undoing on a guess could take money back that did
