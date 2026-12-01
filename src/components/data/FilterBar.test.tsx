@@ -1,4 +1,4 @@
-import { act, render, screen } from '@testing-library/react'
+import { act, render, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import {
   afterEach,
@@ -164,6 +164,9 @@ describe('FilterBar: the field for an exact id or reference', () => {
 
     expect(field()).toHaveValue('')
     expect(fakeBrowser.search).toBe('')
+    // The button is gone, so focus goes back to the field
+    expect(screen.queryByRole('button', { name: 'Clear reference' })).toBeNull()
+    expect(field()).toHaveFocus()
   })
 
   it('follows the URL when Back moves it', async () => {
@@ -192,5 +195,9 @@ describe('FilterBar: clearing every filter', () => {
     expect(fakeBrowser.search).toBe('')
     expect(field()).toHaveValue('')
     expect(screen.queryByRole('button', { name: 'Clear filters' })).toBeNull()
+    // The button is gone, so focus goes to the first filter
+    await waitFor(() =>
+      expect(screen.getByRole('combobox', { name: 'State' })).toHaveFocus()
+    )
   })
 })

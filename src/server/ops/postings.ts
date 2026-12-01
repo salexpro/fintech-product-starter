@@ -46,8 +46,12 @@ export interface Posting {
   entries: PostingEntry[]
 }
 
-/** The most references one read takes: a record, its fills, their reverts. */
-export const MAX_REFERENCES = 200
+/**
+ * References per query. A record can have any number, such as an order
+ * with many fills, so a longer list is read in parts and put back in
+ * one order.
+ */
+const REFERENCES_PER_QUERY = 200
 
 const CUSTOMER_PREFIX = 'cust:'
 
@@ -59,7 +63,7 @@ const compareText = (a: string, b: string) => (a < b ? -1 : a > b ? 1 : 0)
  * The ledger journals whose reference is one of these: a transfer, an
  * order and its fills, a conversion. Each comes with its entries, the
  * account and bucket in words, the amount as a decimal string of its
- * asset's scale, and the side.
+ * asset's scale, and the side. It takes any number of references.
  *
  * Journals come in the order they were posted, which is the order of
  * their entries. Two journals posted in one transaction share a time,
@@ -75,33 +79,19 @@ export async function postingsFor(
 ): Promise<Posting[]> {
   const wanted = [...new Set(references)]
   if (wanted.length === 0) return []
-  if (wanted.length > MAX_REFERENCES) {
-    throw new RangeError(`At most ${MAX_REFERENCES} references at a time`)
-  }
 
-  const rows = await db
-    .select({
-      journalId: ledgerJournals.id,
-      kind: ledgerJournals.kind,
-      reference: ledgerJournals.reference,
-      postedAt: ledgerJournals.postedAt,
-      memo: ledgerJournals.memo,
-      reversesJournalId: ledgerJournals.reversesJournalId,
-      accountCode: ledgerAccounts.code,
-      accountName: ledgerAccounts.name,
-      accountKind: ledgerAccounts.kind,
-      bucket: ledgerEntries.bucket,
-      asset: ledgerEntries.asset,
-      scale: assets.scale,
-      amount: ledgerEntries.amount,
-      side: ledgerEntries.direction,
-    })
-    .from(ledgerEntries)
-    .innerJoin(ledgerJournals, eq(ledgerJournals.id, ledgerEntries.journalId))
-    .innerJoin(ledgerAccounts, eq(ledgerAccounts.id, ledgerEntries.accountId))
-    .innerJoin(assets, eq(assets.code, ledgerEntries.asset))
-    .where(inArray(ledgerJournals.reference, wanted))
-    .orderBy(asc(ledgerEntries.id))
+  const parts: string[][] = []
+  for (let start = 0; start < wanted.length; start += REFERENCES_PER_QUERY) {
+    parts.push(wanted.slice(start, start + REFERENCES_PER_QUERY))
+  }
+  // One after the other, in the caller's executor: a transaction runs
+  // one query at a time
+  const rows: Awaited<ReturnType<typeof entriesOf>> = []
+  for (const part of parts) rows.push(...(await entriesOf(db, part)))
+  // The parts are read apart, so the order of posting is made again
+  if (parts.length > 1) {
+    rows.sort((a, b) => (a.entryId < b.entryId ? -1 : 1))
+  }
 
   const journals = new Map<string, Posting>()
   for (const row of rows) {
@@ -147,4 +137,32 @@ export async function postingsFor(
     )
   }
   return [...journals.values()]
+}
+
+/** The entries of the journals with these references, in posting order. */
+function entriesOf(db: Executor, references: string[]) {
+  return db
+    .select({
+      entryId: ledgerEntries.id,
+      journalId: ledgerJournals.id,
+      kind: ledgerJournals.kind,
+      reference: ledgerJournals.reference,
+      postedAt: ledgerJournals.postedAt,
+      memo: ledgerJournals.memo,
+      reversesJournalId: ledgerJournals.reversesJournalId,
+      accountCode: ledgerAccounts.code,
+      accountName: ledgerAccounts.name,
+      accountKind: ledgerAccounts.kind,
+      bucket: ledgerEntries.bucket,
+      asset: ledgerEntries.asset,
+      scale: assets.scale,
+      amount: ledgerEntries.amount,
+      side: ledgerEntries.direction,
+    })
+    .from(ledgerEntries)
+    .innerJoin(ledgerJournals, eq(ledgerJournals.id, ledgerEntries.journalId))
+    .innerJoin(ledgerAccounts, eq(ledgerAccounts.id, ledgerEntries.accountId))
+    .innerJoin(assets, eq(assets.code, ledgerEntries.asset))
+    .where(inArray(ledgerJournals.reference, references))
+    .orderBy(asc(ledgerEntries.id))
 }

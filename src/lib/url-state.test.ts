@@ -32,6 +32,19 @@ describe('defineUrlState', () => {
     )
   })
 
+  it('takes no true or false, which the query string cannot hold', () => {
+    // "false" is a truthy string to z.coerce.boolean, and z.boolean
+    // refuses text: a boolean never comes back from the URL as written
+    expect(() =>
+      // @ts-expect-error Use a string enum, such as 'yes' | 'no'
+      defineUrlState({ archived: z.boolean().default(false) })
+    ).toThrow(/string enum/)
+    expect(() =>
+      // @ts-expect-error The same with coercion
+      defineUrlState({ archived: z.coerce.boolean().default(false) })
+    ).toThrow(UrlStateError)
+  })
+
   it('keeps the name of the cursor for the cursor', () => {
     expect(() =>
       defineUrlState({ [CURSOR_PARAM]: z.string().default('') })

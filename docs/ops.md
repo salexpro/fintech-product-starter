@@ -163,10 +163,13 @@ Each area of the console adds its screens the same way.
    answers `nextCursor`, from the shared cursor codec
    (`src/server/http/cursor.ts`), in a fixed order chosen by the
    server. A record that people act on carries `version` and `actions`.
-   Detail screens read `auditTrail` and `postingsFor`
-   (`src/server/ops`) and send them with the shared schemas
-   `auditTrailEntrySchema` and `ledgerPostingSchema`. See
-   [api.md](api.md#adding-a-route).
+   A detail screen reads `postingsFor` (`src/server/ops`) and sends it
+   with `ledgerPostingSchema`. It reads `auditTrail` with the caller's
+   permissions and sends it as `auditTrail: auditTrailSchema.nullable()`:
+   the trail is null for a role without `ops:audit:read`, such as a
+   reviewer, since it shows what every member of staff did, and
+   `truncated` says older rows were left out. The screen leaves the
+   section out when it is null. See [api.md](api.md#adding-a-route).
 3. **Tests of the route.** Add a sample to the table in
    `src/app/api/api.integration.test.ts`, which calls every route as
    every role, and remove the permissions your routes use from its
@@ -175,8 +178,16 @@ Each area of the console adds its screens the same way.
    types from `~lib/api/schema.gen`, as in
    `src/components/ops/holds/holds-query.ts`.
 5. **Filters.** `defineUrlState` and `useUrlState` (`src/lib/url-state.ts`)
-   keep them in the query string. `FilterBar` and `CursorPager` in
-   `src/components/data` show them, and the cursor stays in the URL.
+   keep them in the query string, each a schema of text or a number
+   with a default. A yes or no filter is a string enum, since true and
+   false do not come back from a URL as written. `FilterBar` and
+   `CursorPager` in `src/components/data` show them, and the cursor
+   stays in the URL.
+   Keep the page before on screen while the next one loads
+   (`placeholderData: keepPreviousData` on the query), and pass the
+   pager `loading={query.isPending || query.isPlaceholderData}` and the
+   table's id as `focusTarget`. Focus then moves to the new page once
+   it shows, never to the old one or to a skeleton.
 6. **List.** `DataTable` from the UI kit, with the row's link in its
    first cell. It turns each row into a card on a phone.
 7. **Actions.** A gate in `src/domain`, its answers in the record, and
