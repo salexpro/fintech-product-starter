@@ -4535,7 +4535,7 @@
       "get": {
         "operationId": "listHolds",
         "summary": "Screening holds, a page at a time",
-        "description": "Open holds come oldest first, so the one that has waited longest is on top. Decided holds come newest decision first. Pass `nextCursor` back as `cursor` for the next page. A hold about your own customer account is never listed.",
+        "description": "Open holds come oldest first, so the one that has waited longest is on top. Decided holds come newest decision first. A reason narrows the list to the holds opened for it. Pass `nextCursor` back as `cursor` for the next page. A hold about your own customer account is never listed.",
         "tags": ["Ops"],
         "security": [
           {
@@ -4560,14 +4560,29 @@
           },
           {
             "in": "query",
+            "name": "reason",
+            "schema": {
+              "description": "Only the holds opened for this reason, such as SCREENING_AMOUNT_LIMIT. Every reason when left out.",
+              "type": "string",
+              "enum": [
+                "SCREENING_AMOUNT_LIMIT",
+                "SCREENING_COUNTERPARTY_WATCHED",
+                "SCREENING_PROVIDER_REVIEW",
+                "SCREENING_CHECK_FAILED"
+              ]
+            },
+            "description": "Only the holds opened for this reason, such as SCREENING_AMOUNT_LIMIT. Every reason when left out."
+          },
+          {
+            "in": "query",
             "name": "cursor",
             "schema": {
-              "description": "The `nextCursor` of the page before, for the same state.",
+              "description": "The `nextCursor` of the page before, for the same state and reason.",
               "type": "string",
               "minLength": 1,
               "maxLength": 200
             },
-            "description": "The `nextCursor` of the page before, for the same state."
+            "description": "The `nextCursor` of the page before, for the same state and reason."
           },
           {
             "in": "query",

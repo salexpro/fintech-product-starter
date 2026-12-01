@@ -11,6 +11,7 @@ import {
   HOLD_ERROR_CODES,
   HOLD_REJECT_NOTE_LABELS,
   type HoldAction,
+  type HoldReason,
   type HoldRejectNote,
   type HoldState,
 } from '~domain/compliance/holds'
@@ -107,22 +108,37 @@ export function holdSummaryOf(hold: ScreeningHold): HoldSummaryBody {
 /** Where a page ends: the sort time and id of its last hold. */
 interface HoldCursor {
   filter: HoldListFilter
+  /** The reason the list is narrowed to, if any. */
+  reason?: HoldReason | null
   at: string
   id: string
 }
 
-/** The filter is the list. See src/server/http/cursor.ts. */
+/**
+ * The filters are the list: the state, and the reason when there is
+ * one. A cursor of a list without a reason reads as before. See
+ * src/server/http/cursor.ts.
+ */
+const listOf = (filter: HoldListFilter, reason?: HoldReason | null) =>
+  reason ? `${filter}:${reason}` : filter
+
 export function encodeHoldCursor(cursor: HoldCursor): string {
-  return encodeCursor({ at: new Date(cursor.at), id: cursor.id }, cursor.filter)
+  return encodeCursor(
+    { at: new Date(cursor.at), id: cursor.id },
+    listOf(cursor.filter, cursor.reason)
+  )
 }
 
 /** The cursor, or null for one this server did not write for this list. */
 export function decodeHoldCursor(
   text: string,
-  filter: HoldListFilter
+  filter: HoldListFilter,
+  reason: HoldReason | null = null
 ): HoldCursor | null {
-  const cursor = decodeCursor(text, filter)
-  return cursor && { filter, at: cursor.at.toISOString(), id: cursor.id }
+  const cursor = decodeCursor(text, listOf(filter, reason))
+  return (
+    cursor && { filter, reason, at: cursor.at.toISOString(), id: cursor.id }
+  )
 }
 
 const DECIDED_STATES: Record<
@@ -142,7 +158,8 @@ export interface HoldPage {
 /**
  * One page of the holds this user may see. Open holds come oldest
  * first, so the one that has waited longest is on top. Decided holds
- * come newest decision first. Holds about the user are left out.
+ * come newest decision first. A reason narrows the list to the holds
+ * opened for it. Holds about the user are left out.
  *
  * The cursor is the sort time and the id of the last hold of the page,
  * and the next page starts after it. Times are kept to the millisecond,
@@ -152,6 +169,8 @@ export async function listHolds(
   db: Executor,
   input: {
     filter: HoldListFilter
+    /** Only the holds opened for this reason. Every reason when null. */
+    reason?: HoldReason | null
     cursor: HoldCursor | null
     limit: number
     /** The user asking. */
@@ -167,6 +186,7 @@ export async function listHolds(
     open ? eq(t.state, 'open') : inArray(t.state, DECIDED_STATES[filter]),
     aboutSomeoneElse(input.viewerId),
   ]
+  if (input.reason) conditions.push(eq(t.reason, input.reason))
   if (cursor) {
     const after = sql`(${cursor.at}::timestamptz, ${cursor.id}::uuid)`
     conditions.push(
@@ -190,7 +210,12 @@ export async function listHolds(
     holds,
     nextCursor:
       rows.length > limit && last && lastAt
-        ? encodeHoldCursor({ filter, at: lastAt.toISOString(), id: last.id })
+        ? encodeHoldCursor({
+            filter,
+            reason: input.reason,
+            at: lastAt.toISOString(),
+            id: last.id,
+          })
         : null,
   }
 }
