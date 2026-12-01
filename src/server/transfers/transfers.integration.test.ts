@@ -113,8 +113,8 @@ beforeEach(() => {
   railsProvider.override(undefined)
 })
 
-// After every scenario: nothing out of balance, and no customer below zero
-afterEach(async () => {
+/** Nothing out of balance, and no customer below zero. */
+async function expectLedgerHealthy() {
   const report = await health(t.db)
   expect(report).toMatchObject({
     ok: true,
@@ -132,7 +132,29 @@ afterEach(async () => {
       )
     )
   expect(negative).toEqual([])
-})
+}
+
+// After every scenario
+afterEach(expectLedgerHealthy)
+
+/**
+ * Runs a scenario in a database of its own, with the clock and the
+ * helpers of this file. The rest of the file shares one database, where
+ * the platform's bank holds what every earlier scenario left in it.
+ */
+async function inDatabaseOfItsOwn(scenario: () => Promise<void>) {
+  const shared = t
+  t = await createTestDb()
+  setRouteRuntime({ databaseConfigured: true, db: t.db, now: () => clock })
+  try {
+    await scenario()
+    await expectLedgerHealthy()
+  } finally {
+    await t.close()
+    t = shared
+    setRouteRuntime({ databaseConfigured: true, db: t.db, now: () => clock })
+  }
+}
 
 const jordan = { type: 'user', id: 'user_jordan' } as const
 
@@ -439,54 +461,81 @@ describe('a deposit', () => {
     })
   })
 
-  it('books a late return after the customer traded, because the bank holds the gain', async () => {
-    const customer = await createTestCustomer(t)
-    const created = await deposit(customer.id, 100_00n)
-    const settled = await driveUntil(created.id, inState('settled'))
+  it('books a late return after the customer traded and withdrew part of a gain, because the bank holds it', async () => {
+    // In a database of its own, so the bank holds only what this test
+    // put there and its floor is the one this test reaches
+    await inDatabaseOfItsOwn(async () => {
+      const customer = await createTestCustomer(t)
+      const created = await deposit(customer.id, 100_00n)
+      const settled = await driveUntil(created.id, inState('settled'))
 
-    // Buy one share at 100.00 and sell it at 150.00, each fill settled
-    // at once, as the mock broker does
-    const customerId = customer.id
-    const buy = { orderId: 'ord-late-buy', customerId, amount: 100_00n }
-    const sell = {
-      orderId: 'ord-late-sell',
-      customerId,
-      symbol: 'ACME' as const,
-      quantity: 1_000_000n,
-    }
-    const fillOf = (fillId: string, amount: bigint) => ({
-      fillId,
-      customerId,
-      symbol: 'ACME' as const,
-      quantity: 1_000_000n,
-      amount,
-    })
-    await withTx(t.db, async (tx) => {
-      await post(tx, buyLocked(buy))
-      await post(tx, buyFilled(fillOf('fil-late-buy', 100_00n)))
-      await post(
-        tx,
-        tradeSettled({ fillId: 'fil-late-buy', side: 'buy', amount: 100_00n })
-      )
-      await post(tx, sellLocked(sell))
-      await post(tx, sellFilled(fillOf('fil-late-sell', 150_00n)))
-      await post(
-        tx,
-        tradeSettled({ fillId: 'fil-late-sell', side: 'sell', amount: 150_00n })
-      )
-    })
-    expect((await usdOf(customer.id)).available).toBe(150_00n)
+      // Buy one share at 100.00 and sell it at 150.00, each fill
+      // settled at once, as the mock broker does
+      const customerId = customer.id
+      const buy = { orderId: 'ord-late-buy', customerId, amount: 100_00n }
+      const sell = {
+        orderId: 'ord-late-sell',
+        customerId,
+        symbol: 'ACME' as const,
+        quantity: 1_000_000n,
+      }
+      const fillOf = (fillId: string, amount: bigint) => ({
+        fillId,
+        customerId,
+        symbol: 'ACME' as const,
+        quantity: 1_000_000n,
+        amount,
+      })
+      await withTx(t.db, async (tx) => {
+        await post(tx, buyLocked(buy))
+        await post(tx, buyFilled(fillOf('fil-late-buy', 100_00n)))
+        await post(
+          tx,
+          tradeSettled({ fillId: 'fil-late-buy', side: 'buy', amount: 100_00n })
+        )
+        await post(tx, sellLocked(sell))
+        await post(tx, sellFilled(fillOf('fil-late-sell', 150_00n)))
+        await post(
+          tx,
+          tradeSettled({
+            fillId: 'fil-late-sell',
+            side: 'sell',
+            amount: 150_00n,
+          })
+        )
+      })
+      expect((await usdOf(customer.id)).available).toBe(150_00n)
 
-    bankSays({ status: 'returned', reason: 'RETURNED_BY_BANK' })
-    setClock(settled.completedAt!, WINDOW_SECONDS)
-    await work()
-    await work()
+      // Part of the gain goes out: more than the bank would hold if the
+      // trades had not settled their cash
+      const withdrawal = await withdraw(customer.id, 50_00n)
+      await driveUntil(withdrawal.id, inState('settled'))
+      expect((await usdOf(customer.id)).available).toBe(100_00n)
 
-    expect((await rowOf(created.id)).state).toBe('returned')
-    expect(await usdOf(customer.id)).toEqual({
-      available: 50_00n,
-      pending: 0n,
-      locked: 0n,
+      // The bank sends the deposit back late, and only the deposit
+      const bank = railsProvider.get()
+      railsProvider.override({
+        submitDeposit: () => Promise.reject(new Error('not called')),
+        submitPayout: () => Promise.reject(new Error('not called')),
+        getTransfer: async (reference, now) =>
+          reference === settled.providerReference
+            ? { reference, status: 'returned', reason: 'RETURNED_BY_BANK' }
+            : bank.getTransfer(reference, now),
+      })
+      setClock(settled.completedAt!, WINDOW_SECONDS)
+      await work()
+      await work()
+
+      expect(await rowOf(created.id)).toMatchObject({
+        state: 'returned',
+        failureReason: TRANSFER_REASONS.returned_by_bank,
+      })
+      expect((await rowOf(withdrawal.id)).state).toBe('settled')
+      expect(await usdOf(customer.id)).toEqual({
+        available: 0n,
+        pending: 0n,
+        locked: 0n,
+      })
     })
   })
 
