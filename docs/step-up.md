@@ -40,13 +40,15 @@ a withdrawal does.
 
 These routes use step-up in this version:
 
-| Route                                     | Scope               | What it does                        |
-| ----------------------------------------- | ------------------- | ----------------------------------- |
-| `POST /api/v1/me/sessions/revoke-others`  | `security:change`   | Signs out the person's other places |
-| `POST /api/v1/withdrawals`                | `withdrawal:create` | Sends money out, one code per send  |
-| `POST /api/v1/destinations`               | `destination:add`   | Adds an address to send ACUSD to    |
-| `POST /api/ops/v1/users/{userId}/roles`   | `ops:role:assign`   | Changes a member of staff's roles   |
-| `POST /api/ops/v1/holds/{holdId}/release` | `ops:hold:release`  | Releases a screening hold           |
+| Route                                              | Scope                | What it does                                                   |
+| -------------------------------------------------- | -------------------- | -------------------------------------------------------------- |
+| `POST /api/v1/me/sessions/revoke-others`           | `security:change`    | Signs out the person's other places                            |
+| `POST /api/v1/withdrawals`                         | `withdrawal:create`  | Sends money out, one code per send                             |
+| `POST /api/v1/destinations`                        | `destination:add`    | Adds an address to send ACUSD to                               |
+| `POST /api/ops/v1/users/{userId}/roles`            | `ops:role:assign`    | Changes a member of staff's roles                              |
+| `POST /api/ops/v1/holds/{holdId}/release`          | `ops:hold:release`   | Releases a screening hold                                      |
+| `POST /api/ops/v1/outbox/events/{eventId}/requeue` | `ops:outbox:requeue` | Puts a dead outbox event back in the queue                     |
+| `PUT /api/ops/v1/switches/{key}`                   | `ops:outbox:switch`  | Turns the emergency stop or the pause of one handler on or off |
 
 Removing an address and rejecting a hold need no code: neither lets
 money out. `api_key:create` and `api_key:rotate` belong to flows that

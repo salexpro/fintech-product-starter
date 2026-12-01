@@ -19,6 +19,8 @@ export const stepUpRoutes = {
   '/api/v1/destinations': { post: 'destination:add' },
   '/api/ops/v1/users/{userId}/roles': { post: 'ops:role:assign' },
   '/api/ops/v1/holds/{holdId}/release': { post: 'ops:hold:release' },
+  '/api/ops/v1/outbox/events/{eventId}/requeue': { post: 'ops:outbox:requeue' },
+  '/api/ops/v1/switches/{key}': { put: 'ops:outbox:switch' },
 } as const satisfies Partial<
   Record<keyof paths, Partial<Record<Method, StepUpScope>>>
 >
