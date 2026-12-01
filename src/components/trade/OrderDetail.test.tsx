@@ -338,7 +338,21 @@ describe('OrderDetail', () => {
           { status: 202, headers: { 'content-type': 'application/json' } }
         )
       }
-      return never()
+      // The order is read again after the cancel. It answers, so the
+      // first cancel settles and a second one would go out after it
+      return new Response(
+        JSON.stringify({
+          type: 'about:blank',
+          title: 'Internal Server Error',
+          status: 500,
+          code: 'INTERNAL',
+          detail: 'Something went wrong.',
+        }),
+        {
+          status: 500,
+          headers: { 'content-type': 'application/problem+json' },
+        }
+      )
     })
     renderDetail({ order: order() })
     const button = screen.getByRole('button', { name: 'Cancel order' })
@@ -360,6 +374,12 @@ describe('OrderDetail', () => {
       )
     await waitFor(() => expect(posts()).toHaveLength(1))
     release()
+    // The first cancel settles once the order was read again
+    const gets = () =>
+      fetchMock.mock.calls.filter(
+        ([request]) => (request as Request).method === 'GET'
+      )
+    await waitFor(() => expect(gets().length).toBeGreaterThan(0))
     // Give a second send time to show itself
     await act(() => new Promise((resolve) => setTimeout(resolve, 100)))
     expect(posts()).toHaveLength(1)
