@@ -2,19 +2,20 @@
 
 import { useInfiniteQuery } from '@tanstack/react-query'
 import Link from 'next/link'
-import { useRef, useState } from 'react'
+import { useId, useState } from 'react'
 
 import {
   AmountDisplay,
   Button,
-  ContentState,
-  Skeleton,
+  DataTable,
   StatusPill,
   Tabs,
   TabsContent,
   TabsList,
   TabsTrigger,
   useFocusAfter,
+  type DataTableColumn,
+  type DataTableLinkProps,
 } from '@acme/ui'
 import { errorMessage } from '~lib/api/errors'
 import { showsLoadError } from '~lib/api/polling'
@@ -26,11 +27,8 @@ import {
   HOLD_STATE_PILLS,
   holdListQueryOptions,
   type HoldListFilter,
+  type HoldSummary,
 } from './holds-query'
-
-const cell = 'px-4 py-3 align-top'
-const heading =
-  'px-4 py-2.5 text-left text-caption font-medium whitespace-nowrap text-fg-muted'
 
 const VIEWS = {
   open: {
@@ -90,6 +88,48 @@ export function HoldsQueue() {
   )
 }
 
+/** A row link that moves on the client, as the app's other links do. */
+function RowLink({ href, children, ...props }: DataTableLinkProps) {
+  return (
+    <Link href={href} {...props}>
+      {children}
+    </Link>
+  )
+}
+
+const columnsFor = (view: View): DataTableColumn<HoldSummary>[] => [
+  {
+    id: 'amount',
+    header: 'Amount',
+    cell: (hold) => (
+      <AmountDisplay value={hold.amount} {...amountDisplayOf(hold.asset)} />
+    ),
+  },
+  {
+    id: 'direction',
+    header: 'Direction',
+    cell: (hold) => DIRECTION_LABELS[hold.direction],
+  },
+  { id: 'reason', header: 'Why', cell: (hold) => hold.reasonLabel },
+  {
+    id: 'at',
+    header: view === 'open' ? 'Waiting since' : 'Decided',
+    numeric: true,
+    cell: (hold) =>
+      formatTime(
+        view === 'open' ? hold.openedAt : (hold.decidedAt ?? hold.openedAt)
+      ),
+  },
+  {
+    id: 'state',
+    header: 'State',
+    cell: (hold) => {
+      const pill = HOLD_STATE_PILLS[hold.state]
+      return <StatusPill status={pill.status} label={pill.label} />
+    },
+  },
+]
+
 /**
  * One list of holds, in the panel of its tab.
  *
@@ -100,7 +140,7 @@ function HoldsList({ view }: { view: View }) {
   const holds = useInfiniteQuery(holdListQueryOptions(view))
   const rows = holds.data?.pages.flatMap((page) => page.holds) ?? []
   const { caption, empty } = VIEWS[view]
-  const body = useRef<HTMLTableSectionElement>(null)
+  const tableId = useId()
   const focusAfter = useFocusAfter()
 
   const showMore = async () => {
@@ -108,7 +148,10 @@ function HoldsList({ view }: { view: View }) {
     const next = await holds.fetchNextPage()
     if (next.isError) return
     focusAfter(() =>
-      body.current?.querySelectorAll('tr').item(shown)?.querySelector('a')
+      document
+        .getElementById(tableId)
+        ?.querySelectorAll<HTMLElement>('[data-row-link]')
+        .item(shown)
     )
   }
 
@@ -120,103 +163,41 @@ function HoldsList({ view }: { view: View }) {
           The holds could not be loaded again. These are the ones loaded before.
         </p>
       )}
-      <ContentState
-        status={
-          holds.isPending
-            ? 'loading'
-            : showsLoadError(holds)
-              ? 'error'
-              : rows.length === 0
-                ? 'empty'
-                : 'ready'
+      <DataTable
+        id={tableId}
+        columns={columnsFor(view)}
+        rows={rows}
+        rowKey={(hold) => hold.id}
+        rowHref={(hold) => `/ops/holds/${hold.id}`}
+        linkAs={RowLink}
+        caption={caption}
+        loading={holds.isPending}
+        error={
+          showsLoadError(holds)
+            ? {
+                title: 'The holds did not load',
+                description: errorMessage(
+                  holds.error,
+                  'Try again in a moment.'
+                ),
+                onRetry: () => void holds.refetch(),
+              }
+            : null
         }
-        minHeight="12rem"
-        loadingLabel="Loading holds"
-        loading={
-          <div className="flex flex-col gap-3 p-4">
-            {Array.from({ length: 4 }, (_, index) => (
-              <Skeleton key={index} className="h-10 w-full" />
-            ))}
-          </div>
-        }
-        error={{
-          title: 'The holds did not load',
-          description: errorMessage(holds.error, 'Try again in a moment.'),
-          onRetry: () => void holds.refetch(),
-        }}
         empty={empty}
-      >
-        <div className="relative overflow-x-auto">
-          <table className="w-full min-w-xl border-collapse text-body-sm">
-            <caption className="sr-only">{caption}</caption>
-            <thead>
-              <tr className="border-b border-border">
-                <th scope="col" className={heading}>
-                  Amount
-                </th>
-                <th scope="col" className={heading}>
-                  Why
-                </th>
-                <th scope="col" className={heading}>
-                  {view === 'open' ? 'Waiting since' : 'Decided'}
-                </th>
-                <th scope="col" className={heading}>
-                  State
-                </th>
-              </tr>
-            </thead>
-            <tbody ref={body}>
-              {rows.map((hold) => {
-                const pill = HOLD_STATE_PILLS[hold.state]
-                return (
-                  <tr
-                    key={hold.id}
-                    className="border-b border-border last:border-b-0"
-                  >
-                    <th scope="row" className={`${cell} text-left font-normal`}>
-                      <Link
-                        href={`/ops/holds/${hold.id}`}
-                        className="rounded-control font-medium text-fg underline-offset-4 outline-none hover:underline focus-visible:ring-2 focus-visible:ring-ring"
-                      >
-                        <AmountDisplay
-                          value={hold.amount}
-                          {...amountDisplayOf(hold.asset)}
-                        />
-                      </Link>
-                      <span className="block text-fg-muted">
-                        {DIRECTION_LABELS[hold.direction]}
-                      </span>
-                    </th>
-                    <td className={cell}>{hold.reasonLabel}</td>
-                    <td className={`${cell} whitespace-nowrap text-fg-muted`}>
-                      {formatTime(
-                        view === 'open'
-                          ? hold.openedAt
-                          : (hold.decidedAt ?? hold.openedAt)
-                      )}
-                    </td>
-                    <td className={cell}>
-                      <StatusPill status={pill.status} label={pill.label} />
-                    </td>
-                  </tr>
-                )
-              })}
-            </tbody>
-          </table>
+      />
+      {rows.length > 0 && holds.hasNextPage && (
+        <div className="border-t border-border p-4">
+          <Button
+            variant="outline"
+            size="sm"
+            loading={holds.isFetchingNextPage}
+            onClick={() => void showMore()}
+          >
+            Show more
+          </Button>
         </div>
-        {holds.hasNextPage && (
-          <div className="border-t border-border p-4">
-            <Button
-              variant="outline"
-              size="sm"
-              loading={holds.isFetchingNextPage}
-              onClick={() => void showMore()}
-            >
-              Show more
-            </Button>
-          </div>
-        )}
-      </ContentState>
+      )}
     </>
   )
 }
