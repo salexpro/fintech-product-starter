@@ -651,7 +651,7 @@ export interface paths {
     }
     /**
      * Screening holds, a page at a time
-     * @description Open holds come oldest first, so the one that has waited longest is on top. Decided holds come newest decision first. Pass `nextCursor` back as `cursor` for the next page. A hold about your own customer account is never listed.
+     * @description Open holds come oldest first, so the one that has waited longest is on top. Decided holds come newest decision first. A reason narrows the list to the holds opened for it. Pass `nextCursor` back as `cursor` for the next page. A hold about your own customer account is never listed.
      */
     get: operations['listHolds']
     put?: never
@@ -5317,7 +5317,13 @@ export interface operations {
       query?: {
         /** @description Which holds: `open` (the default), `released`, `rejected`, or `decided` for both. */
         state?: 'open' | 'released' | 'rejected' | 'decided'
-        /** @description The `nextCursor` of the page before, for the same state. */
+        /** @description Only the holds opened for this reason, such as SCREENING_AMOUNT_LIMIT. Every reason when left out. */
+        reason?:
+          | 'SCREENING_AMOUNT_LIMIT'
+          | 'SCREENING_COUNTERPARTY_WATCHED'
+          | 'SCREENING_PROVIDER_REVIEW'
+          | 'SCREENING_CHECK_FAILED'
+        /** @description The `nextCursor` of the page before, for the same state and reason. */
         cursor?: string
         /** @description Holds per page, 25 by default. */
         limit?: number
