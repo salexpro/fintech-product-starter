@@ -27,6 +27,7 @@ import type { TransferFormProps } from './DepositForm'
 import {
   chainWithdrawalSchema,
   insufficientFundsOnAmount,
+  isInsufficientFunds,
   transferFormSchema,
   type ChainWithdrawalValues,
   type TransferFormValues,
@@ -113,7 +114,14 @@ export function WithdrawForm({ onCreated }: TransferFormProps = {}) {
           body: request,
         })
         return bodyOf(data)
-      }).catch(insufficientFundsOnAmount),
+      }).catch((error: unknown) => {
+        // The balance changed under the page: read it again, so the
+        // form shows what is there and checks the next try against it
+        if (isInsufficientFunds(error)) {
+          void queryClient.invalidateQueries({ queryKey: balancesQueryKey })
+        }
+        return insufficientFundsOnAmount(error)
+      }),
     onSuccess: async ({ transfer }) => {
       // The lock is in the ledger now: what the balances say comes
       // from the server, read again

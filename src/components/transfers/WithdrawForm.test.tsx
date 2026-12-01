@@ -1,6 +1,7 @@
 import { act, screen, waitFor } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
+import { balancesQueryKey } from '~components/balances/balances-query'
 import { IDEMPOTENCY_KEY_HEADER } from '~lib/api/idempotency'
 import { stepUpStore } from '~lib/auth/step-up-store'
 import { registerStepUpUi, type StepUpOutcome } from '~lib/auth/step-up-ui'
@@ -176,10 +177,9 @@ describe('WithdrawForm', () => {
       })
     )
     const onCreated = vi.fn()
-    renderWith(
-      <WithdrawForm onCreated={onCreated} />,
-      seededClient({ available: '700.00' })
-    )
+    const client = seededClient({ available: '700.00' })
+    const invalidate = vi.spyOn(client, 'invalidateQueries')
+    renderWith(<WithdrawForm onCreated={onCreated} />, client)
 
     const user = await fillTransfer('600.00')
     await user.click(submit())
@@ -187,6 +187,9 @@ describe('WithdrawForm', () => {
     expect(await screen.findByRole('alert')).toHaveTextContent(
       'You do not have $600.00 available.'
     )
+    // The balance changed under the page: it is read again, so the form
+    // checks the next try against what is there now
+    expect(invalidate).toHaveBeenCalledWith({ queryKey: balancesQueryKey })
     expect(screen.getByLabelText('Amount')).toHaveAccessibleDescription(
       /You do not have \$600\.00 available\./
     )

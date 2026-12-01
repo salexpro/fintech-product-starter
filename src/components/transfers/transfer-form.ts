@@ -142,6 +142,13 @@ export function issuesOf(error: {
   return errors
 }
 
+/** Whether an error is the server's refusal for lack of money. */
+export function isInsufficientFunds(error: unknown): boolean {
+  return (
+    isApiError(error) && error.code === TRANSFER_ERROR_CODES.insufficient_funds
+  )
+}
+
 /**
  * A refusal for lack of money is about the amount, so the form shows
  * it under that field, as it shows its own check. Any other error goes
@@ -150,7 +157,7 @@ export function issuesOf(error: {
 export function insufficientFundsOnAmount(error: unknown): never {
   if (
     isApiError(error) &&
-    error.code === TRANSFER_ERROR_CODES.insufficient_funds &&
+    isInsufficientFunds(error) &&
     error.problem &&
     Object.keys(error.fieldErrors).length === 0
   ) {
