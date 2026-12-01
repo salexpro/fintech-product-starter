@@ -115,6 +115,23 @@ describe('WithdrawForm', () => {
     expect(withdrawals()).toHaveLength(1)
   })
 
+  it('sends one withdrawal for two clicks in one frame', async () => {
+    fetchMock.mockImplementation(async () => created())
+    const onCreated = vi.fn()
+    renderWith(<WithdrawForm onCreated={onCreated} />, seededClient())
+    await fillTransfer('20.00')
+
+    act(() => {
+      submit().click()
+      submit().click()
+    })
+
+    await waitFor(() => expect(onCreated).toHaveBeenCalled())
+    await new Promise((resolve) => setTimeout(resolve, 50))
+    expect(prompt).toHaveBeenCalledTimes(1)
+    expect(withdrawals()).toHaveLength(1)
+  })
+
   it('sends nothing when the person closes the prompt', async () => {
     prompt.mockImplementation(async () => ({ status: 'cancelled' }))
     const onCreated = vi.fn()

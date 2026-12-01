@@ -1,4 +1,4 @@
-import { screen, waitFor } from '@testing-library/react'
+import { act, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 
@@ -43,6 +43,25 @@ async function sent() {
 const submit = () => screen.getByRole('button', { name: 'Deposit' })
 
 describe('DepositForm', () => {
+  it('sends one deposit for two clicks in one frame', async () => {
+    fetchMock.mockImplementation(async () =>
+      json({ transfer: transfer() }, 201)
+    )
+    const onCreated = vi.fn()
+    renderWith(<DepositForm onCreated={onCreated} />, seededClient())
+    await fillTransfer('25.00')
+
+    // Both before React renders again: the button still looks ready
+    act(() => {
+      submit().click()
+      submit().click()
+    })
+
+    await waitFor(() => expect(onCreated).toHaveBeenCalled())
+    await new Promise((resolve) => setTimeout(resolve, 50))
+    expect(await sent()).toHaveLength(1)
+  })
+
   it('checks the amount against the limits before anything is sent', async () => {
     renderWith(<DepositForm onCreated={vi.fn()} />, seededClient())
     const user = await fillTransfer('0.50')
