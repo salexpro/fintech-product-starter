@@ -65,7 +65,8 @@ event and posts the result.
 - **A dedicated ledger service or database.** A good fit at higher
   volume. For a starter it adds a system to run, and the transaction that
   moves money could no longer include the transfer row, the audit row and
-  the outbox event.
+  the outbox event. [ADR 0013](0013-ledger-store.md) says when to choose
+  one anyway, and how to move this ledger to TigerBeetle.
 
 ## Consequences
 

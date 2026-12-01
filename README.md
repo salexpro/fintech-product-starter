@@ -137,6 +137,10 @@ and security worked out from the first commit.
 - **Double-entry ledger.** Every balance change is a balanced journal.
   Postgres itself keeps customer balances at or above zero and rejects
   edits to posted entries. [docs/ledger.md](docs/ledger.md)
+- **A path to a dedicated ledger database.** When to start with
+  TigerBeetle instead of Postgres, and how this ledger would move.
+  [ADR 0013](docs/adr/0013-ledger-store.md),
+  [docs/ledger-tigerbeetle.md](docs/ledger-tigerbeetle.md)
 - **Idempotent writes.** A key from the client, a record on the server
   and a hash in the ledger, so a retry or a double click runs the work
   once. [ADR 0005](docs/adr/0005-four-layer-idempotency.md)
@@ -399,6 +403,9 @@ ESLint and a unit test enforce the import rules between `src/domain`,
   the server and in the browser.
 - [The ledger](docs/ledger.md): accounts, buckets, the journal each flow
   posts, and the rules the database enforces.
+- [Moving the ledger to TigerBeetle](docs/ledger-tigerbeetle.md): how
+  the model maps, how two databases stay consistent, and what
+  TigerBeetle needs to run.
 - [Providers](docs/providers/README.md): how a kind of outside service
   is wired behind a port, how mocks behave and how to add a real
   adapter. [Market data](docs/providers/market-data.md),
@@ -437,6 +444,7 @@ ESLint and a unit test enforce the import rules between `src/domain`,
   - [0010: OpenAPI from zod contracts, with a drift gate](docs/adr/0010-openapi-from-zod-contracts.md)
   - [0011: Mock providers by default](docs/adr/0011-mock-providers-by-default.md)
   - [0012: No optimistic UI for money](docs/adr/0012-no-optimistic-ui-for-money.md)
+  - [0013: The ledger stays in Postgres, with a path to TigerBeetle](docs/adr/0013-ledger-store.md)
 
 ## License
 

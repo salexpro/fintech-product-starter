@@ -320,3 +320,13 @@ It reads every entry, so run it from a scheduled job or an ops page.
 memory. The integration tests post a random run of journals to Postgres
 and to a book, and require the two to agree on every outcome and every
 balance.
+
+## Another place for the ledger
+
+The ledger lives in Postgres so that a money move commits together with
+its record, its audit row and its outbox event. A product whose core is
+a high volume of transfers on a few hot accounts may be better served by
+a database built for ledgers. [ADR 0013](adr/0013-ledger-store.md) says
+when, and [docs/ledger-tigerbeetle.md](ledger-tigerbeetle.md) describes
+moving this ledger to TigerBeetle: how the model maps, how the two
+databases stay consistent, and what changes in the code.
