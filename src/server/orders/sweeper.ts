@@ -33,7 +33,7 @@ const free = noUnfinishedEvent(ORDER_AGGREGATE, orders.id)
  *   event, so nothing can stop them at the broker until a person
  *   requeues the event.
  */
-async function countStuck(db: Executor, now: Date): Promise<number> {
+export async function countStuck(db: Executor, now: Date): Promise<number> {
   const marketEnded = new Date(now.getTime() - MARKET_ORDER_LIFETIME_MS)
   const tooOld = new Date(now.getTime() - ORDER_POLLING_MAX_AGE_MS)
   const [{ stuck }] = await db

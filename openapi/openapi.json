@@ -3754,6 +3754,87 @@
         }
       }
     },
+    "/api/ops/v1/overview": {
+      "get": {
+        "operationId": "getOpsOverview",
+        "summary": "What waits for a person, in each area of the console",
+        "description": "The counts of the console's home, and whether the emergency stop is on. Each count is there only when the caller's roles read its area, and each is counted as its own list or sweeper counts it.",
+        "tags": ["Ops"],
+        "security": [
+          {
+            "session": []
+          }
+        ],
+        "x-permission": "ops:console:access",
+        "x-rate-limit": {
+          "limit": 120,
+          "windowSeconds": 60
+        },
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": "The counts.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OpsOverview"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "`UNAUTHENTICATED`: There is no session, or it has ended.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "`FORBIDDEN`: The caller's role does not hold the permission.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "`RATE_LIMITED`: Too many requests. `Retry-After` says when to try again.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "`INTERNAL_ERROR`: Something went wrong on the server.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "`DATABASE_NOT_CONFIGURED`: This deployment has no database yet.\n\n`SERVICE_UNAVAILABLE`: The database cannot be reached.\n\n`AUTH_NOT_CONFIGURED`: The selected auth provider is not wired.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/ops/v1/users": {
       "get": {
         "operationId": "listUsers",
@@ -6785,6 +6866,167 @@
         ],
         "additionalProperties": false,
         "description": "An address outside the platform the customer sends ACUSD to."
+      },
+      "OpsOverview": {
+        "type": "object",
+        "properties": {
+          "identityReviews": {
+            "description": "With `ops:kyc:read`.",
+            "type": "object",
+            "properties": {
+              "waiting": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 9007199254740991,
+                "description": "Identity applications in review, without your own: the length of the queue."
+              },
+              "oldestAt": {
+                "anyOf": [
+                  {
+                    "type": "string",
+                    "format": "date-time",
+                    "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z))$"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "description": "Since when the one that has waited longest has been in review. Null when none waits."
+              }
+            },
+            "required": ["waiting", "oldestAt"],
+            "additionalProperties": false
+          },
+          "holds": {
+            "description": "With `ops:holds:read`.",
+            "type": "object",
+            "properties": {
+              "open": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 9007199254740991,
+                "description": "Screening holds that wait for a decision, without those about your own account."
+              },
+              "oldestAt": {
+                "anyOf": [
+                  {
+                    "type": "string",
+                    "format": "date-time",
+                    "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z))$"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "description": "When the oldest open hold was opened. Null when none is open."
+              }
+            },
+            "required": ["open", "oldestAt"],
+            "additionalProperties": false
+          },
+          "transfers": {
+            "description": "With `ops:transfers:read`.",
+            "type": "object",
+            "properties": {
+              "parked": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 9007199254740991,
+                "description": "Transfers parked for a person to resolve. Background work leaves them alone."
+              },
+              "oldestParkedAt": {
+                "anyOf": [
+                  {
+                    "type": "string",
+                    "format": "date-time",
+                    "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z))$"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "description": "Since when the oldest parked transfer has waited. Null when none is parked."
+              },
+              "stuck": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 9007199254740991,
+                "description": "Every transfer that needs a person, as the status sweeper counts its `stuck`: the parked ones, and those held back by a dead event or an answer that cannot be read."
+              }
+            },
+            "required": ["parked", "oldestParkedAt", "stuck"],
+            "additionalProperties": false
+          },
+          "outbox": {
+            "description": "With `ops:outbox:read`.",
+            "type": "object",
+            "properties": {
+              "dead": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 9007199254740991,
+                "description": "Events that used their last attempt. Each holds back the later events of its record until it is requeued."
+              }
+            },
+            "required": ["dead"],
+            "additionalProperties": false
+          },
+          "orders": {
+            "description": "With `ops:orders:read`.",
+            "type": "object",
+            "properties": {
+              "stuck": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 9007199254740991,
+                "description": "Orders the sweeper leaves for a person, as it counts them on every run."
+              }
+            },
+            "required": ["stuck"],
+            "additionalProperties": false
+          },
+          "conversions": {
+            "description": "With `ops:orders:read`.",
+            "type": "object",
+            "properties": {
+              "stuck": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 9007199254740991,
+                "description": "Conversions the sweeper leaves for a person, as it counts them on every run."
+              }
+            },
+            "required": ["stuck"],
+            "additionalProperties": false
+          },
+          "emergencyStop": {
+            "type": "object",
+            "properties": {
+              "on": {
+                "type": "boolean",
+                "description": "While on, no outbox event is handled and no sweeper runs."
+              },
+              "changedAt": {
+                "anyOf": [
+                  {
+                    "type": "string",
+                    "format": "date-time",
+                    "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z))$"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "description": "When the switch was last turned on or off. Null when it never was."
+              }
+            },
+            "required": ["on", "changedAt"],
+            "additionalProperties": false,
+            "description": "For everyone who opens the console."
+          }
+        },
+        "required": ["emergencyStop"],
+        "additionalProperties": false
       },
       "UserWithRoles": {
         "type": "object",

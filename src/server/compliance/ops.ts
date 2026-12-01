@@ -1,6 +1,16 @@
 import 'server-only'
 
-import { and, asc, desc, eq, inArray, sql, type SQL } from 'drizzle-orm'
+import {
+  and,
+  asc,
+  count,
+  desc,
+  eq,
+  inArray,
+  min,
+  sql,
+  type SQL,
+} from 'drizzle-orm'
 import type { z } from 'zod'
 
 import type { Permission } from '~domain/authz/permissions'
@@ -218,6 +228,30 @@ export async function listHolds(
           })
         : null,
   }
+}
+
+/** How many open holds wait, and since when the oldest one has. */
+export interface OpenHoldCount {
+  open: number
+  oldestAt: Date | null
+}
+
+/**
+ * The open holds this user may see, counted as the list counts them:
+ * holds about the user are left out. For the console's home.
+ */
+export async function countOpenHolds(
+  db: Executor,
+  viewerId: string
+): Promise<OpenHoldCount> {
+  const [row] = await db
+    .select({
+      open: count(),
+      oldestAt: min(screeningHolds.createdAt),
+    })
+    .from(screeningHolds)
+    .where(and(eq(screeningHolds.state, 'open'), aboutSomeoneElse(viewerId)))
+  return { open: row.open, oldestAt: row.oldestAt ?? null }
 }
 
 // One hold

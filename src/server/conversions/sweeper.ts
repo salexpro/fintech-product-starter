@@ -41,7 +41,7 @@ const deadEvent = sql`exists (
  * A poll that failed and is only waiting for its next try is not
  * counted. The outbox tries it again by itself.
  */
-async function countStuck(db: Executor, now: Date): Promise<number> {
+export async function countStuck(db: Executor, now: Date): Promise<number> {
   const tooOld = new Date(now.getTime() - CONVERSION_POLLING_MAX_AGE_MS)
   const [{ stuck }] = await db
     .select({ stuck: sql<number>`count(*)::int` })
