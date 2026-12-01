@@ -271,7 +271,13 @@ describe('requireCustomer', () => {
     await grant(userId, [])
     await expect(
       requireCustomer(t.db, sessionOf(userId))
-    ).rejects.toMatchObject({ status: 403, code: 'CUSTOMER_REQUIRED' })
+    ).rejects.toMatchObject({
+      status: 403,
+      code: 'CUSTOMER_REQUIRED',
+      // Worded for a person who had an account as for one who never did
+      detail:
+        'This is for customers, and your sign-in has no access to a customer account.',
+    })
     await grant(userId, ['customer'])
     await expect(
       requireCustomer(t.db, sessionOf(userId))

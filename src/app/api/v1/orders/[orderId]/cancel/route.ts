@@ -13,7 +13,9 @@ import { kickBackgroundWork } from '~server/work/kick'
 
 /**
  * Stopping an order moves no money out, so a customer whose account is
- * restricted may still do it: only a customer record is asked for.
+ * restricted may still do it: only access to the customer account is
+ * asked for (the record and the customer role, requireCustomer), not
+ * the capability to trade.
  */
 export const POST = defineRoute(cancelOrderContract)(async ({
   requestId,

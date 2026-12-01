@@ -1,7 +1,6 @@
-import { UserRound } from 'lucide-react'
-
-import { Card, EmptyState, Typography } from '@acme/ui'
+import { Typography } from '@acme/ui'
 import { OnboardingFlow } from '~components/onboarding/OnboardingFlow'
+import { NoCustomerAccount } from '~components/transfers/TransferPageParts'
 import { getMeta } from '~lib/metadata'
 import { getDb } from '~server/db/client'
 import { onboardingViewOf } from '~server/onboarding/view'
@@ -39,13 +38,7 @@ export default async function OnboardingPage() {
           initial={await onboardingViewOf(getDb(), customer)}
         />
       ) : (
-        <Card>
-          <EmptyState
-            icon={<UserRound />}
-            title="This sign-in has no customer account"
-            description="Identity checks are for customers. Staff have nothing to verify here."
-          />
-        </Card>
+        <NoCustomerAccount description="Identity checks are for customers." />
       )}
     </div>
   )

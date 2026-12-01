@@ -39,18 +39,45 @@ export function TransferPageHeader({
   )
 }
 
-/** For a member of staff, who signs in here too and has no money to move. */
+/** Where a person asks about an account they had, as the failure cards do. */
+const SUPPORT_HREF = 'mailto:support@example.org'
+
+/**
+ * For a sign-in with no access to a customer account. It is worded for
+ * both people it is shown to: a member of staff, who signs in here too
+ * and never had one, and a person whose customer role was taken away,
+ * who did, and whose money is still theirs.
+ */
 export function NoCustomerAccount({
-  description = 'Deposits and withdrawals belong to customers, so there is nothing to show here.',
+  description = 'Deposits and withdrawals belong to customers.',
+  more,
+  action,
 }: {
+  /** What on this page belongs to customers, in one sentence. */
   description?: string
+  /** A sentence after the one about support. */
+  more?: string
+  /** A button or link under the text. */
+  action?: ReactNode
 } = {}) {
   return (
     <Card>
       <EmptyState
         icon={<UserRound />}
-        title="This sign-in has no customer account"
-        description={description}
+        title="This sign-in has no access to a customer account"
+        description={
+          <>
+            {description} If you had a customer account,{' '}
+            <a
+              href={SUPPORT_HREF}
+              className="text-brand-fg underline underline-offset-4 hover:no-underline"
+            >
+              ask support
+            </a>
+            .{more && ` ${more}`}
+          </>
+        }
+        action={action}
       />
     </Card>
   )

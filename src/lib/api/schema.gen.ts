@@ -3856,7 +3856,7 @@ export interface operations {
       /**
        * @description `CROSS_SITE_REQUEST`: A browser sent this write from another site.
        *
-       *     `CUSTOMER_REQUIRED`: This is for customers, and your sign-in has no customer account.
+       *     `CUSTOMER_REQUIRED`: This is for customers, and your sign-in has no access to a customer account.
        *
        *     `ACCOUNT_CLOSED`: This account is closed.
        *
@@ -4020,7 +4020,7 @@ export interface operations {
        *
        *     `STEP_UP_REQUIRED`: There is no usable step-up grant. Verify for `scope`, then send the request again with the same key.
        *
-       *     `CUSTOMER_REQUIRED`: This is for customers, and your sign-in has no customer account.
+       *     `CUSTOMER_REQUIRED`: This is for customers, and your sign-in has no access to a customer account.
        *
        *     `ACCOUNT_CLOSED`: This account is closed.
        *
@@ -4442,7 +4442,7 @@ export interface operations {
        *
        *     `STEP_UP_REQUIRED`: There is no usable step-up grant. Verify for `scope`, then send the request again with the same key.
        *
-       *     `CUSTOMER_REQUIRED`: This is for customers, and your sign-in has no customer account.
+       *     `CUSTOMER_REQUIRED`: This is for customers, and your sign-in has no access to a customer account.
        *
        *     `ACCOUNT_CLOSED`: This account is closed.
        *

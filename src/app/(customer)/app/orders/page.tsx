@@ -42,7 +42,7 @@ export default async function OrdersPage() {
       {customer ? (
         <OrdersList />
       ) : (
-        <NoCustomerAccount description="Orders belong to customers, so there is nothing to show here." />
+        <NoCustomerAccount description="Orders belong to customers." />
       )}
     </div>
   )

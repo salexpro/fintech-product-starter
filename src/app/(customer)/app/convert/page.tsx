@@ -39,7 +39,7 @@ export default async function ConvertPage({
       {customer ? (
         <ConvertPanel initialConversionId={shown.success ? shown.data : null} />
       ) : (
-        <NoCustomerAccount description="Converting belongs to customers, so there is nothing to show here." />
+        <NoCustomerAccount description="Converting belongs to customers." />
       )}
     </div>
   )

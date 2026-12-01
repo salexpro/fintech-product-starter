@@ -13,7 +13,15 @@ const access = vi.hoisted(() => ({
 vi.mock('~server/pages/access', () => ({
   getPageAccess: async () => ({
     status: 'ready',
-    session: { user: { id: 'user_1', name: 'Riley Staff' } },
+    session: {
+      user: {
+        id: 'user_1',
+        name: 'Riley Chen',
+        email: 'riley@example.org',
+        twoFactorEnabled: true,
+      },
+    },
+    roles: [],
     permissions: [],
   }),
 }))
@@ -39,14 +47,33 @@ vi.mock('~components/trade/OrderForm', () => ({
 vi.mock('~components/convert/ConvertPanel', () => ({
   ConvertPanel: () => <p>convert panel</p>,
 }))
+vi.mock('~components/balances/BalancesCard', () => ({
+  BalancesCard: () => <p>balances card</p>,
+}))
+vi.mock('~components/onboarding/OnboardingFlow', () => ({
+  OnboardingFlow: () => <p>onboarding flow</p>,
+}))
+vi.mock('~components/onboarding/SetupCard', () => ({
+  SetupCard: () => null,
+}))
+// Asked only for a customer, which a test here makes with no database
+vi.mock('~server/db/client', () => ({ getDb: () => ({}) }))
+vi.mock('~server/onboarding/view', () => ({
+  onboardingStatusOfCustomer: async () => null,
+  onboardingViewOf: async () => ({}),
+}))
 
+import OverviewPage from './page'
 import ConvertPage from './convert/page'
+import OnboardingPage from './onboarding/page'
 import OrderPage from './orders/[orderId]/page'
 import OrdersPage from './orders/page'
 import TradePage from './trade/page'
 import InstrumentPage from './trade/[symbol]/page'
 
 const pages: [string, () => Promise<ReactElement | null>, string][] = [
+  ['overview', () => OverviewPage(), 'balances card'],
+  ['onboarding', () => OnboardingPage(), 'onboarding flow'],
   ['orders', () => OrdersPage(), 'orders list'],
   [
     'order',
@@ -78,21 +105,28 @@ beforeEach(() => {
   access.customer = null
 })
 
+// Worded for staff, who never had a customer account, and for a person
+// whose customer role was taken away, who did
+const TITLE = 'This sign-in has no access to a customer account'
+
 describe.each(pages)('the %s page', (_, page, shown) => {
-  it('says there is no customer account, and shows nothing that calls the API', async () => {
+  it('says there is no access to a customer account, and shows nothing that calls the API', async () => {
     render((await page())!)
-    expect(
-      screen.getByText('This sign-in has no customer account')
-    ).toBeVisible()
+    expect(screen.getByText(TITLE)).toBeVisible()
+    const support = screen.getByRole('link', { name: 'ask support' })
+    expect(support).toHaveAttribute('href', 'mailto:support@example.org')
+    expect(support.closest('p')).toHaveTextContent(
+      /If you had a customer account, ask support\./
+    )
+    // Nothing that speaks only to staff
+    expect(screen.queryByText(/staff/i)).toBeNull()
     expect(screen.queryByText(shown)).toBeNull()
   })
 
   it('shows its content to a customer', async () => {
-    access.customer = { id: 'cust_1' }
+    access.customer = { id: 'cust_1', verifiedAt: new Date() }
     render((await page())!)
     expect(screen.getByText(shown)).toBeVisible()
-    expect(
-      screen.queryByText('This sign-in has no customer account')
-    ).toBeNull()
+    expect(screen.queryByText(TITLE)).toBeNull()
   })
 })

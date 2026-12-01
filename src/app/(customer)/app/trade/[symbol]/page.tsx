@@ -54,7 +54,7 @@ export default async function InstrumentPage({
           <OrderForm symbol={symbol} />
         </>
       ) : (
-        <NoCustomerAccount description="Trading belongs to customers, so there is nothing to show here." />
+        <NoCustomerAccount description="Trading belongs to customers." />
       )}
     </div>
   )

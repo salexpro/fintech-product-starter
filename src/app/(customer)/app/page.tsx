@@ -1,5 +1,5 @@
 import Link from 'next/link'
-import { ArrowRight, ShieldAlert, ShieldCheck, UserRound } from 'lucide-react'
+import { ArrowRight, ShieldAlert, ShieldCheck } from 'lucide-react'
 
 import {
   Badge,
@@ -8,13 +8,13 @@ import {
   CardDescription,
   CardHeader,
   CardTitle,
-  EmptyState,
   InfoList,
   InfoRow,
   Typography,
 } from '@acme/ui'
 import { BalancesCard } from '~components/balances/BalancesCard'
 import { SetupCard } from '~components/onboarding/SetupCard'
+import { NoCustomerAccount } from '~components/transfers/TransferPageParts'
 import { ROLE_LABELS } from '~domain/authz/roles'
 import { getMeta } from '~lib/metadata'
 import { getDb } from '~server/db/client'
@@ -61,23 +61,20 @@ export default async function OverviewPage() {
         {customer ? (
           <BalancesCard />
         ) : (
-          <Card>
-            <EmptyState
-              icon={<UserRound />}
-              title="This sign-in has no customer account"
-              description="Balances belong to customers, so there are none to show here. Your account and its security are below."
-              action={
-                opsAccess && (
-                  <Button asChild variant="outline" size="sm">
-                    <Link href="/ops">
-                      Go to the ops console
-                      <ArrowRight aria-hidden />
-                    </Link>
-                  </Button>
-                )
-              }
-            />
-          </Card>
+          <NoCustomerAccount
+            description="Balances belong to customers."
+            more="Your account and its security are below."
+            action={
+              opsAccess && (
+                <Button asChild variant="outline" size="sm">
+                  <Link href="/ops">
+                    Go to the ops console
+                    <ArrowRight aria-hidden />
+                  </Link>
+                </Button>
+              )
+            }
+          />
         )}
 
         <div className="grid gap-4 md:grid-cols-2">

@@ -49,7 +49,7 @@ export async function requireCustomer(
       status: 403,
       code: CUSTOMER_ERROR_CODES.required,
       detail:
-        'This is for customers, and your sign-in has no customer account.',
+        'This is for customers, and your sign-in has no access to a customer account.',
     })
   }
   return customer

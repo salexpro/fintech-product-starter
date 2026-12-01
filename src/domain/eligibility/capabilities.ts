@@ -134,7 +134,7 @@ export function capabilitiesFor(facts: EligibilityFacts): Capabilities {
  */
 export const INELIGIBLE_REASON_COPY: Record<IneligibleReason, string> = {
   CUSTOMER_REQUIRED:
-    'This is for customers, and your sign-in has no customer account.',
+    'This is for customers, and your sign-in has no access to a customer account.',
   ACCOUNT_CLOSED: 'This account is closed.',
   ACCOUNT_RESTRICTED:
     'Your account is restricted for now. Contact support to learn more.',

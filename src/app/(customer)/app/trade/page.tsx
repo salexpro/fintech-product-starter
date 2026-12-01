@@ -43,7 +43,7 @@ export default async function TradePage() {
           </Button>
         </>
       ) : (
-        <NoCustomerAccount description="Trading belongs to customers, so there is nothing to show here." />
+        <NoCustomerAccount description="Trading belongs to customers." />
       )}
     </div>
   )
