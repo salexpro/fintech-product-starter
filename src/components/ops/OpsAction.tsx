@@ -151,10 +151,12 @@ export interface OpsActionsProps {
   /** The id of the element that takes focus when an answer closes an action. */
   focusOnClose?: string
   /**
-   * The permission the actions need. A person without it sees the
-   * reasons and no buttons.
+   * The permission the actions need, such as `ops:transfers:resolve`.
+   * A person without it, such as an auditor, sees the reasons and no
+   * buttons. Required, so a read-only role is never shown a button by
+   * a screen that forgot it.
    */
-  permission?: Permission
+  permission: Permission
   /** Shown to a person without the permission, when no gate says why. */
   readOnlyMessage?: string
 }
@@ -306,22 +308,18 @@ export function OpsActions({
           {notice.text}
         </p>
       )}
-      {permission ? (
-        <PermissionGate
-          permission={permission}
-          fallback={
-            reasons.length > 0 ? (
-              <div className="flex flex-col gap-2">{reasons}</div>
-            ) : (
-              <p className="text-body-sm text-fg-muted">{readOnlyMessage}</p>
-            )
-          }
-        >
-          {controls}
-        </PermissionGate>
-      ) : (
-        controls
-      )}
+      <PermissionGate
+        permission={permission}
+        fallback={
+          reasons.length > 0 ? (
+            <div className="flex flex-col gap-2">{reasons}</div>
+          ) : (
+            <p className="text-body-sm text-fg-muted">{readOnlyMessage}</p>
+          )
+        }
+      >
+        {controls}
+      </PermissionGate>
     </div>
   )
 }
@@ -354,6 +352,10 @@ function OpsActionControl({
   // The confirm in flight, so a second click waits for its answer and
   // the dialog closes only once the server has answered
   const confirmInFlight = useRef<Promise<void> | undefined>(undefined)
+  // The version the person decided on: the one shown when the dialog
+  // opened. A refetch behind the dialog, on window focus for one, must
+  // not move it, or the server could not tell the copy was stale.
+  const [openedOn, setOpenedOn] = useState(group.record.version)
 
   useSyncExternalStore(
     stepUpStore.subscribe,
@@ -441,8 +443,8 @@ function OpsActionControl({
         }
         await run(
           note
-            ? { expectedVersion: group.record.version, note: chosen }
-            : { expectedVersion: group.record.version }
+            ? { expectedVersion: openedOn, note: chosen }
+            : { expectedVersion: openedOn }
         )
       })
       .then(() => undefined)
@@ -456,6 +458,7 @@ function OpsActionControl({
     if (action.confirm) {
       group.notify(null)
       setDialogError(undefined)
+      setOpenedOn(group.record.version)
       setConfirming(true)
       group.dialogOpen(true)
       return
