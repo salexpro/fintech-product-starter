@@ -2,6 +2,11 @@ import 'server-only'
 
 import { z } from 'zod'
 
+import {
+  AUDIT_ACTOR_TYPES,
+  AUDIT_SEVERITIES,
+  AUDIT_TRIGGERS,
+} from '~domain/audit/types'
 import { PERMISSIONS } from '~domain/authz/permissions'
 import { CUSTOMER_ERROR_CODES } from '~domain/customers/customer'
 import {
@@ -11,6 +16,12 @@ import {
   type Action,
 } from '~domain/eligibility/capabilities'
 import { ROLES } from '~domain/authz/roles'
+import { ACCOUNT_KINDS, DIRECTIONS } from '~domain/ledger/accounts'
+import { BUCKETS } from '~domain/ledger/buckets'
+import {
+  AUDIT_SUMMARY_FIELDS,
+  type AuditSummaryField,
+} from '~domain/ops/audit-summary'
 import { TIMELINE_TONES } from '~domain/shared/timeline'
 import { STEP_UP_METHODS, STEP_UP_SCOPES } from '~domain/step-up/policy'
 import { API_ERROR_CODES, PROBLEM_CODES } from '~lib/api/problem'
@@ -301,3 +312,81 @@ export function actionGateSchemas<
 
   return { answer, actions }
 }
+
+/**
+ * One row of a record's audit trail, as auditTrail in src/server/ops
+ * reads it: who did what, how serious it was, and the fields that are
+ * safe to show. A detail screen of the ops console lists them under
+ * `auditTrail`, for the roles that read the audit log.
+ */
+export const auditTrailEntrySchema = z
+  .object({
+    id: z.string(),
+    at: z.iso.datetime(),
+    actor: z.object({
+      type: z.enum(AUDIT_ACTOR_TYPES),
+      id: z.string().nullable().meta({
+        description: 'A user id for a person, null for the system.',
+      }),
+      name: z.string().nullable(),
+    }),
+    action: z.string().meta({ description: 'What was done: area.thing.verb.' }),
+    severity: z.enum(AUDIT_SEVERITIES),
+    trigger: z.enum(AUDIT_TRIGGERS),
+    requestId: z.string().nullable(),
+    changes: z
+      .array(
+        z.object({
+          field: z.enum(
+            Object.keys(AUDIT_SUMMARY_FIELDS) as [
+              AuditSummaryField,
+              ...AuditSummaryField[],
+            ]
+          ),
+          label: z.string(),
+          before: z.string().nullable(),
+          after: z.string().nullable(),
+        })
+      )
+      .meta({
+        description:
+          'A few plain fields, before and after. Provider answers, errors and anything nested are never here.',
+      }),
+  })
+  .meta({ id: 'AuditTrailEntry' })
+
+/**
+ * A ledger journal and its lines, as postingsFor in src/server/ops
+ * reads them, for a detail screen that shows what a record moved.
+ */
+export const ledgerPostingSchema = z
+  .object({
+    id: z.string(),
+    kind: z.string().meta({ description: 'Such as deposit.settled.' }),
+    reference: z.string().meta({
+      description: 'The record it happened to: a transfer, an order, a fill.',
+    }),
+    postedAt: z.iso.datetime(),
+    memo: z.string().nullable(),
+    reversesJournalId: z.string().nullable().meta({
+      description: 'The journal this one undoes, for a .reverted kind.',
+    }),
+    entries: z.array(
+      z.object({
+        account: z.object({
+          code: z.string(),
+          name: z.string(),
+          kind: z.enum(ACCOUNT_KINDS),
+          customerId: z.string().nullable(),
+        }),
+        bucket: z.object({ code: z.enum(BUCKETS), name: z.string() }),
+        asset: z.string(),
+        amount: decimalAmountSchema,
+        side: z.enum(DIRECTIONS),
+      })
+    ),
+  })
+  .meta({
+    id: 'LedgerPosting',
+    description: 'A journal, debits first, with every amount a decimal string.',
+  })
