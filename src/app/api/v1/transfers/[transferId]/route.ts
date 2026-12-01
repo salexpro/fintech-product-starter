@@ -1,14 +1,10 @@
 import { API_ERROR_CODES } from '~lib/api/problem'
 import { requireCustomer } from '~server/customers'
+import type { Db } from '~server/db/client'
 import { getTransferContract } from '~server/http/contracts'
 import { defineRoute } from '~server/http/define-route'
 import { ApiProblem } from '~server/http/problem'
-import {
-  isMovingByItself,
-  transferOfCustomer,
-  transferTimeline,
-  transferViews,
-} from '~server/transfers'
+import { isMovingByItself, transferDetail } from '~server/transfers'
 import { kickBackgroundWork } from '~server/work'
 
 export const GET = defineRoute(getTransferContract)(async ({
@@ -17,8 +13,10 @@ export const GET = defineRoute(getTransferContract)(async ({
   params,
 }) => {
   const customer = await requireCustomer(db, session)
-  const transfer = await transferOfCustomer(db, customer.id, params.transferId)
-  if (!transfer) {
+  // A read route gets the pool, so the detail can take a snapshot of
+  // its own: the state and the timeline then always agree
+  const detail = await transferDetail(db as Db, customer.id, params.transferId)
+  if (!detail) {
     // The same answer for a transfer of someone else as for none
     throw new ApiProblem({
       status: 404,
@@ -28,12 +26,9 @@ export const GET = defineRoute(getTransferContract)(async ({
   }
 
   // A customer who is watching a transfer keeps it moving (ADR 0007)
-  if (isMovingByItself(transfer)) kickBackgroundWork()
+  if (isMovingByItself(detail.transfer)) kickBackgroundWork()
   return {
     status: 200,
-    body: {
-      transfer: (await transferViews(db, [transfer]))[0],
-      timeline: await transferTimeline(db, transfer),
-    },
+    body: { transfer: detail.view, timeline: detail.timeline },
   }
 })

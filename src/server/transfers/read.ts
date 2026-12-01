@@ -28,7 +28,8 @@ import {
   type TransferKind,
   type TransferRail,
 } from '~domain/transfers/transfer'
-import type { Executor, Tx } from '~server/db/client'
+import type { Db, Executor, Tx } from '~server/db/client'
+import { readSnapshot } from '~server/db/snapshot'
 import { transfers, withdrawalDestinations } from '~server/db/schema'
 import {
   decodeCursor,
@@ -265,6 +266,37 @@ export async function transferTimeline(
     const described = describe(transition)
     if (described === null || transition.id !== latest?.id) return described
     return toneOfLatestStep(described, shown)
+  })
+}
+
+/** One transfer as its customer's detail screen shows it. */
+export interface TransferDetail {
+  /** The row, for the route's own decisions. Never sent as it is. */
+  transfer: Transfer
+  view: TransferView
+  timeline: TimelineEntry[]
+}
+
+/**
+ * One transfer of a customer with its timeline, or null when the
+ * customer has none with this id.
+ *
+ * The row, the address it went to and its moves are read in one
+ * snapshot (readSnapshot). Read one after the other, a move that
+ * commits in between would show in the timeline and not in the state,
+ * or the other way round, and the card would contradict its own
+ * steps.
+ */
+export function transferDetail(
+  db: Db,
+  customerId: string,
+  transferId: string
+): Promise<TransferDetail | null> {
+  return readSnapshot(db, async (tx) => {
+    const transfer = await transferOfCustomer(tx, customerId, transferId)
+    if (!transfer) return null
+    const [view] = await transferViews(tx, [transfer])
+    return { transfer, view, timeline: await transferTimeline(tx, transfer) }
   })
 }
 

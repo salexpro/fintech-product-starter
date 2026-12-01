@@ -74,6 +74,7 @@ import { stuckTransfers } from './sweepers'
 import {
   isMovingByItself,
   isTransferClosed,
+  transferDetail,
   transferTimeline,
   transferView,
   transferViews,
@@ -1211,6 +1212,43 @@ describe('a decision on a hold', () => {
       )
     ).rejects.toThrow(/id of its hold/)
     expect((await rowOf(created.id)).state).toBe('held')
+  })
+})
+
+describe('the detail of a transfer', () => {
+  it('reads the row, its address and its timeline in one snapshot', async () => {
+    const customer = await createTestCustomer(t)
+    const created = await deposit(customer.id, 21_00n)
+    await driveUntil(created.id, inState('settled'))
+
+    // The pool, as a read route gets it, with every transaction noted
+    const opened: unknown[] = []
+    const db = new Proxy(t.db, {
+      get(target, property, receiver) {
+        if (property !== 'transaction') {
+          return Reflect.get(target, property, receiver) as unknown
+        }
+        return (...args: Parameters<typeof target.transaction>) => {
+          opened.push(args[1])
+          return target.transaction(...args)
+        }
+      },
+    })
+
+    const detail = await transferDetail(db, customer.id, created.id)
+
+    expect(opened).toEqual([
+      { isolationLevel: 'repeatable read', accessMode: 'read only' },
+    ])
+    expect(detail?.view).toMatchObject({ id: created.id, state: 'completed' })
+    expect(detail?.timeline.map((entry) => entry.title)).toEqual([
+      'Deposit requested',
+      'Requested from your bank',
+      'Money arrived',
+    ])
+    // Another customer's transfer is not there for them
+    const other = await createTestCustomer(t)
+    expect(await transferDetail(db, other.id, created.id)).toBeNull()
   })
 })
 
