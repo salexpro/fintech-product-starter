@@ -1,0 +1,490 @@
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
+import {
+  configure,
+  render,
+  screen,
+  waitFor,
+  within,
+} from '@testing-library/react'
+import userEvent from '@testing-library/user-event'
+import { useState } from 'react'
+import { beforeAll, describe, expect, it, vi } from 'vitest'
+
+import { LiveRegion } from '@acme/ui'
+import { permissionsFor } from '~domain/authz/permissions'
+import type { Role } from '~domain/authz/roles'
+import type { GateAnswer } from '~domain/ops/gate'
+import { meQueryKey } from '~components/auth/use-me'
+import { STALE_COPY_MESSAGE } from '~lib/api/conflict'
+import { ApiError } from '~lib/api/errors'
+import type { Me } from '~lib/api/types'
+
+import { opsAction, OpsActions, type OpsActionsProps } from './OpsAction'
+
+// Radix asks the browser for these, and the test DOM does not have them
+beforeAll(() => {
+  Element.prototype.hasPointerCapture = () => false
+  Element.prototype.setPointerCapture = () => {}
+  Element.prototype.releasePointerCapture = () => {}
+  Element.prototype.scrollIntoView = () => {}
+})
+
+// What the live region says, out of sight, is read from the region
+configure({ defaultIgnore: 'script, style, [data-slot="live-region"] *' })
+
+/** A made-up record: a transfer parked for a person. */
+interface Parked {
+  id: string
+  version: number
+  state: 'parked' | 'failed' | 'settled'
+}
+
+const RECORD: Parked = { id: 'tr_1', version: 3, state: 'parked' }
+const allowed: GateAnswer = { allowed: true }
+const NOT_PARKED: GateAnswer = {
+  allowed: false,
+  reason: 'TRANSFER_NOT_PARKED',
+  message: 'Only a parked transfer can be resolved.',
+}
+
+const me = (roles: Role[], stepUpEnforced = false): Me => ({
+  user: {
+    id: 'user_morgan',
+    name: 'Morgan Diaz',
+    email: 'morgan.diaz@example.org',
+    twoFactorEnabled: true,
+  },
+  roles,
+  permissions: permissionsFor(roles),
+  credentialKind: 'session',
+  sessionExpiresAt: '2030-01-01T00:00:00.000Z',
+  stepUpEnforced,
+})
+
+const problem = (status: number, code: string, detail: string) =>
+  new ApiError(status, {
+    type: 'about:blank',
+    title: 'Conflict',
+    status,
+    code,
+    detail,
+  })
+
+const OUTCOMES = [
+  { value: 'PROVIDER_FAILED', label: 'The bank says it failed' },
+  { value: 'PROVIDER_RETURNED', label: 'The bank sent it back' },
+] as const
+
+interface Setup {
+  gates?: { retry?: GateAnswer; fail?: GateAnswer }
+  retry?: (body: unknown, headers: unknown) => Promise<Parked>
+  fail?: (body: unknown, headers: unknown) => Promise<Parked>
+  refetch?: () => Promise<unknown>
+  viewer?: Me
+  props?: Partial<OpsActionsProps>
+}
+
+/**
+ * A screen with two actions on one record: Retry, which sends at once
+ * on a route without step-up, and Fail, which asks first, with a note.
+ * The record moves to what the server answers.
+ */
+function setup({
+  gates = {},
+  // The server moves the version on, as every update does
+  retry = vi.fn(async (body: unknown) => ({
+    ...RECORD,
+    version: (body as { expectedVersion: number }).expectedVersion + 1,
+  })),
+  fail = vi.fn(async (body: unknown) => ({
+    ...RECORD,
+    version: (body as { expectedVersion: number }).expectedVersion + 1,
+    state: 'failed' as const,
+  })),
+  refetch = vi.fn(async () => undefined),
+  viewer = me(['ops_admin']),
+  props = {},
+}: Setup = {}) {
+  const client = new QueryClient({
+    defaultOptions: { queries: { retry: false, staleTime: Infinity } },
+  })
+  client.setQueryData(meQueryKey, viewer)
+
+  function Screen() {
+    const [record, setRecord] = useState(RECORD)
+    const closed = record.state !== 'parked' ? NOT_PARKED : undefined
+    return (
+      <>
+        <h1 id="heading" tabIndex={-1}>
+          Transfer
+        </h1>
+        <OpsActions
+          record={record}
+          refetch={refetch}
+          focusOnClose="heading"
+          {...props}
+          actions={[
+            opsAction({
+              id: 'retry',
+              label: 'Retry',
+              gate: closed ?? gates.retry ?? allowed,
+              operationId: 'rejectHold',
+              send: (body, headers) => retry(body, headers),
+              onDone: (next) => setRecord(next),
+              success: 'Sent to the bank again.',
+            }),
+            opsAction({
+              id: 'fail',
+              label: 'Fail',
+              gate: closed ?? gates.fail ?? allowed,
+              operationId: 'rejectHold',
+              variant: 'outline',
+              confirm: {
+                title: 'Fail this transfer?',
+                description: 'The money goes back to the customer.',
+                tone: 'danger',
+                note: {
+                  label: 'What the bank said',
+                  placeholder: 'Choose one',
+                  options: OUTCOMES,
+                  missing: 'Choose what the bank said.',
+                },
+              },
+              send: (body, headers) => fail(body, headers),
+              onDone: (next) => setRecord(next),
+              success: 'Failed. The money goes back to the customer.',
+            }),
+          ]}
+        />
+      </>
+    )
+  }
+
+  render(
+    <QueryClientProvider client={client}>
+      <LiveRegion>
+        <Screen />
+      </LiveRegion>
+    </QueryClientProvider>
+  )
+  return { retry, fail, refetch }
+}
+
+const retryButton = () => screen.getByRole('button', { name: 'Retry' })
+const failButton = () => screen.getByRole('button', { name: 'Fail' })
+const liveRegion = () =>
+  document.querySelector<HTMLElement>('[data-slot="live-region"]')!
+
+async function failWith(label: string | null) {
+  await userEvent.click(failButton())
+  const dialog = await screen.findByRole('dialog')
+  if (label) {
+    await userEvent.click(
+      within(dialog).getByRole('combobox', { name: /What the bank said/ })
+    )
+    await userEvent.click(await screen.findByRole('option', { name: label }))
+  }
+  await userEvent.click(within(dialog).getByRole('button', { name: 'Fail' }))
+  return dialog
+}
+
+describe('OpsAction: an action the gate does not allow', () => {
+  it('is disabled, with the reason as text next to it', () => {
+    setup({ gates: { retry: NOT_PARKED } })
+    expect(retryButton()).toBeDisabled()
+    expect(retryButton()).toHaveAccessibleDescription(
+      'Only a parked transfer can be resolved.'
+    )
+    expect(
+      screen.getByText('Only a parked transfer can be resolved.')
+    ).toBeVisible()
+    expect(failButton()).toBeEnabled()
+  })
+
+  it('says a reason once when two actions share it', () => {
+    setup({ gates: { retry: NOT_PARKED, fail: NOT_PARKED } })
+    expect(
+      screen.getAllByText('Only a parked transfer can be resolved.')
+    ).toHaveLength(1)
+    expect(failButton()).toHaveAccessibleDescription(
+      'Only a parked transfer can be resolved.'
+    )
+  })
+
+  it('shows a person without the permission the reason, and no buttons', () => {
+    const NOT_PERMITTED: GateAnswer = {
+      allowed: false,
+      reason: 'TRANSFER_RESOLVE_NOT_PERMITTED',
+      message: 'Your role can look at transfers but cannot resolve them.',
+    }
+    setup({
+      viewer: me(['ops_reviewer']),
+      gates: { retry: NOT_PERMITTED, fail: NOT_PERMITTED },
+      props: { permission: 'ops:transfers:resolve' },
+    })
+    expect(screen.queryByRole('button')).toBeNull()
+    expect(
+      screen.getByText(
+        'Your role can look at transfers but cannot resolve them.'
+      )
+    ).toBeVisible()
+  })
+})
+
+describe('OpsAction: the write', () => {
+  it('sends the version looked at, under an idempotency key', async () => {
+    const { retry } = setup()
+    await userEvent.click(retryButton())
+
+    expect(retry).toHaveBeenCalledOnce()
+    const [body, headers] = vi.mocked(retry).mock.calls[0]
+    expect(body).toEqual({ expectedVersion: 3 })
+    expect((headers as Record<string, string>)['Idempotency-Key']).toMatch(
+      /^[0-9a-f-]{36}$/
+    )
+  })
+
+  it('shows success only once the server has answered', async () => {
+    let answer: (record: Parked) => void = () => {}
+    const retry = vi.fn(
+      () => new Promise<Parked>((resolve) => (answer = resolve))
+    )
+    setup({ retry })
+
+    await userEvent.click(retryButton())
+    expect(screen.queryByText('Sent to the bank again.')).toBeNull()
+    expect(retryButton()).toHaveAttribute('aria-busy', 'true')
+
+    answer({ ...RECORD, version: 4 })
+
+    expect(await screen.findByText('Sent to the bank again.')).toBeVisible()
+    expect(liveRegion()).toHaveTextContent('Sent to the bank again.')
+  })
+
+  it('repeats the same request, under the same key, after a failure', async () => {
+    const retry = vi
+      .fn()
+      .mockRejectedValueOnce(
+        problem(503, 'SERVICE_UNAVAILABLE', 'The service is down. Try again.')
+      )
+      .mockResolvedValueOnce({ ...RECORD, version: 4 })
+    setup({ retry })
+
+    await userEvent.click(retryButton())
+    expect(
+      await screen.findByText('The service is down. Try again.')
+    ).toBeVisible()
+    await userEvent.click(retryButton())
+
+    expect(await screen.findByText('Sent to the bank again.')).toBeVisible()
+    const keys = retry.mock.calls.map(
+      ([, headers]) => (headers as Record<string, string>)['Idempotency-Key']
+    )
+    expect(keys[0]).toBe(keys[1])
+  })
+
+  it('moves focus to the heading when the answer closes the action', async () => {
+    setup()
+    await userEvent.click(retryButton())
+    // Still parked: Retry stays open, and keeps focus
+    await screen.findByText('Sent to the bank again.')
+    expect(retryButton()).toHaveFocus()
+
+    await failWith('The bank sent it back')
+    await waitFor(() =>
+      expect(screen.getByRole('heading', { name: 'Transfer' })).toHaveFocus()
+    )
+  })
+})
+
+describe('OpsAction: the note', () => {
+  it('asks for a note before anything is sent', async () => {
+    const { fail } = setup()
+    const dialog = await failWith(null)
+
+    expect(
+      await within(dialog).findByText('Choose what the bank said.')
+    ).toBeVisible()
+    expect(fail).not.toHaveBeenCalled()
+  })
+
+  it('sends the note chosen from the list, with the version', async () => {
+    const { fail } = setup()
+    await failWith('The bank sent it back')
+
+    expect(
+      await screen.findByText('Failed. The money goes back to the customer.')
+    ).toBeVisible()
+    expect(vi.mocked(fail).mock.calls[0][0]).toEqual({
+      expectedVersion: 3,
+      note: 'PROVIDER_RETURNED',
+    })
+    expect(screen.queryByRole('dialog')).toBeNull()
+  })
+
+  it('keeps the dialog open with the error when the write fails', async () => {
+    const fail = vi.fn(async () => {
+      throw problem(500, 'INTERNAL_ERROR', 'Something went wrong on our side.')
+    })
+    setup({ fail })
+    const dialog = await failWith('The bank says it failed')
+
+    expect(
+      await within(dialog).findByText('Something went wrong on our side.')
+    ).toBeVisible()
+    expect(screen.getByRole('dialog')).toBeVisible()
+  })
+
+  it('sends one write for two clicks on the dialog in one frame', async () => {
+    const { fail } = setup()
+    await userEvent.click(failButton())
+    const dialog = await screen.findByRole('dialog')
+    await userEvent.click(
+      within(dialog).getByRole('combobox', { name: /What the bank said/ })
+    )
+    await userEvent.click(
+      await screen.findByRole('option', { name: 'The bank sent it back' })
+    )
+
+    const confirm = within(dialog).getByRole('button', { name: 'Fail' })
+    confirm.click()
+    confirm.click()
+
+    await screen.findByText('Failed. The money goes back to the customer.')
+    expect(fail).toHaveBeenCalledOnce()
+  })
+})
+
+describe('OpsAction: a stale copy', () => {
+  it('loads the record again first, then says it changed while they were looking', async () => {
+    const order: string[] = []
+    const retry = vi.fn(async () => {
+      order.push('send')
+      throw problem(409, 'STALE_RECORD', 'This changed since you loaded it.')
+    })
+    const refetch = vi.fn(async () => {
+      order.push('refetch')
+    })
+    setup({ retry, refetch })
+
+    await userEvent.click(retryButton())
+
+    expect(await screen.findByText(STALE_COPY_MESSAGE)).toBeVisible()
+    expect(liveRegion()).toHaveTextContent(STALE_COPY_MESSAGE)
+    // Loaded again before the person is told, and never sent again
+    expect(order).toEqual(['send', 'refetch'])
+    expect(retryButton()).toBeEnabled()
+  })
+
+  it('says what the screen chooses to say about the fresh copy', async () => {
+    setup({
+      retry: async () => {
+        throw problem(409, 'STALE_RECORD', 'This changed since you loaded it.')
+      },
+      props: {
+        staleMessage: () =>
+          'This transfer was resolved while you were looking at it.',
+      },
+    })
+    await userEvent.click(retryButton())
+    expect(
+      await screen.findByText(
+        'This transfer was resolved while you were looking at it.'
+      )
+    ).toBeVisible()
+  })
+
+  it('closes the dialog and keeps the page, for an action that asked first', async () => {
+    const fail = vi.fn(async () => {
+      throw problem(409, 'STALE_RECORD', 'This changed since you loaded it.')
+    })
+    const { refetch } = setup({ fail })
+
+    await failWith('The bank sent it back')
+
+    expect(await screen.findByText(STALE_COPY_MESSAGE)).toBeVisible()
+    expect(refetch).toHaveBeenCalledOnce()
+    expect(fail).toHaveBeenCalledOnce()
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull())
+  })
+})
+
+describe('OpsAction: a business refusal', () => {
+  it('shows the message of the code, brings the screen up to date, and sends nothing again', async () => {
+    const detail = 'This transfer is no longer parked. It was resolved already.'
+    const retry = vi.fn(async () => {
+      throw problem(409, 'TRANSFER_NOT_PARKED', detail)
+    })
+    const { refetch } = setup({ retry })
+
+    await userEvent.click(retryButton())
+
+    expect(await screen.findByText(detail)).toBeVisible()
+    expect(liveRegion()).toHaveTextContent(detail)
+    expect(refetch).toHaveBeenCalledOnce()
+    expect(retry).toHaveBeenCalledOnce()
+  })
+
+  it('does not take the 409s of an idempotency key for one', async () => {
+    const retry = vi.fn(async () => {
+      throw problem(
+        409,
+        'IDEMPOTENCY_IN_PROGRESS',
+        'The first request with this key is still running.'
+      )
+    })
+    const { refetch } = setup({ retry })
+
+    await userEvent.click(retryButton())
+
+    expect(
+      await screen.findByText(
+        'The first request with this key is still running.'
+      )
+    ).toBeVisible()
+    expect(refetch).not.toHaveBeenCalled()
+  })
+})
+
+describe('OpsAction: step-up', () => {
+  it('is a step-up button when the route asks for a code', () => {
+    const client = new QueryClient()
+    client.setQueryData(meQueryKey, me(['ops_admin'], true))
+    render(
+      <QueryClientProvider client={client}>
+        <OpsActions
+          record={RECORD}
+          refetch={async () => undefined}
+          actions={[
+            opsAction({
+              id: 'release',
+              label: 'Release',
+              gate: allowed,
+              operationId: 'releaseHold',
+              send: async () => RECORD,
+              success: 'Released.',
+            }),
+            opsAction({
+              id: 'reject',
+              label: 'Reject',
+              gate: allowed,
+              operationId: 'rejectHold',
+              send: async () => RECORD,
+              success: 'Rejected.',
+            }),
+          ]}
+        />
+      </QueryClientProvider>
+    )
+    expect(
+      screen.getByRole('button', { name: 'Release' })
+    ).toHaveAccessibleDescription('Asks for your authenticator code first')
+    expect(screen.getByRole('button', { name: 'Release' })).toHaveAttribute(
+      'data-step-up',
+      'required'
+    )
+    expect(screen.getByRole('button', { name: 'Reject' })).not.toHaveAttribute(
+      'data-step-up'
+    )
+  })
+})
