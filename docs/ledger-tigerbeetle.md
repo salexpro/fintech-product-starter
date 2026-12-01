@@ -13,17 +13,20 @@ path, which is why the choice belongs at the start.
 
 ## One ledger, two databases
 
-The ledger lives in one place or the other, never in both, and no flow
-uses a different store from the others. With TigerBeetle, the tables
-`ledger_accounts`, `ledger_journals`, `ledger_entries` and
+Journals, entries and balances live in one place or the other, never in
+both, and no flow uses a different store from the others. With
+TigerBeetle, the tables `ledger_journals`, `ledger_entries` and
 `ledger_balances` go away, and balances are read from TigerBeetle alone.
+`ledger_accounts` gives way to a smaller table that maps an account,
+asset and bucket to its TigerBeetle account id.
 
 The app still needs Postgres for everything TigerBeetle cannot hold.
 TigerBeetle stores accounts and transfers made of integers, and nothing
 else. Users and sign-in sessions, customers, identity checks, the
 records of transfers, orders and conversions with their states, the
-audit log, the outbox, idempotency records, names and memos stay in
-Postgres. TigerBeetle's own docs describe this split: TigerBeetle in
+audit log, the outbox, idempotency records, the account map, the
+transfer ids chosen for each step, names, and memos on the records they
+describe stay in Postgres. TigerBeetle's own docs describe this split: TigerBeetle in
 the hot path of money moves, next to a general purpose database for
 everything else. So the question this guide answers is not which
 database the app uses, but where its ledger lives.
@@ -86,21 +89,21 @@ against the version you use.
 
 ## How this ledger maps
 
-| This ledger                                                                                 | In TigerBeetle                                                                                                                                                                                                                                                                                                         |
-| ------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| An asset: USD, ACUSD, each share                                                            | A ledger number, added to the asset list in `src/domain/money/assets.ts` next to the scale and name. TigerBeetle has no record for a ledger, only the number on each account and transfer, so it has nowhere to keep them. The Postgres `assets` table keeps mirroring the list so other tables can point at an asset. |
-| A balance: account, asset and bucket                                                        | An account, created before its first transfer. `ledger` is the asset, `code` the bucket, `user_data_128` the customer id. Postgres keeps the map from the three to the account id.                                                                                                                                     |
-| A customer balance never below zero                                                         | `debits_must_not_exceed_credits` on customer accounts and other credit-normal accounts, `credits_must_not_exceed_debits` on debit-normal platform accounts, and no flag on `plat:clearing`, which may go either way.                                                                                                   |
-| The normal side of an account                                                               | Not stored. The app reads a balance as credits minus debits, or the reverse, from `accountDefinition()`.                                                                                                                                                                                                               |
-| A journal                                                                                   | A linked chain of transfers, one per pair of a debit and a credit. Every posting template already pairs up this way. A conversion or a trade, with legs in two assets, is one chain across two ledgers.                                                                                                                |
-| `kind` and `reference`                                                                      | `code` and `user_data_128`. Memos stay in Postgres. References that are not a UUID today, in `src/server/db/persona-fund.ts` and the test helpers, change to one.                                                                                                                                                      |
-| `uniq_hash` and the unique `(kind, reference)`                                              | Transfer ids chosen before the first attempt and stored in Postgres with the step: one id from `id()` per step, with the pair's place in the journal added. A chain sent again answers as above, and the adapter reads that answer as a replay.                                                                        |
-| A revert journal                                                                            | Correcting transfers with debit and credit swapped, with ids of their own, chosen and stored the same way. Checking that the original was posted becomes a lookup first.                                                                                                                                               |
-| Journals posted together: `mintAccepted`, a fill with its `trade.settled`, a set of reverts | One linked chain.                                                                                                                                                                                                                                                                                                      |
-| The `locked` bucket                                                                         | An account of its own, as today. A pending transfer fits a lock that is spent at once, such as a withdrawal or a conversion. It does not fit an order's lock, which many fills spend.                                                                                                                                  |
-| The `pending` bucket                                                                        | An account of its own. It means money on its way, not TigerBeetle's pending amount.                                                                                                                                                                                                                                    |
-| Append-only triggers, the balance cache, `health()`                                         | Built in: each account keeps its own totals, only transfers change them, and records cannot be edited. A reconciliation with Postgres takes the place of `health()`.                                                                                                                                                   |
-| Locking hot balance rows in a fixed order                                                   | Not needed.                                                                                                                                                                                                                                                                                                            |
+| This ledger                                                                                 | In TigerBeetle                                                                                                                                                                                                                                                                                                                                                                                |
+| ------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| An asset: USD, ACUSD, each share                                                            | A ledger number, added to the asset list in `src/domain/money/assets.ts` next to the scale and name. TigerBeetle has no record for a ledger, only the number on each account and transfer, so it has nowhere to keep them. The Postgres `assets` table keeps mirroring the list so other tables can point at an asset.                                                                        |
+| A balance: account, asset and bucket                                                        | An account, created before its first transfer, with an id chosen and stored in the Postgres account map before it is created. `ledger` is the asset, `code` the bucket, `user_data_128` the customer id. The app caches the map, because TigerBeetle advises that starting a transfer should not wait on a read from the general purpose database.                                            |
+| A customer balance never below zero                                                         | `debits_must_not_exceed_credits` on customer accounts and other credit-normal accounts, `credits_must_not_exceed_debits` on debit-normal platform accounts, and no flag on `plat:clearing`, which may go either way.                                                                                                                                                                          |
+| The normal side of an account                                                               | Not stored. The app reads a balance as credits minus debits, or the reverse, from `accountDefinition()`.                                                                                                                                                                                                                                                                                      |
+| A journal                                                                                   | A linked chain of transfers, one per pair of a debit and a credit. Every posting template already pairs up this way. A conversion or a trade, with legs in two assets, is one chain across two ledgers.                                                                                                                                                                                       |
+| `kind` and `reference`                                                                      | `code` and `user_data_128`. Memos stay in Postgres. References that are not a UUID today, in `src/server/db/persona-fund.ts`, the test helpers and the ledger tests, change to one.                                                                                                                                                                                                           |
+| `uniq_hash` and the unique `(kind, reference)`                                              | Transfer ids chosen before the first attempt and stored in Postgres with the step: one id from `id()` for each transfer in the step's chain. A chain sent again answers as above, and the adapter reads that answer as a replay. TigerBeetle has no unique key on `code` and `user_data_128`, so one journal per event is kept by a unique constraint on the Postgres rows that hold the ids. |
+| A revert journal                                                                            | Correcting transfers with debit and credit swapped, with ids of their own, chosen and stored the same way. Checking that the original was posted becomes a lookup first, and one reversal per journal is kept by a unique constraint in Postgres.                                                                                                                                             |
+| Journals posted together: `mintAccepted`, a fill with its `trade.settled`, a set of reverts | One linked chain.                                                                                                                                                                                                                                                                                                                                                                             |
+| The `locked` bucket                                                                         | An account of its own, as today. A pending transfer fits a lock that is spent at once, such as a withdrawal or a conversion. It does not fit an order's lock, which many fills spend.                                                                                                                                                                                                         |
+| The `pending` bucket                                                                        | An account of its own. It means money on its way, not TigerBeetle's pending amount.                                                                                                                                                                                                                                                                                                           |
+| Append-only triggers, the balance cache, `health()`                                         | Built in: each account keeps its own totals, only transfers change them, and records cannot be edited. A reconciliation with Postgres takes the place of `health()`.                                                                                                                                                                                                                          |
+| Locking hot balance rows in a fixed order                                                   | Not needed.                                                                                                                                                                                                                                                                                                                                                                                   |
 
 ## Keeping Postgres and TigerBeetle consistent
 
@@ -111,19 +114,22 @@ changes in seven ways.
 
 - **Ids chosen with the intent.** Every transfer id is chosen before the
   first attempt and stored in Postgres with the record or the step it
-  belongs to, so a retry reads it back instead of making a new one,
-  the way provider keys are fixed today
-  ([ADR 0011](adr/0011-mock-providers-by-default.md)). The ids come
-  from `id()`, so they increase over time; the one exception is a lock
-  taken in the request, below. Ids that are random today,
-  such as `order_fills.id` and the ids of transfers, orders and
-  conversions, are chosen the same way, or a retry posts twice.
+  belongs to, so every retry sends the same id. Provider keys reach the
+  same end today by being derived from the record and the step
+  ([ADR 0011](adr/0011-mock-providers-by-default.md)). Ledger ids are
+  stored instead, because they come from `id()`, one for each transfer,
+  so they increase over time. The one exception is a lock taken in the
+  request, below. A record that today is created in the same commit as
+  its journals, such as a fill, is committed first with its transfer
+  ids, as the intent, or a retry posts twice.
 - **Accounts first.** TigerBeetle refuses a transfer to an account that
   does not exist (`debit_account_not_found`, `credit_account_not_found`),
-  and that refusal is transient, so the transfer's id is spent. Create
-  each account when its customer or asset is set up, or in a
-  `create_accounts` request sent just before the transfers. Sending an
-  account again answers `exists`, which is harmless here.
+  and that refusal is transient, so the transfer's id is spent. Choose
+  and store each account's id in the account map first, then create the
+  account when its customer or asset is set up, or in a
+  `create_accounts` request sent just before the transfers. Since the
+  id is stored, sending the account again answers `exists`, which is
+  harmless here.
 - **Intent, then ledger, then state.** In a handler the intent is
   already in Postgres: the record and its outbox event. The handler
   posts the step's chain to TigerBeetle, then commits the new state,
@@ -138,39 +144,47 @@ changes in seven ways.
 - **Locks taken in the request.** A withdrawal, an order and a
   conversion lock money in the request today, so a refusal answers 409
   at once. To keep that, the request posts the lock to TigerBeetle
-  before its Postgres commit, with an id from the customer, the
-  idempotency key and the attempt. That id is derived rather than taken
-  from `id()`, because nothing in Postgres holds it yet when the client
-  sends the request again. If the commit then fails, the lock has no
-  record. A lock that is spent at once can be a pending transfer
-  with a timeout, posted by the handler; if it is never posted it
-  expires and the money comes back. The handler may run late:
-  background work runs at least every 15 minutes, the outbox retries a
-  failing handler for one to two hours, and a dead event waits for a
-  person. So the timeout covers the retry window, and the handler
-  answers `pending_transfer_expired` by locking again under a new
-  attempt, parking the record if that is refused. An order's lock is a
+  before its Postgres commit, with an id derived from the customer and
+  the idempotency key. That id is derived rather than taken from
+  `id()`, because nothing in Postgres holds it yet when the client sends
+  the request again. A refused lock spends that id. Today the client
+  keeps its key after a refusal and may send the same request again, so
+  when a lock answers `id_already_failed`, the request answers 409
+  `IDEMPOTENCY_CONFLICT`: the client then drops the key, and the next
+  submit goes through under a new one. If the commit fails after the
+  lock is written, the lock has no record. A lock that is spent at once
+  can be a pending transfer with a timeout, posted by the handler; if it
+  is never posted it expires and the money comes back. The handler may
+  run late: the outbox retries a failing handler over one to two hours
+  of waits by default ([ADR 0006](adr/0006-postgres-outbox.md)), longer
+  when only a schedule wakes it
+  ([ADR 0007](adr/0007-background-work-on-serverless.md)), and a dead
+  event waits for a person. So the timeout is set past the retry window
+  of whatever runs the handlers, and the handler answers
+  `pending_transfer_expired` by locking again under new ids, parking
+  the record if that is refused. An order's lock is a
   move between bucket accounts, and the reconciliation releases one
   whose record does not exist.
-- **Attempts in ids.** A step that can run again after a refusal, such
-  as an unparked late return, needs the attempt number in its ids,
-  because a refused id answers `id_already_failed` for good.
+- **New ids for a new attempt.** A step that can run again after a
+  refusal, such as an unparked late return, gets new ids, chosen and
+  stored for that attempt, because a refused id answers
+  `id_already_failed` for good.
 - **Reconciliation.** A sweeper reads TigerBeetle's transfers by time
   range, compares them with the records in Postgres, and reports or
   releases what has no partner.
 
 The new failure cases, and what handles each:
 
-| Case                                                 | Handled by                                                                                                                                                                                      |
-| ---------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Money locked in TigerBeetle, the request rolled back | The pending transfer expiring, or the reconciliation                                                                                                                                            |
-| The ledger moved, the Postgres state not committed   | The outbox retrying, with `exists` on the first transfer read as a replay. Behind a dead event it waits for a requeue, and balances read from TigerBeetle run ahead of the record meanwhile.    |
-| A retry under a new random id                        | Ids chosen before the first attempt and stored with the intent                                                                                                                                  |
-| A transfer to an account not created yet             | Accounts created first                                                                                                                                                                          |
-| A pending lock expired before the handler ran        | A timeout that covers the retry window, and the handler locking again                                                                                                                           |
-| `id_already_failed` on a retry after a refusal       | Attempt numbers in ids                                                                                                                                                                          |
-| TigerBeetle unreachable, or a request with no answer | Requests answering 503, handlers retrying with backoff, and an unknown outcome settled by sending the same ids again through a new client, because a client has one request in flight at a time |
-| The client's session evicted                         | A new client sending the same ids again                                                                                                                                                         |
+| Case                                                 | Handled by                                                                                                                                                                                                                |
+| ---------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Money locked in TigerBeetle, the request rolled back | The pending transfer expiring, or the reconciliation                                                                                                                                                                      |
+| The ledger moved, the Postgres state not committed   | The outbox retrying, with `exists` on the first transfer read as a replay. Behind a dead event it waits for a requeue, and balances read from TigerBeetle run ahead of the record meanwhile.                              |
+| A retry under a new random id                        | Ids chosen before the first attempt and stored with the intent                                                                                                                                                            |
+| A transfer to an account not created yet             | Accounts created first                                                                                                                                                                                                    |
+| A pending lock expired before the handler ran        | A timeout that covers the retry window, and the handler locking again                                                                                                                                                     |
+| `id_already_failed` on a retry after a refusal       | New ids stored for each attempt, and in a request, 409 `IDEMPOTENCY_CONFLICT` so the client uses a new key                                                                                                                |
+| TigerBeetle unreachable, or a request with no answer | Requests answering 503, handlers retrying with backoff, and an unknown outcome settled by closing the stuck client and sending the same ids again through a new one, because a client has one request in flight at a time |
+| The client's session evicted                         | A new client sending the same ids again                                                                                                                                                                                   |
 
 ## What TigerBeetle needs to run
 
@@ -196,7 +210,8 @@ The new failure cases, and what handles each:
   answer. Put a deadline around each call, as this starter does for
   providers. A session has at most one request in flight, so after a
   deadline a retry on the same client waits behind the one with no
-  answer: settle it through a new client.
+  answer. Close that client, since it keeps retrying and holding a
+  session until it is closed, and settle the outcome through a new one.
 - **Containers with care.** The docs do not recommend Docker and suggest
   running the binary directly. In a container it needs `io_uring`
   allowed (`seccomp=unconfined` on Docker 25 and later), and it may
@@ -211,8 +226,8 @@ The new failure cases, and what handles each:
   addressed every issue it found except the client's indefinite
   retries.
 - **Hosting.** TigerBeetle runs a managed cloud service. Plans start at
-  $2,048 a month per cluster on an annual subscription, and each starts
-  with a kickoff call.
+  $2,048 a month per cluster on an annual subscription, and signing up
+  starts with a call with their team.
 
 ## What changes in this code
 
@@ -236,15 +251,20 @@ team that chooses TigerBeetle makes.
   point and post them once", in `src/server/transfers`,
   `src/server/orders`, `src/server/conversions`,
   `src/server/db/persona-fund.ts` and the test helpers.
-- **Ids.** Transfer ids chosen with the intent and stored, and fixed ids
-  for fills, transfers, orders and conversions, with migrations.
+- **Ids.** Transfer ids chosen with the intent and stored, unique
+  constraints that keep one journal per event and one reversal per
+  journal, and the account map, with migrations.
 - **Operations.** A reconciliation sweeper, and runbook sections for
   TigerBeetle being unreachable, orphaned locks, an expired lock, a
   ledger ahead of its record, an evicted session, and reading the
   ledger without SQL.
-- **Tests.** Today's ledger integration tests become contract tests,
-  like `test/contracts/auth-adapter.ts`, and both adapters run them
-  and the random run against `createBook()`. TigerBeetle has no
+- **Tests.** The ledger tests that describe behaviour, not Postgres
+  itself, become contract tests like `test/contracts/auth-adapter.ts`,
+  with journals that carry their transfer ids and UUID references. Both
+  adapters run them and the random run against `createBook()`. The
+  tests of the database on its own (its checks, its triggers, the
+  transaction around a post) stay with the Postgres adapter. TigerBeetle
+  has no
   template databases to clone, so its tests share one container, with
   a ledger offset per test file.
 

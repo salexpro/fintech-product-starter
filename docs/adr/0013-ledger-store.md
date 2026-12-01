@@ -110,10 +110,13 @@ The demo is in the second group.
   first transfer, and the journals of each commit point posted once. The
   Postgres adapter keeps writing inside the caller's transaction, so a
   Postgres app keeps the one-transaction guarantee.
-- In that milestone, today's ledger integration tests become contract
-  tests, like `test/contracts/auth-adapter.ts`, and both adapters run
-  them and the random run against `createBook()`, the TigerBeetle one in
-  a CI job of its own against a TigerBeetle container.
+- In that milestone, the ledger tests that describe behaviour, not
+  Postgres itself, become contract tests like
+  `test/contracts/auth-adapter.ts`. Both adapters run them and the
+  random run against `createBook()`, the TigerBeetle one in a CI job of
+  its own against a TigerBeetle container. One journal per event and
+  one reversal per journal stay unique constraints in Postgres, since
+  TigerBeetle's only unique key is the transfer id.
 - The setting cannot change under a running app. The milestone records
   the chosen store in the database the first time the app starts, and
   the app refuses to start if the setting later disagrees.
