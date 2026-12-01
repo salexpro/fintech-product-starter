@@ -1,5 +1,6 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import {
+  act,
   configure,
   render,
   screen,
@@ -110,8 +111,12 @@ function setup({
   })
   client.setQueryData(meQueryKey, viewer)
 
+  // Moves the record on, as a refetch behind the screen does
+  let reload: (next: Parked) => void = () => {}
+
   function Screen() {
     const [record, setRecord] = useState(RECORD)
+    reload = setRecord
     const closed = record.state !== 'parked' ? NOT_PARKED : undefined
     return (
       <>
@@ -167,7 +172,12 @@ function setup({
       </LiveRegion>
     </QueryClientProvider>
   )
-  return { retry, fail, refetch }
+  return {
+    retry,
+    fail,
+    refetch,
+    reload: (next: Parked) => act(() => reload(next)),
+  }
 }
 
 const retryButton = () => screen.getByRole('button', { name: 'Retry' })
@@ -406,6 +416,39 @@ describe('OpsAction: a stale copy', () => {
     expect(refetch).toHaveBeenCalledOnce()
     expect(fail).toHaveBeenCalledOnce()
     await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull())
+  })
+})
+
+describe('OpsAction: a copy that moves on behind the dialog', () => {
+  it('sends the version the dialog was opened on, so the server can say it is stale', async () => {
+    // The server is at version 4 once the screen has loaded it again
+    const fail = vi.fn(async (body: unknown) => {
+      const { expectedVersion } = body as { expectedVersion: number }
+      if (expectedVersion !== 4) {
+        throw problem(409, 'STALE_RECORD', 'This changed since you loaded it.')
+      }
+      return { ...RECORD, version: 5, state: 'failed' as const }
+    })
+    const { reload } = setup({ fail })
+
+    await userEvent.click(failButton())
+    const dialog = await screen.findByRole('dialog')
+    await userEvent.click(
+      within(dialog).getByRole('combobox', { name: /What the bank said/ })
+    )
+    await userEvent.click(
+      await screen.findByRole('option', { name: 'The bank sent it back' })
+    )
+    // A refetch on window focus brings version 4 while the dialog is open
+    reload({ ...RECORD, version: 4 })
+    await userEvent.click(within(dialog).getByRole('button', { name: 'Fail' }))
+
+    expect(await screen.findByText(STALE_COPY_MESSAGE)).toBeVisible()
+    expect(vi.mocked(fail).mock.calls[0][0]).toEqual({
+      expectedVersion: 3,
+      note: 'PROVIDER_RETURNED',
+    })
+    expect(fail).toHaveBeenCalledOnce()
   })
 })
 
