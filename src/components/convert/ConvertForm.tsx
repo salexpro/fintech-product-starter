@@ -1,7 +1,7 @@
 'use client'
 
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { useId, useState, type FormEvent } from 'react'
+import { useId, useRef, useState, type FormEvent } from 'react'
 
 import {
   AmountDisplay,
@@ -15,7 +15,9 @@ import {
   TabsContent,
   TabsList,
   TabsTrigger,
+  firstInvalidField,
   useAnnounce,
+  useFocusAfter,
   type PasteRefusal,
 } from '@acme/ui'
 import { ActionGate } from '~components/auth/ActionGate'
@@ -82,6 +84,8 @@ export function ConvertForm({
   // Why the last paste was refused, until the next change
   const [refused, setRefused] = useState<string | null>(null)
   const announce = useAnnounce()
+  const form = useRef<HTMLFormElement>(null)
+  const focusAfter = useFocusAfter()
 
   const create = useMutation({
     ...writePolicy('createConversion'),
@@ -115,6 +119,10 @@ export function ConvertForm({
         error.code === CONVERSION_ERROR_CODES.insufficient_funds
       ) {
         void queryClient.invalidateQueries({ queryKey: balancesQueryKey })
+      }
+      // A field the server refused takes focus, and reads its error
+      if (isApiError(error) && Object.keys(error.fieldErrors).length > 0) {
+        focusAfter(() => firstInvalidField(form.current))
       }
     },
   })
@@ -246,7 +254,12 @@ export function ConvertForm({
 
   return (
     <Card>
-      <form noValidate onSubmit={submit} className="flex flex-col gap-5">
+      <form
+        ref={form}
+        noValidate
+        onSubmit={submit}
+        className="flex flex-col gap-5"
+      >
         <Tabs
           value={values.direction}
           onValueChange={(direction) =>

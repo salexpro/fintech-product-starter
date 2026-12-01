@@ -263,6 +263,34 @@ describe('ConvertForm', () => {
     expect(posts()).toHaveLength(1)
   })
 
+  it('moves focus to the field the server refused, with its error', async () => {
+    fetchMock.mockImplementation(async (request) =>
+      (request as Request).method !== 'POST'
+        ? never()
+        : new Response(
+            JSON.stringify({
+              type: 'about:blank',
+              title: 'Unprocessable Content',
+              status: 422,
+              code: 'VALIDATION_FAILED',
+              detail: 'Some fields are not right.',
+              errors: [{ path: 'amount', message: 'Whole cents only' }],
+            }),
+            {
+              status: 422,
+              headers: { 'content-type': 'application/problem+json' },
+            }
+          )
+    )
+    renderForm()
+    await userEvent.type(amount(), '40')
+    await userEvent.click(button())
+    await waitFor(() => expect(amount()).toHaveFocus())
+    expect(amount()).toHaveAccessibleDescription(
+      expect.stringContaining('Whole cents only')
+    )
+  })
+
   it('makes one conversion for two clicks in one tick', async () => {
     const onCreated = vi.fn()
     let created = 0

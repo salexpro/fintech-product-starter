@@ -1,7 +1,7 @@
 'use client'
 
 import { useQuery, useQueryClient } from '@tanstack/react-query'
-import { useEffect, useRef } from 'react'
+import { useEffect, useRef, type RefObject } from 'react'
 
 import {
   AmountDisplay,
@@ -15,6 +15,7 @@ import {
   Skeleton,
   StatusPill,
   Timeline,
+  useFocusAfter,
   type StatusPillStatus,
   type TimelineStep,
 } from '@acme/ui'
@@ -75,9 +76,12 @@ export function conversionSteps(
 export function ConversionSummary({
   conversion,
   timeline,
+  headingRef,
 }: {
   conversion: ApiConversion
   timeline: ApiTimelineEntry[]
+  /** Takes focus with tabIndex -1, after the conversion was just made. */
+  headingRef?: RefObject<HTMLHeadingElement | null>
 }) {
   const pill = conversionPill(conversion.displayState)
   const mint = conversion.direction === 'mint'
@@ -103,7 +107,14 @@ export function ConversionSummary({
     <Card>
       <CardHeader>
         <div className="flex flex-wrap items-center justify-between gap-3">
-          <CardTitle as="h2">{conversionTitle(conversion)}</CardTitle>
+          <CardTitle
+            as="h2"
+            ref={headingRef}
+            tabIndex={-1}
+            className="outline-none"
+          >
+            {conversionTitle(conversion)}
+          </CardTitle>
           <StatusPill status={pill.status} label={pill.label} />
         </div>
         <CardDescription>
@@ -141,9 +152,24 @@ export function ConversionSummary({
  * One conversion, asked for again until it is final. When it ends the
  * balances are loaded again, because the ledger has moved.
  */
-export function ConversionStatus({ conversionId }: { conversionId: string }) {
+export function ConversionStatus({
+  conversionId,
+  focusOnLoad = false,
+}: {
+  conversionId: string
+  /**
+   * Move focus to it once it has loaded: it was just made, and the form
+   * that made it no longer has a control to keep focus on.
+   */
+  focusOnLoad?: boolean
+}) {
   const queryClient = useQueryClient()
   const conversion = useQuery(conversionQueryOptions(conversionId))
+  const heading = useRef<HTMLHeadingElement>(null)
+  const focusAfter = useFocusAfter()
+  useEffect(() => {
+    if (focusOnLoad) focusAfter(heading)
+  }, [focusOnLoad, focusAfter])
   const state = conversion.data?.conversion.state
   const final = state !== undefined && isConversionFinal(state)
 
@@ -174,7 +200,9 @@ export function ConversionStatus({ conversionId }: { conversionId: string }) {
       }}
     >
       <StaleNotice show={conversion.isError && conversion.data !== undefined} />
-      {conversion.data && <ConversionSummary {...conversion.data} />}
+      {conversion.data && (
+        <ConversionSummary {...conversion.data} headingRef={heading} />
+      )}
     </ContentState>
   )
 }

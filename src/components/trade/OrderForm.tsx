@@ -2,7 +2,7 @@
 
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { useRouter } from 'next/navigation'
-import { useState, type FormEvent } from 'react'
+import { useRef, useState, type FormEvent } from 'react'
 
 import {
   AmountDisplay,
@@ -17,7 +17,9 @@ import {
   TabsContent,
   TabsList,
   TabsTrigger,
+  firstInvalidField,
   useAnnounce,
+  useFocusAfter,
   type PasteRefusal,
 } from '@acme/ui'
 import { ActionGate } from '~components/auth/ActionGate'
@@ -111,6 +113,8 @@ export function OrderForm({ symbol }: { symbol: InstrumentSymbol }) {
     message: string
   } | null>(null)
   const announce = useAnnounce()
+  const form = useRef<HTMLFormElement>(null)
+  const focusAfter = useFocusAfter()
   const [keys] = useState(() => createIdempotencyKeys<PlaceOrderBody>())
   // Two clicks in one frame send one order (X10)
   const { guard, inFlight } = useSubmitGuard()
@@ -141,6 +145,10 @@ export function OrderForm({ symbol }: { symbol: InstrumentSymbol }) {
     onError: (error) => {
       if (isApiError(error) && BALANCE_CHANGED.has(error.code)) {
         void queryClient.invalidateQueries({ queryKey: balancesQueryKey })
+      }
+      // A field the server refused takes focus, and reads its error
+      if (isApiError(error) && Object.keys(error.fieldErrors).length > 0) {
+        focusAfter(() => firstInvalidField(form.current))
       }
     },
   })
@@ -301,7 +309,12 @@ export function OrderForm({ symbol }: { symbol: InstrumentSymbol }) {
 
   return (
     <Card>
-      <form noValidate onSubmit={submit} className="flex flex-col gap-5">
+      <form
+        ref={form}
+        noValidate
+        onSubmit={submit}
+        className="flex flex-col gap-5"
+      >
         <Tabs
           value={values.side}
           onValueChange={(side) => change({ side: side as OrderSide })}

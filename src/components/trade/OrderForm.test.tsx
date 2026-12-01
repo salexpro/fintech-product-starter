@@ -350,6 +350,39 @@ describe('OrderForm', () => {
     }
   )
 
+  it('moves focus to the field the server refused, with its error', async () => {
+    fetchMock.mockImplementation(async (request) =>
+      (request as Request).method !== 'POST'
+        ? never()
+        : new Response(
+            JSON.stringify({
+              type: 'about:blank',
+              title: 'Unprocessable Content',
+              status: 422,
+              code: 'VALIDATION_FAILED',
+              detail: 'Some fields are not right.',
+              errors: [
+                {
+                  path: 'quantity',
+                  message: 'The largest order is 1000 shares',
+                },
+              ],
+            }),
+            {
+              status: 422,
+              headers: { 'content-type': 'application/problem+json' },
+            }
+          )
+    )
+    renderForm()
+    await userEvent.type(sharesField(), '2')
+    await userEvent.click(button())
+    await waitFor(() => expect(sharesField()).toHaveFocus())
+    expect(sharesField()).toHaveAccessibleDescription(
+      expect.stringContaining('The largest order is 1000 shares')
+    )
+  })
+
   it('places one order for two clicks in one tick', async () => {
     let created = 0
     fetchMock.mockImplementation(async (request) => {

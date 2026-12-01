@@ -3,7 +3,7 @@
 import { useInfiniteQuery } from '@tanstack/react-query'
 import { ChevronRight, ReceiptText } from 'lucide-react'
 import Link from 'next/link'
-import { useState } from 'react'
+import { useRef, useState } from 'react'
 
 import {
   AmountDisplay,
@@ -16,6 +16,7 @@ import {
   TabsContent,
   TabsList,
   TabsTrigger,
+  useFocusAfter,
 } from '@acme/ui'
 import { SHARE_SCALE } from '~domain/money/assets'
 import { errorMessage } from '~lib/api/errors'
@@ -56,6 +57,17 @@ export function OrdersList() {
   const [filter, setFilter] = useState<Filter>('all')
   const orders = useInfiniteQuery(ordersListQueryOptions(filter))
   const rows = orders.data?.pages.flatMap((page) => page.orders) ?? []
+  const list = useRef<HTMLUListElement>(null)
+  const focusAfter = useFocusAfter()
+
+  // On the last page Show more goes away: focus the first order it added
+  const showMore = () => {
+    const first = rows.length
+    void orders.fetchNextPage().then((result) => {
+      if (result.hasNextPage) return
+      focusAfter(() => list.current?.querySelectorAll('a')[first] ?? null)
+    })
+  }
 
   return (
     <div className="flex flex-col">
@@ -108,7 +120,7 @@ export function OrdersList() {
                   description: EMPTY_COPY[filter],
                 }}
               >
-                <ul>
+                <ul ref={list}>
                   {rows.map((order, index) => {
                     const pill = orderPill(order.displayState)
                     return (
@@ -153,7 +165,7 @@ export function OrdersList() {
                       variant="ghost"
                       fullWidth
                       loading={orders.isFetchingNextPage}
-                      onClick={() => void orders.fetchNextPage()}
+                      onClick={showMore}
                     >
                       Show more
                     </Button>

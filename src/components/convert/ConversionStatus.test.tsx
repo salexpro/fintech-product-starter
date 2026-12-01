@@ -1,5 +1,5 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
-import { act, render, screen, within } from '@testing-library/react'
+import { act, render, screen, waitFor, within } from '@testing-library/react'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 
 import { balancesQueryKey } from '~components/balances/balances-query'
@@ -174,6 +174,28 @@ describe('the status of a conversion', () => {
       screen.getByRole('heading', { name: 'Dollars to ACUSD' })
     ).toBeVisible()
     expect(screen.queryByText('The conversion did not load')).toBeNull()
+  })
+
+  it('takes focus once it has loaded, when it was just made', async () => {
+    fetchMock.mockImplementation(
+      async () =>
+        new Response(
+          JSON.stringify({ conversion: conversion(), timeline: [requested] }),
+          { status: 200, headers: { 'content-type': 'application/json' } }
+        )
+    )
+    const client = new QueryClient({
+      defaultOptions: { queries: { retry: false } },
+    })
+    render(
+      <QueryClientProvider client={client}>
+        <ConversionStatus conversionId={ID} focusOnLoad />
+      </QueryClientProvider>
+    )
+    const heading = await screen.findByRole('heading', {
+      name: 'Dollars to ACUSD',
+    })
+    await waitFor(() => expect(document.activeElement).toBe(heading))
   })
 
   it('says what one that went through gave and got, in the past', () => {

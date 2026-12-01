@@ -3,6 +3,7 @@ import { act, render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 
+import { LiveRegion } from '@acme/ui'
 import { balancesQueryKey } from '~components/balances/balances-query'
 import {
   ORDER_DISPLAY_LABELS,
@@ -75,11 +76,14 @@ const fill: ApiOrderFill = {
   executedAt: '2026-03-01T10:00:20.000Z',
 }
 
-function renderDetail(data: {
-  order: ApiOrder
-  fills?: ApiOrderFill[]
-  timeline?: ApiTimelineEntry[]
-}) {
+function renderDetail(
+  data: {
+    order: ApiOrder
+    fills?: ApiOrderFill[]
+    timeline?: ApiTimelineEntry[]
+  },
+  options: { withLiveRegion?: boolean } = {}
+) {
   const client = new QueryClient({
     defaultOptions: { queries: { retry: false, staleTime: Infinity } },
   })
@@ -89,9 +93,10 @@ function renderDetail(data: {
     ...data,
   })
   const invalidate = vi.spyOn(client, 'invalidateQueries')
+  const detail = <OrderDetail orderId={ORDER_ID} />
   const view = render(
     <QueryClientProvider client={client}>
-      <OrderDetail orderId={ORDER_ID} />
+      {options.withLiveRegion ? <LiveRegion>{detail}</LiveRegion> : detail}
     </QueryClientProvider>
   )
   return { ...view, client, invalidate }
@@ -258,6 +263,47 @@ describe('OrderDetail', () => {
     ).toBeVisible()
     expect(screen.getByRole('heading', { name: 'Buy ACME' })).toBeVisible()
     expect(screen.queryByText('The order did not load')).toBeNull()
+  })
+
+  it('moves focus to the order after a cancel, and says what happened', async () => {
+    // The order is open until the server has the cancel
+    let asked = false
+    const answer = (body: unknown, status: number) =>
+      new Response(JSON.stringify(body), {
+        status,
+        headers: { 'content-type': 'application/json' },
+      })
+    fetchMock.mockImplementation(async (request) => {
+      const cancelling = order({
+        displayState: 'cancelling',
+        cancelRequested: true,
+      })
+      if ((request as Request).method === 'POST') {
+        asked = true
+        return answer({ order: cancelling }, 202)
+      }
+      return answer(
+        {
+          order: asked ? cancelling : order(),
+          fills: [],
+          timeline: [placedStep, sentStep],
+        },
+        200
+      )
+    })
+    renderDetail({ order: order() }, { withLiveRegion: true })
+    await userEvent.click(screen.getByRole('button', { name: 'Cancel order' }))
+    await waitFor(() =>
+      expect(screen.queryByRole('button', { name: 'Cancel order' })).toBeNull()
+    )
+    await waitFor(() =>
+      expect(document.activeElement).toBe(
+        screen.getByRole('heading', { name: 'Buy ACME' })
+      )
+    )
+    expect(screen.getByRole('status')).toHaveTextContent(
+      'Asked to cancel. The broker may still fill some of it first.'
+    )
   })
 
   it('asks to cancel, and shows only what the server answers', async () => {

@@ -89,6 +89,8 @@ export function ConvertPanel({
 }) {
   const router = useRouter()
   const [selected, setSelected] = useState(initialConversionId)
+  // The one just made from the form takes focus once it has loaded
+  const [made, setMade] = useState<string | null>(null)
 
   const select = (conversionId: string) => {
     setSelected(conversionId)
@@ -97,8 +99,19 @@ export function ConvertPanel({
 
   return (
     <div className="flex flex-col gap-4">
-      <ConvertForm onCreated={(conversion) => select(conversion.id)} />
-      {selected && <ConversionStatus key={selected} conversionId={selected} />}
+      <ConvertForm
+        onCreated={(conversion) => {
+          setMade(conversion.id)
+          select(conversion.id)
+        }}
+      />
+      {selected && (
+        <ConversionStatus
+          key={selected}
+          conversionId={selected}
+          focusOnLoad={selected === made}
+        />
+      )}
       <RecentConversions selected={selected} onSelect={select} />
     </div>
   )

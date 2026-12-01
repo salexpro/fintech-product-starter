@@ -16,6 +16,8 @@ import {
   Skeleton,
   StatusPill,
   Timeline,
+  useAnnounce,
+  useFocusAfter,
   type TimelineStep,
 } from '@acme/ui'
 import { balancesQueryKey } from '~components/balances/balances-query'
@@ -121,7 +123,14 @@ function Fills({ fills, symbol }: { fills: ApiOrderFill[]; symbol: string }) {
 }
 
 /** Asks to stop the order. The result is whatever the server answers. */
-function CancelButton({ order }: { order: ApiOrder }) {
+function CancelButton({
+  order,
+  onCancelled,
+}: {
+  order: ApiOrder
+  /** Once the server has the request. */
+  onCancelled: () => void
+}) {
   const queryClient = useQueryClient()
   const [keys] = useState(() => createIdempotencyKeys<{ orderId: string }>())
   const { guard, inFlight } = useSubmitGuard()
@@ -138,10 +147,12 @@ function CancelButton({ order }: { order: ApiOrder }) {
           return data
         },
       }),
-    onSuccess: () =>
-      queryClient.invalidateQueries({
+    onSuccess: () => {
+      onCancelled()
+      return queryClient.invalidateQueries({
         queryKey: orderQueryOptions(order.id).queryKey,
-      }),
+      })
+    },
   })
 
   return (
@@ -177,12 +188,28 @@ export function OrderSummary({
 }) {
   const pill = orderPill(order.displayState)
   const open = order.group === 'open'
+  // The cancel button goes once the server has the request: focus moves
+  // to the order's heading, and the screen says what happened
+  const heading = useRef<HTMLHeadingElement>(null)
+  const focusAfter = useFocusAfter()
+  const announce = useAnnounce()
+  const cancelled = () => {
+    announce('Asked to cancel. The broker may still fill some of it first.')
+    focusAfter(heading)
+  }
   return (
     <div className="flex flex-col gap-4">
       <Card>
         <CardHeader>
           <div className="flex flex-wrap items-center justify-between gap-3">
-            <CardTitle as="h2">{orderTitle(order)}</CardTitle>
+            <CardTitle
+              as="h2"
+              ref={heading}
+              tabIndex={-1}
+              className="outline-none"
+            >
+              {orderTitle(order)}
+            </CardTitle>
             <StatusPill status={pill.status} label={pill.label} />
           </div>
           <CardDescription>{orderStatusText(order)}</CardDescription>
@@ -239,7 +266,7 @@ export function OrderSummary({
         </InfoList>
         {open && !order.cancelRequested && (
           <div className="mt-4">
-            <CancelButton order={order} />
+            <CancelButton order={order} onCancelled={cancelled} />
           </div>
         )}
       </Card>
