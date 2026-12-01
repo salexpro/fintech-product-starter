@@ -20,6 +20,7 @@ import {
   customerRequiredProblem,
   decimalAmountSchema,
   ineligibleProblems,
+  pageLimit,
   timelineEntrySchema,
   versionSchema,
 } from './shared'
@@ -152,7 +153,7 @@ export const listConversionsContract = defineContract({
       cursor: z.string().min(1).max(200).optional().meta({
         description: 'The `nextCursor` of the page before.',
       }),
-      limit: z.coerce.number().int().min(1).max(100).default(20).meta({
+      limit: pageLimit({ max: 100, fallback: 20 }).meta({
         description: 'Conversions per page, up to 100. 20 by default.',
       }),
     }),

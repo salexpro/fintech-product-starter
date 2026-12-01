@@ -23,6 +23,7 @@ import {
   decimalAmountSchema,
   expectedVersionSchema,
   staleRecordProblem,
+  pageLimit,
   timelineEntrySchema,
   versionSchema,
 } from './shared'
@@ -195,7 +196,7 @@ export const listHoldsContract = defineContract({
       cursor: z.string().min(1).max(200).optional().meta({
         description: 'The `nextCursor` of the page before, for the same state.',
       }),
-      limit: z.coerce.number().int().min(1).max(100).optional().meta({
+      limit: pageLimit({ max: 100 }).meta({
         description: 'Holds per page, 25 by default.',
       }),
     }),
