@@ -420,6 +420,36 @@ export async function pollOrder(tx: Tx, event: OutboxEvent): Promise<void> {
 }
 
 /**
+ * Asks the broker to cancel an order it holds, and takes in its answer
+ * (applyBrokerOrder). Pass the order locked.
+ *
+ * The key is `order-cancel:<orderId>` (providerKey), whoever asks: the
+ * customer's cancel, the end of a market order's time, or a person in
+ * ops once polling has stopped. The broker takes one cancel per order,
+ * however many ask and however often. A fill that came first stands:
+ * the order may end filled, or cancelled with a part filled. An answer
+ * that still says the order is open ends nothing.
+ *
+ * `cancelReason` is the reason for a cancel the customer did not ask
+ * for, when the broker gives none of ours.
+ */
+export async function cancelAtBroker(
+  tx: Tx,
+  order: Order,
+  options: { cancelReason?: OrderReason } = {}
+): Promise<void> {
+  if (!order.providerRef || !isAtBroker(order.state)) {
+    throw new Error(`Order ${order.id} is not at the broker yet`)
+  }
+  const report = await brokerProvider.get().cancelOrder({
+    ref: order.providerRef,
+    key: providerKey('order-cancel', order.id),
+    now: getRouteRuntime().now(),
+  })
+  await applyBrokerOrder(tx, order, report, options)
+}
+
+/**
  * `order.cancel_requested`: asks the broker to stop the order, and
  * takes in its answer. A fill can come first, and then stands: the
  * order may end filled, or cancelled with a part filled.
@@ -437,15 +467,7 @@ export async function cancelOrderAtBroker(
   if (!order || order.cancelRequestedAt === null || isOrderFinal(order.state)) {
     return
   }
-  if (!order.providerRef || !isAtBroker(order.state)) {
-    throw new Error(`Order ${order.id} is not at the broker yet`)
-  }
-  const report = await brokerProvider.get().cancelOrder({
-    ref: order.providerRef,
-    key: providerKey('order-cancel', order.id),
-    now: getRouteRuntime().now(),
-  })
-  await applyBrokerOrder(tx, order, report)
+  await cancelAtBroker(tx, order)
 }
 
 /**
@@ -463,12 +485,7 @@ export async function endMarketOrder(
 ): Promise<void> {
   const order = await lockOrder(tx, event.aggregateId)
   if (!order || !isAtBroker(order.state) || !order.providerRef) return
-  const report = await brokerProvider.get().cancelOrder({
-    ref: order.providerRef,
-    key: providerKey('order-cancel', order.id),
-    now: getRouteRuntime().now(),
-  })
-  await applyBrokerOrder(tx, order, report, {
+  await cancelAtBroker(tx, order, {
     cancelReason: ORDER_REASONS.market_time_ended,
   })
 }
