@@ -5141,8 +5141,6 @@ export interface operations {
        * @description `CROSS_SITE_REQUEST`: A browser sent this write from another site.
        *
        *     `FORBIDDEN`: The caller's role does not hold the permission.
-       *
-       *     `KYC_OWN_APPLICATION`: The application belongs to the reviewer.
        */
       403: {
         headers: {

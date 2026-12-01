@@ -17,7 +17,10 @@ export const ONBOARDING_ERROR_CODES = {
   info_missing: 'ONBOARDING_INFO_MISSING',
   /** Staff tried to decide an application that is not waiting for a reviewer. */
   not_in_review: 'KYC_APPLICATION_NOT_IN_REVIEW',
-  /** Staff tried to decide their own application. */
+  /**
+   * Staff tried to decide their own application. It goes in the audit
+   * log only: the answer is 404, as for an id that does not exist.
+   */
   own_application: 'KYC_OWN_APPLICATION',
   /** The sandbox check was already finished, or has run out of time. */
   check_not_open: 'KYC_CHECK_NOT_OPEN',

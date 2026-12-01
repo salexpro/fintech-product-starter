@@ -67,6 +67,7 @@ export const AUDIT_ACTIONS = [
   'ledger.journal.posted',
   'ledger.journal.reverted',
   'onboarding.application.decided',
+  'onboarding.application.decision_refused',
   'onboarding.application.saved',
   'onboarding.application.started',
   'onboarding.application.submitted',

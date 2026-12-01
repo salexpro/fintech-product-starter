@@ -406,11 +406,6 @@ export const decideKycApplicationContract = defineContract({
     },
   },
   problems: [
-    {
-      status: 403,
-      code: ONBOARDING_ERROR_CODES.own_application,
-      description: 'The application belongs to the reviewer.',
-    },
     applicationNotFound,
     staleRecordProblem,
     {

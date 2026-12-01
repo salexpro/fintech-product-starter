@@ -4397,7 +4397,7 @@
             }
           },
           "403": {
-            "description": "`CROSS_SITE_REQUEST`: A browser sent this write from another site.\n\n`FORBIDDEN`: The caller's role does not hold the permission.\n\n`KYC_OWN_APPLICATION`: The application belongs to the reviewer.",
+            "description": "`CROSS_SITE_REQUEST`: A browser sent this write from another site.\n\n`FORBIDDEN`: The caller's role does not hold the permission.",
             "content": {
               "application/problem+json": {
                 "schema": {

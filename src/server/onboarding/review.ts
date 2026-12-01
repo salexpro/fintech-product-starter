@@ -88,6 +88,11 @@ export interface DecideInput {
   /** The member of staff who decides. */
   reviewerId: string
   audit: (entry: RouteAuditEntry) => Promise<unknown>
+  /**
+   * Writes an audit row outside the transaction, for a refusal: the row
+   * has to survive the rollback the refusal causes.
+   */
+  auditNow: (entry: RouteAuditEntry) => Promise<unknown>
   requestId: string
   now: Date
 }
@@ -104,11 +109,13 @@ const notFound = () =>
  * staff. The checks, in order:
  *
  * 1. The application is locked, so two reviewers deciding at once
- *    decide one after the other.
- *    The reviewer's roles are read again then: the permission was
- *    checked before the transaction began, and a role taken away while
- *    the request waited for the lock is seen here (403 FORBIDDEN).
- * 2. A reviewer never decides their own application (403).
+ *    decide one after the other. An application of the reviewer's own
+ *    customer record is then 404, as for an id that does not exist and
+ *    as reading it answers, before anything else is said about it. The
+ *    code KYC_OWN_APPLICATION goes in an audit row, never in the answer.
+ * 2. The reviewer's roles are read again: the permission was checked
+ *    before the transaction began, and a role taken away while the
+ *    request waited for the lock is seen here (403 FORBIDDEN).
  * 3. The reviewer saw the version the row has now (409 STALE_RECORD).
  * 4. The application waits for a reviewer (409, a code of its own).
  *
@@ -123,25 +130,30 @@ export async function decideApplication(
     lock: true,
   })
   if (!application) throw notFound()
-  const { permissions } = await accessOf(tx, input.reviewerId)
-  if (!permissions.includes('ops:kyc:decide')) {
-    throw new ApiProblem({
-      status: 403,
-      code: API_ERROR_CODES.forbidden,
-      detail: 'Your role does not allow this.',
-    })
-  }
   const [owner] = await tx
     .select({ userId: customers.userId })
     .from(customers)
     .where(eq(customers.id, application.customerId))
   if (!owner) throw notFound()
 
+  // First of all: the reviewer's own application does not exist to
+  // them. Staff may look at the audit row to see who tried
   if (owner.userId === input.reviewerId) {
+    await input.auditNow({
+      action: 'onboarding.application.decision_refused',
+      entity: { type: 'kyc_application', id: application.id },
+      severity: 'high',
+      after: { reason: ONBOARDING_ERROR_CODES.own_application },
+    })
+    throw notFound()
+  }
+
+  const { permissions } = await accessOf(tx, input.reviewerId)
+  if (!permissions.includes('ops:kyc:decide')) {
     throw new ApiProblem({
       status: 403,
-      code: ONBOARDING_ERROR_CODES.own_application,
-      detail: 'You cannot decide your own application.',
+      code: API_ERROR_CODES.forbidden,
+      detail: 'Your role does not allow this.',
     })
   }
   assertFresh(application.version, input.expectedVersion)

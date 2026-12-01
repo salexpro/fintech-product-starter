@@ -12,6 +12,7 @@ export const POST = defineRoute(decideKycApplicationContract)(async ({
   body,
   db,
   audit,
+  auditNow,
   requestId,
   now,
 }) => {
@@ -26,6 +27,7 @@ export const POST = defineRoute(decideKycApplicationContract)(async ({
     expectedVersion: body.expectedVersion,
     reviewerId: session.user.id,
     audit,
+    auditNow,
     requestId,
     now,
   })

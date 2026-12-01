@@ -444,13 +444,51 @@ describe('POST /api/ops/v1/kyc/applications/{applicationId}/decision', () => {
       })
     ).json()
 
-    const response = await decide(reviewer, view.application!.id, {
+    const applicationId = view.application!.id
+    const response = await decide(reviewer, applicationId, {
       decision: 'approve',
       expectedVersion: detail.application.version,
     })
-    expect(response.status).toBe(403)
-    expect((await problemOf(response)).code).toBe('KYC_OWN_APPLICATION')
+    // As for an id that does not exist, as reading it answers: nothing
+    // says whose application it is or what became of it
+    const missing = await decide(reviewer, crypto.randomUUID(), {
+      decision: 'approve',
+      expectedVersion: 1,
+    })
+    expect(response.status).toBe(404)
+    const problem = await problemOf(response)
+    // The same answer, but for the id of the request
+    expect(problem).toEqual({
+      ...(await problemOf(missing)),
+      requestId: problem.requestId,
+    })
+    expect(problem.code).toBe('NOT_FOUND')
+    expect(JSON.stringify(problem)).not.toMatch(/OWN_APPLICATION|own/i)
     expect((await h.view(reviewer)).status).toBe('with_reviewer')
+
+    // Before anything else: an old version is not told apart either
+    const stale = await decide(reviewer, applicationId, {
+      decision: 'approve',
+      expectedVersion: detail.application.version - 1,
+    })
+    expect(stale.status).toBe(404)
+
+    // The code is kept for staff, in an audit row the rollback leaves
+    const refused = await t.db
+      .select()
+      .from(auditLog)
+      .where(
+        and(
+          eq(auditLog.action, 'onboarding.application.decision_refused'),
+          eq(auditLog.entityId, applicationId)
+        )
+      )
+    expect(refused).toHaveLength(2)
+    expect(refused[0]).toMatchObject({
+      actorId: reviewer.userId,
+      severity: 'high',
+      after: { reason: 'KYC_OWN_APPLICATION' },
+    })
   })
 
   it("looks at the reviewer's roles again once it holds the row", async () => {

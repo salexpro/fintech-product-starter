@@ -227,9 +227,13 @@ screens arrive in v0.5. The API is here:
   The row is locked, and an old copy is refused with `STALE_RECORD`. An
   application that is not in review answers
   `KYC_APPLICATION_NOT_IN_REVIEW`. A reviewer who is also the applicant
-  is refused with `KYC_OWN_APPLICATION`. The reviewer's roles are read
-  again once the row is locked, so a role taken away while the request
-  waited is seen, and the decision answers 403 `FORBIDDEN`.
+  gets 404 `NOT_FOUND`, as for an id that does not exist and as reading
+  it answers, before any other check, so nothing tells them what became
+  of it. The refusal is kept as an audit row,
+  `onboarding.application.decision_refused` with `KYC_OWN_APPLICATION`,
+  never in the answer. The reviewer's roles are read again once the row
+  is locked, so a role taken away while the request waited is seen, and
+  the decision answers 403 `FORBIDDEN`.
 
 ## What the mock does
 
