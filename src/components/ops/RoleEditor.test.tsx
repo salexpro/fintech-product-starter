@@ -49,7 +49,7 @@ describe('RoleEditor', () => {
       screen.getByRole('checkbox', { name: 'Ops admin' })
     ).not.toBeChecked()
     expect(
-      screen.getByRole('button', { name: 'Save the role of Sam Rivera' })
+      screen.getByRole('button', { name: 'Save the roles of Sam Rivera' })
     ).toBeDisabled()
   })
 
@@ -58,7 +58,7 @@ describe('RoleEditor', () => {
     renderEditor(['ops_reviewer', 'auditor'])
     await user.click(screen.getByRole('checkbox', { name: 'Ops admin' }))
     await user.click(
-      screen.getByRole('button', { name: 'Save the role of Sam Rivera' })
+      screen.getByRole('button', { name: 'Save the roles of Sam Rivera' })
     )
 
     await waitFor(() => expect(post).toHaveBeenCalled())
@@ -73,7 +73,7 @@ describe('RoleEditor', () => {
     renderEditor(['ops_reviewer', 'auditor'])
     await user.click(screen.getByRole('checkbox', { name: 'Auditor' }))
     await user.click(
-      screen.getByRole('button', { name: 'Save the role of Sam Rivera' })
+      screen.getByRole('button', { name: 'Save the roles of Sam Rivera' })
     )
     await waitFor(() => expect(post).toHaveBeenCalled())
     expect(
@@ -86,7 +86,7 @@ describe('RoleEditor', () => {
     renderEditor(['auditor'])
     await user.click(screen.getByRole('checkbox', { name: 'Auditor' }))
     await user.click(
-      screen.getByRole('button', { name: 'Save the role of Sam Rivera' })
+      screen.getByRole('button', { name: 'Save the roles of Sam Rivera' })
     )
     await waitFor(() => expect(post).toHaveBeenCalled())
     expect(

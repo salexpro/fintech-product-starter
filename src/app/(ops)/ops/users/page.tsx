@@ -27,8 +27,12 @@ export default async function UsersPage() {
         </Typography>
         <Typography tone="muted">
           {canAssign
-            ? 'Everyone who can sign in, and the role each one holds. Changing a role asks for your authenticator code, and every change is written to the audit log.'
-            : 'Everyone who can sign in, and the role each one holds. Your role can read this list and cannot change it.'}
+            ? 'Everyone who can sign in, and the roles each one holds. Changing roles asks for your authenticator code, and every change is written to the audit log.'
+            : 'Everyone who can sign in, and the roles each one holds. Your roles can read this list and cannot change it.'}
+        </Typography>
+        <Typography tone="muted">
+          Removing the customer role takes away the person&apos;s access to
+          their account, but not their money.
         </Typography>
       </div>
       <Card padding="none" className="overflow-hidden">

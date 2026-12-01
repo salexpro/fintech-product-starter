@@ -36,7 +36,7 @@ const inOrder = (roles: readonly Role[]) =>
  * It is the form flow in small: the choice is validated first, then the
  * person is asked to verify, then the request goes out, under one
  * idempotency key however often it has to be sent. The row shows the
- * new role only after the list has been read again from the server.
+ * new roles only after the list has been read again from the server.
  */
 export function RoleEditor({ user }: { user: UserWithRoles }) {
   const queryClient = useQueryClient()
@@ -128,7 +128,7 @@ export function RoleEditor({ user }: { user: UserWithRoles }) {
           verifying={form.status === 'verifying'}
           loading={form.status === 'submitting'}
           disabled={unchanged}
-          aria-label={`Save the role of ${user.name}`}
+          aria-label={`Save the roles of ${user.name}`}
         >
           Save
         </StepUpButton>
@@ -139,7 +139,7 @@ export function RoleEditor({ user }: { user: UserWithRoles }) {
         </p>
       )}
       <p aria-live="polite" className="sr-only">
-        {form.status === 'success' && `The role of ${user.name} was saved.`}
+        {form.status === 'success' && `The roles of ${user.name} were saved.`}
       </p>
     </form>
   )
