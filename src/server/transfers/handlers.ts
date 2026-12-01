@@ -333,7 +333,10 @@ export const onTransferCreated: TransferHandler = async (tx, event, run) => {
  * So it is asked again here, and a customer who is not payable is not
  * paid: the payout is parked again and nothing goes to the provider. It
  * is never failed. This may be a retry, and the provider may have taken
- * the payout on an earlier try, so only a person can end it.
+ * the payout on an earlier try, so only a person can end it. The park
+ * says so in `providerMayHave`: true when this is a retry or a resumed
+ * payout. A person who sees it true asks the provider under the
+ * payout's key before choosing between settling and failing.
  */
 export const onTransferCleared: TransferHandler = async (tx, event, run) => {
   const transfer = await lockedTransferOf(tx, event)
@@ -342,7 +345,10 @@ export const onTransferCleared: TransferHandler = async (tx, event, run) => {
   if (blocked !== null) {
     await parkTransfer(tx, transfer, {
       reason: TRANSFER_REASONS.customer_not_payable,
-      detail: { because: blocked },
+      detail: {
+        because: blocked,
+        providerMayHave: event.attempt > 1 || transfer.resumes > 0,
+      },
     })
     return
   }

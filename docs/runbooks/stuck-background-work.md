@@ -387,7 +387,11 @@ Find out first what happened at the provider. Before you send a
 withdrawal back to `submitting`, check the customer: their `status` must
 be `active` and their user must hold the `customer` role. If not, the
 payout handler parks it again with `CUSTOMER_NOT_PAYABLE` and sends
-nothing. Then move it with
+nothing. A withdrawal parked at `submitting` may follow a payout the
+provider took (its park detail says `providerMayHave: true`): ask the
+provider for a payout under `payout:<transfer id>` and settle the
+transfer if there is one. Fail it only when there is none; failing a
+payout the provider took pays the customer twice. Then move it with
 `unparkTransfer`, which locks the move, writes the transition and an
 audit row at high severity (`transfers.transfer.unparked`):
 

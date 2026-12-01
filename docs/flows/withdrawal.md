@@ -230,14 +230,19 @@ payout the app looks at the customer again. One who is not `active`, or
 whose user no longer holds the `customer` role, is not paid. Nothing is
 sent and the money stays locked. The transfer is parked at `submitting`
 with `CUSTOMER_NOT_PAYABLE`, the customer still sees "processing", and
-a person decides: sending it back to `submitting` pays it out, and
-`failed` gives the money back.
+a person decides: sending it back to `submitting` pays it out once the
+customer can be paid, and `failed` gives the money back.
 
 The payout handler asks again before it calls the provider, also for a
 payout parked for another reason. A payout sent back to `submitting`
 while the customer still cannot be paid is parked again with
 `CUSTOMER_NOT_PAYABLE`, and nothing is sent. It is never failed there:
-the handler may be running again after a payout the provider took.
+the handler may be running again after a payout the provider took. The
+park's detail says `providerMayHave: true` in that case (a retry, or a
+resumed payout). Before ending such a transfer, a person asks the
+provider whether it holds a payout under the key `payout:<transfer id>`:
+if it does, settle the transfer; only if it does not, fail it. Failing
+a payout the provider took would give the customer the money twice.
 
 ## Trying it
 
