@@ -15,9 +15,13 @@ behind.
 [TigerBeetle](https://tigerbeetle.com) is a database built for this one
 job. It stores accounts and transfers, keeps double-entry rules and
 balance limits in the engine, has two-phase transfers, and is designed
-for a high volume of writes on accounts that most transfers touch. A
-team starting a money product should know when it is the better home
-for the ledger, and this starter should say so.
+for a high volume of writes on accounts that most transfers touch. It
+holds the ledger and nothing else, so an app that uses it still keeps
+its users, records, audit log and outbox in a general purpose database
+such as Postgres. The choice is where the ledger lives, not which one
+database the app has. A team starting a money product should know when
+TigerBeetle is the better home for the ledger, and this starter should
+say so.
 
 ## Decision
 

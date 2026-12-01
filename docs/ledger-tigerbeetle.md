@@ -5,6 +5,25 @@ knows from the start that it will. [ADR 0013](adr/0013-ledger-store.md)
 says when to make the move and why this starter does not make it by
 default. [docs/ledger.md](ledger.md) describes the ledger as it is.
 
+## One ledger, two databases
+
+The ledger lives in one place or the other, never in both. With
+TigerBeetle, the tables `ledger_accounts`, `ledger_journals`,
+`ledger_entries` and `ledger_balances` go away, and balances are read
+from TigerBeetle alone.
+
+The app still needs Postgres for everything TigerBeetle cannot hold.
+TigerBeetle stores accounts and transfers made of integers, and nothing
+else. Users and sign-in sessions, customers, identity checks, the
+records of transfers, orders and conversions with their states, the
+audit log, the outbox, idempotency records, names and memos stay in
+Postgres. TigerBeetle's own docs describe this split: TigerBeetle in
+the hot path of money moves, next to a general purpose database for
+everything else. So the question this guide answers is not which
+database the app uses, but where its ledger lives.
+
+## Version
+
 The facts about TigerBeetle below are from its own documentation,
 source and releases, read on 1 December 2026, when the latest version
 was 0.18.0. It is not at 1.0 yet and changes often, so check them
