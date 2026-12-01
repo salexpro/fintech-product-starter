@@ -174,6 +174,38 @@ describe('TransferStatusView', () => {
     ).toHaveAttribute('href', '/app/transfers')
   })
 
+  it('tells a send stopped by a removed address that nothing was sent', () => {
+    renderView(
+      transfer({
+        kind: 'withdrawal',
+        rail: 'chain',
+        asset: {
+          code: 'ACUSD',
+          name: 'Acme USD',
+          kind: 'stablecoin',
+          scale: 6,
+        },
+        amount: '30.000000',
+        fundingSource: null,
+        destination: {
+          id: 'a1b2c3d4-0000-4000-8000-000000000001',
+          label: 'My wallet',
+          address,
+        },
+        state: 'failed',
+        final: true,
+        failureCode: 'ADDRESS_REMOVED',
+      })
+    )
+    expect(
+      screen.getByText('You removed the address of this send')
+    ).toBeInTheDocument()
+    expect(screen.getByText(/so nothing was sent\./)).toBeInTheDocument()
+    expect(
+      screen.getByRole('link', { name: 'Start a new withdrawal' })
+    ).toHaveAttribute('href', '/app/withdraw')
+  })
+
   it('tells a withdrawal refused after a review the same as any failure', () => {
     renderView(
       transfer({

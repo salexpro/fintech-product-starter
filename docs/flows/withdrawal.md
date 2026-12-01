@@ -178,7 +178,8 @@ and the one of all zeros is refused. Each has a short label.
   screening clears it or after a person releases its hold, the address
   row is read `FOR SHARE`. If it was removed, the send fails with the
   reason `DESTINATION_REMOVED` and its lock is undone. The customer
-  sees a withdrawal that was not completed, with the money available
+  is told so, with the public code `ADDRESS_REMOVED`: they removed the
+  address themselves, so nothing was sent and the money is available
   again. A send already handed to the custodian still goes: the payout
   handler does not ask again, because the custodian may already have
   it.

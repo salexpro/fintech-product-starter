@@ -237,7 +237,9 @@ short list, from `displayStateOf`:
 
 A returned or failed transfer carries a public `failureCode`:
 `RETURNED`, `RETURNED_LATE` for a deposit the bank took back after it
-had arrived, `DECLINED` when the bank said no, or `NOT_COMPLETED`. The
+had arrived, `DECLINED` when the bank said no, `ADDRESS_REMOVED` for
+a send whose address the customer removed before it went out (see the
+withdrawal flow), or `NOT_COMPLETED`. The
 screen turns it into a title, a message that says first what happened
 to the money, and what to do next (`failureCopyFor`). A return before
 the money arrived added nothing to the balance. A late return took the

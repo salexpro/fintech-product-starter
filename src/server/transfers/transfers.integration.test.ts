@@ -1498,9 +1498,10 @@ describe('a withdrawal to an address', () => {
     expect((await eventsOf(transfer.id)).map((event) => event.type)).toEqual([
       'transfer.created',
     ])
+    // The customer removed it, so they are told so
     expect(transferView(failed)).toMatchObject({
       state: 'failed',
-      failureCode: 'NOT_COMPLETED',
+      failureCode: 'ADDRESS_REMOVED',
     })
   })
 

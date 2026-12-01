@@ -67,6 +67,28 @@ describe('the failure code a customer is sent', () => {
     ).toBe('RETURNED')
   })
 
+  it('is ADDRESS_REMOVED for a send the customer stopped by removing its address', () => {
+    expect(
+      failureCodeOf({
+        kind: 'withdrawal',
+        state: 'failed',
+        failureReason: TRANSFER_REASONS.destination_removed,
+      })
+    ).toBe('ADDRESS_REMOVED')
+    expect(
+      failureCopyFor({
+        kind: 'withdrawal',
+        rail: 'chain',
+        code: 'ADDRESS_REMOVED',
+      })
+    ).toMatchObject({
+      title: 'You removed the address of this send',
+      message:
+        'The money is in your available balance again. You removed the address this was going to before it went out, so nothing was sent.',
+      action: 'try_again',
+    })
+  })
+
   it('is DECLINED when the provider said no', () => {
     expect(
       failureCodeOf({

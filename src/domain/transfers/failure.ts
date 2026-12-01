@@ -1,4 +1,5 @@
 import { displayStateOf, type DisplayFacts } from './display'
+import { TRANSFER_REASONS } from './reasons'
 import type { TransferKind, TransferRail } from './transfer'
 
 /**
@@ -22,6 +23,12 @@ export const TRANSFER_FAILURE_CODES = [
   /** The provider looked at the transfer and said no. */
   'DECLINED',
   /**
+   * The customer removed the address of a send before it went out, so
+   * it was stopped. They did it themselves, so saying so gives nothing
+   * away and explains what happened.
+   */
+  'ADDRESS_REMOVED',
+  /**
    * It did not happen, and there is nothing more to say. Used for a
    * transfer refused after a review, and for any reason not listed.
    */
@@ -32,6 +39,7 @@ export type TransferFailureCode = (typeof TRANSFER_FAILURE_CODES)[number]
 /** Stored reasons that have words of their own for the customer. */
 const PUBLIC_CODE_BY_REASON: Readonly<Record<string, TransferFailureCode>> = {
   PROVIDER_REJECTED: 'DECLINED',
+  [TRANSFER_REASONS.destination_removed]: 'ADDRESS_REMOVED',
 }
 
 /**
@@ -99,6 +107,18 @@ const NOTHING_ADDED = 'Nothing was added to your balance.'
 const TAKEN_BACK = 'The amount was taken back out of your balance.'
 const MONEY_BACK = 'The money is in your available balance again.'
 
+const DEPOSIT_NOT_COMPLETED: FailureCopy = {
+  title: 'This deposit could not be completed',
+  message: `${NOTHING_ADDED} Contact support if you would like to know more.`,
+  action: 'contact_support',
+}
+
+const WITHDRAWAL_NOT_COMPLETED: FailureCopy = {
+  title: 'This withdrawal could not be completed',
+  message: `${MONEY_BACK} Contact support if you would like to know more.`,
+  action: 'contact_support',
+}
+
 const BANK_COPY: Record<
   TransferKind,
   Record<TransferFailureCode, FailureCopy>
@@ -119,11 +139,9 @@ const BANK_COPY: Record<
       message: `${NOTHING_ADDED} You can try again, or use another account.`,
       action: 'try_again',
     },
-    NOT_COMPLETED: {
-      title: 'This deposit could not be completed',
-      message: `${NOTHING_ADDED} Contact support if you would like to know more.`,
-      action: 'contact_support',
-    },
+    NOT_COMPLETED: DEPOSIT_NOT_COMPLETED,
+    // A deposit has no address. The code is never sent for one.
+    ADDRESS_REMOVED: DEPOSIT_NOT_COMPLETED,
   },
   withdrawal: {
     RETURNED: {
@@ -143,11 +161,9 @@ const BANK_COPY: Record<
       message: `${MONEY_BACK} You can try again, or use another account.`,
       action: 'try_again',
     },
-    NOT_COMPLETED: {
-      title: 'This withdrawal could not be completed',
-      message: `${MONEY_BACK} Contact support if you would like to know more.`,
-      action: 'contact_support',
-    },
+    NOT_COMPLETED: WITHDRAWAL_NOT_COMPLETED,
+    // A bank withdrawal has no address. The code is never sent for one.
+    ADDRESS_REMOVED: WITHDRAWAL_NOT_COMPLETED,
   },
 }
 
@@ -169,11 +185,12 @@ const CHAIN_WITHDRAWAL_COPY: Record<TransferFailureCode, FailureCopy> = {
     message: `${MONEY_BACK} You can try again, or send to another address.`,
     action: 'try_again',
   },
-  NOT_COMPLETED: {
-    title: 'This withdrawal could not be completed',
-    message: `${MONEY_BACK} Contact support if you would like to know more.`,
-    action: 'contact_support',
+  ADDRESS_REMOVED: {
+    title: 'You removed the address of this send',
+    message: `${MONEY_BACK} You removed the address this was going to before it went out, so nothing was sent.`,
+    action: 'try_again',
   },
+  NOT_COMPLETED: WITHDRAWAL_NOT_COMPLETED,
 }
 
 /**

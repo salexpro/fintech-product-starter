@@ -99,7 +99,7 @@ const transferSchema = z
     }),
     failureCode: z.enum(TRANSFER_FAILURE_CODES).nullable().meta({
       description:
-        'Why a transfer was returned or failed, as far as the customer is told. Null for any other state. `RETURNED_LATE` is a deposit the bank took back after it had arrived, so the amount left the balance again. `NOT_COMPLETED` says only that it did not happen.',
+        'Why a transfer was returned or failed, as far as the customer is told. Null for any other state. `RETURNED_LATE` is a deposit the bank took back after it had arrived, so the amount left the balance again. `ADDRESS_REMOVED` is a send stopped because the customer removed its address before it went out. `NOT_COMPLETED` says only that it did not happen.',
     }),
     fundingSource: fundingSourceSchema.nullable().meta({
       description: 'The linked bank account of a bank transfer.',
