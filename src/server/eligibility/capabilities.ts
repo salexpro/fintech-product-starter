@@ -10,20 +10,37 @@ import {
   type Capabilities,
   type EligibilityFacts,
 } from '~domain/eligibility/capabilities'
+import { isVerified } from '~domain/customers/customer'
 import type { AuthSession } from '~server/auth/adapter'
 import { customerOfUser, type Customer } from '~server/customers/customers'
 import type { Executor } from '~server/db/client'
 import { customers } from '~server/db/schema'
 import { ApiProblem } from '~server/http/problem'
+import { latestApplicationOf } from '~server/onboarding/applications'
 
 /** The part of a session the rules need: who, and whether they have a second factor. */
 type Caller = Pick<AuthSession, 'user'>
 
+/**
+ * Whether the customer's latest identity application was declined for
+ * good. Only asked of a customer who is not verified.
+ */
+async function declinedForGood(
+  db: Executor,
+  customer: Customer | null
+): Promise<boolean> {
+  if (!customer || isVerified(customer)) return false
+  const latest = await latestApplicationOf(db, customer.id)
+  return latest?.state === 'rejected' && !latest.retryAllowed
+}
+
 const factsOf = (
   customer: Customer | null,
-  session: Caller
+  session: Caller,
+  identityDeclined: boolean
 ): EligibilityFacts => ({
   customer,
+  identityDeclined,
   // What the identity provider says about the user. Better Auth sets it
   // once an authenticator has been confirmed.
   secondFactor: session.user.twoFactorEnabled,
@@ -39,7 +56,9 @@ export async function capabilitiesOf(
   session: Caller
 ): Promise<Capabilities> {
   const customer = await customerOfUser(db, session.user.id)
-  return capabilitiesFor(factsOf(customer, session))
+  return capabilitiesFor(
+    factsOf(customer, session, await declinedForGood(db, customer))
+  )
 }
 
 /**
@@ -78,7 +97,14 @@ export async function requireCapability(
     // Shared: it blocks a change to the row, not other readers of it
     .for('share')
 
-  const capability = capabilityFor(action, factsOf(customer ?? null, session))
+  const capability = capabilityFor(
+    action,
+    factsOf(
+      customer ?? null,
+      session,
+      await declinedForGood(db, customer ?? null)
+    )
+  )
   if (!capability.allowed) {
     throw new ApiProblem({
       status: 403,

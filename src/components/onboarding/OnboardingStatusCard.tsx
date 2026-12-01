@@ -33,6 +33,9 @@ export const ONBOARDING_BADGE_TONES = {
   danger: 'danger',
 } as const satisfies Record<OnboardingTone, string>
 
+/** Where a person goes to ask about a decision, as the transfer failure card does. */
+const SUPPORT_HREF = 'mailto:support@example.org'
+
 /** Where the form is on the onboarding page, for a link that jumps to it. */
 export const ANSWERS_ANCHOR = 'answers'
 
@@ -130,6 +133,13 @@ function NextStep({
           Go to your overview
           <ArrowRight aria-hidden />
         </Link>
+      </Button>
+    )
+  }
+  if (status === 'declined_final') {
+    return (
+      <Button asChild variant="outline" className="self-start">
+        <a href={SUPPORT_HREF}>Contact support</a>
       </Button>
     )
   }

@@ -75,6 +75,13 @@ describe('OnboardingStatusCard', () => {
     }
   )
 
+  it('gives a person declined for good a way to ask, by mail', () => {
+    render(<OnboardingStatusCard view={viewOf('declined_final')} />)
+    expect(
+      screen.getByRole('link', { name: 'Contact support' })
+    ).toHaveAttribute('href', 'mailto:support@example.org')
+  })
+
   it('sends the person to the check while it waits for them, and says nothing of waiting', () => {
     render(
       <OnboardingStatusCard
@@ -136,7 +143,7 @@ describe('OnboardingStatusCard', () => {
     expect(screen.queryByRole('button', { name: 'Start again' })).toBeNull()
   })
 
-  it('offers nothing after a decline for good', () => {
+  it('offers only the way to ask after a decline for good', () => {
     render(
       <OnboardingStatusCard
         view={viewOf('declined_final')}
@@ -144,7 +151,7 @@ describe('OnboardingStatusCard', () => {
       />
     )
     expect(screen.queryByRole('button')).toBeNull()
-    expect(screen.queryByRole('link')).toBeNull()
+    expect(screen.getAllByRole('link')).toHaveLength(1)
   })
 
   it("points to the form when the next answer is the person's", () => {

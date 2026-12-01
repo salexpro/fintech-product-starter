@@ -80,6 +80,7 @@ describe('the problems a customer route shares', () => {
       'ACCOUNT_CLOSED',
       'ACCOUNT_RESTRICTED',
       'IDENTITY_NOT_VERIFIED',
+      'IDENTITY_DECLINED',
       'SECOND_FACTOR_REQUIRED',
     ])
     for (const action of ['deposit', 'trade', 'convert'] as const) {
@@ -88,6 +89,7 @@ describe('the problems a customer route shares', () => {
         'ACCOUNT_CLOSED',
         'ACCOUNT_RESTRICTED',
         'IDENTITY_NOT_VERIFIED',
+        'IDENTITY_DECLINED',
       ])
     }
   })

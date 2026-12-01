@@ -58,12 +58,13 @@ describe('the lists', () => {
     expect(ACTIONS).toEqual(['deposit', 'withdraw', 'trade', 'convert'])
   })
 
-  it('name the five reasons, as stable codes', () => {
+  it('name the six reasons, as stable codes', () => {
     expect(INELIGIBLE_REASONS).toEqual([
       'CUSTOMER_REQUIRED',
       'ACCOUNT_CLOSED',
       'ACCOUNT_RESTRICTED',
       'IDENTITY_NOT_VERIFIED',
+      'IDENTITY_DECLINED',
       'SECOND_FACTOR_REQUIRED',
     ])
     for (const reason of INELIGIBLE_REASONS) {
@@ -147,6 +148,28 @@ describe('the rules, one by one', () => {
     for (const action of ACTIONS) {
       expect(all[action]).toEqual(refused('IDENTITY_NOT_VERIFIED'))
     }
+  })
+
+  it('tells a customer declined for good so, and points to support', () => {
+    const all = capabilitiesFor({
+      customer: { status: 'active', verifiedAt: null },
+      secondFactor: true,
+      identityDeclined: true,
+    })
+    for (const action of ACTIONS) {
+      expect(all[action]).toEqual(refused('IDENTITY_DECLINED'))
+    }
+    expect(INELIGIBLE_REASON_COPY.IDENTITY_DECLINED).toMatch(
+      /cannot take a new application\. Contact support/
+    )
+    // A closed or restricted account is still told first
+    expect(
+      capabilityFor('deposit', {
+        customer: { status: 'restricted', verifiedAt: null },
+        secondFactor: true,
+        identityDeclined: true,
+      })
+    ).toEqual(refused('ACCOUNT_RESTRICTED'))
   })
 
   it('refuses everything on a restricted or closed account, verified or not', () => {
