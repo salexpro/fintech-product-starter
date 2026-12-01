@@ -1,0 +1,426 @@
+import type { Permission } from '../authz/permissions'
+import {
+  firstRefusal,
+  gateOf,
+  needsAnotherPerson,
+  needsPermission,
+  needsState,
+  type Gate,
+  type GateAnswer,
+} from '../ops/gate'
+import { TRANSFER_REASONS } from './reasons'
+import { MAX_STATUS_CHECKS } from './schedule'
+import { parkedExits, type TransferState } from './states'
+import type { TransferKind } from './transfer'
+
+/**
+ * What a member of staff may do with a parked transfer, and for each
+ * thing they may not, why. One pure function answers it, and two
+ * places ask: the server before it moves the transfer, and the ops
+ * screen to show each way out disabled with its reason.
+ *
+ * A parked transfer has a few ways out (parkedExits in states.ts):
+ * back to the step it stopped at, or on to an end a person knows of.
+ * Each way out is an action of its own, named by the state it goes to.
+ * The moves themselves are unparkTransfer's, in
+ * src/server/transfers/moves.ts. This file only decides who may ask
+ * for one, and says what each does in words.
+ */
+
+/** The permission that lets a person move a parked transfer. */
+export const TRANSFER_RESOLVE_PERMISSION =
+  'ops:transfers:resolve' satisfies Permission
+
+/**
+ * Every state a parked transfer can be sent to, of either kind, in the
+ * order of the path. The gate answers for each of them, and allows
+ * only the ones parkedExits lists for the transfer.
+ */
+export const TRANSFER_EXITS = [
+  'created',
+  'submitting',
+  'submitted',
+  'pending',
+  'settled',
+  'returned',
+  'failed',
+] as const satisfies readonly TransferState[]
+export type TransferExit = (typeof TRANSFER_EXITS)[number]
+
+export function isTransferExit(value: unknown): value is TransferExit {
+  return (
+    typeof value === 'string' &&
+    (TRANSFER_EXITS as readonly string[]).includes(value)
+  )
+}
+
+/**
+ * The codes the API answers with when a transfer refuses a way out. A
+ * copy that is out of date is not one of them: that is STALE_RECORD,
+ * the same for every record (see docs/api.md).
+ */
+export const TRANSFER_OPS_ERROR_CODES = {
+  /** The transfer is not parked, so there is nothing to resolve. */
+  not_parked: 'TRANSFER_NOT_PARKED',
+  /** The transfer cannot go there from the step it was parked at. */
+  exit_not_allowed: 'TRANSFER_EXIT_NOT_ALLOWED',
+  /** The transfer is about the caller's own customer account. */
+  own_customer: 'TRANSFER_OWN_CUSTOMER',
+} as const
+
+/**
+ * Why a way out is not open, as stable codes. They are checked in this
+ * order, and the first that applies is the answer.
+ */
+export const TRANSFER_GATE_REASONS = [
+  TRANSFER_OPS_ERROR_CODES.not_parked,
+  TRANSFER_OPS_ERROR_CODES.exit_not_allowed,
+  /** The person's role does not let them resolve transfers. */
+  'TRANSFER_RESOLVE_NOT_PERMITTED',
+  TRANSFER_OPS_ERROR_CODES.own_customer,
+] as const
+export type TransferGateReason = (typeof TRANSFER_GATE_REASONS)[number]
+
+export type TransferActionAnswer = GateAnswer<TransferGateReason>
+
+export type TransferActionGate = Gate<TransferExit, TransferGateReason>
+
+/** The sentence for each reason. */
+export const TRANSFER_GATE_MESSAGES: Record<TransferGateReason, string> = {
+  TRANSFER_NOT_PARKED: 'Only a parked transfer can be resolved.',
+  TRANSFER_EXIT_NOT_ALLOWED:
+    'This transfer cannot go there from the step it was parked at.',
+  TRANSFER_RESOLVE_NOT_PERMITTED:
+    'Your role can look at transfers but cannot resolve them.',
+  TRANSFER_OWN_CUSTOMER:
+    'This transfer is about your own account. Someone else in ops has to resolve it.',
+}
+
+export interface TransferGateInput {
+  /** The transfer as it is now. */
+  transfer: {
+    kind: TransferKind
+    state: TransferState
+    /** The state it was parked from, or null while it is not parked. */
+    parkedFrom: TransferState | null
+  }
+  /** What the person's roles allow. */
+  permissions: readonly Permission[]
+  /** The user id of the person who would act. */
+  actorId: string
+  /** The user id of the customer the transfer belongs to. */
+  customerUserId: string | null
+}
+
+/** Whether the machine lets this transfer go there out of `parked`. */
+function exitAllowed(
+  transfer: TransferGateInput['transfer'],
+  to: TransferExit
+): boolean {
+  return (
+    transfer.parkedFrom !== null &&
+    parkedExits(transfer.kind, transfer.parkedFrom).includes(to)
+  )
+}
+
+/**
+ * Whether this person may send the transfer to `to` now.
+ *
+ * The rules, in order:
+ *
+ * 1. The transfer is parked. Anything else is moved by background
+ *    work, or has ended.
+ * 2. The way out is one parkedExits allows from the state it was
+ *    parked at: back to it, or on to an end. Never further along.
+ * 3. The person holds the permission to resolve transfers.
+ * 4. The person is not the customer the transfer belongs to. Staff can
+ *    be customers too, and nobody resolves their own money.
+ */
+export function transferExitAnswer(
+  input: TransferGateInput,
+  to: TransferExit
+): TransferActionAnswer {
+  const message = (reason: TransferGateReason) => TRANSFER_GATE_MESSAGES[reason]
+  return firstRefusal<TransferGateReason>([
+    needsState(
+      { state: input.transfer.state, accepted: ['parked'] },
+      'TRANSFER_NOT_PARKED',
+      message('TRANSFER_NOT_PARKED')
+    ),
+    {
+      passes: exitAllowed(input.transfer, to),
+      reason: 'TRANSFER_EXIT_NOT_ALLOWED',
+      message: message('TRANSFER_EXIT_NOT_ALLOWED'),
+    },
+    needsPermission(
+      {
+        permissions: input.permissions,
+        permission: TRANSFER_RESOLVE_PERMISSION,
+      },
+      'TRANSFER_RESOLVE_NOT_PERMITTED',
+      message('TRANSFER_RESOLVE_NOT_PERMITTED')
+    ),
+    needsAnotherPerson(
+      { actorId: input.actorId, ownerUserId: input.customerUserId },
+      'TRANSFER_OWN_CUSTOMER',
+      message('TRANSFER_OWN_CUSTOMER')
+    ),
+  ])
+}
+
+/** The answer for every way out, asked one by one. */
+export function transferActionGate(
+  input: TransferGateInput
+): TransferActionGate {
+  return gateOf(TRANSFER_EXITS, (to) => transferExitAnswer(input, to))
+}
+
+/**
+ * What a way out does, as unparkTransfer does it:
+ *
+ * - `resume`: back to the state it was parked from, to carry on.
+ * - `settle`: posts the settlement.
+ * - `fail`: undoes what was posted, and gives locked money back.
+ * - `return`: undoes what was posted, as a return from the bank.
+ *
+ * A way back takes precedence: a deposit parked at `settled` that goes
+ * to `settled` carries on, and posts nothing.
+ */
+export const EXIT_EFFECTS = ['resume', 'settle', 'fail', 'return'] as const
+export type ExitEffect = (typeof EXIT_EFFECTS)[number]
+
+export function exitEffectOf(
+  parkedFrom: TransferState,
+  to: TransferExit
+): ExitEffect {
+  if (to === parkedFrom) return 'resume'
+  if (to === 'settled') return 'settle'
+  if (to === 'returned') return 'return'
+  if (to === 'failed') return 'fail'
+  // Any other state is only ever a way back, which is handled above
+  return 'resume'
+}
+
+/** One way out of `parked` for a transfer, and what it does. */
+export interface TransferExitOption {
+  to: TransferExit
+  effect: ExitEffect
+}
+
+/**
+ * The ways out of `parked` for a transfer, in the order parkedExits
+ * lists them. None for a transfer that is not parked.
+ */
+export function exitOptionsOf(
+  transfer: TransferGateInput['transfer']
+): TransferExitOption[] {
+  if (transfer.state !== 'parked' || transfer.parkedFrom === null) return []
+  const parkedFrom = transfer.parkedFrom
+  return parkedExits(transfer.kind, parkedFrom)
+    .filter(isTransferExit)
+    .map((to) => ({ to, effect: exitEffectOf(parkedFrom, to) }))
+}
+
+/** The words on the button of each way out. */
+export const EXIT_EFFECT_LABELS: Record<ExitEffect, string> = {
+  resume: 'Carry on',
+  settle: 'Mark settled',
+  fail: 'Mark failed',
+  return: 'Mark returned',
+}
+
+/** What carrying on does, by kind and the step it goes back to. */
+const RESUME_LINES: Record<
+  TransferKind,
+  Partial<Record<TransferState, string>>
+> = {
+  deposit: {
+    created:
+      'Carry on from the step it stopped at: the bank is asked to take it again, under the same key, so it acts once.',
+    submitted:
+      'Carry on from the step it stopped at: the bank is asked where it stands again, with a fresh set of checks.',
+    pending:
+      'Carry on from the step it stopped at: the bank is asked where it stands again, with a fresh set of checks.',
+    settled:
+      'Keep it settled and watch for the return again. Nothing moves in the ledger.',
+  },
+  withdrawal: {
+    created:
+      'Carry on from the step it stopped at: it is screened again, and paid out if screening clears it.',
+    submitting:
+      'Carry on from the step it stopped at: the payout is sent again, under the same key, so it goes out once.',
+    submitted:
+      'Carry on from the step it stopped at: the provider is asked where the payout stands again.',
+  },
+}
+
+const END_LINES: Record<
+  TransferKind,
+  Record<Exclude<ExitEffect, 'resume'>, string>
+> = {
+  deposit: {
+    settle:
+      'Mark it settled and post the settlement. The money becomes available to the customer.',
+    fail: 'Mark it failed and undo what was posted. Nothing stays in the balance of the customer.',
+    return:
+      'Mark it returned and undo what was posted. The money leaves the balance of the customer.',
+  },
+  withdrawal: {
+    settle:
+      'Mark it settled and post the settlement. The locked money leaves the platform.',
+    fail: 'Mark it failed and give the money back. The lock is undone.',
+    return: 'Mark it returned and give the money back. The lock is undone.',
+  },
+}
+
+/** One plain line on what a way out does to the transfer and the money. */
+export function exitLineOf(
+  kind: TransferKind,
+  parkedFrom: TransferState,
+  to: TransferExit
+): string {
+  const effect = exitEffectOf(parkedFrom, to)
+  if (effect !== 'resume') return END_LINES[kind][effect]
+  return (
+    RESUME_LINES[kind][parkedFrom] ??
+    'Carry on from the step it stopped at. Background work takes it from there.'
+  )
+}
+
+/**
+ * Why a person resolved a parked transfer, from a fixed list. Never
+ * free text: the note is stored in tables that cannot be edited. It is
+ * the reason of the move and of the audit row.
+ */
+export const TRANSFER_RESOLVE_NOTES = [
+  'CONFIRMED_WITH_BANK',
+  'CONFIRMED_WITH_PROVIDER',
+  'PROVIDER_WORKING_AGAIN',
+  'CUSTOMER_PAYABLE_AGAIN',
+  'CUSTOMER_REQUEST',
+  'DUPLICATE',
+] as const
+export type TransferResolveNote = (typeof TRANSFER_RESOLVE_NOTES)[number]
+
+export const TRANSFER_RESOLVE_NOTE_LABELS: Record<TransferResolveNote, string> =
+  {
+    CONFIRMED_WITH_BANK: 'Confirmed with the bank',
+    CONFIRMED_WITH_PROVIDER: 'Confirmed with the provider',
+    PROVIDER_WORKING_AGAIN: 'The provider is working again',
+    CUSTOMER_PAYABLE_AGAIN: 'The customer can be paid again',
+    CUSTOMER_REQUEST: 'The customer asked',
+    DUPLICATE: 'A duplicate of another transfer',
+  }
+
+/** The notes that fit each way out, in the order a person picks from. */
+export const RESOLVE_NOTES_BY_EFFECT: Record<
+  ExitEffect,
+  readonly TransferResolveNote[]
+> = {
+  resume: [
+    'PROVIDER_WORKING_AGAIN',
+    'CUSTOMER_PAYABLE_AGAIN',
+    'CONFIRMED_WITH_BANK',
+    'CONFIRMED_WITH_PROVIDER',
+  ],
+  settle: ['CONFIRMED_WITH_BANK', 'CONFIRMED_WITH_PROVIDER'],
+  fail: [
+    'CONFIRMED_WITH_BANK',
+    'CONFIRMED_WITH_PROVIDER',
+    'CUSTOMER_REQUEST',
+    'DUPLICATE',
+  ],
+  return: ['CONFIRMED_WITH_BANK', 'CONFIRMED_WITH_PROVIDER'],
+}
+
+export function isTransferResolveNote(
+  value: unknown
+): value is TransferResolveNote {
+  return (
+    typeof value === 'string' &&
+    (TRANSFER_RESOLVE_NOTES as readonly string[]).includes(value)
+  )
+}
+
+/** Whether a note fits a way out. */
+export function noteFitsEffect(
+  note: TransferResolveNote,
+  effect: ExitEffect
+): boolean {
+  return RESOLVE_NOTES_BY_EFFECT[effect].includes(note)
+}
+
+/** Why a transfer was parked, in words for ops. */
+export interface ParkReasonCopy {
+  /** A few words, for a list. */
+  label: string
+  /** What it means, and what to look at first. */
+  meaning: string
+}
+
+const PARK_REASON_COPY: Readonly<Record<string, ParkReasonCopy>> = {
+  [TRANSFER_REASONS.provider_retries_exhausted]: {
+    label: 'The provider stayed down',
+    meaning:
+      'Every try to hand it over failed in a way worth trying again. The provider may still have acted on it, so ask it first.',
+  },
+  [TRANSFER_REASONS.status_checks_exhausted]: {
+    label: 'No final answer',
+    meaning: `The provider was asked ${MAX_STATUS_CHECKS} times where it stands and never said how it ended.`,
+  },
+  [TRANSFER_REASONS.status_unreadable]: {
+    label: 'An answer that could not be read',
+    meaning:
+      'The provider answered with something the app could not act on. Nothing was undone on a guess.',
+  },
+  [TRANSFER_REASONS.late_return_uncovered]: {
+    label: 'A late return the customer could not cover',
+    meaning:
+      'The bank sent a settled deposit back after the customer spent the money. The ledger was left as it was.',
+  },
+  [TRANSFER_REASONS.customer_not_payable]: {
+    label: 'The customer could not be paid',
+    meaning:
+      'When the payout was due, the customer was not active or had lost the customer role. Nothing was sent.',
+  },
+}
+
+/** The words for why a transfer was parked. A code this file does not know is shown as it is. */
+export function parkReasonCopy(reason: string | null): ParkReasonCopy {
+  if (reason !== null && Object.hasOwn(PARK_REASON_COPY, reason)) {
+    return PARK_REASON_COPY[reason]
+  }
+  return {
+    label: reason ?? 'No reason given',
+    meaning: 'Background work stopped, and a person has to decide what next.',
+  }
+}
+
+/** Every reason code a transfer stores, in a few words, for ops. */
+const REASON_LABELS: Readonly<Record<string, string>> = {
+  [TRANSFER_REASONS.returned_by_bank]: 'Sent back by the bank',
+  [TRANSFER_REASONS.late_return_uncovered]:
+    PARK_REASON_COPY[TRANSFER_REASONS.late_return_uncovered].label,
+  [TRANSFER_REASONS.status_checks_exhausted]:
+    PARK_REASON_COPY[TRANSFER_REASONS.status_checks_exhausted].label,
+  [TRANSFER_REASONS.status_unreadable]:
+    PARK_REASON_COPY[TRANSFER_REASONS.status_unreadable].label,
+  [TRANSFER_REASONS.provider_retries_exhausted]:
+    PARK_REASON_COPY[TRANSFER_REASONS.provider_retries_exhausted].label,
+  [TRANSFER_REASONS.provider_failed]: 'The provider reported it failed',
+  [TRANSFER_REASONS.send_failed_on_network]: 'The send failed on the network',
+  [TRANSFER_REASONS.screening_released]: 'Released after a review',
+  [TRANSFER_REASONS.screening_rejected]: 'Rejected after a review',
+  [TRANSFER_REASONS.destination_removed]: 'The customer removed the address',
+  [TRANSFER_REASONS.customer_not_payable]:
+    PARK_REASON_COPY[TRANSFER_REASONS.customer_not_payable].label,
+  [TRANSFER_REASONS.resumed]: 'Sent back to carry on',
+  PROVIDER_REJECTED: 'The provider refused it',
+  ...TRANSFER_RESOLVE_NOTE_LABELS,
+}
+
+/** A reason code of a transfer in a few words, or null for one this file does not know. */
+export function transferReasonLabel(reason: string | null): string | null {
+  if (reason === null) return null
+  return Object.hasOwn(REASON_LABELS, reason) ? REASON_LABELS[reason] : null
+}
