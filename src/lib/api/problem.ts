@@ -1,10 +1,15 @@
 import { HOLD_ERROR_CODES } from '~domain/compliance/holds'
 import { CONVERSION_ERROR_CODES } from '~domain/conversions/conversion'
+import { CONVERSION_OPS_ERROR_CODES } from '~domain/conversions/ops-gate'
 import { CUSTOMER_STATUS_ERROR_CODES } from '~domain/customers/status-change'
 import { INELIGIBLE_REASONS } from '~domain/eligibility/capabilities'
 import { IDEMPOTENCY_ERROR_CODES } from '~domain/idempotency/outcome'
 import { MARKET_ERROR_CODES } from '~domain/market/quote'
 import { ONBOARDING_ERROR_CODES } from '~domain/onboarding/errors'
+import {
+  ORDER_BROKER_ERROR_CODES,
+  ORDER_OPS_ERROR_CODES,
+} from '~domain/orders/ops-gate'
 import { ORDER_ERROR_CODES } from '~domain/orders/order'
 import { STEP_UP_ERROR_CODES } from '~domain/step-up/policy'
 import { TRANSFER_ERROR_CODES } from '~domain/transfers/transfer'
@@ -65,6 +70,9 @@ export const PROBLEM_CODES = [
   ...Object.values(MARKET_ERROR_CODES),
   ...Object.values(CONVERSION_ERROR_CODES),
   ...Object.values(TRANSFER_ERROR_CODES),
+  ...Object.values(ORDER_OPS_ERROR_CODES),
+  ...Object.values(ORDER_BROKER_ERROR_CODES),
+  ...Object.values(CONVERSION_OPS_ERROR_CODES),
 ] as const
 export type ProblemCode = (typeof PROBLEM_CODES)[number]
 

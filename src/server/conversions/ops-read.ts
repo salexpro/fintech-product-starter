@@ -1,0 +1,300 @@
+import 'server-only'
+
+import { and, asc, desc, eq, sql, type SQL } from 'drizzle-orm'
+import type { z } from 'zod'
+
+import {
+  CONVERSION_REASONS,
+  isConversionFinal,
+  type ConversionDirection,
+  type ConversionReason,
+  type ConversionState,
+} from '~domain/conversions/conversion'
+import {
+  conversionOpsGate,
+  conversionPollingEndsAt,
+  isPastConversionPolling,
+} from '~domain/conversions/ops-gate'
+import { acusdFor } from '~domain/ledger/templates'
+import { ASSETS } from '~domain/money/assets'
+import { formatDecimal } from '~domain/money/decimal'
+import type { TimelineDescription } from '~domain/shared/timeline'
+import type { AuthAdapter } from '~server/auth/adapter'
+import type { Executor } from '~server/db/client'
+import { conversions } from '~server/db/schema'
+import type {
+  OpsListView,
+  opsConversionSchema,
+  opsConversionSummarySchema,
+} from '~server/http/contracts/ops-orders'
+import { postingsFor } from '~server/ops'
+import { auditTrail } from '~server/ops/audit-trail'
+import {
+  afterCursor,
+  customerRowOf,
+  customerViewOf,
+  decodeOpsCursor,
+  encodeOpsCursor,
+  recordEventsOf,
+  type OpsCursor,
+  type OpsViewer,
+} from '~server/orders/ops-shared'
+import { timelineOf, toTimeline } from '~server/transitions'
+
+import { CONVERSION_AGGREGATE } from './events'
+import type { Conversion } from './store'
+import { stuckConversions } from './sweeper'
+
+/**
+ * What the ops console reads of conversions, for the routes under
+ * /api/ops/v1/conversions: the list with its stuck view, and one
+ * conversion with what a person needs to understand it.
+ */
+
+export type OpsConversionSummaryBody = z.input<
+  typeof opsConversionSummarySchema
+>
+export type OpsConversionBody = z.input<typeof opsConversionSchema>
+
+/** Why a stuck conversion is stuck, or null for one that is not. */
+function stuckReason(conversion: Conversion, stuck: boolean, now: Date) {
+  if (!stuck) return null
+  return isPastConversionPolling(conversion, now)
+    ? 'polling_ended'
+    : 'held_back'
+}
+
+/** A conversion as the ops list shows it. `stuck` is the sweeper's rule. */
+export function opsConversionSummaryOf(
+  conversion: Conversion,
+  context: { stuck: boolean; now: Date }
+): OpsConversionSummaryBody {
+  return {
+    id: conversion.id,
+    customerId: conversion.customerId,
+    direction: conversion.direction,
+    usdAmount: formatDecimal(conversion.usdAmount, ASSETS.USD.scale),
+    acusdAmount: formatDecimal(
+      acusdFor(conversion.usdAmount),
+      ASSETS.ACUSD.scale
+    ),
+    state: conversion.state,
+    reasonCode: conversion.reasonCode,
+    attempt: conversion.attempt,
+    nextAttemptAt: conversion.nextAttemptAt?.toISOString() ?? null,
+    pollingSince: conversion.pollingSince?.toISOString() ?? null,
+    pollingEndsAt: conversionPollingEndsAt(conversion)?.toISOString() ?? null,
+    stuck: stuckReason(conversion, context.stuck, context.now),
+    createdAt: conversion.createdAt.toISOString(),
+    updatedAt: conversion.updatedAt.toISOString(),
+    version: conversion.version,
+  }
+}
+
+// The list
+
+export interface OpsConversionFilters {
+  state?: ConversionState
+  direction?: ConversionDirection
+  customerId?: string
+  conversionId?: string
+}
+
+const listOf = (view: OpsListView) => `ops-conversions:${view}`
+
+export function decodeOpsConversionCursor(
+  text: string,
+  view: OpsListView
+): OpsCursor | null {
+  return decodeOpsCursor(text, listOf(view))
+}
+
+export function encodeOpsConversionCursor(
+  cursor: OpsCursor,
+  view: OpsListView
+): string {
+  return encodeOpsCursor(cursor, listOf(view))
+}
+
+/**
+ * One page of conversions. The stuck view has the conversions the
+ * sweeper leaves for a person, by the very condition it counts them
+ * with (stuckConversions), oldest first. The view of all conversions
+ * runs newest first. Each filter narrows either view.
+ */
+export async function listOpsConversions(
+  db: Executor,
+  input: {
+    view: OpsListView
+    filters: OpsConversionFilters
+    cursor: OpsCursor | null
+    limit: number
+    now: Date
+  }
+): Promise<{
+  conversions: OpsConversionSummaryBody[]
+  nextCursor: string | null
+}> {
+  const { view, filters, cursor, limit, now } = input
+  const oldestFirst = view === 'stuck'
+  const stuck = stuckConversions(now)
+  const t = conversions
+
+  const conditions: (SQL | undefined)[] = [
+    view === 'stuck' ? stuck : undefined,
+    filters.state ? eq(t.state, filters.state) : undefined,
+    filters.direction ? eq(t.direction, filters.direction) : undefined,
+    filters.customerId ? eq(t.customerId, filters.customerId) : undefined,
+    filters.conversionId ? eq(t.id, filters.conversionId) : undefined,
+    afterCursor({ at: t.createdAt, id: t.id }, cursor, oldestFirst),
+  ]
+
+  const rows = await db
+    .select({ conversion: t, stuck: sql<boolean>`${stuck}` })
+    .from(t)
+    .where(and(...conditions))
+    .orderBy(
+      ...(oldestFirst
+        ? [asc(t.createdAt), asc(t.id)]
+        : [desc(t.createdAt), desc(t.id)])
+    )
+    .limit(limit + 1)
+
+  const page = rows.slice(0, limit)
+  const last = page.at(-1)
+  return {
+    conversions: page.map((row) =>
+      opsConversionSummaryOf(row.conversion, { stuck: row.stuck, now })
+    ),
+    nextCursor:
+      rows.length > limit && last
+        ? encodeOpsConversionCursor(
+            { at: last.conversion.createdAt, id: last.conversion.id },
+            view
+          )
+        : null,
+  }
+}
+
+// One conversion
+
+/** The conversion with this id, or null. */
+export async function findOpsConversion(
+  db: Executor,
+  conversionId: string
+): Promise<Conversion | null> {
+  const [row] = await db
+    .select()
+    .from(conversions)
+    .where(eq(conversions.id, conversionId))
+  return row ?? null
+}
+
+async function isStuck(db: Executor, conversionId: string, now: Date) {
+  const [row] = await db
+    .select({ stuck: sql<boolean>`${stuckConversions(now)}` })
+    .from(conversions)
+    .where(eq(conversions.id, conversionId))
+  return row?.stuck ?? false
+}
+
+const REASON_LABELS: Record<ConversionReason, string> = {
+  [CONVERSION_REASONS.issuer_rejected]: 'The issuer refused it.',
+  [CONVERSION_REASONS.chain_failed]: 'The chain did not confirm it.',
+}
+
+function reasonText(reason: string | null): string | undefined {
+  if (reason === null) return undefined
+  return Object.hasOwn(REASON_LABELS, reason)
+    ? REASON_LABELS[reason as ConversionReason]
+    : `Reason ${reason}.`
+}
+
+/** The moves of a conversion in words for ops, with its own states. */
+function opsConversionTimeline(
+  conversion: Conversion,
+  moves: Awaited<ReturnType<typeof timelineOf>>
+) {
+  const final = isConversionFinal(conversion.state)
+  const latest = moves.at(-1)?.id
+  const underWay = (id: bigint) => !final && id === latest
+
+  return toTimeline(moves, (move): TimelineDescription | null => {
+    switch (move.toState) {
+      case 'locked':
+        return {
+          state: 'locked',
+          title: 'Requested',
+          description:
+            conversion.direction === 'mint'
+              ? 'Its dollars were set aside.'
+              : 'Its ACUSD was set aside.',
+          tone: underWay(move.id) ? 'current' : 'done',
+        }
+      case 'submitted':
+        return {
+          state: 'submitted',
+          title: 'Taken by the issuer',
+          description: 'Reserved and submitted were posted.',
+          tone: underWay(move.id) ? 'current' : 'done',
+        }
+      case 'confirmed':
+        return { state: 'confirmed', title: 'Confirmed', tone: 'done' }
+      case 'failed':
+        return {
+          state: 'failed',
+          title: 'Failed',
+          description: reasonText(move.reason),
+          tone: 'failed',
+        }
+      default:
+        return null
+    }
+  })
+}
+
+/**
+ * Everything the detail screen shows of a conversion: the conversion,
+ * its customer, its moves, its journals, its audit trail for a role
+ * that reads the audit log, the outbox events of its aggregate, and
+ * whether this viewer may have it polled again now.
+ *
+ * Pass a transaction that sees one moment: readSnapshot for a read, or
+ * the transaction of the action that holds the row's lock.
+ */
+export async function opsConversionView(
+  db: Executor,
+  input: {
+    conversion: Conversion
+    auth: AuthAdapter
+    viewer: OpsViewer
+    now: Date
+  }
+): Promise<OpsConversionBody> {
+  const { conversion, auth, viewer, now } = input
+  const customer = await customerRowOf(db, conversion.customerId)
+  const moves = await timelineOf(db, CONVERSION_AGGREGATE, conversion.id)
+  const stuck = await isStuck(db, conversion.id, now)
+
+  return {
+    ...opsConversionSummaryOf(conversion, { stuck, now }),
+    issuerReference: conversion.providerRef,
+    customer: await customerViewOf(db, auth, customer),
+    timeline: opsConversionTimeline(conversion, moves),
+    postings: await postingsFor(db, [conversion.id]),
+    auditTrail: await auditTrail(db, {
+      targetType: 'conversion',
+      targetId: conversion.id,
+      auth,
+      permissions: viewer.permissions,
+    }),
+    events: await recordEventsOf(db, CONVERSION_AGGREGATE, conversion.id),
+    actions: conversionOpsGate({
+      conversion,
+      now,
+      permissions: viewer.permissions,
+      actorId: viewer.id,
+      customerUserId: customer.userId,
+    }),
+  }
+}

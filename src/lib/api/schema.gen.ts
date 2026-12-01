@@ -719,6 +719,126 @@ export interface paths {
     patch?: never
     trace?: never
   }
+  '/api/ops/v1/orders': {
+    parameters: {
+      query?: never
+      header?: never
+      path?: never
+      cookie?: never
+    }
+    /**
+     * Orders of every customer, a page at a time
+     * @description All orders come newest first. The stuck view has the orders the sweeper leaves for a person, by the rule it counts them with, oldest first. Every filter narrows the list. Pass `nextCursor` back as `cursor` for the next page.
+     */
+    get: operations['listOpsOrders']
+    put?: never
+    post?: never
+    delete?: never
+    options?: never
+    head?: never
+    patch?: never
+    trace?: never
+  }
+  '/api/ops/v1/orders/{orderId}': {
+    parameters: {
+      query?: never
+      header?: never
+      path?: never
+      cookie?: never
+    }
+    /**
+     * One order, for ops
+     * @description The order, its customer and fills, its moves, the journals of the order and its fills, its audit trail, the outbox events of its aggregate, and whether the caller may end it at the broker now.
+     */
+    get: operations['getOpsOrder']
+    put?: never
+    post?: never
+    delete?: never
+    options?: never
+    head?: never
+    patch?: never
+    trace?: never
+  }
+  '/api/ops/v1/orders/{orderId}/cancel-at-broker': {
+    parameters: {
+      query?: never
+      header?: never
+      path?: never
+      cookie?: never
+    }
+    get?: never
+    put?: never
+    /**
+     * End a stuck order at the broker
+     * @description For an open order the sweeper has stopped asking about. Asks the broker to cancel it under the key `order-cancel:<orderId>`, the same as every other cancel of the order, so a cancel the broker already took is not sent twice, and takes in its answer: a fill that came first stands, and what is left of the lock comes back. Send the `version` you looked at as `expectedVersion`, and why, as a note from the fixed list. Needs a fresh step-up.
+     */
+    post: operations['cancelOrderAtBroker']
+    delete?: never
+    options?: never
+    head?: never
+    patch?: never
+    trace?: never
+  }
+  '/api/ops/v1/conversions': {
+    parameters: {
+      query?: never
+      header?: never
+      path?: never
+      cookie?: never
+    }
+    /**
+     * Conversions of every customer, a page at a time
+     * @description All conversions come newest first. The stuck view has the conversions the sweeper leaves for a person, by the rule it counts them with, oldest first. Every filter narrows the list. Pass `nextCursor` back as `cursor` for the next page.
+     */
+    get: operations['listOpsConversions']
+    put?: never
+    post?: never
+    delete?: never
+    options?: never
+    head?: never
+    patch?: never
+    trace?: never
+  }
+  '/api/ops/v1/conversions/{conversionId}': {
+    parameters: {
+      query?: never
+      header?: never
+      path?: never
+      cookie?: never
+    }
+    /**
+     * One conversion, for ops
+     * @description The conversion, its customer, its moves, its journals, its audit trail, the outbox events of its aggregate, and whether the caller may have it polled again now.
+     */
+    get: operations['getOpsConversion']
+    put?: never
+    post?: never
+    delete?: never
+    options?: never
+    head?: never
+    patch?: never
+    trace?: never
+  }
+  '/api/ops/v1/conversions/{conversionId}/poll-again': {
+    parameters: {
+      query?: never
+      header?: never
+      path?: never
+      cookie?: never
+    }
+    get?: never
+    put?: never
+    /**
+     * Have polling take a stuck conversion up again
+     * @description For a submitted conversion past its day of polling. Sets `pollingSince` to now and queues a poll at once, so the issuer is asked on the next run of background work and then for up to another day. It moves no money: only the issuer can say how the conversion ends. Send the `version` you looked at as `expectedVersion`, and why, as a note from the fixed list.
+     */
+    post: operations['pollConversionAgain']
+    delete?: never
+    options?: never
+    head?: never
+    patch?: never
+    trace?: never
+  }
   '/api/cron/tick': {
     parameters: {
       query?: never
@@ -868,6 +988,20 @@ export interface components {
       | 'COUNTERPARTY_NOT_VERIFIED'
       | 'CUSTOMER_REQUEST'
       | 'OUTSIDE_POLICY'
+    /**
+     * @description Why a person ends an order at the broker, from a fixed list.
+     * @enum {string}
+     */
+    OrderCancelNote:
+      | 'BROKER_NO_FINAL_ANSWER'
+      | 'CUSTOMER_ASKED_SUPPORT'
+      | 'BROKER_ADVISED_CANCEL'
+    /**
+     * @description Why a person has polling take a conversion up again, from a fixed list.
+     * @enum {string}
+     */
+    ConversionPollNote:
+      'ISSUER_STILL_WORKING' | 'ISSUER_OUTAGE_OVER' | 'CAUSE_FIXED'
     /** @description A problem document (RFC 9457) with a stable code. */
     Problem: {
       /** @description Always about:blank. */
@@ -930,6 +1064,14 @@ export interface components {
         | 'INSUFFICIENT_FUNDS'
         | 'DESTINATION_COOLING_OFF'
         | 'DESTINATION_EXISTS'
+        | 'ORDER_NOT_AT_BROKER'
+        | 'ORDER_STILL_POLLED'
+        | 'ORDER_OWN_CUSTOMER'
+        | 'ORDER_BROKER_UNAVAILABLE'
+        | 'ORDER_BROKER_REFUSED'
+        | 'CONVERSION_NOT_SUBMITTED'
+        | 'CONVERSION_STILL_POLLED'
+        | 'CONVERSION_OWN_CUSTOMER'
       /** @description What went wrong, for a person to read. */
       detail?: string
       requestId?: string
@@ -1543,6 +1685,339 @@ export interface components {
            */
           reason:
             'HOLD_DECIDED' | 'HOLD_DECIDE_NOT_PERMITTED' | 'HOLD_OWN_CUSTOMER'
+          /** @description The same, in a sentence. */
+          message: string
+        }
+    /** @description An order, as a list shows it. */
+    OpsOrderSummary: {
+      /** Format: uuid */
+      id: string
+      /** Format: uuid */
+      customerId: string
+      symbol: components['schemas']['InstrumentSymbol']
+      side: components['schemas']['OrderSide']
+      type: components['schemas']['OrderType']
+      /** @description Shares asked for. */
+      quantity: components['schemas']['Amount']
+      /** @description Shares filled so far. */
+      filledQuantity: components['schemas']['Amount']
+      limitPrice: components['schemas']['Amount'] | null
+      worstPrice: components['schemas']['Amount']
+      /** @description Dollars a buy set aside. "0.00" for a sell. */
+      lockedAmount: components['schemas']['Amount']
+      filledAmount: components['schemas']['Amount']
+      state: components['schemas']['OrderState']
+      reasonCode: string | null
+      /** @description Whether the customer asked to cancel. */
+      cancelRequested: boolean
+      /** @description How often the broker has been asked about it. */
+      attempt: number
+      nextAttemptAt: string | null
+      /**
+       * Format: date-time
+       * @description When the sweeper stops asking the broker: two days after the order was placed.
+       */
+      pollingEndsAt: string
+      stuck: components['schemas']['OpsStuckReason']
+      expiresAt: string | null
+      /** Format: date-time */
+      createdAt: string
+      /** Format: date-time */
+      updatedAt: string
+      /** @description Goes up by one every time the record changes. Send it back as `expectedVersion` when you act on the record. */
+      version: number
+    }
+    /** @description Why the sweeper leaves the record for a person: `polling_ended` when it is no longer polled, `held_back` when an outbox event holds it back (an unfinished one past the end of an order, a dead one for a conversion). Null when it is not stuck. */
+    OpsStuckReason: ('polling_ended' | 'held_back') | null
+    /** @description An order, with what ops needs to understand and end it. */
+    OpsOrder: {
+      /** Format: uuid */
+      id: string
+      /** Format: uuid */
+      customerId: string
+      symbol: components['schemas']['InstrumentSymbol']
+      side: components['schemas']['OrderSide']
+      type: components['schemas']['OrderType']
+      /** @description Shares asked for. */
+      quantity: components['schemas']['Amount']
+      /** @description Shares filled so far. */
+      filledQuantity: components['schemas']['Amount']
+      limitPrice: components['schemas']['Amount'] | null
+      worstPrice: components['schemas']['Amount']
+      /** @description Dollars a buy set aside. "0.00" for a sell. */
+      lockedAmount: components['schemas']['Amount']
+      filledAmount: components['schemas']['Amount']
+      state: components['schemas']['OrderState']
+      reasonCode: string | null
+      /** @description Whether the customer asked to cancel. */
+      cancelRequested: boolean
+      /** @description How often the broker has been asked about it. */
+      attempt: number
+      nextAttemptAt: string | null
+      /**
+       * Format: date-time
+       * @description When the sweeper stops asking the broker: two days after the order was placed.
+       */
+      pollingEndsAt: string
+      stuck: components['schemas']['OpsStuckReason']
+      expiresAt: string | null
+      /** Format: date-time */
+      createdAt: string
+      /** Format: date-time */
+      updatedAt: string
+      /** @description Goes up by one every time the record changes. Send it back as `expectedVersion` when you act on the record. */
+      version: number
+      quotePrice: components['schemas']['Amount']
+      /** @description The broker's id for the order. Null until it took it. */
+      brokerReference: string | null
+      customer: components['schemas']['OpsRecordCustomer']
+      fills: components['schemas']['OrderFill'][]
+      /** @description The moves of the order, oldest first, in words for ops. */
+      timeline: components['schemas']['TimelineEntry'][]
+      /** @description The journals of the order and of its fills. */
+      postings: components['schemas']['LedgerPosting'][]
+      /** @description Null for a caller whose roles do not read the audit log. */
+      auditTrail: components['schemas']['AuditTrail'] | null
+      /** @description The outbox events of the order's aggregate, oldest first. */
+      events: components['schemas']['OpsRecordEvent'][]
+      actions: components['schemas']['OrderOpsActions']
+    }
+    /** @description The customer a record belongs to. */
+    OpsRecordCustomer: {
+      /** Format: uuid */
+      id: string
+      userId: string
+      name: string | null
+      email: string | null
+      /** @enum {string} */
+      status: 'active' | 'restricted' | 'closed'
+    }
+    /** @description A journal, debits first, with every amount a decimal string. */
+    LedgerPosting: {
+      id: string
+      /** @description Such as deposit.settled. */
+      kind: string
+      /** @description The record it happened to: a transfer, an order, a fill. */
+      reference: string
+      /** Format: date-time */
+      postedAt: string
+      memo: string | null
+      /** @description The journal this one undoes, for a .reverted kind. */
+      reversesJournalId: string | null
+      entries: {
+        account: {
+          code: string
+          name: string
+          /** @enum {string} */
+          kind: 'customer' | 'platform'
+          customerId: string | null
+        }
+        bucket: {
+          /** @enum {string} */
+          code:
+            | 'available'
+            | 'locked'
+            | 'reserved'
+            | 'due'
+            | 'pending'
+            | 'circulation'
+          name: string
+        }
+        asset: string
+        amount: components['schemas']['Amount']
+        /** @enum {string} */
+        side: 'debit' | 'credit'
+      }[]
+    }
+    AuditTrail: {
+      /** @description The rows about the record, oldest first. */
+      entries: components['schemas']['AuditTrailEntry'][]
+      /** @description True when the record has more rows than were sent. The latest ones are sent. */
+      truncated: boolean
+    }
+    AuditTrailEntry: {
+      id: string
+      /** Format: date-time */
+      at: string
+      actor: {
+        /** @enum {string} */
+        type: 'user' | 'operator' | 'api_key' | 'system'
+        /** @description A user id for a person, null for the system. */
+        id: string | null
+        name: string | null
+      }
+      /** @description What was done: area.thing.verb. */
+      action: string
+      /** @enum {string} */
+      severity: 'info' | 'low' | 'medium' | 'high' | 'critical'
+      /** @enum {string} */
+      trigger: 'api' | 'manual' | 'webhook' | 'schedule' | 'system'
+      requestId: string | null
+      /** @description A few plain fields, before and after. Provider answers, errors and anything nested are never here. */
+      changes: {
+        /** @enum {string} */
+        field:
+          | 'state'
+          | 'status'
+          | 'reason'
+          | 'note'
+          | 'outcome'
+          | 'value'
+          | 'roles'
+          | 'kind'
+          | 'rail'
+          | 'direction'
+          | 'side'
+          | 'symbol'
+          | 'type'
+          | 'asset'
+          | 'amount'
+          | 'scope'
+          | 'method'
+          | 'singleUse'
+          | 'retryAllowed'
+          | 'parkedFrom'
+          | 'aggregateType'
+          | 'aggregateId'
+          | 'attempts'
+          | 'revoked'
+          | 'customerId'
+        label: string
+        before: string | null
+        after: string | null
+      }[]
+    }
+    /** @description An outbox event of one record, without its payload or its last error. The outbox screen has the rest. */
+    OpsRecordEvent: {
+      /** Format: uuid */
+      eventId: string
+      /** @description Such as order.poll. */
+      type: string
+      /** @enum {string} */
+      status: 'pending' | 'processing' | 'done' | 'dead'
+      attempts: number
+      /** Format: date-time */
+      nextAttemptAt: string
+      /** Format: date-time */
+      createdAt: string
+      processedAt: string | null
+    }
+    OrderOpsActions: {
+      cancelAtBroker: components['schemas']['OrderOpsActionAnswer']
+    }
+    /** @description Whether the caller may take one action on the order now, and if not, why. The server asks the same rules when the action is sent. */
+    OrderOpsActionAnswer:
+      | {
+          /** @constant */
+          allowed: true
+        }
+      | {
+          /** @constant */
+          allowed: false
+          /**
+           * @description Why not, as a stable code: ORDER_NOT_OPEN, ORDER_NOT_AT_BROKER, ORDER_STILL_POLLED, ORDER_RESOLVE_NOT_PERMITTED or ORDER_OWN_CUSTOMER.
+           * @enum {string}
+           */
+          reason:
+            | 'ORDER_NOT_OPEN'
+            | 'ORDER_NOT_AT_BROKER'
+            | 'ORDER_STILL_POLLED'
+            | 'ORDER_RESOLVE_NOT_PERMITTED'
+            | 'ORDER_OWN_CUSTOMER'
+          /** @description The same, in a sentence. */
+          message: string
+        }
+    /** @description A conversion, as a list shows it. */
+    OpsConversionSummary: {
+      /** Format: uuid */
+      id: string
+      /** Format: uuid */
+      customerId: string
+      direction: components['schemas']['ConversionDirection']
+      /** @description In dollars. */
+      usdAmount: components['schemas']['Amount']
+      /** @description The same amount in ACUSD, with its six decimals. */
+      acusdAmount: components['schemas']['Amount']
+      /** @enum {string} */
+      state: 'locked' | 'submitted' | 'confirmed' | 'failed'
+      reasonCode: string | null
+      /** @description How often the issuer has been asked about it. */
+      attempt: number
+      nextAttemptAt: string | null
+      /** @description When polling started, or was last taken up again. Null before the issuer took the conversion. */
+      pollingSince: string | null
+      /** @description When the sweeper stops asking the issuer: a day after `pollingSince`. */
+      pollingEndsAt: string | null
+      stuck: components['schemas']['OpsStuckReason']
+      /** Format: date-time */
+      createdAt: string
+      /** Format: date-time */
+      updatedAt: string
+      /** @description Goes up by one every time the record changes. Send it back as `expectedVersion` when you act on the record. */
+      version: number
+    }
+    /** @description A conversion, with what ops needs to understand it. */
+    OpsConversion: {
+      /** Format: uuid */
+      id: string
+      /** Format: uuid */
+      customerId: string
+      direction: components['schemas']['ConversionDirection']
+      /** @description In dollars. */
+      usdAmount: components['schemas']['Amount']
+      /** @description The same amount in ACUSD, with its six decimals. */
+      acusdAmount: components['schemas']['Amount']
+      /** @enum {string} */
+      state: 'locked' | 'submitted' | 'confirmed' | 'failed'
+      reasonCode: string | null
+      /** @description How often the issuer has been asked about it. */
+      attempt: number
+      nextAttemptAt: string | null
+      /** @description When polling started, or was last taken up again. Null before the issuer took the conversion. */
+      pollingSince: string | null
+      /** @description When the sweeper stops asking the issuer: a day after `pollingSince`. */
+      pollingEndsAt: string | null
+      stuck: components['schemas']['OpsStuckReason']
+      /** Format: date-time */
+      createdAt: string
+      /** Format: date-time */
+      updatedAt: string
+      /** @description Goes up by one every time the record changes. Send it back as `expectedVersion` when you act on the record. */
+      version: number
+      /** @description The issuer's id for the request. Null until it took it. */
+      issuerReference: string | null
+      customer: components['schemas']['OpsRecordCustomer']
+      /** @description The moves of the conversion, oldest first, in words for ops. */
+      timeline: components['schemas']['TimelineEntry'][]
+      /** @description The journals of the conversion. */
+      postings: components['schemas']['LedgerPosting'][]
+      /** @description Null for a caller whose roles do not read the audit log. */
+      auditTrail: components['schemas']['AuditTrail'] | null
+      /** @description The outbox events of the conversion's aggregate, oldest first. */
+      events: components['schemas']['OpsRecordEvent'][]
+      actions: components['schemas']['ConversionOpsActions']
+    }
+    ConversionOpsActions: {
+      pollAgain: components['schemas']['ConversionOpsActionAnswer']
+    }
+    /** @description Whether the caller may take one action on the conversion now, and if not, why. The server asks the same rules when the action is sent. */
+    ConversionOpsActionAnswer:
+      | {
+          /** @constant */
+          allowed: true
+        }
+      | {
+          /** @constant */
+          allowed: false
+          /**
+           * @description Why not, as a stable code: CONVERSION_NOT_SUBMITTED, CONVERSION_STILL_POLLED, CONVERSION_RESOLVE_NOT_PERMITTED or CONVERSION_OWN_CUSTOMER.
+           * @enum {string}
+           */
+          reason:
+            | 'CONVERSION_NOT_SUBMITTED'
+            | 'CONVERSION_STILL_POLLED'
+            | 'CONVERSION_RESOLVE_NOT_PERMITTED'
+            | 'CONVERSION_OWN_CUSTOMER'
           /** @description The same, in a sentence. */
           message: string
         }
@@ -5684,6 +6159,733 @@ export interface operations {
        *     `STALE_RECORD`: The record changed since it was loaded. Nothing was changed. Load it again and decide again.
        *
        *     `HOLD_DECIDED`: The hold was released or rejected already. A hold is decided once, and loading it again does not change that.
+       */
+      409: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/problem+json': components['schemas']['Problem']
+        }
+      }
+      /** @description `PAYLOAD_TOO_LARGE`: The body is larger than 64 KiB. */
+      413: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/problem+json': components['schemas']['Problem']
+        }
+      }
+      /** @description `UNSUPPORTED_MEDIA_TYPE`: The body is not application/json. */
+      415: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/problem+json': components['schemas']['Problem']
+        }
+      }
+      /** @description `VALIDATION_FAILED`: A field is missing or wrong. `errors` says which. */
+      422: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/problem+json': components['schemas']['Problem']
+        }
+      }
+      /** @description `RATE_LIMITED`: Too many requests. `Retry-After` says when to try again. */
+      429: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/problem+json': components['schemas']['Problem']
+        }
+      }
+      /** @description `INTERNAL_ERROR`: Something went wrong on the server. */
+      500: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/problem+json': components['schemas']['Problem']
+        }
+      }
+      /**
+       * @description `DATABASE_NOT_CONFIGURED`: This deployment has no database yet.
+       *
+       *     `SERVICE_UNAVAILABLE`: The database cannot be reached.
+       *
+       *     `AUTH_NOT_CONFIGURED`: The selected auth provider is not wired.
+       */
+      503: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/problem+json': components['schemas']['Problem']
+        }
+      }
+    }
+  }
+  listOpsOrders: {
+    parameters: {
+      query?: {
+        /** @description `all` (the default) or `stuck`. */
+        view?: 'all' | 'stuck'
+        state?:
+          | 'created'
+          | 'submitted'
+          | 'partially_filled'
+          | 'filled'
+          | 'cancelled'
+          | 'rejected'
+          | 'expired'
+        side?: 'buy' | 'sell'
+        symbol?: components['schemas']['InstrumentSymbol']
+        /** @description Only the orders of this customer. */
+        customerId?: string
+        /** @description Only the order with this id. */
+        orderId?: string
+        /** @description The `nextCursor` of the page before, for the same view. */
+        cursor?: string
+        /** @description Orders per page, 25 by default. */
+        limit?: number
+      }
+      header?: never
+      path?: never
+      cookie?: never
+    }
+    requestBody?: never
+    responses: {
+      /** @description One page of orders. */
+      200: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': {
+            orders: components['schemas']['OpsOrderSummary'][]
+            /** @description Null on the last page. */
+            nextCursor: string | null
+          }
+        }
+      }
+      /** @description `UNAUTHENTICATED`: There is no session, or it has ended. */
+      401: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/problem+json': components['schemas']['Problem']
+        }
+      }
+      /** @description `FORBIDDEN`: The caller's role does not hold the permission. */
+      403: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/problem+json': components['schemas']['Problem']
+        }
+      }
+      /** @description `VALIDATION_FAILED`: A field is missing or wrong. `errors` says which. */
+      422: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/problem+json': components['schemas']['Problem']
+        }
+      }
+      /** @description `RATE_LIMITED`: Too many requests. `Retry-After` says when to try again. */
+      429: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/problem+json': components['schemas']['Problem']
+        }
+      }
+      /** @description `INTERNAL_ERROR`: Something went wrong on the server. */
+      500: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/problem+json': components['schemas']['Problem']
+        }
+      }
+      /**
+       * @description `DATABASE_NOT_CONFIGURED`: This deployment has no database yet.
+       *
+       *     `SERVICE_UNAVAILABLE`: The database cannot be reached.
+       *
+       *     `AUTH_NOT_CONFIGURED`: The selected auth provider is not wired.
+       */
+      503: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/problem+json': components['schemas']['Problem']
+        }
+      }
+    }
+  }
+  getOpsOrder: {
+    parameters: {
+      query?: never
+      header?: never
+      path: {
+        /** @description The id of the order. */
+        orderId: string
+      }
+      cookie?: never
+    }
+    requestBody?: never
+    responses: {
+      /** @description The order. */
+      200: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['OpsOrder']
+        }
+      }
+      /** @description `UNAUTHENTICATED`: There is no session, or it has ended. */
+      401: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/problem+json': components['schemas']['Problem']
+        }
+      }
+      /** @description `FORBIDDEN`: The caller's role does not hold the permission. */
+      403: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/problem+json': components['schemas']['Problem']
+        }
+      }
+      /** @description `NOT_FOUND`: There is no order with this id. */
+      404: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/problem+json': components['schemas']['Problem']
+        }
+      }
+      /** @description `VALIDATION_FAILED`: A field is missing or wrong. `errors` says which. */
+      422: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/problem+json': components['schemas']['Problem']
+        }
+      }
+      /** @description `RATE_LIMITED`: Too many requests. `Retry-After` says when to try again. */
+      429: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/problem+json': components['schemas']['Problem']
+        }
+      }
+      /** @description `INTERNAL_ERROR`: Something went wrong on the server. */
+      500: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/problem+json': components['schemas']['Problem']
+        }
+      }
+      /**
+       * @description `DATABASE_NOT_CONFIGURED`: This deployment has no database yet.
+       *
+       *     `SERVICE_UNAVAILABLE`: The database cannot be reached.
+       *
+       *     `AUTH_NOT_CONFIGURED`: The selected auth provider is not wired.
+       */
+      503: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/problem+json': components['schemas']['Problem']
+        }
+      }
+    }
+  }
+  cancelOrderAtBroker: {
+    parameters: {
+      query?: never
+      header: {
+        /** @description A version 4 or version 7 UUID made by the client for this request. Sending the same request again with the same key returns the first result instead of running the work twice. */
+        'Idempotency-Key': string
+      }
+      path: {
+        /** @description The id of the order. */
+        orderId: string
+      }
+      cookie?: never
+    }
+    requestBody: {
+      content: {
+        'application/json': {
+          /** @description The `version` the record had when it was loaded. If it has changed since, the request is refused with STALE_RECORD and nothing is changed. */
+          expectedVersion: number
+          note: components['schemas']['OrderCancelNote']
+        }
+      }
+    }
+    responses: {
+      /** @description The order, as the broker left it. */
+      200: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['OpsOrder']
+        }
+      }
+      /**
+       * @description `INVALID_JSON`: The body is not valid JSON.
+       *
+       *     `IDEMPOTENCY_KEY_REQUIRED`: The Idempotency-Key header is missing.
+       *
+       *     `IDEMPOTENCY_KEY_INVALID`: The Idempotency-Key is not a version 4 or 7 UUID.
+       *
+       *     `STEP_UP_NOT_SUPPORTED`: The credential cannot show a prompt, so it can never verify.
+       */
+      400: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/problem+json': components['schemas']['Problem']
+        }
+      }
+      /** @description `UNAUTHENTICATED`: There is no session, or it has ended. */
+      401: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/problem+json': components['schemas']['Problem']
+        }
+      }
+      /**
+       * @description `CROSS_SITE_REQUEST`: A browser sent this write from another site.
+       *
+       *     `FORBIDDEN`: The caller's role does not hold the permission.
+       *
+       *     `STEP_UP_REQUIRED`: There is no usable step-up grant. Verify for `scope`, then send the request again with the same key.
+       *
+       *     `ORDER_OWN_CUSTOMER`: The order is on the caller's own customer account.
+       */
+      403: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/problem+json': components['schemas']['Problem']
+        }
+      }
+      /** @description `NOT_FOUND`: There is no order with this id. */
+      404: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/problem+json': components['schemas']['Problem']
+        }
+      }
+      /**
+       * @description `IDEMPOTENCY_CONFLICT`: The key was used before: for a different request, or for one whose answer is no longer kept. Use a new key.
+       *
+       *     `IDEMPOTENCY_IN_PROGRESS`: The first request with this key is still running.
+       *
+       *     `STALE_RECORD`: The record changed since it was loaded. Nothing was changed. Load it again and decide again.
+       *
+       *     `ORDER_NOT_OPEN`: The order has ended: filled, cancelled, rejected or expired.
+       *
+       *     `ORDER_NOT_AT_BROKER`: The order is still `created`: the broker has not taken it as far as this side knows. Its first event is what to look at.
+       *
+       *     `ORDER_STILL_POLLED`: The sweeper still asks the broker about the order. The detail says how long that has left.
+       */
+      409: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/problem+json': components['schemas']['Problem']
+        }
+      }
+      /** @description `PAYLOAD_TOO_LARGE`: The body is larger than 64 KiB. */
+      413: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/problem+json': components['schemas']['Problem']
+        }
+      }
+      /** @description `UNSUPPORTED_MEDIA_TYPE`: The body is not application/json. */
+      415: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/problem+json': components['schemas']['Problem']
+        }
+      }
+      /** @description `VALIDATION_FAILED`: A field is missing or wrong. `errors` says which. */
+      422: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/problem+json': components['schemas']['Problem']
+        }
+      }
+      /** @description `RATE_LIMITED`: Too many requests. `Retry-After` says when to try again. */
+      429: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/problem+json': components['schemas']['Problem']
+        }
+      }
+      /** @description `INTERNAL_ERROR`: Something went wrong on the server. */
+      500: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/problem+json': components['schemas']['Problem']
+        }
+      }
+      /** @description `ORDER_BROKER_REFUSED`: The broker refused the cancel, and asking again will not help. Nothing was changed here. */
+      502: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/problem+json': components['schemas']['Problem']
+        }
+      }
+      /**
+       * @description `STEP_UP_UNAVAILABLE`: The grant could not be checked. Nothing was changed.
+       *
+       *     `ORDER_BROKER_UNAVAILABLE`: The broker did not answer. Nothing was changed here, and sending the request again is safe.
+       *
+       *     `DATABASE_NOT_CONFIGURED`: This deployment has no database yet.
+       *
+       *     `SERVICE_UNAVAILABLE`: The database cannot be reached.
+       *
+       *     `AUTH_NOT_CONFIGURED`: The selected auth provider is not wired.
+       */
+      503: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/problem+json': components['schemas']['Problem']
+        }
+      }
+    }
+  }
+  listOpsConversions: {
+    parameters: {
+      query?: {
+        /** @description `all` (the default) or `stuck`. */
+        view?: 'all' | 'stuck'
+        state?: 'locked' | 'submitted' | 'confirmed' | 'failed'
+        direction?: components['schemas']['ConversionDirection']
+        /** @description Only the conversions of this customer. */
+        customerId?: string
+        /** @description Only the conversion with this id. */
+        conversionId?: string
+        /** @description The `nextCursor` of the page before, for the same view. */
+        cursor?: string
+        /** @description Conversions per page, 25 by default. */
+        limit?: number
+      }
+      header?: never
+      path?: never
+      cookie?: never
+    }
+    requestBody?: never
+    responses: {
+      /** @description One page of conversions. */
+      200: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': {
+            conversions: components['schemas']['OpsConversionSummary'][]
+            /** @description Null on the last page. */
+            nextCursor: string | null
+          }
+        }
+      }
+      /** @description `UNAUTHENTICATED`: There is no session, or it has ended. */
+      401: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/problem+json': components['schemas']['Problem']
+        }
+      }
+      /** @description `FORBIDDEN`: The caller's role does not hold the permission. */
+      403: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/problem+json': components['schemas']['Problem']
+        }
+      }
+      /** @description `VALIDATION_FAILED`: A field is missing or wrong. `errors` says which. */
+      422: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/problem+json': components['schemas']['Problem']
+        }
+      }
+      /** @description `RATE_LIMITED`: Too many requests. `Retry-After` says when to try again. */
+      429: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/problem+json': components['schemas']['Problem']
+        }
+      }
+      /** @description `INTERNAL_ERROR`: Something went wrong on the server. */
+      500: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/problem+json': components['schemas']['Problem']
+        }
+      }
+      /**
+       * @description `DATABASE_NOT_CONFIGURED`: This deployment has no database yet.
+       *
+       *     `SERVICE_UNAVAILABLE`: The database cannot be reached.
+       *
+       *     `AUTH_NOT_CONFIGURED`: The selected auth provider is not wired.
+       */
+      503: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/problem+json': components['schemas']['Problem']
+        }
+      }
+    }
+  }
+  getOpsConversion: {
+    parameters: {
+      query?: never
+      header?: never
+      path: {
+        /** @description The id of the conversion. */
+        conversionId: string
+      }
+      cookie?: never
+    }
+    requestBody?: never
+    responses: {
+      /** @description The conversion. */
+      200: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['OpsConversion']
+        }
+      }
+      /** @description `UNAUTHENTICATED`: There is no session, or it has ended. */
+      401: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/problem+json': components['schemas']['Problem']
+        }
+      }
+      /** @description `FORBIDDEN`: The caller's role does not hold the permission. */
+      403: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/problem+json': components['schemas']['Problem']
+        }
+      }
+      /** @description `NOT_FOUND`: There is no conversion with this id. */
+      404: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/problem+json': components['schemas']['Problem']
+        }
+      }
+      /** @description `VALIDATION_FAILED`: A field is missing or wrong. `errors` says which. */
+      422: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/problem+json': components['schemas']['Problem']
+        }
+      }
+      /** @description `RATE_LIMITED`: Too many requests. `Retry-After` says when to try again. */
+      429: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/problem+json': components['schemas']['Problem']
+        }
+      }
+      /** @description `INTERNAL_ERROR`: Something went wrong on the server. */
+      500: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/problem+json': components['schemas']['Problem']
+        }
+      }
+      /**
+       * @description `DATABASE_NOT_CONFIGURED`: This deployment has no database yet.
+       *
+       *     `SERVICE_UNAVAILABLE`: The database cannot be reached.
+       *
+       *     `AUTH_NOT_CONFIGURED`: The selected auth provider is not wired.
+       */
+      503: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/problem+json': components['schemas']['Problem']
+        }
+      }
+    }
+  }
+  pollConversionAgain: {
+    parameters: {
+      query?: never
+      header: {
+        /** @description A version 4 or version 7 UUID made by the client for this request. Sending the same request again with the same key returns the first result instead of running the work twice. */
+        'Idempotency-Key': string
+      }
+      path: {
+        /** @description The id of the conversion. */
+        conversionId: string
+      }
+      cookie?: never
+    }
+    requestBody: {
+      content: {
+        'application/json': {
+          /** @description The `version` the record had when it was loaded. If it has changed since, the request is refused with STALE_RECORD and nothing is changed. */
+          expectedVersion: number
+          note: components['schemas']['ConversionPollNote']
+        }
+      }
+    }
+    responses: {
+      /** @description The conversion, with polling taken up again. */
+      200: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['OpsConversion']
+        }
+      }
+      /**
+       * @description `INVALID_JSON`: The body is not valid JSON.
+       *
+       *     `IDEMPOTENCY_KEY_REQUIRED`: The Idempotency-Key header is missing.
+       *
+       *     `IDEMPOTENCY_KEY_INVALID`: The Idempotency-Key is not a version 4 or 7 UUID.
+       */
+      400: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/problem+json': components['schemas']['Problem']
+        }
+      }
+      /** @description `UNAUTHENTICATED`: There is no session, or it has ended. */
+      401: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/problem+json': components['schemas']['Problem']
+        }
+      }
+      /**
+       * @description `CROSS_SITE_REQUEST`: A browser sent this write from another site.
+       *
+       *     `FORBIDDEN`: The caller's role does not hold the permission.
+       *
+       *     `CONVERSION_OWN_CUSTOMER`: The conversion is on the caller's own customer account.
+       */
+      403: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/problem+json': components['schemas']['Problem']
+        }
+      }
+      /** @description `NOT_FOUND`: There is no conversion with this id. */
+      404: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/problem+json': components['schemas']['Problem']
+        }
+      }
+      /**
+       * @description `IDEMPOTENCY_CONFLICT`: The key was used before: for a different request, or for one whose answer is no longer kept. Use a new key.
+       *
+       *     `IDEMPOTENCY_IN_PROGRESS`: The first request with this key is still running.
+       *
+       *     `STALE_RECORD`: The record changed since it was loaded. Nothing was changed. Load it again and decide again.
+       *
+       *     `CONVERSION_NOT_SUBMITTED`: The conversion is not waiting for the issuer: it is still locked, or it ended.
+       *
+       *     `CONVERSION_STILL_POLLED`: The sweeper still asks the issuer about the conversion. The detail says how long that has left.
        */
       409: {
         headers: {
