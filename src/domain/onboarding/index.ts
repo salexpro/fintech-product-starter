@@ -1,5 +1,6 @@
 export * from './answers'
 export * from './application'
 export * from './errors'
+export * from './ops-gate'
 export * from './sandbox'
 export * from './status'
