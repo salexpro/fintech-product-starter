@@ -18,6 +18,7 @@ import {
   Timeline,
   Typography,
 } from '@acme/ui'
+import { houseRuleLabel } from '~domain/compliance/rules'
 import { errorMessage, isApiError } from '~lib/api/errors'
 import { showsLoadError } from '~lib/api/polling'
 
@@ -56,21 +57,53 @@ const capitalised = (text: string) =>
 const isRecord = (value: unknown): value is Record<string, unknown> =>
   typeof value === 'object' && value !== null && !Array.isArray(value)
 
+type DetailRow = { label: string; text: string }
+
+/** One value as text: null as None, a known rule in words. */
+function textOf(key: string, value: unknown): string {
+  if (value === null) return 'None'
+  if (key === 'rule' && typeof value === 'string') {
+    return houseRuleLabel(value) ?? value
+  }
+  return String(value)
+}
+
+/** The rows of one value, under the label given. */
+function rowsOf(label: string, key: string, value: unknown): DetailRow[] {
+  if (isRecord(value)) return detailRows(value, label)
+  if (Array.isArray(value)) {
+    // A list of plain values reads well on one row. A list that holds
+    // objects or lists becomes a group of rows per item, numbered
+    if (!value.some((item) => typeof item === 'object' && item !== null)) {
+      return [
+        { label, text: value.map((item) => textOf(key, item)).join(', ') },
+      ]
+    }
+    return value.flatMap((item, index) =>
+      rowsOf(`${label} ${index + 1}`, key, item)
+    )
+  }
+  return [{ label, text: textOf(key, value) }]
+}
+
 /**
  * The details of a hold as labelled rows. A nested object becomes one
  * row per value, with its name in front of the label (`Provider listed
- * as`). A value that is not text is written as it reads.
+ * as`). A list of objects becomes a group of rows per item, numbered
+ * (`Provider hits 1 list`). A house rule is named in words, and any
+ * other value that is not text is written as it reads.
  */
 export function detailRows(
   details: Record<string, unknown>,
   prefix = ''
-): { label: string; text: string }[] {
-  return Object.entries(details).flatMap(([key, value]) => {
-    const label = prefix ? `${prefix} ${words(key)}` : capitalised(words(key))
-    if (isRecord(value)) return detailRows(value, label)
-    if (Array.isArray(value)) return [{ label, text: value.join(', ') }]
-    return [{ label, text: value === null ? 'None' : String(value) }]
-  })
+): DetailRow[] {
+  return Object.entries(details).flatMap(([key, value]) =>
+    rowsOf(
+      prefix ? `${prefix} ${words(key)}` : capitalised(words(key)),
+      key,
+      value
+    )
+  )
 }
 
 /**

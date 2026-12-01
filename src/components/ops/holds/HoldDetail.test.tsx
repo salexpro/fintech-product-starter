@@ -17,7 +17,7 @@ import { holdGateMessage } from '~domain/compliance/gate'
 import { meQueryKey } from '~components/auth/use-me'
 import type { Me } from '~lib/api/types'
 
-import { HoldDetail } from './HoldDetail'
+import { detailRows, HoldDetail } from './HoldDetail'
 import {
   holdQueryOptions,
   type Hold,
@@ -232,7 +232,58 @@ describe('HoldDetail: the snapshot', () => {
   })
 })
 
+describe('detailRows', () => {
+  it('writes a list of objects as nested labelled rows, one group per item', () => {
+    const rows = detailRows({
+      provider: {
+        hits: [
+          { list: 'Demo watch list', score: '0.91' },
+          { list: 'Other list', score: '0.40' },
+        ],
+      },
+    })
+    expect(rows).toEqual([
+      { label: 'Provider hits 1 list', text: 'Demo watch list' },
+      { label: 'Provider hits 1 score', text: '0.91' },
+      { label: 'Provider hits 2 list', text: 'Other list' },
+      { label: 'Provider hits 2 score', text: '0.40' },
+    ])
+    expect(JSON.stringify(rows)).not.toContain('[object Object]')
+  })
+
+  it('still writes a list of plain values on one row', () => {
+    expect(detailRows({ lists: ['Entry A', 'Entry B'] })).toEqual([
+      { label: 'Lists', text: 'Entry A, Entry B' },
+    ])
+  })
+
+  it('says a known rule in words, and leaves one it does not know as it is', () => {
+    expect(detailRows({ rule: 'review_limit', limit: '10000.00' })).toEqual([
+      { label: 'Rule', text: 'Over the review limit of its asset' },
+      { label: 'Limit', text: '10000.00' },
+    ])
+    expect(detailRows({ rule: 'velocity_check' })).toEqual([
+      { label: 'Rule', text: 'velocity_check' },
+    ])
+  })
+})
+
 describe('HoldDetail: what the provider said', () => {
+  it('shows a list of objects from the provider as rows, never as [object Object]', () => {
+    renderDetail({
+      ...openHold,
+      details: {
+        rule: 'review_limit',
+        provider: { hits: [{ list: 'Demo watch list', score: '0.91' }] },
+      },
+    })
+    expect(screen.getByText('Over the review limit of its asset')).toBeVisible()
+    expect(screen.queryByText('review_limit')).toBeNull()
+    expect(screen.getByText('Provider hits 1 list')).toBeVisible()
+    expect(screen.getByText('Demo watch list')).toBeVisible()
+    expect(document.body.textContent).not.toContain('[object Object]')
+  })
+
   it('shows nested details as labelled rows, never as raw JSON', () => {
     renderDetail({
       ...openHold,

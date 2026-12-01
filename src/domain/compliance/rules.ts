@@ -34,6 +34,23 @@ export function reviewLimitFor(asset: AssetCode): bigint | null {
     : null
 }
 
+/**
+ * The house rules by name, as a hold's details give it under `rule`,
+ * and what each one says in words for ops.
+ */
+export const HOUSE_RULE_LABELS = {
+  review_limit: 'Over the review limit of its asset',
+} as const
+
+export type HouseRule = keyof typeof HOUSE_RULE_LABELS
+
+/** The words for a rule's name, or null for a name that is not a house rule. */
+export function houseRuleLabel(rule: string): string | null {
+  return Object.hasOwn(HOUSE_RULE_LABELS, rule)
+    ? HOUSE_RULE_LABELS[rule as HouseRule]
+    : null
+}
+
 /** What a rule found: why the movement waits, and facts for ops. */
 export interface HouseRuleHit {
   reason: HoldReason
@@ -51,7 +68,7 @@ export function houseRuleFor(request: ScreeningRequest): HouseRuleHit | null {
     return {
       reason: 'SCREENING_AMOUNT_LIMIT',
       details: {
-        rule: 'review_limit',
+        rule: 'review_limit' satisfies HouseRule,
         limit: formatDecimal(limit, ASSETS[request.asset].scale),
       },
     }
