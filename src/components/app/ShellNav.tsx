@@ -19,7 +19,7 @@ export function ShellNav({ links }: { links: readonly ShellLink[] }) {
   return (
     <nav
       aria-label="Main"
-      className="-mx-1 flex items-center gap-1 overflow-x-auto px-1 py-0.5"
+      className="-mx-1 flex flex-wrap items-center gap-1 px-1 py-0.5"
     >
       {links.map(({ href, label, exact }) => {
         const current = exact
