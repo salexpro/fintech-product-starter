@@ -590,8 +590,8 @@ export interface paths {
       cookie?: never
     }
     /**
-     * Identity applications waiting for a reviewer
-     * @description The applications the provider could not decide, the longest waiting first. At most 100.
+     * Identity applications, a page at a time
+     * @description By default the applications the provider could not decide, the longest waiting first. Narrowed to another state, or to `all`, the newest application comes first. Pass `nextCursor` back as `cursor` for the next page. Your own application is never listed.
      */
     get: operations['listKycReviewQueue']
     put?: never
@@ -609,7 +609,10 @@ export interface paths {
       path?: never
       cookie?: never
     }
-    /** One identity application, with every move it made */
+    /**
+     * One identity application, with every move it made
+     * @description The application, its moves and, for approve and reject, whether the caller may take them now. Your own application answers 404, as one that does not exist.
+     */
     get: operations['getKycApplication']
     put?: never
     post?: never
@@ -1386,6 +1389,11 @@ export interface components {
       /** Format: uuid */
       customerId: string
       userId: string
+      /** @description The person who applied, as they signed in. Null where the sign-in provider no longer knows them. */
+      applicant: {
+        name: string | null
+        email: string | null
+      }
       state: components['schemas']['KycApplicationState']
       /** @description Goes up by one every time the record changes. Send it back as `expectedVersion` when you act on the record. */
       version: number
@@ -1404,6 +1412,13 @@ export interface components {
       /** Format: date-time */
       updatedAt: string
     }
+    KycApplicationDetail: {
+      application: components['schemas']['KycApplication']
+      /** @description Every move, oldest first, with its reason code and who made it. */
+      timeline: components['schemas']['KycApplicationMove'][]
+      /** @description For approve and reject, whether the caller may take it now, and if not, why. */
+      actions: components['schemas']['KycApplicationActions']
+    }
     KycApplicationMove: {
       id: string
       from: string | null
@@ -1414,9 +1429,35 @@ export interface components {
       actor: {
         type: string
         id: string | null
+        /** @description The name of the person who made the move, if known. */
+        name: string | null
       }
       /** Format: date-time */
       at: string
+    }
+    /** @description Whether the caller may take one action on the application now, and if not, why. The server asks the same rules when the action is sent. */
+    KycApplicationActionAnswer:
+      | {
+          /** @constant */
+          allowed: true
+        }
+      | {
+          /** @constant */
+          allowed: false
+          /**
+           * @description Why not, as a stable code: KYC_APPLICATION_NOT_IN_REVIEW, KYC_DECIDE_NOT_PERMITTED or KYC_OWN_APPLICATION.
+           * @enum {string}
+           */
+          reason:
+            | 'KYC_APPLICATION_NOT_IN_REVIEW'
+            | 'KYC_DECIDE_NOT_PERMITTED'
+            | 'KYC_OWN_APPLICATION'
+          /** @description The same, in a sentence. */
+          message: string
+        }
+    KycApplicationActions: {
+      approve: components['schemas']['KycApplicationActionAnswer']
+      reject: components['schemas']['KycApplicationActionAnswer']
     }
     /** @description A hold, as a list shows it. */
     HoldSummary: {
@@ -4914,14 +4955,33 @@ export interface operations {
   }
   listKycReviewQueue: {
     parameters: {
-      query?: never
+      query?: {
+        /** @description Which applications: `in_review` (the default), one other state, or `all`. */
+        state?:
+          | 'draft'
+          | 'submitted'
+          | 'hosted_check'
+          | 'checking'
+          | 'needs_info'
+          | 'in_review'
+          | 'approved'
+          | 'rejected'
+          | 'expired'
+          | 'all'
+        /** @description One application, by its exact id. The state filter still applies. */
+        id?: string
+        /** @description The `nextCursor` of the page before, for the same filters. */
+        cursor?: string
+        /** @description Applications per page, 100 by default. */
+        limit?: number
+      }
       header?: never
       path?: never
       cookie?: never
     }
     requestBody?: never
     responses: {
-      /** @description The queue. */
+      /** @description One page of applications. */
       200: {
         headers: {
           [name: string]: unknown
@@ -4929,6 +4989,8 @@ export interface operations {
         content: {
           'application/json': {
             applications: components['schemas']['KycApplication'][]
+            /** @description Null on the last page. */
+            nextCursor: string | null
           }
         }
       }
@@ -4943,6 +5005,15 @@ export interface operations {
       }
       /** @description `FORBIDDEN`: The caller's role does not hold the permission. */
       403: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/problem+json': components['schemas']['Problem']
+        }
+      }
+      /** @description `VALIDATION_FAILED`: A field is missing or wrong. `errors` says which. */
+      422: {
         headers: {
           [name: string]: unknown
         }
@@ -5002,11 +5073,7 @@ export interface operations {
           [name: string]: unknown
         }
         content: {
-          'application/json': {
-            application: components['schemas']['KycApplication']
-            /** @description Every move, oldest first, with its reason code and who made it. */
-            timeline: components['schemas']['KycApplicationMove'][]
-          }
+          'application/json': components['schemas']['KycApplicationDetail']
         }
       }
       /** @description `UNAUTHENTICATED`: There is no session, or it has ended. */
@@ -5117,11 +5184,7 @@ export interface operations {
           [name: string]: unknown
         }
         content: {
-          'application/json': {
-            application: components['schemas']['KycApplication']
-            /** @description Every move, oldest first, with its reason code and who made it. */
-            timeline: components['schemas']['KycApplicationMove'][]
-          }
+          'application/json': components['schemas']['KycApplicationDetail']
         }
       }
       /**

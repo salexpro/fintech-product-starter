@@ -1,9 +1,10 @@
 import 'server-only'
 
-import { and, asc, eq, ne } from 'drizzle-orm'
+import { and, asc, desc, eq, ne, sql, type SQL } from 'drizzle-orm'
 
 import {
   DECLINE_REASONS,
+  type ApplicationState,
   type DeclineReason,
 } from '~domain/onboarding/application'
 import { ONBOARDING_ERROR_CODES } from '~domain/onboarding/errors'
@@ -18,6 +19,7 @@ import { accessOf } from '~server/authz/roles'
 import { verifyCustomer } from '~server/customers/changes'
 import type { Executor, Tx } from '~server/db/client'
 import { customers, kycApplications } from '~server/db/schema'
+import { decodeCursor, encodeCursor } from '~server/http/cursor'
 import type { RouteAuditEntry } from '~server/http/define-route'
 import { assertFresh } from '~server/http/fresh'
 import { ApiProblem } from '~server/http/problem'
@@ -28,8 +30,8 @@ import {
   type Application,
 } from './applications'
 
-/** How many applications the queue shows at most. */
-export const REVIEW_QUEUE_LIMIT = 100
+/** Applications per page, when the request does not say. */
+export const KYC_PAGE_SIZE = 100
 
 /** An application with the user it belongs to, for staff. */
 export interface ApplicationWithUser {
@@ -37,32 +39,107 @@ export interface ApplicationWithUser {
   userId: string
 }
 
+/** What a list of applications shows: one state, or every application. */
+export type ApplicationListFilter = ApplicationState | 'all'
+
+/** Where a page ends: the sort time and id of its last application. */
+export interface ApplicationCursor {
+  at: Date
+  id: string
+}
+
+/** The cursor of a page that ended on this application. */
+export function encodeApplicationCursor(
+  filter: ApplicationListFilter,
+  cursor: ApplicationCursor
+): string {
+  return encodeCursor(cursor, `kyc:${filter}`)
+}
+
+/** The cursor, or null for one this server did not write for this list. */
+export function decodeApplicationCursor(
+  text: string,
+  filter: ApplicationListFilter
+): ApplicationCursor | null {
+  return decodeCursor(text, `kyc:${filter}`)
+}
+
+export interface ApplicationPage {
+  applications: ApplicationWithUser[]
+  nextCursor: string | null
+}
+
 /**
- * The applications waiting for a reviewer, the longest waiting first.
- * Nothing else moves an application in review, so the time of its last
- * change is when it got there.
+ * One page of the applications this viewer may see.
  *
- * Without the viewer's own application, whatever their role: the person
- * an application is about never sees it in ops. See compliance/ops.ts,
+ * - In review, the default, is the queue: the longest waiting first.
+ *   Nothing else moves an application in review, so the time of its
+ *   last change is when it got there.
+ * - Any other state, and `all`, come newest application first.
+ *
+ * `id` narrows the list to one application. The viewer's own
+ * application is never in it, whatever their role: the person an
+ * application is about never sees it in ops. See compliance/ops.ts,
  * which does the same for holds.
+ *
+ * The cursor is the sort time and the id of the last application of
+ * the page. The columns keep microseconds and a cursor keeps
+ * milliseconds, so the list sorts and compares on the time cut to the
+ * millisecond, and the cursor names its row exactly.
  */
-export async function reviewQueue(
+export async function listApplications(
   db: Executor,
-  viewerId: string
-): Promise<ApplicationWithUser[]> {
-  const rows = await db
-    .select({ application: kycApplications, userId: customers.userId })
-    .from(kycApplications)
-    .innerJoin(customers, eq(customers.id, kycApplications.customerId))
-    .where(
-      and(
-        eq(kycApplications.state, 'in_review'),
-        ne(customers.userId, viewerId)
-      )
+  input: {
+    filter: ApplicationListFilter
+    id: string | null
+    cursor: ApplicationCursor | null
+    limit: number
+    /** The user asking. */
+    viewerId: string
+  }
+): Promise<ApplicationPage> {
+  const { filter, cursor, limit } = input
+  const t = kycApplications
+  const queue = filter === 'in_review'
+  const column = queue ? t.updatedAt : t.createdAt
+  const sortAt = sql`date_trunc('milliseconds', ${column})`
+
+  const conditions: SQL[] = [ne(customers.userId, input.viewerId)]
+  if (filter !== 'all') conditions.push(eq(t.state, filter))
+  if (input.id) conditions.push(eq(t.id, input.id))
+  if (cursor) {
+    const after = sql`(${cursor.at.toISOString()}::timestamptz, ${cursor.id}::uuid)`
+    conditions.push(
+      queue
+        ? sql`(${sortAt}, ${t.id}) > ${after}`
+        : sql`(${sortAt}, ${t.id}) < ${after}`
     )
-    .orderBy(asc(kycApplications.updatedAt))
-    .limit(REVIEW_QUEUE_LIMIT)
-  return rows
+  }
+
+  const rows = await db
+    .select({ application: t, userId: customers.userId })
+    .from(t)
+    .innerJoin(customers, eq(customers.id, t.customerId))
+    .where(and(...conditions))
+    .orderBy(
+      ...(queue
+        ? [sql`${sortAt} asc`, asc(t.id)]
+        : [sql`${sortAt} desc`, desc(t.id)])
+    )
+    .limit(limit + 1)
+
+  const applications = rows.slice(0, limit)
+  const last = applications.at(-1)?.application
+  return {
+    applications,
+    nextCursor:
+      rows.length > limit && last
+        ? encodeApplicationCursor(filter, {
+            at: queue ? last.updatedAt : last.createdAt,
+            id: last.id,
+          })
+        : null,
+  }
 }
 
 /**

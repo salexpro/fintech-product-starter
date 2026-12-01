@@ -1,4 +1,3 @@
-import { APPLICATION_AGGREGATE } from '~domain/onboarding/application'
 import { API_ERROR_CODES } from '~lib/api/problem'
 import type { Db } from '~server/db/client'
 import { readSnapshot } from '~server/db/snapshot'
@@ -6,11 +5,12 @@ import { getKycApplicationContract } from '~server/http/contracts'
 import { defineRoute } from '~server/http/define-route'
 import { ApiProblem } from '~server/http/problem'
 import { applicationWithUser } from '~server/onboarding/review'
-import { staffApplicationView, staffTimeline } from '~server/onboarding/view'
-import { timelineOf } from '~server/transitions'
+import { staffApplicationDetail } from '~server/onboarding/view'
 
 export const GET = defineRoute(getKycApplicationContract)(async ({
+  auth,
   params,
+  permissions,
   db,
   session,
 }) => {
@@ -31,15 +31,11 @@ export const GET = defineRoute(getKycApplicationContract)(async ({
         detail: 'There is no application with this id.',
       })
     }
-    const transitions = await timelineOf(
-      tx,
-      APPLICATION_AGGREGATE,
-      found.application.id
-    )
-    return {
-      application: staffApplicationView(found),
-      timeline: staffTimeline(transitions),
-    }
+    return staffApplicationDetail(tx, {
+      found,
+      auth,
+      viewer: { id: session.user.id, permissions },
+    })
   })
   return { status: 200, body }
 })

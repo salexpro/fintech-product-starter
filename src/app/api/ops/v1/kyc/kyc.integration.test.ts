@@ -1,4 +1,4 @@
-import { and, eq, sql } from 'drizzle-orm'
+import { and, asc, desc, eq, sql } from 'drizzle-orm'
 import {
   afterAll,
   afterEach,
@@ -14,9 +14,15 @@ import { ROLES, type Role } from '~domain/authz/roles'
 import { APPLICATION_AGGREGATE } from '~domain/onboarding/application'
 import { setRoles } from '~server/authz/roles'
 import { withTx } from '~server/db/client'
-import { auditLog, customers, stateTransitions } from '~server/db/schema'
+import {
+  auditLog,
+  customers,
+  kycApplications,
+  stateTransitions,
+} from '~server/db/schema'
 import { contracts } from '~server/http/contracts'
 import { applicationById } from '~server/onboarding/applications'
+import { encodeApplicationCursor } from '~server/onboarding/review'
 import { kycProvider } from '~server/providers/kyc'
 import { createTestDb, type TestDb } from '~test/setup/test-db'
 import {
@@ -107,6 +113,165 @@ describe('GET /api/ops/v1/kyc/applications', () => {
   })
 })
 
+describe('GET /api/ops/v1/kyc/applications: filters and pages', () => {
+  type Row = { id: string; state: string; createdAt: string; updatedAt: string }
+
+  const list = async (
+    caller: Awaited<ReturnType<OnboardingHarness['person']>>,
+    query: Record<string, string> = {}
+  ) => {
+    const response = await h.call('listKycReviewQueue', caller, { query })
+    expect(response.status, JSON.stringify(query)).toBe(200)
+    return (await response.json()) as {
+      applications: Row[]
+      nextCursor: string | null
+    }
+  }
+  const ids = (rows: { id: string }[]) => rows.map((row) => row.id)
+
+  /** Every page of a list, with a small page so there are several. */
+  async function walk(
+    caller: Awaited<ReturnType<OnboardingHarness['person']>>,
+    query: Record<string, string>
+  ) {
+    const seen: Row[] = []
+    let cursor: string | null = null
+    do {
+      const page = await list(caller, {
+        ...query,
+        limit: '2',
+        ...(cursor ? { cursor } : {}),
+      })
+      expect(page.applications.length).toBeLessThanOrEqual(2)
+      seen.push(...page.applications)
+      cursor = page.nextCursor
+    } while (cursor)
+    return seen
+  }
+
+  it('narrows to one state, and shows every state with all', async () => {
+    const waiting = await h.inReview()
+    const decided = await h.inReview()
+    const riley = await h.person(['ops_reviewer'])
+    expect(
+      (
+        await decide(riley, decided.applicationId, {
+          decision: 'approve',
+          expectedVersion: decided.version,
+        })
+      ).status
+    ).toBe(200)
+
+    const queue = await list(riley)
+    expect(ids(queue.applications)).toContain(waiting.applicationId)
+    expect(ids(queue.applications)).not.toContain(decided.applicationId)
+    expect(queue.applications.every((row) => row.state === 'in_review')).toBe(
+      true
+    )
+
+    const approved = await list(riley, { state: 'approved' })
+    expect(ids(approved.applications)).toContain(decided.applicationId)
+    expect(ids(approved.applications)).not.toContain(waiting.applicationId)
+    expect(approved.applications.every((row) => row.state === 'approved')).toBe(
+      true
+    )
+
+    const all = await list(riley, { state: 'all' })
+    expect(ids(all.applications)).toEqual(
+      expect.arrayContaining([waiting.applicationId, decided.applicationId])
+    )
+  })
+
+  it('finds one application by its exact id, within the state asked for', async () => {
+    const { applicationId } = await h.inReview()
+    const avery = await h.person(['auditor'])
+
+    const found = await list(avery, { id: applicationId })
+    expect(ids(found.applications)).toEqual([applicationId])
+    expect(found.nextCursor).toBeNull()
+    expect(
+      ids((await list(avery, { id: applicationId, state: 'all' })).applications)
+    ).toEqual([applicationId])
+    expect(
+      (await list(avery, { id: applicationId, state: 'approved' })).applications
+    ).toEqual([])
+    expect(
+      (await list(avery, { id: crypto.randomUUID(), state: 'all' }))
+        .applications
+    ).toEqual([])
+  })
+
+  it('names who applied on every row', async () => {
+    const { applicationId, caller } = await h.inReview()
+    const avery = await h.person(['auditor'])
+    const [row] = (await list(avery, { id: applicationId })).applications
+    expect(row).toMatchObject({
+      userId: caller.userId,
+      applicant: {
+        name: `User ${caller.userId}`,
+        email: `${caller.userId}@example.org`,
+      },
+    })
+  })
+
+  it('walks the queue a page at a time, each once, the longest waiting first', async () => {
+    await h.inReview()
+    await h.inReview()
+    await h.inReview()
+    const riley = await h.person(['ops_reviewer'])
+
+    const seen = await walk(riley, {})
+    const expected = await t.db
+      .select({ id: kycApplications.id })
+      .from(kycApplications)
+      .where(eq(kycApplications.state, 'in_review'))
+      .orderBy(asc(kycApplications.updatedAt), asc(kycApplications.id))
+    expect(seen.length).toBeGreaterThan(2)
+    expect(ids(seen)).toEqual(ids(expected))
+  })
+
+  it('walks every application a page at a time, each once, the newest first', async () => {
+    await h.inReview()
+    const avery = await h.person(['auditor'])
+
+    const seen = await walk(avery, { state: 'all' })
+    const expected = await t.db
+      .select({ id: kycApplications.id })
+      .from(kycApplications)
+      .orderBy(desc(kycApplications.createdAt), desc(kycApplications.id))
+    expect(ids(seen)).toEqual(ids(expected))
+  })
+
+  it.each([
+    ['text that is not a cursor', { cursor: 'not-a-cursor' }],
+    [
+      'a cursor of another list',
+      {
+        cursor: encodeApplicationCursor('all', {
+          at: new Date(),
+          id: crypto.randomUUID(),
+        }),
+      },
+    ],
+    [
+      'a cursor with an id that is not one',
+      {
+        cursor: Buffer.from(
+          JSON.stringify(['kyc:in_review', new Date().toISOString(), 'x'])
+        ).toString('base64url'),
+      },
+    ],
+    ['a state that is not one', { state: 'held' }],
+    ['an id that is not one', { id: 'not-an-id' }],
+    ['a page of none', { limit: '0' }],
+    ['a page too long', { limit: '101' }],
+  ])('refuses %s', async (_, query) => {
+    const riley = await h.person(['ops_reviewer'])
+    const response = await h.call('listKycReviewQueue', riley, { query })
+    expect(response.status).toBe(422)
+  })
+})
+
 describe('a member of staff who is also an applicant', () => {
   it('never sees their own application, in the queue or by its id', async () => {
     for (const role of ['ops_reviewer', 'ops_admin', 'auditor'] as const) {
@@ -126,6 +291,20 @@ describe('a member of staff who is also an applicant', () => {
       const ids = queue.applications.map((a: { id: string }) => a.id)
       expect(ids, role).not.toContain(own)
       expect(ids, role).toContain(other.applicationId)
+      // Nor in every state, nor by its exact id
+      const queries: Record<string, string>[] = [
+        { state: 'all' },
+        { state: 'all', id: own },
+      ]
+      for (const query of queries) {
+        const page = await (
+          await h.call('listKycReviewQueue', staff, { query })
+        ).json()
+        expect(
+          page.applications.map((a: { id: string }) => a.id),
+          role
+        ).not.toContain(own)
+      }
 
       // Someone else still sees it
       const avery = await h.person(['auditor'])
@@ -198,7 +377,7 @@ describe('GET /api/ops/v1/kyc/applications/{applicationId}', () => {
       ['in_review', 'REFERRED_TO_REVIEW'],
     ])
     expect(timeline[1].actor.type).toBe('user')
-    expect(timeline[4].actor).toEqual({ type: 'system', id: null })
+    expect(timeline[4].actor).toEqual({ type: 'system', id: null, name: null })
   })
 
   it("shows staff the provider's own words, and the customer none of them", async () => {
@@ -236,6 +415,55 @@ describe('GET /api/ops/v1/kyc/applications/{applicationId}', () => {
     expect(customerText).not.toContain('proof_of_address')
     expect(customerText).not.toContain('providerReason')
     expect(customerText).not.toContain('INFO_REQUEST_UNKNOWN')
+  })
+
+  it('answers, for approve and reject, whether the caller may take them', async () => {
+    const { applicationId, caller } = await h.inReview()
+    const read = async (
+      who: Awaited<ReturnType<OnboardingHarness['person']>>
+    ) =>
+      (
+        await h.call('getKycApplication', who, { params: { applicationId } })
+      ).json()
+
+    const riley = await h.person(['ops_reviewer'])
+    const detail = await read(riley)
+    expect(detail.actions).toEqual({
+      approve: { allowed: true },
+      reject: { allowed: true },
+    })
+    expect(detail.application.applicant).toEqual({
+      name: `User ${caller.userId}`,
+      email: `${caller.userId}@example.org`,
+    })
+
+    const avery = await h.person(['auditor'])
+    expect((await read(avery)).actions.approve).toEqual({
+      allowed: false,
+      reason: 'KYC_DECIDE_NOT_PERMITTED',
+      message: 'Your role can look at identity reviews but cannot decide them.',
+    })
+
+    // Once decided, the answer says so, and names who decided
+    const decided = await (
+      await decide(riley, applicationId, {
+        decision: 'reject',
+        reason: 'DOCUMENT_UNREADABLE',
+        expectedVersion: detail.application.version,
+      })
+    ).json()
+    for (const body of [decided, await read(avery)]) {
+      expect(body.actions.reject).toEqual({
+        allowed: false,
+        reason: 'KYC_APPLICATION_NOT_IN_REVIEW',
+        message: 'This application was rejected already. It is decided once.',
+      })
+      expect(body.timeline.at(-1).actor).toEqual({
+        type: 'operator',
+        id: riley.userId,
+        name: `User ${riley.userId}`,
+      })
+    }
   })
 
   it('answers 404 for an id it does not know, and 422 for one that is no id', async () => {

@@ -17,14 +17,17 @@ import {
   DECLINE_REASON_CODES,
 } from '~domain/onboarding/application'
 import { ONBOARDING_ERROR_CODES } from '~domain/onboarding/errors'
+import { KYC_GATE_REASONS, KYC_OPS_ACTIONS } from '~domain/onboarding/ops-gate'
 import { SANDBOX_CHECK_OUTCOME_CODES } from '~domain/onboarding/sandbox'
 import { ONBOARDING_STATUSES } from '~domain/onboarding/status'
 import { API_ERROR_CODES } from '~lib/api/problem'
 
 import { defineContract, type RouteProblem } from '../contract'
 import {
+  actionGateSchemas,
   customerRequiredProblem,
   expectedVersionSchema,
+  pageLimit,
   staleRecordProblem,
   timelineEntrySchema,
   versionSchema,
@@ -266,11 +269,28 @@ export const chooseSandboxOutcomeContract = defineContract({
   ],
 })
 
+/** What the list can be narrowed to: one state, or every application. */
+export const KYC_LIST_FILTERS = [...APPLICATION_STATES, 'all'] as const
+export type KycListFilter = (typeof KYC_LIST_FILTERS)[number]
+
+const { actions: kycActionsSchema } = actionGateSchemas({
+  name: 'KycApplication',
+  record: 'the application',
+  actions: KYC_OPS_ACTIONS,
+  reasons: KYC_GATE_REASONS,
+})
+
 const staffApplicationSchema = z
   .object({
     id: z.uuid(),
     customerId: z.uuid(),
     userId: z.string(),
+    applicant: z
+      .object({ name: z.string().nullable(), email: z.string().nullable() })
+      .meta({
+        description:
+          'The person who applied, as they signed in. Null where the sign-in provider no longer knows them.',
+      }),
     state: applicationStateSchema,
     version: versionSchema,
     answers: answersSchema,
@@ -302,19 +322,31 @@ const staffTimelineSchema = z.array(
         description:
           "What the provider said, in its own words, when it was not a code the product knows. The move's `reason` is then a code of the product's. For staff only: the customer is never shown it.",
       }),
-      actor: z.object({ type: z.string(), id: z.string().nullable() }),
+      actor: z.object({
+        type: z.string(),
+        id: z.string().nullable(),
+        name: z.string().nullable().meta({
+          description: 'The name of the person who made the move, if known.',
+        }),
+      }),
       at: timestampSchema,
     })
     .meta({ id: 'KycApplicationMove' })
 )
 
-const applicationDetailSchema = z.object({
-  application: staffApplicationSchema,
-  timeline: staffTimelineSchema.meta({
-    description:
-      'Every move, oldest first, with its reason code and who made it.',
-  }),
-})
+const applicationDetailSchema = z
+  .object({
+    application: staffApplicationSchema,
+    timeline: staffTimelineSchema.meta({
+      description:
+        'Every move, oldest first, with its reason code and who made it.',
+    }),
+    actions: kycActionsSchema.meta({
+      description:
+        'For approve and reject, whether the caller may take it now, and if not, why.',
+    }),
+  })
+  .meta({ id: 'KycApplicationDetail' })
 
 const applicationNotFound: RouteProblem = {
   status: 404,
@@ -326,9 +358,9 @@ export const listKycReviewQueueContract = defineContract({
   operationId: 'listKycReviewQueue',
   method: 'GET',
   path: '/api/ops/v1/kyc/applications',
-  summary: 'Identity applications waiting for a reviewer',
+  summary: 'Identity applications, a page at a time',
   description:
-    'The applications the provider could not decide, the longest waiting first. At most 100.',
+    'By default the applications the provider could not decide, the longest waiting first. Narrowed to another state, or to `all`, the newest application comes first. Pass `nextCursor` back as `cursor` for the next page. Your own application is never listed.',
   tag: 'Ops',
   auth: 'session',
   permission: 'ops:kyc:read',
@@ -336,11 +368,34 @@ export const listKycReviewQueueContract = defineContract({
   idempotent: false,
   resource: null,
   rateLimit: { limit: 60, windowSeconds: 60 },
-  request: {},
+  request: {
+    query: z.object({
+      state: z.enum(KYC_LIST_FILTERS).optional().meta({
+        description:
+          'Which applications: `in_review` (the default), one other state, or `all`.',
+      }),
+      id: z.uuid().optional().meta({
+        description:
+          'One application, by its exact id. The state filter still applies.',
+      }),
+      cursor: z.string().min(1).max(200).optional().meta({
+        description:
+          'The `nextCursor` of the page before, for the same filters.',
+      }),
+      limit: pageLimit({ max: 100 }).meta({
+        description: 'Applications per page, 100 by default.',
+      }),
+    }),
+  },
   responses: {
     200: {
-      description: 'The queue.',
-      body: z.object({ applications: z.array(staffApplicationSchema) }),
+      description: 'One page of applications.',
+      body: z.object({
+        applications: z.array(staffApplicationSchema),
+        nextCursor: z.string().nullable().meta({
+          description: 'Null on the last page.',
+        }),
+      }),
     },
   },
 })
@@ -350,6 +405,8 @@ export const getKycApplicationContract = defineContract({
   method: 'GET',
   path: '/api/ops/v1/kyc/applications/{applicationId}',
   summary: 'One identity application, with every move it made',
+  description:
+    'The application, its moves and, for approve and reject, whether the caller may take them now. Your own application answers 404, as one that does not exist.',
   tag: 'Ops',
   auth: 'session',
   permission: 'ops:kyc:read',
