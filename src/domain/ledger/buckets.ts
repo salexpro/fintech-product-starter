@@ -25,6 +25,16 @@ export const BUCKETS = [
 
 export type Bucket = (typeof BUCKETS)[number]
 
+/** Each bucket in a word or two, for staff reading the ledger. */
+export const BUCKET_LABELS: Record<Bucket, string> = {
+  available: 'Available',
+  locked: 'Locked',
+  reserved: 'Reserved',
+  due: 'Due',
+  pending: 'Pending',
+  circulation: 'In circulation',
+}
+
 export function isBucket(value: string): value is Bucket {
   return (BUCKETS as readonly string[]).includes(value)
 }
