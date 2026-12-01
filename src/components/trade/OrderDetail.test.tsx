@@ -1,8 +1,9 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
-import { render, screen, waitFor, within } from '@testing-library/react'
+import { act, render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 
+import { LiveRegion } from '@acme/ui'
 import { balancesQueryKey } from '~components/balances/balances-query'
 import {
   ORDER_DISPLAY_LABELS,
@@ -10,7 +11,7 @@ import {
 } from '~domain/orders/order'
 
 import { OrderDetail, orderSteps, orderTitle } from './OrderDetail'
-import { orderPill } from './order-status'
+import { orderPill, orderStatusText } from './order-status'
 import { orderQueryOptions } from './queries'
 import type { ApiOrder, ApiOrderFill, ApiTimelineEntry } from './types'
 
@@ -75,11 +76,14 @@ const fill: ApiOrderFill = {
   executedAt: '2026-03-01T10:00:20.000Z',
 }
 
-function renderDetail(data: {
-  order: ApiOrder
-  fills?: ApiOrderFill[]
-  timeline?: ApiTimelineEntry[]
-}) {
+function renderDetail(
+  data: {
+    order: ApiOrder
+    fills?: ApiOrderFill[]
+    timeline?: ApiTimelineEntry[]
+  },
+  options: { withLiveRegion?: boolean } = {}
+) {
   const client = new QueryClient({
     defaultOptions: { queries: { retry: false, staleTime: Infinity } },
   })
@@ -89,9 +93,10 @@ function renderDetail(data: {
     ...data,
   })
   const invalidate = vi.spyOn(client, 'invalidateQueries')
+  const detail = <OrderDetail orderId={ORDER_ID} />
   const view = render(
     <QueryClientProvider client={client}>
-      <OrderDetail orderId={ORDER_ID} />
+      {options.withLiveRegion ? <LiveRegion>{detail}</LiveRegion> : detail}
     </QueryClientProvider>
   )
   return { ...view, client, invalidate }
@@ -113,6 +118,39 @@ describe('the status of an order', () => {
     )
   })
 
+  it('says what is true of the fills in every state', () => {
+    expect(orderStatusText(order())).toBe('Open. Nothing has filled yet.')
+    expect(
+      orderStatusText(
+        order({
+          state: 'partially_filled',
+          displayState: 'partially_filled',
+          filledQuantity: '0.885000',
+        })
+      )
+    ).toBe('Part of it has filled. The rest is still open at the broker.')
+    expect(
+      orderStatusText(
+        order({ displayState: 'cancelling', cancelRequested: true })
+      )
+    ).toBe('Asked to cancel. The broker may still fill some of it first.')
+    expect(
+      orderStatusText(
+        order({ state: 'filled', displayState: 'filled', group: 'done' })
+      )
+    ).toBe('Filled in full.')
+    expect(
+      orderStatusText(
+        order({
+          state: 'expired',
+          displayState: 'expired',
+          group: 'closed',
+          reason: 'From the server.',
+        })
+      )
+    ).toBe('From the server.')
+  })
+
   it('adds the fill still to come while the order is open, and only then', () => {
     expect(orderSteps(order(), [placedStep]).at(-1)).toMatchObject({
       title: 'Filled',
@@ -129,11 +167,13 @@ describe('OrderDetail', () => {
     renderDetail({ order: order() })
     expect(screen.getByRole('heading', { name: 'Buy ACME' })).toBeVisible()
     expect(screen.getByText('Open', { selector: '*' })).toBeVisible()
-    expect(
-      screen.getByText('Open. It stays open until the broker reports a fill.')
-    ).toBeVisible()
+    expect(screen.getByText('Open. Nothing has filled yet.')).toBeVisible()
     expect(screen.getByRole('button', { name: 'Cancel order' })).toBeEnabled()
     expect(screen.queryByRole('table')).toBeNull()
+    expect(screen.getByText('Set aside').parentElement).toHaveTextContent(
+      '$261.94'
+    )
+    expect(screen.getByText('Cost so far')).toBeVisible()
 
     const steps = within(screen.getByRole('list')).getAllByRole('listitem')
     expect(steps.map((step) => step.textContent)).toEqual([
@@ -158,11 +198,12 @@ describe('OrderDetail', () => {
     expect(screen.queryByRole('button', { name: 'Cancel order' })).toBeNull()
     const [, row] = within(screen.getByRole('table')).getAllByRole('row')
     expect(row).toHaveTextContent('2 ACME')
-    expect(row).toHaveTextContent('$128.50')
+    expect(row).toHaveTextContent('$128.5000')
     expect(row).toHaveTextContent('$257.00')
-    expect(screen.getByText('Cost so far').parentElement).toHaveTextContent(
-      '$257.00'
-    )
+    // Ended: the total, and nothing set aside any more
+    expect(screen.getByText('Cost').parentElement).toHaveTextContent('$257.00')
+    expect(screen.queryByText('Cost so far')).toBeNull()
+    expect(screen.queryByText('Set aside')).toBeNull()
     expect(invalidate).toHaveBeenCalledWith({ queryKey: balancesQueryKey })
   })
 
@@ -180,6 +221,8 @@ describe('OrderDetail', () => {
       screen.getByText('The broker did not accept this order.')
     ).toBeVisible()
     expect(screen.queryByText('BROKER_REJECTED')).toBeNull()
+    // Everything came back: no amount is shown as set aside
+    expect(screen.queryByText('Set aside')).toBeNull()
   })
 
   it('shows an order being cancelled as cancelling, without a second button', () => {
@@ -187,9 +230,80 @@ describe('OrderDetail', () => {
       order: order({ displayState: 'cancelling', cancelRequested: true }),
     })
     expect(
-      screen.getByText('Asked to cancel. The broker may still fill it first.')
+      screen.getByText(
+        'Asked to cancel. The broker may still fill some of it first.'
+      )
     ).toBeVisible()
     expect(screen.queryByRole('button', { name: 'Cancel order' })).toBeNull()
+  })
+
+  it('keeps a loaded order on screen when asking again fails, and says so', async () => {
+    fetchMock.mockImplementation(
+      async () =>
+        new Response(
+          JSON.stringify({
+            type: 'about:blank',
+            title: 'Service Unavailable',
+            status: 503,
+            code: 'SERVICE_UNAVAILABLE',
+            detail: 'Try again shortly.',
+          }),
+          {
+            status: 503,
+            headers: { 'content-type': 'application/problem+json' },
+          }
+        )
+    )
+    const { client } = renderDetail({ order: order() })
+    await act(() =>
+      client.refetchQueries({ queryKey: orderQueryOptions(ORDER_ID).queryKey })
+    )
+    expect(
+      await screen.findByText('This did not refresh. It shows the last answer.')
+    ).toBeVisible()
+    expect(screen.getByRole('heading', { name: 'Buy ACME' })).toBeVisible()
+    expect(screen.queryByText('The order did not load')).toBeNull()
+  })
+
+  it('moves focus to the order after a cancel, and says what happened', async () => {
+    // The order is open until the server has the cancel
+    let asked = false
+    const answer = (body: unknown, status: number) =>
+      new Response(JSON.stringify(body), {
+        status,
+        headers: { 'content-type': 'application/json' },
+      })
+    fetchMock.mockImplementation(async (request) => {
+      const cancelling = order({
+        displayState: 'cancelling',
+        cancelRequested: true,
+      })
+      if ((request as Request).method === 'POST') {
+        asked = true
+        return answer({ order: cancelling }, 202)
+      }
+      return answer(
+        {
+          order: asked ? cancelling : order(),
+          fills: [],
+          timeline: [placedStep, sentStep],
+        },
+        200
+      )
+    })
+    renderDetail({ order: order() }, { withLiveRegion: true })
+    await userEvent.click(screen.getByRole('button', { name: 'Cancel order' }))
+    await waitFor(() =>
+      expect(screen.queryByRole('button', { name: 'Cancel order' })).toBeNull()
+    )
+    await waitFor(() =>
+      expect(document.activeElement).toBe(
+        screen.getByRole('heading', { name: 'Buy ACME' })
+      )
+    )
+    expect(screen.getByRole('status')).toHaveTextContent(
+      'Asked to cancel. The broker may still fill some of it first.'
+    )
   })
 
   it('asks to cancel, and shows only what the server answers', async () => {
@@ -219,8 +333,6 @@ describe('OrderDetail', () => {
       ).toBe(true)
     )
     // The order on screen is still the one the server last sent
-    expect(
-      screen.getByText('Open. It stays open until the broker reports a fill.')
-    ).toBeVisible()
+    expect(screen.getByText('Open. Nothing has filled yet.')).toBeVisible()
   })
 })

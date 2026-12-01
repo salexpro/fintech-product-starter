@@ -1,7 +1,7 @@
 'use client'
 
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { useId, useState, type FormEvent } from 'react'
+import { useId, useRef, useState, type FormEvent } from 'react'
 
 import {
   AmountDisplay,
@@ -12,8 +12,13 @@ import {
   InfoList,
   InfoRow,
   Tabs,
+  TabsContent,
   TabsList,
   TabsTrigger,
+  firstInvalidField,
+  useAnnounce,
+  useFocusAfter,
+  type PasteRefusal,
 } from '@acme/ui'
 import { ActionGate } from '~components/auth/ActionGate'
 import { useCapability } from '~components/auth/use-capabilities'
@@ -22,6 +27,8 @@ import {
   balancesQueryOptions,
 } from '~components/balances/balances-query'
 import {
+  CONVERSION_DIRECTIONS,
+  CONVERSION_ERROR_CODES,
   conversionButtonState,
   conversionButtonView,
   type ConversionDirection,
@@ -30,8 +37,12 @@ import { ASSETS } from '~domain/money/assets'
 import { api } from '~lib/api/client'
 import { errorMessage, isApiError } from '~lib/api/errors'
 import { createIdempotencyKeys } from '~lib/api/idempotency'
+import { showsLoadError } from '~lib/api/polling'
 import { writePolicy } from '~lib/api/query-policy'
+import { useSubmitGuard } from '~lib/api/submit-guard'
 import { sendWrite } from '~lib/api/write'
+
+import { pasteRefusalMessage } from '~components/trade/paste-refusal'
 
 import {
   availableText,
@@ -67,7 +78,14 @@ export function ConvertForm({
     amount: '',
   })
   const [keys] = useState(() => createIdempotencyKeys<ConversionBody>())
+  // Two clicks in one frame send one conversion (X10)
+  const { guard, inFlight } = useSubmitGuard()
   const reasonId = useId()
+  // Why the last paste was refused, until the next change
+  const [refused, setRefused] = useState<string | null>(null)
+  const announce = useAnnounce()
+  const form = useRef<HTMLFormElement>(null)
+  const focusAfter = useFocusAfter()
 
   const create = useMutation({
     ...writePolicy('createConversion'),
@@ -93,6 +111,20 @@ export function ConvertForm({
       setValues((current) => ({ ...current, amount: '' }))
       onCreated(conversion)
     },
+    onError: (error) => {
+      // The balance changed since the form loaded it: load it again, so
+      // the button follows the ledger instead of offering the same request
+      if (
+        isApiError(error) &&
+        error.code === CONVERSION_ERROR_CODES.insufficient_funds
+      ) {
+        void queryClient.invalidateQueries({ queryKey: balancesQueryKey })
+      }
+      // A field the server refused takes focus, and reads its error
+      if (isApiError(error) && Object.keys(error.fieldErrors).length > 0) {
+        focusAfter(() => firstInvalidField(form.current))
+      }
+    },
   })
 
   const rows = balances.data?.balances ?? null
@@ -101,7 +133,9 @@ export function ConvertForm({
       conversionFacts(values, {
         balances: rows,
         mayConvert: convert.allowed ? true : convert.pending ? null : false,
-        submitting: create.isPending,
+        // A load that failed with nothing to show is not a wait
+        loadFailed: showsLoadError(balances),
+        submitting: inFlight || create.isPending,
       })
     ),
     { direction: values.direction, ineligibleMessage: convert.message }
@@ -116,18 +150,116 @@ export function ConvertForm({
 
   const change = (patch: Partial<ConvertFormValues>) => {
     if (create.isError) create.reset()
+    setRefused(null)
     setValues((current) => ({ ...current, ...patch }))
   }
 
   const submit = (event: FormEvent) => {
     event.preventDefault()
     if (view.disabled) return
-    create.mutate(conversionRequestOf(values))
+    const body = conversionRequestOf(values)
+    // A failure shows through the mutation's own error state
+    void guard(() => create.mutateAsync(body)).catch(() => {})
   }
+
+  // What sits under the two direction tabs
+  const panel = (
+    <>
+      <Field
+        label="Amount"
+        hint="One dollar is one ACUSD. Whole cents only."
+        error={fieldErrors.amount ?? refused ?? undefined}
+      >
+        <AmountInput
+          value={values.amount}
+          onValueChange={(amount) => change({ amount })}
+          onPasteRefused={(reason: PasteRefusal, text: string) => {
+            const message = pasteRefusalMessage(reason, text)
+            setRefused(message)
+            announce(message)
+          }}
+          currency={mint ? 'USD' : 'ACUSD'}
+          currencySymbol={mint ? '$' : undefined}
+          currencyKind={mint ? 'fiat' : 'stablecoin'}
+          maxDecimals={ASSETS.USD.scale}
+          available={availableText(values.direction, rows)}
+        />
+      </Field>
+
+      <InfoList>
+        <InfoRow
+          label="You get"
+          numeric
+          emphasis
+          value={
+            cents !== null && cents > 0n ? (
+              <AmountDisplay
+                value={values.amount.replace(/\.$/, '')}
+                currency={mint ? 'ACUSD' : undefined}
+                symbol={mint ? undefined : '$'}
+                minDecimals={2}
+                maxDecimals={2}
+              />
+            ) : (
+              'None yet'
+            )
+          }
+        />
+      </InfoList>
+      <p className="text-body-sm text-fg-muted">
+        {mint
+          ? 'The ACUSD shows as pending once the issuer accepts it, and as available once the chain confirms it.'
+          : 'Your ACUSD stays locked until the chain confirms the burn. Then the dollars are available.'}
+      </p>
+
+      <ActionGate action="convert" hint="none">
+        <div className="flex flex-col gap-2" data-state={view.state}>
+          <Button
+            type="submit"
+            size="lg"
+            fullWidth
+            disabled={view.disabled}
+            loading={view.state === 'submitting'}
+            aria-describedby={view.reason ? reasonId : undefined}
+          >
+            {view.label}
+          </Button>
+          {view.reason && (
+            <p
+              id={reasonId}
+              aria-live="polite"
+              className="text-center text-body-sm text-fg-muted"
+            >
+              {view.reason}
+            </p>
+          )}
+          {view.state === 'load_failed' && (
+            <Button
+              type="button"
+              variant="outline"
+              onClick={() => void balances.refetch()}
+            >
+              Try again
+            </Button>
+          )}
+        </div>
+      </ActionGate>
+      {formError && (
+        <p role="alert" className="text-body-sm text-danger-100">
+          {formError}
+        </p>
+      )}
+    </>
+  )
 
   return (
     <Card>
-      <form noValidate onSubmit={submit} className="flex flex-col gap-5">
+      <form
+        ref={form}
+        noValidate
+        onSubmit={submit}
+        className="flex flex-col gap-5"
+      >
         <Tabs
           value={values.direction}
           onValueChange={(direction) =>
@@ -135,85 +267,26 @@ export function ConvertForm({
           }
         >
           <TabsList aria-label="What to convert" className="w-full">
+            {/* Short, so the two fit side by side at 320 pixels */}
             <TabsTrigger value="mint" className="flex-1">
-              Dollars to ACUSD
+              To ACUSD
             </TabsTrigger>
             <TabsTrigger value="burn" className="flex-1">
-              ACUSD to dollars
+              To dollars
             </TabsTrigger>
           </TabsList>
-        </Tabs>
-
-        <Field
-          label="Amount"
-          hint="One dollar is one ACUSD. Whole cents only."
-          error={fieldErrors.amount}
-        >
-          <AmountInput
-            value={values.amount}
-            onValueChange={(amount) => change({ amount })}
-            currency={mint ? 'USD' : 'ACUSD'}
-            currencySymbol={mint ? '$' : undefined}
-            currencyKind={mint ? 'fiat' : 'stablecoin'}
-            maxDecimals={ASSETS.USD.scale}
-            available={availableText(values.direction, rows)}
-          />
-        </Field>
-
-        <InfoList>
-          <InfoRow
-            label="You get"
-            numeric
-            emphasis
-            value={
-              cents !== null && cents > 0n ? (
-                <AmountDisplay
-                  value={values.amount.replace(/\.$/, '')}
-                  currency={mint ? 'ACUSD' : undefined}
-                  symbol={mint ? undefined : '$'}
-                  minDecimals={2}
-                  maxDecimals={2}
-                />
-              ) : (
-                'None yet'
-              )
-            }
-          />
-        </InfoList>
-        <p className="text-body-sm text-fg-muted">
-          {mint
-            ? 'The ACUSD shows as pending once the issuer accepts it, and as available once the chain confirms it.'
-            : 'Your ACUSD stays locked until the chain confirms the burn. Then the dollars are available.'}
-        </p>
-
-        <ActionGate action="convert" hint="none">
-          <div className="flex flex-col gap-2" data-state={view.state}>
-            <Button
-              type="submit"
-              size="lg"
-              fullWidth
-              disabled={view.disabled}
-              loading={view.state === 'submitting'}
-              aria-describedby={view.reason ? reasonId : undefined}
+          {/* One panel per direction, so each tab points at its own. Only
+              the active one renders the form. */}
+          {CONVERSION_DIRECTIONS.map((direction) => (
+            <TabsContent
+              key={direction}
+              value={direction}
+              className="mt-5 flex flex-col gap-5"
             >
-              {view.label}
-            </Button>
-            {view.reason && (
-              <p
-                id={reasonId}
-                aria-live="polite"
-                className="text-center text-body-sm text-fg-muted"
-              >
-                {view.reason}
-              </p>
-            )}
-          </div>
-        </ActionGate>
-        {formError && (
-          <p role="alert" className="text-body-sm text-danger-100">
-            {formError}
-          </p>
-        )}
+              {panel}
+            </TabsContent>
+          ))}
+        </Tabs>
       </form>
     </Card>
   )

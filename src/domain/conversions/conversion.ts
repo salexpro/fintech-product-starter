@@ -137,9 +137,39 @@ export const CONVERSION_REASONS = {
   chain_failed: 'CHAIN_FAILED',
 } as const
 
+export type ConversionReason =
+  (typeof CONVERSION_REASONS)[keyof typeof CONVERSION_REASONS]
+
 const REASON_COPY: Record<string, string> = {
   ISSUER_REJECTED: 'The issuer did not accept this conversion.',
   CHAIN_FAILED: 'The conversion did not complete on chain.',
+}
+
+/** The most of a provider's own words kept with a move. */
+const PROVIDER_REASON_MAX = 200
+
+/**
+ * A reason the issuer gave, as one of ours. Nothing makes a real issuer
+ * send a code: free text such as "R-17 price limit", stored as it came,
+ * fails the CHECK on the reason columns and freezes the conversion. A
+ * reason of ours is kept; anything else becomes `fallback`, and the
+ * issuer's words come back as `providerReason`, for the detail of the
+ * transition.
+ */
+export function conversionReasonFromProvider(
+  raw: string | null | undefined,
+  fallback: ConversionReason
+): { code: ConversionReason; providerReason: string | null } {
+  if (
+    raw &&
+    Object.values(CONVERSION_REASONS).includes(raw as ConversionReason)
+  ) {
+    return { code: raw as ConversionReason, providerReason: null }
+  }
+  return {
+    code: fallback,
+    providerReason: raw ? raw.slice(0, PROVIDER_REASON_MAX) : null,
+  }
 }
 
 /** A sentence for a reason code. Never the code itself. */
@@ -227,6 +257,8 @@ export const CONVERSION_BUTTON_STATES = [
   'submitting',
   'checking',
   'not_eligible',
+  /** The balances failed to load. The person can ask again. */
+  'load_failed',
   'loading',
   'enter_amount',
   'below_minimum',
@@ -240,6 +272,8 @@ export interface ConversionButtonFacts {
   direction: ConversionDirection
   /** Whether the customer may convert. Null while it is not known. */
   mayConvert: boolean | null
+  /** Whether the balances failed to load, with nothing to show. */
+  loadFailed: boolean
   /** Whether the balances have arrived. */
   loaded: boolean
   /** The amount entered, in cents. Null for an empty field. */
@@ -255,6 +289,7 @@ export function conversionButtonState(
   if (facts.submitting) return 'submitting'
   if (facts.mayConvert === null) return 'checking'
   if (!facts.mayConvert) return 'not_eligible'
+  if (facts.loadFailed) return 'load_failed'
   if (!facts.loaded || facts.available === null) return 'loading'
   if (facts.cents === null || facts.cents <= 0n) return 'enter_amount'
   const size = checkConversionSize(facts.cents)
@@ -292,6 +327,8 @@ export function conversionButtonView(
         action,
         context.ineligibleMessage || 'Your account cannot convert right now.'
       )
+    case 'load_failed':
+      return off(action, 'Your balance did not load.')
     case 'loading':
       return off(action, 'Loading your balance.')
     case 'enter_amount':

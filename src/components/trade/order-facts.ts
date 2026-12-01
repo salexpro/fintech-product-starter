@@ -55,6 +55,8 @@ export interface OrderFormContext {
   balances: readonly FormBalance[] | null
   /** Whether the customer may trade. Null while it is not known. */
   mayTrade: boolean | null
+  /** The price or the balances failed to load, with nothing to show. */
+  loadFailed?: boolean
   /** A request to place an order is on its way. */
   submitting: boolean
 }
@@ -119,6 +121,7 @@ export function orderFacts(
     side,
     type,
     mayTrade: context.mayTrade,
+    loadFailed: context.loadFailed ?? false,
     loaded: quotePrice !== null && balances !== null,
     quantity,
     limitPrice,

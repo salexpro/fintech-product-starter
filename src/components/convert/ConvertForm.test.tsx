@@ -1,5 +1,5 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
-import { render, screen, waitFor } from '@testing-library/react'
+import { render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 
@@ -33,7 +33,12 @@ const verified: EligibilityFacts = {
 }
 
 function renderForm(
-  options: { facts?: EligibilityFacts; onCreated?: () => void } = {}
+  options: {
+    facts?: EligibilityFacts
+    onCreated?: () => void
+    /** Leave the balances out of the cache, for the form to load. */
+    noBalances?: boolean
+  } = {}
 ) {
   const client = new QueryClient({
     defaultOptions: { queries: { retry: false, staleTime: Infinity } },
@@ -41,27 +46,7 @@ function renderForm(
   client.setQueryData(capabilitiesQueryKey, {
     capabilities: capabilitiesFor(options.facts ?? verified),
   })
-  client.setQueryData(balancesQueryKey, {
-    balances: [
-      {
-        asset: { code: 'USD', name: 'US dollar', kind: 'fiat', scale: 2 },
-        available: '100.00',
-        pending: '0.00',
-        locked: '0.00',
-      },
-      {
-        asset: {
-          code: 'ACUSD',
-          name: 'Acme USD',
-          kind: 'stablecoin',
-          scale: 6,
-        },
-        available: '12.500000',
-        pending: '0.000000',
-        locked: '0.000000',
-      },
-    ],
-  })
+  if (!options.noBalances) client.setQueryData(balancesQueryKey, balances)
   return render(
     <QueryClientProvider client={client}>
       <ConvertForm onCreated={options.onCreated ?? (() => {})} />
@@ -69,11 +54,54 @@ function renderForm(
   )
 }
 
+const balances = {
+  balances: [
+    {
+      asset: { code: 'USD', name: 'US dollar', kind: 'fiat', scale: 2 },
+      available: '100.00',
+      pending: '0.00',
+      locked: '0.00',
+    },
+    {
+      asset: {
+        code: 'ACUSD',
+        name: 'Acme USD',
+        kind: 'stablecoin',
+        scale: 6,
+      },
+      available: '12.500000',
+      pending: '0.000000',
+      locked: '0.000000',
+    },
+  ],
+}
+
 const amount = () => screen.getByRole('textbox', { name: 'Amount' })
 const button = () =>
   screen.getByRole('button', { name: /^(Convert|Enter|Converting)/ })
 
+/** Every tab points at a panel that exists, and the active one holds the form. */
+function expectTabsWithPanels() {
+  for (const tab of screen.getAllByRole('tab')) {
+    const panel = document.getElementById(tab.getAttribute('aria-controls')!)
+    expect(panel).not.toBeNull()
+    expect(panel).toHaveAttribute('role', 'tabpanel')
+  }
+  const active = screen.getByRole('tabpanel')
+  expect(within(active).getByRole('textbox')).toBeVisible()
+  expect(
+    within(active).getByRole('button', { name: /^(Buy|Sell|Enter|Convert)/ })
+  ).toBeVisible()
+}
+
 describe('ConvertForm', () => {
+  it('renders the panel of each direction under its tab', async () => {
+    renderForm()
+    expectTabsWithPanels()
+    await userEvent.click(screen.getByRole('tab', { name: 'To dollars' }))
+    expectTabsWithPanels()
+  })
+
   it('asks for an amount, then offers the conversion with what it gives', async () => {
     renderForm()
     expect(button()).toHaveTextContent('Enter an amount')
@@ -87,7 +115,7 @@ describe('ConvertForm', () => {
 
   it('checks a burn against the ACUSD held', async () => {
     renderForm()
-    await userEvent.click(screen.getByRole('tab', { name: 'ACUSD to dollars' }))
+    await userEvent.click(screen.getByRole('tab', { name: 'To dollars' }))
     await userEvent.type(amount(), '12.51')
     expect(button()).toBeDisabled()
     expect(button()).toHaveAccessibleDescription(
@@ -97,6 +125,65 @@ describe('ConvertForm', () => {
     await userEvent.type(amount(), '12.50')
     expect(button()).toHaveTextContent('Convert to dollars')
     expect(button()).toBeEnabled()
+  })
+
+  it('says when the balance did not load, and loads it again on request', async () => {
+    let reads = 0
+    fetchMock.mockImplementation(async (input) => {
+      const request = input as Request
+      if (new URL(request.url).pathname !== '/api/v1/balances') return never()
+      reads += 1
+      return new Response(
+        JSON.stringify(
+          reads === 1
+            ? {
+                type: 'about:blank',
+                title: 'Error',
+                status: 503,
+                code: 'SERVICE_UNAVAILABLE',
+                detail: 'No.',
+              }
+            : balances
+        ),
+        {
+          status: reads === 1 ? 503 : 200,
+          headers: {
+            'content-type':
+              reads === 1 ? 'application/problem+json' : 'application/json',
+          },
+        }
+      )
+    })
+    renderForm({ noBalances: true })
+    await waitFor(() =>
+      expect(button()).toHaveAccessibleDescription('Your balance did not load.')
+    )
+    expect(button()).toBeDisabled()
+
+    await userEvent.click(screen.getByRole('button', { name: 'Try again' }))
+    await waitFor(() => expect(button()).toHaveTextContent('Enter an amount'))
+    expect(reads).toBe(2)
+    expect(screen.queryByRole('button', { name: 'Try again' })).toBeNull()
+  })
+
+  it('names the directions in words short enough for a phone', () => {
+    renderForm()
+    // Two short labels fit side by side at 320 pixels
+    expect(screen.getAllByRole('tab').map((tab) => tab.textContent)).toEqual([
+      'To ACUSD',
+      'To dollars',
+    ])
+    expect(screen.getByRole('tablist')).toHaveAccessibleName('What to convert')
+  })
+
+  it('says why a paste was refused, on the field', async () => {
+    renderForm()
+    await userEvent.click(amount())
+    await userEvent.paste('ten dollars')
+    expect(amount()).toHaveValue('')
+    expect(amount()).toHaveAccessibleDescription(
+      expect.stringContaining('Nothing was pasted: that is not an amount.')
+    )
   })
 
   it('tells the smallest conversion', async () => {
@@ -118,6 +205,118 @@ describe('ConvertForm', () => {
     expect(button()).toHaveAccessibleDescription(
       'Your account is restricted for now. Contact support to learn more.'
     )
+  })
+
+  it('loads the balances again after a 409 for missing money, and closes the button', async () => {
+    let balanceReads = 0
+    fetchMock.mockImplementation(async (input) => {
+      const request = input as Request
+      if (request.method === 'POST') {
+        return new Response(
+          JSON.stringify({
+            type: 'about:blank',
+            title: 'Conflict',
+            status: 409,
+            code: 'CONVERSION_INSUFFICIENT_FUNDS',
+            detail: 'You do not have that much available.',
+          }),
+          {
+            status: 409,
+            headers: { 'content-type': 'application/problem+json' },
+          }
+        )
+      }
+      if (new URL(request.url).pathname === '/api/v1/balances') {
+        balanceReads += 1
+        // Spent elsewhere since the form loaded them
+        return new Response(
+          JSON.stringify({
+            balances: [
+              {
+                asset: {
+                  code: 'USD',
+                  name: 'US dollar',
+                  kind: 'fiat',
+                  scale: 2,
+                },
+                available: '5.00',
+                pending: '0.00',
+                locked: '0.00',
+              },
+            ],
+          }),
+          { status: 200, headers: { 'content-type': 'application/json' } }
+        )
+      }
+      return never()
+    })
+    renderForm()
+    await userEvent.type(amount(), '40')
+    await userEvent.click(button())
+
+    await waitFor(() => expect(balanceReads).toBe(1))
+    await waitFor(() => expect(button()).toBeDisabled())
+    expect(button()).toHaveAccessibleDescription(
+      'You do not have enough dollars for this.'
+    )
+    await userEvent.click(button())
+    expect(posts()).toHaveLength(1)
+  })
+
+  it('moves focus to the field the server refused, with its error', async () => {
+    fetchMock.mockImplementation(async (request) =>
+      (request as Request).method !== 'POST'
+        ? never()
+        : new Response(
+            JSON.stringify({
+              type: 'about:blank',
+              title: 'Unprocessable Content',
+              status: 422,
+              code: 'VALIDATION_FAILED',
+              detail: 'Some fields are not right.',
+              errors: [{ path: 'amount', message: 'Whole cents only' }],
+            }),
+            {
+              status: 422,
+              headers: { 'content-type': 'application/problem+json' },
+            }
+          )
+    )
+    renderForm()
+    await userEvent.type(amount(), '40')
+    await userEvent.click(button())
+    await waitFor(() => expect(amount()).toHaveFocus())
+    expect(amount()).toHaveAccessibleDescription(
+      expect.stringContaining('Whole cents only')
+    )
+  })
+
+  it('makes one conversion for two clicks in one tick', async () => {
+    const onCreated = vi.fn()
+    let created = 0
+    fetchMock.mockImplementation(async (request) => {
+      if ((request as Request).method !== 'POST') return never()
+      created += 1
+      return new Response(
+        JSON.stringify({
+          conversion: {
+            id: `b2c3d4e5-0000-4000-8000-00000000000${created}`,
+            state: 'locked',
+          },
+        }),
+        { status: 201, headers: { 'content-type': 'application/json' } }
+      )
+    })
+    renderForm({ onCreated })
+    await userEvent.type(amount(), '40')
+    const press = button()
+    // Two clicks before React renders again
+    press.click()
+    press.click()
+    await waitFor(() => expect(onCreated).toHaveBeenCalled())
+    await new Promise((resolve) => setTimeout(resolve, 50))
+    expect(posts()).toHaveLength(1)
+    expect(onCreated).toHaveBeenCalledTimes(1)
   })
 
   it('sends one request under one key, and hands on the conversion the server made', async () => {

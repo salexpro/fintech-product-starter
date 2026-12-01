@@ -1,4 +1,4 @@
-import { and, eq, like, sql } from 'drizzle-orm'
+import { and, desc, eq, like, sql } from 'drizzle-orm'
 import {
   afterAll,
   afterEach,
@@ -7,6 +7,7 @@ import {
   describe,
   expect,
   it,
+  vi,
 } from 'vitest'
 
 import { PLATFORM_ACCOUNTS } from '~domain/ledger/accounts'
@@ -17,7 +18,10 @@ import type { Problem } from '~lib/api/problem'
 import type { components } from '~lib/api/schema.gen'
 import type { Customer } from '~server/customers/customers'
 import {
+  auditLog,
   conversions,
+  idempotencyRecords,
+  stateTransitions,
   ledgerAccounts,
   ledgerBalances,
   outboxEvents,
@@ -26,6 +30,10 @@ import type { RouteContext } from '~server/http/define-route'
 import { setRouteRuntime } from '~server/http/runtime'
 import { balanceOf, customerBalances } from '~server/ledger/balances'
 import { health } from '~server/ledger/health'
+import { submitConversion } from '~server/conversions/progress'
+import { withTx } from '~server/db/client'
+import type { OutboxEvent } from '~server/outbox/handlers'
+import { requeueDead } from '~server/outbox/requeue'
 import { PROVIDER_ERROR_CODES, ProviderError } from '~server/providers/errors'
 import {
   createMockIssuer,
@@ -48,6 +56,26 @@ import {
   GET as listConversionsRoute,
   POST as createConversionRoute,
 } from './route'
+
+// A detail read can be caught between two commits. This hook lets a
+// test commit a move after the row was read and before its moves are,
+// to show the parts of one answer still agree (one snapshot).
+const betweenReads = vi.hoisted(() => ({
+  run: null as null | (() => Promise<unknown>),
+}))
+vi.mock('~server/transitions/record', async (importOriginal) => {
+  const actual =
+    await importOriginal<typeof import('~server/transitions/record')>()
+  return {
+    ...actual,
+    timelineOf: async (...args: Parameters<typeof actual.timelineOf>) => {
+      const run = betweenReads.run
+      betweenReads.run = null
+      if (run) await run()
+      return actual.timelineOf(...args)
+    },
+  }
+})
 
 // Conversions end to end: the routes, the real outbox and sweepers, and
 // the mock issuer on a clock the test moves. After every commit, the
@@ -87,6 +115,7 @@ beforeEach(() => {
 })
 
 afterEach(async () => {
+  vi.restoreAllMocks()
   await expectLedgerClean()
 })
 
@@ -325,6 +354,44 @@ describe('dollars to ACUSD', () => {
   })
 })
 
+describe('the audit trail of a conversion', () => {
+  it.each(['mint', 'burn'] as const)(
+    'has a row for every move of a %s',
+    async (direction) => {
+      const who = await holder(100_00n)
+      if (direction === 'burn') {
+        await converted(who, { direction: 'mint', amount: '50' })
+        await work()
+        await advance(DELAY_SECONDS + 5)
+      }
+      const conversion = await converted(who, { direction, amount: '30' })
+      await work()
+      await advance(DELAY_SECONDS + 5)
+      expect((await show(who, conversion.id)).conversion.state).toBe(
+        'confirmed'
+      )
+
+      const rows = await t.db
+        .select({ action: auditLog.action, after: auditLog.after })
+        .from(auditLog)
+        .where(
+          and(
+            eq(auditLog.entityType, 'conversion'),
+            eq(auditLog.entityId, conversion.id)
+          )
+        )
+        .orderBy(auditLog.id)
+      expect(rows.map((row) => row.action)).toEqual([
+        'conversions.conversion.requested',
+        'conversions.conversion.submitted',
+        'conversions.conversion.confirmed',
+      ])
+      expect(rows[1].after).toMatchObject({ state: 'submitted' })
+      expect(rows[1].after).toHaveProperty('providerRef')
+    }
+  )
+})
+
 describe('ACUSD to dollars', () => {
   it('locks the ACUSD, keeps it locked while the burn is on chain, then pays the dollars', async () => {
     const who = await holder(200_00n)
@@ -480,6 +547,200 @@ describe('failures', () => {
   })
 })
 
+describe('a reason from the issuer that is not one of ours', () => {
+  it('books a failure on chain under our code, with the issuer text in the detail', async () => {
+    const real = mockIssuer()
+    issuerProvider.override({
+      ...real,
+      status: async (ref) => ({
+        ref,
+        status: 'failed',
+        reason: 'R-17 price limit',
+      }),
+    })
+    const who = await holder(100_00n)
+    const owed = await visibleTotal(who)
+    const conversion = await converted(who, { direction: 'mint', amount: '30' })
+    await work()
+    await advance(5)
+    expect((await show(who, conversion.id)).conversion).toMatchObject({
+      state: 'failed',
+      reasonCode: 'CHAIN_FAILED',
+    })
+    const [last] = await t.db
+      .select({
+        reason: stateTransitions.reason,
+        detail: stateTransitions.detail,
+      })
+      .from(stateTransitions)
+      .where(eq(stateTransitions.aggregateId, conversion.id))
+      .orderBy(desc(stateTransitions.id))
+      .limit(1)
+    expect(last).toMatchObject({
+      reason: 'CHAIN_FAILED',
+      detail: expect.objectContaining({ providerReason: 'R-17 price limit' }),
+    })
+    expect(await visibleTotal(who)).toBe(owed)
+  })
+})
+
+describe('reading one conversion', () => {
+  it('reads the row and its moves at one moment, so the card never contradicts its timeline', async () => {
+    const who = await holder(100_00n)
+    // The mock issuer refuses an amount that ends in 13 cents
+    const conversion = await converted(who, {
+      direction: 'mint',
+      amount: '20.13',
+    })
+    // The issuer refuses it after the row is read and before its moves are
+    betweenReads.run = () =>
+      withTx(t.db, (tx) =>
+        submitConversion(tx, {
+          id: 0n,
+          eventId: crypto.randomUUID(),
+          aggregateType: 'conversion',
+          aggregateId: conversion.id,
+          type: 'conversion.created',
+          payload: { conversionId: conversion.id },
+          attempt: 1,
+          createdAt: clock,
+        })
+      )
+    const caught = await show(who, conversion.id)
+    expect(betweenReads.run).toBeNull()
+    expect(caught.conversion.displayState).toBe('in_progress')
+    expect(caught.timeline.map((entry) => entry.tone)).not.toContain('failed')
+
+    // The next read has both
+    const after = await show(who, conversion.id)
+    expect(after.conversion.state).toBe('failed')
+    expect(after.timeline.at(-1)).toMatchObject({ tone: 'failed' })
+    await work()
+  })
+})
+
+describe('a step run again under another event', () => {
+  it.each(['mint', 'burn'] as const)(
+    'sends a %s to the issuer once, under a key of the conversion and the step',
+    async (direction) => {
+      const who = await holder(100_00n)
+      if (direction === 'burn') {
+        await converted(who, { direction: 'mint', amount: '50' })
+        await work()
+        await advance(DELAY_SECONDS + 5)
+      }
+      const real = mockIssuer()
+      const keys: string[] = []
+      issuerProvider.override({
+        ...real,
+        mint: (input) => {
+          keys.push(input.key)
+          return real.mint(input)
+        },
+        burn: (input) => {
+          keys.push(input.key)
+          return real.burn(input)
+        },
+      })
+      const conversion = await converted(who, { direction, amount: '30' })
+      const eventFor = (): OutboxEvent => ({
+        id: 0n,
+        eventId: crypto.randomUUID(),
+        aggregateType: 'conversion',
+        aggregateId: conversion.id,
+        type: 'conversion.created',
+        payload: { conversionId: conversion.id },
+        attempt: 1,
+        createdAt: clock,
+      })
+
+      // A run that called the issuer and crashed before it committed,
+      // then the same step under a new event, as a requeue would
+      await expect(
+        withTx(t.db, async (tx) => {
+          await submitConversion(tx, eventFor())
+          throw new Error('crashed after the call')
+        })
+      ).rejects.toThrow('crashed after the call')
+      await withTx(t.db, (tx) => submitConversion(tx, eventFor()))
+      expect(keys).toEqual([
+        `${direction}:${conversion.id}`,
+        `${direction}:${conversion.id}`,
+      ])
+
+      await work()
+      await advance(DELAY_SECONDS + 5)
+      expect((await show(who, conversion.id)).conversion.state).toBe(
+        'confirmed'
+      )
+    }
+  )
+})
+
+describe('a poll that died', () => {
+  it('holds back every later poll of its conversion, and the next once it is requeued', async () => {
+    // The drain logs each failed attempt, and these fail on purpose
+    vi.spyOn(console, 'error').mockImplementation(() => {})
+    const real = mockIssuer()
+    let down = true
+    issuerProvider.override({
+      ...real,
+      status: async (ref, now) => {
+        if (down) {
+          throw new ProviderError({
+            code: PROVIDER_ERROR_CODES.unavailable,
+            retryable: true,
+            provider: 'issuer',
+          })
+        }
+        return real.status(ref, now)
+      },
+    })
+    const who = await holder(100_00n)
+    const conversion = await converted(who, { direction: 'mint', amount: '30' })
+    await work()
+    await advance(5)
+
+    const eventsOf = () =>
+      t.db
+        .select({
+          eventId: outboxEvents.eventId,
+          type: outboxEvents.type,
+          status: outboxEvents.status,
+        })
+        .from(outboxEvents)
+        .where(eq(outboxEvents.aggregateId, conversion.id))
+        .orderBy(outboxEvents.id)
+    // Its last attempt used up, as after an hour or two of failures
+    const poll = (await eventsOf()).at(-1)!
+    expect(poll.type).toBe('conversion.poll')
+    await t.db
+      .update(outboxEvents)
+      .set({ status: 'dead' })
+      .where(eq(outboxEvents.eventId, poll.eventId))
+
+    // Thirty sweeps later there is still one poll, the dead one
+    for (let sweep = 0; sweep < 30; sweep += 1) {
+      clock = new Date(clock.getTime() + 60_000)
+      await work()
+    }
+    expect(
+      (await eventsOf()).map((event) => [event.type, event.status])
+    ).toEqual([
+      ['conversion.created', 'done'],
+      ['conversion.poll', 'dead'],
+    ])
+
+    down = false
+    await requeueDead(t.db, {
+      eventId: poll.eventId,
+      actor: { type: 'operator', id: 'op_morgan' },
+    })
+    await advance(DELAY_SECONDS)
+    expect((await show(who, conversion.id)).conversion.state).toBe('confirmed')
+  })
+})
+
 describe('refusals and replays', () => {
   it('refuses more than is available, in either direction, and keeps nothing', async () => {
     const who = await holder(10_00n)
@@ -523,6 +784,28 @@ describe('refusals and replays', () => {
     const replay = await convert(who, body, key)
     expect(replay.status).toBe(409)
     expect((await problemOf(replay)).code).toBe('IDEMPOTENCY_RESOURCE_CLOSED')
+  })
+
+  it('answers a key whose record was purged as spent, from the unique index on the conversion', async () => {
+    const who = await holder(100_00n)
+    const key = crypto.randomUUID()
+    const body = { direction: 'mint', amount: '25' } as const
+    expect((await convert(who, body, key)).status).toBe(201)
+    // As the daily job does after 24 hours
+    await t.db.delete(idempotencyRecords).where(eq(idempotencyRecords.key, key))
+
+    const again = await convert(who, body, key)
+    expect(again.status).toBe(409)
+    expect((await problemOf(again)).code).toBe('IDEMPOTENCY_CONFLICT')
+    expect(
+      await t.db
+        .select({ id: conversions.id })
+        .from(conversions)
+        .where(eq(conversions.customerId, who.customer.id))
+    ).toHaveLength(1)
+
+    await work()
+    await advance(DELAY_SECONDS + 5)
   })
 
   it('makes one conversion and one lock of 20 requests sent at once with one key', async () => {

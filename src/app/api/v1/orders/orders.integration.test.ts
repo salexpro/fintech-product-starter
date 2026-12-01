@@ -7,6 +7,7 @@ import {
   describe,
   expect,
   it,
+  vi,
 } from 'vitest'
 
 import {
@@ -31,6 +32,9 @@ import { customerBalances } from '~server/ledger/balances'
 import { health } from '~server/ledger/health'
 import type { Customer } from '~server/customers/customers'
 import {
+  auditLog,
+  idempotencyRecords,
+  stateTransitions,
   ledgerAccounts,
   ledgerBalances,
   ledgerJournals,
@@ -39,7 +43,22 @@ import {
 } from '~server/db/schema'
 import type { RouteContext } from '~server/http/define-route'
 import { setRouteRuntime } from '~server/http/runtime'
-import { brokerProvider, createMockBroker } from '~server/providers/broker'
+import {
+  brokerProvider,
+  createMockBroker,
+  type BrokerFill,
+  type BrokerOrderStatus,
+  type BrokerPort,
+} from '~server/providers/broker'
+import { withTx } from '~server/db/client'
+import {
+  cancelOrderAtBroker,
+  endMarketOrder,
+  pollOrder,
+  submitOrder,
+} from '~server/orders/progress'
+import type { OutboxEvent, OutboxHandler } from '~server/outbox/handlers'
+import { requeueDead } from '~server/outbox/requeue'
 import { runBackgroundWork } from '~server/work/run'
 import {
   createTestAuth,
@@ -56,6 +75,26 @@ import { GET as listInstrumentsRoute } from '../instruments/route'
 import { POST as cancelRoute } from './[orderId]/cancel/route'
 import { GET as getOrderRoute } from './[orderId]/route'
 import { GET as listOrdersRoute, POST as placeOrderRoute } from './route'
+
+// A detail read can be caught between two commits. This hook lets a
+// test commit a move after the row was read and before its moves are,
+// to show the parts of one answer still agree (one snapshot).
+const betweenReads = vi.hoisted(() => ({
+  run: null as null | (() => Promise<unknown>),
+}))
+vi.mock('~server/transitions/record', async (importOriginal) => {
+  const actual =
+    await importOriginal<typeof import('~server/transitions/record')>()
+  return {
+    ...actual,
+    timelineOf: async (...args: Parameters<typeof actual.timelineOf>) => {
+      const run = betweenReads.run
+      betweenReads.run = null
+      if (run) await run()
+      return actual.timelineOf(...args)
+    },
+  }
+})
 
 // Orders end to end: the routes the way Next.js calls them, the real
 // outbox and sweepers, and the mock broker on a clock the test moves.
@@ -79,9 +118,6 @@ beforeAll(async () => {
     stepUpEnforcement: 'on',
     now: () => clock,
   })
-  brokerProvider.override(
-    createMockBroker({ delaySeconds: () => DELAY_SECONDS })
-  )
 })
 
 afterAll(async () => {
@@ -93,9 +129,14 @@ afterAll(async () => {
 beforeEach(() => {
   // Each test starts in a quiet minute of its own
   clock = new Date(clock.getTime() + 2 * 24 * 60 * 60 * 1000)
+  // With the mock broker, unless the test swaps in a scripted one
+  brokerProvider.override(
+    createMockBroker({ delaySeconds: () => DELAY_SECONDS })
+  )
 })
 
 afterEach(async () => {
+  vi.restoreAllMocks()
   await expectLedgerClean()
 })
 
@@ -254,6 +295,68 @@ async function expectLedgerClean() {
 }
 
 const priceText = (units: bigint) => formatDecimal(units, PRICE_SCALE)
+
+const SHARE = 1_000_000n
+
+interface Script {
+  status: BrokerOrderStatus
+  fills: { fillId?: string; quantity: bigint; price: bigint }[]
+  reason?: string | null
+}
+
+/**
+ * A broker that answers every question about any order from a script,
+ * for what the mock never does: many fills, odd prices, broken reports.
+ * Change `script` to change what it says next. A cancel answers
+ * `cancelled` with the fills of the script.
+ */
+function scriptedBroker(first: Script): BrokerPort & { script: Script } {
+  const reportOf = (ref: string, status: BrokerOrderStatus) => ({
+    ref,
+    status,
+    fills: broker.script.fills.map((fill, index): BrokerFill => ({
+      fillId: fill.fillId ?? `fill-${index}`,
+      quantity: fill.quantity,
+      price: fill.price,
+      executedAt: new Date(clock.getTime() - 60_000 + index),
+    })),
+    reason: broker.script.reason ?? null,
+  })
+  const broker = {
+    script: first,
+    placeOrder: async ({ orderId }: { orderId: string }) => ({
+      ref: `scripted:${orderId}`,
+    }),
+    getOrder: async (ref: string) => reportOf(ref, broker.script.status),
+    cancelOrder: async ({ ref }: { ref: string }) => reportOf(ref, 'cancelled'),
+  }
+  return broker
+}
+
+/** Lets every unfinished outbox event run on the next pass of work. */
+const retryNow = () =>
+  t.db
+    .update(outboxEvents)
+    .set({ nextAttemptAt: sql`now()` })
+    .where(sql`${outboxEvents.status} <> 'done'`)
+
+/** The outbox events of an order, oldest first. */
+const eventsOf = (orderId: string) =>
+  t.db
+    .select({
+      eventId: outboxEvents.eventId,
+      type: outboxEvents.type,
+      status: outboxEvents.status,
+      attempts: outboxEvents.attempts,
+    })
+    .from(outboxEvents)
+    .where(
+      and(
+        eq(outboxEvents.aggregateType, 'order'),
+        eq(outboxEvents.aggregateId, orderId)
+      )
+    )
+    .orderBy(outboxEvents.id)
 
 describe('a market buy, then a sell', () => {
   it('locks the quote and the buffer, fills after the delay, and gives back the rest', async () => {
@@ -577,6 +680,707 @@ describe('the rare cases of the mock broker', () => {
   })
 })
 
+describe('an order the broker fills in many parts', () => {
+  /** Places an order, lets the scripted broker answer, and shows it. */
+  async function filledInParts(
+    who: Trader,
+    body: OrderBody,
+    script: Script
+  ): Promise<Awaited<ReturnType<typeof show>>> {
+    brokerProvider.override(scriptedBroker(script))
+    const order = await placed(who, body)
+    await work()
+    await advance(5)
+    return show(who, order.id)
+  }
+
+  it('fits a limit buy of 2 at $10.0001 filled as 1 and 1 within its lock of $20.01', async () => {
+    const who = await trader(100_00n)
+    const price = 10_0001n
+    const done = await filledInParts(
+      who,
+      {
+        symbol: 'ACME',
+        side: 'buy',
+        type: 'limit',
+        quantity: '2',
+        limitPrice: '10.0001',
+      },
+      {
+        status: 'filled',
+        fills: [
+          { quantity: SHARE, price },
+          { quantity: SHARE, price },
+        ],
+      }
+    )
+    expect(done.order).toMatchObject({
+      state: 'filled',
+      lockedAmount: '20.01',
+      filledAmount: '20.01',
+    })
+    expect(done.fills.map((fill) => fill.amount)).toEqual(['10.01', '10.00'])
+    expect(await balancesOf(who)).toEqual({
+      USD: { available: 100_00n - 20_01n, pending: 0n, locked: 0n },
+      ACME: { available: 2n * SHARE, pending: 0n, locked: 0n },
+    })
+  })
+
+  it('fits a limit buy of 1 at $10.01 filled as two halves within its lock of $10.01', async () => {
+    const who = await trader(100_00n)
+    const half = { quantity: SHARE / 2n, price: 10_0100n }
+    const done = await filledInParts(
+      who,
+      {
+        symbol: 'NOVA',
+        side: 'buy',
+        type: 'limit',
+        quantity: '1',
+        limitPrice: '10.01',
+      },
+      { status: 'filled', fills: [half, half] }
+    )
+    expect(done.order).toMatchObject({
+      state: 'filled',
+      lockedAmount: '10.01',
+      filledAmount: '10.01',
+    })
+    expect(done.fills.map((fill) => fill.amount)).toEqual(['5.01', '5.00'])
+    expect((await balancesOf(who)).USD).toEqual({
+      available: 100_00n - 10_01n,
+      pending: 0n,
+      locked: 0n,
+    })
+  })
+
+  it('records a sell fill worth less than a cent, moving only its shares', async () => {
+    const who = await trader(100_00n)
+    await filledInParts(
+      who,
+      {
+        symbol: 'ORBT',
+        side: 'buy',
+        type: 'limit',
+        quantity: '1',
+        limitPrice: '1.00',
+      },
+      { status: 'filled', fills: [{ quantity: SHARE, price: 1_0000n }] }
+    )
+    // Sell a hundredth of a share in two parts, worth less than a cent
+    // together: neither part moves a cent, and both move their shares
+    const done = await filledInParts(
+      who,
+      {
+        symbol: 'ORBT',
+        side: 'sell',
+        type: 'limit',
+        quantity: '0.01',
+        limitPrice: '0.0001',
+      },
+      {
+        status: 'filled',
+        fills: [
+          { quantity: 100n, price: 1n },
+          { quantity: 9_900n, price: 1_0000n },
+        ],
+      }
+    )
+    expect(done.order).toMatchObject({
+      state: 'filled',
+      filledQuantity: '0.010000',
+      filledAmount: '0.00',
+    })
+    expect(done.fills.map((fill) => fill.amount)).toEqual(['0.00', '0.00'])
+    expect(await balancesOf(who)).toEqual({
+      USD: { available: 100_00n - 1_00n, pending: 0n, locked: 0n },
+      ORBT: { available: SHARE - 10_000n, pending: 0n, locked: 0n },
+    })
+  })
+
+  it('takes one round-up for a buy filled in a hundred tiny parts', async () => {
+    const who = await trader(100_00n)
+    const price = 10_0001n
+    const done = await filledInParts(
+      who,
+      {
+        symbol: 'ACME',
+        side: 'buy',
+        type: 'limit',
+        quantity: '1',
+        limitPrice: '10.0001',
+      },
+      {
+        status: 'filled',
+        fills: Array.from({ length: 100 }, () => ({
+          quantity: SHARE / 100n,
+          price,
+        })),
+      }
+    )
+    expect(done.fills).toHaveLength(100)
+    // A cent a part would have been $11.00 against a lock of $10.01
+    expect(done.order).toMatchObject({
+      state: 'filled',
+      lockedAmount: '10.01',
+      filledAmount: '10.01',
+    })
+    expect((await balancesOf(who)).USD.available).toBe(100_00n - 10_01n)
+
+    // And sold the same way, it pays the whole rounded down once
+    const sold = await filledInParts(
+      who,
+      { symbol: 'ACME', side: 'sell', type: 'market', quantity: '1' },
+      {
+        status: 'filled',
+        fills: Array.from({ length: 100 }, () => ({
+          quantity: SHARE / 100n,
+          price,
+        })),
+      }
+    )
+    expect(sold.order).toMatchObject({ state: 'filled', filledAmount: '10.00' })
+    expect(await balancesOf(who)).toEqual({
+      USD: { available: 100_00n - 10_01n + 10_00n, pending: 0n, locked: 0n },
+      ACME: { available: 0n, pending: 0n, locked: 0n },
+    })
+  })
+})
+
+describe('the audit trail of an order', () => {
+  it('has a row for every move a customer can see or that moves money', async () => {
+    const who = await trader(1_000_00n)
+    const fill = { fillId: 'first', quantity: SHARE, price: 10_0000n }
+    const broker = scriptedBroker({ status: 'accepted', fills: [] })
+    brokerProvider.override(broker)
+    const order = await placed(who, {
+      symbol: 'ACME',
+      side: 'buy',
+      type: 'limit',
+      quantity: '3',
+      limitPrice: '10.00',
+    })
+    await work()
+    broker.script = { status: 'partially_filled', fills: [fill] }
+    await advance(5)
+    broker.script = {
+      status: 'partially_filled',
+      fills: [fill, { fillId: 'second', quantity: SHARE, price: 9_0000n }],
+    }
+    await advance(5)
+    expect((await cancel(who, order.id)).status).toBe(202)
+    await work()
+
+    const rows = await t.db
+      .select({ action: auditLog.action, after: auditLog.after })
+      .from(auditLog)
+      .where(
+        and(eq(auditLog.entityType, 'order'), eq(auditLog.entityId, order.id))
+      )
+      .orderBy(auditLog.id)
+    expect(rows.map((row) => row.action)).toEqual([
+      'orders.order.placed',
+      'orders.order.submitted',
+      'orders.order.partially_filled',
+      'orders.order.partially_filled',
+      'orders.order.cancel_requested',
+      'orders.order.cancelled',
+    ])
+    expect(rows[1].after).toMatchObject({
+      state: 'submitted',
+      providerRef: `scripted:${order.id}`,
+    })
+    expect(rows[2].after).toMatchObject({
+      state: 'partially_filled',
+      filledQuantity: '1000000',
+      filledAmount: '1000',
+    })
+    expect(rows[3].after).toMatchObject({
+      filledQuantity: '2000000',
+      filledAmount: '1900',
+    })
+  })
+})
+
+describe('a reason from the broker that is not one of ours', () => {
+  /** The last move of an order: its reason and detail. */
+  const lastMoveOf = async (orderId: string) => {
+    const moves = await t.db
+      .select({
+        toState: stateTransitions.toState,
+        reason: stateTransitions.reason,
+        detail: stateTransitions.detail,
+      })
+      .from(stateTransitions)
+      .where(
+        and(
+          eq(stateTransitions.aggregateType, 'order'),
+          eq(stateTransitions.aggregateId, orderId)
+        )
+      )
+      .orderBy(stateTransitions.id)
+    return moves.at(-1)
+  }
+
+  const limitBuy: OrderBody = {
+    symbol: 'ACME',
+    side: 'buy',
+    type: 'limit',
+    quantity: '1',
+    limitPrice: '10.00',
+  }
+
+  it('books a rejection under our code, with the broker text in the detail', async () => {
+    const who = await trader(100_00n)
+    brokerProvider.override(
+      scriptedBroker({
+        status: 'rejected',
+        fills: [],
+        reason: 'R-17 price limit',
+      })
+    )
+    const order = await placed(who, limitBuy)
+    await work()
+    await advance(5)
+    expect((await show(who, order.id)).order).toMatchObject({
+      state: 'rejected',
+      reasonCode: 'BROKER_REJECTED',
+      reason: 'The broker did not accept this order.',
+    })
+    expect(await lastMoveOf(order.id)).toMatchObject({
+      toState: 'rejected',
+      reason: 'BROKER_REJECTED',
+      detail: expect.objectContaining({ providerReason: 'R-17 price limit' }),
+    })
+    expect((await balancesOf(who)).USD.locked).toBe(0n)
+  })
+
+  it('books a cancel under our code, with the broker text in the detail', async () => {
+    const who = await trader(100_00n)
+    brokerProvider.override(
+      scriptedBroker({
+        status: 'accepted',
+        fills: [],
+        reason: 'R-17 price limit',
+      })
+    )
+    const order = await placed(who, limitBuy)
+    await work()
+    expect((await cancel(who, order.id)).status).toBe(202)
+    await work()
+    expect((await show(who, order.id)).order).toMatchObject({
+      state: 'cancelled',
+      reasonCode: 'CANCELLED_BY_CUSTOMER',
+    })
+    expect(await lastMoveOf(order.id)).toMatchObject({
+      reason: 'CANCELLED_BY_CUSTOMER',
+      detail: expect.objectContaining({ providerReason: 'R-17 price limit' }),
+    })
+  })
+})
+
+describe('a fill the broker reports twice in one answer', () => {
+  it('is kept once, and the order moves on', async () => {
+    const who = await trader(100_00n)
+    const fill = { fillId: 'same', quantity: SHARE, price: 10_0000n }
+    brokerProvider.override(
+      scriptedBroker({ status: 'partially_filled', fills: [fill, fill] })
+    )
+    const order = await placed(who, {
+      symbol: 'ACME',
+      side: 'buy',
+      type: 'limit',
+      quantity: '2',
+      limitPrice: '10.00',
+    })
+    await work()
+    await advance(5)
+    const partly = await show(who, order.id)
+    expect(partly.order).toMatchObject({
+      state: 'partially_filled',
+      filledQuantity: '1.000000',
+      filledAmount: '10.00',
+    })
+    expect(partly.fills).toHaveLength(1)
+
+    expect((await cancel(who, order.id)).status).toBe(202)
+    await work()
+    expect((await show(who, order.id)).order).toMatchObject({
+      state: 'cancelled',
+      filledQuantity: '1.000000',
+    })
+  })
+})
+
+describe('a report from the broker that breaks the rules', () => {
+  it('refuses a rejection that carries a fill, and posts nothing', async () => {
+    // The drain logs each failed attempt, and this one fails on purpose
+    vi.spyOn(console, 'error').mockImplementation(() => {})
+    const who = await trader(100_00n)
+    const fill = { quantity: SHARE, price: 10_0000n }
+    const broker = scriptedBroker({ status: 'rejected', fills: [fill] })
+    brokerProvider.override(broker)
+    const order = await placed(who, {
+      symbol: 'ACME',
+      side: 'buy',
+      type: 'limit',
+      quantity: '2',
+      limitPrice: '10.00',
+    })
+    await work()
+    await advance(5)
+
+    // A broker refuses an order whole, before any of it fills. The poll
+    // fails and is tried again; nothing lands in the ledger
+    const held = await show(who, order.id)
+    expect(held.order).toMatchObject({
+      state: 'submitted',
+      filledQuantity: '0.000000',
+    })
+    expect(held.fills).toEqual([])
+    expect((await balancesOf(who)).ACME).toBeUndefined()
+    const poll = (await eventsOf(order.id)).at(-1)
+    expect(poll).toMatchObject({ type: 'order.poll', status: 'pending' })
+    expect(poll?.attempts).toBeGreaterThan(0)
+
+    // Once the broker says what really happened, the poll takes it in
+    broker.script = { status: 'cancelled', fills: [fill] }
+    await retryNow()
+    await work()
+    expect((await show(who, order.id)).order).toMatchObject({
+      state: 'cancelled',
+      filledQuantity: '1.000000',
+      filledAmount: '10.00',
+    })
+  })
+})
+
+describe('a poll that died', () => {
+  it('holds back every later poll of its order, and the next once it is requeued', async () => {
+    // The drain logs each failed attempt, and these fail on purpose
+    vi.spyOn(console, 'error').mockImplementation(() => {})
+    const fill = { quantity: SHARE, price: 10_0000n }
+    // A rejection with a fill is refused, so every poll fails
+    const broker = scriptedBroker({ status: 'rejected', fills: [fill] })
+    brokerProvider.override(broker)
+    const who = await trader(100_00n)
+    const order = await placed(who, {
+      symbol: 'ACME',
+      side: 'buy',
+      type: 'limit',
+      quantity: '1',
+      limitPrice: '10.00',
+    })
+    await work()
+    await advance(5)
+
+    // Its last attempt used up, as after an hour or two of failures
+    const poll = (await eventsOf(order.id)).at(-1)!
+    expect(poll.type).toBe('order.poll')
+    await t.db
+      .update(outboxEvents)
+      .set({ status: 'dead' })
+      .where(eq(outboxEvents.eventId, poll.eventId))
+
+    // Thirty sweeps later there is still one poll, the dead one
+    for (let sweep = 0; sweep < 30; sweep += 1) {
+      clock = new Date(clock.getTime() + 60_000)
+      await work()
+    }
+    expect(
+      (await eventsOf(order.id)).map((event) => [event.type, event.status])
+    ).toEqual([
+      ['order.created', 'done'],
+      ['order.poll', 'dead'],
+    ])
+
+    broker.script = { status: 'filled', fills: [fill] }
+    await requeueDead(t.db, {
+      eventId: poll.eventId,
+      actor: { type: 'operator', id: 'op_morgan' },
+    })
+    await work()
+    expect((await show(who, order.id)).order.state).toBe('filled')
+  })
+})
+
+describe('the end of polling', () => {
+  const sweptOf = (result: Awaited<ReturnType<typeof work>>) =>
+    result.sweepers.find((sweeper) => sweeper.name === 'orders.poll')
+
+  it('cancels the rest of a market order still open after 15 minutes, and gives it back', async () => {
+    const who = await trader(1_000_00n)
+    const order = await placed(who, {
+      symbol: 'ORBT',
+      side: 'buy',
+      type: 'market',
+      quantity: '2.77',
+    })
+    const sentAt = clock
+    await work()
+    await advance(DELAY_SECONDS + 5)
+    expect((await show(who, order.id)).order.state).toBe('partially_filled')
+
+    // Still open at 14 minutes
+    await advance(14 * 60 - DELAY_SECONDS - 5)
+    expect((await show(who, order.id)).order.state).toBe('partially_filled')
+
+    await advance(60)
+    const done = await show(who, order.id)
+    expect(done.order).toMatchObject({
+      state: 'cancelled',
+      group: 'closed',
+      reasonCode: 'MARKET_TIME_ENDED',
+      reason:
+        'The order was still open 15 minutes after it was placed, so the rest of it was cancelled.',
+      filledQuantity: '1.385000',
+      cancelRequested: false,
+    })
+    const cost = orderNotional('buy', {
+      symbol: 'ORBT',
+      quantity: 1_385_000n,
+      price: simulatedPriceAt(
+        'ORBT',
+        new Date(sentAt.getTime() + DELAY_SECONDS * 1000)
+      ),
+    })
+    expect(await balancesOf(who)).toEqual({
+      USD: { available: 1_000_00n - cost, pending: 0n, locked: 0n },
+      ORBT: { available: 1_385_000n, pending: 0n, locked: 0n },
+    })
+  })
+
+  it('stops asking about an order two days old, and counts it for a person', async () => {
+    const who = await trader(100_00n)
+    // A broker that never says anything final
+    const broker = scriptedBroker({ status: 'accepted', fills: [] })
+    brokerProvider.override(broker)
+    const order = await placed(who, {
+      symbol: 'NOVA',
+      side: 'buy',
+      type: 'limit',
+      quantity: '1',
+      limitPrice: '10.00',
+    })
+    await work()
+    await advance(LIMIT_ORDER_LIFETIME_MS / 1000)
+    const polls = async () =>
+      (await eventsOf(order.id)).filter((event) => event.type === 'order.poll')
+        .length
+    const before = await polls()
+    expect(sweptOf(await work())).toMatchObject({ stuck: 0 })
+
+    // Two days after it was placed
+    clock = new Date(clock.getTime() + LIMIT_ORDER_LIFETIME_MS)
+    for (let sweep = 0; sweep < 5; sweep += 1) {
+      clock = new Date(clock.getTime() + 60_000)
+      expect(sweptOf(await work())).toMatchObject({ handled: 0, stuck: 1 })
+    }
+    expect(await polls()).toBe(before)
+    expect((await show(who, order.id)).order.state).toBe('submitted')
+
+    // A person ends it, here through the customer's cancel
+    expect((await cancel(who, order.id)).status).toBe(202)
+    await work()
+    expect((await show(who, order.id)).order.state).toBe('cancelled')
+  })
+
+  it('counts a market order past its end behind a dead poll for a person', async () => {
+    vi.spyOn(console, 'error').mockImplementation(() => {})
+    const fill = { quantity: SHARE, price: 10_0000n }
+    const broker = scriptedBroker({ status: 'rejected', fills: [fill] })
+    brokerProvider.override(broker)
+    const who = await trader(1_000_00n)
+    const order = await placed(who, {
+      symbol: 'ACME',
+      side: 'buy',
+      type: 'market',
+      quantity: '1',
+    })
+    await work()
+    await advance(5)
+    const poll = (await eventsOf(order.id)).at(-1)!
+    await t.db
+      .update(outboxEvents)
+      .set({ status: 'dead' })
+      .where(eq(outboxEvents.eventId, poll.eventId))
+
+    clock = new Date(clock.getTime() + 10 * 60_000)
+    expect(sweptOf(await work())).toMatchObject({ stuck: 0 })
+    clock = new Date(clock.getTime() + 6 * 60_000)
+    expect(sweptOf(await work())).toMatchObject({ handled: 0, stuck: 1 })
+
+    broker.script = { status: 'filled', fills: [fill] }
+    await requeueDead(t.db, {
+      eventId: poll.eventId,
+      actor: { type: 'operator', id: 'op_morgan' },
+    })
+    await work()
+    expect((await show(who, order.id)).order.state).toBe('filled')
+  })
+})
+
+describe('reading one order', () => {
+  it('reads the row, its fills and its moves at one moment, so they never disagree', async () => {
+    const who = await trader(100_00n)
+    const fill = { quantity: SHARE, price: 10_0000n }
+    brokerProvider.override(scriptedBroker({ status: 'filled', fills: [fill] }))
+    const order = await placed(who, {
+      symbol: 'ACME',
+      side: 'buy',
+      type: 'limit',
+      quantity: '1',
+      limitPrice: '10.00',
+    })
+    await work()
+    // The order fills after its row and fills are read, before its moves
+    betweenReads.run = () =>
+      withTx(t.db, (tx) =>
+        pollOrder(tx, {
+          id: 0n,
+          eventId: crypto.randomUUID(),
+          aggregateType: 'order',
+          aggregateId: order.id,
+          type: 'order.poll',
+          payload: { orderId: order.id },
+          attempt: 1,
+          createdAt: clock,
+        })
+      )
+    const caught = await show(who, order.id)
+    expect(betweenReads.run).toBeNull()
+    expect(caught.order.state).toBe('submitted')
+    expect(caught.fills).toEqual([])
+    expect(caught.timeline.map((entry) => entry.title)).not.toContain('Filled')
+
+    const after = await show(who, order.id)
+    expect(after.order.state).toBe('filled')
+    expect(after.fills).toHaveLength(1)
+    expect(after.timeline.at(-1)).toMatchObject({ title: 'Filled' })
+  })
+})
+
+describe('a step run again under another event', () => {
+  /** An event of the order, with an id of its own each time. */
+  const eventFor = (orderId: string, type: string): OutboxEvent => ({
+    id: 0n,
+    eventId: crypto.randomUUID(),
+    aggregateType: 'order',
+    aggregateId: orderId,
+    type,
+    payload: { orderId },
+    attempt: 1,
+    createdAt: clock,
+  })
+
+  /**
+   * Runs a handler as a run that called the broker and then crashed
+   * before it committed, then again under a new event, as a requeue or
+   * a resume would.
+   */
+  async function crashThenRunAgain(
+    handler: OutboxHandler,
+    orderId: string,
+    type: string
+  ) {
+    await expect(
+      withTx(t.db, async (tx) => {
+        await handler(tx, eventFor(orderId, type))
+        throw new Error('crashed after the call')
+      })
+    ).rejects.toThrow('crashed after the call')
+    await withTx(t.db, (tx) => handler(tx, eventFor(orderId, type)))
+  }
+
+  /** The mock broker, with the keys it was called with written down. */
+  function countingBroker() {
+    const real = createMockBroker({ delaySeconds: () => DELAY_SECONDS })
+    const keys = { place: [] as string[], cancel: [] as string[] }
+    brokerProvider.override({
+      ...real,
+      placeOrder: (input) => {
+        keys.place.push(input.key)
+        return real.placeOrder(input)
+      },
+      cancelOrder: (input) => {
+        keys.cancel.push(input.key)
+        return real.cancelOrder(input)
+      },
+    })
+    return keys
+  }
+
+  it('hands the order to the broker once, under a key of the order and the step', async () => {
+    const keys = countingBroker()
+    const who = await trader(1_000_00n)
+    const order = await placed(who, {
+      symbol: 'ACME',
+      side: 'buy',
+      type: 'market',
+      quantity: '1',
+    })
+    await crashThenRunAgain(submitOrder, order.id, 'order.created')
+    expect(keys.place).toEqual([
+      `order-submit:${order.id}`,
+      `order-submit:${order.id}`,
+    ])
+    expect((await show(who, order.id)).order.state).toBe('submitted')
+
+    await work()
+    await advance(DELAY_SECONDS + 5)
+    expect((await show(who, order.id)).order.state).toBe('filled')
+  })
+
+  it('asks the broker to cancel once, under a key of the order and the step', async () => {
+    const keys = countingBroker()
+    const who = await trader(1_000_00n)
+    const order = await placed(who, {
+      symbol: 'NOVA',
+      side: 'buy',
+      type: 'limit',
+      quantity: '1',
+      limitPrice: priceText(priceBand('NOVA').low - 1n),
+    })
+    await work()
+    expect((await cancel(who, order.id)).status).toBe(202)
+    await crashThenRunAgain(
+      cancelOrderAtBroker,
+      order.id,
+      'order.cancel_requested'
+    )
+    // The end of a market order's time is the same step: a cancel
+    expect(keys.cancel).toEqual([
+      `order-cancel:${order.id}`,
+      `order-cancel:${order.id}`,
+    ])
+    expect((await show(who, order.id)).order.state).toBe('cancelled')
+    // The cancel event the route appended finds the order ended
+    await work()
+  })
+
+  it('ends a market order at the broker under the cancel key', async () => {
+    const keys = countingBroker()
+    const who = await trader(1_000_00n)
+    const order = await placed(who, {
+      symbol: 'ORBT',
+      side: 'buy',
+      type: 'market',
+      quantity: '2.77',
+    })
+    await work()
+    await advance(DELAY_SECONDS + 5)
+    expect((await show(who, order.id)).order.state).toBe('partially_filled')
+    await crashThenRunAgain(endMarketOrder, order.id, 'order.time_ended')
+    expect(keys.cancel).toEqual([
+      `order-cancel:${order.id}`,
+      `order-cancel:${order.id}`,
+    ])
+    expect((await show(who, order.id)).order).toMatchObject({
+      state: 'cancelled',
+      reasonCode: 'MARKET_TIME_ENDED',
+    })
+  })
+})
+
 describe('refusals', () => {
   it('refuses a buy for more dollars than are available, and keeps nothing', async () => {
     const who = await trader(10_00n)
@@ -611,6 +1415,24 @@ describe('refusals', () => {
     })
     expect(response.status).toBe(409)
     expect((await problemOf(response)).code).toBe('ORDER_INSUFFICIENT_SHARES')
+  })
+
+  it('says the highest limit price in dollars when a limit price is over it', async () => {
+    const who = await trader(10_00n)
+    const response = await place(who, {
+      symbol: 'ACME',
+      side: 'buy',
+      type: 'limit',
+      quantity: '1',
+      limitPrice: '1000000.0001',
+    })
+    expect(response.status).toBe(422)
+    expect((await problemOf(response)).errors).toEqual([
+      {
+        path: 'limitPrice',
+        message: 'A limit price is more than zero and at most $1,000,000',
+      },
+    ])
   })
 
   it('refuses a size outside the limits and a limit order with no price', async () => {
@@ -698,6 +1520,33 @@ describe('idempotency', () => {
     await advance(DELAY_SECONDS + 5)
   })
 
+  it('answers a key whose record was purged as spent, from the unique index on the order', async () => {
+    const who = await trader(1_000_00n)
+    const key = crypto.randomUUID()
+    const body: OrderBody = {
+      symbol: 'NOVA',
+      side: 'buy',
+      type: 'market',
+      quantity: '1',
+    }
+    expect((await place(who, body, key)).status).toBe(201)
+    // As the daily job does after 24 hours
+    await t.db.delete(idempotencyRecords).where(eq(idempotencyRecords.key, key))
+
+    const again = await place(who, body, key)
+    expect(again.status).toBe(409)
+    expect((await problemOf(again)).code).toBe('IDEMPOTENCY_CONFLICT')
+    expect(
+      await t.db
+        .select({ id: orders.id })
+        .from(orders)
+        .where(eq(orders.customerId, who.customer.id))
+    ).toHaveLength(1)
+
+    await work()
+    await advance(DELAY_SECONDS + 5)
+  })
+
   it('answers the same key with another body with a conflict', async () => {
     const who = await trader(1_000_00n)
     const key = crypto.randomUUID()
@@ -741,6 +1590,38 @@ describe('idempotency', () => {
     const replay = await place(who, body, key)
     expect(replay.status).toBe(409)
     expect((await problemOf(replay)).code).toBe('IDEMPOTENCY_RESOURCE_CLOSED')
+  })
+
+  it('answers a replay of an order that filled in part and was cancelled since with its order, not 409', async () => {
+    const who = await trader(1_000_00n)
+    const key = crypto.randomUUID()
+    const body: OrderBody = {
+      symbol: 'ORBT',
+      side: 'buy',
+      type: 'market',
+      quantity: '2.77',
+    }
+    const first = await place(who, body, key)
+    expect(first.status).toBe(201)
+    const { order } = (await first.json()) as { order: ApiOrder }
+    await work()
+    await advance(DELAY_SECONDS + 5)
+    expect((await cancel(who, order.id)).status).toBe(202)
+    await work()
+    expect((await show(who, order.id)).order).toMatchObject({
+      state: 'cancelled',
+      group: 'closed',
+      filledQuantity: '1.385000',
+    })
+
+    // Part of it went through: "start again with a new key" would invite
+    // a second buy of that part. The replay names the order instead.
+    const replay = await place(who, body, key)
+    expect(replay.status).toBe(201)
+    expect(replay.headers.get('idempotent-replayed')).toBe('true')
+    expect(((await replay.json()) as { order: ApiOrder }).order.id).toBe(
+      order.id
+    )
   })
 })
 

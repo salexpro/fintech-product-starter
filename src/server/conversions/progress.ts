@@ -4,6 +4,7 @@ import { eq } from 'drizzle-orm'
 
 import {
   CONVERSION_REASONS,
+  conversionReasonFromProvider,
   conversionMachine,
   conversionPollDelayMs,
   type ConversionDirection,
@@ -28,6 +29,7 @@ import { post } from '~server/ledger/post'
 import type { OutboxEvent } from '~server/outbox/handlers'
 import { classifyProviderError } from '~server/providers/errors'
 import { issuerProvider } from '~server/providers/issuer'
+import { providerKey } from '~server/providers/key'
 import { recordTransition } from '~server/transitions/record'
 
 import { CONVERSION_AGGREGATE } from './events'
@@ -132,8 +134,11 @@ async function fail(
 }
 
 /**
- * `conversion.created`: sends the conversion to the issuer, with the
- * event id as the issuer's idempotency key.
+ * `conversion.created`: sends the conversion to the issuer. The
+ * issuer's idempotency key is `mint:<conversionId>` or
+ * `burn:<conversionId>` (providerKey): the conversion and the step,
+ * never the event, so a retry or a requeue under any event reaches the
+ * same request at the issuer instead of minting or burning twice.
  *
  * - Accepted: reserve and submit are posted together, and the
  *   conversion is `submitted`.
@@ -151,7 +156,7 @@ export async function submitConversion(
   const now = getRouteRuntime().now()
   const issuer = issuerProvider.get()
   const request = {
-    key: event.eventId,
+    key: providerKey(conversion.direction, conversion.id),
     conversionId: conversion.id,
     usdAmount: conversion.usdAmount,
     now,
@@ -165,7 +170,14 @@ export async function submitConversion(
   } catch (error) {
     const failure = classifyProviderError(error)
     if (failure.retryable) throw error
-    return fail(tx, conversion, failure.code, { message: failure.message })
+    const { code, providerReason } = conversionReasonFromProvider(
+      failure.code,
+      CONVERSION_REASONS.issuer_rejected
+    )
+    return fail(tx, conversion, code, {
+      message: failure.message,
+      ...(providerReason === null ? {} : { providerReason }),
+    })
   }
 
   for (const journal of reservedAndSubmitted(conversion)) {
@@ -187,6 +199,15 @@ export async function submitConversion(
     to: 'submitted',
     detail: { providerRef: ref },
     actor: SYSTEM,
+  })
+  // Reserve and submit moved money the customer sees: the move has its row
+  await writeAudit(tx, {
+    actor: SYSTEM,
+    trigger: 'system',
+    action: 'conversions.conversion.submitted',
+    entity: { type: 'conversion', id: conversion.id },
+    before: { state: 'locked' },
+    after: { state: 'submitted', providerRef: ref },
   })
 }
 
@@ -214,10 +235,16 @@ export async function pollConversion(
 
   if (answer.status === 'pending') return
   if (answer.status === 'failed') {
+    // The issuer's reason as one of ours, its own words in the detail
+    const { code, providerReason } = conversionReasonFromProvider(
+      answer.reason,
+      CONVERSION_REASONS.chain_failed
+    )
     return fail(
       tx,
       conversion,
-      answer.reason ?? CONVERSION_REASONS.chain_failed
+      code,
+      providerReason === null ? {} : { providerReason }
     )
   }
 

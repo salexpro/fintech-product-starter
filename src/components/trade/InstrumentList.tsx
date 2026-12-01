@@ -5,7 +5,6 @@ import { ChevronRight, LineChart } from 'lucide-react'
 import Link from 'next/link'
 
 import {
-  AmountDisplay,
   Card,
   CardDescription,
   CardHeader,
@@ -15,7 +14,9 @@ import {
   Skeleton,
 } from '@acme/ui'
 import { errorMessage } from '~lib/api/errors'
+import { showsLoadError } from '~lib/api/polling'
 
+import { Price } from './Price'
 import { instrumentsQueryOptions } from './queries'
 
 /**
@@ -39,7 +40,7 @@ export function InstrumentList() {
         status={
           instruments.isPending
             ? 'loading'
-            : instruments.isError
+            : showsLoadError(instruments)
               ? 'error'
               : rows.length === 0
                 ? 'empty'
@@ -83,11 +84,8 @@ export function InstrumentList() {
                 <span className="min-w-0 flex-1 truncate text-body-sm text-fg-muted">
                   {instrument.name}
                 </span>
-                <AmountDisplay
+                <Price
                   value={instrument.quote.price}
-                  symbol="$"
-                  minDecimals={2}
-                  maxDecimals={instrument.priceScale}
                   className="font-medium text-fg"
                 />
                 <ChevronRight aria-hidden className="size-4 text-fg-subtle" />

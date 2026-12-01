@@ -1,5 +1,5 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
-import { render, screen, waitFor } from '@testing-library/react'
+import { render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 
@@ -53,7 +53,13 @@ const acme = {
 } as const
 
 function renderForm(
-  options: { facts?: EligibilityFacts; dollars?: string; shares?: string } = {}
+  options: {
+    facts?: EligibilityFacts
+    dollars?: string
+    shares?: string
+    /** Leave the price out of the cache, for the form to load. */
+    noQuote?: boolean
+  } = {}
 ) {
   const client = new QueryClient({
     defaultOptions: { queries: { retry: false, staleTime: Infinity } },
@@ -77,17 +83,21 @@ function renderForm(
       },
     ],
   })
-  client.setQueryData(quoteQueryOptions('ACME').queryKey, {
-    symbol: 'ACME',
-    price: '128.4000',
-    asOf: '2026-03-01T10:00:00.000Z',
-    validUntil: '2026-03-01T10:00:05.000Z',
-  })
+  if (!options.noQuote) {
+    client.setQueryData(quoteQueryOptions('ACME').queryKey, quote)
+  }
   return render(
     <QueryClientProvider client={client}>
       <OrderForm symbol="ACME" />
     </QueryClientProvider>
   )
+}
+
+const quote = {
+  symbol: 'ACME',
+  price: '128.4000',
+  asOf: '2026-03-01T10:00:00.000Z',
+  validUntil: '2026-03-01T10:00:05.000Z',
 }
 
 const json = (body: unknown, status = 200) =>
@@ -103,7 +113,34 @@ const sharesField = () => screen.getByRole('textbox', { name: 'Shares' })
 const button = () =>
   screen.getByRole('button', { name: /^(Buy|Sell|Enter|Placing)/ })
 
+const problem = (status: number, code: string) =>
+  json(
+    { type: 'about:blank', title: 'Error', status, code, detail: 'No.' },
+    status
+  )
+
+/** Every tab points at a panel that exists, and the active one holds the form. */
+function expectTabsWithPanels() {
+  for (const tab of screen.getAllByRole('tab')) {
+    const panel = document.getElementById(tab.getAttribute('aria-controls')!)
+    expect(panel).not.toBeNull()
+    expect(panel).toHaveAttribute('role', 'tabpanel')
+  }
+  const active = screen.getByRole('tabpanel')
+  expect(within(active).getByRole('textbox')).toBeVisible()
+  expect(
+    within(active).getByRole('button', { name: /^(Buy|Sell|Enter|Convert)/ })
+  ).toBeVisible()
+}
+
 describe('OrderForm', () => {
+  it('renders the panel of each side under its tab', async () => {
+    renderForm()
+    expectTabsWithPanels()
+    await userEvent.click(screen.getByRole('tab', { name: 'Sell' }))
+    expectTabsWithPanels()
+  })
+
   it('asks for a quantity first, then offers the order with its cost', async () => {
     renderForm()
     expect(button()).toHaveTextContent('Enter a quantity')
@@ -144,6 +181,22 @@ describe('OrderForm', () => {
     expect(button()).toBeEnabled()
   })
 
+  it('says why a paste was refused, on the field, until the next change', async () => {
+    renderForm()
+    await userEvent.click(sharesField())
+    await userEvent.paste('1,000')
+    expect(sharesField()).toHaveValue('')
+    expect(sharesField()).toHaveAccessibleDescription(
+      expect.stringContaining(
+        'Nothing was pasted: 1,000 could be read two ways.'
+      )
+    )
+    expect(sharesField()).toHaveAttribute('aria-invalid', 'true')
+
+    await userEvent.type(sharesField(), '2')
+    expect(sharesField()).not.toHaveAttribute('aria-invalid')
+  })
+
   it('asks for a price for a limit order', async () => {
     renderForm()
     await userEvent.click(screen.getByRole('radio', { name: /Limit/ }))
@@ -155,8 +208,33 @@ describe('OrderForm', () => {
     )
     expect(button()).toHaveTextContent('Buy ACME')
     expect(screen.getByText('Your price').parentElement).toHaveTextContent(
-      '$120.00'
+      '$120.0000'
     )
+  })
+
+  it('says when the price did not load, and loads it again on request', async () => {
+    let quoteReads = 0
+    fetchMock.mockImplementation(async (input) => {
+      const request = input as Request
+      if (new URL(request.url).pathname !== '/api/v1/instruments/ACME/quote') {
+        return never()
+      }
+      quoteReads += 1
+      return quoteReads === 1 ? problem(503, 'PRICE_UNAVAILABLE') : json(quote)
+    })
+    renderForm({ noQuote: true })
+    await waitFor(() =>
+      expect(button()).toHaveAccessibleDescription(
+        'The price or your balance did not load.'
+      )
+    )
+    expect(button()).toBeDisabled()
+    expect(button()).not.toHaveAttribute('aria-busy', 'true')
+
+    await userEvent.click(screen.getByRole('button', { name: 'Try again' }))
+    await waitFor(() => expect(button()).toHaveTextContent('Enter a quantity'))
+    expect(quoteReads).toBe(2)
+    expect(screen.queryByRole('button', { name: 'Try again' })).toBeNull()
   })
 
   it('is closed, with the reason, for an account that may not trade', async () => {
@@ -202,6 +280,130 @@ describe('OrderForm', () => {
         '/app/orders/a3d2c1b0-0000-4000-8000-000000000001'
       )
     )
+  })
+
+  it.each([
+    [
+      'buy',
+      'ORDER_INSUFFICIENT_FUNDS',
+      'You do not have enough dollars for this order.',
+    ],
+    [
+      'sell',
+      'ORDER_INSUFFICIENT_SHARES',
+      'You do not have that many ACME shares to sell.',
+    ],
+  ] as const)(
+    'loads the balances again after a %s refused for %s, and closes the button',
+    async (side, code, reason) => {
+      let balanceReads = 0
+      fetchMock.mockImplementation(async (input) => {
+        const request = input as Request
+        if (request.method === 'POST') {
+          return json(
+            {
+              type: 'about:blank',
+              title: 'Conflict',
+              status: 409,
+              code,
+              detail: 'The balance changed.',
+            },
+            409
+          )
+        }
+        if (new URL(request.url).pathname === '/api/v1/balances') {
+          balanceReads += 1
+          // Spent elsewhere since the form loaded them
+          return json({
+            balances: [
+              {
+                asset: usd,
+                available: '10.00',
+                pending: '0.00',
+                locked: '0.00',
+              },
+              {
+                asset: acme,
+                available: '0.500000',
+                pending: '0.000000',
+                locked: '0.000000',
+              },
+            ],
+          })
+        }
+        return never()
+      })
+      renderForm({ shares: '2.000000' })
+      if (side === 'sell') {
+        await userEvent.click(screen.getByRole('tab', { name: 'Sell' }))
+      }
+      await userEvent.type(sharesField(), '1')
+      expect(button()).toBeEnabled()
+      await userEvent.click(button())
+
+      await waitFor(() => expect(balanceReads).toBe(1))
+      await waitFor(() => expect(button()).toBeDisabled())
+      expect(button()).toHaveAccessibleDescription(reason)
+      // A second press sends nothing more
+      await userEvent.click(button())
+      expect(posts()).toHaveLength(1)
+    }
+  )
+
+  it('moves focus to the field the server refused, with its error', async () => {
+    fetchMock.mockImplementation(async (request) =>
+      (request as Request).method !== 'POST'
+        ? never()
+        : new Response(
+            JSON.stringify({
+              type: 'about:blank',
+              title: 'Unprocessable Content',
+              status: 422,
+              code: 'VALIDATION_FAILED',
+              detail: 'Some fields are not right.',
+              errors: [
+                {
+                  path: 'quantity',
+                  message: 'The largest order is 1000 shares',
+                },
+              ],
+            }),
+            {
+              status: 422,
+              headers: { 'content-type': 'application/problem+json' },
+            }
+          )
+    )
+    renderForm()
+    await userEvent.type(sharesField(), '2')
+    await userEvent.click(button())
+    await waitFor(() => expect(sharesField()).toHaveFocus())
+    expect(sharesField()).toHaveAccessibleDescription(
+      expect.stringContaining('The largest order is 1000 shares')
+    )
+  })
+
+  it('places one order for two clicks in one tick', async () => {
+    let created = 0
+    fetchMock.mockImplementation(async (request) => {
+      if ((request as Request).method !== 'POST') return never()
+      created += 1
+      return json(
+        { order: { id: `a3d2c1b0-0000-4000-8000-00000000000${created}` } },
+        201
+      )
+    })
+    renderForm()
+    await userEvent.type(sharesField(), '2')
+    const press = button()
+    // Two clicks before React renders again
+    press.click()
+    press.click()
+    await waitFor(() => expect(push).toHaveBeenCalled())
+    // Give a second, queued send every chance to go out
+    await new Promise((resolve) => setTimeout(resolve, 50))
+    expect(posts()).toHaveLength(1)
+    expect(push).toHaveBeenCalledTimes(1)
   })
 
   it('shows the refusal of the server, and sends the same request again under the same key', async () => {

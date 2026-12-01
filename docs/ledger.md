@@ -184,8 +184,11 @@ confirms. Nothing is shown as done before it is.
 
 An order locks the most it could spend. Each fill is a journal of its
 own, with the fill id as its reference, and `released` frees whatever is
-left when the order ends. The dollar amount of a fill follows the
-rounding rule: a buy rounds up and a sell rounds down.
+left when the order ends. The rounding rule applies to the order's
+running total, not to each fill: a buy rounds up and a sell rounds
+down, once for the order. A fill moves what the rounded total grew by,
+which can be zero, and then its journal has only the two share legs
+(see [the cents of a fill](flows/orders.md#the-cents-of-a-fill)).
 
 ### Reverts
 

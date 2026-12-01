@@ -1,5 +1,6 @@
 import { render, screen } from '@testing-library/react'
-import { describe, expect, it } from 'vitest'
+import userEvent from '@testing-library/user-event'
+import { describe, expect, it, vi } from 'vitest'
 
 import {
   ORDER_BUTTON_STATES,
@@ -38,5 +39,17 @@ describe('OrderButton', () => {
     const button = screen.getByRole('button')
     expect(button).toHaveAttribute('type', 'submit')
     expect(button).toHaveAttribute('aria-busy', 'true')
+  })
+
+  it('offers to load again what failed to load, and only then', async () => {
+    const onRetry = vi.fn()
+    const { rerender } = render(
+      <OrderButton view={viewOf('load_failed')} onRetry={onRetry} />
+    )
+    await userEvent.click(screen.getByRole('button', { name: 'Try again' }))
+    expect(onRetry).toHaveBeenCalledOnce()
+
+    rerender(<OrderButton view={viewOf('loading')} onRetry={onRetry} />)
+    expect(screen.queryByRole('button', { name: 'Try again' })).toBeNull()
   })
 })

@@ -39,6 +39,7 @@ describe('the convert form', () => {
     expect(facts).toEqual({
       direction: 'burn',
       mayConvert: true,
+      loadFailed: false,
       loaded: true,
       cents: 40_12n,
       available: 40_12n,
@@ -53,6 +54,19 @@ describe('the convert form', () => {
         )
       )
     ).toBe('insufficient_funds')
+    expect(
+      conversionButtonState(
+        conversionFacts(
+          { direction: 'burn', amount: '40.12' },
+          {
+            balances: null,
+            mayConvert: true,
+            loadFailed: true,
+            submitting: false,
+          }
+        )
+      )
+    ).toBe('load_failed')
     expect(
       conversionButtonState(
         conversionFacts(

@@ -983,7 +983,7 @@ describe('GET /api/v1/balances', () => {
       customerId: jordan.customerId,
       symbol: 'NOVA',
       quantity: 1_500_000n,
-      price: 200_0000n,
+      amount: 300_00n,
     } as const
     const mint = {
       conversionId: `mint_${jordan.customerId}`,

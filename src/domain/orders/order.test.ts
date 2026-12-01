@@ -16,6 +16,7 @@ import {
   orderGroupOf,
   orderMachine,
   orderReasonCopy,
+  orderReasonFromProvider,
   orderStatesIn,
   type OrderState,
 } from './order'
@@ -191,6 +192,42 @@ describe('orderDisplayState', () => {
   })
 })
 
+describe('orderReasonFromProvider', () => {
+  it('keeps a reason of ours, and books anything else under the fallback', () => {
+    expect(orderReasonFromProvider('PRICE_MOVED', 'BROKER_REJECTED')).toEqual({
+      code: 'PRICE_MOVED',
+      providerReason: null,
+    })
+    expect(orderReasonFromProvider(null, 'BROKER_REJECTED')).toEqual({
+      code: 'BROKER_REJECTED',
+      providerReason: null,
+    })
+    for (const raw of [
+      'R-17 price limit',
+      'PROVIDER_REJECTED',
+      'toString',
+      '',
+    ]) {
+      expect(orderReasonFromProvider(raw, 'BROKER_REJECTED')).toEqual({
+        code: 'BROKER_REJECTED',
+        providerReason: raw === '' ? null : raw,
+      })
+    }
+    // A cancel nobody asked for may have no reason of ours at all
+    expect(orderReasonFromProvider('R-17 price limit', null)).toEqual({
+      code: null,
+      providerReason: 'R-17 price limit',
+    })
+  })
+
+  it('keeps no more of the text than fits a note', () => {
+    const long = 'x'.repeat(1_000)
+    expect(
+      orderReasonFromProvider(long, 'BROKER_REJECTED').providerReason
+    ).toHaveLength(200)
+  })
+})
+
 describe('order reasons and error codes', () => {
   it('are reason codes', () => {
     for (const reason of Object.values(ORDER_REASONS)) {
@@ -198,6 +235,36 @@ describe('order reasons and error codes', () => {
     }
     for (const code of Object.values(ORDER_ERROR_CODES)) {
       expect(code).toMatch(/^ORDER_[A-Z_]+$/)
+    }
+  })
+
+  it('never say nothing filled of an order that filled in part', () => {
+    expect(orderReasonCopy('TIME_EXPIRED')).toBe(
+      'The order reached the end of its time without filling.'
+    )
+    expect(orderReasonCopy('TIME_EXPIRED', { filled: true })).toBe(
+      'The order reached the end of its time. The part that filled stands, and the rest did not fill.'
+    )
+    expect(orderReasonCopy('MARKET_TIME_ENDED')).toBe(
+      'The order did not fill within 15 minutes, so it was cancelled.'
+    )
+    expect(orderReasonCopy('MARKET_TIME_ENDED', { filled: true })).toBe(
+      'The order was still open 15 minutes after it was placed, so the rest of it was cancelled.'
+    )
+    expect(orderReasonCopy('CANCELLED_BY_CUSTOMER', { filled: true })).toBe(
+      'You cancelled this order after part of it filled.'
+    )
+    for (const reason of Object.values(ORDER_REASONS)) {
+      expect(orderReasonCopy(reason, { filled: true })).not.toMatch(
+        /without filling|nothing filled/
+      )
+    }
+  })
+
+  it('never say an order that went to the broker was not placed', () => {
+    // A move the broker refused is shown under "Order placed"
+    for (const reason of Object.values(ORDER_REASONS)) {
+      expect(orderReasonCopy(reason)).not.toMatch(/not placed/)
     }
   })
 

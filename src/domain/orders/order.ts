@@ -1,4 +1,5 @@
 import { defineStateMachine } from '../shared/state-machine'
+import { MARKET_ORDER_LIFETIME_MS } from './limits'
 
 /**
  * An order to buy or sell shares, and the states it moves through.
@@ -27,7 +28,10 @@ export const ORDER_STATES = [
   'partially_filled',
   /** All of it has filled. */
   'filled',
-  /** Stopped at the customer's request. A part may have filled first. */
+  /**
+   * Stopped at the customer's request, or at the end of a market
+   * order's time. A part may have filled first.
+   */
   'cancelled',
   /** The broker refused it. Nothing filled. */
   'rejected',
@@ -157,9 +161,9 @@ export const ORDER_DISPLAY_LABELS: Record<OrderDisplayState, string> = {
 
 /**
  * Why an order ended without filling, as stable codes. They are stored
- * with the order and in the transitions log. A code of a provider that
- * is not listed here is kept as it came and shown with the fallback
- * sentence.
+ * with the order and in the transitions log, both under a CHECK that
+ * takes only reason codes. A reason from the broker is one of these
+ * before it is stored (orderReasonFromProvider).
  */
 export const ORDER_REASONS = {
   /** The broker refused the order. */
@@ -170,23 +174,82 @@ export const ORDER_REASONS = {
   cancelled_by_customer: 'CANCELLED_BY_CUSTOMER',
   /** A limit order reached the end of its life. */
   time_expired: 'TIME_EXPIRED',
+  /** A market order was still open at the end of its time: the rest was cancelled. */
+  market_time_ended: 'MARKET_TIME_ENDED',
 } as const
 export type OrderReason = (typeof ORDER_REASONS)[keyof typeof ORDER_REASONS]
 
-const REASON_COPY: Record<OrderReason, string> = {
-  BROKER_REJECTED: 'The broker did not accept this order.',
-  PRICE_MOVED:
-    'The price moved too far before the order could fill, so it was not placed.',
-  CANCELLED_BY_CUSTOMER: 'You cancelled this order.',
-  TIME_EXPIRED: 'The order reached the end of its time without filling.',
+const MARKET_MINUTES = MARKET_ORDER_LIFETIME_MS / 60_000
+
+/**
+ * The sentence for each reason, with nothing filled and with a part
+ * filled, so the reason never contradicts the fills shown under it.
+ * A rejection never has fills: the broker refuses an order whole.
+ */
+const REASON_COPY: Record<OrderReason, { none: string; part: string }> = {
+  BROKER_REJECTED: {
+    none: 'The broker did not accept this order.',
+    part: 'The broker did not accept this order.',
+  },
+  PRICE_MOVED: {
+    none: 'The price moved too far before the order could fill, so the broker turned it down.',
+    part: 'The price moved too far before the order could fill, so the broker turned it down.',
+  },
+  CANCELLED_BY_CUSTOMER: {
+    none: 'You cancelled this order.',
+    part: 'You cancelled this order after part of it filled.',
+  },
+  TIME_EXPIRED: {
+    none: 'The order reached the end of its time without filling.',
+    part: 'The order reached the end of its time. The part that filled stands, and the rest did not fill.',
+  },
+  MARKET_TIME_ENDED: {
+    none: `The order did not fill within ${MARKET_MINUTES} minutes, so it was cancelled.`,
+    part: `The order was still open ${MARKET_MINUTES} minutes after it was placed, so the rest of it was cancelled.`,
+  },
 }
 
-/** A sentence for a reason code. Never the code itself. */
-export function orderReasonCopy(reason: string | null): string | null {
+/**
+ * A sentence for a reason code. Never the code itself. `filled` says
+ * whether part of the order filled before it ended.
+ */
+export function orderReasonCopy(
+  reason: string | null,
+  { filled = false }: { filled?: boolean } = {}
+): string | null {
   if (reason === null) return null
-  return Object.hasOwn(REASON_COPY, reason)
-    ? REASON_COPY[reason as OrderReason]
-    : 'The order could not be completed.'
+  if (!Object.hasOwn(REASON_COPY, reason)) {
+    return 'The order could not be completed.'
+  }
+  const copy = REASON_COPY[reason as OrderReason]
+  return filled ? copy.part : copy.none
+}
+
+/** The most of a provider's own words kept with a move. */
+const PROVIDER_REASON_MAX = 200
+
+/**
+ * A reason the broker gave, as one of ours. The broker's port says a
+ * reason is a code, but nothing makes a real broker keep to that: it
+ * can send free text or its own format, such as "R-17 price limit".
+ * Stored as it came, that fails the CHECK on the reason columns, the
+ * transaction aborts, and the order freezes.
+ *
+ * A reason of ours is kept. Anything else becomes `fallback`, and the
+ * broker's words come back as `providerReason`, for the transition's
+ * detail, where a person can read them.
+ */
+export function orderReasonFromProvider<Fallback extends OrderReason | null>(
+  raw: string | null | undefined,
+  fallback: Fallback
+): { code: OrderReason | Fallback; providerReason: string | null } {
+  if (raw && Object.values(ORDER_REASONS).includes(raw as OrderReason)) {
+    return { code: raw as OrderReason, providerReason: null }
+  }
+  return {
+    code: fallback,
+    providerReason: raw ? raw.slice(0, PROVIDER_REASON_MAX) : null,
+  }
 }
 
 /** The codes the API answers with when it refuses something about an order. */

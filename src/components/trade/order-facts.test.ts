@@ -58,6 +58,7 @@ describe('orderFacts', () => {
       side: 'buy',
       type: 'market',
       mayTrade: true,
+      loadFailed: false,
       loaded: true,
       quantity: 2_000_000n,
       limitPrice: null,
@@ -70,6 +71,11 @@ describe('orderFacts', () => {
       submitting: false,
     })
     expect(orderButtonState(facts)).toBe('ready')
+    expect(
+      orderButtonState(
+        orderFacts(form(), { ...context(), quotePrice: null, loadFailed: true })
+      )
+    ).toBe('load_failed')
   })
 
   it('sets aside the limit for a limit buy, and needs no quote for it', () => {

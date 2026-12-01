@@ -7,7 +7,7 @@ import { formatDecimal, MoneyError, parseDecimal } from '~domain/money/decimal'
 import {
   checkOrderSize,
   isLimitPriceInRange,
-  MAX_LIMIT_PRICE,
+  MAX_LIMIT_PRICE_TEXT,
   MAX_ORDER_QUANTITY,
   MIN_ORDER_QUANTITY,
 } from '~domain/orders/limits'
@@ -81,7 +81,7 @@ const limitPriceInputSchema = decimalInput(
   (units) =>
     isLimitPriceInRange(units)
       ? null
-      : `A limit price is more than zero and at most ${plain(MAX_LIMIT_PRICE, PRICE_SCALE)}`,
+      : `A limit price is more than zero and at most ${MAX_LIMIT_PRICE_TEXT}`,
   {
     description: `The worst price per share the order may fill at, in dollars with at most ${PRICE_SCALE} decimals. For a limit order, and only for one.`,
     example: '125.50',

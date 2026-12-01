@@ -3,7 +3,6 @@
 import { useQuery } from '@tanstack/react-query'
 
 import {
-  AmountDisplay,
   Card,
   CardDescription,
   CardHeader,
@@ -11,13 +10,11 @@ import {
   ContentState,
   Skeleton,
 } from '@acme/ui'
-import {
-  INSTRUMENTS,
-  PRICE_SCALE,
-  type InstrumentSymbol,
-} from '~domain/money/assets'
+import { INSTRUMENTS, type InstrumentSymbol } from '~domain/money/assets'
 import { errorMessage } from '~lib/api/errors'
+import { showsLoadError } from '~lib/api/polling'
 
+import { Price } from './Price'
 import { quoteQueryOptions } from './queries'
 
 const timeOf = (iso: string) =>
@@ -42,7 +39,13 @@ export function QuoteCard({ symbol }: { symbol: InstrumentSymbol }) {
         </CardDescription>
       </CardHeader>
       <ContentState
-        status={quote.isPending ? 'loading' : quote.isError ? 'error' : 'ready'}
+        status={
+          quote.isPending
+            ? 'loading'
+            : showsLoadError(quote)
+              ? 'error'
+              : 'ready'
+        }
         minHeight="4.5rem"
         loadingLabel="Loading the price"
         loading={<Skeleton className="h-10 w-40" />}
@@ -54,12 +57,9 @@ export function QuoteCard({ symbol }: { symbol: InstrumentSymbol }) {
       >
         {quote.data && (
           <div className="flex flex-col gap-1">
-            <AmountDisplay
+            <Price
               size="lg"
               value={quote.data.price}
-              symbol="$"
-              minDecimals={2}
-              maxDecimals={PRICE_SCALE}
               className="font-semibold text-fg"
               data-testid="quote-price"
             />

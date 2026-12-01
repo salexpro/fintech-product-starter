@@ -32,19 +32,29 @@ export async function lockOrder(
 }
 
 /**
- * Whether an order ended without going through: cancelled, rejected or
- * expired. The place route asks it on a replay, so an old "created" is
- * never sent again for an order that has since failed.
+ * Whether an order ended with nothing filled: cancelled, rejected or
+ * expired before any part went through. The place route asks it on a
+ * replay, so an old "created" is never sent again for an order that
+ * has since failed, and the customer is told to start again.
+ *
+ * An order that filled in part and then ended is not closed in this
+ * sense. Telling the customer to start again with a new key would
+ * invite a second buy of the part that went through, so its replay
+ * answers with the order, whose fills the customer can then read.
  */
 export async function isOrderClosed(
   db: Executor,
   orderId: string
 ): Promise<boolean> {
   const [row] = await db
-    .select({ state: orders.state })
+    .select({ state: orders.state, filledQuantity: orders.filledQuantity })
     .from(orders)
     .where(eq(orders.id, orderId))
-  return row !== undefined && orderGroupOf(row.state) === 'closed'
+  return (
+    row !== undefined &&
+    orderGroupOf(row.state) === 'closed' &&
+    row.filledQuantity === 0n
+  )
 }
 
 /** The order with this id if it belongs to the customer, or null. */

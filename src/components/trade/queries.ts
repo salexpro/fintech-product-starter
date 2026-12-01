@@ -4,6 +4,7 @@ import { isOrderFinal, isOrderState } from '~domain/orders/order'
 import { PRICE_BUCKET_MS } from '~domain/market/walk'
 import type { InstrumentSymbol } from '~domain/money/assets'
 import { $api, api } from '~lib/api/client'
+import { pollInterval, stopOnClientError } from '~lib/api/polling'
 import { readPolicy } from '~lib/api/query-policy'
 
 import type { ApiOrder, ApiOrderGroup } from './types'
@@ -16,8 +17,41 @@ interface OrdersPage {
 /** How often a price on screen is asked for again: once per price. */
 export const PRICE_REFRESH_MS = PRICE_BUCKET_MS
 
-/** How often an open order is asked for while someone looks at it. */
-export const ORDER_REFRESH_MS = 2_000
+/**
+ * When to ask for a price again: once per price, until an answer that
+ * asking again will not change, such as an unknown symbol.
+ */
+export function quoteRefetchInterval(query: {
+  state: { error: unknown }
+}): number | false {
+  return stopOnClientError(query.state.error) ? false : PRICE_REFRESH_MS
+}
+
+/** What the interval of one order is worked out from. */
+interface OrderAnswer {
+  order: { state: string; createdAt: string }
+  timeline: readonly { at: string }[]
+}
+
+/**
+ * When to ask for an order again (pollInterval): never once it is final
+ * or after a 4xx, and from 2 to 60 seconds with the time since it last
+ * moved. A move is a step of its timeline, not a write to its row: the
+ * sweeper touches the row of an open order every minute.
+ */
+export function orderRefetchInterval(
+  query: { state: { data?: OrderAnswer; error: unknown } },
+  now: number = Date.now()
+): number | false {
+  const { data, error } = query.state
+  if (stopOnClientError(error)) return false
+  const state = data?.order.state
+  return pollInterval({
+    isFinal: isOrderState(state) && isOrderFinal(state),
+    lastChangedAt: data?.timeline.at(-1)?.at ?? data?.order.createdAt,
+    now,
+  })
+}
 
 export const instrumentsQueryOptions = $api.queryOptions(
   'get',
@@ -26,7 +60,7 @@ export const instrumentsQueryOptions = $api.queryOptions(
   {
     ...readPolicy('listInstruments'),
     staleTime: 0,
-    refetchInterval: PRICE_REFRESH_MS,
+    refetchInterval: quoteRefetchInterval,
   }
 )
 
@@ -38,14 +72,15 @@ export function quoteQueryOptions(symbol: InstrumentSymbol) {
     {
       ...readPolicy('getQuote'),
       staleTime: 0,
-      refetchInterval: PRICE_REFRESH_MS,
+      refetchInterval: quoteRefetchInterval,
     }
   )
 }
 
 /**
- * One order. It is asked for again every two seconds until it is
- * final, and then never again: a final order does not change.
+ * One order. It is asked for again, more slowly the longer it has not
+ * moved, until it is final, and then never again: a final order does
+ * not change (orderRefetchInterval).
  */
 export function orderQueryOptions(orderId: string) {
   return $api.queryOptions(
@@ -55,12 +90,7 @@ export function orderQueryOptions(orderId: string) {
     {
       ...readPolicy('getOrder'),
       staleTime: 0,
-      refetchInterval: (query) => {
-        const state = query.state.data?.order.state
-        return isOrderState(state) && isOrderFinal(state)
-          ? false
-          : ORDER_REFRESH_MS
-      },
+      refetchInterval: (query) => orderRefetchInterval(query),
     }
   )
 }

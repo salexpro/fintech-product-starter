@@ -211,6 +211,13 @@
       "when": 1796070242017,
       "tag": "0029_kyc_partial_drafts",
       "breakpoints": true
+    },
+    {
+      "idx": 30,
+      "version": "7",
+      "when": 1796084299059,
+      "tag": "0030_orders_fill_amount_zero",
+      "breakpoints": true
     }
   ]
 }

@@ -1,6 +1,10 @@
 import { describe, expect, it } from 'vitest'
 
-import { MAX_ORDER_QUANTITY, MIN_ORDER_QUANTITY } from './limits'
+import {
+  MAX_LIMIT_PRICE,
+  MAX_ORDER_QUANTITY,
+  MIN_ORDER_QUANTITY,
+} from './limits'
 import {
   ORDER_BUTTON_STATES,
   orderButtonState,
@@ -14,6 +18,7 @@ const ready: OrderButtonFacts = {
   side: 'buy',
   type: 'market',
   mayTrade: true,
+  loadFailed: false,
   loaded: true,
   quantity: 1_500_000n,
   limitPrice: null,
@@ -36,6 +41,11 @@ describe('orderButtonState', () => {
     ['submitting', 'a request is on its way', { submitting: true }],
     ['checking', 'the capability is not known', { mayTrade: null }],
     ['not_eligible', 'the account may not trade', { mayTrade: false }],
+    [
+      'load_failed',
+      'the price or the balance failed to load',
+      { loaded: false, loadFailed: true },
+    ],
     ['loading', 'the price has not arrived', { loaded: false }],
     ['enter_quantity', 'the field is empty', { quantity: null }],
     ['enter_quantity', 'the quantity is zero', { quantity: 0n }],
@@ -48,6 +58,11 @@ describe('orderButtonState', () => {
       'enter_price',
       'a limit order has a price of zero',
       { type: 'limit', limitPrice: 0n },
+    ],
+    [
+      'limit_price_too_high',
+      'a limit price is one unit over the highest',
+      { type: 'limit', limitPrice: MAX_LIMIT_PRICE + 1n },
     ],
     [
       'below_minimum',
@@ -87,6 +102,15 @@ describe('orderButtonState', () => {
   it('ignores a limit price on a market order', () => {
     expect(stateOf({ type: 'market', limitPrice: null })).toBe('ready')
     expect(stateOf({ type: 'market', limitPrice: 0n })).toBe('ready')
+    expect(stateOf({ type: 'market', limitPrice: MAX_LIMIT_PRICE + 1n })).toBe(
+      'ready'
+    )
+  })
+
+  it('takes the highest limit price', () => {
+    expect(stateOf({ type: 'limit', limitPrice: MAX_LIMIT_PRICE })).toBe(
+      'ready'
+    )
   })
 
   it('tells the person the first thing in the way, in a fixed order', () => {
@@ -95,6 +119,7 @@ describe('orderButtonState', () => {
       side: 'buy',
       type: 'limit',
       mayTrade: null,
+      loadFailed: true,
       loaded: false,
       quantity: null,
       limitPrice: null,
@@ -106,9 +131,11 @@ describe('orderButtonState', () => {
       [{}, 'submitting'],
       [{ submitting: false }, 'checking'],
       [{ mayTrade: false }, 'not_eligible'],
-      [{ mayTrade: true }, 'loading'],
+      [{ mayTrade: true }, 'load_failed'],
+      [{ loadFailed: false }, 'loading'],
       [{ loaded: true }, 'enter_quantity'],
       [{ quantity: 1n }, 'enter_price'],
+      [{ limitPrice: MAX_LIMIT_PRICE + 1n }, 'limit_price_too_high'],
       [{ limitPrice: 1_000_000n }, 'below_minimum'],
       [{ quantity: MAX_ORDER_QUANTITY * 2n }, 'above_maximum'],
       [{ quantity: 2_000_000n }, 'insufficient_funds'],
@@ -136,7 +163,7 @@ describe('orderButtonState, the whole matrix', () => {
     MAX_ORDER_QUANTITY,
     MAX_ORDER_QUANTITY + 1n,
   ]
-  const limitPrices = [null, 0n, 1_250_000n]
+  const limitPrices = [null, 0n, 1_250_000n, MAX_LIMIT_PRICE + 1n]
   // What the order needs against 25,000 free: less, the same, more,
   // and each side of the comparison missing
   const balances: [bigint | null, bigint | null][] = [
@@ -151,21 +178,24 @@ describe('orderButtonState, the whole matrix', () => {
   const matrix: OrderButtonFacts[] = ORDER_SIDES.flatMap((side) =>
     ORDER_TYPES.flatMap((type) =>
       [true, false, null].flatMap((mayTrade) =>
-        [true, false].flatMap((loaded) =>
-          [true, false].flatMap((submitting) =>
-            quantities.flatMap((quantity) =>
-              limitPrices.flatMap((limitPrice) =>
-                balances.map(([needed, available]) => ({
-                  side,
-                  type,
-                  mayTrade,
-                  loaded,
-                  quantity,
-                  limitPrice,
-                  needed,
-                  available,
-                  submitting,
-                }))
+        [true, false].flatMap((loadFailed) =>
+          [true, false].flatMap((loaded) =>
+            [true, false].flatMap((submitting) =>
+              quantities.flatMap((quantity) =>
+                limitPrices.flatMap((limitPrice) =>
+                  balances.map(([needed, available]) => ({
+                    side,
+                    type,
+                    mayTrade,
+                    loadFailed,
+                    loaded,
+                    quantity,
+                    limitPrice,
+                    needed,
+                    available,
+                    submitting,
+                  }))
+                )
               )
             )
           )
@@ -185,9 +215,14 @@ describe('orderButtonState, the whole matrix', () => {
       ['submitting', facts.submitting],
       ['checking', facts.mayTrade === null],
       ['not_eligible', facts.mayTrade === false],
+      ['load_failed', facts.loadFailed],
       ['loading', !facts.loaded],
       ['enter_quantity', !hasQuantity],
       ['enter_price', !hasPrice],
+      [
+        'limit_price_too_high',
+        facts.type === 'limit' && facts.limitPrice! > MAX_LIMIT_PRICE,
+      ],
       ['below_minimum', hasQuantity && facts.quantity! < MIN_ORDER_QUANTITY],
       ['above_maximum', hasQuantity && facts.quantity! > MAX_ORDER_QUANTITY],
       ['loading', !known],
@@ -204,7 +239,7 @@ describe('orderButtonState, the whole matrix', () => {
   }
 
   it('covers thousands of combinations', () => {
-    expect(matrix).toHaveLength(2 * 2 * 3 * 2 * 2 * 7 * 3 * 6)
+    expect(matrix).toHaveLength(2 * 2 * 3 * 2 * 2 * 2 * 7 * 4 * 6)
   })
 
   it('gives every combination the state the rules give it', () => {
@@ -225,10 +260,14 @@ describe('orderButtonState, the whole matrix', () => {
       if (orderButtonState(facts) !== 'ready') continue
       expect(facts.submitting).toBe(false)
       expect(facts.mayTrade).toBe(true)
+      expect(facts.loadFailed).toBe(false)
       expect(facts.loaded).toBe(true)
       expect(facts.quantity! >= MIN_ORDER_QUANTITY).toBe(true)
       expect(facts.quantity! <= MAX_ORDER_QUANTITY).toBe(true)
-      if (facts.type === 'limit') expect(facts.limitPrice! > 0n).toBe(true)
+      if (facts.type === 'limit') {
+        expect(facts.limitPrice! > 0n).toBe(true)
+        expect(facts.limitPrice! <= MAX_LIMIT_PRICE).toBe(true)
+      }
       expect(facts.needed! <= facts.available!).toBe(true)
     }
   })
@@ -279,6 +318,19 @@ describe('orderButtonView', () => {
         ['submitting', 'checking', 'loading'].includes(view.state)
       )
     }
+  })
+
+  it('says a failed load is not a wait', () => {
+    const view = orderButtonView('load_failed', { side: 'buy', symbol: 'ACME' })
+    expect(view.reason).toBe('The price or your balance did not load.')
+    expect(view.busy).toBe(false)
+  })
+
+  it('says the highest limit price in dollars', () => {
+    expect(
+      orderButtonView('limit_price_too_high', { side: 'buy', symbol: 'ACME' })
+        .reason
+    ).toBe('The highest limit price is $1,000,000 a share.')
   })
 
   it('says the limits in shares of the instrument', () => {

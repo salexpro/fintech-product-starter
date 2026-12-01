@@ -1,0 +1,2 @@
+ALTER TABLE "order_fills" DROP CONSTRAINT "order_fills_values_check";--> statement-breakpoint
+ALTER TABLE "order_fills" ADD CONSTRAINT "order_fills_values_check" CHECK ("order_fills"."quantity" > 0 and "order_fills"."price" > 0 and "order_fills"."amount" >= 0);

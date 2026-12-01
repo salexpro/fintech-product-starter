@@ -16,32 +16,31 @@ import {
   Skeleton,
   StatusPill,
   Timeline,
+  useAnnounce,
+  useFocusAfter,
   type TimelineStep,
 } from '@acme/ui'
 import { balancesQueryKey } from '~components/balances/balances-query'
-import { PRICE_SCALE, SHARE_SCALE } from '~domain/money/assets'
+import { SHARE_SCALE } from '~domain/money/assets'
 import { isOrderFinal } from '~domain/orders/order'
 import { api } from '~lib/api/client'
 import { errorMessage } from '~lib/api/errors'
+import { showsLoadError } from '~lib/api/polling'
 import { createIdempotencyKeys } from '~lib/api/idempotency'
 import { writePolicy } from '~lib/api/query-policy'
+import { useSubmitGuard } from '~lib/api/submit-guard'
 import { sendWrite } from '~lib/api/write'
 
-import { orderPill } from './order-status'
+import { orderPill, orderStatusText } from './order-status'
+import { Price } from './Price'
+import { StaleNotice } from './StaleNotice'
 import { ORDERS_LIST_KEY, orderQueryOptions } from './queries'
 import type { ApiOrder, ApiOrderFill, ApiTimelineEntry } from './types'
 
 const dollars = (value: string) => (
   <AmountDisplay value={value} symbol="$" minDecimals={2} maxDecimals={2} />
 )
-const price = (value: string) => (
-  <AmountDisplay
-    value={value}
-    symbol="$"
-    minDecimals={2}
-    maxDecimals={PRICE_SCALE}
-  />
-)
+const price = (value: string) => <Price value={value} />
 const shares = (value: string, symbol: string) => (
   <AmountDisplay
     value={value}
@@ -124,9 +123,17 @@ function Fills({ fills, symbol }: { fills: ApiOrderFill[]; symbol: string }) {
 }
 
 /** Asks to stop the order. The result is whatever the server answers. */
-function CancelButton({ order }: { order: ApiOrder }) {
+function CancelButton({
+  order,
+  onCancelled,
+}: {
+  order: ApiOrder
+  /** Once the server has the request. */
+  onCancelled: () => void
+}) {
   const queryClient = useQueryClient()
   const [keys] = useState(() => createIdempotencyKeys<{ orderId: string }>())
+  const { guard, inFlight } = useSubmitGuard()
   const cancel = useMutation({
     ...writePolicy('cancelOrder', order.id),
     mutationFn: () =>
@@ -140,19 +147,24 @@ function CancelButton({ order }: { order: ApiOrder }) {
           return data
         },
       }),
-    onSuccess: () =>
-      queryClient.invalidateQueries({
+    onSuccess: () => {
+      onCancelled()
+      return queryClient.invalidateQueries({
         queryKey: orderQueryOptions(order.id).queryKey,
-      }),
+      })
+    },
   })
 
   return (
     <div className="flex flex-col items-start gap-2">
       <Button
         variant="outline"
-        loading={cancel.isPending}
+        loading={inFlight || cancel.isPending}
         disabled={cancel.isSuccess}
-        onClick={() => cancel.mutate()}
+        onClick={() =>
+          // One cancel for two clicks in one frame; a failure shows below
+          void guard(() => cancel.mutateAsync()).catch(() => {})
+        }
       >
         Cancel order
       </Button>
@@ -176,24 +188,31 @@ export function OrderSummary({
 }) {
   const pill = orderPill(order.displayState)
   const open = order.group === 'open'
+  // The cancel button goes once the server has the request: focus moves
+  // to the order's heading, and the screen says what happened
+  const heading = useRef<HTMLHeadingElement>(null)
+  const focusAfter = useFocusAfter()
+  const announce = useAnnounce()
+  const cancelled = () => {
+    announce('Asked to cancel. The broker may still fill some of it first.')
+    focusAfter(heading)
+  }
   return (
     <div className="flex flex-col gap-4">
       <Card>
         <CardHeader>
           <div className="flex flex-wrap items-center justify-between gap-3">
-            <CardTitle as="h2">{orderTitle(order)}</CardTitle>
+            <CardTitle
+              as="h2"
+              ref={heading}
+              tabIndex={-1}
+              className="outline-none"
+            >
+              {orderTitle(order)}
+            </CardTitle>
             <StatusPill status={pill.status} label={pill.label} />
           </div>
-          <CardDescription>
-            {open
-              ? order.cancelRequested
-                ? 'Asked to cancel. The broker may still fill it first.'
-                : 'Open. It stays open until the broker reports a fill.'
-              : (order.reason ??
-                (order.state === 'filled'
-                  ? 'Filled in full.'
-                  : 'This order has ended.'))}
-          </CardDescription>
+          <CardDescription>{orderStatusText(order)}</CardDescription>
         </CardHeader>
         <InfoList>
           <InfoRow
@@ -218,7 +237,8 @@ export function OrderSummary({
             numeric
             value={price(order.quotePrice)}
           />
-          {order.side === 'buy' && (
+          {/* Once the order ends, what was set aside has come back */}
+          {order.side === 'buy' && open && (
             <InfoRow
               label="Set aside"
               numeric
@@ -226,7 +246,15 @@ export function OrderSummary({
             />
           )}
           <InfoRow
-            label={order.side === 'buy' ? 'Cost so far' : 'Proceeds so far'}
+            label={
+              order.side === 'buy'
+                ? open
+                  ? 'Cost so far'
+                  : 'Cost'
+                : open
+                  ? 'Proceeds so far'
+                  : 'Proceeds'
+            }
             numeric
             emphasis
             value={dollars(order.filledAmount)}
@@ -238,7 +266,7 @@ export function OrderSummary({
         </InfoList>
         {open && !order.cancelRequested && (
           <div className="mt-4">
-            <CancelButton order={order} />
+            <CancelButton order={order} onCancelled={cancelled} />
           </div>
         )}
       </Card>
@@ -283,7 +311,9 @@ export function OrderDetail({ orderId }: { orderId: string }) {
 
   return (
     <ContentState
-      status={order.isPending ? 'loading' : order.isError ? 'error' : 'ready'}
+      status={
+        order.isPending ? 'loading' : showsLoadError(order) ? 'error' : 'ready'
+      }
       minHeight="12rem"
       loadingLabel="Loading the order"
       loading={<Skeleton className="h-48 w-full" />}
@@ -293,6 +323,7 @@ export function OrderDetail({ orderId }: { orderId: string }) {
         onRetry: () => void order.refetch(),
       }}
     >
+      <StaleNotice show={order.isError && order.data !== undefined} />
       {order.data && <OrderSummary {...order.data} />}
     </ContentState>
   )

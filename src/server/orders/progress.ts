@@ -9,12 +9,14 @@ import {
   sellFilled,
   sellReleased,
 } from '~domain/ledger/templates'
-import { orderNotional } from '~domain/orders/limits'
+import { fillAmountFor, type PricedFill } from '~domain/orders/fills'
 import {
   isOrderFinal,
   ORDER_REASONS,
+  orderReasonFromProvider,
   ORDER_STATES_AT_BROKER,
   orderMachine,
+  type OrderReason,
   type OrderState,
 } from '~domain/orders/order'
 import { orderPollDelayMs } from '~domain/orders/polling'
@@ -26,6 +28,7 @@ import { post } from '~server/ledger/post'
 import type { OutboxEvent } from '~server/outbox/handlers'
 import { brokerProvider, type BrokerOrder } from '~server/providers/broker'
 import { classifyProviderError } from '~server/providers/errors'
+import { providerKey } from '~server/providers/key'
 import { recordTransition } from '~server/transitions/record'
 
 import { ORDER_AGGREGATE } from './events'
@@ -133,8 +136,13 @@ async function finish(
  * has not seen yet, then moves the order to the state that follows.
  *
  * - A fill is a row in order_fills and a journal of its own, with the
- *   row's id as the reference. A fill the broker reports again is
- *   recognised by its id and skipped.
+ *   row's id as the reference. A fill the broker reports again, in a
+ *   later answer or twice in the same one, is recognised by its id and
+ *   skipped.
+ * - A fill's cents are what the order's fills so far come to, rounded
+ *   once, less what the earlier fills moved (fillAmountFor). So a buy
+ *   filled in many parts never costs more than its lock, and a fill
+ *   can move no cents and only its shares.
  * - A final answer ends the order and releases what is left.
  * - An answer that is not final moves the order to partially_filled
  *   once something has filled, and otherwise leaves it as it is.
@@ -147,16 +155,27 @@ async function finish(
 export async function applyBrokerOrder(
   tx: Tx,
   order: Order,
-  report: BrokerOrder
+  report: BrokerOrder,
+  options: {
+    /**
+     * The reason for a cancel the customer did not ask for, when the
+     * broker gives none of ours: the platform asked for it.
+     */
+    cancelReason?: OrderReason
+  } = {}
 ): Promise<void> {
   if (!isAtBroker(order.state)) {
     throw new Error(`Order ${order.id} is ${order.state}, not at the broker`)
   }
   const { id: orderId, customerId, symbol, side } = order
 
-  const known = new Set(
-    (await fillsOf(tx, orderId)).map((fill) => fill.providerFillId)
-  )
+  const earlier = await fillsOf(tx, orderId)
+  const known = new Set(earlier.map((fill) => fill.providerFillId))
+  // The exact parts so far, which the next fill's cents are worked out from
+  const priced: PricedFill[] = earlier.map(({ quantity, price }) => ({
+    quantity,
+    price,
+  }))
   let { filledQuantity, filledAmount } = order
   let newFills = 0
   for (const fill of report.fills) {
@@ -167,10 +186,12 @@ export async function applyBrokerOrder(
     if (filledQuantity + fill.quantity > order.quantity) {
       throw new Error(`The broker filled more than order ${orderId} asked for`)
     }
-    const amount = orderNotional(side, {
+    priced.push({ quantity: fill.quantity, price: fill.price })
+    const amount = fillAmountFor({
+      side,
       symbol,
-      quantity: fill.quantity,
-      price: fill.price,
+      fills: priced,
+      recorded: filledAmount,
     })
     const [row] = await tx
       .insert(orderFills)
@@ -188,7 +209,7 @@ export async function applyBrokerOrder(
       customerId,
       symbol,
       quantity: fill.quantity,
-      price: fill.price,
+      amount,
     }
     // A buy fill takes its dollars from the lock, and the database
     // refuses one that would take more than is there
@@ -196,6 +217,22 @@ export async function applyBrokerOrder(
     filledQuantity += fill.quantity
     filledAmount += amount
     newFills += 1
+    // The same fill twice in one answer is still one fill
+    known.add(fill.fillId)
+  }
+
+  // The broker's reason as one of ours, its own words kept in the detail
+  const fromBroker = (
+    fallback: Parameters<typeof orderReasonFromProvider>[1]
+  ) => {
+    const { code, providerReason } = orderReasonFromProvider(
+      report.reason,
+      fallback
+    )
+    return {
+      reason: code,
+      ...(providerReason === null ? {} : { detail: { providerReason } }),
+    }
   }
 
   switch (report.status) {
@@ -214,11 +251,11 @@ export async function applyBrokerOrder(
     case 'cancelled':
       return finish(tx, order, {
         state: 'cancelled',
-        reason:
-          report.reason ??
-          (order.cancelRequestedAt
+        ...fromBroker(
+          order.cancelRequestedAt
             ? ORDER_REASONS.cancelled_by_customer
-            : null),
+            : (options.cancelReason ?? null)
+        ),
         filledQuantity,
         filledAmount,
       })
@@ -230,9 +267,17 @@ export async function applyBrokerOrder(
         filledAmount,
       })
     case 'rejected':
+      // A broker refuses an order whole, before any of it fills. A
+      // rejection with fills would leave the customer holding shares
+      // of an order that says it never went through
+      if (filledQuantity > 0n) {
+        throw new Error(
+          `The broker rejected order ${orderId} after part of it filled`
+        )
+      }
       return finish(tx, order, {
         state: 'rejected',
-        reason: report.reason ?? ORDER_REASONS.broker_rejected,
+        ...fromBroker(ORDER_REASONS.broker_rejected),
         filledQuantity,
         filledAmount,
       })
@@ -252,6 +297,24 @@ export async function applyBrokerOrder(
         detail: { filledQuantity },
         actor: SYSTEM,
       })
+      // A partial fill moves money, so it has its row like the end does
+      await writeAudit(tx, {
+        actor: SYSTEM,
+        trigger: 'system',
+        action: 'orders.order.partially_filled',
+        entity: { type: 'order', id: orderId },
+        before: {
+          state: order.state,
+          filledQuantity: order.filledQuantity,
+          filledAmount: order.filledAmount,
+        },
+        after: {
+          state: 'partially_filled',
+          filledQuantity,
+          filledAmount,
+          fills: newFills,
+        },
+      })
     }
   }
 }
@@ -259,8 +322,10 @@ export async function applyBrokerOrder(
 /**
  * `order.created`: hands the order to the broker.
  *
- * The event id is the broker's idempotency key, so a run that called
- * the broker and then crashed gets the same order back on its retry.
+ * The broker's idempotency key is `order-submit:<orderId>`
+ * (providerKey): the order and the step, never the event. A run that
+ * called the broker and then crashed, retried or requeued under any
+ * event, gets the same order back instead of placing a second one.
  * A failure worth another try is thrown for the outbox to retry. A
  * final refusal rejects the order and gives everything back.
  */
@@ -273,7 +338,7 @@ export async function submitOrder(tx: Tx, event: OutboxEvent): Promise<void> {
   let ref: string
   try {
     ;({ ref } = await brokerProvider.get().placeOrder({
-      key: event.eventId,
+      key: providerKey('order-submit', order.id),
       orderId: order.id,
       symbol: order.symbol,
       side: order.side,
@@ -286,12 +351,19 @@ export async function submitOrder(tx: Tx, event: OutboxEvent): Promise<void> {
   } catch (error) {
     const failure = classifyProviderError(error)
     if (failure.retryable) throw error
+    const { code, providerReason } = orderReasonFromProvider(
+      failure.code,
+      ORDER_REASONS.broker_rejected
+    )
     return finish(tx, order, {
       state: 'rejected',
-      reason: failure.code,
+      reason: code,
       filledQuantity: 0n,
       filledAmount: 0n,
-      detail: { message: failure.message },
+      detail: {
+        message: failure.message,
+        ...(providerReason === null ? {} : { providerReason }),
+      },
     })
   }
 
@@ -312,6 +384,14 @@ export async function submitOrder(tx: Tx, event: OutboxEvent): Promise<void> {
     detail: { providerRef: ref },
     actor: SYSTEM,
   })
+  await writeAudit(tx, {
+    actor: SYSTEM,
+    trigger: 'system',
+    action: 'orders.order.submitted',
+    entity: { type: 'order', id: order.id },
+    before: { state: 'created' },
+    after: { state: 'submitted', providerRef: ref },
+  })
 }
 
 /**
@@ -319,8 +399,10 @@ export async function submitOrder(tx: Tx, event: OutboxEvent): Promise<void> {
  * answer in. The sweeper appends one per attempt.
  *
  * Every failure is thrown, the final ones too. The broker holds the
- * order and may fill it, so this side never gives up on it by itself:
- * a poll that keeps failing ends up dead, where a person sees it.
+ * order and may fill it, so this side never drops it by itself: a poll
+ * that keeps failing ends up dead, where a person sees it. What this
+ * side may do is ask the broker to stop a market order at the end of
+ * its time (endMarketOrder).
  */
 export async function pollOrder(tx: Tx, event: OutboxEvent): Promise<void> {
   const order = await lockOrder(tx, event.aggregateId)
@@ -337,7 +419,9 @@ export async function pollOrder(tx: Tx, event: OutboxEvent): Promise<void> {
  * order may end filled, or cancelled with a part filled.
  *
  * The events of an order run in order, so this one comes after the
- * order was submitted. Every failure is thrown, as for a poll.
+ * order was submitted. Every failure is thrown, as for a poll. The key
+ * is `order-cancel:<orderId>`, the same for any event that runs it and
+ * for the end of a market order's time: an order is cancelled once.
  */
 export async function cancelOrderAtBroker(
   tx: Tx,
@@ -352,8 +436,33 @@ export async function cancelOrderAtBroker(
   }
   const report = await brokerProvider.get().cancelOrder({
     ref: order.providerRef,
-    key: event.eventId,
+    key: providerKey('order-cancel', order.id),
     now: getRouteRuntime().now(),
   })
   await applyBrokerOrder(tx, order, report)
+}
+
+/**
+ * `order.time_ended`: a market order is still open at the end of its
+ * time (MARKET_ORDER_LIFETIME_MS), because the broker filled only part
+ * of it or none yet. The sweeper appends it. It asks the broker to
+ * cancel the rest and takes in the answer, as a customer's cancel
+ * does: a fill that came first stands, and the rest of the lock comes
+ * back. Every failure is thrown, as for a poll. The key is the cancel's,
+ * `order-cancel:<orderId>`.
+ */
+export async function endMarketOrder(
+  tx: Tx,
+  event: OutboxEvent
+): Promise<void> {
+  const order = await lockOrder(tx, event.aggregateId)
+  if (!order || !isAtBroker(order.state) || !order.providerRef) return
+  const report = await brokerProvider.get().cancelOrder({
+    ref: order.providerRef,
+    key: providerKey('order-cancel', order.id),
+    now: getRouteRuntime().now(),
+  })
+  await applyBrokerOrder(tx, order, report, {
+    cancelReason: ORDER_REASONS.market_time_ended,
+  })
 }

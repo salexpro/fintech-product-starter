@@ -123,8 +123,10 @@ and security worked out from the first commit.
   to the ledger. A cancel waits for the broker, which may fill first.
   [docs/flows/orders.md](docs/flows/orders.md)
 - **Converting dollars and ACUSD.** One to one, in whole cents. The
-  money stays locked until the issuer accepts, the new balance is
-  pending until the chain confirms, and a failure undoes every step.
+  money stays locked until the issuer accepts. A mint's ACUSD then
+  shows as pending until the chain confirms it. A burn's ACUSD stays
+  locked until the chain confirms, and the dollars arrive then. A
+  failure undoes every step.
   [docs/flows/conversion.md](docs/flows/conversion.md)
 
 **Money core**
@@ -206,8 +208,10 @@ the bank sends back ([the table](docs/providers/rails.md#magic-amounts)).
 
 With dollars in, the other flows open up:
 
-- **Convert.** `/app/convert` turns dollars into ACUSD and back. The new
-  balance is pending until the mock chain confirms it.
+- **Convert.** `/app/convert` turns dollars into ACUSD and back. Dollars
+  to ACUSD shows the ACUSD as pending until the mock chain confirms it.
+  ACUSD to dollars keeps the ACUSD locked until then, and the dollars
+  arrive at the confirmation.
 - **Trade.** `/app/trade` lists the made-up instruments. An order locks
   what it could spend and fills a few seconds later at `/app/orders`.
 - **Send ACUSD, and see it held.** The seed gives Jordan two addresses

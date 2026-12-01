@@ -1,7 +1,7 @@
 'use client'
 
 import { useQuery, useQueryClient } from '@tanstack/react-query'
-import { useEffect, useRef } from 'react'
+import { useEffect, useRef, type RefObject } from 'react'
 
 import {
   AmountDisplay,
@@ -15,6 +15,7 @@ import {
   Skeleton,
   StatusPill,
   Timeline,
+  useFocusAfter,
   type StatusPillStatus,
   type TimelineStep,
 } from '@acme/ui'
@@ -24,7 +25,9 @@ import {
   isConversionFinal,
   type ConversionDisplayState,
 } from '~domain/conversions/conversion'
+import { StaleNotice } from '~components/trade/StaleNotice'
 import { errorMessage } from '~lib/api/errors'
+import { showsLoadError } from '~lib/api/polling'
 
 import { conversionQueryOptions, recentConversionsQueryKey } from './queries'
 import type { ApiConversion, ApiTimelineEntry } from './types'
@@ -73,17 +76,45 @@ export function conversionSteps(
 export function ConversionSummary({
   conversion,
   timeline,
+  headingRef,
 }: {
   conversion: ApiConversion
   timeline: ApiTimelineEntry[]
+  /** Takes focus with tabIndex -1, after the conversion was just made. */
+  headingRef?: RefObject<HTMLHeadingElement | null>
 }) {
   const pill = conversionPill(conversion.displayState)
   const mint = conversion.direction === 'mint'
+  const given = mint ? (
+    <AmountDisplay value={conversion.usdAmount} symbol="$" />
+  ) : (
+    <AmountDisplay
+      value={conversion.acusdAmount}
+      currency="ACUSD"
+      minDecimals={2}
+    />
+  )
+  const got = mint ? (
+    <AmountDisplay
+      value={conversion.acusdAmount}
+      currency="ACUSD"
+      minDecimals={2}
+    />
+  ) : (
+    <AmountDisplay value={conversion.usdAmount} symbol="$" />
+  )
   return (
     <Card>
       <CardHeader>
         <div className="flex flex-wrap items-center justify-between gap-3">
-          <CardTitle as="h2">{conversionTitle(conversion)}</CardTitle>
+          <CardTitle
+            as="h2"
+            ref={headingRef}
+            tabIndex={-1}
+            className="outline-none"
+          >
+            {conversionTitle(conversion)}
+          </CardTitle>
           <StatusPill status={pill.status} label={pill.label} />
         </div>
         <CardDescription>
@@ -94,38 +125,21 @@ export function ConversionSummary({
               : `${conversion.reason ?? 'It did not go through.'} Everything that was set aside is back in your balance.`}
         </CardDescription>
       </CardHeader>
+      {/* Amounts in the tense of the conversion: a failed one got nothing */}
       <InfoList>
-        <InfoRow
-          label="You give"
-          numeric
-          value={
-            mint ? (
-              <AmountDisplay value={conversion.usdAmount} symbol="$" />
-            ) : (
-              <AmountDisplay
-                value={conversion.acusdAmount}
-                currency="ACUSD"
-                minDecimals={2}
-              />
-            )
-          }
-        />
-        <InfoRow
-          label="You get"
-          numeric
-          emphasis
-          value={
-            mint ? (
-              <AmountDisplay
-                value={conversion.acusdAmount}
-                currency="ACUSD"
-                minDecimals={2}
-              />
-            ) : (
-              <AmountDisplay value={conversion.usdAmount} symbol="$" />
-            )
-          }
-        />
+        {conversion.displayState === 'failed' ? (
+          <InfoRow label="Asked to convert" numeric value={given} />
+        ) : conversion.displayState === 'confirmed' ? (
+          <>
+            <InfoRow label="You gave" numeric value={given} />
+            <InfoRow label="You got" numeric emphasis value={got} />
+          </>
+        ) : (
+          <>
+            <InfoRow label="You give" numeric value={given} />
+            <InfoRow label="You get" numeric emphasis value={got} />
+          </>
+        )}
       </InfoList>
       <div className="mt-6">
         <Timeline steps={conversionSteps(conversion, timeline)} />
@@ -138,9 +152,24 @@ export function ConversionSummary({
  * One conversion, asked for again until it is final. When it ends the
  * balances are loaded again, because the ledger has moved.
  */
-export function ConversionStatus({ conversionId }: { conversionId: string }) {
+export function ConversionStatus({
+  conversionId,
+  focusOnLoad = false,
+}: {
+  conversionId: string
+  /**
+   * Move focus to it once it has loaded: it was just made, and the form
+   * that made it no longer has a control to keep focus on.
+   */
+  focusOnLoad?: boolean
+}) {
   const queryClient = useQueryClient()
   const conversion = useQuery(conversionQueryOptions(conversionId))
+  const heading = useRef<HTMLHeadingElement>(null)
+  const focusAfter = useFocusAfter()
+  useEffect(() => {
+    if (focusOnLoad) focusAfter(heading)
+  }, [focusOnLoad, focusAfter])
   const state = conversion.data?.conversion.state
   const final = state !== undefined && isConversionFinal(state)
 
@@ -157,7 +186,7 @@ export function ConversionStatus({ conversionId }: { conversionId: string }) {
       status={
         conversion.isPending
           ? 'loading'
-          : conversion.isError
+          : showsLoadError(conversion)
             ? 'error'
             : 'ready'
       }
@@ -170,7 +199,10 @@ export function ConversionStatus({ conversionId }: { conversionId: string }) {
         onRetry: () => void conversion.refetch(),
       }}
     >
-      {conversion.data && <ConversionSummary {...conversion.data} />}
+      <StaleNotice show={conversion.isError && conversion.data !== undefined} />
+      {conversion.data && (
+        <ConversionSummary {...conversion.data} headingRef={heading} />
+      )}
     </ContentState>
   )
 }

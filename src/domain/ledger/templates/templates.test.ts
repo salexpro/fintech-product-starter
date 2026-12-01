@@ -1,8 +1,7 @@
 import fc from 'fast-check'
 import { describe, expect, it } from 'vitest'
 
-import { notional } from '../../money/notional'
-import { INSTRUMENTS, type InstrumentSymbol } from '../../money/assets'
+import type { InstrumentSymbol } from '../../money/assets'
 import { customerAccountCode, PLATFORM_ACCOUNTS } from '../accounts'
 import { createBook, InsufficientBalanceError, type Book } from '../book'
 import { LedgerError, netByAsset, type Journal } from '../journal'
@@ -39,9 +38,6 @@ const ids = fc.uuid()
 const cents = fc.bigInt({ min: 1n, max: 10n ** 12n })
 const symbols = fc.constantFrom<InstrumentSymbol>('ACME', 'NOVA', 'ORBT')
 const quantities = fc.bigInt({ min: 1n, max: 10n ** 10n })
-// At least one dollar a share, so a sell of the smallest lot is not
-// worth zero cents.
-const prices = fc.bigInt({ min: 1_000_000n, max: 10n ** 9n })
 
 const deposits = fc.record({ transferId: ids, customerId: ids, amount: cents })
 const withdrawals = fc.record({
@@ -62,12 +58,13 @@ const sellLocks = fc.record({
   symbol: symbols,
   quantity: quantities,
 })
+// The order flow works out a fill's cents, and they can be zero
 const fills = fc.record({
   fillId: ids,
   customerId: ids,
   symbol: symbols,
   quantity: fc.bigInt({ min: 1_000_000n, max: 10n ** 10n }),
-  price: prices,
+  amount: fc.bigInt({ min: 0n, max: 10n ** 12n }),
 })
 
 // Every template with an arbitrary for its input
@@ -475,13 +472,12 @@ describe('conversion', () => {
 })
 
 describe('trade', () => {
-  const instrument = INSTRUMENTS.ACME
-  const fill = (fillId: string, quantity: bigint, price: bigint) => ({
+  const fill = (fillId: string, quantity: bigint, amount: bigint) => ({
     fillId,
     customerId,
     symbol: 'ACME' as const,
     quantity,
-    price,
+    amount,
   })
 
   it('buys: lock, fill in parts, release the rest', () => {
@@ -489,13 +485,14 @@ describe('trade', () => {
     const order = { orderId: 'ord_1', customerId, amount: 50_000n }
     book.apply(buyLocked(order))
 
-    // 1.5 shares at 123.4567, then 0.5 at 124.0000
-    const first = fill('fil_1', 1_500_000n, 1_234_567n)
-    const second = fill('fil_2', 500_000n, 1_240_000n)
+    // 1.5 shares at 123.4567, then 0.5 at 124.0000: 185.18505 rounds
+    // up to 185.19, and the two together come to 247.19
+    const first = fill('fil_1', 1_500_000n, 18_519n)
+    const second = fill('fil_2', 500_000n, 6_200n)
     book.apply(buyFilled(first))
     book.apply(buyFilled(second))
 
-    const cost = 18_519n + 6_200n // the first fill rounds up from 185.18505
+    const cost = 18_519n + 6_200n
     expect(book.balance(customer, 'USD', 'locked')).toBe(50_000n - cost)
     book.apply(buyReleased({ ...order, amount: 50_000n - cost }))
 
@@ -513,7 +510,8 @@ describe('trade', () => {
   it('sells: lock shares, fill, release the rest', () => {
     const book = bookWith(100_000n)
     book.apply(buyLocked({ orderId: 'ord_1', customerId, amount: 30_000n }))
-    book.apply(buyFilled(fill('fil_1', 2_000_000n, 1_000_000n)))
+    // Two shares at 100.0000
+    book.apply(buyFilled(fill('fil_1', 2_000_000n, 20_000n)))
     book.apply(buyReleased({ orderId: 'ord_1', customerId, amount: 10_000n }))
 
     const order = {
@@ -526,7 +524,7 @@ describe('trade', () => {
     expect(book.balance(customer, 'ACME', 'available')).toBe(0n)
 
     // 0.333333 shares at 100.0001 is worth 33.33336..., paid as 33.33
-    book.apply(sellFilled(fill('fil_2', 333_333n, 1_000_001n)))
+    book.apply(sellFilled(fill('fil_2', 333_333n, 3_333n)))
     book.apply(sellReleased({ ...order, quantity: 2_000_000n - 333_333n }))
 
     expect(snapshot(book)).toEqual({
@@ -543,7 +541,7 @@ describe('trade', () => {
     const book = bookWith(100_000n)
     book.apply(buyLocked({ orderId: 'ord_1', customerId, amount: 10_000n }))
     expect(() =>
-      book.apply(buyFilled(fill('fil_1', 2_000_000n, 1_000_000n)))
+      book.apply(buyFilled(fill('fil_1', 2_000_000n, 20_000n)))
     ).toThrow(InsufficientBalanceError)
     // Nothing moved, on either leg
     expect(book.balance(customer, 'USD', 'locked')).toBe(10_000n)
@@ -564,27 +562,47 @@ describe('trade', () => {
     ).toThrow(InsufficientBalanceError)
   })
 
-  it('uses the rounding rule for the dollar leg of any fill', () => {
+  it('moves the cents it is given on the dollar legs of any fill', () => {
     fc.assert(
       fc.property(fills, (input) => {
         const dollars = (journal: Journal) =>
-          journal.entries.find(
-            (entry) => entry.account === clearing.code && entry.asset === 'USD'
-          )?.amount
-        const instrument = INSTRUMENTS[input.symbol]
-        expect(dollars(buyFilled(input))).toBe(
-          notional({ instrument, side: 'buy', ...input })
-        )
-        expect(dollars(sellFilled(input))).toBe(
-          notional({ instrument, side: 'sell', ...input })
-        )
+          journal.entries.filter((entry) => entry.asset === 'USD')
+        for (const template of [buyFilled, sellFilled]) {
+          const legs = dollars(template(input))
+          if (input.amount === 0n) {
+            expect(legs).toEqual([])
+          } else {
+            expect(legs.map((entry) => entry.amount)).toEqual([
+              input.amount,
+              input.amount,
+            ])
+          }
+        }
       })
     )
   })
 
-  it('refuses a sell fill worth less than a cent', () => {
-    expect(instrument.priceScale).toBe(4)
-    expect(() => sellFilled(fill('fil_1', 1n, 10_000n))).toThrow(LedgerError)
+  it('records a fill worth no cents with its shares only', () => {
+    const book = bookWith(100_000n)
+    book.apply(buyLocked({ orderId: 'ord_1', customerId, amount: 1n }))
+    book.apply(buyFilled(fill('fil_1', 1n, 0n)))
+    expect(book.balance(customer, 'ACME', 'available')).toBe(1n)
+    expect(book.balance(customer, 'USD', 'locked')).toBe(1n)
+
+    const order = {
+      orderId: 'ord_2',
+      customerId,
+      symbol: 'ACME',
+      quantity: 1n,
+    } as const
+    book.apply(sellLocked(order))
+    // A millionth of a share is worth less than a cent at any price here
+    const sold = sellFilled(fill('fil_2', 1n, 0n))
+    expect(sold.entries.map((entry) => entry.asset)).toEqual(['ACME', 'ACME'])
+    book.apply(sold)
+    expect(book.balance(customer, 'ACME', 'available')).toBe(0n)
+    expect(book.balance(customer, 'USD', 'available')).toBe(100_000n - 1n)
+    expectBalanced(book)
   })
 })
 

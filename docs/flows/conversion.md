@@ -2,9 +2,10 @@
 
 A customer turns dollars into ACUSD, the stablecoin, or ACUSD back into
 dollars, one to one and in whole cents. A conversion sets aside what it
-takes, is sent to the issuer in the background, and shows the new
-balance as pending until the chain confirms it. Nothing is shown as
-done before it is.
+takes and is sent to the issuer in the background. A mint shows the new
+ACUSD as pending until the chain confirms it. A burn keeps the ACUSD
+locked until the chain confirms it, and the dollars arrive then.
+Nothing is shown as done before it is.
 
 - Rules: `src/domain/conversions`
 - Server: `src/server/conversions`
@@ -87,7 +88,7 @@ POST /api/v1/conversions
   201 with the conversion, locked
 
 conversion.created handler           (outbox, under the conversion's lock)
-  issuer.mint or issuer.burn, key = event id
+  issuer.mint or issuer.burn, key = mint:<id> or burn:<id>
   accepted: post reserve and submit, submitted, next_attempt_at set
   refused for good: revert the lock, failed
   retryable failure: throw, the money stays locked, the outbox retries
@@ -104,11 +105,31 @@ conversion.poll handler
   failed: revert submit, reserve and lock, failed
 ```
 
+A reason from the issuer is stored only as one of the conversion's own
+codes (`conversionReasonFromProvider`): free text such as `R-17 price
+limit` would fail the CHECK on the reason columns and freeze the
+conversion. Anything else is stored as `ISSUER_REJECTED` at submit or
+`CHAIN_FAILED` after it, with the issuer's words in the transition's
+detail as `providerReason`.
+
+The issuer's idempotency key names the conversion and the step, never
+the event (`providerKey` in `src/server/providers/key.ts`):
+`mint:<conversionId>` or `burn:<conversionId>`. A retry, or a requeue
+under a new event, reaches the same request at the issuer, so nothing
+is minted or burned twice.
+
 Every handler locks the row `FOR UPDATE` and returns quietly when the
 conversion has moved past its step. A poll that keeps failing is thrown
 and ends up dead, where a person sees it: once the issuer has the
 request, this side never gives up on it by itself. Polls come after 2,
 2, 3, 5, 8, 12, 20, 30 and 45 seconds, then once a minute.
+
+A conversion whose `conversion.created` event dies stays `locked`, with
+the money locked where the customer sees it. No sweeper looks at it,
+since nothing is due before the issuer has the request: the dead event
+is what a person sees. The retry window of the outbox is long, between
+one and two hours, and requeueing the event picks the conversion up
+where it stopped ([the runbook](../runbooks/stuck-background-work.md)).
 
 ## Limits
 
@@ -129,12 +150,17 @@ after the conversion failed answers 409 `IDEMPOTENCY_RESOURCE_CLOSED`,
 never the old 201. It answers 409 `CONVERSION_INSUFFICIENT_FUNDS` when
 the customer does not have that much available of what it takes. The
 read route calls `kickBackgroundWork()` while the conversion is in
-progress, and the screen polls it every two seconds until it is final,
-then loads the balances again.
+progress. The screen asks again every 2 seconds for the first minute
+after its last step, then every 30, then every 60 (`pollInterval`),
+stops once it is final or after a 4xx, and then loads the balances
+again. A refresh that fails keeps the conversion on screen with a short
+notice.
 
 Outbox events: `conversion.created`, `conversion.poll`. Sweeper:
-`conversions.poll`. Audit actions: `conversions.conversion.requested`,
-`conversions.conversion.confirmed`, `conversions.conversion.failed`.
+`conversions.poll`. Audit actions, one for every move a customer can
+see: `conversions.conversion.requested`,
+`conversions.conversion.submitted`, `conversions.conversion.confirmed`,
+`conversions.conversion.failed`.
 
 ## Requesting a conversion from server code
 

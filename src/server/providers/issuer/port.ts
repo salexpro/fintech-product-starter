@@ -36,7 +36,12 @@ export interface IssuerRequest {
 export interface IssuerRequestStatus {
   ref: string
   status: IssuerStatus
-  /** Why, as a reason code, when it failed. Null otherwise. */
+  /**
+   * Why, as a reason code, when it failed. Null otherwise. A real issuer
+   * may send its own words instead: the flow keeps only its own codes
+   * and puts anything else in the transition's detail as
+   * `providerReason` (conversionReasonFromProvider).
+   */
   reason: string | null
 }
 
