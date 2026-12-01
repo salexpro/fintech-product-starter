@@ -1,4 +1,4 @@
-import { eq } from 'drizzle-orm'
+import { eq, sql } from 'drizzle-orm'
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 
 import type { CustomerStatus } from '~domain/customers/customer'
@@ -9,7 +9,7 @@ import {
 } from '~domain/eligibility/capabilities'
 import type { Customer } from '~server/customers/customers'
 import { withTx } from '~server/db/client'
-import { setRoles } from '~server/authz/roles'
+import { rolesOf, setRoles } from '~server/authz/roles'
 import { customers, kycApplications } from '~server/db/schema'
 import { ApiProblem } from '~server/http/problem'
 import { createTestCustomer } from '~test/setup/test-customer'
@@ -44,6 +44,24 @@ async function customer(
     customer: row,
     session: sessionOf(row.userId, options.secondFactor ?? true),
   }
+}
+
+/**
+ * Waits until `done()` holds, or until a session of this test's database
+ * waits on a lock: whichever comes first. A statement that waits for
+ * another's lock is then known to wait, with no guess at how long.
+ */
+async function doneOrWaitingOnLock(done: () => boolean) {
+  for (let round = 0; round < 500; round += 1) {
+    if (done()) return
+    const waiting = await t.db.execute<{ count: number }>(
+      sql`SELECT count(*)::int AS count FROM pg_stat_activity
+           WHERE datname = current_database() AND wait_event_type = 'Lock'`
+    )
+    if (waiting.rows[0].count > 0) return
+    await new Promise((resolve) => setTimeout(resolve, 20))
+  }
+  throw new Error('Nothing finished and nothing waits on a lock')
 }
 
 const refusal = async (attempt: Promise<Customer>) => {
@@ -222,6 +240,37 @@ describe('requireCapability', () => {
     expect(
       (await refusal(requireCapability(t.db, jordan.session, 'withdraw'))).code
     ).toBe('ACCOUNT_RESTRICTED')
+  })
+
+  it('makes taking the customer role away wait for a write that passed its check', async () => {
+    const jordan = await customer()
+    const userId = jordan.session.user.id
+    let removed = false
+    let removal: Promise<void> | undefined
+
+    await withTx(t.db, async (tx) => {
+      // The write has checked and is under way
+      await requireCapability(tx, jordan.session, 'withdraw')
+
+      // Staff take the customer role away at the same moment, elsewhere
+      removal = withTx(t.db, (other) =>
+        setRoles(other, { userId, roles: [], grantedBy: 'test' })
+      ).then(() => {
+        removed = true
+      })
+      await doneOrWaitingOnLock(() => removed)
+
+      // It waits for the write, so it has not committed yet
+      expect(removed).toBe(false)
+      expect(await rolesOf(t.db, userId)).toEqual(['customer'])
+    })
+
+    await removal
+    expect(await rolesOf(t.db, userId)).toEqual([])
+    // And the next write is refused
+    expect(
+      (await refusal(requireCapability(t.db, jordan.session, 'withdraw'))).code
+    ).toBe('CUSTOMER_REQUIRED')
   })
 
   it('does not make two writes of one customer wait for each other', async () => {

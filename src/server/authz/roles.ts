@@ -6,7 +6,7 @@ import { permissionsFor, type Permission } from '~domain/authz/permissions'
 import { normalizeRoles, type Role } from '~domain/authz/roles'
 import { openCustomer } from '~server/customers/customers'
 import type { Executor, Tx } from '~server/db/client'
-import { userRoles } from '~server/db/schema'
+import { customers, userRoles } from '~server/db/schema'
 
 /** The roles a user holds, in the order of ROLES. */
 export async function rolesOf(db: Executor, userId: string): Promise<Role[]> {
@@ -76,7 +76,8 @@ export interface RoleSetChange {
  *
  * A user who ends up with the customer role also gets a customer record
  * and its ledger account, in the same transaction. Taking the role away
- * leaves the record and its history in place.
+ * leaves the record and its history in place, and waits for any money
+ * write of that customer that is under way.
  */
 export async function setRoles(
   tx: Tx,
@@ -92,6 +93,19 @@ export async function setRoles(
 
   const removed = before.filter((role) => !after.includes(role))
   const added = after.filter((role) => !before.includes(role))
+
+  // A write that moves money checks the role while it holds the
+  // customer row FOR SHARE (requireCapability). Taking the role away
+  // locks that row FOR UPDATE before the role goes, so it waits for
+  // every write that already passed its check, and a write that checks
+  // after this sees the role gone.
+  if (removed.includes('customer')) {
+    await tx
+      .select({ id: customers.id })
+      .from(customers)
+      .where(eq(customers.userId, input.userId))
+      .for('update')
+  }
 
   if (removed.length > 0) {
     await tx
