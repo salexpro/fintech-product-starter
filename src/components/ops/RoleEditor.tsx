@@ -4,15 +4,7 @@ import { useQueryClient } from '@tanstack/react-query'
 import { useState, useSyncExternalStore } from 'react'
 import { z } from 'zod'
 
-import {
-  Field,
-  Select,
-  SelectContent,
-  SelectItem,
-  SelectTrigger,
-  SelectValue,
-  StepUpButton,
-} from '@acme/ui'
+import { Checkbox, Field, StepUpButton } from '@acme/ui'
 import { ROLE_LABELS, ROLES, roleSchema, type Role } from '~domain/authz/roles'
 import { meQueryKey, useMe } from '~components/auth/use-me'
 import { api } from '~lib/api/client'
@@ -30,19 +22,16 @@ import { usersQueryKey } from './users-query'
 const ROUTE = '/api/ops/v1/users/{userId}/roles'
 const scope = stepUpScopeFor(ROUTE, 'post')
 
-const NO_ROLE = 'none'
 const formSchema = z.object({
-  role: z.union([roleSchema, z.literal(NO_ROLE)], {
-    error: 'Choose a role',
-  }),
+  roles: z.array(roleSchema, { error: 'Choose the roles' }),
 })
 
-/** The one role the select can show for a user, if they hold exactly one. */
-const singleRole = (roles: readonly Role[]) =>
-  roles.length === 1 ? roles[0] : roles.length === 0 ? NO_ROLE : ''
+/** The roles in the order of ROLES, so two sets compare as lists. */
+const inOrder = (roles: readonly Role[]) =>
+  ROLES.filter((role) => roles.includes(role))
 
 /**
- * Changes the role of one user, behind a permission and step-up.
+ * Changes the roles of one user, behind a permission and step-up.
  *
  * It is the form flow in small: the choice is validated first, then the
  * person is asked to verify, then the request goes out, under one
@@ -52,7 +41,8 @@ const singleRole = (roles: readonly Role[]) =>
 export function RoleEditor({ user }: { user: UserWithRoles }) {
   const queryClient = useQueryClient()
   const [keys] = useState(() => createIdempotencyKeys<{ roles: Role[] }>())
-  const [choice, setChoice] = useState<string>(singleRole(user.roles))
+  // Every role the user holds, ticked: a save sends the whole set
+  const [chosen, setChosen] = useState<Role[]>(inOrder(user.roles))
 
   useSyncExternalStore(
     stepUpStore.subscribe,
@@ -67,8 +57,8 @@ export function RoleEditor({ user }: { user: UserWithRoles }) {
     // While the kill switch is on the server asks for no grant, so the
     // form does not ask for a code either
     enforced: me.data?.stepUpEnforced ?? true,
-    submit: ({ role }) => {
-      const request = { roles: role === NO_ROLE ? [] : [role] }
+    submit: ({ roles }) => {
+      const request = { roles }
       return sendWithIdempotencyKey(keys, request, async (header) => {
         const { data } = await api.POST(ROUTE, {
           params: { path: { userId: user.id }, header },
@@ -87,8 +77,8 @@ export function RoleEditor({ user }: { user: UserWithRoles }) {
   })
 
   const busy = form.status === 'verifying' || form.status === 'submitting'
-  const unchanged = choice === singleRole(user.roles)
-  const fieldError = form.fieldErrors.role ?? form.fieldErrors.roles
+  const unchanged = inOrder(chosen).join() === inOrder(user.roles).join()
+  const fieldError = form.fieldErrors.roles
 
   return (
     <form
@@ -96,36 +86,39 @@ export function RoleEditor({ user }: { user: UserWithRoles }) {
       className="flex flex-col gap-1.5"
       onSubmit={(event) => {
         event.preventDefault()
-        void form.submit({ role: choice })
+        void form.submit({ roles: chosen })
       }}
     >
       <div className="flex items-start gap-2">
         <Field
-          className="w-40"
+          className="w-44"
           error={
             fieldError ? <span role="alert">{fieldError}</span> : undefined
           }
         >
-          <Select
-            value={choice}
-            onValueChange={(value) => {
-              setChoice(value)
-              form.reset()
-            }}
+          <fieldset
             disabled={busy}
+            className="m-0 flex min-w-0 flex-col gap-1.5 border-0 p-0"
           >
-            <SelectTrigger size="sm" aria-label={`Role of ${user.name}`}>
-              <SelectValue placeholder="Choose a role" />
-            </SelectTrigger>
-            <SelectContent>
-              {ROLES.map((role) => (
-                <SelectItem key={role} value={role}>
-                  {ROLE_LABELS[role]}
-                </SelectItem>
-              ))}
-              <SelectItem value={NO_ROLE}>No role</SelectItem>
-            </SelectContent>
-          </Select>
+            <legend className="sr-only">Roles of {user.name}</legend>
+            {ROLES.map((role) => (
+              <Checkbox
+                key={role}
+                label={ROLE_LABELS[role]}
+                checked={chosen.includes(role)}
+                onCheckedChange={(checked) => {
+                  setChosen((current) =>
+                    inOrder(
+                      checked === true
+                        ? [...current, role]
+                        : current.filter((each) => each !== role)
+                    )
+                  )
+                  form.reset()
+                }}
+              />
+            ))}
+          </fieldset>
         </Field>
         <StepUpButton
           type="submit"
@@ -134,7 +127,7 @@ export function RoleEditor({ user }: { user: UserWithRoles }) {
           verified={stepUpStore.has(scope)}
           verifying={form.status === 'verifying'}
           loading={form.status === 'submitting'}
-          disabled={unchanged || choice === ''}
+          disabled={unchanged}
           aria-label={`Save the role of ${user.name}`}
         >
           Save
