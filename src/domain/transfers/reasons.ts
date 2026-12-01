@@ -46,6 +46,12 @@ export const TRANSFER_REASONS = {
    */
   destination_removed: 'DESTINATION_REMOVED',
   /**
+   * A held withdrawal was cleared or released, and its customer is no
+   * longer active or no longer holds the customer role. Nothing is
+   * sent, and a person decides.
+   */
+  customer_not_payable: 'CUSTOMER_NOT_PAYABLE',
+  /**
    * A person sent a parked transfer back to the state it was parked
    * from, to carry on where it stopped.
    */

@@ -1,17 +1,8 @@
 import 'server-only'
 
-import {
-  and,
-  asc,
-  count,
-  eq,
-  inArray,
-  isNotNull,
-  lte,
-  or,
-  sql,
-} from 'drizzle-orm'
+import { and, asc, count, eq, inArray, lte, or, sql } from 'drizzle-orm'
 
+import { TRANSFER_REASONS } from '~domain/transfers/reasons'
 import { statusDueEvent } from '~domain/transfers/events'
 import {
   nextReturnCheckAt,
@@ -133,37 +124,47 @@ export const transferStatusSweeper: Sweeper = {
 }
 
 /**
- * The transfers that a dead outbox event holds back. Nothing moves them
- * until a person requeues that event (see the runbook on stuck
- * background work), so the run counts them as stuck:
+ * The transfers that background work cannot move on its own, and that
+ * a person has to look at. The run counts them as `stuck`:
  *
- * - one still under way, which background work would move on by itself,
- * - a held withdrawal, whose decision is an outbox event. Behind a dead
- *   one it stays in review with its money locked, and nothing times
- *   out.
- * - a settled bank transfer still watched for a return. Its checks
- *   stop with the dead event, and a return the bank sends meanwhile
- *   would not be booked.
+ * - one still under way behind a dead outbox event. Nothing moves it
+ *   until a person requeues that event (see the runbook on stuck
+ *   background work).
+ * - a held withdrawal behind a dead event. Its decision is an outbox
+ *   event, so it stays in review with its money locked, and nothing
+ *   times out.
+ * - a settled bank transfer behind a dead event. Its checks for a
+ *   return stop with the event, and a return the bank sends meanwhile
+ *   would not be booked. This holds also when the dead event is the
+ *   last check of the window, after which no next check is queued.
+ * - a settled bank transfer whose answers cannot be read
+ *   (`STATUS_UNREADABLE`): the watch goes on, and a person looks at why.
+ * - every parked transfer. Background work stopped on purpose, and a
+ *   person decides (the runbook has the query and the script).
  */
 export async function stuckTransfers(db: Executor): Promise<number> {
+  const deadEvent = sql`exists (
+    select 1 from ${outboxEvents}
+     where ${outboxEvents.aggregateType} = ${TRANSFER_AGGREGATE}
+       and ${outboxEvents.aggregateId} = ${transfers.id}::text
+       and ${outboxEvents.status} = 'dead'
+  )`
   const [row] = await db
     .select({ stuck: count() })
     .from(transfers)
     .where(
-      and(
-        or(
-          inArray(transfers.state, [...IN_FLIGHT_STATES, 'held']),
-          and(
-            eq(transfers.state, 'settled'),
-            isNotNull(transfers.nextAttemptAt)
-          )
+      or(
+        and(inArray(transfers.state, [...IN_FLIGHT_STATES, 'held']), deadEvent),
+        and(
+          eq(transfers.state, 'settled'),
+          eq(transfers.rail, 'bank'),
+          deadEvent
         ),
-        sql`exists (
-          select 1 from ${outboxEvents}
-           where ${outboxEvents.aggregateType} = ${TRANSFER_AGGREGATE}
-             and ${outboxEvents.aggregateId} = ${transfers.id}::text
-             and ${outboxEvents.status} = 'dead'
-        )`
+        and(
+          eq(transfers.state, 'settled'),
+          eq(transfers.failureReason, TRANSFER_REASONS.status_unreadable)
+        ),
+        eq(transfers.state, 'parked')
       )
     )
   return row.stuck

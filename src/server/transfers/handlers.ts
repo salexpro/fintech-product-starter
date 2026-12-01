@@ -1,5 +1,7 @@
 import 'server-only'
 
+import { eq } from 'drizzle-orm'
+
 import {
   screeningEventPayload,
   screeningEventType,
@@ -17,8 +19,10 @@ import {
 } from '~domain/transfers/schedule'
 import { isWatchedState } from '~domain/transfers/states'
 import { TRANSFER_AGGREGATE } from '~domain/transfers/transfer'
+import { rolesOf } from '~server/authz/roles'
 import { screen } from '~server/compliance/screening'
 import type { Tx } from '~server/db/client'
+import { customers } from '~server/db/schema'
 import { getRouteRuntime } from '~server/http/runtime'
 import { post } from '~server/ledger/post'
 import { append } from '~server/outbox/append'
@@ -32,7 +36,9 @@ import { classifyProviderError } from '~server/providers/errors'
 import { providerKey } from '~server/providers/key'
 
 import {
+  answerWasReadable,
   askAgainLater,
+  keepAskingUnreadable,
   failTransfer,
   initiatedJournal,
   lockTransfer,
@@ -42,7 +48,6 @@ import {
   returnTransfer,
   secondsAfter,
   settleTransfer,
-  stopAsking,
   type Transfer,
 } from './moves'
 import { isDestinationRemoved } from './destinations'
@@ -68,8 +73,13 @@ import { providerOf } from './provider'
  *    thrown, so the outbox retries
  *    with a growing wait and the transfer stays where it is. On the
  *    outbox's last attempt the transfer is parked instead, so a person
- *    sees it and the event does not die. An error that is final ends
- *    the transfer, with its journals undone in the same transaction.
+ *    sees it and the event does not die. That holds for the calls to
+ *    the bank and the custodian. Screening is the exception: a
+ *    withdrawal whose screening is down on every attempt has its
+ *    `transfer.created` event die, and stays `created` with its money
+ *    locked until a person requeues the event. The status sweeper
+ *    counts it as stuck. An error that is final ends the transfer,
+ *    with its journals undone in the same transaction.
  */
 
 /** The app's clock, the one a test moves. Providers are handed its reading. */
@@ -233,6 +243,25 @@ async function screenWithdrawal(
 }
 
 /**
+ * Why a customer is not paid right now, or null when they may be: the
+ * customer is not active, or the user no longer holds the customer
+ * role.
+ */
+async function whyNotPayable(
+  tx: Tx,
+  customerId: string
+): Promise<string | null> {
+  const [customer] = await tx
+    .select({ status: customers.status, userId: customers.userId })
+    .from(customers)
+    .where(eq(customers.id, customerId))
+  if (!customer) return 'no customer record'
+  if (customer.status !== 'active') return `customer is ${customer.status}`
+  const roles = await rolesOf(tx, customer.userId)
+  return roles.includes('customer') ? null : 'user has no customer role'
+}
+
+/**
  * The move of a withdrawal to `submitting`, with the payout event that
  * follows it. Screening clearing it and a person releasing its hold
  * both come here.
@@ -259,6 +288,23 @@ async function clearForPayout(
       reason: TRANSFER_REASONS.destination_removed,
       detail: { ...move.detail, destinationId: transfer.destinationId },
       now: clock(),
+    })
+    return
+  }
+  const blocked = await whyNotPayable(tx, transfer.customerId)
+  if (blocked !== null) {
+    // Clearing screening or releasing a hold decides about the
+    // transfer and not about the customer. A customer who is no longer
+    // active, or who lost the customer role, is not paid: nothing is
+    // sent, the money stays locked and a person decides. It is parked
+    // at `submitting`, where a person who resumes it sends the payout.
+    const moved = await moveTransfer(tx, transfer, {
+      ...move,
+      to: 'submitting',
+    })
+    await parkTransfer(tx, moved, {
+      reason: TRANSFER_REASONS.customer_not_payable,
+      detail: { ...move.detail, because: blocked },
     })
     return
   }
@@ -366,11 +412,14 @@ export const onStatusDue: TransferHandler = async (tx, event, run) => {
   const attempt = statusDueAttempt(event.payload)
   const transfer = await lockedTransferOf(tx, event)
   if (!isWatchedState(transfer.kind, transfer.state)) return
-  if (!transfer.providerReference) {
-    throw new Error(`Transfer ${transfer.id} has no provider reference`)
-  }
   const now = clock()
   const settled = transfer.state === 'settled'
+  if (!transfer.providerReference) {
+    // A settled transfer the provider never had, such as a payout a
+    // person settled from a park, has nobody to ask
+    if (settled) return
+    throw new Error(`Transfer ${transfer.id} has no provider reference`)
+  }
 
   const provider = await providerOf(tx, transfer)
   let status
@@ -390,9 +439,13 @@ export const onStatusDue: TransferHandler = async (tx, event, run) => {
     // The provider cannot say where the transfer stands, and will not
     // be able to later. Undoing it on a guess could undo a transfer
     // that went through, so a person looks. A settled transfer stays
-    // settled, and is only no longer asked about.
+    // settled, and the watch for a return goes on: it is flagged and
+    // counted as stuck for as long as the answers stay unreadable.
     if (settled) {
-      await stopAsking(tx, transfer)
+      await keepAskingUnreadable(tx, transfer, now, {
+        code: failure.code,
+        message: failure.message,
+      })
     } else {
       await parkTransfer(tx, transfer, {
         reason: TRANSFER_REASONS.status_unreadable,
@@ -404,7 +457,7 @@ export const onStatusDue: TransferHandler = async (tx, event, run) => {
 
   switch (status.status) {
     case 'pending': {
-      if (settled) return
+      if (settled) return answerWasReadable(tx, transfer)
       if (attempt >= MAX_STATUS_CHECKS) {
         await parkTransfer(tx, transfer, {
           reason: TRANSFER_REASONS.status_checks_exhausted,
@@ -420,7 +473,8 @@ export const onStatusDue: TransferHandler = async (tx, event, run) => {
     }
     case 'settled': {
       // Still settled: nothing to do. The sweeper keeps the watch.
-      if (!settled) await settleTransfer(tx, transfer, now)
+      if (settled) await answerWasReadable(tx, transfer)
+      else await settleTransfer(tx, transfer, now)
       return
     }
     case 'returned': {
@@ -438,8 +492,12 @@ export const onStatusDue: TransferHandler = async (tx, event, run) => {
     case 'failed': {
       if (settled) {
         // A provider that calls a settled transfer failed has
-        // contradicted itself. Nothing is undone on that.
-        await stopAsking(tx, transfer)
+        // contradicted itself. Nothing is undone on that, and the
+        // watch for a return goes on, flagged like an unreadable one.
+        await keepAskingUnreadable(tx, transfer, now, {
+          code: 'PROVIDER_CONTRADICTION',
+          message: 'The provider called a settled transfer failed',
+        })
         return
       }
       const { reason, providerReason } = reasonFromProvider(

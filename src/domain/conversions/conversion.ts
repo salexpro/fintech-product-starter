@@ -84,6 +84,16 @@ export function conversionPollDelayMs(attempt: number): number {
   return POLL_DELAYS_SECONDS[attempt - 1 < last ? attempt - 1 : last] * 1000
 }
 
+/**
+ * How long after it was placed a conversion is asked about, at most:
+ * one day. An issuer confirms or fails a mint or a burn within minutes.
+ * A conversion still submitted then is no longer polled: it is left
+ * for a person, and the sweeper counts it under `stuck` on every run
+ * until someone ends it. Without an end, one that never finishes would
+ * be asked about once a minute forever.
+ */
+export const CONVERSION_POLLING_MAX_AGE_MS = 24 * 60 * 60 * 1000
+
 /** What a customer is told: a short fixed list. */
 export const CONVERSION_DISPLAY_STATES = [
   'in_progress',
@@ -194,7 +204,7 @@ export type ConversionErrorCode =
  */
 export function describeConversionMove(
   move: { toState: string; reason: string | null },
-  conversion: { direction: ConversionDirection }
+  conversion: { direction: ConversionDirection; ended?: boolean }
 ): TimelineDescription | null {
   const words = conversionWords(move, conversion)
   if (words === null) return null
@@ -206,7 +216,7 @@ export function describeConversionMove(
 
 function conversionWords(
   move: { toState: string; reason: string | null },
-  conversion: { direction: ConversionDirection }
+  conversion: { direction: ConversionDirection; ended?: boolean }
 ): Omit<TimelineDescription, 'state'> | null {
   const mint = conversion.direction === 'mint'
   switch (move.toState) {
@@ -221,9 +231,11 @@ function conversionWords(
     case 'submitted':
       return {
         title: 'Sent to the issuer',
-        description: mint
-          ? 'Your ACUSD is on its way. It shows as pending until the chain confirms it.'
-          : 'Your ACUSD is being taken out of circulation.',
+        description: conversion.ended
+          ? 'The request went to the issuer.'
+          : mint
+            ? 'Your ACUSD is on its way. It shows as pending until the chain confirms it.'
+            : 'Your ACUSD is being taken out of circulation.',
         tone: 'current',
       }
     case 'confirmed':

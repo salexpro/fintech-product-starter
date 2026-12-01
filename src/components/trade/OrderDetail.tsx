@@ -87,17 +87,23 @@ export function orderSteps(
 function Fills({ fills, symbol }: { fills: ApiOrderFill[]; symbol: string }) {
   return (
     <div className="overflow-x-auto">
-      <table className="w-full border-collapse text-body-sm">
+      <table className="w-full border-collapse text-caption sm:text-body-sm">
         <caption className="sr-only">Fills of this order</caption>
         <thead>
           <tr className="text-caption text-fg-muted">
-            <th scope="col" className="py-2 pr-4 text-left font-medium">
+            <th scope="col" className="py-2 pr-2 text-left font-medium sm:pr-4">
               When
             </th>
-            <th scope="col" className="py-2 pr-4 text-right font-medium">
+            <th
+              scope="col"
+              className="py-2 pr-2 text-right font-medium sm:pr-4"
+            >
               Shares
             </th>
-            <th scope="col" className="py-2 pr-4 text-right font-medium">
+            <th
+              scope="col"
+              className="py-2 pr-2 text-right font-medium sm:pr-4"
+            >
               Price
             </th>
             <th scope="col" className="py-2 text-right font-medium">
@@ -108,11 +114,13 @@ function Fills({ fills, symbol }: { fills: ApiOrderFill[]; symbol: string }) {
         <tbody>
           {fills.map((fill) => (
             <tr key={fill.id} className="border-t border-border">
-              <td className="py-2 pr-4">{when(fill.executedAt)}</td>
-              <td className="py-2 pr-4 text-right">
+              <td className="py-2 pr-2 sm:pr-4">{when(fill.executedAt)}</td>
+              <td className="py-2 pr-2 text-right sm:pr-4">
                 {shares(fill.quantity, symbol)}
               </td>
-              <td className="py-2 pr-4 text-right">{price(fill.price)}</td>
+              <td className="py-2 pr-2 text-right sm:pr-4">
+                {price(fill.price)}
+              </td>
               <td className="py-2 text-right">{dollars(fill.amount)}</td>
             </tr>
           ))}

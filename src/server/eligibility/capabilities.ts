@@ -10,6 +10,7 @@ import {
   type Capabilities,
   type EligibilityFacts,
 } from '~domain/eligibility/capabilities'
+import { isVerified } from '~domain/customers/customer'
 import type { AuthSession } from '~server/auth/adapter'
 import type { Customer } from '~server/customers/customers'
 import { customerWithAccess } from '~server/customers/require'
@@ -17,15 +18,31 @@ import { rolesOf } from '~server/authz/roles'
 import type { Executor } from '~server/db/client'
 import { customers } from '~server/db/schema'
 import { ApiProblem } from '~server/http/problem'
+import { latestApplicationOf } from '~server/onboarding/applications'
 
 /** The part of a session the rules need: who, and whether they have a second factor. */
 type Caller = Pick<AuthSession, 'user'>
 
+/**
+ * Whether the customer's latest identity application was declined for
+ * good. Only asked of a customer who is not verified.
+ */
+async function declinedForGood(
+  db: Executor,
+  customer: Customer | null
+): Promise<boolean> {
+  if (!customer || isVerified(customer)) return false
+  const latest = await latestApplicationOf(db, customer.id)
+  return latest?.state === 'rejected' && !latest.retryAllowed
+}
+
 const factsOf = (
   customer: Customer | null,
-  session: Caller
+  session: Caller,
+  identityDeclined: boolean
 ): EligibilityFacts => ({
   customer,
+  identityDeclined,
   // What the identity provider says about the user. Better Auth sets it
   // once an authenticator has been confirmed.
   secondFactor: session.user.twoFactorEnabled,
@@ -41,7 +58,9 @@ export async function capabilitiesOf(
   session: Caller
 ): Promise<Capabilities> {
   const customer = await customerWithAccess(db, session.user.id)
-  return capabilitiesFor(factsOf(customer, session))
+  return capabilitiesFor(
+    factsOf(customer, session, await declinedForGood(db, customer))
+  )
 }
 
 /**
@@ -83,10 +102,10 @@ export async function requireCapability(
   // The record alone is not access: the customer role is too. Without
   // it the caller is told this is for customers, as staff are.
   const roles = customer ? await rolesOf(db, session.user.id) : []
-  const hasAccess = customer && roles.includes('customer')
+  const withAccess = customer && roles.includes('customer') ? customer : null
   const capability = capabilityFor(
     action,
-    factsOf(hasAccess ? customer : null, session)
+    factsOf(withAccess, session, await declinedForGood(db, withAccess))
   )
   if (!capability.allowed) {
     throw new ApiProblem({

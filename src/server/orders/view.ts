@@ -3,6 +3,7 @@ import 'server-only'
 import { ASSETS, PRICE_SCALE, SHARE_SCALE } from '~domain/money/assets'
 import { formatDecimal } from '~domain/money/decimal'
 import {
+  isOrderFinal,
   orderDisplayState,
   orderGroupOf,
   orderReasonCopy,
@@ -66,13 +67,13 @@ export function fillView(fill: OrderFill) {
  * latest step can still be under way.
  */
 export function orderTimeline(
-  order: Pick<Order, 'side'>,
+  order: Pick<Order, 'side' | 'type' | 'state'>,
   transitions: readonly StateTransition[]
 ): TimelineEntry[] {
   const entries = toTimeline(transitions, (transition) =>
     describeOrderMove(
       { toState: transition.toState, reason: transition.reason },
-      order
+      { side: order.side, type: order.type, ended: isOrderFinal(order.state) }
     )
   )
   return entries.map((entry, index) =>

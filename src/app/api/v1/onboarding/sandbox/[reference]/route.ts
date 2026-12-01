@@ -1,7 +1,10 @@
+import { and, eq } from 'drizzle-orm'
+
 import { API_ERROR_CODES } from '~lib/api/problem'
 import { ONBOARDING_ERROR_CODES } from '~domain/onboarding/errors'
 import { requireCustomer } from '~server/customers/require'
 import { chooseSandboxOutcomeContract } from '~server/http/contracts'
+import { kycApplications } from '~server/db/schema'
 import { defineRoute } from '~server/http/define-route'
 import { ApiProblem } from '~server/http/problem'
 import { kycSandbox, type MockKycCheck } from '~server/providers/kyc'
@@ -57,6 +60,18 @@ export const POST = defineRoute(chooseSandboxOutcomeContract)(async ({
     entity: { type: 'kyc_application', id: check.applicationId },
     after: { outcome: body.outcome },
   })
+  // Due now, so the run the kick starts asks about the pick at once and
+  // the page moves on from "finish the check", and not at the next turn
+  // of the sweep
+  await db
+    .update(kycApplications)
+    .set({ nextAttemptAt: now })
+    .where(
+      and(
+        eq(kycApplications.id, check.applicationId),
+        eq(kycApplications.state, 'hosted_check')
+      )
+    )
   // The application waits for the result. Keep the work going.
   kickBackgroundWork()
   return { status: 200, body: viewOf(pick.check) }

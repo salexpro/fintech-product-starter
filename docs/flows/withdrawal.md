@@ -222,6 +222,17 @@ before screening is never sent on to the payout. One sent back to
 under `payout:<transferId>`: a bank or custodian that took it the
 first time answers with that same payout, and nothing goes out twice.
 
+## A customer who can no longer be paid
+
+Screening that clears a withdrawal, and a person who releases its hold,
+decide about the transfer and not about the customer. Right before the
+payout the app looks at the customer again. One who is not `active`, or
+whose user no longer holds the `customer` role, is not paid. Nothing is
+sent and the money stays locked. The transfer is parked at `submitting`
+with `CUSTOMER_NOT_PAYABLE`, the customer still sees "processing", and
+a person decides: sending it back to `submitting` pays it out, and
+`failed` gives the money back.
+
 ## Trying it
 
 Sign in as Jordan Lee, give the account a balance with

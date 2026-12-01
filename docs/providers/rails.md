@@ -61,6 +61,17 @@ have passed, 20 by default, and `settled` after.
 A second hand-over under one key stores nothing and returns the first
 reference, as a bank answers an instruction it has already taken.
 
+### The account a withdrawal is screened with
+
+A bank withdrawal is screened against the bank account it goes to. The
+demo gives each funding source a made-up account number
+(`fundingAccountNumber` in `src/server/transfers/funding-accounts.ts`)
+and screening gets that number, never the app's id for the linked
+account. Ops sees it masked, as `****4821`. A real integration passes
+the account number, or the token or masked identifier its screening
+provider reads, of the account the customer linked at the rails
+provider.
+
 ### Magic amounts
 
 The cents of the amount pick a rare case. They hold for a deposit and

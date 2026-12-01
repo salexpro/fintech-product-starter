@@ -163,24 +163,28 @@ confirms. Nothing is shown as done before it is.
 
 ### Trade (buy and sell shares)
 
-| Journal               | Side | Account         | Asset  | Bucket      |
-| --------------------- | ---- | --------------- | ------ | ----------- |
-| `trade.buy.locked`    | Dr   | `cust`          | USD    | `available` |
-|                       | Cr   | `cust`          | USD    | `locked`    |
-| `trade.buy.filled`    | Dr   | `cust`          | USD    | `locked`    |
-|                       | Cr   | `plat:clearing` | USD    | `due`       |
-|                       | Dr   | `plat:broker`   | shares | `available` |
-|                       | Cr   | `cust`          | shares | `available` |
-| `trade.buy.released`  | Dr   | `cust`          | USD    | `locked`    |
-|                       | Cr   | `cust`          | USD    | `available` |
-| `trade.sell.locked`   | Dr   | `cust`          | shares | `available` |
-|                       | Cr   | `cust`          | shares | `locked`    |
-| `trade.sell.filled`   | Dr   | `cust`          | shares | `locked`    |
-|                       | Cr   | `plat:broker`   | shares | `available` |
-|                       | Dr   | `plat:clearing` | USD    | `due`       |
-|                       | Cr   | `cust`          | USD    | `available` |
-| `trade.sell.released` | Dr   | `cust`          | shares | `locked`    |
-|                       | Cr   | `cust`          | shares | `available` |
+| Journal                | Side | Account         | Asset  | Bucket      |
+| ---------------------- | ---- | --------------- | ------ | ----------- |
+| `trade.buy.locked`     | Dr   | `cust`          | USD    | `available` |
+|                        | Cr   | `cust`          | USD    | `locked`    |
+| `trade.buy.filled`     | Dr   | `cust`          | USD    | `locked`    |
+|                        | Cr   | `plat:clearing` | USD    | `due`       |
+|                        | Dr   | `plat:broker`   | shares | `available` |
+|                        | Cr   | `cust`          | shares | `available` |
+| `trade.buy.released`   | Dr   | `cust`          | USD    | `locked`    |
+|                        | Cr   | `cust`          | USD    | `available` |
+| `trade.sell.locked`    | Dr   | `cust`          | shares | `available` |
+|                        | Cr   | `cust`          | shares | `locked`    |
+| `trade.sell.filled`    | Dr   | `cust`          | shares | `locked`    |
+|                        | Cr   | `plat:broker`   | shares | `available` |
+|                        | Dr   | `plat:clearing` | USD    | `due`       |
+|                        | Cr   | `cust`          | USD    | `available` |
+| `trade.sell.released`  | Dr   | `cust`          | shares | `locked`    |
+|                        | Cr   | `cust`          | shares | `available` |
+| `trade.settled` (buy)  | Dr   | `plat:clearing` | USD    | `due`       |
+|                        | Cr   | `plat:bank`     | USD    | `available` |
+| `trade.settled` (sell) | Dr   | `plat:bank`     | USD    | `available` |
+|                        | Cr   | `plat:clearing` | USD    | `due`       |
 
 An order locks the most it could spend. Each fill is a journal of its
 own, with the fill id as its reference, and `released` frees whatever is
@@ -189,6 +193,23 @@ running total, not to each fill: a buy rounds up and a sell rounds
 down, once for the order. A fill moves what the rounded total grew by,
 which can be zero, and then its journal has only the two share legs
 (see [the cents of a fill](flows/orders.md#the-cents-of-a-fill)).
+
+`trade.settled` is the broker's cash settlement, with the fill id as its
+reference. For a buy the platform pays the broker: clearing is debited
+(its owed amount shrinks to zero) and the bank is credited (its cash
+shrinks). For a sell the broker pays the platform: the bank is debited
+and clearing is credited. The mock broker settles each fill at once, so
+the order flow posts it in the same transaction as the fill, for the
+fill's cents (a fill of no cents posts nothing). A real broker settles
+later in a batch. A real adapter posts `trade.settled` when the
+broker's settlement report arrives, and `plat:clearing` holds the net
+owed meanwhile.
+
+With settlement posted, the bank's cash equals what the platform owes
+in dollars: every customer's dollars in every bucket plus the reserve
+behind the stablecoin. That is why a withdrawal is always covered by the
+bank. `src/server/ledger/flows.integration.test.ts` states it after
+every walk.
 
 ### Reverts
 

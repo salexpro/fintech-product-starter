@@ -24,6 +24,7 @@ import {
   sellFilled,
   sellLocked,
   sellReleased,
+  tradeSettled,
   withdrawalLocked,
   withdrawalSettled,
   type Template,
@@ -67,6 +68,12 @@ const fills = fc.record({
   amount: fc.bigInt({ min: 0n, max: 10n ** 12n }),
 })
 
+const settlements = fc.record({
+  fillId: ids,
+  side: fc.constantFrom('buy' as const, 'sell' as const),
+  amount: cents,
+})
+
 // Every template with an arbitrary for its input
 const cases: [string, Template<never>, fc.Arbitrary<unknown>][] = [
   ['deposit.initiated', depositInitiated as Template<never>, deposits],
@@ -87,6 +94,7 @@ const cases: [string, Template<never>, fc.Arbitrary<unknown>][] = [
   ['trade.sell.locked', sellLocked as Template<never>, sellLocks],
   ['trade.sell.filled', sellFilled as Template<never>, fills],
   ['trade.sell.released', sellReleased as Template<never>, sellLocks],
+  ['trade.settled', tradeSettled as Template<never>, settlements],
 ]
 
 /** Posts journals to a fresh book that starts with the given dollars. */
@@ -111,7 +119,7 @@ const expectBalanced = (book: Book) => {
 
 describe('every template', () => {
   it('is listed here', () => {
-    expect(new Set(cases.map(([kind]) => kind)).size).toBe(18)
+    expect(new Set(cases.map(([kind]) => kind)).size).toBe(19)
     for (const [kind, template] of cases) expect(template.kind).toBe(kind)
   })
 
@@ -534,6 +542,45 @@ describe('trade', () => {
       [`${broker.code}|ACME|available`]: 1_666_667n,
       [`${clearing.code}|USD|due`]: -20_000n + 3_333n,
     })
+    expectBalanced(book)
+  })
+
+  it('settles a buy: the platform pays the broker out of the bank', () => {
+    const book = bookWith(100_000n)
+    book.apply(buyLocked({ orderId: 'ord_1', customerId, amount: 20_000n }))
+    book.apply(buyFilled(fill('fil_1', 2_000_000n, 20_000n)))
+    expect(book.balance(clearing.code, 'USD', 'due')).toBe(-20_000n)
+
+    book.apply(tradeSettled({ fillId: 'fil_1', side: 'buy', amount: 20_000n }))
+
+    // Clearing is square, and the bank holds the customer's rest
+    expect(book.balance(clearing.code, 'USD', 'due')).toBe(0n)
+    expect(book.balance(bank.code, 'USD', 'available')).toBe(80_000n)
+    expectBalanced(book)
+  })
+
+  it('settles a sell: the broker pays the platform into the bank', () => {
+    const book = bookWith(100_000n)
+    book.apply(buyLocked({ orderId: 'ord_1', customerId, amount: 20_000n }))
+    book.apply(buyFilled(fill('fil_1', 2_000_000n, 20_000n)))
+    book.apply(tradeSettled({ fillId: 'fil_1', side: 'buy', amount: 20_000n }))
+    book.apply(
+      sellLocked({
+        orderId: 'ord_2',
+        customerId,
+        symbol: 'ACME',
+        quantity: 2_000_000n,
+      })
+    )
+    book.apply(sellFilled(fill('fil_2', 2_000_000n, 30_000n)))
+    expect(book.balance(clearing.code, 'USD', 'due')).toBe(30_000n)
+
+    book.apply(tradeSettled({ fillId: 'fil_2', side: 'sell', amount: 30_000n }))
+
+    expect(book.balance(clearing.code, 'USD', 'due')).toBe(0n)
+    // The customer's 100 and 50 of gain, all at the bank
+    expect(book.balance(bank.code, 'USD', 'available')).toBe(110_000n)
+    expect(book.balance(customer, 'USD', 'available')).toBe(110_000n)
     expectBalanced(book)
   })
 

@@ -10,10 +10,16 @@ import {
 } from 'vitest'
 
 import { screeningEvent } from '~domain/compliance/screening'
+import { statusDueEvent } from '~domain/transfers/events'
 import { customerAccountCode } from '~domain/ledger/accounts'
 import {
   depositInitiated,
   depositSettled,
+  buyFilled,
+  buyLocked,
+  sellFilled,
+  sellLocked,
+  tradeSettled,
   mintAccepted,
   mintConfirmed,
   mintLocked,
@@ -27,10 +33,12 @@ import {
   MAX_STATUS_CHECKS,
 } from '~domain/transfers/schedule'
 import { overrideScreening } from '~server/compliance/screening'
+import { setRoles } from '~server/authz/roles'
 import { withTx } from '~server/db/client'
 import { isIdempotencyKeyViolation } from '~server/db/errors'
 import {
   auditLog,
+  customers,
   ledgerBalances,
   ledgerJournals,
   mockProviderRecords,
@@ -58,6 +66,7 @@ import {
   type CreateTransferResult,
 } from './create'
 import { addDestination, removeDestination } from './destinations'
+import { providerOf } from './provider'
 import {
   onScreeningDecided,
   onScreeningReleased,
@@ -430,6 +439,57 @@ describe('a deposit', () => {
     })
   })
 
+  it('books a late return after the customer traded, because the bank holds the gain', async () => {
+    const customer = await createTestCustomer(t)
+    const created = await deposit(customer.id, 100_00n)
+    const settled = await driveUntil(created.id, inState('settled'))
+
+    // Buy one share at 100.00 and sell it at 150.00, each fill settled
+    // at once, as the mock broker does
+    const customerId = customer.id
+    const buy = { orderId: 'ord-late-buy', customerId, amount: 100_00n }
+    const sell = {
+      orderId: 'ord-late-sell',
+      customerId,
+      symbol: 'ACME' as const,
+      quantity: 1_000_000n,
+    }
+    const fillOf = (fillId: string, amount: bigint) => ({
+      fillId,
+      customerId,
+      symbol: 'ACME' as const,
+      quantity: 1_000_000n,
+      amount,
+    })
+    await withTx(t.db, async (tx) => {
+      await post(tx, buyLocked(buy))
+      await post(tx, buyFilled(fillOf('fil-late-buy', 100_00n)))
+      await post(
+        tx,
+        tradeSettled({ fillId: 'fil-late-buy', side: 'buy', amount: 100_00n })
+      )
+      await post(tx, sellLocked(sell))
+      await post(tx, sellFilled(fillOf('fil-late-sell', 150_00n)))
+      await post(
+        tx,
+        tradeSettled({ fillId: 'fil-late-sell', side: 'sell', amount: 150_00n })
+      )
+    })
+    expect((await usdOf(customer.id)).available).toBe(150_00n)
+
+    bankSays({ status: 'returned', reason: 'RETURNED_BY_BANK' })
+    setClock(settled.completedAt!, WINDOW_SECONDS)
+    await work()
+    await work()
+
+    expect((await rowOf(created.id)).state).toBe('returned')
+    expect(await usdOf(customer.id)).toEqual({
+      available: 50_00n,
+      pending: 0n,
+      locked: 0n,
+    })
+  })
+
   it('ends the watch in the sweeper when the window closed while no check ran', async () => {
     const customer = await createTestCustomer(t)
     const created = await deposit(customer.id, 46_00n)
@@ -498,6 +558,140 @@ describe('a deposit', () => {
       state: 'settled',
       nextAttemptAt: null,
     })
+  })
+
+  /** A bank whose answer to a check about a settled transfer cannot be read. */
+  const bankCannotBeRead = () =>
+    railsProvider.override({
+      submitDeposit: () => Promise.reject(new Error('not called')),
+      submitPayout: () => Promise.reject(new Error('not called')),
+      getTransfer: () =>
+        Promise.reject(
+          new ProviderError({
+            code: 'PROVIDER_INVALID_REQUEST',
+            retryable: false,
+            provider: 'rails',
+          })
+        ),
+    })
+
+  const unreadableAudit = (transferId: string) =>
+    t.db
+      .select()
+      .from(auditLog)
+      .where(
+        and(
+          eq(auditLog.action, 'transfers.transfer.status_unreadable'),
+          eq(auditLog.entityId, transferId)
+        )
+      )
+
+  it('keeps asking, and counts it as stuck, while the bank answers a settled deposit with something unreadable, and books the return that follows', async () => {
+    const customer = await createTestCustomer(t)
+    const created = await deposit(customer.id, 250_00n)
+    const settled = await driveUntil(created.id, inState('settled'))
+    const stuckBefore = await stuckTransfers(t.db)
+
+    bankCannotBeRead()
+    setClock(settled.completedAt!, 60)
+    await makeDue(created.id)
+    await work()
+    await work()
+
+    // Still settled and still watched, with one high severity audit row
+    const unreadable = await rowOf(created.id)
+    expect(unreadable.state).toBe('settled')
+    expect(unreadable.nextAttemptAt).not.toBeNull()
+    expect(await unreadableAudit(created.id)).toEqual([
+      expect.objectContaining({ severity: 'high' }),
+    ])
+    expect(await stuckTransfers(t.db)).toBe(stuckBefore + 1)
+
+    // A second unreadable answer is not a second audit row
+    setClock(settled.completedAt!, 120)
+    await makeDue(created.id)
+    await work()
+    await work()
+    expect(await unreadableAudit(created.id)).toHaveLength(1)
+    expect((await rowOf(created.id)).nextAttemptAt).not.toBeNull()
+
+    // The bank is readable again and says it took the money back
+    bankSays({ status: 'returned', reason: 'RETURNED_BY_BANK' })
+    setClock(settled.completedAt!, 180)
+    await makeDue(created.id)
+    await work()
+    await work()
+    expect((await rowOf(created.id)).state).toBe('returned')
+    expect(await usdOf(customer.id)).toEqual({
+      available: 0n,
+      pending: 0n,
+      locked: 0n,
+    })
+    expect(await stuckTransfers(t.db)).toBe(stuckBefore)
+  })
+
+  it('keeps asking after the window when the last answer is unreadable, until one can be read', async () => {
+    const customer = await createTestCustomer(t)
+    const created = await deposit(customer.id, 251_00n)
+    const settled = await driveUntil(created.id, inState('settled'))
+
+    bankCannotBeRead()
+    setClock(settled.completedAt!, WINDOW_SECONDS)
+    await work() // the last check of the window is queued
+    await work() // and the bank gives an answer no one can read
+    const waiting = await rowOf(created.id)
+    expect(waiting.state).toBe('settled')
+    expect(waiting.nextAttemptAt).not.toBeNull()
+    expect(await unreadableAudit(created.id)).toHaveLength(1)
+
+    railsProvider.override(undefined)
+    clock = waiting.nextAttemptAt!
+    await work()
+    await work()
+    // Read after the window: the watch ends, and nothing is flagged
+    expect(await rowOf(created.id)).toMatchObject({
+      state: 'settled',
+      nextAttemptAt: null,
+      failureReason: null,
+    })
+  })
+
+  it('keeps asking when the bank calls a settled deposit failed', async () => {
+    const customer = await createTestCustomer(t)
+    const created = await deposit(customer.id, 252_00n)
+    const settled = await driveUntil(created.id, inState('settled'))
+
+    bankSays({ status: 'failed', reason: 'PROVIDER_FAILED' })
+    setClock(settled.completedAt!, 60)
+    await makeDue(created.id)
+    await work()
+    await work()
+    const row = await rowOf(created.id)
+    expect(row.state).toBe('settled')
+    expect(row.nextAttemptAt).not.toBeNull()
+    expect(await unreadableAudit(created.id)).toHaveLength(1)
+  })
+
+  it('counts a settled deposit as stuck when its last check died, with no next check queued', async () => {
+    const customer = await createTestCustomer(t)
+    const created = await deposit(customer.id, 253_00n)
+    const settled = await driveUntil(created.id, inState('settled'))
+    const stuckBefore = await stuckTransfers(t.db)
+
+    setClock(settled.completedAt!, WINDOW_SECONDS)
+    await work() // queues the last check, and the sweeper clears the next one
+    await t.db
+      .update(outboxEvents)
+      .set({ status: 'dead', attempts: DEFAULT_MAX_ATTEMPTS })
+      .where(
+        and(
+          eq(outboxEvents.aggregateId, created.id),
+          eq(outboxEvents.type, 'transfer.status_due'),
+          eq(outboxEvents.status, 'pending')
+        )
+      )
+    expect((await rowOf(created.id)).nextAttemptAt).toBeNull()
+    expect(await stuckTransfers(t.db)).toBe(stuckBefore + 1)
   })
 
   it('is undone when the bank sends it back before it settles', async () => {
@@ -759,6 +953,8 @@ describe('a deposit', () => {
 
   it('is left as it is and counted as stuck while an event of it is dead, and moves on once it is requeued', async () => {
     const customer = await createTestCustomer(t)
+    // Parked transfers of other tests are counted too
+    const stuckBefore = await stuckTransfers(t.db)
     const created = await deposit(customer.id, 20_00n)
     const [event] = await t.db
       .update(outboxEvents)
@@ -769,8 +965,8 @@ describe('a deposit', () => {
     const run = await work()
     expect(
       run.sweepers.find((sweeper) => sweeper.name === 'transfers.status_checks')
-    ).toMatchObject({ status: 'done', stuck: 1 })
-    expect(run.stuck).toBe(1)
+    ).toMatchObject({ status: 'done', stuck: stuckBefore + 1 })
+    expect(run.stuck).toBe(stuckBefore + 1)
     const waiting = await rowOf(created.id)
     expect(waiting).toMatchObject({ state: 'created', failureReason: null })
     expect(transferView(waiting).state).toBe('processing')
@@ -786,7 +982,7 @@ describe('a deposit', () => {
     ).toBe(true)
     const settled = await driveUntil(created.id, inState('settled'))
     expect(settled.failureReason).toBeNull()
-    expect((await work()).stuck).toBe(0)
+    expect((await work()).stuck).toBe(stuckBefore)
   })
 
   it('is parked on the last attempt its handler was registered with', async () => {
@@ -814,6 +1010,23 @@ describe('a deposit', () => {
     })
     const [event] = await eventsOf(created.id)
     expect(event).toMatchObject({ status: 'done', attempts: 3 })
+  })
+})
+
+describe('a withdrawal to a bank account', () => {
+  it('is screened with the account number, not the id of the funding source', async () => {
+    const customer = await createTestCustomer(t)
+    await fundTestCustomer(t, customer.id, 100_00n)
+    const created = await withdraw(customer.id, 12_00n)
+
+    const provider = await providerOf(t.db, created)
+    // The savings account of the demo, ending 9073
+    expect(provider.counterparty).toEqual({
+      kind: 'bank_account',
+      reference: '4400009073',
+    })
+    // Let it finish, so the next test's background work finds nothing of it
+    await driveUntil(created.id, inState('settled'))
   })
 })
 
@@ -1162,6 +1375,63 @@ describe('a decision on a hold', () => {
     })
     await driveUntil(created.id, inState('settled'))
     expect(await stuckTransfers(t.db)).toBe(stuckBefore)
+  })
+
+  describe('released for a customer who can no longer be paid', () => {
+    const releaseFor = async (
+      change: (customerId: string, userId: string) => Promise<void>
+    ) => {
+      const customer = await createTestCustomer(t)
+      await fundTestCustomer(t, customer.id, 100_00n)
+      const holdId = `hold_${crypto.randomUUID()}`
+      holdEverything(holdId)
+      const created = await withdraw(customer.id, 20_00n)
+      await work()
+      expect((await rowOf(created.id)).state).toBe('held')
+
+      await change(customer.id, customer.userId)
+      await decide(created.id, holdId, 'released')
+      await work()
+      await work()
+      return { customer, created }
+    }
+
+    it('parks the payout when the customer is no longer active, and sends nothing', async () => {
+      const { customer, created } = await releaseFor(async (customerId) => {
+        await t.db
+          .update(customers)
+          .set({ status: 'restricted' })
+          .where(eq(customers.id, customerId))
+      })
+
+      const parked = await rowOf(created.id)
+      expect(parked).toMatchObject({
+        state: 'parked',
+        failureReason: TRANSFER_REASONS.customer_not_payable,
+        providerReference: null,
+      })
+      // Locked still, and no payout event was queued
+      expect((await usdOf(customer.id)).locked).toBe(20_00n)
+      expect(
+        (await eventsOf(created.id)).filter(
+          (event) => event.type === 'transfer.cleared'
+        )
+      ).toEqual([])
+      expect(await journalsOf(created.id)).toEqual(['withdrawal.locked'])
+      expect(await stuckTransfers(t.db)).toBeGreaterThan(0)
+    })
+
+    it('parks the payout when the customer role was taken away', async () => {
+      const { created } = await releaseFor(async (_customerId, userId) => {
+        await withTx(t.db, (tx) =>
+          setRoles(tx, { userId, roles: [], grantedBy: 'test' })
+        )
+      })
+      expect(await rowOf(created.id)).toMatchObject({
+        state: 'parked',
+        failureReason: TRANSFER_REASONS.customer_not_payable,
+      })
+    })
   })
 
   it('that is malformed changes nothing for a transfer no longer held, and holds nothing back', async () => {
@@ -1651,6 +1921,76 @@ describe('a parked transfer', () => {
       severity: 'high',
       before: { state: 'parked', parkedFrom: 'submitting' },
       after: { state: 'settled' },
+    })
+  })
+
+  it('does not watch a settled withdrawal that never had a provider reference', async () => {
+    const customer = await createTestCustomer(t)
+    await fundTestCustomer(t, customer.id, 100_00n)
+    const created = await withdraw(customer.id, 41_17n)
+    await driveUntil(created.id, inState('parked'))
+    expect((await rowOf(created.id)).providerReference).toBeNull()
+
+    const settled = await unpark(created.id, {
+      to: 'settled',
+      reason: 'PAYOUT_CONFIRMED',
+    })
+    // Nothing to ask the bank about: no return watch is started
+    expect(settled.nextAttemptAt).toBeNull()
+
+    // A check that was queued anyway ends quietly, and does not die
+    await append(t.db, statusDueEvent(created.id, 1, 5))
+    await work()
+    const events = await eventsOf(created.id)
+    expect(events.map((event) => event.status)).not.toContain('dead')
+    expect(events.at(-1)).toMatchObject({ status: 'done', attempts: 1 })
+  })
+
+  it('is counted as stuck, found by its state, and moved by the script of the runbook', async () => {
+    const customer = await createTestCustomer(t)
+    await fundTestCustomer(t, customer.id, 100_00n)
+    const stuckBefore = await stuckTransfers(t.db)
+    const created = await withdraw(customer.id, 42_17n)
+    await driveUntil(created.id, inState('parked'))
+    expect(await stuckTransfers(t.db)).toBe(stuckBefore + 1)
+
+    // The runbook's query finds it, with the reason it was parked for
+    const found = await t.db.execute<{ id: string; failure_reason: string }>(
+      sql`SELECT id, parked_from, failure_reason FROM transfers
+           WHERE state = 'parked' AND id = ${created.id}`
+    )
+    expect(found.rows).toEqual([
+      expect.objectContaining({
+        id: created.id,
+        failure_reason: TRANSFER_REASONS.provider_retries_exhausted,
+      }),
+    ])
+
+    // The script: lock the row, unpark it with an operator and a reason
+    const operator = { type: 'operator', id: 'op_script' } as const
+    await withTx(t.db, async (tx) => {
+      const transfer = await lockTransfer(tx, created.id)
+      await unparkTransfer(tx, transfer!, {
+        to: 'failed',
+        actor: operator,
+        reason: 'PROVIDER_FAILED',
+        now: clock,
+      })
+    })
+    expect((await rowOf(created.id)).state).toBe('failed')
+    expect(await stuckTransfers(t.db)).toBe(stuckBefore)
+    const [audit] = await t.db
+      .select()
+      .from(auditLog)
+      .where(
+        and(
+          eq(auditLog.action, 'transfers.transfer.unparked'),
+          eq(auditLog.entityId, created.id)
+        )
+      )
+    expect(audit).toMatchObject({
+      actorId: 'op_script',
+      severity: 'high',
     })
   })
 

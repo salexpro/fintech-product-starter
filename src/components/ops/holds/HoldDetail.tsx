@@ -43,9 +43,35 @@ const CUSTOMER_STATUS_LABELS = {
   closed: 'Closed',
 } as const
 
-/** A value of the provider's details, as text. Nested values as JSON. */
-const detailText = (value: unknown) =>
-  typeof value === 'string' ? value : JSON.stringify(value)
+/** `listedAs` as `listed as`, and `matched` as `matched`. */
+const words = (key: string) =>
+  key
+    .replace(/([a-z0-9])([A-Z])/g, '$1 $2')
+    .replace(/[_-]+/g, ' ')
+    .toLowerCase()
+
+const capitalised = (text: string) =>
+  text.charAt(0).toUpperCase() + text.slice(1)
+
+const isRecord = (value: unknown): value is Record<string, unknown> =>
+  typeof value === 'object' && value !== null && !Array.isArray(value)
+
+/**
+ * The details of a hold as labelled rows. A nested object becomes one
+ * row per value, with its name in front of the label (`Provider listed
+ * as`). A value that is not text is written as it reads.
+ */
+export function detailRows(
+  details: Record<string, unknown>,
+  prefix = ''
+): { label: string; text: string }[] {
+  return Object.entries(details).flatMap(([key, value]) => {
+    const label = prefix ? `${prefix} ${words(key)}` : capitalised(words(key))
+    if (isRecord(value)) return detailRows(value, label)
+    if (Array.isArray(value)) return [{ label, text: value.join(', ') }]
+    return [{ label, text: value === null ? 'None' : String(value) }]
+  })
+}
 
 /**
  * A value that may hold a long run with no spaces, such as JSON or an
@@ -68,7 +94,7 @@ function Section({ title, children }: { title: string; children: ReactNode }) {
 
 function HoldView({ hold }: { hold: Hold }) {
   const pill = HOLD_STATE_PILLS[hold.state]
-  const details = Object.entries(hold.details)
+  const details = detailRows(hold.details)
   const headingId = useId()
 
   return (
@@ -185,11 +211,11 @@ function HoldView({ hold }: { hold: Hold }) {
                 )
               }
             />
-            {details.map(([key, value]) => (
+            {details.map(({ label, text }) => (
               <InfoRow
-                key={key}
-                label={key}
-                value={<Wrapping>{detailText(value)}</Wrapping>}
+                key={label}
+                label={label}
+                value={<Wrapping>{text}</Wrapping>}
               />
             ))}
           </InfoList>

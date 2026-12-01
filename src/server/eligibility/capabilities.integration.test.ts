@@ -10,7 +10,7 @@ import {
 import type { Customer } from '~server/customers/customers'
 import { withTx } from '~server/db/client'
 import { setRoles } from '~server/authz/roles'
-import { customers } from '~server/db/schema'
+import { customers, kycApplications } from '~server/db/schema'
 import { ApiProblem } from '~server/http/problem'
 import { createTestCustomer } from '~test/setup/test-customer'
 import { createTestDb, type TestDb } from '~test/setup/test-db'
@@ -55,6 +55,48 @@ const refusal = async (attempt: Promise<Customer>) => {
   }
   throw new Error('Expected the action to be refused')
 }
+
+describe('a customer whose identity application was declined', () => {
+  async function declined(retryAllowed: boolean) {
+    const jordan = await customer({ verified: false })
+    await t.db.insert(kycApplications).values({
+      customerId: jordan.customer.id,
+      state: 'rejected',
+      retryAllowed,
+      residenceCountry: 'PT',
+      employmentStatus: 'employed',
+      sourceOfFunds: 'salary',
+      politicallyExposed: false,
+    })
+    return jordan
+  }
+
+  it('is told so, when it is for good, for every action, and is not told to verify', async () => {
+    const jordan = await declined(false)
+    for (const action of ACTIONS) {
+      const problem = await refusal(
+        requireCapability(t.db, jordan.session, action)
+      )
+      expect(problem.code).toBe('IDENTITY_DECLINED')
+      expect(problem.detail).toBe(INELIGIBLE_REASON_COPY.IDENTITY_DECLINED)
+    }
+    const all = await capabilitiesOf(t.db, jordan.session)
+    for (const action of ACTIONS) {
+      expect(all[action]).toEqual({
+        allowed: false,
+        reason: 'IDENTITY_DECLINED',
+      })
+    }
+  })
+
+  it('is still told to verify when a new application may follow', async () => {
+    const jordan = await declined(true)
+    const problem = await refusal(
+      requireCapability(t.db, jordan.session, 'deposit')
+    )
+    expect(problem.code).toBe('IDENTITY_NOT_VERIFIED')
+  })
+})
 
 describe('requireCapability', () => {
   it('returns the customer when the action is open', async () => {

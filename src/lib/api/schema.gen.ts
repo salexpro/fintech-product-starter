@@ -906,6 +906,7 @@ export interface components {
         | 'ACCOUNT_CLOSED'
         | 'ACCOUNT_RESTRICTED'
         | 'IDENTITY_NOT_VERIFIED'
+        | 'IDENTITY_DECLINED'
         | 'SECOND_FACTOR_REQUIRED'
         | 'CUSTOMER_CLOSED'
         | 'ROLE_CHANGE_OWN_ADMIN'
@@ -989,6 +990,7 @@ export interface components {
       | 'ACCOUNT_CLOSED'
       | 'ACCOUNT_RESTRICTED'
       | 'IDENTITY_NOT_VERIFIED'
+      | 'IDENTITY_DECLINED'
       | 'SECOND_FACTOR_REQUIRED'
     /**
      * @description How a second factor can be proven.
@@ -3066,6 +3068,8 @@ export interface operations {
        *     `ACCOUNT_RESTRICTED`: Your account is restricted for now. Contact support to learn more.
        *
        *     `IDENTITY_NOT_VERIFIED`: Verify your identity first. Until then you cannot move money.
+       *
+       *     `IDENTITY_DECLINED`: We could not verify you and cannot take a new application. Contact support.
        */
       403: {
         headers: {
@@ -3538,6 +3542,8 @@ export interface operations {
        *     `ACCOUNT_RESTRICTED`: Your account is restricted for now. Contact support to learn more.
        *
        *     `IDENTITY_NOT_VERIFIED`: Verify your identity first. Until then you cannot move money.
+       *
+       *     `IDENTITY_DECLINED`: We could not verify you and cannot take a new application. Contact support.
        */
       403: {
         headers: {
@@ -3857,6 +3863,8 @@ export interface operations {
        *     `ACCOUNT_RESTRICTED`: Your account is restricted for now. Contact support to learn more.
        *
        *     `IDENTITY_NOT_VERIFIED`: Verify your identity first. Until then you cannot move money.
+       *
+       *     `IDENTITY_DECLINED`: We could not verify you and cannot take a new application. Contact support.
        */
       403: {
         headers: {
@@ -4019,6 +4027,8 @@ export interface operations {
        *     `ACCOUNT_RESTRICTED`: Your account is restricted for now. Contact support to learn more.
        *
        *     `IDENTITY_NOT_VERIFIED`: Verify your identity first. Until then you cannot move money.
+       *
+       *     `IDENTITY_DECLINED`: We could not verify you and cannot take a new application. Contact support.
        *
        *     `SECOND_FACTOR_REQUIRED`: Set up an authenticator app first. Sending money out needs a code from it.
        */
@@ -4439,6 +4449,8 @@ export interface operations {
        *     `ACCOUNT_RESTRICTED`: Your account is restricted for now. Contact support to learn more.
        *
        *     `IDENTITY_NOT_VERIFIED`: Verify your identity first. Until then you cannot move money.
+       *
+       *     `IDENTITY_DECLINED`: We could not verify you and cannot take a new application. Contact support.
        *
        *     `SECOND_FACTOR_REQUIRED`: Set up an authenticator app first. Sending money out needs a code from it.
        */

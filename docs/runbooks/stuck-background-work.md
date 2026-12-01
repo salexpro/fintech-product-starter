@@ -30,19 +30,32 @@ curl --request POST \
 }
 ```
 
-| You see                            | It means                                                             |
-| ---------------------------------- | -------------------------------------------------------------------- |
-| `503 CRON_NOT_CONFIGURED`          | The deployment has no `CRON_SECRET`. Nothing scheduled can run       |
-| `401`                              | The secret you sent is not the deployment's                          |
-| `stopped: true`                    | The emergency stop is on. See step 2                                 |
-| `outOfTime: true`, again and again | There is more work than a run can do. Call the tick a few more times |
-| `retried` above zero               | A handler failed and will be tried again. See "Read the failures"    |
-| `dead` above zero                  | An event used its last attempt. See step 3                           |
-| A sweeper with `status: failed`    | It threw. Search the log for `work.sweeper.failed` and its name      |
-| `stuck` above zero                 | A record is past its deadline behind an unfinished event. See step 3 |
-| All zeros, and the thing is stuck  | Nothing is due. Look at the record's own `next_attempt_at`           |
+| You see                            | It means                                                                                 |
+| ---------------------------------- | ---------------------------------------------------------------------------------------- |
+| `503 CRON_NOT_CONFIGURED`          | The deployment has no `CRON_SECRET`. Nothing scheduled can run                           |
+| `401`                              | The secret you sent is not the deployment's                                              |
+| `stopped: true`                    | The emergency stop is on. See step 2                                                     |
+| `outOfTime: true`, again and again | There is more work than a run can do. Call the tick a few more times                     |
+| `retried` above zero               | A handler failed and will be tried again. See "Read the failures"                        |
+| `dead` above zero                  | An event used its last attempt. See step 3                                               |
+| A sweeper with `status: failed`    | It threw. Search the log for `work.sweeper.failed` and its name                          |
+| `stuck` above zero                 | A record needs a person: past its deadline, or parked. See step 3                        |
+| All zeros, and the thing is stuck  | Look for a dead event of the record: `outbox.dead` counts only the run's own. See step 3 |
 
 ### Read the queue
+
+An event that died in an earlier run is not in the `dead` count of a
+later one. The run's `stuck` counts the transfers and conversions
+behind it, but an order left `created` behind a dead `order.created`
+event is not counted anywhere. To list every dead event, whatever run
+it died in:
+
+```sql
+SELECT event_id, type, aggregate_type, aggregate_id, attempts, last_error
+  FROM outbox_events
+ WHERE status = 'dead'
+ ORDER BY id;
+```
 
 ```sql
 -- How much is waiting, and in what state
@@ -242,14 +255,28 @@ deadline.
 
 An order is also counted under `stuck` once it is two days old and
 still open, with or without a dead event: the broker should have said
-something final long before, so the sweeper stops asking. Ask the
-broker where it stands, then end the order through a cancel, or have
-an engineer post what the broker reports.
+something final long before, so the sweeper stops asking. No operator
+can cancel an order in v0.4, because there is no staff screen for it.
+An engineer ends it with a script: ask the broker where the order
+stands, then call `applyBrokerOrder` (`src/server/orders/progress.ts`)
+inside `withTx`, after locking the order with `lockOrder`, with the
+broker's report. It posts the fills and the release of what is left,
+and moves the order to its end. Run it as `requeue.ts` is run.
+
+An order left `created` behind a dead `order.created` event is not
+counted: no sweeper looks at an order before the broker has it, and
+its money stays locked. The dead event shows in the counts of the run
+it died in and in the queue. Requeue it as above, and the order goes on
+from where it stopped.
 
 A conversion left `locked` behind a dead `conversion.created` event is
-not counted: no sweeper looks at a conversion before the issuer has
-it. The dead event shows in the counts and in the queue. Requeue it as
-above, and the conversion goes on from where it stopped.
+not counted either, for the same reason. Requeue it as above, and the
+conversion goes on from where it stopped. A conversion that is
+`submitted` is counted under `stuck` when its poll is held back by a
+dead event, and once it is a day old, when polling stops. Ask the
+issuer where it stands, then fix the cause and set the conversion's
+`created_at` back to now so that polling takes it up again, or have an
+engineer end it.
 
 For transfers, `transfers.status_checks` counts as stuck every transfer
 with a dead event that background work would otherwise move:
@@ -258,10 +285,18 @@ with a dead event that background work would otherwise move:
 - a held withdrawal whose decision event died. The customer sees it in
   review, its money stays locked, and nothing times out: the hold was
   decided, and the transfer waits for that event,
-- a settled bank transfer that is still watched for a return. Its
-  checks stop with the dead event, and a return the bank sends
+- a settled bank transfer behind a dead event, also when the dead
+  event is the last check of the window and no later check is queued.
+  Its checks stop with the dead event, and a return the bank sends
   meanwhile is not booked: the money stays in the customer's available
   balance until the event is requeued.
+- a settled bank transfer whose status answers cannot be read
+  (`failure_reason = 'STATUS_UNREADABLE'`). The watch for a return goes
+  on, also after the window, and each run counts it. Look at the
+  audit row and the log for the error, fix the cause (a bad provider
+  setting, an adapter bug) and the next readable answer clears it. A
+  return the bank sent in the meantime is booked then.
+- every parked transfer, see below.
 
 ```sql
 -- The transfers a dead event holds back
@@ -272,6 +307,77 @@ SELECT t.id, t.kind, t.state, t.completed_at, e.event_id, e.type
  WHERE e.status = 'dead'
  ORDER BY t.created_at;
 ```
+
+### A parked transfer
+
+A transfer is parked, with its money still locked, after an hour or two
+of any provider outage (`PROVIDER_RETRIES_EXHAUSTED`), after 40 status
+checks without a final answer (`STATUS_CHECKS_EXHAUSTED`), on an answer
+that cannot be read (`STATUS_UNREADABLE`), on a late return the
+customer cannot cover (`LATE_RETURN_UNCOVERED`), and when a held
+withdrawal is cleared for a customer who is no longer active or has
+lost the customer role (`CUSTOMER_NOT_PAYABLE`). Nothing moves it but a
+person. Every run counts each parked transfer under `stuck`.
+
+```sql
+-- Parked transfers, with why and from where
+SELECT id, kind, rail, amount, parked_from, failure_reason, updated_at
+  FROM transfers
+ WHERE state = 'parked'
+ ORDER BY updated_at;
+
+-- When and why each was parked, and what was said
+SELECT at, entity_id, after
+  FROM audit_log
+ WHERE action = 'transfers.transfer.parked'
+ ORDER BY id DESC
+ LIMIT 50;
+```
+
+Find out first what happened at the provider. Then move it with
+`unparkTransfer`, which locks the move, writes the transition and an
+audit row at high severity (`transfers.transfer.unparked`):
+
+```ts
+// unpark.ts, next to the other scripts. Not committed.
+import './load-env'
+
+import { closeDb, getDb, withTx } from '~server/db/client'
+import { lockTransfer, unparkTransfer } from '~server/transfers/moves'
+
+async function main() {
+  try {
+    await withTx(getDb(), async (tx) => {
+      const transfer = await lockTransfer(tx, '<transfer id>')
+      if (!transfer) throw new Error('There is no such transfer.')
+      await unparkTransfer(tx, transfer, {
+        // Where to: the state it was parked from (to carry on), or an end
+        // from the table in docs/flows/withdrawal.md and deposit.md
+        to: 'failed',
+        actor: { type: 'operator', id: '<your user id>' },
+        reason: 'PROVIDER_FAILED', // for an end; leave out to carry on
+        now: new Date(),
+      })
+    })
+    console.log('Moved.')
+  } finally {
+    await closeDb()
+  }
+}
+
+main().catch((error) => {
+  console.error(error)
+  process.exitCode = 1
+})
+```
+
+```bash
+pnpm exec tsx --conditions=react-server scripts/unpark.ts
+```
+
+A move that the table does not allow throws and writes nothing. Back to
+`parked_from` carries on where it stopped. `settled` is for money that
+did move, and `failed` or `returned` give the money back.
 
 Handlers are written to be run again: database effects commit with the
 event, and a provider call carries a key made from the record and the

@@ -44,13 +44,17 @@ export async function createTestCustomer(
 ): Promise<Customer> {
   count += 1
   const userId = options.userId ?? `test_customer_${count}_${Date.now()}`
-  const opened = await withTx(t.db, (tx) => openCustomer(tx, userId))
-  if (options.role ?? true) {
-    await t.db
-      .insert(userRoles)
-      .values({ userId, role: 'customer', grantedBy: 'test' })
-      .onConflictDoNothing()
-  }
+  const opened = await withTx(t.db, async (tx) => {
+    // A customer holds the customer role, as one made through setRoles
+    // does. role: false makes a record without it.
+    if (options.role ?? true) {
+      await tx
+        .insert(userRoles)
+        .values({ userId, role: 'customer', grantedBy: 'test' })
+        .onConflictDoNothing()
+    }
+    return openCustomer(tx, userId)
+  })
   const [customer] = await t.db
     .update(customers)
     .set({

@@ -5,6 +5,7 @@ import {
   conversionDisplayState,
   conversionReasonCopy,
   describeConversionMove,
+  isConversionFinal,
 } from '~domain/conversions/conversion'
 import { acusdFor } from '~domain/ledger/templates'
 import { ASSETS } from '~domain/money/assets'
@@ -40,13 +41,16 @@ export function conversionView(conversion: Conversion) {
 
 /** The moves of a conversion, in words for the customer. */
 export function conversionTimeline(
-  conversion: Pick<Conversion, 'direction'>,
+  conversion: Pick<Conversion, 'direction' | 'state'>,
   transitions: readonly StateTransition[]
 ): TimelineEntry[] {
   const entries = toTimeline(transitions, (transition) =>
     describeConversionMove(
       { toState: transition.toState, reason: transition.reason },
-      conversion
+      {
+        direction: conversion.direction,
+        ended: isConversionFinal(conversion.state),
+      }
     )
   )
   return entries.map((entry, index) =>

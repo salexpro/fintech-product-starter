@@ -1719,7 +1719,7 @@
             }
           },
           "403": {
-            "description": "`CROSS_SITE_REQUEST`: A browser sent this write from another site.\n\n`CUSTOMER_REQUIRED`: The signed-in user has no customer record, as with a member of staff.\n\n`ACCOUNT_CLOSED`: This account is closed.\n\n`ACCOUNT_RESTRICTED`: Your account is restricted for now. Contact support to learn more.\n\n`IDENTITY_NOT_VERIFIED`: Verify your identity first. Until then you cannot move money.",
+            "description": "`CROSS_SITE_REQUEST`: A browser sent this write from another site.\n\n`CUSTOMER_REQUIRED`: The signed-in user has no customer record, as with a member of staff.\n\n`ACCOUNT_CLOSED`: This account is closed.\n\n`ACCOUNT_RESTRICTED`: Your account is restricted for now. Contact support to learn more.\n\n`IDENTITY_NOT_VERIFIED`: Verify your identity first. Until then you cannot move money.\n\n`IDENTITY_DECLINED`: We could not verify you and cannot take a new application. Contact support.",
             "content": {
               "application/problem+json": {
                 "schema": {
@@ -2302,7 +2302,7 @@
             }
           },
           "403": {
-            "description": "`CROSS_SITE_REQUEST`: A browser sent this write from another site.\n\n`CUSTOMER_REQUIRED`: The signed-in user has no customer record, as with a member of staff.\n\n`ACCOUNT_CLOSED`: This account is closed.\n\n`ACCOUNT_RESTRICTED`: Your account is restricted for now. Contact support to learn more.\n\n`IDENTITY_NOT_VERIFIED`: Verify your identity first. Until then you cannot move money.",
+            "description": "`CROSS_SITE_REQUEST`: A browser sent this write from another site.\n\n`CUSTOMER_REQUIRED`: The signed-in user has no customer record, as with a member of staff.\n\n`ACCOUNT_CLOSED`: This account is closed.\n\n`ACCOUNT_RESTRICTED`: Your account is restricted for now. Contact support to learn more.\n\n`IDENTITY_NOT_VERIFIED`: Verify your identity first. Until then you cannot move money.\n\n`IDENTITY_DECLINED`: We could not verify you and cannot take a new application. Contact support.",
             "content": {
               "application/problem+json": {
                 "schema": {
@@ -2811,7 +2811,7 @@
             }
           },
           "403": {
-            "description": "`CROSS_SITE_REQUEST`: A browser sent this write from another site.\n\n`CUSTOMER_REQUIRED`: This is for customers, and your sign-in has no customer account.\n\n`ACCOUNT_CLOSED`: This account is closed.\n\n`ACCOUNT_RESTRICTED`: Your account is restricted for now. Contact support to learn more.\n\n`IDENTITY_NOT_VERIFIED`: Verify your identity first. Until then you cannot move money.",
+            "description": "`CROSS_SITE_REQUEST`: A browser sent this write from another site.\n\n`CUSTOMER_REQUIRED`: This is for customers, and your sign-in has no customer account.\n\n`ACCOUNT_CLOSED`: This account is closed.\n\n`ACCOUNT_RESTRICTED`: Your account is restricted for now. Contact support to learn more.\n\n`IDENTITY_NOT_VERIFIED`: Verify your identity first. Until then you cannot move money.\n\n`IDENTITY_DECLINED`: We could not verify you and cannot take a new application. Contact support.",
             "content": {
               "application/problem+json": {
                 "schema": {
@@ -3005,7 +3005,7 @@
             }
           },
           "403": {
-            "description": "`CROSS_SITE_REQUEST`: A browser sent this write from another site.\n\n`STEP_UP_REQUIRED`: There is no usable step-up grant. Verify for `scope`, then send the request again with the same key.\n\n`CUSTOMER_REQUIRED`: This is for customers, and your sign-in has no customer account.\n\n`ACCOUNT_CLOSED`: This account is closed.\n\n`ACCOUNT_RESTRICTED`: Your account is restricted for now. Contact support to learn more.\n\n`IDENTITY_NOT_VERIFIED`: Verify your identity first. Until then you cannot move money.\n\n`SECOND_FACTOR_REQUIRED`: Set up an authenticator app first. Sending money out needs a code from it.",
+            "description": "`CROSS_SITE_REQUEST`: A browser sent this write from another site.\n\n`STEP_UP_REQUIRED`: There is no usable step-up grant. Verify for `scope`, then send the request again with the same key.\n\n`CUSTOMER_REQUIRED`: This is for customers, and your sign-in has no customer account.\n\n`ACCOUNT_CLOSED`: This account is closed.\n\n`ACCOUNT_RESTRICTED`: Your account is restricted for now. Contact support to learn more.\n\n`IDENTITY_NOT_VERIFIED`: Verify your identity first. Until then you cannot move money.\n\n`IDENTITY_DECLINED`: We could not verify you and cannot take a new application. Contact support.\n\n`SECOND_FACTOR_REQUIRED`: Set up an authenticator app first. Sending money out needs a code from it.",
             "content": {
               "application/problem+json": {
                 "schema": {
@@ -3522,7 +3522,7 @@
             }
           },
           "403": {
-            "description": "`CROSS_SITE_REQUEST`: A browser sent this write from another site.\n\n`STEP_UP_REQUIRED`: There is no usable step-up grant. Verify for `scope`, then send the request again with the same key.\n\n`CUSTOMER_REQUIRED`: This is for customers, and your sign-in has no customer account.\n\n`ACCOUNT_CLOSED`: This account is closed.\n\n`ACCOUNT_RESTRICTED`: Your account is restricted for now. Contact support to learn more.\n\n`IDENTITY_NOT_VERIFIED`: Verify your identity first. Until then you cannot move money.\n\n`SECOND_FACTOR_REQUIRED`: Set up an authenticator app first. Sending money out needs a code from it.",
+            "description": "`CROSS_SITE_REQUEST`: A browser sent this write from another site.\n\n`STEP_UP_REQUIRED`: There is no usable step-up grant. Verify for `scope`, then send the request again with the same key.\n\n`CUSTOMER_REQUIRED`: This is for customers, and your sign-in has no customer account.\n\n`ACCOUNT_CLOSED`: This account is closed.\n\n`ACCOUNT_RESTRICTED`: Your account is restricted for now. Contact support to learn more.\n\n`IDENTITY_NOT_VERIFIED`: Verify your identity first. Until then you cannot move money.\n\n`IDENTITY_DECLINED`: We could not verify you and cannot take a new application. Contact support.\n\n`SECOND_FACTOR_REQUIRED`: Set up an authenticator app first. Sending money out needs a code from it.",
             "content": {
               "application/problem+json": {
                 "schema": {
@@ -5627,6 +5627,7 @@
               "ACCOUNT_CLOSED",
               "ACCOUNT_RESTRICTED",
               "IDENTITY_NOT_VERIFIED",
+              "IDENTITY_DECLINED",
               "SECOND_FACTOR_REQUIRED",
               "CUSTOMER_CLOSED",
               "ROLE_CHANGE_OWN_ADMIN",
@@ -5784,6 +5785,7 @@
           "ACCOUNT_CLOSED",
           "ACCOUNT_RESTRICTED",
           "IDENTITY_NOT_VERIFIED",
+          "IDENTITY_DECLINED",
           "SECOND_FACTOR_REQUIRED"
         ],
         "description": "Why an action is not open to the caller. The same code is the `code` of the 403 a write answers with."

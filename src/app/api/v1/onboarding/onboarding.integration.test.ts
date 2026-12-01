@@ -589,6 +589,22 @@ describe('the sandbox check', () => {
     await h.until(sam, 'approved')
   })
 
+  it('has the application asked about the pick at once, and not at the next turn of the sweep', async () => {
+    const sam = await h.customer()
+    const { application } = await h.submit(sam)
+    await h.pick(sam, 'approve')
+
+    // Two runs (the sweep queues the question, the next asks it), with
+    // no time passing: the page no longer offers to finish a finished check
+    await h.work()
+    await h.work()
+    const view = await h.view(sam)
+    expect(view.application?.state).toBe('checking')
+    expect(view.application?.checkUrl).toBeNull()
+    expect(application!.id).toBe(view.application!.id)
+    await h.until(sam, 'approved')
+  })
+
   it('records who picked what', async () => {
     const sam = await h.customer()
     const { application } = await h.submit(sam)

@@ -22,7 +22,7 @@ export const buttonVariants = cva(
         secondary:
           'bg-brand-subtle text-brand-fg hover:shadow-[inset_0_0_0_100vmax_var(--color-surface-hover)]',
         outline:
-          'border border-border-strong bg-surface text-fg hover:bg-surface-hover',
+          'border border-border-strong bg-surface text-fg hover:bg-surface-hover disabled:border-border disabled:text-fg-disabled',
         ghost: 'text-fg hover:bg-surface-hover',
         danger: 'bg-danger-100 text-fg-on-danger hover:bg-danger-100/90',
         link: 'h-auto! px-0! text-brand-fg underline-offset-4 hover:underline',

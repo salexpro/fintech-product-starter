@@ -1118,7 +1118,12 @@ describe('the end of polling', () => {
     const sentAt = clock
     await work()
     await advance(DELAY_SECONDS + 5)
-    expect((await show(who, order.id)).order.state).toBe('partially_filled')
+    const open = await show(who, order.id)
+    expect(open.order.state).toBe('partially_filled')
+    // While it is open, it says when the rest is cancelled
+    expect(open.timeline.at(-1)?.description).toMatch(
+      /cancelled after 15 minutes/
+    )
 
     // Still open at 14 minutes
     await advance(14 * 60 - DELAY_SECONDS - 5)
@@ -1135,6 +1140,12 @@ describe('the end of polling', () => {
       filledQuantity: '1.385000',
       cancelRequested: false,
     })
+    // Once it ended, the earlier steps are no longer told as open
+    const partly = done.timeline.find(
+      (entry) => entry.title === 'Partly filled'
+    )
+    expect(partly?.description).not.toMatch(/still open|cancelled after/)
+    expect(partly?.tone).toBe('done')
     const cost = orderNotional('buy', {
       symbol: 'ORBT',
       quantity: 1_385_000n,

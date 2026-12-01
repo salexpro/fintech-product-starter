@@ -10,6 +10,7 @@ import {
   vi,
 } from 'vitest'
 
+import { CONVERSION_POLLING_MAX_AGE_MS } from '~domain/conversions/conversion'
 import { PLATFORM_ACCOUNTS } from '~domain/ledger/accounts'
 import { ASSETS } from '~domain/money/assets'
 import { rescale } from '~domain/money/decimal'
@@ -30,6 +31,7 @@ import type { RouteContext } from '~server/http/define-route'
 import { setRouteRuntime } from '~server/http/runtime'
 import { balanceOf, customerBalances } from '~server/ledger/balances'
 import { health } from '~server/ledger/health'
+import { CONVERSION_SWEEPER } from '~server/conversions/events'
 import { submitConversion } from '~server/conversions/progress'
 import { withTx } from '~server/db/client'
 import type { OutboxEvent } from '~server/outbox/handlers'
@@ -720,9 +722,10 @@ describe('a poll that died', () => {
       .where(eq(outboxEvents.eventId, poll.eventId))
 
     // Thirty sweeps later there is still one poll, the dead one
+    let last = await work()
     for (let sweep = 0; sweep < 30; sweep += 1) {
       clock = new Date(clock.getTime() + 60_000)
-      await work()
+      last = await work()
     }
     expect(
       (await eventsOf()).map((event) => [event.type, event.status])
@@ -730,12 +733,71 @@ describe('a poll that died', () => {
       ['conversion.created', 'done'],
       ['conversion.poll', 'dead'],
     ])
+    // The conversion it holds back is counted, as the other sweepers do
+    expect(
+      last.sweepers.find((sweeper) => sweeper.name === CONVERSION_SWEEPER)
+    ).toMatchObject({ stuck: 1 })
 
     down = false
     await requeueDead(t.db, {
       eventId: poll.eventId,
       actor: { type: 'operator', id: 'op_morgan' },
     })
+    await advance(DELAY_SECONDS)
+    expect((await show(who, conversion.id)).conversion.state).toBe('confirmed')
+  })
+})
+
+describe('an issuer that never finishes', () => {
+  it('is asked about no longer than the maximum age, and counted as stuck from then on', async () => {
+    const real = mockIssuer()
+    issuerProvider.override({
+      ...real,
+      status: async (ref) => ({ ref, status: 'pending', reason: null }),
+    })
+    const who = await holder(100_00n)
+    const conversion = await converted(who, { direction: 'mint', amount: '30' })
+    await work()
+    await advance(5)
+
+    const pollsOf = async () =>
+      (
+        await t.db
+          .select({ id: outboxEvents.id })
+          .from(outboxEvents)
+          .where(
+            and(
+              eq(outboxEvents.aggregateId, conversion.id),
+              eq(outboxEvents.type, 'conversion.poll')
+            )
+          )
+      ).length
+    expect(await pollsOf()).toBeGreaterThan(0)
+    expect(
+      (await work()).sweepers.find((each) => each.name === CONVERSION_SWEEPER)
+    ).toMatchObject({ stuck: 0 })
+
+    // Past the age no more polls are queued, and every run counts it
+    clock = new Date(clock.getTime() + CONVERSION_POLLING_MAX_AGE_MS + 60_000)
+    await work()
+    await work()
+    const polls = await pollsOf()
+    for (let run = 0; run < 5; run += 1) {
+      clock = new Date(clock.getTime() + 60_000)
+      const result = await work()
+      expect(
+        result.sweepers.find((each) => each.name === CONVERSION_SWEEPER)
+      ).toMatchObject({ stuck: 1 })
+    }
+    expect(await pollsOf()).toBe(polls)
+
+    // A person fixes what the issuer lacked: it confirms, and the age
+    // is counted from now, so that polling picks the conversion up again
+    issuerProvider.override(real)
+    await t.db
+      .update(conversions)
+      .set({ createdAt: clock, nextAttemptAt: clock })
+      .where(eq(conversions.id, conversion.id))
     await advance(DELAY_SECONDS)
     expect((await show(who, conversion.id)).conversion.state).toBe('confirmed')
   })

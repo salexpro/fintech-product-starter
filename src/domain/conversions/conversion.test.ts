@@ -121,6 +121,22 @@ describe('what a customer is told', () => {
     ).toBe('current')
   })
 
+  it('speaks of a sending in the past once the conversion ended', () => {
+    for (const direction of CONVERSION_DIRECTIONS) {
+      const live = describeConversionMove(
+        { toState: 'submitted', reason: null },
+        { direction }
+      )
+      expect(live?.description).toMatch(/on its way|being taken/)
+      const ended = describeConversionMove(
+        { toState: 'submitted', reason: null },
+        { direction, ended: true }
+      )
+      expect(ended?.title).toBe('Sent to the issuer')
+      expect(ended?.description).not.toMatch(/on its way|being taken|pending/)
+    }
+  })
+
   it('puts a reason in words, and says the money is back', () => {
     const failed = describeConversionMove(
       { toState: 'failed', reason: CONVERSION_REASONS.chain_failed },

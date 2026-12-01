@@ -8,6 +8,7 @@ import {
   buyReleased,
   sellFilled,
   sellReleased,
+  tradeSettled,
 } from '~domain/ledger/templates'
 import { fillAmountFor, type PricedFill } from '~domain/orders/fills'
 import {
@@ -214,6 +215,11 @@ export async function applyBrokerOrder(
     // A buy fill takes its dollars from the lock, and the database
     // refuses one that would take more than is there
     await post(tx, side === 'buy' ? buyFilled(input) : sellFilled(input))
+    // The mock broker settles each fill at once. A real one settles in a
+    // batch later, and its adapter posts this when the report arrives.
+    if (amount > 0n) {
+      await post(tx, tradeSettled({ fillId: row.id, side, amount }))
+    }
     filledQuantity += fill.quantity
     filledAmount += amount
     newFills += 1

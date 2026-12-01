@@ -48,6 +48,8 @@ export const INELIGIBLE_REASONS = [
   'ACCOUNT_RESTRICTED',
   /** The identity checks have not passed yet. */
   'IDENTITY_NOT_VERIFIED',
+  /** The identity application was declined for good. Only support can help. */
+  'IDENTITY_DECLINED',
   /** Sending money out needs a second factor, and there is none set up. */
   'SECOND_FACTOR_REQUIRED',
 ] as const
@@ -72,6 +74,11 @@ export interface EligibilityFacts {
   customer: CustomerFacts | null
   /** Whether the user has a second factor set up. */
   secondFactor: boolean
+  /**
+   * Whether the latest identity application was declined for good, so
+   * that no new one is taken. Leave it out when it was not.
+   */
+  identityDeclined?: boolean
 }
 
 const refuse = (reason: IneligibleReason): Capability => ({
@@ -88,7 +95,8 @@ const refuse = (reason: IneligibleReason): Capability => ({
  * 2. A closed account: nothing.
  * 3. A restricted account: nothing.
  * 4. Identity not verified: nothing. A new customer can look around
- *    and cannot move money.
+ *    and cannot move money. One declined for good is told so, and
+ *    pointed to support, instead of being asked to verify.
  * 5. Withdrawing needs a second factor set up. Every withdrawal asks
  *    for a fresh code (step-up), and someone without a factor could
  *    never give one, so they are told here instead of at the last step.
@@ -101,7 +109,11 @@ export function capabilityFor(
   if (customer === null) return refuse(CUSTOMER_ERROR_CODES.required)
   if (customer.status === 'closed') return refuse('ACCOUNT_CLOSED')
   if (customer.status === 'restricted') return refuse('ACCOUNT_RESTRICTED')
-  if (!isVerified(customer)) return refuse('IDENTITY_NOT_VERIFIED')
+  if (!isVerified(customer)) {
+    return refuse(
+      facts.identityDeclined ? 'IDENTITY_DECLINED' : 'IDENTITY_NOT_VERIFIED'
+    )
+  }
   if (action === 'withdraw' && !facts.secondFactor) {
     return refuse('SECOND_FACTOR_REQUIRED')
   }
@@ -128,6 +140,8 @@ export const INELIGIBLE_REASON_COPY: Record<IneligibleReason, string> = {
     'Your account is restricted for now. Contact support to learn more.',
   IDENTITY_NOT_VERIFIED:
     'Verify your identity first. Until then you cannot move money.',
+  IDENTITY_DECLINED:
+    'We could not verify you and cannot take a new application. Contact support.',
   SECOND_FACTOR_REQUIRED:
     'Set up an authenticator app first. Sending money out needs a code from it.',
 }

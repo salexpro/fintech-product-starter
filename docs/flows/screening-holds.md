@@ -284,16 +284,19 @@ decision, one event.
 not the provider, not who decided. Naming a rule or a list would tell
 someone who is being looked at what to change next time.
 
-`holdCustomerCopy(reason)` in `src/domain/compliance/hold-copy.ts`
-answers with the same text for every reason, and for a reason it does
-not know:
+The transfers screen shows `IN_REVIEW_COPY` from
+`src/domain/transfers/display.ts` under a held withdrawal, for every
+reason:
 
-> **In review**. We are reviewing this request. Most reviews are done
-> within one business day, and you do not need to do anything.
+> We are looking at this transfer. You do not need to do anything now.
+> We will contact you if we need something from you.
 
-A test fails if one reason's text differs from the others, or if it
-uses a word that hints at a cause. The transfers flow shows this text
-on a held withdrawal.
+A test in `display.test.ts` fails if the text names a cause. A flow that
+wants a text of its own can use `holdCustomerCopy(reason)` in
+`src/domain/compliance/hold-copy.ts`. It answers with the same words
+for every reason, and for a reason it does not know, and a test fails
+if one reason's text differs or hints at a cause. No screen uses it
+yet.
 
 What stays in ops: the reason code and its meaning, the provider's
 reference and details, the masked counterparty, who decided and the

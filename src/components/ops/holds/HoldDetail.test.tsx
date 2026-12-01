@@ -232,6 +232,24 @@ describe('HoldDetail: the snapshot', () => {
   })
 })
 
+describe('HoldDetail: what the provider said', () => {
+  it('shows nested details as labelled rows, never as raw JSON', () => {
+    renderDetail({
+      ...openHold,
+      details: {
+        provider: { matched: 'counterparty', listedAs: 'Entry C' },
+        limit: '10000.00',
+      },
+    })
+    expect(screen.getByText('Provider matched')).toBeVisible()
+    expect(screen.getByText('counterparty')).toBeVisible()
+    expect(screen.getByText('Provider listed as')).toBeVisible()
+    expect(screen.getByText('Entry C')).toBeVisible()
+    expect(screen.getByText('Limit')).toBeVisible()
+    expect(document.body.textContent).not.toMatch(/[{}"]/)
+  })
+})
+
 describe('HoldDetail: at phone width', () => {
   // The test DOM has no layout, so this checks the classes that keep a
   // 320 px screen from scrolling sideways. The page was 412 px wide.
@@ -263,7 +281,7 @@ describe('HoldDetail: at phone width', () => {
       'break-all'
     )
     for (const value of [
-      JSON.stringify(listedAs),
+      'Demo watch list, entry C',
       'Address on chain 0xbad0...0001',
       'jordan.lee@example.org',
     ]) {
@@ -477,7 +495,9 @@ describe('HoldDetail: two clicks in one frame', () => {
     button.click()
 
     expect(
-      await screen.findByText('Released. The movement goes ahead.')
+      await screen.findByText(
+        'Released. The transfer goes on to its next step.'
+      )
     ).toBeVisible()
     expect(sent()).toEqual([`POST /api/ops/v1/holds/${HOLD_ID}/release`])
   })
@@ -516,12 +536,14 @@ describe('HoldDetail: what a person hears, and where focus goes', () => {
 
     await waitFor(() =>
       expect(liveRegion()).toHaveTextContent(
-        'Released. The movement goes ahead.'
+        'Released. The transfer goes on to its next step.'
       )
     )
     // Release is closed now, so focus goes where the person can go on
     await waitFor(() => expect(heading()).toHaveFocus())
-    expect(screen.getByText('Released. The movement goes ahead.')).toBeVisible()
+    expect(
+      screen.getByText('Released. The transfer goes on to its next step.')
+    ).toBeVisible()
     // The notice on the page is not a status of its own, mounted with
     // its words: the region that was there all along says them
     expect(screen.getAllByRole('status')).toEqual([liveRegion()])

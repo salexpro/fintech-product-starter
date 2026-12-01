@@ -1,4 +1,4 @@
-import { and, eq, lt } from 'drizzle-orm'
+import { and, eq, inArray, lt, ne } from 'drizzle-orm'
 import { afterAll, afterEach, beforeAll, describe, expect, it } from 'vitest'
 
 import type { Role } from '~domain/authz/roles'
@@ -7,11 +7,22 @@ import type { components } from '~lib/api/schema.gen'
 import { setRoles } from '~server/authz/roles'
 import { customerOfUser } from '~server/customers'
 import { withTx } from '~server/db/client'
-import { customers, ledgerBalances, outboxEvents } from '~server/db/schema'
+import {
+  customers,
+  ledgerAccounts,
+  ledgerBalances,
+  outboxEvents,
+} from '~server/db/schema'
 import { contracts } from '~server/http/contracts'
 import type { RouteContext } from '~server/http/define-route'
 import { setRouteRuntime } from '~server/http/runtime'
 import { customerBalances, health } from '~server/ledger'
+import {
+  brokerProvider,
+  type BrokerFill,
+  type BrokerOrderStatus,
+  type BrokerPort,
+} from '~server/providers/broker'
 import { WATCHED_COUNTERPARTIES } from '~server/providers/screening/mock'
 import { coolOffHours } from '~server/transfers/destinations'
 import { runBackgroundWork } from '~server/work/run'
@@ -37,6 +48,8 @@ import { POST as addDestination } from './v1/destinations/route'
 import { GET as getOnboarding } from './v1/onboarding/route'
 import { POST as chooseSandboxOutcome } from './v1/onboarding/sandbox/[reference]/route'
 import { POST as submitOnboarding } from './v1/onboarding/submit/route'
+import { GET as getOrder } from './v1/orders/[orderId]/route'
+import { POST as placeOrder } from './v1/orders/route'
 import { POST as verifyStepUp } from './v1/step-up/verify/route'
 import { GET as getTransfer } from './v1/transfers/[transferId]/route'
 import { POST as createWithdrawal } from './v1/withdrawals/route'
@@ -67,6 +80,8 @@ const handlers: Record<string, Handler> = {
   addDestination,
   createWithdrawal,
   getTransfer,
+  placeOrder,
+  getOrder,
   listHolds,
   getHold,
   releaseHold,
@@ -91,6 +106,7 @@ beforeAll(async () => {
 })
 
 afterAll(async () => {
+  brokerProvider.override(undefined)
   setRouteRuntime(undefined)
   await t.close()
 })
@@ -241,12 +257,8 @@ const WATCHED_ADDRESS = WATCHED_COUNTERPARTIES.find(
   (entry) => entry.kind === 'chain_address'
 )!.reference
 
-/**
- * A customer verified through onboarding, with 500 dollars deposited,
- * 200 of them turned into ACUSD, and an address on the mock's watch
- * list past its cool-off.
- */
-async function fundedCustomer() {
+/** A customer verified through onboarding, with nothing in the account. */
+async function verifiedCustomer() {
   const who = await person(['customer'])
   const customerId = (await customerOfUser(t.db, who.id))!.id
 
@@ -272,19 +284,35 @@ async function fundedCustomer() {
     .from(customers)
     .where(eq(customers.id, customerId))
   expect(record.verifiedAt).not.toBeNull()
+  return { who, customerId }
+}
 
+/** Dollars in from a linked account, settled. */
+async function depositOf(who: Person, customerId: string, amount: string) {
+  const before = (await holding(customerId, 'USD')).available
   // Dollars in, from a linked account
   const { transfer: deposit } = await expectCall<{ transfer: WireTransfer }>(
     201,
     'createDeposit',
     who,
-    { body: { amount: '500.00', fundingSourceId: 'fs_demo_checking' } }
+    { body: { amount, fundingSourceId: 'fs_demo_checking' } }
   )
   await until(
     () => transferOf(who, deposit.id),
     (transfer) => transfer.state === 'completed',
     'The deposit'
   )
+  expect((await holding(customerId, 'USD')).available).toBeGreaterThan(before)
+}
+
+/**
+ * A customer verified through onboarding, with 500 dollars deposited,
+ * 200 of them turned into ACUSD, and an address on the mock's watch
+ * list past its cool-off.
+ */
+async function fundedCustomer() {
+  const { who, customerId } = await verifiedCustomer()
+  await depositOf(who, customerId, '500.00')
   expect(await holding(customerId, 'USD')).toEqual({
     available: 500_00n,
     pending: 0n,
@@ -395,6 +423,126 @@ async function holdOf(reviewer: Person, transferId: string): Promise<Hold> {
   return hold
 }
 
+const SHARE = 1_000_000n
+
+/** A broker that answers every order with one fill at a set price. */
+function fillingBroker(price: bigint): BrokerPort {
+  const report = (ref: string, status: BrokerOrderStatus) => ({
+    ref,
+    status,
+    fills: [
+      {
+        fillId: `fill-${ref}`,
+        quantity: SHARE,
+        price,
+        executedAt: new Date(clock.getTime() - 1000),
+      } satisfies BrokerFill,
+    ],
+    reason: null,
+  })
+  return {
+    placeOrder: async ({ orderId }) => ({ ref: `scripted:${orderId}` }),
+    getOrder: async (ref) => report(ref, 'filled'),
+    cancelOrder: async ({ ref }) => report(ref, 'cancelled'),
+  }
+}
+
+type WireOrder = components['schemas']['Order']
+
+/** Places a limit order for one ACME and waits for it to fill. */
+async function tradeOne(who: Person, side: 'buy' | 'sell', price: string) {
+  const { order } = await expectCall<{ order: WireOrder }>(
+    201,
+    'placeOrder',
+    who,
+    {
+      body: {
+        symbol: 'ACME',
+        side,
+        type: 'limit',
+        quantity: '1',
+        limitPrice: price,
+      },
+    }
+  )
+  await until(
+    async () =>
+      (
+        await expectCall<{ order: WireOrder }>(200, 'getOrder', who, {
+          params: { orderId: order.id },
+        })
+      ).order,
+    (each) => each.state === 'filled',
+    'The fill'
+  )
+}
+
+/** Every customer's locked balance, in every asset, as a sum. */
+async function lockedAnywhere() {
+  const rows = await t.db
+    .select({ amount: ledgerBalances.amount })
+    .from(ledgerBalances)
+    .where(
+      and(
+        eq(ledgerBalances.accountKind, 'customer'),
+        eq(ledgerBalances.bucket, 'locked'),
+        ne(ledgerBalances.amount, 0n)
+      )
+    )
+  return rows
+}
+
+// First in the file on purpose: the bank starts empty, so a withdrawal that
+// only the trading gain covers meets the bank's floor if cash is not settled.
+describe('a gain from trading, across onboarding, deposits, orders and withdrawals', () => {
+  it('can be withdrawn: deposit 100, buy at 100, sell at 150, withdraw 150.00', async () => {
+    const { who, customerId } = await verifiedCustomer()
+    await depositOf(who, customerId, '100.00')
+
+    brokerProvider.override(fillingBroker(100_0000n))
+    await tradeOne(who, 'buy', '100.00')
+    brokerProvider.override(fillingBroker(150_0000n))
+    await tradeOne(who, 'sell', '150.00')
+    expect(await holding(customerId, 'USD')).toEqual({
+      available: 150_00n,
+      pending: 0n,
+      locked: 0n,
+    })
+
+    await verify(who, 'withdrawal:create')
+    const { transfer } = await expectCall<{ transfer: WireTransfer }>(
+      201,
+      'createWithdrawal',
+      who,
+      { body: { amount: '150.00', fundingSourceId: 'fs_demo_checking' } }
+    )
+    const done = await until(
+      () => transferOf(who, transfer.id),
+      (each) => each.final,
+      'The withdrawal'
+    )
+
+    expect(done).toMatchObject({ state: 'completed', failureCode: null })
+    expect(await holding(customerId, 'USD')).toEqual({
+      available: 0n,
+      pending: 0n,
+      locked: 0n,
+    })
+    expect(await lockedAnywhere()).toEqual([])
+    // Nothing is left owed between the platform and its broker or bank
+    const left = await t.db
+      .select({ amount: ledgerBalances.amount })
+      .from(ledgerBalances)
+      .innerJoin(
+        ledgerAccounts,
+        eq(ledgerAccounts.id, ledgerBalances.accountId)
+      )
+      .where(inArray(ledgerAccounts.code, ['plat:clearing', 'plat:bank']))
+    expect(left.every((row) => row.amount === 0n)).toBe(true)
+    // The afterEach check says the ledger is healthy
+  })
+})
+
 describe('a send of ACUSD to a watched address, across onboarding, transfers, conversion and holds', () => {
   it('waits for a reviewer, goes out once released with a fresh code, and settles', async () => {
     const funded = await fundedCustomer()
@@ -469,6 +617,12 @@ describe('a send of ACUSD to a watched address, across onboarding, transfers, co
     )
     // Told as a plain failure, with nothing about the watch list
     expect(failed).toMatchObject({ state: 'failed', final: true })
+    expect(failed.failureCode).toBe('NOT_COMPLETED')
+    // The customer's own label for the address is theirs to name
+    const told = JSON.stringify({ ...failed, destination: null })
+    expect(told).not.toMatch(
+      /reason|hold|provider|screening|watch|sanction|match/i
+    )
     expect(await decisionOf(transfer.id)).toMatchObject({
       status: 'done',
       payload: { holdId: hold.id, resolution: 'rejected' },

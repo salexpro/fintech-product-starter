@@ -1,3 +1,4 @@
+import { and, eq, like, sql } from 'drizzle-orm'
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 
 import type { Journal } from '~domain/ledger/journal'
@@ -20,12 +21,14 @@ import {
   sellFilled,
   sellLocked,
   sellReleased,
+  tradeSettled,
   withdrawalLocked,
   withdrawalSettled,
 } from '~domain/ledger/templates'
 import { getInstrument } from '~domain/money/assets'
 import { notional } from '~domain/money/notional'
 import { withTx } from '~server/db/client'
+import { ledgerAccounts, ledgerBalances } from '~server/db/schema'
 import { createTestCustomer } from '~test/setup/test-customer'
 import { createTestDb, type TestDb } from '~test/setup/test-db'
 
@@ -115,6 +118,48 @@ const ref = (prefix: string) => {
 
 const usd = (cents: bigint) => cents * PER_CENT
 
+type FillInput = Parameters<typeof buyFilled>[0]
+
+/**
+ * A fill and its cash settlement, which the mock broker does at once and
+ * the order flow posts in the same transaction. A fill of no cents has
+ * nothing to settle.
+ */
+const settlement = (side: 'buy' | 'sell') => (input: FillInput) =>
+  input.amount === 0n
+    ? []
+    : [tradeSettled({ fillId: input.fillId, side, amount: input.amount })]
+const settlementRevert = (side: 'buy' | 'sell') => (input: FillInput) =>
+  input.amount === 0n
+    ? []
+    : [
+        tradeSettled.revert({
+          fillId: input.fillId,
+          side,
+          amount: input.amount,
+        }),
+      ]
+
+const buyFill = Object.assign(
+  (input: FillInput) => [buyFilled(input), ...settlement('buy')(input)],
+  {
+    // The settlement is undone first, as it was posted last
+    revert: (input: FillInput) => [
+      ...settlementRevert('buy')(input),
+      buyFilled.revert(input),
+    ],
+  }
+)
+const sellFill = Object.assign(
+  (input: FillInput) => [sellFilled(input), ...settlement('sell')(input)],
+  {
+    revert: (input: FillInput) => [
+      ...settlementRevert('sell')(input),
+      sellFilled.revert(input),
+    ],
+  }
+)
+
 /** Dollars in, settled: where most walks start. */
 function deposited(customerId: string, cents: bigint): Step[] {
   const deposit = { transferId: ref('dep'), customerId, amount: cents }
@@ -190,7 +235,7 @@ function bought(customerId: string, owedDollars: bigint) {
         journals: [buyLocked(order)],
         owed: { dollars: owedDollars },
       },
-      { name: 'buy.filled', journals: [buyFilled(fill)], owed: after },
+      { name: 'buy.filled', journals: buyFill(fill), owed: after },
       {
         name: 'buy.released',
         journals: [buyReleased({ ...order, amount: order.amount - cost })],
@@ -487,7 +532,7 @@ const walks: Record<string, Walk> = {
       ...steps.slice(0, 2),
       {
         name: 'buy.filled.reverted',
-        journals: [buyFilled.revert(fill)],
+        journals: buyFill.revert(fill),
         owed: all,
       },
       {
@@ -527,7 +572,7 @@ const walks: Record<string, Walk> = {
       ...deposited(customerId, 50_000n),
       ...steps,
       { name: 'sell.locked', journals: [sellLocked(order)], owed: after },
-      { name: 'sell.filled', journals: [sellFilled(fill)], owed: sold },
+      { name: 'sell.filled', journals: sellFill(fill), owed: sold },
       {
         name: 'sell.released',
         journals: [sellReleased({ ...order, quantity: SHARE })],
@@ -570,7 +615,7 @@ const walks: Record<string, Walk> = {
       { name: 'sell.locked', journals: [sellLocked(broken)], owed: after },
       {
         name: 'sell.filled',
-        journals: [sellFilled(fill)],
+        journals: sellFill(fill),
         owed: {
           dollars: after.dollars + usd(proceeds),
           shares: { ACME: SHARE },
@@ -578,7 +623,7 @@ const walks: Record<string, Walk> = {
       },
       {
         name: 'sell.filled.reverted',
-        journals: [sellFilled.revert(fill)],
+        journals: sellFill.revert(fill),
         owed: after,
       },
       {
@@ -620,13 +665,13 @@ const walks: Record<string, Walk> = {
       { name: 'buy.locked', journals: [buyLocked(order)], owed: all },
       {
         name: 'buy.filled, first poll',
-        journals: [buyFilled(first)],
+        journals: buyFill(first),
         owed: { dollars: all.dollars - usd(cost), shares: { ACME: SHARE } },
       },
       {
         name: 'buy.filled and buy.released, last poll',
         journals: [
-          buyFilled(second),
+          ...buyFill(second),
           buyReleased({ ...order, amount: order.amount - 2n * cost }),
         ],
         owed: {
@@ -677,7 +722,7 @@ const walks: Record<string, Walk> = {
       {
         name: 'sell.filled and sell.released',
         journals: [
-          sellFilled(fill),
+          ...sellFill(fill),
           sellReleased({ ...order, quantity: SHARE }),
         ],
         owed: {
@@ -778,6 +823,34 @@ const walks: Record<string, Walk> = {
   },
 }
 
+/** Cents in every bucket of one account, in USD. */
+async function dollarsAt(code: string): Promise<bigint> {
+  const [row] = await t.db
+    .select({ total: sql<string>`coalesce(sum(${ledgerBalances.amount}), 0)` })
+    .from(ledgerBalances)
+    .innerJoin(ledgerAccounts, eq(ledgerAccounts.id, ledgerBalances.accountId))
+    .where(and(eq(ledgerAccounts.code, code), eq(ledgerBalances.asset, 'USD')))
+  return BigInt(row.total)
+}
+
+const bankCash = () => dollarsAt('plat:bank')
+
+/**
+ * What the platform owes in dollars: every customer's, in every bucket,
+ * and the reserve behind the stablecoin. With the broker settled, the
+ * bank's cash is exactly this, so a withdrawal is always covered.
+ */
+async function dollarsOwed(): Promise<bigint> {
+  const [customers] = await t.db
+    .select({ total: sql<string>`coalesce(sum(${ledgerBalances.amount}), 0)` })
+    .from(ledgerBalances)
+    .innerJoin(ledgerAccounts, eq(ledgerAccounts.id, ledgerBalances.accountId))
+    .where(
+      and(like(ledgerAccounts.code, 'cust:%'), eq(ledgerBalances.asset, 'USD'))
+    )
+  return BigInt(customers.total) + (await dollarsAt('plat:reserve'))
+}
+
 describe('every flow, through post()', () => {
   it.each(Object.entries(walks))(
     'never shows the customer less than they are owed: %s',
@@ -792,6 +865,14 @@ describe('every flow, through post()', () => {
       const owed = plan.at(-1)!.owed
       expect(end.dollars).toBe(owed.dollars)
       expect(end.shares).toEqual(owed.shares ?? {})
+
+      // Nothing is left locked, in any asset
+      for (const balance of await customerBalances(t.db, customer.id)) {
+        expect(balance.locked, `${balance.asset.code} locked`).toBe(0n)
+      }
+      // The broker is paid up, and the bank holds what is owed
+      expect(await dollarsAt('plat:clearing')).toBe(0n)
+      expect(await bankCash()).toBe(await dollarsOwed())
     }
   )
 

@@ -17,8 +17,13 @@ import { defineTemplate } from './template'
  * Fills book the dollars against plat:clearing, the running amount the
  * broker and the platform owe each other, and the shares against
  * plat:broker, where they are held.
+ *
+ * Cash settles apart from the fill (tradeSettled): the dollars move
+ * between plat:clearing and plat:bank when the broker settles, so
+ * plat:clearing holds the net owed in between.
  */
 const broker = PLATFORM_ACCOUNTS.broker.code
+const bank = PLATFORM_ACCOUNTS.bank.code
 const clearing = PLATFORM_ACCOUNTS.clearing.code
 
 export interface BuyLockInput {
@@ -153,4 +158,44 @@ export const sellReleased = defineTemplate(
       ],
     }
   }
+)
+
+export interface SettlementInput {
+  /** The fill whose cash settles. It is the journal's reference. */
+  fillId: string
+  side: 'buy' | 'sell'
+  /** Cents of the fill's cash. Above zero: a fill of no cents posts nothing. */
+  amount: bigint
+}
+
+/**
+ * The broker settled the cash of a fill: the net it owed moves to or
+ * from the bank.
+ *
+ * - A buy: the platform pays the broker. plat:clearing (debit normal)
+ *   is debited, which cancels what the fill credited, and plat:bank
+ *   (debit normal) is credited, so the bank's cash shrinks.
+ * - A sell: the broker pays the platform. plat:bank is debited, so the
+ *   cash grows, and plat:clearing is credited, which cancels what the
+ *   fill debited.
+ *
+ * The mock broker settles each fill at once and the order flow posts
+ * this with the fill. A real broker settles later in a batch, and a
+ * real adapter posts it when the settlement report arrives.
+ */
+export const tradeSettled = defineTemplate(
+  'trade.settled',
+  ({ fillId, side, amount }: SettlementInput) => ({
+    reference: fillId,
+    entries:
+      side === 'buy'
+        ? [
+            debit(clearing, 'USD', 'due', amount),
+            credit(bank, 'USD', 'available', amount),
+          ]
+        : [
+            debit(bank, 'USD', 'available', amount),
+            credit(clearing, 'USD', 'due', amount),
+          ],
+  })
 )

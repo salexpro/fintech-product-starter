@@ -278,6 +278,11 @@ describe('ActionGate', () => {
         customer: { status: 'active', verifiedAt: null },
         secondFactor: true,
       },
+      IDENTITY_DECLINED: {
+        customer: { status: 'active', verifiedAt: null },
+        secondFactor: true,
+        identityDeclined: true,
+      },
       SECOND_FACTOR_REQUIRED: { ...ready, secondFactor: false },
     }
     const { container } = renderGate(
