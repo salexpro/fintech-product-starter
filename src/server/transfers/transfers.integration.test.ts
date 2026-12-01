@@ -1432,6 +1432,47 @@ describe('a decision on a hold', () => {
         failureReason: TRANSFER_REASONS.customer_not_payable,
       })
     })
+
+    it('parks it again, and pays nothing, when a person resumes it while the customer is still not payable', async () => {
+      const { customer, created } = await releaseFor(async (customerId) => {
+        await t.db
+          .update(customers)
+          .set({ status: 'restricted' })
+          .where(eq(customers.id, customerId))
+      })
+      expect((await rowOf(created.id)).parkedFrom).toBe('submitting')
+
+      // A person resumes it before looking at the customer
+      await withTx(t.db, async (tx) => {
+        const transfer = await lockTransfer(tx, created.id)
+        await unparkTransfer(tx, transfer!, {
+          to: 'submitting',
+          actor: { type: 'operator', id: 'op_morgan' },
+          now: clock,
+        })
+      })
+      await work()
+
+      expect(await rowOf(created.id)).toMatchObject({
+        state: 'parked',
+        parkedFrom: 'submitting',
+        failureReason: TRANSFER_REASONS.customer_not_payable,
+        providerReference: null,
+        resumes: 1,
+      })
+      const bankRecords = await t.db
+        .select()
+        .from(mockProviderRecords)
+        .where(
+          and(
+            eq(mockProviderRecords.kind, 'rails'),
+            sql`${mockProviderRecords.data}->>'transferId' = ${created.id}`
+          )
+        )
+      expect(bankRecords).toEqual([])
+      expect((await usdOf(customer.id)).locked).toBe(20_00n)
+      expect(await journalsOf(created.id)).toEqual(['withdrawal.locked'])
+    })
   })
 
   it('that is malformed changes nothing for a transfer no longer held, and holds nothing back', async () => {

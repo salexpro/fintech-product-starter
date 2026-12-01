@@ -233,6 +233,12 @@ with `CUSTOMER_NOT_PAYABLE`, the customer still sees "processing", and
 a person decides: sending it back to `submitting` pays it out, and
 `failed` gives the money back.
 
+The payout handler asks again before it calls the provider, also for a
+payout parked for another reason. A payout sent back to `submitting`
+while the customer still cannot be paid is parked again with
+`CUSTOMER_NOT_PAYABLE`, and nothing is sent. It is never failed there:
+the handler may be running again after a payout the provider took.
+
 ## Trying it
 
 Sign in as Jordan Lee, give the account a balance with

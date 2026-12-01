@@ -297,7 +297,8 @@ async function clearForPayout(
     // transfer and not about the customer. A customer who is no longer
     // active, or who lost the customer role, is not paid: nothing is
     // sent, the money stays locked and a person decides. It is parked
-    // at `submitting`, where a person who resumes it sends the payout.
+    // at `submitting`. A person who resumes it sends the payout, once
+    // the customer may be paid again (onTransferCleared asks again).
     const moved = await moveTransfer(tx, transfer, {
       ...move,
       to: 'submitting',
@@ -323,10 +324,28 @@ export const onTransferCreated: TransferHandler = async (tx, event, run) => {
   }
 }
 
-/** `transfer.cleared`: the payout of a withdrawal goes to the provider. */
+/**
+ * `transfer.cleared`: the payout of a withdrawal goes to the provider.
+ *
+ * The customer may have stopped being payable since the withdrawal was
+ * cleared: a person resumed a payout parked as CUSTOMER_NOT_PAYABLE, or
+ * a payout parked for another reason, without looking at the customer.
+ * So it is asked again here, and a customer who is not payable is not
+ * paid: the payout is parked again and nothing goes to the provider. It
+ * is never failed. This may be a retry, and the provider may have taken
+ * the payout on an earlier try, so only a person can end it.
+ */
 export const onTransferCleared: TransferHandler = async (tx, event, run) => {
   const transfer = await lockedTransferOf(tx, event)
   if (transfer.kind !== 'withdrawal' || transfer.state !== 'submitting') return
+  const blocked = await whyNotPayable(tx, transfer.customerId)
+  if (blocked !== null) {
+    await parkTransfer(tx, transfer, {
+      reason: TRANSFER_REASONS.customer_not_payable,
+      detail: { because: blocked },
+    })
+    return
+  }
   await submitToProvider(tx, transfer, event, run)
 }
 

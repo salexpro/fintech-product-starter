@@ -334,7 +334,11 @@ SELECT at, entity_id, after
  LIMIT 50;
 ```
 
-Find out first what happened at the provider. Then move it with
+Find out first what happened at the provider. Before you send a
+withdrawal back to `submitting`, check the customer: their `status` must
+be `active` and their user must hold the `customer` role. If not, the
+payout handler parks it again with `CUSTOMER_NOT_PAYABLE` and sends
+nothing. Then move it with
 `unparkTransfer`, which locks the move, writes the transition and an
 audit row at high severity (`transfers.transfer.unparked`):
 
