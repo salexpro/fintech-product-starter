@@ -29,6 +29,7 @@ import type {
   OutboxHandler,
 } from '~server/outbox/handlers'
 import { classifyProviderError } from '~server/providers/errors'
+import { providerKey } from '~server/providers/key'
 
 import {
   askAgainLater,
@@ -58,8 +59,13 @@ import { providerOf } from './provider'
  *    event can be delivered again, and a second delivery changes
  *    nothing.
  * 3. Ask the state machine before anything is done.
- * 4. Call the provider with the event id as the idempotency key. An
- *    error that is worth another try is thrown, so the outbox retries
+ * 4. Call the provider with the idempotency key of the step, made from
+ *    the transfer and the step and never from the event
+ *    (handOverKey, providerKey). A step can run under more than one
+ *    event: a retry, a requeue, or a parked transfer a person resumes
+ *    under a fresh event. Each reaches the same outside record, so the
+ *    provider acts once. An error that is worth another try is
+ *    thrown, so the outbox retries
  *    with a growing wait and the transfer stays where it is. On the
  *    outbox's last attempt the transfer is parked instead, so a person
  *    sees it and the event does not die. An error that is final ends
@@ -129,10 +135,19 @@ async function lockedTransferOf(tx: Tx, event: OutboxEvent): Promise<Transfer> {
 }
 
 /**
+ * The idempotency key of a transfer's hand-over to its provider:
+ * `deposit:<id>` or `payout:<id>`. It names the transfer and the step,
+ * not the event that runs it, so a deposit or a payout reaches the
+ * provider's same record under every event that runs it.
+ */
+export const handOverKey = (transfer: Transfer): string =>
+  providerKey(transfer.kind === 'deposit' ? 'deposit' : 'payout', transfer.id)
+
+/**
  * Hands a transfer to its provider: a deposit that was just created,
- * or a withdrawal that was cleared. The id of the event is the
- * idempotency key, so the provider takes the transfer once however
- * often this runs.
+ * or a withdrawal that was cleared. The key of the step is the
+ * idempotency key (handOverKey), so the provider takes the transfer
+ * once however often, and under whichever event, this runs.
  */
 async function submitToProvider(
   tx: Tx,
@@ -145,7 +160,7 @@ async function submitToProvider(
   let reference: string
   try {
     ;({ reference } = await provider.submit({
-      key: event.eventId,
+      key: handOverKey(transfer),
       now,
     }))
   } catch (error) {

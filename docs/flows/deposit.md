@@ -76,11 +76,11 @@ audit row, `transfers.transfer.unparked`, at high severity. A move back
 is recorded as `RESUMED`, and the timeline does not show the step a
 second time.
 
-Sending a transfer back to a hand-over, `created`, has to ask the bank
-again under the idempotency key of that step, so that the bank answers
-with what it did the first time. That key is being tied to the
-transfer and the step rather than to an outbox event, and until it is,
-that move is refused.
+A transfer sent back to a hand-over, `created`, gets that step's event
+anew, under a key of the new round, and the bank is asked again under
+the idempotency key of the step, `deposit:<transferId>`. A bank that
+took the deposit the first time answers with that same record, so
+nothing is pulled in twice.
 
 ## The request
 
@@ -115,10 +115,13 @@ Each step runs in an outbox handler, under the transfer's row lock.
 A handler returns quietly when the transfer has already moved past its
 step, since an event can be delivered again.
 
-- **`transfer.created`** hands the deposit to the bank with the event
-  id as the idempotency key, moves it to `submitted` and posts
-  `deposit.initiated`, in one transaction. A refusal that will not
-  change fails the transfer.
+- **`transfer.created`** hands the deposit to the bank, moves it to
+  `submitted` and posts `deposit.initiated`, in one transaction. A
+  refusal that will not change fails the transfer. The idempotency key
+  names the transfer and the step, `deposit:<transferId>`
+  (`providerKey`), and never the event: a retry, a requeue or a resume
+  under a fresh event reaches the bank's same record, and the bank
+  acts once.
 - **The status sweeper** (`transfers.status_checks`) finds transfers
   whose `next_attempt_at` is due, with `FOR UPDATE SKIP LOCKED`. For each
   it counts the check, pushes the time forward and appends

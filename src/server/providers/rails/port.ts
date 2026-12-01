@@ -21,9 +21,10 @@ export type RailsStatus = (typeof RAILS_STATUSES)[number]
 
 export interface RailsSubmitInput {
   /**
-   * The idempotency key. The app sends the id of the outbox event that
-   * makes the call, so a call repeated after a crash is recognised and
-   * answered with the first result.
+   * The idempotency key. It names the transfer and the step,
+   * `deposit:<transferId>` or `payout:<transferId>` (providerKey), never
+   * the outbox event that makes the call, so a call repeated under any
+   * event is recognised and answered with the first result.
    */
   key: string
   /** The app's own id of the transfer, for the provider's records. */

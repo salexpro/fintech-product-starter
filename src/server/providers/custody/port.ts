@@ -19,8 +19,10 @@ export type CustodyStatus = (typeof CUSTODY_STATUSES)[number]
 
 export interface CustodySendInput {
   /**
-   * The idempotency key. The app sends the id of the outbox event that
-   * makes the call, so a call repeated after a crash sends nothing twice.
+   * The idempotency key. It names the transfer and the step,
+   * `payout:<transferId>` (providerKey), never the outbox event that
+   * makes the call, so a call repeated under any event sends nothing
+   * twice.
    */
   key: string
   /** The app's own id of the transfer, for the provider's records. */

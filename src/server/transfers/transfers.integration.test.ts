@@ -33,13 +33,17 @@ import {
   auditLog,
   ledgerBalances,
   ledgerJournals,
+  mockProviderRecords,
   outboxEvents,
   transfers,
 } from '~server/db/schema'
 import { setRouteRuntime } from '~server/http/runtime'
 import { balanceOf, customerBalances, health, post } from '~server/ledger'
 import { append } from '~server/outbox/append'
-import { createHandlerRegistry } from '~server/outbox/handlers'
+import {
+  createHandlerRegistry,
+  type OutboxEvent,
+} from '~server/outbox/handlers'
 import { requeueDead } from '~server/outbox/requeue'
 import { ProviderError } from '~server/providers/errors'
 import { railsProvider } from '~server/providers/rails'
@@ -57,6 +61,7 @@ import { addDestination, removeDestination } from './destinations'
 import {
   onScreeningDecided,
   onScreeningReleased,
+  onTransferCreated,
   registerTransferHandlers,
 } from './handlers'
 import {
@@ -1717,5 +1722,177 @@ describe('a parked transfer', () => {
     await expect(unpark(other.id, { to: 'created' })).rejects.toThrow(
       InvalidTransitionError
     )
+  })
+})
+
+describe('the provider key of a hand-over', () => {
+  const morgan = { type: 'operator', id: 'op_morgan' } as const
+
+  /** The records the mock bank keeps for one transfer. */
+  const bankRecordsOf = (transferId: string) =>
+    t.db
+      .select()
+      .from(mockProviderRecords)
+      .where(
+        and(
+          eq(mockProviderRecords.kind, 'rails'),
+          sql`${mockProviderRecords.data}->>'transferId' = ${transferId}`
+        )
+      )
+
+  /** An outbox event for a transfer, under an id of its own. */
+  const eventFor = (transferId: string, type: string): OutboxEvent => ({
+    id: 0n,
+    eventId: crypto.randomUUID(),
+    aggregateType: 'transfer',
+    aggregateId: transferId,
+    type,
+    payload: {},
+    attempt: 1,
+    createdAt: clock,
+  })
+
+  /**
+   * The mock bank, which takes the first hand-over and then loses its
+   * answer, as a timeout after the bank acted would.
+   */
+  function bankLosesFirstAnswer() {
+    const bank = railsProvider.get()
+    let lost = false
+    const loseOnce = async <T>(answer: Promise<T>): Promise<T> => {
+      const value = await answer
+      if (!lost) {
+        lost = true
+        throw new ProviderError({
+          code: 'PROVIDER_TIMEOUT',
+          retryable: true,
+          provider: 'rails',
+        })
+      }
+      return value
+    }
+    railsProvider.override({
+      submitDeposit: (input) => loseOnce(bank.submitDeposit(input)),
+      submitPayout: (input) => loseOnce(bank.submitPayout(input)),
+      getTransfer: (reference, now) => bank.getTransfer(reference, now),
+    })
+  }
+
+  /** One run of background work whose transfer handlers try once. */
+  const workOnce = () =>
+    runBackgroundWork(t.db, {
+      budgetMs: 20_000,
+      workerId: `test:${crypto.randomUUID()}`,
+      handlers: registerTransferHandlers(createHandlerRegistry(), {
+        maxAttempts: 1,
+      }),
+    })
+
+  const resume = (transferId: string) =>
+    withTx(t.db, async (tx) => {
+      const transfer = await lockTransfer(tx, transferId)
+      return unparkTransfer(tx, transfer!, {
+        to: transfer!.parkedFrom!,
+        actor: morgan,
+        now: clock,
+      })
+    })
+
+  it('names the deposit and not the event, so a re-run under another event reaches one record', async () => {
+    const customer = await createTestCustomer(t)
+    const created = await deposit(customer.id, 33_00n)
+
+    // A first run reaches the bank and then rolls back, as after a crash
+    // before the commit
+    await expect(
+      withTx(t.db, async (tx) => {
+        await onTransferCreated(tx, eventFor(created.id, 'transfer.created'), {
+          maxAttempts: DEFAULT_MAX_ATTEMPTS,
+        })
+        throw new Error('the app stopped before it committed')
+      })
+    ).rejects.toThrow('stopped')
+    expect((await rowOf(created.id)).state).toBe('created')
+
+    // The real event, under another id, hands it over again
+    await work()
+    const submitted = await rowOf(created.id)
+    expect(submitted.state).toBe('submitted')
+    const records = await bankRecordsOf(created.id)
+    expect(records).toHaveLength(1)
+    expect(records[0]).toMatchObject({
+      idempotencyKey: `deposit:${created.id}`,
+      reference: submitted.providerReference,
+    })
+  })
+
+  it('resumes a deposit parked at the hand-over under the same key, and the bank acts once', async () => {
+    const customer = await createTestCustomer(t)
+    const created = await deposit(customer.id, 34_00n)
+    bankLosesFirstAnswer()
+    await workOnce()
+    const parked = await rowOf(created.id)
+    expect(parked).toMatchObject({
+      state: 'parked',
+      parkedFrom: 'created',
+      providerReference: null,
+    })
+
+    // The bank answers again. A person sends the deposit back
+    railsProvider.override(undefined)
+    expect(await resume(created.id)).toMatchObject({
+      state: 'created',
+      resumes: 1,
+    })
+    const settled = await driveUntil(created.id, inState('settled'))
+    const records = await bankRecordsOf(created.id)
+    expect(records).toHaveLength(1)
+    expect(records[0]).toMatchObject({
+      idempotencyKey: `deposit:${created.id}`,
+      reference: settled.providerReference,
+    })
+    expect(await usdOf(customer.id)).toEqual({
+      available: 34_00n,
+      pending: 0n,
+      locked: 0n,
+    })
+  })
+
+  it('resumes a withdrawal parked at the payout under the same key, and pays out once', async () => {
+    const customer = await createTestCustomer(t)
+    await fundTestCustomer(t, customer.id, 100_00n)
+    const created = await withdraw(customer.id, 35_00n)
+    bankLosesFirstAnswer()
+    await workOnce() // screened and cleared
+    await workOnce() // the payout reaches the bank, and its answer is lost
+    const parked = await rowOf(created.id)
+    expect(parked).toMatchObject({
+      state: 'parked',
+      parkedFrom: 'submitting',
+      providerReference: null,
+    })
+    expect(await bankRecordsOf(created.id)).toHaveLength(1)
+
+    railsProvider.override(undefined)
+    expect(await resume(created.id)).toMatchObject({
+      state: 'submitting',
+      resumes: 1,
+    })
+    const settled = await driveUntil(created.id, inState('settled'))
+    const records = await bankRecordsOf(created.id)
+    expect(records).toHaveLength(1)
+    expect(records[0]).toMatchObject({
+      idempotencyKey: `payout:${created.id}`,
+      reference: settled.providerReference,
+    })
+    expect(await usdOf(customer.id)).toEqual({
+      available: 65_00n,
+      pending: 0n,
+      locked: 0n,
+    })
+    expect(await journalsOf(created.id)).toEqual([
+      'withdrawal.locked',
+      'withdrawal.settled',
+    ])
   })
 })

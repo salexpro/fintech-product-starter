@@ -12,6 +12,11 @@ import {
   withdrawalSettled,
   type Template,
 } from '~domain/ledger/templates'
+import type { OutboxEventInput } from '~domain/outbox/events'
+import {
+  transferClearedEvent,
+  transferCreatedEvent,
+} from '~domain/transfers/events'
 import { TRANSFER_REASONS } from '~domain/transfers/reasons'
 import {
   nextReturnCheckAt,
@@ -28,6 +33,7 @@ import type { Tx } from '~server/db/client'
 import { ledgerJournals, transfers } from '~server/db/schema'
 import { InsufficientFundsError } from '~server/ledger/errors'
 import { post } from '~server/ledger/post'
+import { append } from '~server/outbox/append'
 import { recordTransition } from '~server/transitions/record'
 
 import { returnWindowSeconds } from './return-window'
@@ -475,12 +481,11 @@ export interface UnparkInput {
  * never further on along the path, so a withdrawal parked before
  * screening is never sent to the payout.
  *
- * Sending a transfer back to a hand-over to its provider, `created` or
- * `submitting`, has to call the provider again under the idempotency
- * key of that step, so that the provider answers with what it did the
- * first time. That needs the key of the step, which is not tied to an
- * outbox event yet, so for now such a move throws.
- * TODO(shared): with providerKey (X7), re-drive the step here.
+ * A transfer sent back to a hand-over to its provider, `created` or
+ * `submitting`, gets that step's event anew, and the handler calls the
+ * provider under the idempotency key of the step (handOverKey). A
+ * provider that took the transfer the first time answers with that
+ * same record, so nothing is paid out or pulled in twice.
  */
 export async function unparkTransfer(
   tx: Tx,
@@ -547,6 +552,24 @@ const RESUMED_BY_STATUS_CHECKS: readonly TransferState[] = [
   'pending',
 ]
 
+/**
+ * The event that runs a step again, for a transfer resumed to it. A
+ * step with an event of its own gets it anew, under the key of the new
+ * round, so it is a new event and not a replay of the one that ran
+ * before.
+ */
+function redriveEvent(
+  transfer: Transfer,
+  state: TransferState,
+  resumes: number
+): OutboxEventInput | null {
+  if (state === 'created') {
+    return transferCreatedEvent(transfer.id, {}, resumes)
+  }
+  if (state === 'submitting') return transferClearedEvent(transfer.id, resumes)
+  return null
+}
+
 /** unparkTransfer's move back to `parked_from`. */
 async function resumeTransfer(
   tx: Tx,
@@ -555,7 +578,8 @@ async function resumeTransfer(
   input: UnparkInput,
   person: PersonMove
 ): Promise<Transfer> {
-  let nextAttemptAt: Date | null
+  const resumes = transfer.resumes + 1
+  let nextAttemptAt: Date | null = null
   if (RESUMED_BY_STATUS_CHECKS.includes(parkedFrom)) {
     // Asked about at the next run, and then as for a new transfer
     nextAttemptAt = input.now
@@ -566,23 +590,17 @@ async function resumeTransfer(
       now: input.now,
       windowSeconds: returnWindowSeconds(transfer.rail),
     })
-  } else {
-    // A hand-over to the provider: see unparkTransfer
-    throw new InvalidTransitionError(
-      transfer.state,
-      parkedFrom,
-      machineFor(transfer.kind).name
-    )
   }
-  return moveTransfer(tx, transfer, {
+  const moved = await moveTransfer(tx, transfer, {
     ...person,
     to: parkedFrom,
     reason: TRANSFER_REASONS.resumed,
-    changes: {
-      failureReason: null,
-      attempt: 0,
-      resumes: transfer.resumes + 1,
-      nextAttemptAt,
-    },
+    changes: { failureReason: null, attempt: 0, resumes, nextAttemptAt },
   })
+  // A hand-over runs again under a new event. The provider is asked
+  // under the key of the step, so it answers with what it did the
+  // first time, if it acted then, and never acts twice
+  const redrive = redriveEvent(transfer, parkedFrom, resumes)
+  if (redrive) await append(tx, redrive)
+  return moved
 }

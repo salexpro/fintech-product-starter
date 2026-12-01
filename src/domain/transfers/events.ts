@@ -28,31 +28,45 @@ export const TRANSFER_EVENTS = {
 export type TransferEventType =
   (typeof TRANSFER_EVENTS)[keyof typeof TRANSFER_EVENTS]
 
-/** A transfer is created once, so its event has one fixed key. */
+/**
+ * The key of an event a transfer gets once per round: `name` the first
+ * time, and `name:<resumes>` after a person resumed it from parked, so
+ * the event of the new round is a new event and not a replay of the
+ * one before. The provider's idempotency key does not come from it:
+ * that names the transfer and the step (handOverKey in
+ * src/server/transfers/handlers.ts).
+ */
+const onceKey = (name: string, resumes: number) =>
+  resumes === 0 ? name : `${name}:${resumes}`
+
+/** A transfer is created once, so its event has one fixed key per round. */
 export function transferCreatedEvent(
   transferId: string,
-  payload: { requestId?: string } = {}
+  payload: { requestId?: string } = {},
+  resumes = 0
 ): OutboxEventInput {
   return {
     aggregateType: TRANSFER_AGGREGATE,
     aggregateId: transferId,
     type: TRANSFER_EVENTS.created,
-    key: 'created',
+    key: onceKey('created', resumes),
     payload: { ...payload },
   }
 }
 
 /**
  * A withdrawal is cleared once, by screening or by a release, so this
- * event has one fixed key too. Its id is the idempotency key of the
- * payout, and stays the same however often the handler runs.
+ * event has one fixed key per round too.
  */
-export function transferClearedEvent(transferId: string): OutboxEventInput {
+export function transferClearedEvent(
+  transferId: string,
+  resumes = 0
+): OutboxEventInput {
   return {
     aggregateType: TRANSFER_AGGREGATE,
     aggregateId: transferId,
     type: TRANSFER_EVENTS.cleared,
-    key: 'cleared',
+    key: onceKey('cleared', resumes),
   }
 }
 

@@ -85,7 +85,9 @@ account as the counterparty.
 
 - **Clear**: the transfer moves to `submitting` and the payout event,
   `transfer.cleared`, is appended. Its handler hands the payout to the
-  bank with the event id as the key.
+  bank under the key of the step, `payout:<transferId>` (`providerKey`),
+  never the event id, so any event that runs the payout again reaches
+  the same payout.
 - **Hold**: the transfer moves to `held` and stores the hold's id. The
   reason goes into the transitions log for staff. Nothing more happens
   until a person decides.
@@ -187,8 +189,9 @@ amount.
 
 ### The send
 
-The payout handler hands the send to the custody provider with the
-event id as the key. The answer is the id of the send on the network.
+The payout handler hands the send to the custody provider under the
+same key as a bank payout, `payout:<transferId>`. The answer is the id
+of the send on the network.
 The status sweeper then asks for it as for a bank payout. A confirmed
 send is final: unlike a bank payout, it is not watched for a return.
 A send that fails on the network gives the tokens back.
@@ -213,9 +216,10 @@ A person takes it out of `parked` as for a deposit
 
 `settled` is for a payout the bank made after all: it posts the
 settlement, and the money is not given back twice. A withdrawal parked
-before screening is never sent on to the payout. Sending one back to
-`submitting` waits, as for a deposit, for the idempotency key of the
-payout to be tied to the transfer rather than to an outbox event.
+before screening is never sent on to the payout. One sent back to
+`submitting` gets a new payout event, and the payout is asked for again
+under `payout:<transferId>`: a bank or custodian that took it the
+first time answers with that same payout, and nothing goes out twice.
 
 ## Trying it
 

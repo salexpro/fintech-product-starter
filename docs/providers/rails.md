@@ -23,9 +23,11 @@ interface RailsPort {
 
 - **`submitDeposit` and `submitPayout`** hand a transfer over. The input
   carries the amount in cents as a `bigint`, the id of the linked
-  account and an idempotency key. The app sends the id of the outbox
-  event that makes the call as the key, so a call repeated after a
-  crash gets the first answer and moves no money twice.
+  account and an idempotency key. The key names the transfer and the
+  step, `deposit:<transferId>` or `payout:<transferId>` (`providerKey`),
+  never the outbox event that makes the call. A call repeated after a
+  crash, a requeue or a resume under a new event gets the first answer
+  and moves no money twice.
 - **`getTransfer`** says where a transfer stands: `pending`, `settled`,
   `returned` or `failed`, with a reason for the last two. The app asks
   it again and again, because nothing calls the app back in this phase.
