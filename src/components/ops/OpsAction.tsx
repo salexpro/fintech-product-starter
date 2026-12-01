@@ -354,6 +354,10 @@ function OpsActionControl({
   // The confirm in flight, so a second click waits for its answer and
   // the dialog closes only once the server has answered
   const confirmInFlight = useRef<Promise<void> | undefined>(undefined)
+  // The version the person decided on: the one shown when the dialog
+  // opened. A refetch behind the dialog, on window focus for one, must
+  // not move it, or the server could not tell the copy was stale.
+  const [openedOn, setOpenedOn] = useState(group.record.version)
 
   useSyncExternalStore(
     stepUpStore.subscribe,
@@ -441,8 +445,8 @@ function OpsActionControl({
         }
         await run(
           note
-            ? { expectedVersion: group.record.version, note: chosen }
-            : { expectedVersion: group.record.version }
+            ? { expectedVersion: openedOn, note: chosen }
+            : { expectedVersion: openedOn }
         )
       })
       .then(() => undefined)
@@ -456,6 +460,7 @@ function OpsActionControl({
     if (action.confirm) {
       group.notify(null)
       setDialogError(undefined)
+      setOpenedOn(group.record.version)
       setConfirming(true)
       group.dialogOpen(true)
       return
