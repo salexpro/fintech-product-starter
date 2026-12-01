@@ -242,7 +242,7 @@ export function HoldActions({
       await afterDecision(decided)
       setNotice({
         tone: 'success',
-        text: 'Released. The movement goes ahead.',
+        text: 'Released. The transfer goes on to its next step.',
       })
       focusHeading()
     } catch (error) {

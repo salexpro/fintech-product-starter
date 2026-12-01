@@ -477,7 +477,9 @@ describe('HoldDetail: two clicks in one frame', () => {
     button.click()
 
     expect(
-      await screen.findByText('Released. The movement goes ahead.')
+      await screen.findByText(
+        'Released. The transfer goes on to its next step.'
+      )
     ).toBeVisible()
     expect(sent()).toEqual([`POST /api/ops/v1/holds/${HOLD_ID}/release`])
   })
@@ -516,12 +518,14 @@ describe('HoldDetail: what a person hears, and where focus goes', () => {
 
     await waitFor(() =>
       expect(liveRegion()).toHaveTextContent(
-        'Released. The movement goes ahead.'
+        'Released. The transfer goes on to its next step.'
       )
     )
     // Release is closed now, so focus goes where the person can go on
     await waitFor(() => expect(heading()).toHaveFocus())
-    expect(screen.getByText('Released. The movement goes ahead.')).toBeVisible()
+    expect(
+      screen.getByText('Released. The transfer goes on to its next step.')
+    ).toBeVisible()
     // The notice on the page is not a status of its own, mounted with
     // its words: the region that was there all along says them
     expect(screen.getAllByRole('status')).toEqual([liveRegion()])
