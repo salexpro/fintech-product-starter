@@ -20,9 +20,9 @@ import type { z } from 'zod'
  *     filters.set({ state: 'failed' })
  *     filters.setCursor(page.nextCursor)
  *
- * - Each field is a zod schema with a default. A value equal to its
- *   default is left out of the URL, so the plain path is the default
- *   list.
+ * - Each field is a zod schema with a default, of text or a number. A
+ *   value equal to its default is left out of the URL, so the plain
+ *   path is the default list. A yes or no filter is a string enum.
  * - A value the schema refuses, from an old link or a hand edit, is
  *   read as the default. The screen never breaks on a bad URL.
  * - The page cursor lives under `cursor`. Changing a filter drops it,
@@ -33,8 +33,13 @@ import type { z } from 'zod'
  * Parameters the definition does not name are left as they are.
  */
 
-/** What a field can hold. It is written to the URL as text. */
-export type UrlValue = string | number | boolean
+/**
+ * What a field can hold. It is written to the URL as text, and read
+ * back through the field's schema. True or false cannot make that trip
+ * (z.coerce.boolean reads "false" as true, and z.boolean refuses text),
+ * so a yes or no filter is a string enum: z.enum(['yes', 'no']).
+ */
+export type UrlValue = string | number
 
 /** A field: a schema that reads the text of the URL and has a default. */
 export type UrlField = z.ZodType<UrlValue>
@@ -79,6 +84,11 @@ export function defineUrlState<Shape extends UrlShape>(
     const parsed = field.safeParse(undefined)
     if (!parsed.success) {
       throw new UrlStateError(`The field "${key}" needs a default`)
+    }
+    if (typeof parsed.data !== 'string' && typeof parsed.data !== 'number') {
+      throw new UrlStateError(
+        `The field "${key}" holds text or a number. For yes or no, use a string enum`
+      )
     }
     defaults[key] = parsed.data
   }

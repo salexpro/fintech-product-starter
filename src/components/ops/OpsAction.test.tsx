@@ -1,5 +1,6 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import {
+  act,
   configure,
   render,
   screen,
@@ -8,7 +9,7 @@ import {
 } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { useState } from 'react'
-import { beforeAll, describe, expect, it, vi } from 'vitest'
+import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest'
 
 import { LiveRegion } from '@acme/ui'
 import { permissionsFor } from '~domain/authz/permissions'
@@ -18,6 +19,12 @@ import { meQueryKey } from '~components/auth/use-me'
 import { STALE_COPY_MESSAGE } from '~lib/api/conflict'
 import { ApiError } from '~lib/api/errors'
 import type { Me } from '~lib/api/types'
+import { stepUpStore } from '~lib/auth/step-up-store'
+import {
+  registerStepUpUi,
+  type StepUpOutcome,
+  type StepUpUi,
+} from '~lib/auth/step-up-ui'
 
 import { opsAction, OpsActions, type OpsActionsProps } from './OpsAction'
 
@@ -110,8 +117,12 @@ function setup({
   })
   client.setQueryData(meQueryKey, viewer)
 
+  // Moves the record on, as a refetch behind the screen does
+  let reload: (next: Parked) => void = () => {}
+
   function Screen() {
     const [record, setRecord] = useState(RECORD)
+    reload = setRecord
     const closed = record.state !== 'parked' ? NOT_PARKED : undefined
     return (
       <>
@@ -122,6 +133,7 @@ function setup({
           record={record}
           refetch={refetch}
           focusOnClose="heading"
+          permission="ops:transfers:resolve"
           {...props}
           actions={[
             opsAction({
@@ -167,7 +179,12 @@ function setup({
       </LiveRegion>
     </QueryClientProvider>
   )
-  return { retry, fail, refetch }
+  return {
+    retry,
+    fail,
+    refetch,
+    reload: (next: Parked) => act(() => reload(next)),
+  }
 }
 
 const retryButton = () => screen.getByRole('button', { name: 'Retry' })
@@ -209,6 +226,17 @@ describe('OpsAction: an action the gate does not allow', () => {
     expect(failButton()).toHaveAccessibleDescription(
       'Only a parked transfer can be resolved.'
     )
+  })
+
+  it('cannot be used without naming the permission the actions need', () => {
+    const props = {
+      record: RECORD,
+      refetch: async () => undefined,
+      actions: [],
+    }
+    // @ts-expect-error A read-only role would otherwise see the buttons
+    const missing: OpsActionsProps = props
+    expect(missing).toBe(props)
   })
 
   it('shows a person without the permission the reason, and no buttons', () => {
@@ -409,6 +437,39 @@ describe('OpsAction: a stale copy', () => {
   })
 })
 
+describe('OpsAction: a copy that moves on behind the dialog', () => {
+  it('sends the version the dialog was opened on, so the server can say it is stale', async () => {
+    // The server is at version 4 once the screen has loaded it again
+    const fail = vi.fn(async (body: unknown) => {
+      const { expectedVersion } = body as { expectedVersion: number }
+      if (expectedVersion !== 4) {
+        throw problem(409, 'STALE_RECORD', 'This changed since you loaded it.')
+      }
+      return { ...RECORD, version: 5, state: 'failed' as const }
+    })
+    const { reload } = setup({ fail })
+
+    await userEvent.click(failButton())
+    const dialog = await screen.findByRole('dialog')
+    await userEvent.click(
+      within(dialog).getByRole('combobox', { name: /What the bank said/ })
+    )
+    await userEvent.click(
+      await screen.findByRole('option', { name: 'The bank sent it back' })
+    )
+    // A refetch on window focus brings version 4 while the dialog is open
+    reload({ ...RECORD, version: 4 })
+    await userEvent.click(within(dialog).getByRole('button', { name: 'Fail' }))
+
+    expect(await screen.findByText(STALE_COPY_MESSAGE)).toBeVisible()
+    expect(vi.mocked(fail).mock.calls[0][0]).toEqual({
+      expectedVersion: 3,
+      note: 'PROVIDER_RETURNED',
+    })
+    expect(fail).toHaveBeenCalledOnce()
+  })
+})
+
 describe('OpsAction: a business refusal', () => {
   it('shows the message of the code, brings the screen up to date, and sends nothing again', async () => {
     const detail = 'This transfer is no longer parked. It was resolved already.'
@@ -455,6 +516,7 @@ describe('OpsAction: step-up', () => {
         <OpsActions
           record={RECORD}
           refetch={async () => undefined}
+          permission="ops:holds:decide"
           actions={[
             opsAction({
               id: 'release',
@@ -486,5 +548,135 @@ describe('OpsAction: step-up', () => {
     expect(screen.getByRole('button', { name: 'Reject' })).not.toHaveAttribute(
       'data-step-up'
     )
+  })
+})
+
+describe('OpsAction: step-up enforced', () => {
+  const unregister: (() => void)[] = []
+  afterEach(() => {
+    for (const off of unregister.splice(0)) off()
+    stepUpStore.clear()
+  })
+
+  /** A prompt the test answers, standing in for the code dialog. */
+  function prompt() {
+    let answer: (outcome: StepUpOutcome) => void = () => {}
+    const ui: StepUpUi = {
+      prompt: vi.fn(
+        () => new Promise<StepUpOutcome>((resolve) => (answer = resolve))
+      ),
+    }
+    unregister.push(registerStepUpUi(ui))
+    return {
+      ui,
+      verify: () =>
+        act(() =>
+          answer({
+            status: 'verified',
+            grant: {
+              scope: 'ops:hold:release',
+              expiresAt: new Date(Date.now() + 600_000),
+              singleUse: false,
+            },
+          })
+        ),
+      cancel: () => act(() => answer({ status: 'cancelled' })),
+    }
+  }
+
+  function renderRelease(confirm = false) {
+    const send = vi.fn(async () => ({ ...RECORD, version: 4 }))
+    const client = new QueryClient()
+    client.setQueryData(meQueryKey, me(['ops_admin'], true))
+    render(
+      <QueryClientProvider client={client}>
+        <OpsActions
+          record={RECORD}
+          refetch={async () => undefined}
+          permission="ops:holds:decide"
+          actions={[
+            opsAction({
+              id: 'release',
+              label: 'Release',
+              gate: allowed,
+              // A route behind ops:hold:release
+              operationId: 'releaseHold',
+              ...(confirm ? { confirm: { title: 'Release this hold?' } } : {}),
+              send,
+              success: 'Released.',
+            }),
+          ]}
+        />
+      </QueryClientProvider>
+    )
+    return {
+      send,
+      button: () => screen.getByRole('button', { name: 'Release' }),
+    }
+  }
+
+  it('asks for a code first, and sends only once it is given', async () => {
+    const { ui, verify } = prompt()
+    const { send, button } = renderRelease()
+
+    await userEvent.click(button())
+
+    expect(ui.prompt).toHaveBeenCalledWith({ scope: 'ops:hold:release' })
+    expect(send).not.toHaveBeenCalled()
+    expect(button()).toHaveAttribute('aria-busy', 'true')
+
+    await verify()
+
+    expect(await screen.findByText('Released.')).toBeVisible()
+    expect(send).toHaveBeenCalledOnce()
+  })
+
+  it('sends nothing when the prompt is closed, and says nothing went wrong', async () => {
+    const { cancel } = prompt()
+    const { send, button } = renderRelease()
+
+    await userEvent.click(button())
+    await cancel()
+
+    await waitFor(() => expect(button()).not.toHaveAttribute('aria-busy'))
+    expect(send).not.toHaveBeenCalled()
+    expect(screen.queryByText('Released.')).toBeNull()
+    expect(document.querySelector('.text-danger-100')).toBeNull()
+    expect(button()).toBeEnabled()
+  })
+
+  it('does not ask again within a grant this tab knows of', async () => {
+    const { ui } = prompt()
+    stepUpStore.remember({
+      scope: 'ops:hold:release',
+      expiresAt: new Date(Date.now() + 600_000),
+      singleUse: false,
+    })
+    const { send, button } = renderRelease()
+
+    await userEvent.click(button())
+
+    expect(await screen.findByText('Released.')).toBeVisible()
+    expect(ui.prompt).not.toHaveBeenCalled()
+    expect(send).toHaveBeenCalledOnce()
+  })
+
+  it('keeps the dialog open, with nothing sent, when the prompt is closed after a confirm', async () => {
+    const { cancel } = prompt()
+    const { send, button } = renderRelease(true)
+
+    await userEvent.click(button())
+    const dialog = await screen.findByRole('dialog')
+    await userEvent.click(
+      within(dialog).getByRole('button', { name: 'Release' })
+    )
+    await cancel()
+
+    expect(
+      await within(dialog).findByText(
+        'Nothing was sent. Verify it is you to go on.'
+      )
+    ).toBeVisible()
+    expect(send).not.toHaveBeenCalled()
   })
 })
