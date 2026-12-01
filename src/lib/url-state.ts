@@ -158,6 +158,8 @@ export interface UrlState<
   reset(): void
   /** Whether any filter differs from its default. */
   filtered: boolean
+  /** The fields and their defaults, for a control that checks a value. */
+  definition: UrlStateDefinition<Shape>
 }
 
 /**
@@ -220,5 +222,5 @@ export function useUrlState<Shape extends UrlShape>(
       )
   )
 
-  return { ...snapshot, set, setCursor, reset, filtered }
+  return { ...snapshot, set, setCursor, reset, filtered, definition }
 }
