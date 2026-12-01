@@ -48,14 +48,21 @@ import {
 import { fundTestCustomer } from '~test/setup/test-customer'
 import { createTestDb, type TestDb } from '~test/setup/test-db'
 import { openTestHold } from '~test/setup/test-hold'
+import { placeTestOrder, submitTestConversion } from '~test/setup/test-orders'
 
 import { GET as getHealth } from './health/route'
 import { GET as getOpenApi } from './openapi.json/route'
+import { POST as pollConversionAgain } from './ops/v1/conversions/[conversionId]/poll-again/route'
+import { GET as getOpsConversion } from './ops/v1/conversions/[conversionId]/route'
+import { GET as listOpsConversions } from './ops/v1/conversions/route'
 import { POST as rejectHold } from './ops/v1/holds/[holdId]/reject/route'
 import { POST as releaseHold } from './ops/v1/holds/[holdId]/release/route'
 import { GET as getHold } from './ops/v1/holds/[holdId]/route'
 import { GET as listHolds } from './ops/v1/holds/route'
 import { POST as decideKycApplication } from './ops/v1/kyc/applications/[applicationId]/decision/route'
+import { POST as cancelOrderAtBroker } from './ops/v1/orders/[orderId]/cancel-at-broker/route'
+import { GET as getOpsOrder } from './ops/v1/orders/[orderId]/route'
+import { GET as listOpsOrders } from './ops/v1/orders/route'
 import { GET as getKycApplication } from './ops/v1/kyc/applications/[applicationId]/route'
 import { GET as listKycReviewQueue } from './ops/v1/kyc/applications/route'
 import { POST as assignRoles } from './ops/v1/users/[userId]/roles/route'
@@ -129,6 +136,12 @@ const handlers: Record<string, Handler> = {
   getHold,
   releaseHold,
   rejectHold,
+  listOpsOrders,
+  getOpsOrder,
+  cancelOrderAtBroker,
+  listOpsConversions,
+  getOpsConversion,
+  pollConversionAgain,
   listFundingSources,
   createDeposit,
   createWithdrawal,
@@ -173,6 +186,22 @@ const nextOpenHold = () => {
   const holdId = openHolds.shift()
   if (!holdId) throw new Error('Open more holds for the samples')
   return holdId
+}
+
+// Orders and conversions the sweeper has left for a person, for the
+// samples of the routes that act on one. Each call takes one of its own.
+const stuckOrders: { id: string; version: number }[] = []
+const stuckConversions: { id: string; version: number }[] = []
+beforeAll(async () => {
+  for (let i = 0; i < 12; i += 1) {
+    stuckOrders.push(await placeTestOrder(t, { now: clock }))
+    stuckConversions.push(await submitTestConversion(t, { now: clock }))
+  }
+})
+const nextOf = <T>(pool: T[], what: string) => {
+  const next = pool.shift()
+  if (!next) throw new Error(`Make more stuck ${what} for the samples`)
+  return next
 }
 
 /** Moves the clock to the next authenticator code. */
@@ -362,6 +391,33 @@ const samples: Record<string, (target: Person) => Sample> = {
     params: { holdId: nextOpenHold() },
     body: { expectedVersion: 1, note: 'OUTSIDE_POLICY' },
   }),
+  listOpsOrders: () => ({}),
+  getOpsOrder: () => ({
+    params: { orderId: crypto.randomUUID() },
+    alsoAccept: [404],
+  }),
+  cancelOrderAtBroker: () => {
+    const order = nextOf(stuckOrders, 'orders')
+    return {
+      params: { orderId: order.id },
+      body: { expectedVersion: order.version, note: 'BROKER_NO_FINAL_ANSWER' },
+    }
+  },
+  listOpsConversions: () => ({}),
+  getOpsConversion: () => ({
+    params: { conversionId: crypto.randomUUID() },
+    alsoAccept: [404],
+  }),
+  pollConversionAgain: () => {
+    const conversion = nextOf(stuckConversions, 'conversions')
+    return {
+      params: { conversionId: conversion.id },
+      body: {
+        expectedVersion: conversion.version,
+        note: 'ISSUER_STILL_WORKING',
+      },
+    }
+  },
   listFundingSources: () => ({}),
   createDeposit: () => ({
     body: { amount: '25.00', fundingSourceId: 'fs_demo_checking' },
@@ -530,8 +586,6 @@ const AWAITING_A_ROUTE: readonly Permission[] = [
   'ops:transfers:resolve',
 
   // Orders and conversions
-  'ops:orders:read',
-  'ops:orders:resolve',
 
   // Outbox
   'ops:outbox:read',
