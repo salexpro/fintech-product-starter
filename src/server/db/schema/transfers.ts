@@ -249,5 +249,11 @@ export const transfers = pgTable(
       .where(sql`${table.nextAttemptAt} is not null`),
     // What the sweeper for stuck transfers scans
     index('transfers_state_idx').on(table.state),
+    // The ops console's list of every transfer, newest first
+    index('transfers_created_idx').on(table.createdAt.desc(), table.id.desc()),
+    // The ops console finds a transfer by its provider's reference
+    index('transfers_provider_reference_idx')
+      .on(table.providerReference)
+      .where(sql`${table.providerReference} is not null`),
   ]
 )

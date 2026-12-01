@@ -1,0 +1,2 @@
+CREATE INDEX "transfers_created_idx" ON "transfers" USING btree ("created_at" DESC NULLS LAST,"id" DESC NULLS LAST);--> statement-breakpoint
+CREATE INDEX "transfers_provider_reference_idx" ON "transfers" USING btree ("provider_reference") WHERE "transfers"."provider_reference" is not null;
