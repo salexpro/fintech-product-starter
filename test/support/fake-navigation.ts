@@ -24,6 +24,7 @@ function createFakeBrowser() {
   let index = 0
   let shown = new URLSearchParams('')
   let spy: { mockRestore(): void } | null = null
+  let deferred = false
 
   const show = () => {
     shown = new URLSearchParams(entries[index].search)
@@ -31,10 +32,15 @@ function createFakeBrowser() {
   }
 
   const browser = {
-    /** A fresh history with one entry, and pushState routed here. */
-    reset(path = '/', search = '') {
+    /**
+     * A fresh history with one entry, and pushState routed here. With
+     * `defer`, a push shows a moment later, as the Next.js router does,
+     * and not before the code that pushed has gone on.
+     */
+    reset(path = '/', search = '', options: { defer?: boolean } = {}) {
       entries = [{ pathname: path, search: search.replace(/^\?/, '') }]
       index = 0
+      deferred = options.defer ?? false
       spy?.mockRestore()
       spy = vi
         .spyOn(window.history, 'pushState')
@@ -55,7 +61,8 @@ function createFakeBrowser() {
         { pathname: parsed.pathname, search: parsed.search.replace(/^\?/, '') },
       ]
       index += 1
-      show()
+      if (deferred) setTimeout(show, 0)
+      else show()
     },
     back() {
       index = Math.max(0, index - 1)
