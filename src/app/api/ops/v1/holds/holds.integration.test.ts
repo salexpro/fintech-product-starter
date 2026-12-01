@@ -520,21 +520,23 @@ describe('POST /api/ops/v1/holds/{holdId}/release', () => {
     expect((await problemOf(response)).code).toBe('STALE_RECORD')
   })
 
-  it('refuses the customer the hold is about, even with every permission', async () => {
+  it('answers 404 to the customer the hold is about, even with every permission and an old copy', async () => {
     const both = await person(['ops_admin', 'customer'])
     await verify(both, 'ops:hold:release')
     const customer = await customerOfUser(t.db, both.id)
     const hold = await openTestHold(t, { customerId: customer!.id })
 
+    // The same answer as for an id that names no hold, so it says
+    // nothing about the hold, not even a stale version or a decision
+    const stale = { ...hold, version: 7 } as ScreeningHold
     for (const response of [
       await release(both, hold),
       await reject(both, hold),
+      await release(both, stale),
+      await reject(both, stale),
     ]) {
-      expect(response.status).toBe(403)
-      expect(await problemOf(response)).toMatchObject({
-        code: 'HOLD_OWN_CUSTOMER',
-        detail: expect.stringContaining('your own account'),
-      })
+      expect(response.status).toBe(404)
+      expect((await problemOf(response)).code).toBe('NOT_FOUND')
     }
     expect(await findHold(t.db, hold.id)).toMatchObject({
       state: 'open',
@@ -545,6 +547,14 @@ describe('POST /api/ops/v1/holds/{holdId}/release', () => {
     // Someone else can
     const other = await verifiedReviewer()
     expect((await release(other, hold)).status).toBe(200)
+
+    // Decided, and still not a word to the person it is about
+    for (const response of [
+      await release(both, hold),
+      await reject(both, hold),
+    ]) {
+      expect(response.status).toBe(404)
+    }
   })
 
   it('answers 404 for a hold that does not exist, and 422 for an id that is not one', async () => {

@@ -361,14 +361,15 @@ export interface DecideRequest {
  * A person's decision on a hold, as the release and reject routes take
  * it, in the route's transaction:
  *
- * 1. Lock the row, so two decisions happen one after the other.
+ * 1. Lock the row, so two decisions happen one after the other. A hold
+ *    about the person's own account is then 404, before anything else
+ *    is said about it.
  * 2. Compare the version the person looked at. An old copy is 409
  *    STALE_RECORD: reloading shows them what changed.
  * 3. Ask the action gate, with the person's roles read again in this
  *    transaction: the permission was checked before it began, and a
  *    role taken away since is seen here. A decided hold is 409
- *    HOLD_DECIDED, a hold about the person's own account is 403
- *    HOLD_OWN_CUSTOMER.
+ *    HOLD_DECIDED.
  * 4. Decide: the state, the transitions log, an audit row at high
  *    severity and the event for the flow, all in this transaction.
  *
@@ -379,12 +380,16 @@ export async function decideHoldRequest(
   input: DecideRequest
 ): Promise<HoldBody> {
   const hold = holdOr404(await lockHold(tx, input.holdId))
-  assertFresh(hold.version, input.expectedVersion)
 
+  // First of all: a hold about the person's own account does not exist
+  // to them, as in the read. Nothing else may tell them what became of it.
   const [customer] = await tx
     .select({ userId: customers.userId })
     .from(customers)
     .where(eq(customers.id, hold.customerId))
+  if (customer.userId === input.viewer.id) holdOr404(null)
+
+  assertFresh(hold.version, input.expectedVersion)
   const { permissions } = await accessOf(tx, input.viewer.id)
   const viewer = { id: input.viewer.id, permissions }
   const answer = holdActionGate({
