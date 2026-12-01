@@ -316,8 +316,7 @@ export function actionGateSchemas<
 /**
  * One row of a record's audit trail, as auditTrail in src/server/ops
  * reads it: who did what, how serious it was, and the fields that are
- * safe to show. A detail screen of the ops console lists them under
- * `auditTrail`, for the roles that read the audit log.
+ * safe to show.
  */
 export const auditTrailEntrySchema = z
   .object({
@@ -354,6 +353,23 @@ export const auditTrailEntrySchema = z
       }),
   })
   .meta({ id: 'AuditTrailEntry' })
+
+/**
+ * A record's audit trail, as auditTrail in src/server/ops reads it. A
+ * detail screen sends it as `auditTrail: auditTrailSchema.nullable()`:
+ * null for a caller whose roles do not read the audit log.
+ */
+export const auditTrailSchema = z
+  .object({
+    entries: z.array(auditTrailEntrySchema).meta({
+      description: 'The rows about the record, oldest first.',
+    }),
+    truncated: z.boolean().meta({
+      description:
+        'True when the record has more rows than were sent. The latest ones are sent.',
+    }),
+  })
+  .meta({ id: 'AuditTrail' })
 
 /**
  * A ledger journal and its lines, as postingsFor in src/server/ops
