@@ -3,6 +3,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
 import { balancesQueryKey } from '~components/balances/balances-query'
 import { IN_REVIEW_COPY } from '~domain/transfers/display'
+import { POLL_FAST_MS, POLL_SLOWEST_MS } from '~lib/api/polling'
 
 import {
   address,
@@ -13,7 +14,6 @@ import {
   transfer,
 } from './test-helpers'
 import {
-  TRANSFER_POLL_MS,
   transferQueryOptions,
   type ApiTimelineEntry,
   type ApiTransfer,
@@ -226,6 +226,8 @@ describe('TransferStatusView', () => {
 
   it('asks again while the transfer is under way, and reads the balances once it is final', async () => {
     vi.useFakeTimers({ shouldAdvanceTime: true })
+    // Ten seconds after the deposit was asked for
+    vi.setSystemTime(new Date('2026-03-01T10:00:10.000Z'))
     fetchMock.mockImplementation(async () =>
       json({
         transfer: transfer({
@@ -239,7 +241,7 @@ describe('TransferStatusView', () => {
     const { invalidate } = renderView(transfer())
     expect(invalidate).not.toHaveBeenCalledWith({ queryKey: balancesQueryKey })
 
-    await act(() => vi.advanceTimersByTimeAsync(TRANSFER_POLL_MS + 100))
+    await act(() => vi.advanceTimersByTimeAsync(POLL_FAST_MS + 100))
 
     await waitFor(() =>
       expect(screen.getByText('Completed')).toBeInTheDocument()
@@ -248,8 +250,61 @@ describe('TransferStatusView', () => {
 
     // Final: nothing asks again
     const asked = fetchMock.mock.calls.length
-    await act(() => vi.advanceTimersByTimeAsync(TRANSFER_POLL_MS * 3))
+    await act(() => vi.advanceTimersByTimeAsync(POLL_FAST_MS * 3))
     expect(fetchMock.mock.calls.length).toBe(asked)
+  })
+
+  it('asks less often about a transfer that has not moved for a while', async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true })
+    // In review for an hour
+    vi.setSystemTime(new Date('2026-03-01T11:00:00.000Z'))
+    fetchMock.mockImplementation(async () =>
+      json({
+        transfer: transfer({ kind: 'withdrawal', state: 'in_review' }),
+        timeline: [step('In review', 'attention', 1)],
+      })
+    )
+    renderView(transfer({ kind: 'withdrawal', state: 'in_review' }), [
+      step('In review', 'attention', 1),
+    ])
+
+    await act(() => vi.advanceTimersByTimeAsync(POLL_FAST_MS * 5))
+    expect(fetchMock).not.toHaveBeenCalled()
+    await act(() => vi.advanceTimersByTimeAsync(POLL_SLOWEST_MS))
+    expect(fetchMock).toHaveBeenCalledTimes(1)
+  })
+
+  it('keeps the transfer on screen when a check fails, and says it could not update', async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true })
+    vi.setSystemTime(new Date('2026-03-01T10:00:10.000Z'))
+    fetchMock.mockImplementation(async () =>
+      problem(503, 'SERVICE_UNAVAILABLE')
+    )
+    renderView(transfer())
+
+    await act(() => vi.advanceTimersByTimeAsync(POLL_FAST_MS + 100))
+
+    await waitFor(() => expect(fetchMock).toHaveBeenCalled())
+    expect(
+      await screen.findByText(/could not check for news just now/)
+    ).toBeInTheDocument()
+    expect(screen.getByText('$25.00')).toBeInTheDocument()
+    expect(screen.getByText('Processing')).toBeInTheDocument()
+    expect(
+      screen.queryByText('This transfer did not load')
+    ).not.toBeInTheDocument()
+  })
+
+  it('stops asking once the server answers that the transfer is not there', async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true })
+    vi.setSystemTime(new Date('2026-03-01T10:00:10.000Z'))
+    fetchMock.mockImplementation(async () => problem(404, 'NOT_FOUND'))
+    renderView(transfer())
+
+    await act(() => vi.advanceTimersByTimeAsync(POLL_FAST_MS + 100))
+    await waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(1))
+    await act(() => vi.advanceTimersByTimeAsync(POLL_SLOWEST_MS * 3))
+    expect(fetchMock).toHaveBeenCalledTimes(1)
   })
 
   it('does not ask again for a transfer that is already final', async () => {
@@ -261,7 +316,7 @@ describe('TransferStatusView', () => {
         completedAt: '2026-03-01T10:00:30.000Z',
       })
     )
-    await act(() => vi.advanceTimersByTimeAsync(TRANSFER_POLL_MS * 3))
+    await act(() => vi.advanceTimersByTimeAsync(POLL_FAST_MS * 3))
     expect(fetchMock).not.toHaveBeenCalled()
   })
 })

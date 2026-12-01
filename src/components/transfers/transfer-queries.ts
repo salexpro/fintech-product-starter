@@ -19,11 +19,30 @@ export type TransferPage =
   paths['/api/v1/transfers']['get']['responses'][200]['content']['application/json']
 
 /**
- * How often a transfer that is not final is asked about again. The
- * request also starts a short run of background work on the server, so
- * a person who is watching keeps the transfer moving.
+ * When a transfer last changed, as far as its customer can tell: the
+ * time of the last step on its timeline, or when it was made. The
+ * screens ask again less often the longer ago that was (pollInterval).
  */
-export const TRANSFER_POLL_MS = 2_000
+export function lastChangeOf(
+  detail: TransferWithTimeline | undefined
+): string | undefined {
+  return detail?.timeline.at(-1)?.at ?? detail?.transfer.createdAt
+}
+
+/**
+ * The newest of the transfers on a page that are still under way, or
+ * null when every one has its answer and nothing needs asking again.
+ */
+export function newestMovingOf(page: TransferPage | undefined): string | null {
+  let newest: string | null = null
+  for (const transfer of page?.transfers ?? []) {
+    if (transfer.final) continue
+    if (newest === null || transfer.createdAt > newest) {
+      newest = transfer.createdAt
+    }
+  }
+  return newest
+}
 
 /** The linked bank accounts. The same two for everyone in the demo. */
 export const fundingSourcesQueryOptions = $api.queryOptions(

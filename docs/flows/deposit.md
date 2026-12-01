@@ -250,9 +250,15 @@ The timeline comes from the transitions log through `toTimeline`. A
 move the customer should not read, such as a hand-over or a parked
 transfer in the lane, is left out.
 
-`/app/transfers/{id}` asks again every two seconds until the transfer
-is final, and each ask also starts a short run of background work. Once
-it is final the page stops asking and reads the balances again.
+`/app/transfers/{id}` asks again until the transfer is final, and each
+ask also starts a short run of background work. It asks every two
+seconds for the first minute after the last step, then every 30 seconds,
+and from ten minutes on once a minute, so a transfer in review for days
+costs little; coming back to the tab asks at once (`pollInterval`). A
+4xx answer stops the asking. A check that fails leaves the transfer on
+screen with a line that says so. Once it is final the page stops asking
+and reads the balances again. `/app/transfers` asks again for its first
+page only, while a transfer on it is under way.
 
 A completed deposit can still be sent back while its return window
 lasts, and only a run of background work books the return. So reading
