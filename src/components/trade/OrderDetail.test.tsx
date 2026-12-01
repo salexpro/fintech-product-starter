@@ -1,5 +1,12 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
-import { act, render, screen, waitFor, within } from '@testing-library/react'
+import {
+  act,
+  fireEvent,
+  render,
+  screen,
+  waitFor,
+  within,
+} from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 
@@ -304,6 +311,48 @@ describe('OrderDetail', () => {
     expect(screen.getByRole('status')).toHaveTextContent(
       'Asked to cancel. The broker may still fill some of it first.'
     )
+  })
+
+  it('sends one cancel for two clicks in the same frame', async () => {
+    let release = () => {}
+    const held = new Promise<void>((resolve) => {
+      release = resolve
+    })
+    fetchMock.mockImplementation(async (request) => {
+      if ((request as Request).method === 'POST') {
+        await held
+        return new Response(
+          JSON.stringify({
+            order: order({ displayState: 'cancelling', cancelRequested: true }),
+          }),
+          { status: 202, headers: { 'content-type': 'application/json' } }
+        )
+      }
+      return never()
+    })
+    renderDetail({ order: order() })
+    const button = screen.getByRole('button', { name: 'Cancel order' })
+    // Two clicks before React has rendered anything in between: the
+    // handler is called twice, as the disabled button cannot stop that
+    const propsKey = Object.keys(button).find((key) =>
+      key.startsWith('__reactProps')
+    )!
+    const props = (button as unknown as Record<string, unknown>)[propsKey] as {
+      onClick: (event: unknown) => void
+    }
+    act(() => {
+      props.onClick({ preventDefault() {} })
+      props.onClick({ preventDefault() {} })
+    })
+    const posts = () =>
+      fetchMock.mock.calls.filter(
+        ([request]) => (request as Request).method === 'POST'
+      )
+    await waitFor(() => expect(posts()).toHaveLength(1))
+    release()
+    // Give a second send time to show itself
+    await act(() => new Promise((resolve) => setTimeout(resolve, 100)))
+    expect(posts()).toHaveLength(1)
   })
 
   it('asks to cancel, and shows only what the server answers', async () => {
