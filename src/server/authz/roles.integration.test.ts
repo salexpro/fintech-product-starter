@@ -108,6 +108,14 @@ describe('reading roles', () => {
         'ops:kyc:decide',
         'ops:holds:read',
         'ops:holds:decide',
+        'ops:transfers:read',
+        'ops:transfers:resolve',
+        'ops:orders:read',
+        'ops:orders:resolve',
+        'ops:outbox:read',
+        'ops:outbox:manage',
+        'ops:ledger:read',
+        'ops:audit:read',
       ],
     })
   })

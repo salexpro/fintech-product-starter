@@ -24,6 +24,22 @@ export const PERMISSIONS = [
   'ops:holds:read',
   /** Release or reject a screening hold. */
   'ops:holds:decide',
+  /** See deposits and withdrawals, and the ones that wait for a person. */
+  'ops:transfers:read',
+  /** Move a parked transfer on, or end it. Each one moves or returns money. */
+  'ops:transfers:resolve',
+  /** See share orders, their fills, and conversions. */
+  'ops:orders:read',
+  /** End an order at the broker, which releases what it locked. */
+  'ops:orders:resolve',
+  /** See the outbox: what is waiting, what failed, what died. */
+  'ops:outbox:read',
+  /** Requeue a dead event, and turn the outbox switches on and off. */
+  'ops:outbox:manage',
+  /** See ledger journals and their entries. */
+  'ops:ledger:read',
+  /** See the audit log. */
+  'ops:audit:read',
 ] as const
 export type Permission = (typeof PERMISSIONS)[number]
 
@@ -32,11 +48,22 @@ export const WRITE_PERMISSIONS: readonly Permission[] = [
   'ops:roles:assign',
   'ops:kyc:decide',
   'ops:holds:decide',
+  'ops:transfers:resolve',
+  'ops:orders:resolve',
+  'ops:outbox:manage',
 ]
 
 /**
  * The matrix: every role and the permissions it holds. Pure data, so a
- * review of who can do what is a review of this object.
+ * review of who can do what is a review of this object. docs/ops.md
+ * has it as a table, with the reason for each row.
+ *
+ * - A reviewer works the queues: reads everything a decision needs and
+ *   decides identity checks and holds. The audit log is not one of
+ *   those things.
+ * - An admin can do everything, including the actions that move or
+ *   return money outside a flow and the switches of background work.
+ * - An auditor reads everything and changes nothing.
  */
 export const ROLE_PERMISSIONS: Record<Role, readonly Permission[]> = {
   customer: [],
@@ -47,6 +74,10 @@ export const ROLE_PERMISSIONS: Record<Role, readonly Permission[]> = {
     'ops:kyc:decide',
     'ops:holds:read',
     'ops:holds:decide',
+    'ops:transfers:read',
+    'ops:orders:read',
+    'ops:outbox:read',
+    'ops:ledger:read',
   ],
   ops_admin: [
     'ops:console:access',
@@ -56,12 +87,25 @@ export const ROLE_PERMISSIONS: Record<Role, readonly Permission[]> = {
     'ops:kyc:decide',
     'ops:holds:read',
     'ops:holds:decide',
+    'ops:transfers:read',
+    'ops:transfers:resolve',
+    'ops:orders:read',
+    'ops:orders:resolve',
+    'ops:outbox:read',
+    'ops:outbox:manage',
+    'ops:ledger:read',
+    'ops:audit:read',
   ],
   auditor: [
     'ops:console:access',
     'ops:users:read',
     'ops:kyc:read',
     'ops:holds:read',
+    'ops:transfers:read',
+    'ops:orders:read',
+    'ops:outbox:read',
+    'ops:ledger:read',
+    'ops:audit:read',
   ],
 }
 
