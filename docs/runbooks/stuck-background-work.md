@@ -257,11 +257,52 @@ An order is also counted under `stuck` once it is two days old and
 still open, with or without a dead event: the broker should have said
 something final long before, so the sweeper stops asking. No operator
 can cancel an order in v0.4, because there is no staff screen for it.
-An engineer ends it with a script: ask the broker where the order
-stands, then call `applyBrokerOrder` (`src/server/orders/progress.ts`)
-inside `withTx`, after locking the order with `lockOrder`, with the
-broker's report. It posts the fills and the release of what is left,
-and moves the order to its end. Run it as `requeue.ts` is run.
+An engineer ends it with a script. It first asks the broker to cancel
+the order, under the cancel's key `order-cancel:<orderId>`, as
+`cancelOrderAtBroker` does, so a cancel the broker already took is not
+sent twice. Then it takes in the broker's answer with `applyBrokerOrder`
+(`src/server/orders/progress.ts`), which posts the fills that came
+first, releases what is left and ends the order. Taking in a report
+that still says the order is open ends nothing, so never skip the
+cancel.
+
+```ts
+// end-order.ts, next to the other scripts. Not committed.
+import './load-env'
+
+import { closeDb, getDb, withTx } from '~server/db/client'
+import { applyBrokerOrder } from '~server/orders/progress'
+import { lockOrder } from '~server/orders/store'
+import { brokerProvider } from '~server/providers/broker'
+import { providerKey } from '~server/providers/key'
+
+async function main() {
+  try {
+    await withTx(getDb(), async (tx) => {
+      const order = await lockOrder(tx, '<order id>')
+      if (!order?.providerRef) throw new Error('No such order at the broker.')
+      const report = await brokerProvider.get().cancelOrder({
+        ref: order.providerRef,
+        key: providerKey('order-cancel', order.id),
+        now: new Date(),
+      })
+      await applyBrokerOrder(tx, order, report)
+    })
+    console.log('Done. Read the order to see where it ended.')
+  } finally {
+    await closeDb()
+  }
+}
+
+main().catch((error) => {
+  console.error(error)
+  process.exitCode = 1
+})
+```
+
+```bash
+pnpm exec tsx --conditions=react-server scripts/end-order.ts
+```
 
 An order left `created` behind a dead `order.created` event is not
 counted: no sweeper looks at an order before the broker has it, and

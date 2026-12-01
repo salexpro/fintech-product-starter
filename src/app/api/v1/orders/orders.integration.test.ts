@@ -52,11 +52,14 @@ import {
 } from '~server/providers/broker'
 import { withTx } from '~server/db/client'
 import {
+  applyBrokerOrder,
   cancelOrderAtBroker,
   endMarketOrder,
   pollOrder,
   submitOrder,
 } from '~server/orders/progress'
+import { lockOrder } from '~server/orders/store'
+import { providerKey } from '~server/providers/key'
 import type { OutboxEvent, OutboxHandler } from '~server/outbox/handlers'
 import { requeueDead } from '~server/outbox/requeue'
 import { runBackgroundWork } from '~server/work/run'
@@ -1189,10 +1192,41 @@ describe('the end of polling', () => {
     expect(await polls()).toBe(before)
     expect((await show(who, order.id)).order.state).toBe('submitted')
 
-    // A person ends it, here through the customer's cancel
-    expect((await cancel(who, order.id)).status).toBe(202)
-    await work()
+    // Taking in where the broker says it stands ends nothing: it is open
+    await withTx(t.db, async (tx) => {
+      const locked = await lockOrder(tx, order.id)
+      const report = await brokerProvider
+        .get()
+        .getOrder(locked!.providerRef!, clock)
+      await applyBrokerOrder(tx, locked!, report)
+    })
+    expect((await show(who, order.id)).order.state).toBe('submitted')
+
+    // An engineer ends it with the runbook's script: cancel at the
+    // broker under the cancel's key, then take in the broker's answer
+    const keys: string[] = []
+    const cancelAtBroker = broker.cancelOrder
+    broker.cancelOrder = (input) => {
+      keys.push(input.key)
+      return cancelAtBroker(input)
+    }
+    await withTx(t.db, async (tx) => {
+      const locked = await lockOrder(tx, order.id)
+      const report = await brokerProvider.get().cancelOrder({
+        ref: locked!.providerRef!,
+        key: providerKey('order-cancel', locked!.id),
+        now: clock,
+      })
+      await applyBrokerOrder(tx, locked!, report)
+    })
+    expect(keys).toEqual([`order-cancel:${order.id}`])
     expect((await show(who, order.id)).order.state).toBe('cancelled')
+    expect((await balancesOf(who)).USD).toEqual({
+      available: 100_00n,
+      pending: 0n,
+      locked: 0n,
+    })
+    expect(sweptOf(await work())).toMatchObject({ stuck: 0 })
   })
 
   it('counts a market order past its end behind a dead poll for a person', async () => {
