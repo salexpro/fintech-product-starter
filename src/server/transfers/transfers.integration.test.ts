@@ -14,6 +14,11 @@ import { customerAccountCode } from '~domain/ledger/accounts'
 import {
   depositInitiated,
   depositSettled,
+  buyFilled,
+  buyLocked,
+  sellFilled,
+  sellLocked,
+  tradeSettled,
   mintAccepted,
   mintConfirmed,
   mintLocked,
@@ -425,6 +430,57 @@ describe('a deposit', () => {
     expect((await rowOf(created.id)).state).toBe('returned')
     expect(await usdOf(customer.id)).toEqual({
       available: 0n,
+      pending: 0n,
+      locked: 0n,
+    })
+  })
+
+  it('books a late return after the customer traded, because the bank holds the gain', async () => {
+    const customer = await createTestCustomer(t)
+    const created = await deposit(customer.id, 100_00n)
+    const settled = await driveUntil(created.id, inState('settled'))
+
+    // Buy one share at 100.00 and sell it at 150.00, each fill settled
+    // at once, as the mock broker does
+    const customerId = customer.id
+    const buy = { orderId: 'ord-late-buy', customerId, amount: 100_00n }
+    const sell = {
+      orderId: 'ord-late-sell',
+      customerId,
+      symbol: 'ACME' as const,
+      quantity: 1_000_000n,
+    }
+    const fillOf = (fillId: string, amount: bigint) => ({
+      fillId,
+      customerId,
+      symbol: 'ACME' as const,
+      quantity: 1_000_000n,
+      amount,
+    })
+    await withTx(t.db, async (tx) => {
+      await post(tx, buyLocked(buy))
+      await post(tx, buyFilled(fillOf('fil-late-buy', 100_00n)))
+      await post(
+        tx,
+        tradeSettled({ fillId: 'fil-late-buy', side: 'buy', amount: 100_00n })
+      )
+      await post(tx, sellLocked(sell))
+      await post(tx, sellFilled(fillOf('fil-late-sell', 150_00n)))
+      await post(
+        tx,
+        tradeSettled({ fillId: 'fil-late-sell', side: 'sell', amount: 150_00n })
+      )
+    })
+    expect((await usdOf(customer.id)).available).toBe(150_00n)
+
+    bankSays({ status: 'returned', reason: 'RETURNED_BY_BANK' })
+    setClock(settled.completedAt!, WINDOW_SECONDS)
+    await work()
+    await work()
+
+    expect((await rowOf(created.id)).state).toBe('returned')
+    expect(await usdOf(customer.id)).toEqual({
+      available: 50_00n,
       pending: 0n,
       locked: 0n,
     })

@@ -92,7 +92,24 @@ the trade templates of [the ledger](../ledger.md#trade-buy-and-sell-shares):
 | ------------------- | --------------------------------------------------------------- | --------- |
 | The order is placed | `trade.buy.locked` or `trade.sell.locked`                       | The order |
 | A fill is reported  | `trade.buy.filled` or `trade.sell.filled`                       | The fill  |
+| The fill's cash     | `trade.settled`, for a fill worth at least a cent               | The fill  |
 | The order ends      | `trade.buy.released` or `trade.sell.released`, for what is left | The order |
+
+### Settlement of the cash
+
+A fill books its dollars against `plat:clearing`: what the broker and
+the platform owe each other. The cash itself moves later, when the
+broker settles, and then `trade.settled` moves it between
+`plat:clearing` and `plat:bank`. A buy pays the broker out of the bank.
+A sell brings the broker's payment into the bank. Without it, a gain
+from selling would sit in clearing and the bank would hold less than
+the customers are owed, so a withdrawal of the gain could not be paid.
+
+The mock broker settles each fill at once, so the order flow posts
+`trade.settled` in the same transaction as the fill. A fill that moves
+no cents posts nothing. A real broker settles later, in a batch. A real
+adapter posts `trade.settled` when the broker's settlement report
+arrives, and until then `plat:clearing` holds the net owed.
 
 ### The cents of a fill
 

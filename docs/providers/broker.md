@@ -67,6 +67,17 @@ the same.
 
 Any other quantity takes the normal path.
 
+## Settlement of cash
+
+The mock settles every fill at once: the order flow posts
+`trade.settled` (see [the ledger](../ledger.md#trade-buy-and-sell-shares))
+in the same transaction as the fill. A real broker settles later, in a
+batch, usually a day or more after the fill. A real adapter posts
+`trade.settled` for each fill when the broker's settlement report
+arrives, with the fill's id as the reference, and `plat:clearing` holds
+the net owed in the meantime. It must not post it before the cash has
+moved, because the bank's cash is what pays a withdrawal.
+
 ## A real adapter
 
 Besides what every adapter owes (see
