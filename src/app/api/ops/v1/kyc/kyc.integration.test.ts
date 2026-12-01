@@ -12,8 +12,11 @@ import {
 import { can } from '~domain/authz/permissions'
 import { ROLES, type Role } from '~domain/authz/roles'
 import { APPLICATION_AGGREGATE } from '~domain/onboarding/application'
+import { setRoles } from '~server/authz/roles'
+import { withTx } from '~server/db/client'
 import { auditLog, customers, stateTransitions } from '~server/db/schema'
 import { contracts } from '~server/http/contracts'
+import { applicationById } from '~server/onboarding/applications'
 import { kycProvider } from '~server/providers/kyc'
 import { createTestDb, type TestDb } from '~test/setup/test-db'
 import {
@@ -448,6 +451,34 @@ describe('POST /api/ops/v1/kyc/applications/{applicationId}/decision', () => {
     expect(response.status).toBe(403)
     expect((await problemOf(response)).code).toBe('KYC_OWN_APPLICATION')
     expect((await h.view(reviewer)).status).toBe('with_reviewer')
+  })
+
+  it("looks at the reviewer's roles again once it holds the row", async () => {
+    const { applicationId, version, caller } = await h.inReview()
+    const riley = await h.person(['ops_reviewer'])
+
+    // An admin takes the role away while the request waits for the row.
+    // The request passed the check made before its transaction began.
+    let settled = false
+    const { request } = await withTx(t.db, async (tx) => {
+      await applicationById(tx, applicationId, { lock: true })
+      await setRoles(tx, { userId: riley.userId, roles: [], grantedBy: 'x' })
+      const request = decide(riley, applicationId, {
+        decision: 'approve',
+        expectedVersion: version,
+      }).finally(() => {
+        settled = true
+      })
+      await new Promise((resolve) => setTimeout(resolve, 300))
+      expect(settled).toBe(false)
+      // In an object, so the transaction does not wait for the request
+      return { request }
+    })
+
+    const response = await request
+    expect(response.status).toBe(403)
+    expect((await problemOf(response)).code).toBe('FORBIDDEN')
+    expect((await h.view(caller)).status).toBe('with_reviewer')
   })
 
   it('takes only a reason from the list', async () => {

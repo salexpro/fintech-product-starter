@@ -8,6 +8,7 @@ import {
 } from '~domain/onboarding/application'
 import { ONBOARDING_ERROR_CODES } from '~domain/onboarding/errors'
 import { API_ERROR_CODES } from '~lib/api/problem'
+import { accessOf } from '~server/authz/roles'
 import { verifyCustomer } from '~server/customers/changes'
 import type { Executor, Tx } from '~server/db/client'
 import { customers, kycApplications } from '~server/db/schema'
@@ -104,6 +105,9 @@ const notFound = () =>
  *
  * 1. The application is locked, so two reviewers deciding at once
  *    decide one after the other.
+ *    The reviewer's roles are read again then: the permission was
+ *    checked before the transaction began, and a role taken away while
+ *    the request waited for the lock is seen here (403 FORBIDDEN).
  * 2. A reviewer never decides their own application (403).
  * 3. The reviewer saw the version the row has now (409 STALE_RECORD).
  * 4. The application waits for a reviewer (409, a code of its own).
@@ -119,6 +123,14 @@ export async function decideApplication(
     lock: true,
   })
   if (!application) throw notFound()
+  const { permissions } = await accessOf(tx, input.reviewerId)
+  if (!permissions.includes('ops:kyc:decide')) {
+    throw new ApiProblem({
+      status: 403,
+      code: API_ERROR_CODES.forbidden,
+      detail: 'Your role does not allow this.',
+    })
+  }
   const [owner] = await tx
     .select({ userId: customers.userId })
     .from(customers)
