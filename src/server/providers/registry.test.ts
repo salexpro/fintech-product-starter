@@ -236,6 +236,30 @@ describe('the deadline on every provider call', () => {
     expect(provider.get().label).toBe('acme')
   })
 
+  it('runs a method replaced on the adapter after the first call, under the deadline too', async () => {
+    vi.useFakeTimers()
+    const adapter: SlowPort = { place: async () => 'first', label: 'x' }
+    const provider = defineProvider<'custody', SlowPort>('custody', {
+      mock: () => adapter,
+    })
+    await expect(provider.get().place('o4')).resolves.toBe('first')
+
+    // The adapter's method changes: the next call runs the new one
+    adapter.place = () => new Promise<string>(() => {})
+    const outcome = provider
+      .get()
+      .place('o5')
+      .then(
+        () => 'answered',
+        (error: unknown) => error
+      )
+    await vi.advanceTimersByTimeAsync(PROVIDER_DEADLINE_MS.custody)
+    expect(await outcome).toMatchObject({
+      code: 'PROVIDER_TIMEOUT',
+      provider: 'custody',
+    })
+  })
+
   it('also holds an adapter a test puts in place', async () => {
     vi.useFakeTimers()
     const provider = defineProvider<'rails', SlowPort>('rails', {

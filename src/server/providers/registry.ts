@@ -55,6 +55,11 @@ export interface ProviderHandle<Kind extends ProviderKind, Port> {
  *
  * It is done here, once, so no flow has to remember it: the calls run
  * inside the handler's transaction, with the record's row lock held.
+ *
+ * The method is looked up on the adapter at the moment of each call,
+ * not when it was first read. A method replaced on the adapter later is
+ * the one that runs, and it runs under the deadline too. The function
+ * handed out for a name stays the same, so a caller can keep it.
  */
 function withDeadlines<Port>(kind: ProviderKind, port: Port): Port {
   if (typeof port !== 'object' || port === null) return port
@@ -66,10 +71,10 @@ function withDeadlines<Port>(kind: ProviderKind, port: Port): Port {
       if (typeof value !== 'function') return value
       if (!wrapped.has(property)) {
         wrapped.set(property, (...args: unknown[]) => {
-          const result = (value as (...a: unknown[]) => unknown).apply(
-            target,
-            args
-          )
+          const method = Reflect.get(target, property, target) as (
+            ...a: unknown[]
+          ) => unknown
+          const result = method.apply(target, args)
           return isThenable(result)
             ? withDeadline(kind, ms, () => Promise.resolve(result))
             : result
