@@ -7,6 +7,12 @@ import {
   type DeclineReason,
 } from '~domain/onboarding/application'
 import { ONBOARDING_ERROR_CODES } from '~domain/onboarding/errors'
+import {
+  kycActionGate,
+  kycGateMessage,
+  type KycActionAnswer,
+} from '~domain/onboarding/ops-gate'
+import { isOwnRecord } from '~domain/ops/gate'
 import { API_ERROR_CODES } from '~lib/api/problem'
 import { accessOf } from '~server/authz/roles'
 import { verifyCustomer } from '~server/customers/changes'
@@ -105,6 +111,41 @@ const notFound = () =>
   })
 
 /**
+ * The refusal the API sends for an action the gate does not allow. A
+ * refusal for the reviewer's own application is 404, as for an id that
+ * does not exist, with the code kept in an audit row only.
+ */
+async function refusalOf(
+  answer: Exclude<KycActionAnswer, { allowed: true }>,
+  input: DecideInput,
+  applicationId: string
+): Promise<ApiProblem> {
+  switch (answer.reason) {
+    case 'KYC_APPLICATION_NOT_IN_REVIEW':
+      return new ApiProblem({
+        status: 409,
+        code: ONBOARDING_ERROR_CODES.not_in_review,
+        detail: 'This application is not waiting for a reviewer.',
+      })
+    case 'KYC_DECIDE_NOT_PERMITTED':
+      return new ApiProblem({
+        status: 403,
+        code: API_ERROR_CODES.forbidden,
+        detail: 'Your role does not allow this.',
+      })
+    case 'KYC_OWN_APPLICATION':
+      // Staff may look at the audit row to see who tried
+      await input.auditNow({
+        action: 'onboarding.application.decision_refused',
+        entity: { type: 'kyc_application', id: applicationId },
+        severity: 'high',
+        after: { reason: ONBOARDING_ERROR_CODES.own_application },
+      })
+      return notFound()
+  }
+}
+
+/**
  * A reviewer approves or rejects an application the provider passed to
  * staff. The checks, in order:
  *
@@ -113,11 +154,12 @@ const notFound = () =>
  *    customer record is then 404, as for an id that does not exist and
  *    as reading it answers, before anything else is said about it. The
  *    code KYC_OWN_APPLICATION goes in an audit row, never in the answer.
- * 2. The reviewer's roles are read again: the permission was checked
- *    before the transaction began, and a role taken away while the
- *    request waited for the lock is seen here (403 FORBIDDEN).
- * 3. The reviewer saw the version the row has now (409 STALE_RECORD).
- * 4. The application waits for a reviewer (409, a code of its own).
+ * 2. The reviewer saw the version the row has now (409 STALE_RECORD).
+ * 3. The gate (kycActionGate), with the reviewer's roles read again:
+ *    the permission was checked before the transaction began, and a
+ *    role taken away while the request waited for the lock is seen
+ *    here (403 FORBIDDEN). An application that does not wait for a
+ *    reviewer is 409, with a code of its own.
  *
  * An approval verifies the customer in the same transaction, so what
  * they may do changes with the decision.
@@ -137,33 +179,29 @@ export async function decideApplication(
   if (!owner) throw notFound()
 
   // First of all: the reviewer's own application does not exist to
-  // them. Staff may look at the audit row to see who tried
-  if (owner.userId === input.reviewerId) {
-    await input.auditNow({
-      action: 'onboarding.application.decision_refused',
-      entity: { type: 'kyc_application', id: application.id },
-      severity: 'high',
-      after: { reason: ONBOARDING_ERROR_CODES.own_application },
-    })
-    throw notFound()
+  // them, whatever its state or version. The gate's last rule says the
+  // same, and this says it before anything else can
+  if (isOwnRecord(input.reviewerId, owner.userId)) {
+    throw await refusalOf(
+      {
+        allowed: false,
+        reason: 'KYC_OWN_APPLICATION',
+        message: kycGateMessage('KYC_OWN_APPLICATION', application.state),
+      },
+      input,
+      application.id
+    )
   }
 
-  const { permissions } = await accessOf(tx, input.reviewerId)
-  if (!permissions.includes('ops:kyc:decide')) {
-    throw new ApiProblem({
-      status: 403,
-      code: API_ERROR_CODES.forbidden,
-      detail: 'Your role does not allow this.',
-    })
-  }
   assertFresh(application.version, input.expectedVersion)
-  if (application.state !== 'in_review') {
-    throw new ApiProblem({
-      status: 409,
-      code: ONBOARDING_ERROR_CODES.not_in_review,
-      detail: 'This application is not waiting for a reviewer.',
-    })
-  }
+  const { permissions } = await accessOf(tx, input.reviewerId)
+  const answer = kycActionGate({
+    application,
+    permissions,
+    actorId: input.reviewerId,
+    applicantUserId: owner.userId,
+  })[input.decision.decision]
+  if (!answer.allowed) throw await refusalOf(answer, input, application.id)
 
   const reviewer = { type: 'operator', id: input.reviewerId } as const
   const { decision } = input
