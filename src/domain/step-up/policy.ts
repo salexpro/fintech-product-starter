@@ -15,6 +15,9 @@ export const STEP_UP_SCOPES = [
   'ops:hold:release',
   'ops:role:assign',
   'ops:outbox:switch',
+  'ops:transfer:resolve',
+  'ops:order:resolve',
+  'ops:outbox:requeue',
 ] as const
 export type StepUpScope = (typeof STEP_UP_SCOPES)[number]
 
@@ -30,8 +33,11 @@ export interface StepUpRule {
 
 /**
  * Moving money out gets the tightest rule: five minutes and one use, so
- * every withdrawal has its own verification. Settings and ops actions
- * come in groups, so one verification covers a short session of them.
+ * every withdrawal has its own verification. The ops actions that move
+ * or return money outside a flow, resolving a parked transfer and
+ * ending an order at the broker, get the same rule. Settings and the
+ * other ops actions come in groups, so one verification covers a short
+ * session of them.
  */
 export const STEP_UP_POLICY: Record<StepUpScope, StepUpRule> = {
   'withdrawal:create': { windowSeconds: 300, singleUse: true },
@@ -42,6 +48,9 @@ export const STEP_UP_POLICY: Record<StepUpScope, StepUpRule> = {
   'ops:hold:release': { windowSeconds: 600, singleUse: false },
   'ops:role:assign': { windowSeconds: 600, singleUse: false },
   'ops:outbox:switch': { windowSeconds: 600, singleUse: false },
+  'ops:transfer:resolve': { windowSeconds: 300, singleUse: true },
+  'ops:order:resolve': { windowSeconds: 300, singleUse: true },
+  'ops:outbox:requeue': { windowSeconds: 600, singleUse: false },
 }
 
 /** What the person is told they are verifying for. */
@@ -54,6 +63,9 @@ export const STEP_UP_SCOPE_LABELS: Record<StepUpScope, string> = {
   'ops:hold:release': 'release a hold',
   'ops:role:assign': 'change a role',
   'ops:outbox:switch': 'change an outbox switch',
+  'ops:transfer:resolve': 'resolve a transfer',
+  'ops:order:resolve': 'end an order at the broker',
+  'ops:outbox:requeue': 'requeue an outbox event',
 }
 
 /** How a second factor can be proven. Also a CHECK on `step_up_grants`. */

@@ -780,6 +780,9 @@ export interface components {
       | 'ops:hold:release'
       | 'ops:role:assign'
       | 'ops:outbox:switch'
+      | 'ops:transfer:resolve'
+      | 'ops:order:resolve'
+      | 'ops:outbox:requeue'
     /** @description What the person has answered so far. A draft may be partial: an answer left out or null is a question not answered yet. After the application was sent, every answer of the first form is needed. */
     OnboardingDraftInput: {
       residenceCountry?:

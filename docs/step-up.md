@@ -20,16 +20,23 @@ to the write. The decisions behind it are in
 
 From `src/domain/step-up/policy.ts`:
 
-| Scope               | A grant lasts | Covers                      |
-| ------------------- | ------------- | --------------------------- |
-| `withdrawal:create` | 300 seconds   | One write, then it is spent |
-| `destination:add`   | 300 seconds   | Every write in the window   |
-| `api_key:create`    | 300 seconds   | Every write in the window   |
-| `api_key:rotate`    | 300 seconds   | Every write in the window   |
-| `security:change`   | 600 seconds   | Every write in the window   |
-| `ops:hold:release`  | 600 seconds   | Every write in the window   |
-| `ops:role:assign`   | 600 seconds   | Every write in the window   |
-| `ops:outbox:switch` | 600 seconds   | Every write in the window   |
+| Scope                  | A grant lasts | Covers                      |
+| ---------------------- | ------------- | --------------------------- |
+| `withdrawal:create`    | 300 seconds   | One write, then it is spent |
+| `destination:add`      | 300 seconds   | Every write in the window   |
+| `api_key:create`       | 300 seconds   | Every write in the window   |
+| `api_key:rotate`       | 300 seconds   | Every write in the window   |
+| `security:change`      | 600 seconds   | Every write in the window   |
+| `ops:hold:release`     | 600 seconds   | Every write in the window   |
+| `ops:role:assign`      | 600 seconds   | Every write in the window   |
+| `ops:outbox:switch`    | 600 seconds   | Every write in the window   |
+| `ops:transfer:resolve` | 300 seconds   | One write, then it is spent |
+| `ops:order:resolve`    | 300 seconds   | One write, then it is spent |
+| `ops:outbox:requeue`   | 600 seconds   | Every write in the window   |
+
+Resolving a parked transfer and ending an order at the broker move or
+return money outside a flow, so each one has its own verification, as
+a withdrawal does.
 
 These routes use step-up in this version:
 
@@ -42,8 +49,10 @@ These routes use step-up in this version:
 | `POST /api/ops/v1/holds/{holdId}/release` | `ops:hold:release`  | Releases a screening hold           |
 
 Removing an address and rejecting a hold need no code: neither lets
-money out. `api_key:create`, `api_key:rotate` and `ops:outbox:switch`
-belong to flows that arrive later. `src/lib/api/step-up-routes.gen.ts`
+money out. `api_key:create` and `api_key:rotate` belong to flows that
+arrive later. `ops:outbox:switch`, `ops:outbox:requeue`,
+`ops:transfer:resolve` and `ops:order:resolve` belong to the screens of
+the ops console that v0.5 adds (see [ops.md](ops.md)). `src/lib/api/step-up-routes.gen.ts`
 is generated from the contracts and is the list the browser uses, and a
 test keeps this table in step with it.
 
