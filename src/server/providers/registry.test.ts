@@ -1,4 +1,6 @@
-import { describe, expect, it, vi } from 'vitest'
+import { afterEach, describe, expect, it, vi } from 'vitest'
+
+import { PROVIDER_DEADLINE_MS } from '~domain/providers/kinds'
 
 import { parseServerEnv } from '~server/env'
 
@@ -8,6 +10,7 @@ import {
   PROVIDER_ENV,
   PROVIDER_KINDS,
 } from './kinds'
+import { ProviderError } from './errors'
 import { defineProvider, ProviderDefinitionError } from './registry'
 
 // A port made for these tests. The app's own ports arrive with the
@@ -167,5 +170,86 @@ describe('defineProvider', () => {
     })
     first.override({ greet: () => 'Closed' })
     expect(second.get().greet('Avery')).toBe('Hello, Avery')
+  })
+})
+
+describe('the deadline on every provider call', () => {
+  afterEach(() => {
+    vi.useRealTimers()
+  })
+
+  interface SlowPort {
+    place(order: string): Promise<string>
+    label: string
+  }
+
+  it('has a few seconds for every kind, and no more than the screening call', () => {
+    for (const kind of PROVIDER_KINDS) {
+      expect(PROVIDER_DEADLINE_MS[kind], kind).toBeGreaterThan(0)
+      expect(PROVIDER_DEADLINE_MS[kind], kind).toBeLessThanOrEqual(10_000)
+    }
+    expect(PROVIDER_DEADLINE_MS.screening).toBe(5_000)
+  })
+
+  it.each(PROVIDER_KINDS)(
+    'turns a %s call that hangs into a retryable PROVIDER_TIMEOUT',
+    async (kind) => {
+      vi.useFakeTimers()
+      const provider = defineProvider<typeof kind, SlowPort>(kind, {
+        mock: () => ({
+          place: () => new Promise<string>(() => {}),
+          label: 'x',
+        }),
+      } as never)
+
+      const call = provider.get().place('o1')
+      const outcome = call.then(
+        () => 'answered',
+        (error: unknown) => error
+      )
+      await vi.advanceTimersByTimeAsync(PROVIDER_DEADLINE_MS[kind] - 1)
+      expect(vi.getTimerCount()).toBe(1)
+      await vi.advanceTimersByTimeAsync(1)
+
+      const error = (await outcome) as ProviderError
+      expect(error).toBeInstanceOf(ProviderError)
+      expect(error).toMatchObject({
+        code: 'PROVIDER_TIMEOUT',
+        retryable: true,
+        provider: kind,
+      })
+    }
+  )
+
+  it('lets a call that answers in time through, with its arguments and this', async () => {
+    const provider = defineProvider<'broker', SlowPort>('broker', {
+      mock: () => ({
+        label: 'acme',
+        async place(order) {
+          return `${this.label}:${order}`
+        },
+      }),
+    })
+    await expect(provider.get().place('o2')).resolves.toBe('acme:o2')
+    // The same object each time, and plain values pass through
+    expect(provider.get()).toBe(provider.get())
+    expect(provider.get().label).toBe('acme')
+  })
+
+  it('also holds an adapter a test puts in place', async () => {
+    vi.useFakeTimers()
+    const provider = defineProvider<'rails', SlowPort>('rails', {
+      mock: () => ({ place: async () => 'fine', label: 'x' }),
+    })
+    provider.override({
+      place: () => new Promise<string>(() => {}),
+      label: 'y',
+    })
+    const outcome = provider
+      .get()
+      .place('o3')
+      .catch((error: unknown) => error)
+    await vi.advanceTimersByTimeAsync(PROVIDER_DEADLINE_MS.rails)
+    expect(await outcome).toMatchObject({ code: 'PROVIDER_TIMEOUT' })
   })
 })

@@ -89,7 +89,10 @@ has to keep the promises the mock keeps:
    to ask later where it stands, by the reference it returned.
 4. **Failures as `ProviderError`.** Every failure of the vendor is
    mapped to a code and to retryable or not. An outage and a timeout
-   are retryable. A refusal that will not change is not.
+   are retryable. A refusal that will not change is not. Every call
+   has a deadline, set where the provider is wired
+   (`PROVIDER_DEADLINE_MS` per kind, a few seconds), so a vendor that
+   hangs cannot hold a handler's transaction and row lock open.
 5. **No secrets in what it returns.** What comes back is stored, logged
    and shown. Credentials stay inside the adapter.
 6. **Its credentials in the environment check.** Selected without them,

@@ -7,6 +7,7 @@ import type {
   ScreeningSubjectType,
 } from '~domain/compliance/screening'
 import type { AssetCode } from '~domain/money/assets'
+import { PROVIDER_DEADLINE_MS } from '~domain/providers/kinds'
 import type { Json } from '~domain/shared/json'
 
 /**
@@ -26,7 +27,7 @@ import type { Json } from '~domain/shared/json'
  * Past this the call counts as a timeout, which is retried like an
  * outage.
  */
-export const SCREENING_PROVIDER_DEADLINE_MS = 5_000
+export const SCREENING_PROVIDER_DEADLINE_MS = PROVIDER_DEADLINE_MS.screening
 
 /** One movement, as it is handed to the provider. */
 export interface ScreeningProviderRequest {
