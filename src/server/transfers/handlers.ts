@@ -245,9 +245,10 @@ async function screenWithdrawal(
 /**
  * Why a customer is not paid right now, or null when they may be: the
  * customer is not active, or the user no longer holds the customer
- * role.
+ * role. The ops console asks it too, to say before a person resumes a
+ * payout whether it would be parked again.
  */
-async function whyNotPayable(
+export async function whyNotPayable(
   tx: Tx,
   customerId: string
 ): Promise<string | null> {
