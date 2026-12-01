@@ -6,6 +6,7 @@ import { IDEMPOTENCY_KEY_HEADER } from '~lib/api/idempotency'
 
 import { DepositForm } from './DepositForm'
 import {
+  announced,
   everyAction,
   fillTransfer,
   json,
@@ -43,6 +44,35 @@ async function sent() {
 const submit = () => screen.getByRole('button', { name: 'Deposit' })
 
 describe('DepositForm', () => {
+  it('says why it refused a paste, and leaves the amount as it was', async () => {
+    renderWith(<DepositForm onCreated={vi.fn()} />, seededClient())
+    const user = userEvent.setup()
+    const amount = screen.getByLabelText('Amount')
+    await user.click(amount)
+    await user.paste('1,234')
+
+    expect(amount).toHaveValue('')
+    expect(amount).toHaveAccessibleDescription(/could be read as two amounts/)
+    expect(announced()).toMatch(/could be read as two amounts/)
+
+    // Typing again takes the note away
+    await user.type(amount, '12')
+    expect(amount).not.toHaveAccessibleDescription(/two amounts/)
+  })
+
+  it('moves focus to the amount when the server refuses it', async () => {
+    fetchMock.mockImplementation(async () =>
+      problem(422, 'VALIDATION_FAILED', {
+        errors: [{ path: 'amount', message: 'The smallest deposit is $1.00.' }],
+      })
+    )
+    renderWith(<DepositForm onCreated={vi.fn()} />, seededClient())
+    const user = await fillTransfer('25.00')
+    await user.click(submit())
+
+    await waitFor(() => expect(screen.getByLabelText('Amount')).toHaveFocus())
+  })
+
   it('sends one deposit for two clicks in one frame', async () => {
     fetchMock.mockImplementation(async () =>
       json({ transfer: transfer() }, 201)

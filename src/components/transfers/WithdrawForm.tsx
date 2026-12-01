@@ -3,9 +3,16 @@
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { Building2, Wallet } from 'lucide-react'
 import { useRouter } from 'next/navigation'
-import { useState, useSyncExternalStore } from 'react'
+import { useRef, useState, useSyncExternalStore } from 'react'
 
-import { finishAmount, RadioCard, RadioCardGroup, StepUpButton } from '@acme/ui'
+import {
+  finishAmount,
+  firstInvalidField,
+  RadioCard,
+  RadioCardGroup,
+  StepUpButton,
+  useFocusAfter,
+} from '@acme/ui'
 import { ActionGate } from '~components/auth/ActionGate'
 import { useMe } from '~components/auth/use-me'
 import {
@@ -70,6 +77,8 @@ export function WithdrawForm({ onCreated }: TransferFormProps = {}) {
   const [amount, setAmount] = useState('')
   const [fundingSourceId, setFundingSourceId] = useState('')
   const [destinationId, setDestinationId] = useState('')
+  const formRef = useRef<HTMLFormElement>(null)
+  const focusAfter = useFocusAfter()
 
   // Re-render when this tab learns of a grant, or spends one
   useSyncExternalStore(
@@ -145,6 +154,7 @@ export function WithdrawForm({ onCreated }: TransferFormProps = {}) {
 
   return (
     <form
+      ref={formRef}
       noValidate
       className="flex flex-col gap-6"
       onSubmit={(event) => {
@@ -154,7 +164,20 @@ export function WithdrawForm({ onCreated }: TransferFormProps = {}) {
           rail === 'bank'
             ? { amount: finishAmount(amount), fundingSourceId }
             : { amount: finishAmount(amount), destinationId: chosenDestination }
-        void form.submit(values)
+        void form.submit(values).then((created) => {
+          if (created !== undefined) return
+          // Stopped: a field to fix, a refusal, or a prompt the person
+          // closed. The button that opened the prompt was disabled while
+          // it was open and could not take focus back, so focus goes to
+          // the first field to fix, or to the button again.
+          focusAfter(
+            () =>
+              firstInvalidField(formRef.current) ??
+              formRef.current?.querySelector<HTMLElement>(
+                'button[type="submit"]'
+              )
+          )
+        })
       }}
     >
       <ActionGate action="withdraw">

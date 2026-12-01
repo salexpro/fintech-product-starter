@@ -9,6 +9,7 @@ import { registerStepUpUi, type StepUpOutcome } from '~lib/auth/step-up-ui'
 import { DestinationsCard } from './DestinationsCard'
 import {
   address,
+  announced,
   destination,
   everyAction,
   json,
@@ -152,6 +153,14 @@ describe('DestinationsCard', () => {
     )
 
     await waitFor(() => expect(writes()).toHaveLength(1))
+    // The button it was on is gone: focus goes to the list's heading,
+    // and the removal is said out loud
+    await waitFor(() =>
+      expect(
+        screen.getByRole('heading', { name: 'Your addresses' })
+      ).toHaveFocus()
+    )
+    expect(announced()).toBe('My wallet was removed from your addresses.')
     const [request] = writes()
     expect(request.method).toBe('DELETE')
     expect(new URL(request.url).pathname).toBe(

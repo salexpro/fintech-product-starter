@@ -1,5 +1,7 @@
 import { z } from 'zod'
 
+import type { PasteRefusal } from '@acme/ui'
+
 import { ASSETS, type AssetCode } from '~domain/money/assets'
 import { MoneyError, parseDecimal } from '~domain/money/decimal'
 import { formatMoney } from '~domain/money/format'
@@ -171,4 +173,19 @@ export function insufficientFundsOnAmount(error: unknown): never {
     )
   }
   throw error
+}
+
+/**
+ * What a person is told when the amount field refuses a paste, so a
+ * paste never fails without a word. The field keeps what it had.
+ */
+export function pasteRefusedMessage(reason: PasteRefusal): string {
+  switch (reason) {
+    case 'ambiguous':
+      return 'That paste could be read as two amounts, so it was not used. Type the amount with a point before the cents, such as 1234.56.'
+    case 'partial':
+      return 'Only digits can be pasted into part of the amount. Type the amount instead.'
+    case 'invalid':
+      return 'That paste is not an amount, so it was not used. Type the amount in digits, such as 1234.56.'
+  }
 }

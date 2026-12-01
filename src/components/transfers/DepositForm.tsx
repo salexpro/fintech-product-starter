@@ -2,9 +2,14 @@
 
 import { useMutation, useQueryClient } from '@tanstack/react-query'
 import { useRouter } from 'next/navigation'
-import { useState } from 'react'
+import { useRef, useState } from 'react'
 
-import { Button, finishAmount } from '@acme/ui'
+import {
+  Button,
+  finishAmount,
+  firstInvalidField,
+  useFocusAfter,
+} from '@acme/ui'
 import { ActionGate } from '~components/auth/ActionGate'
 import { api } from '~lib/api/client'
 import { errorMessage, isApiError } from '~lib/api/errors'
@@ -53,6 +58,16 @@ export function DepositForm({ onCreated }: TransferFormProps = {}) {
   const [fundingSourceId, setFundingSourceId] = useState('')
   const [checkErrors, setCheckErrors] = useState<Record<string, string>>({})
   const { guard, inFlight } = useSubmitGuard()
+  const formRef = useRef<HTMLFormElement>(null)
+  const focusAfter = useFocusAfter()
+  // After a refusal: the first field it marked, or the button, so focus
+  // is never left on the page
+  const focusOnProblem = () =>
+    focusAfter(
+      () =>
+        firstInvalidField(formRef.current) ??
+        formRef.current?.querySelector<HTMLElement>('button[type="submit"]')
+    )
 
   const deposit = useMutation({
     ...writePolicy('createDeposit'),
@@ -90,6 +105,7 @@ export function DepositForm({ onCreated }: TransferFormProps = {}) {
 
   return (
     <form
+      ref={formRef}
       noValidate
       className="flex flex-col gap-6"
       onSubmit={(event) => {
@@ -101,10 +117,11 @@ export function DepositForm({ onCreated }: TransferFormProps = {}) {
         })
         if (!parsed.success) {
           setCheckErrors(issuesOf(parsed.error))
+          focusOnProblem()
           return
         }
         // The mutation's own state shows a failure under the form
-        void guard(() => deposit.mutateAsync(parsed.data)).catch(() => {})
+        void guard(() => deposit.mutateAsync(parsed.data)).catch(focusOnProblem)
       }}
     >
       <ActionGate action="deposit">

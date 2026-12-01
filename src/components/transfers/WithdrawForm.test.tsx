@@ -144,6 +144,8 @@ describe('WithdrawForm', () => {
     await waitFor(() => expect(submit()).not.toHaveAttribute('aria-busy'))
     expect(withdrawals()).toEqual([])
     expect(onCreated).not.toHaveBeenCalled()
+    // Not lost to the page: back on the button that opened the prompt
+    await waitFor(() => expect(submit()).toHaveFocus())
   })
 
   it('asks again when the server still wants a code, and resends the same request', async () => {
@@ -210,6 +212,7 @@ describe('WithdrawForm', () => {
     expect(screen.getByLabelText('Amount')).toHaveAccessibleDescription(
       /You do not have \$600\.00 available\./
     )
+    await waitFor(() => expect(screen.getByLabelText('Amount')).toHaveFocus())
     expect(onCreated).not.toHaveBeenCalled()
   })
 
