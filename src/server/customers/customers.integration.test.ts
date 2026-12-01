@@ -260,8 +260,22 @@ describe('requireCustomer', () => {
 
   it('returns the customer of the signed-in user', async () => {
     const userId = newUserId()
-    const customer = await open(userId)
+    await grant(userId, ['customer'])
+    const customer = (await customerOfUser(t.db, userId))!
     expect(await requireCustomer(t.db, sessionOf(userId))).toEqual(customer)
+  })
+
+  it('answers 403 for a record whose role was taken away, and lets them in again with it', async () => {
+    const userId = newUserId()
+    await grant(userId, ['customer'])
+    await grant(userId, [])
+    await expect(
+      requireCustomer(t.db, sessionOf(userId))
+    ).rejects.toMatchObject({ status: 403, code: 'CUSTOMER_REQUIRED' })
+    await grant(userId, ['customer'])
+    await expect(
+      requireCustomer(t.db, sessionOf(userId))
+    ).resolves.toMatchObject({ userId })
   })
 
   it('answers 403 with a stable code for a user without one', async () => {
@@ -275,7 +289,8 @@ describe('requireCustomer', () => {
 
   it('lets a closed customer through: what they may do is another question', async () => {
     const userId = newUserId()
-    const customer = await open(userId)
+    await grant(userId, ['customer'])
+    const customer = (await customerOfUser(t.db, userId))!
     await t.db
       .update(customers)
       .set({ status: 'closed' })

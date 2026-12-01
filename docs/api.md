@@ -190,6 +190,14 @@ const customer = await requireCustomer(db, session)
 const customer = await requireCapability(db, session, 'withdraw')
 ```
 
+- Customer access needs both the customer record and the `customer`
+  role. `requireCustomer`, `requireCapability` and `capabilitiesOf`
+  answer 403 `CUSTOMER_REQUIRED` to a user without either, for reads
+  and writes alike. Removing the role takes away the person's access
+  to their account but not their money: the record, its ledger account
+  and its balances stay, and access returns if the role is given back.
+  A person moves their money out through the account closing that v0.5
+  brings.
 - `requireCustomer` answers 403 `CUSTOMER_REQUIRED` to a user without
   a customer record. A closed or unverified customer passes: looking
   at their own balances and history stays open to them.

@@ -612,6 +612,20 @@ describe('roles and routes: the whole matrix', () => {
         expect((await problemOf(asCustomer)).code).not.toBe('CUSTOMER_REQUIRED')
       }
 
+      // Someone whose customer role was taken away keeps the record
+      const former = await person(['customer'])
+      await withTx(t.db, (tx) =>
+        setRoles(tx, { userId: former.id, roles: [], grantedBy: 'test' })
+      )
+      expect(await customerOfUser(t.db, former.id)).not.toBeNull()
+      if (contract.stepUp) await verify(former, contract.stepUp)
+      const refused = await call(contract.operationId, {
+        ...sample,
+        cookie: former.cookie,
+      })
+      expect(refused.status, contract.operationId).toBe(403)
+      expect((await problemOf(refused)).code).toBe('CUSTOMER_REQUIRED')
+
       for (const roles of [['ops_reviewer'], ['ops_admin'], ['auditor'], []]) {
         const staff = await person(roles as Role[])
         // Step-up comes before the handler, so verify first
@@ -839,6 +853,26 @@ describe('GET /api/v1/me/capabilities', () => {
     expect(await capabilitiesOf(jordan.cookie)).toEqual(
       every(refused('ACCOUNT_CLOSED'))
     )
+  })
+
+  it('tells a user with a record and no role that this is for customers, until the role is back', async () => {
+    const jordan = await person(['customer'])
+    await setCustomer(jordan.id, { verifiedAt: clock })
+    expect(await capabilitiesOf(jordan.cookie)).toEqual(every(allowed))
+    await withTx(t.db, (tx) =>
+      setRoles(tx, { userId: jordan.id, roles: [], grantedBy: 'test' })
+    )
+    expect(await capabilitiesOf(jordan.cookie)).toEqual(
+      every(refused('CUSTOMER_REQUIRED'))
+    )
+    await withTx(t.db, (tx) =>
+      setRoles(tx, {
+        userId: jordan.id,
+        roles: ['customer'],
+        grantedBy: 'test',
+      })
+    )
+    expect(await capabilitiesOf(jordan.cookie)).toEqual(every(allowed))
   })
 
   it('tells staff and users without a role that this is for customers', async () => {
