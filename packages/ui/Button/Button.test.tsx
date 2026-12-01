@@ -5,6 +5,19 @@ import { describe, expect, it, vi } from 'vitest'
 import { Button } from './Button'
 
 describe('Button', () => {
+  it('draws a disabled outline button as plainly disabled, not as a live one', () => {
+    render(
+      <Button variant="outline" disabled>
+        Add address
+      </Button>
+    )
+    // Half opacity alone leaves a bordered button looking pressable
+    expect(screen.getByRole('button', { name: 'Add address' })).toHaveClass(
+      'disabled:border-border',
+      'disabled:text-fg-disabled'
+    )
+  })
+
   it('ignores clicks while loading but stays focusable and named', async () => {
     const onClick = vi.fn()
     render(
