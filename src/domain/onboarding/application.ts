@@ -207,6 +207,11 @@ export const APPLICATION_REASONS = {
   info_requested: 'INFO_REQUESTED',
   /** The provider could not decide and passed it to staff. */
   referred: 'REFERRED_TO_REVIEW',
+  /**
+   * The provider asked for one more thing that the product has no
+   * question for, so a member of staff decides instead.
+   */
+  info_request_unknown: 'INFO_REQUEST_UNKNOWN',
 } as const
 
 /**

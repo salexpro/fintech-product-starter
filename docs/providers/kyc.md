@@ -50,7 +50,7 @@ number of times.
 | ------------ | ------------------------------------------------------- | ------------------------------------------ |
 | `pending`    | Not decided. `waitingFor` is `customer` or `provider`   | stays, or `checking` once it is `provider` |
 | `approved`   | The check passed                                        | `approved`, and the customer is verified   |
-| `needs_info` | The provider wants one more answer, named by `request`  | `needs_info`                               |
+| `needs_info` | The provider wants one more answer, named by `request`  | `needs_info`, or `in_review` (see below)   |
 | `in_review`  | The provider cannot decide                              | `in_review`, for a member of staff         |
 | `rejected`   | Declined, with a `reason` and `retryAllowed`            | `rejected`                                 |
 | `expired`    | Nobody finished the check before the provider closed it | `expired`                                  |
@@ -87,6 +87,15 @@ first, by `reasonFromProvider` in `src/server/onboarding`:
 
 The customer is told none of the provider's words. A decline reason
 reaches them only when it is one of the product's that they may hear.
+
+A request for one more thing works the same way. The product asks only
+what it has a question for (`INFO_REQUESTS`). A request outside that
+list cannot be asked of the person, and the column that holds it takes
+only the product's requests. So the application goes to `in_review`
+with the reason `INFO_REQUEST_UNKNOWN`, the request goes in the move's
+`detail` as `providerReason`, and a member of staff decides with the
+provider. The person sees that a reviewer is looking at their
+application.
 
 ## The mock
 

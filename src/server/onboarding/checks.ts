@@ -6,7 +6,7 @@ import {
   isPolledApplication,
   nextCheckDelayMs,
 } from '~domain/onboarding/application'
-import { completeAnswers } from '~domain/onboarding/answers'
+import { completeAnswers, isInfoRequest } from '~domain/onboarding/answers'
 import { verifyCustomer } from '~server/customers/changes'
 import type { Tx } from '~server/db/client'
 import { getRouteRuntime } from '~server/http/runtime'
@@ -23,6 +23,7 @@ import {
 import { submissionOf } from './events'
 import {
   providerReasonDetail,
+  providerWords,
   reasonFromProvider,
   type ProviderReason,
 } from './provider-reason'
@@ -226,6 +227,22 @@ async function applyResult(
       return
     }
     case 'needs_info':
+      if (!isInfoRequest(result.request)) {
+        // The form has no question for it, and the column takes only the
+        // product's requests: a member of staff decides with the
+        // provider, and the request goes in the detail for them
+        await moveApplication(tx, application, {
+          to: 'in_review',
+          changes: stop,
+          reason: APPLICATION_REASONS.info_request_unknown,
+          detail: providerReasonDetail({
+            reason: APPLICATION_REASONS.info_request_unknown,
+            providerReason: providerWords(result.request),
+          }),
+          actor: system,
+        })
+        return
+      }
       await moveApplication(tx, application, {
         to: 'needs_info',
         changes: { ...stop, requestedInfo: result.request },

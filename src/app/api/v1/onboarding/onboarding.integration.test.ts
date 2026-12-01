@@ -812,6 +812,41 @@ describe('the background work', () => {
     })
   })
 
+  it('passes a request for more that the product cannot ask to a reviewer, with the request for staff', async () => {
+    // A scripted provider asks for something the form has no question for
+    const mock = kycProvider.get()
+    kycProvider.override({
+      createSession: (input) => mock.createSession(input),
+      getResult: async () => ({
+        status: 'needs_info',
+        request: 'proof_of_address' as never,
+      }),
+    })
+    const sam = await h.customer()
+    await h.submit(sam)
+    const passed = await h.until(sam, 'with_reviewer')
+    const id = passed.application!.id
+
+    expect(await applicationRow(id)).toMatchObject({
+      state: 'in_review',
+      requestedInfo: null,
+      nextAttemptAt: null,
+    })
+    expect(await lastMoveOf(id)).toMatchObject({
+      toState: 'in_review',
+      reason: 'INFO_REQUEST_UNKNOWN',
+      detail: { providerReason: 'proof_of_address' },
+    })
+    // Nothing is left waiting behind it
+    for (const event of await t.db
+      .select()
+      .from(outboxEvents)
+      .where(eq(outboxEvents.aggregateId, id))) {
+      expect(event.status).toBe('done')
+    }
+    expect(JSON.stringify(passed)).not.toContain('proof_of_address')
+  })
+
   it('claims only due checks, pushes each one on and queues one question per poll', async () => {
     const sam = await h.customer()
     const { application } = await h.submit(sam)

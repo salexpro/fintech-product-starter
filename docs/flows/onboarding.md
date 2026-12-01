@@ -65,7 +65,7 @@ stateDiagram-v2
   hosted_check --> expired: nobody finished it in time
   checking --> approved
   checking --> needs_info: the provider asks one more thing
-  checking --> in_review: the provider cannot decide
+  checking --> in_review: the provider cannot decide, or asks what the product cannot
   checking --> rejected
   checking --> expired: no answer within seven days
   needs_info --> submitted: the person answers and sends again
@@ -87,6 +87,12 @@ stateDiagram-v2
 - Whether a decline allows another try comes from its reason: a
   document that could not be read can be sent again, suspected fraud
   cannot.
+- A provider that asks for one more thing the product has no question
+  for sends the application to `in_review`, with the reason
+  `INFO_REQUEST_UNKNOWN` and the provider's request in the move's
+  detail for staff. A reason the product does not know is stored as
+  `PROVIDER_REJECTED`, with the provider's words beside it. See
+  [the provider's reasons](../providers/kyc.md#the-providers-reasons).
 
 ## What the person is shown
 

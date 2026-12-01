@@ -50,9 +50,17 @@ export function reasonFromProvider(
   }
   return {
     reason: PROVIDER_ERROR_CODES.rejected,
-    providerReason:
-      text === '' ? null : text.slice(0, PROVIDER_REASON_MAX_LENGTH),
+    providerReason: providerWords(given),
   }
+}
+
+/**
+ * What a provider said, trimmed and cut to 200 characters, for the
+ * detail of a move. Null for anything that is not words.
+ */
+export function providerWords(given: unknown): string | null {
+  const text = typeof given === 'string' ? given.trim() : ''
+  return text === '' ? null : text.slice(0, PROVIDER_REASON_MAX_LENGTH)
 }
 
 /** The detail of a move that keeps the provider's words, if any. */
