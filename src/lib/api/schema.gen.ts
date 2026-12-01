@@ -545,6 +545,26 @@ export interface paths {
     patch?: never
     trace?: never
   }
+  '/api/ops/v1/overview': {
+    parameters: {
+      query?: never
+      header?: never
+      path?: never
+      cookie?: never
+    }
+    /**
+     * What waits for a person, in each area of the console
+     * @description The counts of the console's home, and whether the emergency stop is on. Each count is there only when the caller's roles read its area, and each is counted as its own list or sweeper counts it.
+     */
+    get: operations['getOpsOverview']
+    put?: never
+    post?: never
+    delete?: never
+    options?: never
+    head?: never
+    patch?: never
+    trace?: never
+  }
   '/api/ops/v1/users': {
     parameters: {
       query?: never
@@ -1374,6 +1394,53 @@ export interface components {
       version: number
       /** Format: date-time */
       createdAt: string
+    }
+    OpsOverview: {
+      /** @description With `ops:kyc:read`. */
+      identityReviews?: {
+        /** @description Identity applications in review, without your own: the length of the queue. */
+        waiting: number
+        /** @description Since when the one that has waited longest has been in review. Null when none waits. */
+        oldestAt: string | null
+      }
+      /** @description With `ops:holds:read`. */
+      holds?: {
+        /** @description Screening holds that wait for a decision, without those about your own account. */
+        open: number
+        /** @description When the oldest open hold was opened. Null when none is open. */
+        oldestAt: string | null
+      }
+      /** @description With `ops:transfers:read`. */
+      transfers?: {
+        /** @description Transfers parked for a person to resolve. Background work leaves them alone. */
+        parked: number
+        /** @description Since when the oldest parked transfer has waited. Null when none is parked. */
+        oldestParkedAt: string | null
+        /** @description Every transfer that needs a person, as the status sweeper counts its `stuck`: the parked ones, and those held back by a dead event or an answer that cannot be read. */
+        stuck: number
+      }
+      /** @description With `ops:outbox:read`. */
+      outbox?: {
+        /** @description Events that used their last attempt. Each holds back the later events of its record until it is requeued. */
+        dead: number
+      }
+      /** @description With `ops:orders:read`. */
+      orders?: {
+        /** @description Orders the sweeper leaves for a person, as it counts them on every run. */
+        stuck: number
+      }
+      /** @description With `ops:orders:read`. */
+      conversions?: {
+        /** @description Conversions the sweeper leaves for a person, as it counts them on every run. */
+        stuck: number
+      }
+      /** @description For everyone who opens the console. */
+      emergencyStop: {
+        /** @description While on, no outbox event is handled and no sweeper runs. */
+        on: boolean
+        /** @description When the switch was last turned on or off. Null when it never was. */
+        changedAt: string | null
+      }
     }
     UserWithRoles: {
       id: string
@@ -4677,6 +4744,77 @@ export interface operations {
       }
       /** @description `VALIDATION_FAILED`: A field is missing or wrong. `errors` says which. */
       422: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/problem+json': components['schemas']['Problem']
+        }
+      }
+      /** @description `RATE_LIMITED`: Too many requests. `Retry-After` says when to try again. */
+      429: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/problem+json': components['schemas']['Problem']
+        }
+      }
+      /** @description `INTERNAL_ERROR`: Something went wrong on the server. */
+      500: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/problem+json': components['schemas']['Problem']
+        }
+      }
+      /**
+       * @description `DATABASE_NOT_CONFIGURED`: This deployment has no database yet.
+       *
+       *     `SERVICE_UNAVAILABLE`: The database cannot be reached.
+       *
+       *     `AUTH_NOT_CONFIGURED`: The selected auth provider is not wired.
+       */
+      503: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/problem+json': components['schemas']['Problem']
+        }
+      }
+    }
+  }
+  getOpsOverview: {
+    parameters: {
+      query?: never
+      header?: never
+      path?: never
+      cookie?: never
+    }
+    requestBody?: never
+    responses: {
+      /** @description The counts. */
+      200: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['OpsOverview']
+        }
+      }
+      /** @description `UNAUTHENTICATED`: There is no session, or it has ended. */
+      401: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/problem+json': components['schemas']['Problem']
+        }
+      }
+      /** @description `FORBIDDEN`: The caller's role does not hold the permission. */
+      403: {
         headers: {
           [name: string]: unknown
         }

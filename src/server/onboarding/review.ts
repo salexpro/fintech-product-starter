@@ -1,6 +1,6 @@
 import 'server-only'
 
-import { and, asc, desc, eq, ne, sql, type SQL } from 'drizzle-orm'
+import { and, asc, count, desc, eq, min, ne, sql, type SQL } from 'drizzle-orm'
 
 import {
   DECLINE_REASONS,
@@ -140,6 +140,36 @@ export async function listApplications(
           })
         : null,
   }
+}
+
+/** How many applications wait for a reviewer, and since when the oldest. */
+export interface ReviewQueueCount {
+  waiting: number
+  oldestAt: Date | null
+}
+
+/**
+ * The applications in review this viewer may see, counted as the queue
+ * lists them: their own is left out. For the console's home.
+ */
+export async function countReviewQueue(
+  db: Executor,
+  viewerId: string
+): Promise<ReviewQueueCount> {
+  const [row] = await db
+    .select({
+      waiting: count(),
+      oldestAt: min(kycApplications.updatedAt),
+    })
+    .from(kycApplications)
+    .innerJoin(customers, eq(customers.id, kycApplications.customerId))
+    .where(
+      and(
+        eq(kycApplications.state, 'in_review'),
+        ne(customers.userId, viewerId)
+      )
+    )
+  return { waiting: row.waiting, oldestAt: row.oldestAt ?? null }
 }
 
 /**

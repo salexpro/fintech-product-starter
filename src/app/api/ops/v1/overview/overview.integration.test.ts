@@ -1,0 +1,385 @@
+import { eq } from 'drizzle-orm'
+import { afterAll, beforeAll, describe, expect, it } from 'vitest'
+
+import { can, type Permission } from '~domain/authz/permissions'
+import { ROLES, type Role } from '~domain/authz/roles'
+import { INSTRUMENTS, type InstrumentSymbol } from '~domain/money/assets'
+import { CONVERSION_POLLING_MAX_AGE_MS } from '~domain/conversions/conversion'
+import { ORDER_POLLING_MAX_AGE_MS } from '~domain/orders/limits'
+import { OUTBOX_PAUSED_SWITCH } from '~domain/outbox/events'
+import { TRANSFER_AGGREGATE } from '~domain/transfers/transfer'
+import type { Problem } from '~lib/api/problem'
+import { setRoles } from '~server/authz/roles'
+import {
+  conversionSweeper,
+  countStuck as countStuckConversions,
+} from '~server/conversions/sweeper'
+import { customerOfUser } from '~server/customers/customers'
+import { withTx } from '~server/db/client'
+import {
+  conversions,
+  kycApplications,
+  orders,
+  outboxEvents,
+  screeningHolds,
+  transfers,
+} from '~server/db/schema'
+import { contracts } from '~server/http/contracts'
+import type { RouteContext } from '~server/http/define-route'
+import { setRouteRuntime } from '~server/http/runtime'
+import {
+  OVERVIEW_PERMISSIONS,
+  opsOverview,
+  type OpsOverview,
+  type OverviewArea,
+} from '~server/ops/overview'
+import { append } from '~server/outbox/append'
+import {
+  countStuck as countStuckOrders,
+  orderSweeper,
+} from '~server/orders/sweeper'
+import { setSwitch } from '~server/system/switches'
+import {
+  stuckTransfers,
+  transferStatusSweeper,
+} from '~server/transfers/sweepers'
+import { createTestCustomer } from '~test/setup/test-customer'
+import { createTestDb, type TestDb } from '~test/setup/test-db'
+import { openTestHold } from '~test/setup/test-hold'
+import { createMemoryAuth, type MemoryAuth } from '~test/support/memory-auth'
+
+import { GET as getOpsOverview } from './route'
+
+// The home of the ops console: for each caller, the counts their roles
+// read, each counted the way its own list or sweeper counts it. One
+// database of its own, so every count is known.
+
+const ORIGIN = 'http://localhost:3000'
+
+let t: TestDb
+let memory: MemoryAuth
+const clock = new Date('2026-03-02T09:00:00.000Z')
+
+interface Caller {
+  userId: string
+  headers: Headers
+}
+
+async function person(roles: Role[] = []): Promise<Caller> {
+  const user = memory.addUser()
+  if (roles.length > 0) {
+    await withTx(t.db, (tx) =>
+      setRoles(tx, { userId: user.id, roles, grantedBy: 'test' })
+    )
+  }
+  return { userId: user.id, headers: memory.signIn(user.id).headers }
+}
+
+function call(caller: Caller) {
+  const headers = new Headers(caller.headers)
+  headers.set('origin', ORIGIN)
+  return getOpsOverview(
+    new Request(`${ORIGIN}/api/ops/v1/overview`, { method: 'GET', headers }),
+    { params: Promise.resolve({}) } satisfies RouteContext
+  )
+}
+
+async function overviewOf(caller: Caller): Promise<OpsOverview> {
+  const response = await call(caller)
+  expect(response.status).toBe(200)
+  return (await response.json()) as OpsOverview
+}
+
+const hoursAgo = (hours: number) =>
+  new Date(clock.getTime() - hours * 60 * 60 * 1000)
+
+/** An application in review, written straight to the table. */
+async function inReview(customerId: string, updatedAt: Date) {
+  const [row] = await t.db
+    .insert(kycApplications)
+    .values({
+      customerId,
+      state: 'in_review',
+      residenceCountry: 'PT',
+      employmentStatus: 'employed',
+      sourceOfFunds: 'salary',
+      politicallyExposed: false,
+      submissions: 1,
+      submittedAt: updatedAt,
+      updatedAt,
+    })
+    .returning()
+  return row
+}
+
+/** A bank deposit in the given state, written straight to the table. */
+async function deposit(
+  customerId: string,
+  state: 'parked' | 'pending',
+  updatedAt: Date
+) {
+  const [row] = await t.db
+    .insert(transfers)
+    .values({
+      customerId,
+      kind: 'deposit',
+      rail: 'bank',
+      asset: 'USD',
+      amount: 125_00n,
+      state,
+      parkedFrom: state === 'parked' ? 'pending' : null,
+      failureReason: state === 'parked' ? 'STATUS_UNKNOWN' : null,
+      fundingSourceId: 'fs_overview_test',
+      updatedAt,
+    })
+    .returning()
+  return row
+}
+
+/** An outbox event of a record that used its last attempt. */
+async function deadEvent(aggregateType: string, aggregateId: string) {
+  await withTx(t.db, (tx) =>
+    append(tx, {
+      aggregateType,
+      aggregateId,
+      type: `${aggregateType}.test_event`,
+      key: crypto.randomUUID(),
+      payload: {},
+    })
+  )
+  await t.db
+    .update(outboxEvents)
+    .set({ status: 'dead', attempts: 3, lastError: 'Test' })
+    .where(eq(outboxEvents.aggregateId, aggregateId))
+}
+
+let staffCustomer: Caller
+const oldestReview = hoursAgo(30)
+const oldestParked = hoursAgo(50)
+
+beforeAll(async () => {
+  t = await createTestDb({ poolMax: 10 })
+  memory = createMemoryAuth()
+  setRouteRuntime({
+    databaseConfigured: true,
+    db: t.db,
+    auth: memory.adapter,
+    stepUpEnforcement: 'on',
+    now: () => clock,
+  })
+
+  // Identity reviews: two in review, one decided, and one about a
+  // member of staff who is also a customer
+  const applicants = await Promise.all(
+    [0, 1, 2].map(() => createTestCustomer(t, { verified: false }))
+  )
+  await inReview(applicants[0].id, oldestReview)
+  await inReview(applicants[1].id, hoursAgo(2))
+  await t.db.insert(kycApplications).values({
+    customerId: applicants[2].id,
+    state: 'approved',
+    residenceCountry: 'PT',
+    employmentStatus: 'employed',
+    sourceOfFunds: 'salary',
+    politicallyExposed: false,
+    submissions: 1,
+    decidedAt: hoursAgo(1),
+  })
+  staffCustomer = await person(['customer', 'ops_admin'])
+  // The customer role opens a customer record
+  const ownCustomer = await customerOfUser(t.db, staffCustomer.userId)
+  if (!ownCustomer) throw new Error('The customer role opens a customer')
+  await inReview(ownCustomer.id, hoursAgo(1))
+
+  // Holds: two open, one decided, and one about the same member of staff
+  const holds = [await openTestHold(t), await openTestHold(t)]
+  const decided = await openTestHold(t)
+  await t.db
+    .update(screeningHolds)
+    .set({
+      state: 'rejected',
+      decidedBy: 'someone',
+      decidedAt: new Date(),
+      note: 'OUTSIDE_POLICY',
+    })
+    .where(eq(screeningHolds.id, decided.id))
+  await openTestHold(t, { customerId: ownCustomer.id })
+  expect(holds).toHaveLength(2)
+
+  // Transfers: two parked, and one under way behind a dead event
+  const payer = await createTestCustomer(t)
+  await deposit(payer.id, 'parked', oldestParked)
+  await deposit(payer.id, 'parked', hoursAgo(3))
+  const behind = await deposit(payer.id, 'pending', hoursAgo(4))
+  await deadEvent(TRANSFER_AGGREGATE, behind.id)
+
+  // One more dead event, of a record no sweeper counts
+  await deadEvent('test_record', crypto.randomUUID())
+
+  // An order placed too long ago to be polled, and one that is fine
+  const symbol = Object.keys(INSTRUMENTS)[0] as InstrumentSymbol
+  for (const createdAt of [
+    new Date(clock.getTime() - ORDER_POLLING_MAX_AGE_MS - 60_000),
+    hoursAgo(0.01),
+  ]) {
+    await t.db.insert(orders).values({
+      customerId: payer.id,
+      symbol,
+      side: 'sell',
+      type: 'market',
+      quantity: 1n,
+      quotePrice: 100n,
+      worstPrice: 95n,
+      state: 'submitted',
+      providerRef: `broker_${crypto.randomUUID()}`,
+      createdAt,
+      nextAttemptAt: new Date(clock.getTime() + 60 * 60 * 1000),
+    })
+  }
+
+  // A conversion polled for too long, and one that is fine
+  for (const pollingSince of [
+    new Date(clock.getTime() - CONVERSION_POLLING_MAX_AGE_MS - 60_000),
+    hoursAgo(0.01),
+  ]) {
+    await t.db.insert(conversions).values({
+      customerId: payer.id,
+      direction: 'mint',
+      usdAmount: 50_00n,
+      state: 'submitted',
+      providerRef: `issuer_${crypto.randomUUID()}`,
+      pollingSince,
+      nextAttemptAt: new Date(clock.getTime() + 60 * 60 * 1000),
+    })
+  }
+})
+
+afterAll(async () => {
+  setRouteRuntime(undefined)
+  await t.close()
+})
+
+describe('GET /api/ops/v1/overview: what each count says', () => {
+  it('counts the queues as they list them, leaving out what is about the caller', async () => {
+    const riley = await overviewOf(await person(['ops_reviewer']))
+    expect(riley.identityReviews).toEqual({
+      waiting: 3,
+      oldestAt: oldestReview.toISOString(),
+    })
+    expect(riley.holds?.open).toBe(3)
+
+    // The member of staff who applied, and whose money is held
+    const own = await overviewOf(staffCustomer)
+    expect(own.identityReviews).toEqual({
+      waiting: 2,
+      oldestAt: oldestReview.toISOString(),
+    })
+    expect(own.holds?.open).toBe(2)
+  })
+
+  it('counts what is stuck exactly as each sweeper counts it', async () => {
+    const overview = await overviewOf(await person(['auditor']))
+    const run = (sweeper: typeof orderSweeper) =>
+      sweeper.run(t.db, { now: clock, budgetMs: 5_000 })
+
+    // Parked, and every transfer the status sweeper calls stuck
+    expect(overview.transfers).toEqual({
+      parked: 2,
+      oldestParkedAt: oldestParked.toISOString(),
+      stuck: 3,
+    })
+    expect(overview.transfers?.stuck).toBe(await stuckTransfers(t.db))
+    expect(overview.transfers?.stuck).toBe(
+      (await run(transferStatusSweeper)).stuck
+    )
+
+    expect(overview.orders).toEqual({ stuck: 1 })
+    expect(overview.orders?.stuck).toBe(await countStuckOrders(t.db, clock))
+    expect(overview.orders?.stuck).toBe((await run(orderSweeper)).stuck)
+
+    expect(overview.conversions).toEqual({ stuck: 1 })
+    expect(overview.conversions?.stuck).toBe(
+      await countStuckConversions(t.db, clock)
+    )
+    expect(overview.conversions?.stuck).toBe(
+      (await run(conversionSweeper)).stuck
+    )
+
+    expect(overview.outbox).toEqual({ dead: 2 })
+  })
+
+  it('says whether the emergency stop is on', async () => {
+    const caller = await person(['ops_reviewer'])
+    expect((await overviewOf(caller)).emergencyStop.on).toBe(false)
+
+    await setSwitch(t.db, {
+      key: OUTBOX_PAUSED_SWITCH,
+      value: true,
+      actor: { type: 'operator', id: 'someone' },
+    })
+    try {
+      const { emergencyStop } = await overviewOf(caller)
+      expect(emergencyStop.on).toBe(true)
+      expect(emergencyStop.changedAt).toMatch(/^\d{4}-\d{2}-\d{2}T/)
+    } finally {
+      await setSwitch(t.db, {
+        key: OUTBOX_PAUSED_SWITCH,
+        value: false,
+        actor: { type: 'operator', id: 'someone' },
+      })
+    }
+  })
+})
+
+describe('GET /api/ops/v1/overview: who sees which count', () => {
+  /** The counts these permissions read, as the table in the module says. */
+  const expectedKeys = (permissions: readonly Permission[]) =>
+    [
+      'emergencyStop',
+      ...(Object.keys(OVERVIEW_PERMISSIONS) as OverviewArea[]).filter((area) =>
+        permissions.includes(OVERVIEW_PERMISSIONS[area])
+      ),
+    ].sort()
+
+  it('covers the one route', () => {
+    expect(
+      contracts
+        .filter((contract) => contract.path.startsWith('/api/ops/v1/overview'))
+        .map((contract) => contract.operationId)
+    ).toEqual(['getOpsOverview'])
+  })
+
+  it.each([...ROLES, 'no role' as const])('as %s', async (role) => {
+    const roles = role === 'no role' ? [] : [role]
+    const response = await call(await person(roles))
+
+    if (!can(roles, 'ops:console:access')) {
+      expect(response.status).toBe(403)
+      expect(((await response.json()) as Problem).code).toBe('FORBIDDEN')
+      return
+    }
+    expect(response.status).toBe(200)
+    const body = (await response.json()) as OpsOverview
+    const held = (Object.values(OVERVIEW_PERMISSIONS) as Permission[]).filter(
+      (permission) => can(roles, permission)
+    )
+    expect(Object.keys(body).sort()).toEqual(expectedKeys(held))
+  })
+
+  it.each<[string, Permission[]]>([
+    ['only the console', []],
+    ['identity reviews', ['ops:kyc:read']],
+    ['holds', ['ops:holds:read']],
+    ['transfers', ['ops:transfers:read']],
+    ['the outbox', ['ops:outbox:read']],
+    ['orders and conversions', ['ops:orders:read']],
+    ['holds and the outbox', ['ops:holds:read', 'ops:outbox:read']],
+  ])('reads %s, and nothing more', async (_, permissions) => {
+    const overview = await opsOverview(t.db, {
+      viewerId: 'someone',
+      permissions: ['ops:console:access', ...permissions],
+      now: clock,
+    })
+    expect(Object.keys(overview).sort()).toEqual(expectedKeys(permissions))
+  })
+})
