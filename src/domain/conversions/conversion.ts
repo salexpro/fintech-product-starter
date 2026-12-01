@@ -84,6 +84,16 @@ export function conversionPollDelayMs(attempt: number): number {
   return POLL_DELAYS_SECONDS[attempt - 1 < last ? attempt - 1 : last] * 1000
 }
 
+/**
+ * How long after it was placed a conversion is asked about, at most:
+ * one day. An issuer confirms or fails a mint or a burn within minutes.
+ * A conversion still submitted then is no longer polled: it is left
+ * for a person, and the sweeper counts it under `stuck` on every run
+ * until someone ends it. Without an end, one that never finishes would
+ * be asked about once a minute forever.
+ */
+export const CONVERSION_POLLING_MAX_AGE_MS = 24 * 60 * 60 * 1000
+
 /** What a customer is told: a short fixed list. */
 export const CONVERSION_DISPLAY_STATES = [
   'in_progress',
