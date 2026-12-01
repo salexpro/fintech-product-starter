@@ -151,10 +151,12 @@ export interface OpsActionsProps {
   /** The id of the element that takes focus when an answer closes an action. */
   focusOnClose?: string
   /**
-   * The permission the actions need. A person without it sees the
-   * reasons and no buttons.
+   * The permission the actions need, such as `ops:transfers:resolve`.
+   * A person without it, such as an auditor, sees the reasons and no
+   * buttons. Required, so a read-only role is never shown a button by
+   * a screen that forgot it.
    */
-  permission?: Permission
+  permission: Permission
   /** Shown to a person without the permission, when no gate says why. */
   readOnlyMessage?: string
 }
@@ -306,22 +308,18 @@ export function OpsActions({
           {notice.text}
         </p>
       )}
-      {permission ? (
-        <PermissionGate
-          permission={permission}
-          fallback={
-            reasons.length > 0 ? (
-              <div className="flex flex-col gap-2">{reasons}</div>
-            ) : (
-              <p className="text-body-sm text-fg-muted">{readOnlyMessage}</p>
-            )
-          }
-        >
-          {controls}
-        </PermissionGate>
-      ) : (
-        controls
-      )}
+      <PermissionGate
+        permission={permission}
+        fallback={
+          reasons.length > 0 ? (
+            <div className="flex flex-col gap-2">{reasons}</div>
+          ) : (
+            <p className="text-body-sm text-fg-muted">{readOnlyMessage}</p>
+          )
+        }
+      >
+        {controls}
+      </PermissionGate>
     </div>
   )
 }

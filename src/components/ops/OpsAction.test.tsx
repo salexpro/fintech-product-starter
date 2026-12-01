@@ -127,6 +127,7 @@ function setup({
           record={record}
           refetch={refetch}
           focusOnClose="heading"
+          permission="ops:transfers:resolve"
           {...props}
           actions={[
             opsAction({
@@ -219,6 +220,17 @@ describe('OpsAction: an action the gate does not allow', () => {
     expect(failButton()).toHaveAccessibleDescription(
       'Only a parked transfer can be resolved.'
     )
+  })
+
+  it('cannot be used without naming the permission the actions need', () => {
+    const props = {
+      record: RECORD,
+      refetch: async () => undefined,
+      actions: [],
+    }
+    // @ts-expect-error A read-only role would otherwise see the buttons
+    const missing: OpsActionsProps = props
+    expect(missing).toBe(props)
   })
 
   it('shows a person without the permission the reason, and no buttons', () => {
@@ -498,6 +510,7 @@ describe('OpsAction: step-up', () => {
         <OpsActions
           record={RECORD}
           refetch={async () => undefined}
+          permission="ops:holds:decide"
           actions={[
             opsAction({
               id: 'release',
