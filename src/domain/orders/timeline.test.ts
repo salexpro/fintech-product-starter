@@ -51,6 +51,38 @@ describe('describeOrderMove', () => {
     }
   })
 
+  it('says once an order has ended that it is no longer open', () => {
+    const live = describeOrderMove(
+      { toState: 'partially_filled', reason: null },
+      buy
+    )
+    expect(live?.description).toMatch(/still open/)
+    const ended = describeOrderMove(
+      { toState: 'partially_filled', reason: null },
+      { ...buy, ended: true }
+    )
+    expect(ended?.description).not.toMatch(/still open|waiting/i)
+    expect(ended).toMatchObject({ title: 'Partly filled' })
+    const sent = describeOrderMove(
+      { toState: 'submitted', reason: null },
+      { ...buy, ended: true }
+    )
+    expect(sent?.description).not.toMatch(/waiting/i)
+  })
+
+  it('says a market order is cancelled after 15 minutes if the rest does not fill', () => {
+    const market = describeOrderMove(
+      { toState: 'partially_filled', reason: null },
+      { ...buy, type: 'market' }
+    )
+    expect(market?.description).toMatch(/cancelled after 15 minutes/)
+    const limit = describeOrderMove(
+      { toState: 'partially_filled', reason: null },
+      { ...buy, type: 'limit' }
+    )
+    expect(limit?.description).not.toMatch(/15 minutes/)
+  })
+
   it('shows only a fill as filled', () => {
     const titles = ORDER_STATES.map(
       (toState) => describeOrderMove({ toState, reason: null }, buy)!.title

@@ -204,7 +204,7 @@ export type ConversionErrorCode =
  */
 export function describeConversionMove(
   move: { toState: string; reason: string | null },
-  conversion: { direction: ConversionDirection }
+  conversion: { direction: ConversionDirection; ended?: boolean }
 ): TimelineDescription | null {
   const words = conversionWords(move, conversion)
   if (words === null) return null
@@ -216,7 +216,7 @@ export function describeConversionMove(
 
 function conversionWords(
   move: { toState: string; reason: string | null },
-  conversion: { direction: ConversionDirection }
+  conversion: { direction: ConversionDirection; ended?: boolean }
 ): Omit<TimelineDescription, 'state'> | null {
   const mint = conversion.direction === 'mint'
   switch (move.toState) {
@@ -231,9 +231,11 @@ function conversionWords(
     case 'submitted':
       return {
         title: 'Sent to the issuer',
-        description: mint
-          ? 'Your ACUSD is on its way. It shows as pending until the chain confirms it.'
-          : 'Your ACUSD is being taken out of circulation.',
+        description: conversion.ended
+          ? 'The request went to the issuer.'
+          : mint
+            ? 'Your ACUSD is on its way. It shows as pending until the chain confirms it.'
+            : 'Your ACUSD is being taken out of circulation.',
         tone: 'current',
       }
     case 'confirmed':
