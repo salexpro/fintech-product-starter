@@ -178,8 +178,11 @@ Each area of the console adds its screens the same way.
    types from `~lib/api/schema.gen`, as in
    `src/components/ops/holds/holds-query.ts`.
 5. **Filters.** `defineUrlState` and `useUrlState` (`src/lib/url-state.ts`)
-   keep them in the query string. `FilterBar` and `CursorPager` in
-   `src/components/data` show them, and the cursor stays in the URL.
+   keep them in the query string, each a schema of text or a number
+   with a default. A yes or no filter is a string enum, since true and
+   false do not come back from a URL as written. `FilterBar` and
+   `CursorPager` in `src/components/data` show them, and the cursor
+   stays in the URL.
    Keep the page before on screen while the next one loads
    (`placeholderData: keepPreviousData` on the query), and pass the
    pager `loading={query.isPending || query.isPlaceholderData}` and the
