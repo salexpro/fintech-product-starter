@@ -24,6 +24,9 @@ vi.mock('~server/pages/customer', () => ({
 vi.mock('~components/trade/OrdersList', () => ({
   OrdersList: () => <p>orders list</p>,
 }))
+vi.mock('~components/trade/OrderDetail', () => ({
+  OrderDetail: () => <p>order detail</p>,
+}))
 vi.mock('~components/trade/InstrumentList', () => ({
   InstrumentList: () => <p>instrument list</p>,
 }))
@@ -38,12 +41,23 @@ vi.mock('~components/convert/ConvertPanel', () => ({
 }))
 
 import ConvertPage from './convert/page'
+import OrderPage from './orders/[orderId]/page'
 import OrdersPage from './orders/page'
 import TradePage from './trade/page'
 import InstrumentPage from './trade/[symbol]/page'
 
 const pages: [string, () => Promise<ReactElement | null>, string][] = [
   ['orders', () => OrdersPage(), 'orders list'],
+  [
+    'order',
+    () =>
+      OrderPage({
+        params: Promise.resolve({
+          orderId: '0f8fad5b-d9cb-469f-a165-70867728950e',
+        }),
+      } as never),
+    'order detail',
+  ],
   ['trade', () => TradePage(), 'instrument list'],
   [
     'a share',
