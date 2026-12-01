@@ -10,18 +10,95 @@ import {
   nextCheckDelayMs,
   POLLED_APPLICATION_STATES,
 } from '~domain/onboarding/application'
-import type { Executor } from '~server/db/client'
+import type { Executor, Tx } from '~server/db/client'
 import { kycApplications } from '~server/db/schema'
 import { append } from '~server/outbox/append'
 import { deadlineAfter } from '~server/work/budget'
 import type { Sweeper } from '~server/work/sweepers'
 import { noUnfinishedEvent } from '~server/work/unfinished'
 
+import type { Application } from './applications'
 import { closeOverdueCheck } from './checks'
 import { APPLICATION_EVENTS } from './events'
 
 /** Rows claimed in one transaction. */
 const BATCH_SIZE = 20
+
+/**
+ * Queues the next question to the provider about an application, in a
+ * transaction that holds the application's row lock: it counts the
+ * attempt, sets when to ask after this one, and appends a
+ * `kyc_application.check_due` event keyed by submission, state and
+ * attempt. The sweeper does this for every due application. The sandbox
+ * pick does it for the application it was picked for (queueCheckNow),
+ * so the question is asked by the run its kick starts. Both use the
+ * same key for one attempt, so the provider is never asked twice for it.
+ */
+async function queueCheck(tx: Tx, row: Application, now: Date): Promise<void> {
+  const attempt = row.attempt + 1
+  await tx
+    .update(kycApplications)
+    .set({
+      attempt,
+      nextAttemptAt: new Date(now.getTime() + nextCheckDelayMs(attempt)),
+    })
+    .where(eq(kycApplications.id, row.id))
+  await append(tx, {
+    aggregateType: APPLICATION_AGGREGATE,
+    aggregateId: row.id,
+    type: APPLICATION_EVENTS.checkDue,
+    // The state is part of the key: the count starts again when the
+    // person has finished their part
+    key: `${row.submissions}:${row.state}:${attempt}`,
+    payload: { submission: row.submissions, attempt },
+  })
+}
+
+/**
+ * Queues the question about one application now, as the sweeper would
+ * on its next turn, so the run that a kick starts asks it at once: for
+ * the sandbox pick, which has just finished the person's part. Run it
+ * in the transaction of the request.
+ *
+ * It does what the sweeper would and nothing more. It leaves alone an
+ * application that is no longer polled, one past the check deadline
+ * (the sweeper closes it), and one with an outbox event that is not
+ * done yet: a question already queued is asked by that run anyway. The
+ * row is locked before the events are looked at, so a sweep that
+ * queued the question first is seen once it commits.
+ *
+ * Returns whether a question was queued.
+ */
+export async function queueCheckNow(
+  tx: Tx,
+  applicationId: string,
+  now: Date
+): Promise<boolean> {
+  const [row] = await tx
+    .select()
+    .from(kycApplications)
+    .where(eq(kycApplications.id, applicationId))
+    .for('update')
+  if (
+    !row ||
+    !POLLED_APPLICATION_STATES.includes(row.state) ||
+    isPastCheckDeadline(row.submittedAt, now)
+  ) {
+    return false
+  }
+  const [free] = await tx
+    .select({ id: kycApplications.id })
+    .from(kycApplications)
+    .where(
+      and(
+        eq(kycApplications.id, applicationId),
+        noUnfinishedEvent(APPLICATION_AGGREGATE, kycApplications.id)
+      )
+    )
+  if (!free) return false
+  await queueCheck(tx, row, now)
+  return true
+}
 
 /**
  * `onboarding.check`: finds the applications whose check is due to be
@@ -81,25 +158,7 @@ export const onboardingCheckSweeper: Sweeper = {
             await closeOverdueCheck(tx, row, now)
             continue
           }
-          const attempt = row.attempt + 1
-          await tx
-            .update(kycApplications)
-            .set({
-              attempt,
-              nextAttemptAt: new Date(
-                now.getTime() + nextCheckDelayMs(attempt)
-              ),
-            })
-            .where(eq(kycApplications.id, row.id))
-          await append(tx, {
-            aggregateType: APPLICATION_AGGREGATE,
-            aggregateId: row.id,
-            type: APPLICATION_EVENTS.checkDue,
-            // The state is part of the key: the count starts again
-            // when the person has finished their part
-            key: `${row.submissions}:${row.state}:${attempt}`,
-            payload: { submission: row.submissions, attempt },
-          })
+          await queueCheck(tx, row, now)
         }
         return due.length
       })

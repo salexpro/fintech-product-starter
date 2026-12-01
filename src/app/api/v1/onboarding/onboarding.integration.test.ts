@@ -17,6 +17,7 @@ import { onboardingCheckSweeper } from '~server/onboarding/sweeper'
 import { ProviderError } from '~server/providers'
 import { kycProvider, type KycPort } from '~server/providers/kyc'
 import { MOCK_KYC_SESSION_MINUTES } from '~server/providers/kyc/mock'
+import { eventIdFor } from '~server/outbox/event-id'
 import type { OutboxEvent } from '~server/outbox/handlers'
 import { createTestCustomer } from '~test/setup/test-customer'
 import { pgError } from '~test/setup/pg-error'
@@ -589,19 +590,40 @@ describe('the sandbox check', () => {
     await h.until(sam, 'approved')
   })
 
-  it('has the application asked about the pick at once, and not at the next turn of the sweep', async () => {
+  it('has the application asked about the pick by the first run, and not at the next turn of the sweep', async () => {
     const sam = await h.customer()
     const { application } = await h.submit(sam)
+    const id = application!.id
+    const before = await applicationRow(id)
     await h.pick(sam, 'approve')
 
-    // Two runs (the sweep queues the question, the next asks it), with
-    // no time passing: the page no longer offers to finish a finished check
-    await h.work()
+    // The pick queued the question itself, under the key the sweeper
+    // would have used for that attempt
+    const attempt = before.attempt + 1
+    expect(await eventsOf(id, APPLICATION_EVENTS.checkDue)).toEqual([
+      expect.objectContaining({
+        eventId: eventIdFor({
+          aggregateType: APPLICATION_AGGREGATE,
+          aggregateId: id,
+          type: APPLICATION_EVENTS.checkDue,
+          key: `${before.submissions}:hosted_check:${attempt}`,
+        }),
+        payload: { submission: before.submissions, attempt },
+        status: 'pending',
+      }),
+    ])
+
+    // One run, as the kick starts it, with no time passing: the page no
+    // longer offers to finish a finished check
     await h.work()
     const view = await h.view(sam)
     expect(view.application?.state).toBe('checking')
     expect(view.application?.checkUrl).toBeNull()
     expect(application!.id).toBe(view.application!.id)
+    // And the sweep did not ask a second time
+    expect(await eventsOf(id, APPLICATION_EVENTS.checkDue)).toEqual([
+      expect.objectContaining({ status: 'done' }),
+    ])
     await h.until(sam, 'approved')
   })
 

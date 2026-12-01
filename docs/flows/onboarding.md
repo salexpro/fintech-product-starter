@@ -238,9 +238,13 @@ page of this app with a sandbox panel. The visitor picks the outcome:
 approve, ask for one more thing, send to a reviewer, decline with
 another try, decline for good, or let it expire. The mock keeps the
 pick and has the result ready `MOCK_SETTLE_SECONDS` later (20 by
-default), so the waiting state is real. "Let it expire" plays a check
-nobody finished: it keeps waiting for the person and closes at that
-time, so the application goes from `hosted_check` to `expired`. A
+default), so the waiting state is real. The pick also queues the
+question about it in its own transaction, under the key the sweeper
+would use for that attempt, and kicks background work, so the next run
+asks at once and the page moves on from "finish the check". "Let it
+expire" plays a check nobody finished: it keeps waiting for the person
+and closes at that time, so the application goes from `hosted_check` to
+`expired`. A
 check nobody finishes closes after 30 minutes. See [docs/providers/kyc.md](../providers/kyc.md) for
 the details.
 
