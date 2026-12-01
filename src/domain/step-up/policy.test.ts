@@ -35,6 +35,9 @@ describe('the step-up policy', () => {
     ['ops:hold:release', 600, false],
     ['ops:role:assign', 600, false],
     ['ops:outbox:switch', 600, false],
+    ['ops:transfer:resolve', 300, true],
+    ['ops:order:resolve', 300, true],
+    ['ops:outbox:requeue', 600, false],
   ])('%s lasts %i seconds, single use: %s', (scope, seconds, singleUse) => {
     expect(STEP_UP_POLICY[scope]).toEqual({
       windowSeconds: seconds,
@@ -50,10 +53,24 @@ describe('the step-up policy', () => {
     }
   })
 
-  it('makes only withdrawals single use', () => {
+  it('makes single use only the scopes whose every write moves or returns money', () => {
     expect(
       STEP_UP_SCOPES.filter((scope) => STEP_UP_POLICY[scope].singleUse)
-    ).toEqual(['withdrawal:create'])
+    ).toEqual([
+      'withdrawal:create',
+      'ops:transfer:resolve',
+      'ops:order:resolve',
+    ])
+  })
+
+  it('gives each scope a short label in plain words', () => {
+    for (const scope of STEP_UP_SCOPES) {
+      const label = STEP_UP_SCOPE_LABELS[scope]
+      // Read after "Verify it is you to", so it starts in lower case
+      // and has no full stop
+      expect(label, scope).toMatch(/^[a-z][A-Za-z ]+[a-z]$/)
+      expect(label.length, scope).toBeLessThan(40)
+    }
   })
 
   it('tells scopes and methods from other strings', () => {
