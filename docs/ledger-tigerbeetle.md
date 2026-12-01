@@ -88,7 +88,8 @@ ledger write is in another system, so the design changes in seven ways.
   belongs to, so a retry reads it back instead of making a new one,
   the way provider keys are fixed today
   ([ADR 0011](adr/0011-mock-providers-by-default.md)). The ids come
-  from `id()`, so they increase over time. Ids that are random today,
+  from `id()`, so they increase over time; the one exception is a lock
+  taken in the request, below. Ids that are random today,
   such as `order_fills.id` and the ids of transfers, orders and
   conversions, are chosen the same way, or a retry posts twice.
 - **Accounts first.** TigerBeetle refuses a transfer to an account that
@@ -112,8 +113,10 @@ ledger write is in another system, so the design changes in seven ways.
   conversion lock money in the request today, so a refusal answers 409
   at once. To keep that, the request posts the lock to TigerBeetle
   before its Postgres commit, with an id from the customer, the
-  idempotency key and the attempt. If the commit then fails, the lock
-  has no record. A lock that is spent at once can be a pending transfer
+  idempotency key and the attempt. That id is derived rather than taken
+  from `id()`, because nothing in Postgres holds it yet when the client
+  sends the request again. If the commit then fails, the lock has no
+  record. A lock that is spent at once can be a pending transfer
   with a timeout, posted by the handler; if it is never posted it
   expires and the money comes back. The handler may run late:
   background work runs at least every 15 minutes, the outbox retries a
