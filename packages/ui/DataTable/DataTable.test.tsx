@@ -304,6 +304,19 @@ describe('DataTable: on a phone', () => {
     expect(reference).not.toHaveClass('flex')
   })
 
+  it('leaves out the header of that column too, so each cell keeps its own header', () => {
+    renderTable()
+    const headers = screen.getAllByRole('columnheader')
+    const reference = headers.find(
+      (header) => header.textContent === 'Reference'
+    )
+    expect(reference).toHaveClass('hidden', 'sm:table-cell')
+    // The others stay, for a screen reader on a phone
+    for (const header of headers.filter((header) => header !== reference)) {
+      expect(header).not.toHaveClass('hidden')
+    }
+  })
+
   it('lets a long value with no spaces break', () => {
     renderTable()
     expect(screen.getAllByText('ref-1')[0]).toHaveClass(

@@ -1,7 +1,7 @@
 'use client'
 
 import { Search, X } from 'lucide-react'
-import { useState, type FormEvent } from 'react'
+import { useRef, useState, type FormEvent } from 'react'
 
 import {
   Button,
@@ -13,6 +13,7 @@ import {
   SelectItem,
   SelectTrigger,
   SelectValue,
+  useFocusAfter,
 } from '@acme/ui'
 import type { UrlShape, UrlState, UrlValues } from '~lib/url-state'
 
@@ -70,7 +71,8 @@ export interface FilterBarProps<Shape extends UrlShape> {
  * - The text field is for an exact id or reference. It changes the list
  *   when it is sent, with Enter or the search button, not on every key,
  *   and the schema checks it first.
- * - Clear filters puts every filter back to its default.
+ * - Clear filters puts every filter back to its default, and focus
+ *   on the first filter, since the button goes with them.
  *
  * Every change goes back to the first page. Back and Forward step
  * through the filters, and the field follows them.
@@ -81,8 +83,12 @@ export function FilterBar<Shape extends UrlShape>({
   selects = [],
   search,
 }: FilterBarProps<Shape>) {
+  const form = useRef<HTMLFormElement>(null)
+  const focusAfter = useFocusAfter()
+
   return (
     <form
+      ref={form}
       role="search"
       aria-label={label}
       className="flex flex-col gap-3 sm:flex-row sm:flex-wrap sm:items-end"
@@ -114,7 +120,15 @@ export function FilterBar<Shape extends UrlShape>({
         <Button
           variant="ghost"
           className="self-start sm:self-auto"
-          onClick={() => state.reset()}
+          onClick={() => {
+            state.reset()
+            // The button goes with the filters: focus goes to the first
+            focusAfter(() =>
+              form.current?.querySelector<HTMLElement>(
+                '[role="combobox"], input'
+              )
+            )
+          }}
         >
           Clear filters
         </Button>
@@ -139,6 +153,7 @@ function SearchField<Shape extends UrlShape>({
   const [text, setText] = useState(shown)
   const [lastShown, setLastShown] = useState(shown)
   const [error, setError] = useState<string | undefined>()
+  const input = useRef<HTMLInputElement>(null)
 
   // The URL moved: show its value, not what was typed before
   if (shown !== lastShown) {
@@ -172,6 +187,7 @@ function SearchField<Shape extends UrlShape>({
       className="sm:w-80"
     >
       <Input
+        ref={input}
         // Text, not search: the browser's own clear button would be a
         // second one next to this field's
         type="text"
@@ -195,6 +211,8 @@ function SearchField<Shape extends UrlShape>({
                 onClick={() => {
                   setText('')
                   if (shown !== '') send('')
+                  // This button goes with the text: back to the field
+                  input.current?.focus()
                 }}
               >
                 <X />

@@ -1,4 +1,5 @@
 import { act, render, screen, waitFor } from '@testing-library/react'
+import { useEffect, useState } from 'react'
 import userEvent from '@testing-library/user-event'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { z } from 'zod'
@@ -38,6 +39,46 @@ function Screen({ focus = false }: { focus?: boolean }) {
         state={state}
         nextCursor={NEXT[state.cursor ?? '']}
         focusTarget={focus ? 'list' : undefined}
+      />
+    </>
+  )
+}
+
+/**
+ * A list that takes a moment to load each page, as a query does. With
+ * `keep`, the page before stays on screen meanwhile, as with
+ * placeholderData: keepPreviousData. Without it, a skeleton replaces
+ * the table.
+ */
+function LoadingScreen({ keep = false }: { keep?: boolean }) {
+  const state = useUrlState(filters)
+  const [loaded, setLoaded] = useState(state.cursor)
+  useEffect(() => {
+    const timer = setTimeout(() => setLoaded(state.cursor), 60)
+    return () => clearTimeout(timer)
+  }, [state.cursor])
+  const loading = loaded !== state.cursor
+  const shown = loading && keep ? loaded : state.cursor
+  return (
+    <>
+      {loading && !keep ? (
+        <p>Loading</p>
+      ) : (
+        <table id="list" tabIndex={-1} aria-label="The list">
+          <tbody>
+            <tr>
+              <td>Page {shown ?? 'page-1'}</td>
+            </tr>
+          </tbody>
+        </table>
+      )}
+      <CursorPager
+        state={state}
+        nextCursor={
+          loading ? (keep ? NEXT[loaded ?? ''] : undefined) : NEXT[shown ?? '']
+        }
+        loading={loading}
+        focusTarget="list"
       />
     </>
   )
@@ -98,6 +139,40 @@ describe('CursorPager', () => {
     act(() => fakeBrowser.back())
 
     expect(screen.getByText('Page page-2')).toBeVisible()
+  })
+
+  it('moves focus to the new page, not the old one, when the table unmounts while it loads', async () => {
+    // As in the app: the URL changes a moment after the click
+    fakeBrowser.reset('/ops/outbox', '', { defer: true })
+    render(<LoadingScreen />)
+
+    await userEvent.click(next()!)
+    // The old table goes, and the new page is not there yet
+    await waitFor(() => expect(screen.queryByRole('table')).toBeNull())
+
+    await waitFor(() =>
+      expect(screen.getByRole('table', { name: 'The list' })).toHaveFocus()
+    )
+    expect(screen.getByText('Page page-2')).toBeVisible()
+    expect(document.activeElement).not.toBe(document.body)
+  })
+
+  it('waits for the new page when the old one stays on screen while it loads', async () => {
+    fakeBrowser.reset('/ops/outbox', '', { defer: true })
+    render(<LoadingScreen keep />)
+
+    await userEvent.click(next()!)
+    await waitFor(() => expect(fakeBrowser.search).toBe('cursor=page-2'))
+    // Still the first page, and focus is not given to it
+    expect(screen.getByText('Page page-1')).toBeVisible()
+    expect(screen.getByRole('table')).not.toHaveFocus()
+    // Next waits too, so a second click cannot ask for the same page
+    expect(next()).toHaveAttribute('aria-busy', 'true')
+
+    await waitFor(() => expect(screen.getByText('Page page-2')).toBeVisible())
+    await waitFor(() =>
+      expect(screen.getByRole('table', { name: 'The list' })).toHaveFocus()
+    )
   })
 
   it('moves focus to the list once the new page shows', async () => {
