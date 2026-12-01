@@ -589,17 +589,23 @@ describe('roles and routes: the whole matrix', () => {
     }
   })
 
-  it('opens the customer routes to customers, and to nobody else', async () => {
-    const forCustomers = sessionContracts.filter((contract) =>
-      (contract.problems ?? []).some(
-        (problem) => problem.code === 'CUSTOMER_REQUIRED'
-      )
+  // The routes for customers: the ones that can answer CUSTOMER_REQUIRED.
+  // One test each, so a slow run is a slow route and not a timeout of all
+  const forCustomers = sessionContracts.filter((contract) =>
+    (contract.problems ?? []).some(
+      (problem) => problem.code === 'CUSTOMER_REQUIRED'
     )
+  )
+
+  it('has customer routes to check', () => {
     expect(forCustomers.map((contract) => contract.operationId)).toContain(
       'listBalances'
     )
+  })
 
-    for (const contract of forCustomers) {
+  it.each(forCustomers.map((contract) => [contract.operationId, contract]))(
+    'opens %s to customers, and to nobody else',
+    async (_, contract) => {
       const target = await person()
       const sample = requestOf(samples[contract.operationId](target))
 
@@ -638,7 +644,7 @@ describe('roles and routes: the whole matrix', () => {
         expect((await problemOf(response)).code).toBe('CUSTOMER_REQUIRED')
       }
     }
-  })
+  )
 
   it('takes a changed role into account on the very next request', async () => {
     const caller = await person(['ops_reviewer'])
