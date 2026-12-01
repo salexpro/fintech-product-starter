@@ -368,14 +368,64 @@ withdrawal is cleared for a customer who is no longer active or has
 lost the customer role (`CUSTOMER_NOT_PAYABLE`). Nothing moves it but a
 person. Every run counts each parked transfer under `stuck`.
 
+Resolve it in the ops console, as an admin: **Transfers**, the
+**Parked** view, then the transfer. The one that has waited longest is
+on top.
+
+1. **Read why it was parked.** The line under the heading says why and
+   from which state, and since when. The timeline shows the moves
+   before it, and the events show the last error in words.
+2. **Find out what happened outside.** Ask the provider about the
+   transfer, by the reference on the page, or, when it never took it,
+   by the key it is asked under (`deposit:<id>` or `payout:<id>`, shown
+   as "Asked under"). A payout parked at `submitting` whose page says
+   the provider may have taken it needs that answer first: settle it if
+   the provider holds the payout, and fail it only if it does not.
+   Failing a payout the provider took pays the customer twice.
+3. **For a withdrawal that goes back to the payout, check the
+   customer.** The page says whether they can be paid right now. If
+   not, carrying on parks it again with `CUSTOMER_NOT_PAYABLE` and sends
+   nothing. Fix the account first, or end the transfer.
+4. **Choose the way out.** Only the ones the transfer allows are
+   offered, each with a line on what it does:
+
+   | Way out       | When                                                                  | The money                                                    |
+   | ------------- | --------------------------------------------------------------------- | ------------------------------------------------------------ |
+   | Carry on      | The cause is gone: the provider is up, the customer can be paid again | Stays where it is. It moves on from the step it stopped at   |
+   | Mark settled  | The provider confirms the money arrived or left                       | The settlement is posted                                     |
+   | Mark failed   | The provider confirms it did not happen, or it must not               | What was posted is undone. A withdrawal's lock is given back |
+   | Mark returned | The bank sent a deposit back                                          | What was posted is undone                                    |
+
+   A deposit parked at `settled` (a late return the customer could not
+   cover) can stay settled, which carries on watching it for the
+   return, or be marked returned once the customer has the money again.
+   While they do not, the console refuses the return with
+   `INSUFFICIENT_FUNDS` and changes nothing.
+
+5. **Say why, and confirm with a code.** The note comes from a fixed
+   list. Each resolve asks for a fresh authenticator code
+   (`ops:transfer:resolve`, one write).
+
+The move, the journals, a transition with you as its actor and an audit
+row at high severity (`transfers.transfer.unparked`) are written
+together. A way back to a hand-over (`created`, `submitting`) gets a new
+event, and the provider is asked again under the key of the step, so a
+provider that took it the first time answers with that same record. If
+someone changed the transfer while you looked, the console loads it
+again and says so. Nothing was changed.
+
+#### When the console is down
+
+The same move from a script, as an engineer. Read the transfer first:
+
 ```sql
 -- Parked transfers, with why and from where
 SELECT id, kind, rail, amount, parked_from, failure_reason, updated_at
   FROM transfers
  WHERE state = 'parked'
- ORDER BY updated_at;
+ ORDER BY created_at;
 
--- When and why each was parked, and what was said
+-- When and why each was parked
 SELECT at, entity_id, after
   FROM audit_log
  WHERE action = 'transfers.transfer.parked'
@@ -383,17 +433,10 @@ SELECT at, entity_id, after
  LIMIT 50;
 ```
 
-Find out first what happened at the provider. Before you send a
-withdrawal back to `submitting`, check the customer: their `status` must
-be `active` and their user must hold the `customer` role. If not, the
-payout handler parks it again with `CUSTOMER_NOT_PAYABLE` and sends
-nothing. A withdrawal parked at `submitting` may follow a payout the
-provider took (its park detail says `providerMayHave: true`): ask the
-provider for a payout under `payout:<transfer id>` and settle the
-transfer if there is one. Fail it only when there is none; failing a
-payout the provider took pays the customer twice. Then move it with
-`unparkTransfer`, which locks the move, writes the transition and an
-audit row at high severity (`transfers.transfer.unparked`):
+Check the customer before you send a withdrawal back to `submitting`:
+their `status` must be `active` and their user must hold the `customer`
+role. Then move it with `unparkTransfer`, which checks the way out and
+writes the move, the transition and the audit row:
 
 ```ts
 // unpark.ts, next to the other scripts. Not committed.
@@ -412,7 +455,9 @@ async function main() {
         // from the table in docs/flows/withdrawal.md and deposit.md
         to: 'failed',
         actor: { type: 'operator', id: '<your user id>' },
-        reason: 'PROVIDER_FAILED', // for an end; leave out to carry on
+        // A note from TRANSFER_RESOLVE_NOTES, as the console sends it
+        reason: 'CONFIRMED_WITH_PROVIDER',
+        detail: { note: 'CONFIRMED_WITH_PROVIDER' },
         now: new Date(),
       })
     })
@@ -432,9 +477,7 @@ main().catch((error) => {
 pnpm exec tsx --conditions=react-server scripts/unpark.ts
 ```
 
-A move that the table does not allow throws and writes nothing. Back to
-`parked_from` carries on where it stopped. `settled` is for money that
-did move, and `failed` or `returned` give the money back.
+A move that the table does not allow throws and writes nothing.
 
 Handlers are written to be run again: database effects commit with the
 event, and a provider call carries a key made from the record and the

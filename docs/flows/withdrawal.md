@@ -206,8 +206,8 @@ amount stays locked: the bank may still have taken the payout, and
 giving the money back on a guess could pay it out twice. The customer
 keeps seeing "processing" until a person has looked.
 
-A person takes it out of `parked` as for a deposit
-([leaving parked](deposit.md#leaving-parked)):
+A person takes it out of `parked` as for a deposit, from the ops
+console ([leaving parked](deposit.md#leaving-parked)):
 
 | Parked from  | May go to                         |
 | ------------ | --------------------------------- |
@@ -243,6 +243,14 @@ resumed payout). Before ending such a transfer, a person asks the
 provider whether it holds a payout under the key `payout:<transfer id>`:
 if it does, settle the transfer; only if it does not, fail it. Failing
 a payout the provider took would give the customer the money twice.
+
+The ops console helps with both. On a withdrawal that can go back to
+`submitting`, the page says whether the customer can be paid right now,
+by the same check the payout makes, and warns that carrying on parks it
+again if not. When the park says the provider may have the payout, the
+page says so, with the key to ask under, before anyone fails it. The
+server adds no rule of its own for either: the payout handler asks again
+before it calls the provider.
 
 ## Trying it
 
