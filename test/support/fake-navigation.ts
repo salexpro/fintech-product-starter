@@ -20,28 +20,26 @@ import { vi } from 'vitest'
  */
 function createFakeBrowser() {
   const listeners = new Set<() => void>()
-  let pathname = '/'
-  let entries = ['']
+  let entries = [{ pathname: '/', search: '' }]
   let index = 0
   let shown = new URLSearchParams('')
   let spy: { mockRestore(): void } | null = null
 
   const show = () => {
-    shown = new URLSearchParams(entries[index])
+    shown = new URLSearchParams(entries[index].search)
     for (const listener of listeners) listener()
   }
 
-  return {
+  const browser = {
     /** A fresh history with one entry, and pushState routed here. */
     reset(path = '/', search = '') {
-      pathname = path
-      entries = [search.replace(/^\?/, '')]
+      entries = [{ pathname: path, search: search.replace(/^\?/, '') }]
       index = 0
       spy?.mockRestore()
       spy = vi
         .spyOn(window.history, 'pushState')
         .mockImplementation((_data, _unused, url) =>
-          this.push(String(url ?? ''))
+          browser.push(String(url ?? ''))
         )
       show()
     },
@@ -49,11 +47,12 @@ function createFakeBrowser() {
       spy?.mockRestore()
       spy = null
     },
+    /** A new entry after the one shown, as a link or pushState makes. */
     push(url: string) {
-      const parsed = new URL(url, `http://localhost${pathname}`)
+      const parsed = new URL(url, `http://localhost${entries[index].pathname}`)
       entries = [
         ...entries.slice(0, index + 1),
-        parsed.search.replace(/^\?/, ''),
+        { pathname: parsed.pathname, search: parsed.search.replace(/^\?/, '') },
       ]
       index += 1
       show()
@@ -68,13 +67,13 @@ function createFakeBrowser() {
     },
     /** The search string of the entry shown, without the `?`. */
     get search() {
-      return entries[index]
+      return entries[index].search
     },
     get length() {
       return entries.length
     },
     get pathname() {
-      return pathname
+      return entries[index].pathname
     },
     subscribe(listener: () => void) {
       listeners.add(listener)
@@ -83,7 +82,9 @@ function createFakeBrowser() {
       }
     },
     params: () => shown,
+    path: () => entries[index].pathname,
   }
+  return browser
 }
 
 export const fakeBrowser = createFakeBrowser()
@@ -91,7 +92,12 @@ export const fakeBrowser = createFakeBrowser()
 /** The mock of `next/navigation`, for vi.mock. */
 export function navigationModule() {
   return {
-    usePathname: () => fakeBrowser.pathname,
+    usePathname: () =>
+      useSyncExternalStore(
+        fakeBrowser.subscribe,
+        fakeBrowser.path,
+        fakeBrowser.path
+      ),
     useSearchParams: () =>
       useSyncExternalStore(
         fakeBrowser.subscribe,
