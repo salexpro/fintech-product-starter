@@ -1,0 +1,60 @@
+import 'server-only'
+
+import { DECLINE_REASON_CODES } from '~domain/onboarding/application'
+import { PROVIDER_ERROR_CODES } from '~server/providers/errors'
+
+/** The longest part of a provider's own words kept with a move. */
+const PROVIDER_REASON_MAX_LENGTH = 200
+
+/** The codes the product knows, for each kind of reason a provider gives. */
+const KNOWN: Record<ProviderOutcome, readonly string[]> = {
+  declined: DECLINE_REASON_CODES,
+  failed: Object.values(PROVIDER_ERROR_CODES),
+}
+
+/** What a provider gave its reason for: a decline, or a failed call. */
+export type ProviderOutcome = 'declined' | 'failed'
+
+export interface ProviderReason {
+  /**
+   * A code the product knows, safe for every column that holds a
+   * reason: the application's `outcome_reason` and the transitions log.
+   */
+  reason: string
+  /**
+   * What the provider said, when it is not that code: for the `detail`
+   * of the move, for staff. Null when there is nothing more to keep.
+   */
+  providerReason: string | null
+}
+
+/**
+ * Turns the reason the identity provider gives for a decline or a
+ * failed call into a code the product knows.
+ *
+ * A real provider can answer with a sentence, or with codes of its own.
+ * Neither may reach a column whose CHECK takes only reason codes, and a
+ * code the product does not know means nothing to staff or to a report.
+ * So a reason off the product's lists is stored as PROVIDER_REJECTED,
+ * and the provider's own words go next to it, in the move's detail as
+ * `providerReason`, cut to 200 characters. The customer is told none of
+ * them (customerDeclineReason).
+ */
+export function reasonFromProvider(
+  outcome: ProviderOutcome,
+  given: unknown
+): ProviderReason {
+  const text = typeof given === 'string' ? given.trim() : ''
+  if (KNOWN[outcome].includes(text)) {
+    return { reason: text, providerReason: null }
+  }
+  return {
+    reason: PROVIDER_ERROR_CODES.rejected,
+    providerReason:
+      text === '' ? null : text.slice(0, PROVIDER_REASON_MAX_LENGTH),
+  }
+}
+
+/** The detail of a move that keeps the provider's words, if any. */
+export const providerReasonDetail = ({ providerReason }: ProviderReason) =>
+  providerReason === null ? undefined : { providerReason }

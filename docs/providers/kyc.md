@@ -52,7 +52,7 @@ number of times.
 | `approved`   | The check passed                                        | `approved`, and the customer is verified   |
 | `needs_info` | The provider wants one more answer, named by `request`  | `needs_info`                               |
 | `in_review`  | The provider cannot decide                              | `in_review`, for a member of staff         |
-| `rejected`   | Declined, with a `reason` code and `retryAllowed`       | `rejected`                                 |
+| `rejected`   | Declined, with a `reason` and `retryAllowed`            | `rejected`                                 |
 | `expired`    | Nobody finished the check before the provider closed it | `expired`                                  |
 
 An unknown reference is a `ProviderError` that is not retryable.
@@ -69,8 +69,24 @@ Never a route. Two outbox handlers in `src/server/onboarding/checks.ts`:
 
 A failure that is worth another try is thrown, and the outbox retries
 the event with a growing wait. A failure that is final closes the
-application as `expired`, with the provider's code as the reason, so
-the person can start again.
+application as `expired`, so the person can start again.
+
+### The provider's reasons
+
+A provider gives a reason for a decline, and a failed call carries a
+code. A real provider may use its own codes or a sentence, and the
+columns that hold a reason (the application's `outcome_reason` and the
+transitions log) take only reason codes. So every reason is mapped
+first, by `reasonFromProvider` in `src/server/onboarding`:
+
+- A decline reason in `DECLINE_REASONS`, or a failure code of
+  `PROVIDER_ERROR_CODES`, is stored as it is.
+- Anything else is stored as `PROVIDER_REJECTED`, and the provider's
+  own words go in the move's `detail` as `providerReason`, cut to 200
+  characters, for staff.
+
+The customer is told none of the provider's words. A decline reason
+reaches them only when it is one of the product's that they may hear.
 
 ## The mock
 
@@ -137,10 +153,11 @@ in particular:
   before you call it.
 - Return the provider's hosted page as `checkUrl`, with the return
   address set to `/app/onboarding`.
-- Map every result to the six statuses above. A decline reason the
-  product does not know is stored as it is, if it is a code in upper
-  snake case, and is never shown to the customer. Add it to
-  `DECLINE_REASONS` to give it words.
+- Map every result to the six statuses above. Pass the provider's
+  decline reason as it comes: one the product does not know is stored
+  as `PROVIDER_REJECTED`, with the provider's words beside it (see "The
+  provider's reasons"). To store it as itself and give it words, add it
+  to `DECLINE_REASONS`.
 - A real provider also calls back when a check is decided. Webhooks
   arrive in a later milestone. Until then the sweeper asks, and it
   stays as the fallback.

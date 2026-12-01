@@ -711,6 +711,107 @@ describe('the background work', () => {
     })
   })
 
+  /** The last move of an application, as the transitions log has it. */
+  const lastMoveOf = async (id: string) =>
+    (
+      await t.db
+        .select()
+        .from(stateTransitions)
+        .where(
+          and(
+            eq(stateTransitions.aggregateType, APPLICATION_AGGREGATE),
+            eq(stateTransitions.aggregateId, id)
+          )
+        )
+        .orderBy(stateTransitions.id)
+    ).at(-1)!
+
+  it.each([
+    'The image of the document is too blurry to read (code 7)',
+    'FACE_MISMATCH_V2',
+  ])(
+    'stores a decline reason it does not know under a code of its own, with the words for staff (%s)',
+    async (given) => {
+      // A scripted provider: a real session, then a decline in its own words
+      const mock = kycProvider.get()
+      kycProvider.override({
+        createSession: (input) => mock.createSession(input),
+        getResult: async () => ({
+          status: 'rejected',
+          reason: given,
+          retryAllowed: true,
+        }),
+      })
+      const sam = await h.customer()
+      await h.submit(sam)
+      const declined = await h.until(sam, 'declined_can_retry')
+      const id = declined.application!.id
+
+      expect(await applicationRow(id)).toMatchObject({
+        state: 'rejected',
+        outcomeReason: 'PROVIDER_REJECTED',
+        retryAllowed: true,
+      })
+      expect(await lastMoveOf(id)).toMatchObject({
+        toState: 'rejected',
+        reason: 'PROVIDER_REJECTED',
+        detail: { providerReason: given },
+      })
+      // The customer hears nothing of it
+      expect(declined.application?.declineReason).toBeNull()
+      expect(JSON.stringify(declined)).not.toContain(given)
+    }
+  )
+
+  it('keeps a decline reason the product knows as it is', async () => {
+    const mock = kycProvider.get()
+    kycProvider.override({
+      createSession: (input) => mock.createSession(input),
+      getResult: async () => ({
+        status: 'rejected',
+        reason: 'DETAILS_DO_NOT_MATCH',
+        retryAllowed: true,
+      }),
+    })
+    const sam = await h.customer()
+    await h.submit(sam)
+    const declined = await h.until(sam, 'declined_can_retry')
+    expect(declined.application?.declineReason).toBe('DETAILS_DO_NOT_MATCH')
+    const move = await lastMoveOf(declined.application!.id)
+    expect(move.reason).toBe('DETAILS_DO_NOT_MATCH')
+    expect(move.detail).not.toHaveProperty('providerReason')
+  })
+
+  it('stores a failure code it does not know under a code of its own, with the code for staff', async () => {
+    kycProvider.override({
+      createSession: () =>
+        Promise.reject(
+          new ProviderError({
+            code: 'VENDOR_ACCOUNT_SUSPENDED',
+            retryable: false,
+            provider: 'kyc',
+            message: 'The account of this workspace is suspended',
+          })
+        ),
+      getResult: () => Promise.reject(new Error('not called')),
+    })
+    const sam = await h.customer()
+    const sent = await (
+      await h.call('submitOnboarding', sam, { body: ANSWERS })
+    ).json()
+    await h.work()
+    const id = sent.application.id
+    expect(await applicationRow(id)).toMatchObject({
+      state: 'expired',
+      outcomeReason: 'PROVIDER_REJECTED',
+    })
+    expect(await lastMoveOf(id)).toMatchObject({
+      toState: 'expired',
+      reason: 'PROVIDER_REJECTED',
+      detail: { providerReason: 'VENDOR_ACCOUNT_SUSPENDED' },
+    })
+  })
+
   it('claims only due checks, pushes each one on and queues one question per poll', async () => {
     const sam = await h.customer()
     const { application } = await h.submit(sam)
