@@ -207,6 +207,23 @@ describe('OrderDetail', () => {
     expect(invalidate).toHaveBeenCalledWith({ queryKey: balancesQueryKey })
   })
 
+  it('sets the fills table smaller and tighter on a phone, so no column hides behind a scroll', () => {
+    renderDetail({
+      order: order({
+        state: 'filled',
+        displayState: 'filled',
+        group: 'done',
+        filledQuantity: '2.000000',
+        filledAmount: '257.00',
+      }),
+      fills: [fill],
+    })
+    const table = screen.getByRole('table')
+    expect(table).toHaveClass('text-caption', 'sm:text-body-sm')
+    const [first] = within(table).getAllByRole('columnheader')
+    expect(first).toHaveClass('pr-2', 'sm:pr-4')
+  })
+
   it('says why a rejected order ended, in words', () => {
     renderDetail({
       order: order({
