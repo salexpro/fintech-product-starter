@@ -15,6 +15,8 @@ import {
   TabsContent,
   TabsList,
   TabsTrigger,
+  useAnnounce,
+  type PasteRefusal,
 } from '@acme/ui'
 import { ActionGate } from '~components/auth/ActionGate'
 import { useCapability } from '~components/auth/use-capabilities'
@@ -37,6 +39,8 @@ import { showsLoadError } from '~lib/api/polling'
 import { writePolicy } from '~lib/api/query-policy'
 import { useSubmitGuard } from '~lib/api/submit-guard'
 import { sendWrite } from '~lib/api/write'
+
+import { pasteRefusalMessage } from '~components/trade/paste-refusal'
 
 import {
   availableText,
@@ -75,6 +79,9 @@ export function ConvertForm({
   // Two clicks in one frame send one conversion (X10)
   const { guard, inFlight } = useSubmitGuard()
   const reasonId = useId()
+  // Why the last paste was refused, until the next change
+  const [refused, setRefused] = useState<string | null>(null)
+  const announce = useAnnounce()
 
   const create = useMutation({
     ...writePolicy('createConversion'),
@@ -135,6 +142,7 @@ export function ConvertForm({
 
   const change = (patch: Partial<ConvertFormValues>) => {
     if (create.isError) create.reset()
+    setRefused(null)
     setValues((current) => ({ ...current, ...patch }))
   }
 
@@ -152,11 +160,16 @@ export function ConvertForm({
       <Field
         label="Amount"
         hint="One dollar is one ACUSD. Whole cents only."
-        error={fieldErrors.amount}
+        error={fieldErrors.amount ?? refused ?? undefined}
       >
         <AmountInput
           value={values.amount}
           onValueChange={(amount) => change({ amount })}
+          onPasteRefused={(reason: PasteRefusal, text: string) => {
+            const message = pasteRefusalMessage(reason, text)
+            setRefused(message)
+            announce(message)
+          }}
           currency={mint ? 'USD' : 'ACUSD'}
           currencySymbol={mint ? '$' : undefined}
           currencyKind={mint ? 'fiat' : 'stablecoin'}

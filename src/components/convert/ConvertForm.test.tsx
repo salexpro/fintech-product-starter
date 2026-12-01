@@ -176,6 +176,16 @@ describe('ConvertForm', () => {
     expect(screen.getByRole('tablist')).toHaveAccessibleName('What to convert')
   })
 
+  it('says why a paste was refused, on the field', async () => {
+    renderForm()
+    await userEvent.click(amount())
+    await userEvent.paste('ten dollars')
+    expect(amount()).toHaveValue('')
+    expect(amount()).toHaveAccessibleDescription(
+      expect.stringContaining('Nothing was pasted: that is not an amount.')
+    )
+  })
+
   it('tells the smallest conversion', async () => {
     renderForm()
     await userEvent.type(amount(), '0.5')

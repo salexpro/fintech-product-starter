@@ -17,6 +17,8 @@ import {
   TabsContent,
   TabsList,
   TabsTrigger,
+  useAnnounce,
+  type PasteRefusal,
 } from '@acme/ui'
 import { ActionGate } from '~components/auth/ActionGate'
 import { useCapability } from '~components/auth/use-capabilities'
@@ -46,6 +48,7 @@ import { useSubmitGuard } from '~lib/api/submit-guard'
 import { sendWrite } from '~lib/api/write'
 
 import { OrderButton } from './OrderButton'
+import { pasteRefusalMessage } from './paste-refusal'
 import { Price } from './Price'
 import {
   orderEstimate,
@@ -102,6 +105,12 @@ export function OrderForm({ symbol }: { symbol: InstrumentSymbol }) {
   const balances = useQuery(balancesQueryOptions)
   const trade = useCapability('trade')
   const [values, setValues] = useState<OrderFormValues>(EMPTY)
+  // Why the last paste into a field was refused, until the next change
+  const [refused, setRefused] = useState<{
+    field: 'quantity' | 'limitPrice'
+    message: string
+  } | null>(null)
+  const announce = useAnnounce()
   const [keys] = useState(() => createIdempotencyKeys<PlaceOrderBody>())
   // Two clicks in one frame send one order (X10)
   const { guard, inFlight } = useSubmitGuard()
@@ -164,8 +173,20 @@ export function OrderForm({ symbol }: { symbol: InstrumentSymbol }) {
 
   const change = (patch: Partial<OrderFormValues>) => {
     if (place.isError) place.reset()
+    setRefused(null)
     setValues((current) => ({ ...current, ...patch }))
   }
+
+  const refusePaste =
+    (field: 'quantity' | 'limitPrice') =>
+    (reason: PasteRefusal, text: string) => {
+      const message = pasteRefusalMessage(reason, text)
+      setRefused({ field, message })
+      announce(message)
+    }
+  const errorOf = (field: 'quantity' | 'limitPrice') =>
+    fieldErrors[field] ??
+    (refused?.field === field ? refused.message : undefined)
 
   const submit = (event: FormEvent) => {
     event.preventDefault()
@@ -200,10 +221,11 @@ export function OrderForm({ symbol }: { symbol: InstrumentSymbol }) {
         />
       </RadioCardGroup>
 
-      <Field label="Shares" error={fieldErrors.quantity}>
+      <Field label="Shares" error={errorOf('quantity')}>
         <AmountInput
           value={values.quantity}
           onValueChange={(quantity) => change({ quantity })}
+          onPasteRefused={refusePaste('quantity')}
           currency={symbol}
           currencyKind="equity"
           maxDecimals={SHARE_SCALE}
@@ -220,11 +242,12 @@ export function OrderForm({ symbol }: { symbol: InstrumentSymbol }) {
               ? 'The most you pay for one share.'
               : 'The least you take for one share.'
           }
-          error={fieldErrors.limitPrice}
+          error={errorOf('limitPrice')}
         >
           <AmountInput
             value={values.limitPrice}
             onValueChange={(limitPrice) => change({ limitPrice })}
+            onPasteRefused={refusePaste('limitPrice')}
             currency="USD"
             currencySymbol="$"
             maxDecimals={PRICE_SCALE}

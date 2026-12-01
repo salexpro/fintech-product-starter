@@ -181,6 +181,22 @@ describe('OrderForm', () => {
     expect(button()).toBeEnabled()
   })
 
+  it('says why a paste was refused, on the field, until the next change', async () => {
+    renderForm()
+    await userEvent.click(sharesField())
+    await userEvent.paste('1,000')
+    expect(sharesField()).toHaveValue('')
+    expect(sharesField()).toHaveAccessibleDescription(
+      expect.stringContaining(
+        'Nothing was pasted: 1,000 could be read two ways.'
+      )
+    )
+    expect(sharesField()).toHaveAttribute('aria-invalid', 'true')
+
+    await userEvent.type(sharesField(), '2')
+    expect(sharesField()).not.toHaveAttribute('aria-invalid')
+  })
+
   it('asks for a price for a limit order', async () => {
     renderForm()
     await userEvent.click(screen.getByRole('radio', { name: /Limit/ }))
