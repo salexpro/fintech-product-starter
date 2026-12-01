@@ -207,21 +207,36 @@ describe('OrderDetail', () => {
     expect(invalidate).toHaveBeenCalledWith({ queryKey: balancesQueryKey })
   })
 
-  it('sets the fills table smaller and tighter on a phone, so no column hides behind a scroll', () => {
+  it('shows each fill as a stacked row on a phone, and as a table from the small breakpoint up', () => {
+    // A fill this wide needed more than the card has at 320 px as a table
+    const wide: ApiOrderFill = {
+      ...fill,
+      quantity: '66.123456',
+      price: '126.7266',
+      amount: '8379.61',
+    }
     renderDetail({
       order: order({
         state: 'filled',
         displayState: 'filled',
         group: 'done',
-        filledQuantity: '2.000000',
-        filledAmount: '257.00',
+        quantity: '66.123456',
+        filledQuantity: '66.123456',
+        filledAmount: '8379.61',
       }),
-      fills: [fill],
+      fills: [wide],
     })
-    const table = screen.getByRole('table')
-    expect(table).toHaveClass('text-caption', 'sm:text-body-sm')
-    const [first] = within(table).getAllByRole('columnheader')
-    expect(first).toHaveClass('pr-2', 'sm:pr-4')
+    expect(screen.getByRole('table').parentElement).toHaveClass(
+      'hidden',
+      'sm:block'
+    )
+    const stacked = screen.getByRole('list', { name: 'Fills of this order' })
+    expect(stacked).toHaveClass('sm:hidden')
+    const [row] = within(stacked).getAllByRole('listitem')
+    const [shares, amount] = Array.from(row.children)
+    // Quantity and price on one line, the amount under it
+    expect(shares).toHaveTextContent('66.123456 ACME at $126.7266')
+    expect(amount).toHaveTextContent('$8,379.61')
   })
 
   it('says why a rejected order ended, in words', () => {

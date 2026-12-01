@@ -84,49 +84,71 @@ export function orderSteps(
   return steps
 }
 
+/**
+ * The fills of an order. Below the small breakpoint each fill is a
+ * stacked row, its shares and price on one line and its amount under
+ * it, because four columns do not fit a phone: a fill of 66.123456
+ * shares for $8,379.61 needs more than the card has at 320 px. From the
+ * small breakpoint up it is a table. Only one of the two is shown, so
+ * a screen reader meets the fills once.
+ */
 function Fills({ fills, symbol }: { fills: ApiOrderFill[]; symbol: string }) {
   return (
-    <div className="overflow-x-auto">
-      <table className="w-full border-collapse text-caption sm:text-body-sm">
-        <caption className="sr-only">Fills of this order</caption>
-        <thead>
-          <tr className="text-caption text-fg-muted">
-            <th scope="col" className="py-2 pr-2 text-left font-medium sm:pr-4">
-              When
-            </th>
-            <th
-              scope="col"
-              className="py-2 pr-2 text-right font-medium sm:pr-4"
-            >
-              Shares
-            </th>
-            <th
-              scope="col"
-              className="py-2 pr-2 text-right font-medium sm:pr-4"
-            >
-              Price
-            </th>
-            <th scope="col" className="py-2 text-right font-medium">
-              Amount
-            </th>
-          </tr>
-        </thead>
-        <tbody>
-          {fills.map((fill) => (
-            <tr key={fill.id} className="border-t border-border">
-              <td className="py-2 pr-2 sm:pr-4">{when(fill.executedAt)}</td>
-              <td className="py-2 pr-2 text-right sm:pr-4">
-                {shares(fill.quantity, symbol)}
-              </td>
-              <td className="py-2 pr-2 text-right sm:pr-4">
-                {price(fill.price)}
-              </td>
-              <td className="py-2 text-right">{dollars(fill.amount)}</td>
+    <>
+      <ul aria-label="Fills of this order" className="flex flex-col sm:hidden">
+        {fills.map((fill) => (
+          <li
+            key={fill.id}
+            className="flex flex-col gap-0.5 border-t border-border py-2 first:border-t-0"
+          >
+            <p className="text-body-sm text-fg">
+              {shares(fill.quantity, symbol)} at {price(fill.price)}
+            </p>
+            <p className="flex flex-wrap items-baseline justify-between gap-x-3">
+              <span className="text-body-sm font-medium text-fg">
+                {dollars(fill.amount)}
+              </span>
+              <span className="text-caption text-fg-muted">
+                {when(fill.executedAt)}
+              </span>
+            </p>
+          </li>
+        ))}
+      </ul>
+      <div className="hidden overflow-x-auto sm:block">
+        <table className="w-full border-collapse text-body-sm">
+          <caption className="sr-only">Fills of this order</caption>
+          <thead>
+            <tr className="text-caption text-fg-muted">
+              <th scope="col" className="py-2 pr-4 text-left font-medium">
+                When
+              </th>
+              <th scope="col" className="py-2 pr-4 text-right font-medium">
+                Shares
+              </th>
+              <th scope="col" className="py-2 pr-4 text-right font-medium">
+                Price
+              </th>
+              <th scope="col" className="py-2 text-right font-medium">
+                Amount
+              </th>
             </tr>
-          ))}
-        </tbody>
-      </table>
-    </div>
+          </thead>
+          <tbody>
+            {fills.map((fill) => (
+              <tr key={fill.id} className="border-t border-border">
+                <td className="py-2 pr-4">{when(fill.executedAt)}</td>
+                <td className="py-2 pr-4 text-right">
+                  {shares(fill.quantity, symbol)}
+                </td>
+                <td className="py-2 pr-4 text-right">{price(fill.price)}</td>
+                <td className="py-2 text-right">{dollars(fill.amount)}</td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+    </>
   )
 }
 
