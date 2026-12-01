@@ -2,7 +2,7 @@ import { and, desc, eq } from 'drizzle-orm'
 import { readFileSync } from 'node:fs'
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 
-import { can, PERMISSIONS } from '~domain/authz/permissions'
+import { can, PERMISSIONS, type Permission } from '~domain/authz/permissions'
 import { ROLES, type Role } from '~domain/authz/roles'
 import type { Journal } from '~domain/ledger/journal'
 import {
@@ -518,6 +518,32 @@ describe('every route that needs a session', () => {
   )
 })
 
+/**
+ * Permissions that exist before their routes do. Each area of the ops
+ * console removes its lines when it adds the routes that use them, and
+ * the test below fails until it does. Remove the lines only, and keep
+ * the blank lines between the areas.
+ */
+const AWAITING_A_ROUTE: readonly Permission[] = [
+  // Transfers
+  'ops:transfers:read',
+  'ops:transfers:resolve',
+
+  // Orders and conversions
+  'ops:orders:read',
+  'ops:orders:resolve',
+
+  // Outbox
+  'ops:outbox:read',
+  'ops:outbox:manage',
+
+  // Ledger
+  'ops:ledger:read',
+
+  // Audit log
+  'ops:audit:read',
+]
+
 describe('roles and routes: the whole matrix', () => {
   const rows = [...ROLES, null].flatMap((role) =>
     sessionContracts.map(
@@ -532,7 +558,18 @@ describe('roles and routes: the whole matrix', () => {
     // Opening the console is a page, checked in src/server/pages
     for (const permission of PERMISSIONS) {
       if (permission === 'ops:console:access') continue
+      if (AWAITING_A_ROUTE.includes(permission)) continue
       expect(used.has(permission), permission).toBe(true)
+    }
+  })
+
+  it('lists a permission as awaiting a route only while no route uses it', () => {
+    const used = new Set(
+      sessionContracts.map((contract) => contract.permission)
+    )
+    for (const permission of AWAITING_A_ROUTE) {
+      expect(PERMISSIONS, permission).toContain(permission)
+      expect(used.has(permission), permission).toBe(false)
     }
   })
 
@@ -743,6 +780,14 @@ describe('GET /api/v1/me', () => {
         'ops:kyc:decide',
         'ops:holds:read',
         'ops:holds:decide',
+        'ops:transfers:read',
+        'ops:transfers:resolve',
+        'ops:orders:read',
+        'ops:orders:resolve',
+        'ops:outbox:read',
+        'ops:outbox:manage',
+        'ops:ledger:read',
+        'ops:audit:read',
       ],
       credentialKind: 'session',
       sessionExpiresAt: expect.stringMatching(/^\d{4}-\d{2}-\d{2}T/),

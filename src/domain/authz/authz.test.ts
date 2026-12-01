@@ -96,6 +96,54 @@ describe('the permission matrix', () => {
       ops_admin: true,
       auditor: false,
     },
+    'ops:transfers:read': {
+      customer: false,
+      ops_reviewer: true,
+      ops_admin: true,
+      auditor: true,
+    },
+    'ops:transfers:resolve': {
+      customer: false,
+      ops_reviewer: false,
+      ops_admin: true,
+      auditor: false,
+    },
+    'ops:orders:read': {
+      customer: false,
+      ops_reviewer: true,
+      ops_admin: true,
+      auditor: true,
+    },
+    'ops:orders:resolve': {
+      customer: false,
+      ops_reviewer: false,
+      ops_admin: true,
+      auditor: false,
+    },
+    'ops:outbox:read': {
+      customer: false,
+      ops_reviewer: true,
+      ops_admin: true,
+      auditor: true,
+    },
+    'ops:outbox:manage': {
+      customer: false,
+      ops_reviewer: false,
+      ops_admin: true,
+      auditor: false,
+    },
+    'ops:ledger:read': {
+      customer: false,
+      ops_reviewer: true,
+      ops_admin: true,
+      auditor: true,
+    },
+    'ops:audit:read': {
+      customer: false,
+      ops_reviewer: false,
+      ops_admin: true,
+      auditor: true,
+    },
   }
 
   it('covers every permission and every role', () => {
@@ -129,6 +177,45 @@ describe('the permission matrix', () => {
     }
   })
 
+  it('gives an auditor every permission that only reads', () => {
+    for (const permission of PERMISSIONS) {
+      expect(can(['auditor'], permission), permission).toBe(
+        !WRITE_PERMISSIONS.includes(permission)
+      )
+    }
+  })
+
+  it('lists as a write every permission whose verb changes something', () => {
+    // Reading and opening are the only verbs that change nothing. A new
+    // verb has to be put on one side of this line on purpose.
+    const reads = PERMISSIONS.filter((permission) =>
+      /:(read|access)$/.test(permission)
+    )
+    expect([...WRITE_PERMISSIONS].sort()).toEqual(
+      PERMISSIONS.filter((permission) => !reads.includes(permission)).sort()
+    )
+  })
+
+  it('leaves the actions that move or return money, and background work, to admins', () => {
+    for (const permission of [
+      'ops:transfers:resolve',
+      'ops:orders:resolve',
+      'ops:outbox:manage',
+    ] as const) {
+      expect(
+        ROLES.filter((role) => can([role], permission)),
+        permission
+      ).toEqual(['ops_admin'])
+    }
+  })
+
+  it('keeps the audit log from reviewers', () => {
+    expect(can(['ops_reviewer'], 'ops:audit:read')).toBe(false)
+    expect(
+      ROLES.filter((role) => can([role], 'ops:audit:read')).sort()
+    ).toEqual(['auditor', 'ops_admin'])
+  })
+
   it('gives an admin everything a reviewer has', () => {
     for (const permission of ROLE_PERMISSIONS.ops_reviewer) {
       expect(can(['ops_admin'], permission)).toBe(true)
@@ -141,6 +228,11 @@ describe('the permission matrix', () => {
       'ops:users:read',
       'ops:kyc:read',
       'ops:holds:read',
+      'ops:transfers:read',
+      'ops:orders:read',
+      'ops:outbox:read',
+      'ops:ledger:read',
+      'ops:audit:read',
     ])
     expect(permissionsFor(['auditor', 'ops_admin'])).toEqual([...PERMISSIONS])
   })
