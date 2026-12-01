@@ -1,5 +1,14 @@
 import type { Permission } from '../authz/permissions'
 import {
+  firstRefusal,
+  gateOf,
+  needsAnotherPerson,
+  needsPermission,
+  needsState,
+  type Gate,
+  type GateAnswer,
+} from '../ops/gate'
+import {
   HOLD_ACTIONS,
   HOLD_ERROR_CODES,
   type HoldAction,
@@ -15,7 +24,8 @@ import {
  *   it, instead of a button that fails after a click.
  *
  * Both read the same answer, so the screen never offers what the
- * server would refuse, and never hides what it would allow.
+ * server would refuse, and never hides what it would allow. The answer
+ * has the shape every action of the console shares (src/domain/ops).
  */
 
 /** The permission that lets a person release or reject a hold. */
@@ -35,16 +45,9 @@ export const HOLD_GATE_REASONS = [
 ] as const
 export type HoldGateReason = (typeof HOLD_GATE_REASONS)[number]
 
-export type HoldActionAnswer =
-  | { allowed: true }
-  | {
-      allowed: false
-      reason: HoldGateReason
-      /** One short sentence for the person, in plain words. */
-      message: string
-    }
+export type HoldActionAnswer = GateAnswer<HoldGateReason>
 
-export type HoldActionGate = Record<HoldAction, HoldActionAnswer>
+export type HoldActionGate = Gate<HoldAction, HoldGateReason>
 
 export interface HoldGateInput {
   /** The hold as it is now. */
@@ -94,23 +97,26 @@ export function holdGateMessage(
  * release a large amount, has a place to go.
  */
 export function holdActionGate(input: HoldGateInput): HoldActionGate {
-  const answer = (): HoldActionAnswer => {
-    const refuse = (reason: HoldGateReason): HoldActionAnswer => ({
-      allowed: false,
-      reason,
-      message: holdGateMessage(reason, input.hold.state),
-    })
-    if (input.hold.state !== 'open') return refuse('HOLD_DECIDED')
-    if (!input.permissions.includes(HOLD_DECIDE_PERMISSION)) {
-      return refuse('HOLD_DECIDE_NOT_PERMITTED')
-    }
-    if (input.actorId === input.customerUserId) {
-      return refuse('HOLD_OWN_CUSTOMER')
-    }
-    return { allowed: true }
-  }
+  const message = (reason: HoldGateReason) =>
+    holdGateMessage(reason, input.hold.state)
 
-  return Object.fromEntries(
-    HOLD_ACTIONS.map((action) => [action, answer()])
-  ) as HoldActionGate
+  return gateOf(HOLD_ACTIONS, () =>
+    firstRefusal<HoldGateReason>([
+      needsState(
+        { state: input.hold.state, accepted: ['open'] },
+        'HOLD_DECIDED',
+        message('HOLD_DECIDED')
+      ),
+      needsPermission(
+        { permissions: input.permissions, permission: HOLD_DECIDE_PERMISSION },
+        'HOLD_DECIDE_NOT_PERMITTED',
+        message('HOLD_DECIDE_NOT_PERMITTED')
+      ),
+      needsAnotherPerson(
+        { actorId: input.actorId, ownerUserId: input.customerUserId },
+        'HOLD_OWN_CUSTOMER',
+        message('HOLD_OWN_CUSTOMER')
+      ),
+    ])
+  )
 }

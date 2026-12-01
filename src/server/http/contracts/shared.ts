@@ -240,3 +240,64 @@ export const timelineEntrySchema = z
     }),
   })
   .meta({ id: 'TimelineEntry' })
+
+/** "A", "A or B", "A, B or C": a short list in words. */
+function orList(items: readonly string[]): string {
+  return items.length <= 1
+    ? items.join('')
+    : `${items.slice(0, -1).join(', ')} or ${items.at(-1)}`
+}
+
+/**
+ * The schemas of a record's action gate (src/domain/ops/gate.ts): the
+ * answer for one action, and the answers for every action, by name.
+ * A record that people act on in the ops console carries the second as
+ * `actions`, so the screen shows each button disabled with its reason
+ * instead of one that fails after a click.
+ *
+ *     const { answer, actions } = actionGateSchemas({
+ *       name: 'Transfer',
+ *       record: 'the transfer',
+ *       actions: TRANSFER_OPS_ACTIONS,
+ *       reasons: TRANSFER_GATE_REASONS,
+ *     })
+ *
+ * Named components `<name>ActionAnswer` and `<name>Actions`.
+ */
+export function actionGateSchemas<
+  const Action extends string,
+  const Reason extends string,
+>(options: {
+  /** The record's name in the API reference, such as `Hold`. */
+  name: string
+  /** The record in words, for the descriptions: `the hold`. */
+  record: string
+  actions: readonly [Action, ...Action[]]
+  reasons: readonly [Reason, ...Reason[]]
+}) {
+  const answer = z
+    .discriminatedUnion('allowed', [
+      z.object({ allowed: z.literal(true) }),
+      z.object({
+        allowed: z.literal(false),
+        reason: z.enum(options.reasons).meta({
+          description: `Why not, as a stable code: ${orList(options.reasons)}.`,
+        }),
+        message: z.string().meta({ description: 'The same, in a sentence.' }),
+      }),
+    ])
+    .meta({
+      id: `${options.name}ActionAnswer`,
+      description: `Whether the caller may take one action on ${options.record} now, and if not, why. The server asks the same rules when the action is sent.`,
+    })
+
+  const actions = z
+    .object(
+      Object.fromEntries(
+        options.actions.map((action) => [action, answer])
+      ) as Record<Action, typeof answer>
+    )
+    .meta({ id: `${options.name}Actions` })
+
+  return { answer, actions }
+}
