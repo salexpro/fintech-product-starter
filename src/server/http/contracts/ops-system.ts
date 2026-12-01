@@ -25,6 +25,7 @@ import { defineContract, type RouteProblem } from '../contract'
 import {
   actionGateSchemas,
   auditTrailEntrySchema,
+  auditTrailSchema,
   decimalAmountSchema,
   ledgerPostingSchema,
   pageLimit,
@@ -167,18 +168,10 @@ export const outboxEventSchema = z
         'Stands in for a row version, which an event does not have: attempts times 4, plus 0 for pending, 1 for processing, 2 for done or 3 for dead, plus 1. It changes when a drain moves the event. Send it back as `expectedVersion` to requeue.',
     }),
     actions: outboxEventActionsSchema,
-    auditTrail: z
-      .object({
-        entries: z.array(auditTrailEntrySchema),
-        truncated: z.boolean().meta({
-          description: 'True when only the latest rows are here.',
-        }),
-      })
-      .nullable()
-      .meta({
-        description:
-          'When it died and who requeued it, oldest first. Null for a role that does not read the audit log.',
-      }),
+    auditTrail: auditTrailSchema.nullable().meta({
+      description:
+        'When it died and who requeued it, oldest first. Null for a role that does not read the audit log.',
+    }),
   })
   .meta({ id: 'OutboxEvent', description: 'An event, with what ops needs.' })
 

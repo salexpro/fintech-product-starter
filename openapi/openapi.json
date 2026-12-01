@@ -9348,21 +9348,7 @@
           "auditTrail": {
             "anyOf": [
               {
-                "type": "object",
-                "properties": {
-                  "entries": {
-                    "type": "array",
-                    "items": {
-                      "$ref": "#/components/schemas/AuditTrailEntry"
-                    }
-                  },
-                  "truncated": {
-                    "type": "boolean",
-                    "description": "True when only the latest rows are here."
-                  }
-                },
-                "required": ["entries", "truncated"],
-                "additionalProperties": false
+                "$ref": "#/components/schemas/AuditTrail"
               },
               {
                 "type": "null"
@@ -9443,6 +9429,24 @@
         ],
         "description": "Whether the caller may take one action on the event now, and if not, why. The server asks the same rules when the action is sent.",
         "type": "object"
+      },
+      "AuditTrail": {
+        "type": "object",
+        "properties": {
+          "entries": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/AuditTrailEntry"
+            },
+            "description": "The rows about the record, oldest first."
+          },
+          "truncated": {
+            "type": "boolean",
+            "description": "True when the record has more rows than were sent. The latest ones are sent."
+          }
+        },
+        "required": ["entries", "truncated"],
+        "additionalProperties": false
       },
       "AuditTrailEntry": {
         "type": "object",

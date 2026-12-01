@@ -307,30 +307,6 @@ export function eventOr404<T>(event: T | null): T {
 }
 
 /**
- * The audit rows of an event, for a role that reads the audit log: when
- * it died and who requeued it.
- */
-async function trailOf(
-  db: Executor,
-  eventId: string,
-  viewer: OpsViewer,
-  auth: AuthAdapter
-): Promise<OutboxEventBody['auditTrail']> {
-  if (!viewer.permissions.includes('ops:audit:read')) return null
-  // One more than shown, to tell whether older rows were left out
-  const rows = await auditTrail(db, {
-    targetType: 'outbox_event',
-    targetId: eventId,
-    auth,
-    limit: TRAIL_LIMIT + 1,
-  })
-  return {
-    entries: rows.slice(-TRAIL_LIMIT),
-    truncated: rows.length > TRAIL_LIMIT,
-  }
-}
-
-/**
  * Everything the detail screen shows of an event, and whether this
  * viewer may requeue it now. The error is `last_error` as the drain
  * wrote it, through describeError: the same words as its log line.
@@ -360,7 +336,14 @@ export async function eventView(
     },
     version: outboxEventVersion(event),
     actions: outboxEventGate({ event, permissions: viewer.permissions }),
-    auditTrail: await trailOf(db, event.eventId, viewer, input.auth),
+    // When it died and who requeued it, for a role that reads the log
+    auditTrail: await auditTrail(db, {
+      targetType: 'outbox_event',
+      targetId: event.eventId,
+      permissions: viewer.permissions,
+      auth: input.auth,
+      limit: TRAIL_LIMIT,
+    }),
   }
 }
 
