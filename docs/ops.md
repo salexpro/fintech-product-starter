@@ -1,0 +1,186 @@
+# The ops console
+
+The ops console, under `/ops`, is where staff work: they review what a
+check could not decide, look after money that is stuck, and read what
+happened and why. Customers never see it. Every screen reads through
+the same API as the rest of the product, and every action goes through
+the same rules the server applies.
+
+## Who can do what
+
+Roles across the top, permissions down the side. The matrix is plain
+data in `src/domain/authz/permissions.ts`, and
+`src/domain/authz/authz.test.ts` spells it out, so a change to one has
+to change the other.
+
+| Permission              | Customer | Reviewer | Admin | Auditor | Why                                                                |
+| ----------------------- | -------- | -------- | ----- | ------- | ------------------------------------------------------------------ |
+| `ops:console:access`    | No       | Yes      | Yes   | Yes     | The console is for staff only                                      |
+| `ops:users:read`        | No       | Yes      | Yes   | Yes     | Staff need to know who holds which role                            |
+| `ops:roles:assign`      | No       | No       | Yes   | No      | A role change can grant every other permission                     |
+| `ops:kyc:read`          | No       | Yes      | Yes   | Yes     | Identity reviews are a queue that reviewers work                   |
+| `ops:kyc:decide`        | No       | Yes      | Yes   | No      | Deciding an identity check is a reviewer's daily work              |
+| `ops:holds:read`        | No       | Yes      | Yes   | Yes     | Screening holds are a queue that reviewers work                    |
+| `ops:holds:decide`      | No       | Yes      | Yes   | No      | Releasing or rejecting a hold is a reviewer's daily work           |
+| `ops:transfers:read`    | No       | Yes      | Yes   | Yes     | A reviewer needs a transfer's story to decide a hold on it         |
+| `ops:transfers:resolve` | No       | No       | Yes   | No      | Resolving a parked transfer moves or returns money outside a flow  |
+| `ops:orders:read`       | No       | Yes      | Yes   | Yes     | Orders, fills and conversions explain a customer's balances        |
+| `ops:orders:resolve`    | No       | No       | Yes   | No      | Ending an order at the broker releases money it locked             |
+| `ops:outbox:read`       | No       | Yes      | Yes   | Yes     | A stuck record is often explained by a failed event                |
+| `ops:outbox:manage`     | No       | No       | Yes   | No      | A requeue or a switch changes what background work does for all    |
+| `ops:ledger:read`       | No       | Yes      | Yes   | Yes     | The journals are the final word on what money moved                |
+| `ops:audit:read`        | No       | No       | Yes   | Yes     | The log shows what every member of staff did, reviewers among them |
+
+Three rules hold the matrix together, and tests check each one:
+
+- An auditor holds every permission that only reads, and none that
+  writes (`WRITE_PERMISSIONS`).
+- An admin holds everything a reviewer holds.
+- The writes that move or return money, and the switches of background
+  work, are for admins only.
+
+Conversions are read with `ops:orders:read`: one area, two lists.
+
+The console's actions that ask for a fresh code (see
+[step-up.md](step-up.md)):
+
+| Scope                  | Lasts | Covers    | For                                |
+| ---------------------- | ----- | --------- | ---------------------------------- |
+| `ops:hold:release`     | 600 s | Many      | Releasing a screening hold         |
+| `ops:role:assign`      | 600 s | Many      | Changing a user's roles            |
+| `ops:transfer:resolve` | 300 s | One write | Resolving a parked transfer        |
+| `ops:order:resolve`    | 300 s | One write | Ending an order at the broker      |
+| `ops:outbox:requeue`   | 600 s | Many      | Requeueing a dead event            |
+| `ops:outbox:switch`    | 600 s | Many      | Turning an outbox switch on or off |
+
+A permission says who may try. A gate says whether this person may
+do it to this record now.
+
+## Gates and actions
+
+Every action on a record has a **gate**: a pure function from the
+record, the person and their permissions to an answer per action. The
+answer is `{ allowed: true }`, or `{ allowed: false, reason, message }`
+with a stable code and one short sentence (`src/domain/ops/gate.ts`).
+
+The server asks the gate before it acts, and refuses with the code. The
+record's API response carries the answers as `actions`, so the screen
+shows each button disabled with its reason instead of a button that
+fails after a click. Both read the same function.
+
+A gate is a list of rules, checked in order. The first that does not
+pass is the answer. The shared helpers cover the usual three: the
+person holds the permission, the record is in a state the action
+accepts, and the person is not the customer the record belongs to.
+
+```ts
+export function transferActionGate(input: TransferGateInput) {
+  return gateOf(TRANSFER_OPS_ACTIONS, () =>
+    firstRefusal<TransferGateReason>([
+      needsState(
+        { state: input.transfer.state, accepted: ['parked'] },
+        'TRANSFER_NOT_PARKED',
+        'Only a parked transfer can be resolved.'
+      ),
+      needsPermission(
+        {
+          permissions: input.permissions,
+          permission: 'ops:transfers:resolve',
+        },
+        'TRANSFER_RESOLVE_NOT_PERMITTED',
+        'Your role can look at transfers but cannot resolve them.'
+      ),
+      needsAnotherPerson(
+        { actorId: input.actorId, ownerUserId: input.customerUserId },
+        'TRANSFER_OWN_CUSTOMER',
+        'This transfer is about your own account.'
+      ),
+    ])
+  )
+}
+```
+
+`actionGateSchemas` in `src/server/http/contracts/shared.ts` builds the
+API schemas of a gate from its actions and reasons. The holds gate
+(`src/domain/compliance/gate.ts`) is the worked example.
+
+On the screen, `OpsActions` (`src/components/ops/OpsAction.tsx`) turns
+the answers into buttons:
+
+```tsx
+<OpsActions
+  record={transfer}
+  refetch={refetch}
+  focusOnClose={headingId}
+  permission="ops:transfers:resolve"
+  actions={[
+    opsAction({
+      id: 'fail',
+      label: 'Fail',
+      gate: transfer.actions.fail,
+      operationId: 'resolveTransfer',
+      confirm: {
+        title: 'Fail this transfer?',
+        tone: 'danger',
+        note: {
+          label: 'Why',
+          options: FAIL_NOTES,
+          missing: 'Choose why.',
+        },
+      },
+      send: async (body, header) => {
+        const { data } = await api.POST(RESOLVE, {
+          params: { path: { transferId: transfer.id }, header },
+          body,
+        })
+        if (!data) throw new Error('No answer')
+        return data
+      },
+      onDone: (next) => queryClient.setQueryData(detail.queryKey, next),
+      success: 'Failed. The money goes back to the customer.',
+    }),
+  ]}
+/>
+```
+
+- A refused action is disabled, with the gate's sentence next to it.
+- When the operation's route asks for step-up, the button is a
+  `StepUpButton` and the code is asked for before anything is sent.
+- The write carries `expectedVersion` and an idempotency key.
+- Success shows only after the server answers. A stale copy loads the
+  record again and says so. A business refusal shows the code's message
+  and is not sent again ([docs/api.md](api.md#a-stale-row-is-not-a-business-refusal)).
+
+`src/components/ops/holds/HoldActions.tsx` is the worked example.
+
+## Adding a screen
+
+Each area of the console adds its screens the same way.
+
+1. **Permissions.** Use the ones above. A new one goes in
+   `permissions.ts`, the matrix test and the table on this page.
+2. **Contract and route.** A list takes `cursor` and `limit` and
+   answers `nextCursor`, from the shared cursor codec
+   (`src/server/http/cursor.ts`), in a fixed order chosen by the
+   server. A record that people act on carries `version` and `actions`.
+   Detail screens read `auditTrail` and `postingsFor`
+   (`src/server/ops`) and send them with the shared schemas
+   `auditTrailEntrySchema` and `ledgerPostingSchema`. See
+   [api.md](api.md#adding-a-route).
+3. **Tests of the route.** Add a sample to the table in
+   `src/app/api/api.integration.test.ts`, which calls every route as
+   every role, and remove the permissions your routes use from its
+   `AWAITING_A_ROUTE` list.
+4. **Query hook.** Next to the screen, with the query options and the
+   types from `~lib/api/schema.gen`, as in
+   `src/components/ops/holds/holds-query.ts`.
+5. **Filters.** `defineUrlState` and `useUrlState` (`src/lib/url-state.ts`)
+   keep them in the query string. `FilterBar` and `CursorPager` in
+   `src/components/data` show them, and the cursor stays in the URL.
+6. **List.** `DataTable` from the UI kit, with the row's link in its
+   first cell. It turns each row into a card on a phone.
+7. **Actions.** A gate in `src/domain`, its answers in the record, and
+   `OpsActions` on the screen.
+8. **Page and nav.** Replace the placeholder page under
+   `src/app/(ops)/ops`. The link is in `src/components/ops/ops-nav.ts`
+   already, behind the screen's read permission.
