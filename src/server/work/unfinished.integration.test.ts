@@ -137,8 +137,17 @@ function pollSweeper(guarded = true): Sweeper {
 
 const later = () => new Date(Date.now() + 7 * 24 * 60 * 60_000)
 
+/**
+ * A record that is due now. Its due time comes from the app's clock,
+ * which the sweeper compares with: the database's own now() can run a
+ * little ahead of it (a container on CI did), and a row made with it
+ * would not be due yet.
+ */
 async function newPoll(expiresAt = later()) {
-  const [row] = await t.db.insert(polls).values({ expiresAt }).returning()
+  const [row] = await t.db
+    .insert(polls)
+    .values({ expiresAt, nextAttemptAt: new Date(Date.now() - 1_000) })
+    .returning()
   return row
 }
 
