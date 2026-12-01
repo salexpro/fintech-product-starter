@@ -31,3 +31,21 @@ export function isProviderKind(value: unknown): value is ProviderKind {
     (PROVIDER_KINDS as readonly string[]).includes(value)
   )
 }
+
+/**
+ * How long the app waits for one call to a provider of each kind. A
+ * call is made inside the transaction of the flow that asks, with the
+ * record locked, so a vendor that hangs must not hold them open. Past
+ * this the call counts as a timeout (PROVIDER_TIMEOUT), which is
+ * retried like an outage with the same idempotency key. A few seconds,
+ * well under the time an outbox claim is held (see STALE_CLAIM_MS).
+ */
+export const PROVIDER_DEADLINE_MS = {
+  kyc: 5_000,
+  screening: 5_000,
+  rails: 5_000,
+  custody: 5_000,
+  issuer: 5_000,
+  broker: 5_000,
+  marketData: 3_000,
+} as const satisfies Record<ProviderKind, number>

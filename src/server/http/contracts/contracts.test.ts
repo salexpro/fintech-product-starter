@@ -4,7 +4,11 @@ import { PROBLEM_CODES } from '~lib/api/problem'
 
 import { problemsOf } from '../contract'
 import { contracts } from './index'
-import { customerRequiredProblem, ineligibleProblems } from './shared'
+import {
+  customerRequiredProblem,
+  ineligibleProblems,
+  pageLimit,
+} from './shared'
 
 describe('the contracts of the app', () => {
   it('have unique operation ids and unique routes', () => {
@@ -90,5 +94,45 @@ describe('the problems a customer route shares', () => {
         'IDENTITY_NOT_VERIFIED',
       ])
     }
+  })
+})
+
+describe('pageLimit', () => {
+  const schema = pageLimit({ max: 50, fallback: 20 })
+
+  it.each([
+    ['1', 1],
+    ['20', 20],
+    ['50', 50],
+    ['007', 7],
+  ])('reads %s as %s', (text, number) => {
+    expect(schema.parse(text)).toBe(number)
+  })
+
+  it('takes 20 when it is not given', () => {
+    expect(schema.parse(undefined)).toBe(20)
+  })
+
+  it.each([
+    '1e1',
+    '0x10',
+    '1.0',
+    '1.5',
+    '-1',
+    '+1',
+    ' ',
+    '',
+    '0',
+    '51',
+    'Infinity',
+    'NaN',
+    '10 ',
+    '99999999999999999999',
+  ])('refuses %j', (text) => {
+    expect(schema.safeParse(text).success).toBe(false)
+  })
+
+  it('has no default when it has no fallback', () => {
+    expect(pageLimit({ max: 100 }).parse(undefined)).toBeUndefined()
   })
 })

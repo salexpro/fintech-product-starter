@@ -1,6 +1,9 @@
 import 'server-only'
 
+import { PROVIDER_DEADLINE_MS } from '~domain/providers/kinds'
 import { serverEnv } from '~server/env'
+
+import { withDeadline } from './deadline'
 
 import {
   PROVIDER_ADAPTERS,
@@ -31,7 +34,8 @@ export interface ProviderHandle<Kind extends ProviderKind, Port> {
   /** The name of the adapter in use. */
   selected(): ProviderAdapterName<Kind>
   /**
-   * The adapter in use. It is built the first time it is asked for and
+   * The adapter in use, with a deadline on every call
+   * (PROVIDER_DEADLINE_MS of the kind). It is built the first time it is asked for and
    * kept, so a module that only imports a provider opens no connection
    * and reads no credential.
    */
@@ -42,6 +46,42 @@ export interface ProviderHandle<Kind extends ProviderKind, Port> {
    */
   override(adapter: Port | undefined): void
 }
+
+/**
+ * The port with a deadline on every method, PROVIDER_DEADLINE_MS of its
+ * kind. A method that returns a promise has to settle in time, or the
+ * caller gets a retryable PROVIDER_TIMEOUT and a late answer is let go.
+ * Anything else, such as a plain value, passes through as it is.
+ *
+ * It is done here, once, so no flow has to remember it: the calls run
+ * inside the handler's transaction, with the record's row lock held.
+ */
+function withDeadlines<Port>(kind: ProviderKind, port: Port): Port {
+  if (typeof port !== 'object' || port === null) return port
+  const ms = PROVIDER_DEADLINE_MS[kind]
+  const wrapped = new Map<PropertyKey, unknown>()
+  return new Proxy(port, {
+    get(target, property) {
+      const value = Reflect.get(target, property, target)
+      if (typeof value !== 'function') return value
+      if (!wrapped.has(property)) {
+        wrapped.set(property, (...args: unknown[]) => {
+          const result = (value as (...a: unknown[]) => unknown).apply(
+            target,
+            args
+          )
+          return isThenable(result)
+            ? withDeadline(kind, ms, () => Promise.resolve(result))
+            : result
+        })
+      }
+      return wrapped.get(property)
+    },
+  })
+}
+
+const isThenable = (value: unknown): value is PromiseLike<unknown> =>
+  typeof (value as { then?: unknown } | null)?.then === 'function'
 
 /** A provider was declared in a way that cannot work. Thrown at load. */
 export class ProviderDefinitionError extends Error {
@@ -84,6 +124,15 @@ export function defineProvider<Kind extends ProviderKind, Port>(
   const select = options.select ?? (() => serverEnv()[PROVIDER_ENV[kind]])
   const built = new Map<string, Port>()
   let replacement: { adapter: Port } | undefined
+  // The wrapped form of the adapter in use, so `get()` answers the same
+  // object each time
+  const guarded = new WeakMap<object, Port>()
+  const guard = (adapter: Port): Port => {
+    if (typeof adapter !== 'object' || adapter === null) return adapter
+    if (!guarded.has(adapter))
+      guarded.set(adapter, withDeadlines(kind, adapter))
+    return guarded.get(adapter)!
+  }
 
   const selected = (): ProviderAdapterName<Kind> => {
     const name = select()
@@ -102,10 +151,10 @@ export function defineProvider<Kind extends ProviderKind, Port>(
     adapters: Object.freeze(names),
     selected,
     get() {
-      if (replacement) return replacement.adapter
+      if (replacement) return guard(replacement.adapter)
       const name = selected()
       if (!built.has(name)) built.set(name, builders[name]!())
-      return built.get(name) as Port
+      return guard(built.get(name) as Port)
     },
     override(adapter) {
       replacement = adapter === undefined ? undefined : { adapter }

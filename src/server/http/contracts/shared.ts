@@ -21,6 +21,40 @@ import type { RouteProblem } from '../contract'
 // named component in the OpenAPI document, and a named type in the
 // generated client.
 
+/**
+ * The `limit` of a list route: a whole number from 1 to `max`, written
+ * in plain digits. Coercion read too much ("1e1" gave 10, "0x10" gave
+ * 16, " " gave 0), so this takes digits only and leaves every other
+ * text to fail the number check. With a `fallback` a missing limit is
+ * that number, and without one it stays unset.
+ */
+export function pageLimit(options: {
+  max: number
+  fallback: number
+}): z.ZodDefault<ReturnType<typeof limitNumber>>
+export function pageLimit(options: {
+  max: number
+}): z.ZodOptional<ReturnType<typeof limitNumber>>
+export function pageLimit({
+  max,
+  fallback,
+}: {
+  max: number
+  fallback?: number
+}) {
+  const number = limitNumber(max)
+  return fallback === undefined ? number.optional() : number.default(fallback)
+}
+
+const limitNumber = (max: number) =>
+  z.preprocess(
+    (value) =>
+      typeof value === 'string' && /^\d{1,9}$/.test(value)
+        ? Number(value)
+        : value,
+    z.number().int().min(1).max(max)
+  )
+
 export const roleSchema = z.enum(ROLES).meta({
   id: 'Role',
   description: 'A role a user can hold.',

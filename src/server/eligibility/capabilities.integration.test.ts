@@ -9,6 +9,7 @@ import {
 } from '~domain/eligibility/capabilities'
 import type { Customer } from '~server/customers/customers'
 import { withTx } from '~server/db/client'
+import { setRoles } from '~server/authz/roles'
 import { customers } from '~server/db/schema'
 import { ApiProblem } from '~server/http/problem'
 import { createTestCustomer } from '~test/setup/test-customer'
@@ -35,6 +36,7 @@ async function customer(
     status?: CustomerStatus
     verified?: boolean
     secondFactor?: boolean
+    role?: boolean
   } = {}
 ) {
   const row = await createTestCustomer(t, options)
@@ -103,6 +105,27 @@ describe('requireCapability', () => {
       requireCapability(t.db, sessionOf('staff_riley'), 'deposit')
     )
     expect(problem).toMatchObject({ status: 403, code: 'CUSTOMER_REQUIRED' })
+  })
+
+  it('answers 403 CUSTOMER_REQUIRED for a record without the customer role, until it is given back', async () => {
+    const jordan = await customer({ role: false })
+    for (const action of ACTIONS) {
+      const problem = await refusal(
+        requireCapability(t.db, jordan.session, action)
+      )
+      expect(problem).toMatchObject({ status: 403, code: 'CUSTOMER_REQUIRED' })
+    }
+
+    await withTx(t.db, (tx) =>
+      setRoles(tx, {
+        userId: jordan.session.user.id,
+        roles: ['customer'],
+        grantedBy: 'test',
+      })
+    )
+    await expect(
+      requireCapability(t.db, jordan.session, 'deposit')
+    ).resolves.toMatchObject({ id: jordan.customer.id })
   })
 
   it('lets a customer without a second factor do everything but withdraw', async () => {
@@ -176,6 +199,17 @@ describe('requireCapability', () => {
 })
 
 describe('capabilitiesOf', () => {
+  it('refuses everything for a record without the customer role', async () => {
+    const jordan = await customer({ role: false })
+    const all = await capabilitiesOf(t.db, jordan.session)
+    for (const action of ACTIONS) {
+      expect(all[action]).toEqual({
+        allowed: false,
+        reason: 'CUSTOMER_REQUIRED',
+      })
+    }
+  })
+
   it('reads the facts and gives every action an answer', async () => {
     const sam = await customer({ secondFactor: false })
     expect(await capabilitiesOf(t.db, sam.session)).toEqual({

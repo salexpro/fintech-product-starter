@@ -40,13 +40,17 @@ export function TransferPageHeader({
 }
 
 /** For a member of staff, who signs in here too and has no money to move. */
-export function NoCustomerAccount() {
+export function NoCustomerAccount({
+  description = 'Deposits and withdrawals belong to customers, so there is nothing to show here.',
+}: {
+  description?: string
+} = {}) {
   return (
     <Card>
       <EmptyState
         icon={<UserRound />}
         title="This sign-in has no customer account"
-        description="Deposits and withdrawals belong to customers, so there is nothing to show here."
+        description={description}
       />
     </Card>
   )

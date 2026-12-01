@@ -1837,7 +1837,6 @@
             "in": "query",
             "name": "limit",
             "schema": {
-              "default": 20,
               "description": "Orders per page, up to 100. 20 by default.",
               "type": "integer",
               "minimum": 1,
@@ -2413,7 +2412,6 @@
             "in": "query",
             "name": "limit",
             "schema": {
-              "default": 20,
               "description": "Conversions per page, up to 100. 20 by default.",
               "type": "integer",
               "minimum": 1,
@@ -3120,7 +3118,6 @@
             "in": "query",
             "name": "limit",
             "schema": {
-              "default": 20,
               "description": "How many to return, 20 unless given.",
               "type": "integer",
               "minimum": 1,

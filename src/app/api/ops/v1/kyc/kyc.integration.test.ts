@@ -1,11 +1,22 @@
-import { and, eq } from 'drizzle-orm'
-import { afterAll, afterEach, beforeAll, describe, expect, it } from 'vitest'
+import { and, eq, sql } from 'drizzle-orm'
+import {
+  afterAll,
+  afterEach,
+  beforeAll,
+  describe,
+  expect,
+  it,
+  vi,
+} from 'vitest'
 
 import { can } from '~domain/authz/permissions'
 import { ROLES, type Role } from '~domain/authz/roles'
 import { APPLICATION_AGGREGATE } from '~domain/onboarding/application'
+import { setRoles } from '~server/authz/roles'
+import { withTx } from '~server/db/client'
 import { auditLog, customers, stateTransitions } from '~server/db/schema'
 import { contracts } from '~server/http/contracts'
+import { applicationById } from '~server/onboarding/applications'
 import { kycProvider } from '~server/providers/kyc'
 import { createTestDb, type TestDb } from '~test/setup/test-db'
 import {
@@ -13,6 +24,25 @@ import {
   problemOf,
   type OnboardingHarness,
 } from '~test/support/onboarding'
+
+// readSnapshot as it is, with a way for a test to commit a change
+// after the read's snapshot was taken and before it reads anything
+const snapshot = vi.hoisted(() => ({
+  before: undefined as (() => Promise<unknown>) | undefined,
+}))
+vi.mock('~server/db/snapshot', async (importOriginal) => {
+  const real = await importOriginal<typeof import('~server/db/snapshot')>()
+  const readSnapshot: typeof real.readSnapshot = (db, read) =>
+    real.readSnapshot(db, async (tx) => {
+      // The first statement fixes what the whole read sees
+      await tx.execute(sql`SELECT 1`)
+      const before = snapshot.before
+      snapshot.before = undefined
+      await before?.()
+      return read(tx)
+    })
+  return { ...real, readSnapshot }
+})
 
 // The routes staff use for identity applications the provider could not
 // decide: the queue, one application with its moves, and the decision.
@@ -77,7 +107,71 @@ describe('GET /api/ops/v1/kyc/applications', () => {
   })
 })
 
+describe('a member of staff who is also an applicant', () => {
+  it('never sees their own application, in the queue or by its id', async () => {
+    for (const role of ['ops_reviewer', 'ops_admin', 'auditor'] as const) {
+      const staff = await h.person(['customer', role])
+      await h.submit(staff)
+      await h.pick(staff, 'refer')
+      const own = (await h.until(staff, 'with_reviewer')).application!.id
+      const other = await h.inReview()
+
+      const read = await h.call('getKycApplication', staff, {
+        params: { applicationId: own },
+      })
+      expect(read.status, role).toBe(404)
+      expect((await problemOf(read)).code).toBe('NOT_FOUND')
+
+      const queue = await (await h.call('listKycReviewQueue', staff)).json()
+      const ids = queue.applications.map((a: { id: string }) => a.id)
+      expect(ids, role).not.toContain(own)
+      expect(ids, role).toContain(other.applicationId)
+
+      // Someone else still sees it
+      const avery = await h.person(['auditor'])
+      expect(
+        (
+          await h.call('getKycApplication', avery, {
+            params: { applicationId: own },
+          })
+        ).status
+      ).toBe(200)
+      const theirs = await (await h.call('listKycReviewQueue', avery)).json()
+      expect(theirs.applications.map((a: { id: string }) => a.id)).toContain(
+        own
+      )
+    }
+  })
+})
+
 describe('GET /api/ops/v1/kyc/applications/{applicationId}', () => {
+  it('reads the application and its moves at one moment', async () => {
+    const { applicationId, version, caller } = await h.inReview()
+    const riley = await h.person(['ops_reviewer'])
+    // Another reviewer approves once the read has begun
+    snapshot.before = async () => {
+      const reviewer = await h.person(['ops_reviewer'])
+      const response = await decide(reviewer, applicationId, {
+        decision: 'approve',
+        expectedVersion: version,
+      })
+      expect(response.status).toBe(200)
+    }
+    const during = await (
+      await h.call('getKycApplication', riley, { params: { applicationId } })
+    ).json()
+    expect(snapshot.before).toBeUndefined()
+    expect(during.application.state).toBe('in_review')
+    expect(during.timeline.at(-1).to).toBe('in_review')
+
+    const after = await (
+      await h.call('getKycApplication', riley, { params: { applicationId } })
+    ).json()
+    expect(after.application.state).toBe('approved')
+    expect(after.timeline.at(-1).to).toBe('approved')
+    expect((await h.view(caller)).status).toBe('approved')
+  })
+
   it('shows every move, with its reason and who made it', async () => {
     const { applicationId } = await h.inReview()
     const avery = await h.person(['auditor'])
@@ -345,7 +439,7 @@ describe('POST /api/ops/v1/kyc/applications/{applicationId}/decision', () => {
     await h.pick(reviewer, 'refer')
     const view = await h.until(reviewer, 'with_reviewer')
     const detail = await (
-      await h.call('getKycApplication', reviewer, {
+      await h.call('getKycApplication', await h.person(['auditor']), {
         params: { applicationId: view.application!.id },
       })
     ).json()
@@ -357,6 +451,34 @@ describe('POST /api/ops/v1/kyc/applications/{applicationId}/decision', () => {
     expect(response.status).toBe(403)
     expect((await problemOf(response)).code).toBe('KYC_OWN_APPLICATION')
     expect((await h.view(reviewer)).status).toBe('with_reviewer')
+  })
+
+  it("looks at the reviewer's roles again once it holds the row", async () => {
+    const { applicationId, version, caller } = await h.inReview()
+    const riley = await h.person(['ops_reviewer'])
+
+    // An admin takes the role away while the request waits for the row.
+    // The request passed the check made before its transaction began.
+    let settled = false
+    const { request } = await withTx(t.db, async (tx) => {
+      await applicationById(tx, applicationId, { lock: true })
+      await setRoles(tx, { userId: riley.userId, roles: [], grantedBy: 'x' })
+      const request = decide(riley, applicationId, {
+        decision: 'approve',
+        expectedVersion: version,
+      }).finally(() => {
+        settled = true
+      })
+      await new Promise((resolve) => setTimeout(resolve, 300))
+      expect(settled).toBe(false)
+      // In an object, so the transaction does not wait for the request
+      return { request }
+    })
+
+    const response = await request
+    expect(response.status).toBe(403)
+    expect((await problemOf(response)).code).toBe('FORBIDDEN')
+    expect((await h.view(caller)).status).toBe('with_reviewer')
   })
 
   it('takes only a reason from the list', async () => {

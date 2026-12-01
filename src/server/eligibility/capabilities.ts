@@ -11,7 +11,9 @@ import {
   type EligibilityFacts,
 } from '~domain/eligibility/capabilities'
 import type { AuthSession } from '~server/auth/adapter'
-import { customerOfUser, type Customer } from '~server/customers/customers'
+import type { Customer } from '~server/customers/customers'
+import { customerWithAccess } from '~server/customers/require'
+import { rolesOf } from '~server/authz/roles'
 import type { Executor } from '~server/db/client'
 import { customers } from '~server/db/schema'
 import { ApiProblem } from '~server/http/problem'
@@ -38,7 +40,7 @@ export async function capabilitiesOf(
   db: Executor,
   session: Caller
 ): Promise<Capabilities> {
-  const customer = await customerOfUser(db, session.user.id)
+  const customer = await customerWithAccess(db, session.user.id)
   return capabilitiesFor(factsOf(customer, session))
 }
 
@@ -78,7 +80,14 @@ export async function requireCapability(
     // Shared: it blocks a change to the row, not other readers of it
     .for('share')
 
-  const capability = capabilityFor(action, factsOf(customer ?? null, session))
+  // The record alone is not access: the customer role is too. Without
+  // it the caller is told this is for customers, as staff are.
+  const roles = customer ? await rolesOf(db, session.user.id) : []
+  const hasAccess = customer && roles.includes('customer')
+  const capability = capabilityFor(
+    action,
+    factsOf(hasAccess ? customer : null, session)
+  )
   if (!capability.allowed) {
     throw new ApiProblem({
       status: 403,

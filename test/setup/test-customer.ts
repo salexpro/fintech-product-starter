@@ -4,7 +4,7 @@ import type { CustomerStatus } from '~domain/customers/customer'
 import { depositInitiated, depositSettled } from '~domain/ledger/templates'
 import { openCustomer, type Customer } from '~server/customers/customers'
 import { withTx } from '~server/db/client'
-import { customers } from '~server/db/schema'
+import { customers, userRoles } from '~server/db/schema'
 import { post } from '~server/ledger/post'
 
 import type { TestDb } from './test-db'
@@ -19,6 +19,12 @@ export interface TestCustomerOptions {
   verified?: boolean
   /** `active` by default. */
   status?: CustomerStatus
+  /**
+   * Whether the user holds the `customer` role. True by default, as a
+   * real customer does. False makes a user with a record and no role,
+   * whose access ops took away.
+   */
+  role?: boolean
 }
 
 let count = 0
@@ -39,6 +45,12 @@ export async function createTestCustomer(
   count += 1
   const userId = options.userId ?? `test_customer_${count}_${Date.now()}`
   const opened = await withTx(t.db, (tx) => openCustomer(tx, userId))
+  if (options.role ?? true) {
+    await t.db
+      .insert(userRoles)
+      .values({ userId, role: 'customer', grantedBy: 'test' })
+      .onConflictDoNothing()
+  }
   const [customer] = await t.db
     .update(customers)
     .set({

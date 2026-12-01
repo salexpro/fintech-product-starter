@@ -1,4 +1,4 @@
-import { and, eq } from 'drizzle-orm'
+import { and, eq, sql } from 'drizzle-orm'
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 
 import type { OnboardingAnswers } from '~domain/onboarding/answers'
@@ -18,7 +18,7 @@ import type { KycResult } from './port'
 let t: TestDb
 
 beforeAll(async () => {
-  t = await createTestDb()
+  t = await createTestDb({ poolMax: 20 })
 })
 
 afterAll(() => t.close())
@@ -215,20 +215,27 @@ describe('the mock identity check: its sandbox page', () => {
     })
   })
 
-  it('keeps one of two picks made at the same moment', async () => {
+  it('keeps one of two picks made at the same moment, every time', async () => {
     const kyc = mock()
-    const { reference } = await openSession(kyc)
-    const picks = await Promise.all([
-      kyc.sandbox.pick(reference, 'approve', start),
-      kyc.sandbox.pick(reference, 'decline_final', start),
-    ])
-    const kept = picks.filter((pick) => pick.ok)
-    expect(kept).toHaveLength(1)
-    expect(picks.filter((pick) => !pick.ok)).toEqual([
-      { ok: false, reason: 'not_open' },
-    ])
-    const { outcome } = (await kyc.sandbox.read(reference, start))!
-    expect(kept[0].ok && kept[0].check.outcome).toBe(outcome)
+    // Warm the pool, so the two picks reach the database together and
+    // not one connection after the other
+    await Promise.all(
+      Array.from({ length: 10 }, () => t.db.execute(sql`SELECT 1`))
+    )
+    for (let round = 0; round < 15; round += 1) {
+      const { reference } = await openSession(kyc)
+      const picks = await Promise.all([
+        kyc.sandbox.pick(reference, 'approve', start),
+        kyc.sandbox.pick(reference, 'decline_final', start),
+      ])
+      const kept = picks.filter((pick) => pick.ok)
+      expect(kept, `round ${round}`).toHaveLength(1)
+      expect(picks.filter((pick) => !pick.ok)).toEqual([
+        { ok: false, reason: 'not_open' },
+      ])
+      const { outcome } = (await kyc.sandbox.read(reference, start))!
+      expect(kept[0].ok && kept[0].check.outcome).toBe(outcome)
+    }
   })
 
   it('takes no pick once the check has closed', async () => {

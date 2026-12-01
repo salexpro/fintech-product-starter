@@ -1686,6 +1686,17 @@ describe('reading orders and prices', () => {
     expect(ids(second)).toEqual([rejected.id])
     expect(second.nextCursor).toBeNull()
 
+    // A limit is plain digits: no exponent, no hex, no blanks
+    for (const limit of ['1e1', '0x10', '1.0', '%20', '0', '101']) {
+      const refused = await request(
+        listOrdersRoute,
+        'GET',
+        `/api/v1/orders?limit=${limit}`,
+        { cookie: who.cookie }
+      )
+      expect(refused.status, limit).toBe(422)
+    }
+
     const bad = await request(
       listOrdersRoute,
       'GET',

@@ -2,8 +2,11 @@ import Link from 'next/link'
 import { ArrowRight } from 'lucide-react'
 
 import { Button, Typography } from '@acme/ui'
+import { NoCustomerAccount } from '~components/transfers/TransferPageParts'
 import { OrdersList } from '~components/trade/OrdersList'
 import { getMeta } from '~lib/metadata'
+import { getPageAccess } from '~server/pages/access'
+import { getPageCustomer } from '~server/pages/customer'
 
 export const metadata = getMeta({
   title: 'Orders',
@@ -11,7 +14,13 @@ export const metadata = getMeta({
   noIndex: true,
 })
 
-export default function OrdersPage() {
+export default async function OrdersPage() {
+  const access = await getPageAccess()
+  // The layout has already turned everyone else away
+  if (access.status !== 'ready') return null
+  // Decided here, before any customer API is called: staff and people
+  // without the customer role have no account to show
+  const customer = await getPageCustomer(access.session.user.id)
   return (
     <div className="flex max-w-2xl flex-col gap-8">
       <div className="flex flex-wrap items-end justify-between gap-4">
@@ -30,7 +39,11 @@ export default function OrdersPage() {
           </Link>
         </Button>
       </div>
-      <OrdersList />
+      {customer ? (
+        <OrdersList />
+      ) : (
+        <NoCustomerAccount description="Orders belong to customers, so there is nothing to show here." />
+      )}
     </div>
   )
 }

@@ -177,6 +177,20 @@ code `PROVIDER_UNKNOWN`: a flow that keeps trying ends up stuck where an
 operator can see it, and a flow that gives up on a failure it did not
 understand may undo a transfer the vendor went on to make.
 
+### The deadline
+
+Every call to a provider has a deadline, set in one place. `get()` on a
+provider handle returns the port with `withDeadline` around each method
+that returns a promise, for the time in `PROVIDER_DEADLINE_MS` of the
+kind (`src/domain/providers/kinds.ts`): 5 seconds, and 3 for market
+data. Past it the caller gets a retryable `PROVIDER_TIMEOUT`, and an
+answer that comes later is let go. A flow does not add its own. An
+adapter that can cancel its request should take the signal where the
+port offers one, as screening does. Handlers call providers inside the
+transaction that holds the record's lock, so a vendor that hangs must
+not hold it open. The call may have reached the vendor all the same, so
+the retry sends the same idempotency key.
+
 In a handler or a sweeper:
 
 - For a failure worth another attempt, throw. The outbox retries with a

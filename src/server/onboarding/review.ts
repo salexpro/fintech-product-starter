@@ -1,6 +1,6 @@
 import 'server-only'
 
-import { asc, eq } from 'drizzle-orm'
+import { and, asc, eq, ne } from 'drizzle-orm'
 
 import {
   DECLINE_REASONS,
@@ -8,6 +8,7 @@ import {
 } from '~domain/onboarding/application'
 import { ONBOARDING_ERROR_CODES } from '~domain/onboarding/errors'
 import { API_ERROR_CODES } from '~lib/api/problem'
+import { accessOf } from '~server/authz/roles'
 import { verifyCustomer } from '~server/customers/changes'
 import type { Executor, Tx } from '~server/db/client'
 import { customers, kycApplications } from '~server/db/schema'
@@ -34,30 +35,45 @@ export interface ApplicationWithUser {
  * The applications waiting for a reviewer, the longest waiting first.
  * Nothing else moves an application in review, so the time of its last
  * change is when it got there.
+ *
+ * Without the viewer's own application, whatever their role: the person
+ * an application is about never sees it in ops. See compliance/ops.ts,
+ * which does the same for holds.
  */
 export async function reviewQueue(
-  db: Executor
+  db: Executor,
+  viewerId: string
 ): Promise<ApplicationWithUser[]> {
   const rows = await db
     .select({ application: kycApplications, userId: customers.userId })
     .from(kycApplications)
     .innerJoin(customers, eq(customers.id, kycApplications.customerId))
-    .where(eq(kycApplications.state, 'in_review'))
+    .where(
+      and(
+        eq(kycApplications.state, 'in_review'),
+        ne(customers.userId, viewerId)
+      )
+    )
     .orderBy(asc(kycApplications.updatedAt))
     .limit(REVIEW_QUEUE_LIMIT)
   return rows
 }
 
-/** One application with its user, or null. */
+/**
+ * One application with its user, or null when there is none this viewer
+ * may see. An application of the viewer's own customer record is one
+ * that does not exist, to them.
+ */
 export async function applicationWithUser(
   db: Executor,
-  id: string
+  id: string,
+  viewerId: string
 ): Promise<ApplicationWithUser | null> {
   const [row] = await db
     .select({ application: kycApplications, userId: customers.userId })
     .from(kycApplications)
     .innerJoin(customers, eq(customers.id, kycApplications.customerId))
-    .where(eq(kycApplications.id, id))
+    .where(and(eq(kycApplications.id, id), ne(customers.userId, viewerId)))
   return row ?? null
 }
 
@@ -89,6 +105,9 @@ const notFound = () =>
  *
  * 1. The application is locked, so two reviewers deciding at once
  *    decide one after the other.
+ *    The reviewer's roles are read again then: the permission was
+ *    checked before the transaction began, and a role taken away while
+ *    the request waited for the lock is seen here (403 FORBIDDEN).
  * 2. A reviewer never decides their own application (403).
  * 3. The reviewer saw the version the row has now (409 STALE_RECORD).
  * 4. The application waits for a reviewer (409, a code of its own).
@@ -104,6 +123,14 @@ export async function decideApplication(
     lock: true,
   })
   if (!application) throw notFound()
+  const { permissions } = await accessOf(tx, input.reviewerId)
+  if (!permissions.includes('ops:kyc:decide')) {
+    throw new ApiProblem({
+      status: 403,
+      code: API_ERROR_CODES.forbidden,
+      detail: 'Your role does not allow this.',
+    })
+  }
   const [owner] = await tx
     .select({ userId: customers.userId })
     .from(customers)

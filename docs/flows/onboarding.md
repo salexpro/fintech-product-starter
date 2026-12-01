@@ -214,13 +214,22 @@ screens arrive in v0.5. The API is here:
   first.
 - One application comes with every move, its reason code and who made
   it, and the provider's own words as `providerReason` when they were
-  not a code the product knows.
+  not a code the product knows. The card and its moves are read at one
+  moment.
+- The person an application is about never sees it in ops, whatever
+  their role, the auditor included. The queue leaves their own
+  application out, and the read by its id answers 404 `NOT_FOUND`, as
+  for an id that does not exist. They could otherwise read the decline
+  reason and the provider's words, which a customer must never be told.
+  Holds follow the same rule.
 - A decision is `approve`, or `reject` with a reason from
   `DECLINE_REASONS`. It carries the `expectedVersion` the reviewer saw.
   The row is locked, and an old copy is refused with `STALE_RECORD`. An
   application that is not in review answers
   `KYC_APPLICATION_NOT_IN_REVIEW`. A reviewer who is also the applicant
-  is refused with `KYC_OWN_APPLICATION`.
+  is refused with `KYC_OWN_APPLICATION`. The reviewer's roles are read
+  again once the row is locked, so a role taken away while the request
+  waited is seen, and the decision answers 403 `FORBIDDEN`.
 
 ## What the mock does
 
