@@ -8,7 +8,6 @@ import {
   HOLD_ERROR_CODES,
   HOLD_REJECT_NOTES,
   HOLD_STATES,
-  type HoldAction,
 } from '~domain/compliance/holds'
 import {
   COUNTERPARTY_KINDS,
@@ -20,6 +19,7 @@ import { API_ERROR_CODES } from '~lib/api/problem'
 
 import { defineContract, type RouteProblem } from '../contract'
 import {
+  actionGateSchemas,
   decimalAmountSchema,
   expectedVersionSchema,
   staleRecordProblem,
@@ -48,31 +48,12 @@ export const holdRejectNoteSchema = z.enum(HOLD_REJECT_NOTES).meta({
   description: 'Why a person rejected a hold, from a fixed list.',
 })
 
-const holdActionAnswerSchema = z
-  .discriminatedUnion('allowed', [
-    z.object({ allowed: z.literal(true) }),
-    z.object({
-      allowed: z.literal(false),
-      reason: z.enum(HOLD_GATE_REASONS).meta({
-        description:
-          'Why not, as a stable code: HOLD_DECIDED, HOLD_DECIDE_NOT_PERMITTED or HOLD_OWN_CUSTOMER.',
-      }),
-      message: z.string().meta({ description: 'The same, in a sentence.' }),
-    }),
-  ])
-  .meta({
-    id: 'HoldActionAnswer',
-    description:
-      'Whether the caller may take one action on the hold now, and if not, why. The server asks the same rules when the action is sent.',
-  })
-
-const holdActionsSchema = z
-  .object(
-    Object.fromEntries(
-      HOLD_ACTIONS.map((action) => [action, holdActionAnswerSchema])
-    ) as Record<HoldAction, typeof holdActionAnswerSchema>
-  )
-  .meta({ id: 'HoldActions' })
+const { actions: holdActionsSchema } = actionGateSchemas({
+  name: 'Hold',
+  record: 'the hold',
+  actions: HOLD_ACTIONS,
+  reasons: HOLD_GATE_REASONS,
+})
 
 const holdSummaryShape = {
   id: z.string(),
