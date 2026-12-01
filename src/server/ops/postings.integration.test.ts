@@ -14,7 +14,7 @@ import { post } from '~server/ledger/post'
 import { createTestCustomer, fundTestCustomer } from '~test/setup/test-customer'
 import { createTestDb, type TestDb } from '~test/setup/test-db'
 
-import { MAX_REFERENCES, postingsFor } from './postings'
+import { postingsFor } from './postings'
 
 let t: TestDb
 
@@ -207,14 +207,33 @@ describe('postingsFor', () => {
     expect(postings[0].entries[0].amount).toBe('1.00')
   })
 
-  it('reads nothing for no references, and refuses too many at once', async () => {
+  it('reads nothing for no references', async () => {
     expect(await postingsFor(t.db, [])).toEqual([])
-    await expect(
-      postingsFor(
-        t.db,
-        Array.from({ length: MAX_REFERENCES + 1 }, (_, index) => `ref_${index}`)
-      )
-    ).rejects.toThrow(RangeError)
+  })
+
+  it('reads any number of references, in the order they were posted', async () => {
+    // More than one query takes: an order with many fills, say
+    const customer = await createTestCustomer(t)
+    const deposits = Array.from({ length: 450 }, (_, index) => ({
+      transferId: id(),
+      customerId: customer.id,
+      amount: BigInt(index + 1),
+    }))
+    await withTx(t.db, async (tx) => {
+      for (const deposit of deposits) await post(tx, depositInitiated(deposit))
+    })
+
+    // Asked in another order, with one that has no journal
+    const asked = [
+      ...deposits.map((deposit) => deposit.transferId).reverse(),
+      'no-such-reference',
+    ]
+    const postings = await postingsFor(t.db, asked)
+
+    expect(postings.map((posting) => posting.reference)).toEqual(
+      deposits.map((deposit) => deposit.transferId)
+    )
+    expect(postings.at(-1)?.entries[0].amount).toBe('4.50')
   })
 
   it('writes every amount as a decimal string, never a number', async () => {
