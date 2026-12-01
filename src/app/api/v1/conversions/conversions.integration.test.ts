@@ -748,6 +748,61 @@ describe('a poll that died', () => {
   })
 })
 
+describe('a poll that is tried again', () => {
+  it('is not counted as stuck while it is only waiting for its next try', async () => {
+    // The drain logs the failed attempt, and it fails on purpose
+    vi.spyOn(console, 'error').mockImplementation(() => {})
+    const real = mockIssuer()
+    let failures = 0
+    issuerProvider.override({
+      ...real,
+      status: async (ref, now) => {
+        if (failures === 0) {
+          failures += 1
+          throw new ProviderError({
+            code: PROVIDER_ERROR_CODES.unavailable,
+            retryable: true,
+            provider: 'issuer',
+          })
+        }
+        return real.status(ref, now)
+      },
+    })
+    const who = await holder(100_00n)
+    const conversion = await converted(who, { direction: 'mint', amount: '30' })
+    await work()
+    await advance(5)
+    expect(failures).toBe(1)
+
+    // The failed poll waits for its next try, as after a longer outage
+    const retrying = await t.db
+      .update(outboxEvents)
+      .set({ nextAttemptAt: sql`now() + interval '1 hour'` })
+      .where(
+        and(
+          eq(outboxEvents.aggregateId, conversion.id),
+          eq(outboxEvents.type, 'conversion.poll'),
+          eq(outboxEvents.status, 'pending')
+        )
+      )
+      .returning({ attempts: outboxEvents.attempts })
+    expect(retrying).toEqual([{ attempts: 1 }])
+
+    // Due for its next poll, and held back by one that will be tried again
+    clock = new Date(clock.getTime() + 10 * 60_000)
+    expect(
+      (await work()).sweepers.find((each) => each.name === CONVERSION_SWEEPER)
+    ).toMatchObject({ stuck: 0 })
+
+    await t.db
+      .update(outboxEvents)
+      .set({ nextAttemptAt: sql`now()` })
+      .where(eq(outboxEvents.aggregateId, conversion.id))
+    await advance(DELAY_SECONDS)
+    expect((await show(who, conversion.id)).conversion.state).toBe('confirmed')
+  })
+})
+
 describe('an issuer that never finishes', () => {
   it('is asked about no longer than the maximum age, and counted as stuck from then on', async () => {
     const real = mockIssuer()

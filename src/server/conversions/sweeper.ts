@@ -1,13 +1,13 @@
 import 'server-only'
 
-import { and, asc, eq, gt, lte, not, or, sql } from 'drizzle-orm'
+import { and, asc, eq, gt, lte, or, sql } from 'drizzle-orm'
 
 import {
   CONVERSION_POLLING_MAX_AGE_MS,
   conversionPollDelayMs,
 } from '~domain/conversions/conversion'
 import { withTx, type Executor } from '~server/db/client'
-import { conversions } from '~server/db/schema'
+import { conversions, outboxEvents } from '~server/db/schema'
 import { append } from '~server/outbox/append'
 import { deadlineAfter } from '~server/work/budget'
 import type { Sweeper } from '~server/work/sweepers'
@@ -21,16 +21,25 @@ import {
 
 const BATCH = 20
 
-const free = noUnfinishedEvent(CONVERSION_AGGREGATE, conversions.id)
+/** The condition "this conversion has a dead outbox event". */
+const deadEvent = sql`exists (
+  select 1 from ${outboxEvents}
+   where ${outboxEvents.aggregateType} = ${CONVERSION_AGGREGATE}
+     and ${outboxEvents.aggregateId} = ${conversions.id}::text
+     and ${outboxEvents.status} = 'dead'
+)`
 
 /**
  * The conversions the sweeper leaves for a person, counted on every
- * run:
+ * run, as the transfer sweeper counts its own:
  *
  * - placed longer ago than CONVERSION_POLLING_MAX_AGE_MS and still
  *   submitted, which are no longer polled;
- * - due for a poll and held back by an unfinished outbox event, such as
- *   a dead one, until a person requeues it.
+ * - submitted and held back by a dead outbox event, until a person
+ *   requeues it.
+ *
+ * A poll that failed and is only waiting for its next try is not
+ * counted. The outbox tries it again by itself.
  */
 async function countStuck(db: Executor, now: Date): Promise<number> {
   const tooOld = new Date(now.getTime() - CONVERSION_POLLING_MAX_AGE_MS)
@@ -40,10 +49,7 @@ async function countStuck(db: Executor, now: Date): Promise<number> {
     .where(
       and(
         eq(conversions.state, 'submitted'),
-        or(
-          lte(conversions.createdAt, tooOld),
-          and(lte(conversions.nextAttemptAt, now), not(free))
-        )
+        or(lte(conversions.createdAt, tooOld), deadEvent)
       )
     )
   return stuck
