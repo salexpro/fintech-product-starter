@@ -1,6 +1,6 @@
 import 'server-only'
 
-import type { InfoRequest, OnboardingAnswers } from '~domain/onboarding/answers'
+import type { DraftAnswers, InfoRequest } from '~domain/onboarding/answers'
 import {
   APPLICATION_AGGREGATE,
   customerDeclineReason,
@@ -14,7 +14,8 @@ import {
 } from '~domain/onboarding/status'
 import type { TimelineEntry } from '~domain/shared/timeline'
 import type { Customer } from '~server/customers/customers'
-import type { Executor } from '~server/db/client'
+import type { Db, Executor } from '~server/db/client'
+import { readSnapshot } from '~server/db/snapshot'
 import {
   timelineOf,
   toTimeline,
@@ -26,13 +27,15 @@ import {
   latestApplicationOf,
   type Application,
 } from './applications'
+import { providerReasonOf } from './provider-reason'
 import type { ApplicationWithUser } from './review'
 
 /** The customer's latest application, as they are shown it. */
 export interface CustomerApplicationView {
   id: string
   state: ApplicationState
-  answers: OnboardingAnswers
+  /** Null for a question a draft has not answered yet. */
+  answers: DraftAnswers
   /** What a check asked for, while the application waits for it. */
   requestedInfo: InfoRequest | null
   /** Where to finish the provider's check, while it waits for the person. */
@@ -111,8 +114,24 @@ export async function onboardingStatusOfCustomer(
 /**
  * Everything the onboarding page needs: the status the person is
  * shown, their latest application and its timeline.
+ *
+ * Read at one moment (readSnapshot), so a move that commits between the
+ * read of the application and the read of its moves cannot give a card
+ * that contradicts its own timeline.
  */
-export async function onboardingViewOf(
+export function onboardingViewOf(
+  db: Db,
+  customer: Customer
+): Promise<OnboardingView> {
+  return readSnapshot(db, (tx) => onboardingViewIn(tx, customer))
+}
+
+/**
+ * The same, inside a transaction the caller holds. For a write route,
+ * whose transaction has the application locked, so nothing moves it
+ * between the two reads.
+ */
+export async function onboardingViewIn(
   db: Executor,
   customer: Customer
 ): Promise<OnboardingView> {
@@ -140,6 +159,12 @@ export interface StaffTimelineEntry {
   from: string | null
   to: string
   reason: string | null
+  /**
+   * What the provider said, when its words were not a code the
+   * product knows (reasonFromProvider). For staff only: no customer
+   * route carries it.
+   */
+  providerReason: string | null
   actor: { type: string; id: string | null }
   at: string
 }
@@ -151,7 +176,7 @@ export interface StaffApplicationView {
   userId: string
   state: ApplicationState
   version: number
-  answers: OnboardingAnswers
+  answers: DraftAnswers
   requestedInfo: InfoRequest | null
   outcomeReason: string | null
   retryAllowed: boolean
@@ -195,6 +220,7 @@ export function staffTimeline(
     from: transition.fromState,
     to: transition.toState,
     reason: transition.reason,
+    providerReason: providerReasonOf(transition.detail),
     actor: { type: transition.actorType, id: transition.actorId },
     at: transition.createdAt.toISOString(),
   }))

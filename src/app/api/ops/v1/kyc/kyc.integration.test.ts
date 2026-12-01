@@ -1,11 +1,12 @@
 import { and, eq } from 'drizzle-orm'
-import { afterAll, beforeAll, describe, expect, it } from 'vitest'
+import { afterAll, afterEach, beforeAll, describe, expect, it } from 'vitest'
 
 import { can } from '~domain/authz/permissions'
 import { ROLES, type Role } from '~domain/authz/roles'
 import { APPLICATION_AGGREGATE } from '~domain/onboarding/application'
 import { auditLog, customers, stateTransitions } from '~server/db/schema'
 import { contracts } from '~server/http/contracts'
+import { kycProvider } from '~server/providers/kyc'
 import { createTestDb, type TestDb } from '~test/setup/test-db'
 import {
   onboardingHarness,
@@ -28,6 +29,8 @@ afterAll(async () => {
   h.close()
   await t.close()
 })
+
+afterEach(() => kycProvider.override(undefined))
 
 const decide = (
   reviewer: Awaited<ReturnType<OnboardingHarness['person']>>,
@@ -102,6 +105,43 @@ describe('GET /api/ops/v1/kyc/applications/{applicationId}', () => {
     ])
     expect(timeline[1].actor.type).toBe('user')
     expect(timeline[4].actor).toEqual({ type: 'system', id: null })
+  })
+
+  it("shows staff the provider's own words, and the customer none of them", async () => {
+    // A scripted provider asks for something the product has no
+    // question for, so the application waits for a reviewer
+    const mock = kycProvider.get()
+    kycProvider.override({
+      createSession: (input) => mock.createSession(input),
+      getResult: async () => ({
+        status: 'needs_info',
+        request: 'proof_of_address' as never,
+      }),
+    })
+    const sam = await h.customer()
+    await h.submit(sam)
+    const waiting = await h.until(sam, 'with_reviewer')
+    const applicationId = waiting.application!.id
+
+    const riley = await h.person(['ops_reviewer'])
+    const response = await h.call('getKycApplication', riley, {
+      params: { applicationId },
+    })
+    expect(response.status).toBe(200)
+    const { timeline } = await response.json()
+    expect(timeline.at(-1)).toMatchObject({
+      to: 'in_review',
+      reason: 'INFO_REQUEST_UNKNOWN',
+      providerReason: 'proof_of_address',
+    })
+    // A move without words of the provider says so plainly
+    expect(timeline[0]).toMatchObject({ to: 'draft', providerReason: null })
+
+    // The customer's route carries none of it
+    const customerText = JSON.stringify(await h.view(sam))
+    expect(customerText).not.toContain('proof_of_address')
+    expect(customerText).not.toContain('providerReason')
+    expect(customerText).not.toContain('INFO_REQUEST_UNKNOWN')
   })
 
   it('answers 404 for an id it does not know, and 422 for one that is no id', async () => {

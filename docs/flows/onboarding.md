@@ -65,7 +65,7 @@ stateDiagram-v2
   hosted_check --> expired: nobody finished it in time
   checking --> approved
   checking --> needs_info: the provider asks one more thing
-  checking --> in_review: the provider cannot decide
+  checking --> in_review: the provider cannot decide, or asks what the product cannot
   checking --> rejected
   checking --> expired: no answer within seven days
   needs_info --> submitted: the person answers and sends again
@@ -87,6 +87,12 @@ stateDiagram-v2
 - Whether a decline allows another try comes from its reason: a
   document that could not be read can be sent again, suspected fraud
   cannot.
+- A provider that asks for one more thing the product has no question
+  for sends the application to `in_review`, with the reason
+  `INFO_REQUEST_UNKNOWN` and the provider's request in the move's
+  detail for staff. A reason the product does not know is stored as
+  `PROVIDER_REJECTED`, with the provider's words beside it. See
+  [the provider's reasons](../providers/kyc.md#the-providers-reasons).
 
 ## What the person is shown
 
@@ -102,13 +108,22 @@ is.
 | -------------------- | --------------------------------------------- | -------------------------------- | ----------------------- |
 | `not_started`        | No application yet                            | Start                            | No                      |
 | `in_progress`        | A draft, or a check that waits for the person | Continue: the form, or the check | While the check is open |
-| `being_checked`      | Sent, and the provider has the next step      | Nothing                          | Every 3 seconds         |
+| `being_checked`      | Sent, and the provider has the next step      | Nothing                          | Yes                     |
 | `more_needed`        | The check asked one more question             | Answer it and send again         | No                      |
-| `with_reviewer`      | A member of staff decides                     | Nothing                          | Every 20 seconds        |
+| `with_reviewer`      | A member of staff decides                     | Nothing                          | Yes                     |
 | `approved`           | Verified                                      | Everything                       | No                      |
 | `declined_can_retry` | Declined, and a new application may follow    | Start again                      | No                      |
 | `declined_final`     | Declined for good                             | Nothing                          | No                      |
 | `expired`            | The check was not finished in time            | Start again                      | No                      |
+
+Where the page asks again, it asks every 2 seconds for the first
+minute after the last step of the timeline, then every 30 seconds until
+ten minutes, then once a minute (`pollInterval` in
+`src/lib/api/polling.ts`), and also when the person comes back to the
+tab. A review that takes days costs one request a minute per open tab.
+It stops on an answer that asking again would not change, such as a
+session that ended, and a poll that fails keeps the card on screen with
+a small notice.
 
 The words for each are in `ONBOARDING_STATUS_COPY`. The reason for a
 decline is shown only when it is one the person may hear
@@ -128,7 +143,7 @@ the person         the API                   the outbox and the sweeper        t
 sends answers  ->  submit: draft->submitted
                    appends kyc_application.submitted
                    answers "being checked"
-                                         ->  handler: createSession(key = event id) -> opens a check
+                                         ->  handler: createSession(key)            -> opens a check
                                              submitted->hosted_check, next_attempt_at
 finishes the check on the provider's page ---------------------------------------->  keeps the pick
                                              sweeper onboarding.check: the row is due,
@@ -146,9 +161,17 @@ polls GET      ->  approved
    outcome. It then kicks background work. Both take an idempotency
    key, and a replay of a send whose application has since been
    declined or has expired answers `IDEMPOTENCY_RESOURCE_CLOSED`.
+   A draft may be saved in part: a question not answered yet is
+   stored as null, and only a sending needs every answer. The
+   database holds every application past `draft` to that with
+   `kyc_applications_sent_answers_check`. After a check asked for one
+   more thing, a save needs every answer of the first form too.
 2. **Opening the check.** The handler of
    `kyc_application.submitted` locks the application, returns if it has
-   moved on, and calls `createSession` with the event id as the key.
+   moved on, and calls `createSession`. Its idempotency key names the
+   application and the submission, `kyc-session:<applicationId>:<submission>`,
+   never the event: a retry, a requeue or a run after a crash, under any
+   event, reaches the same check.
 3. **Asking for the result.** The `onboarding.check` sweeper picks due
    applications in `hosted_check` and `checking` with
    `FOR UPDATE SKIP LOCKED`, pushes `next_attempt_at` forward, counts
@@ -157,10 +180,18 @@ polls GET      ->  approved
    the outbox's lock on the application. It asks every 3 seconds at
    first, then every 15, then every minute, and starts fast again once
    the person has finished their part.
-4. **The decision.** An approval moves the application and calls
+4. **The deadline.** Seven days after a sending, the flow stops asking.
+   The sweeper keeps that deadline itself: a due application sent
+   longer ago is closed as `expired` with `CHECK_TIMED_OUT` in the
+   sweeper's own transaction, and no poll is queued. The sweeper leaves
+   an application alone while one of its outbox events is unfinished.
+   One that is past the deadline that way waits for a person and is
+   counted in the run's `stuck` (see the
+   [runbook on stuck background work](../runbooks/stuck-background-work.md)).
+5. **The decision.** An approval moves the application and calls
    `verifyCustomer` in the same transaction, so what the customer may do
    changes with the state and never before or after it.
-5. **Reading.** `GET /api/v1/onboarding` returns the status, the latest
+6. **Reading.** `GET /api/v1/onboarding` returns the status, the latest
    application and its timeline, and kicks background work while the
    application waits for it. The page asks again while the status is
    one that someone else can change, and stops once it is not.
@@ -182,7 +213,8 @@ screens arrive in v0.5. The API is here:
 - The list is the queue: applications in review, the longest waiting
   first.
 - One application comes with every move, its reason code and who made
-  it.
+  it, and the provider's own words as `providerReason` when they were
+  not a code the product knows.
 - A decision is `approve`, or `reject` with a reason from
   `DECLINE_REASONS`. It carries the `expectedVersion` the reviewer saw.
   The row is locked, and an old copy is refused with `STALE_RECORD`. An
@@ -197,8 +229,10 @@ page of this app with a sandbox panel. The visitor picks the outcome:
 approve, ask for one more thing, send to a reviewer, decline with
 another try, decline for good, or let it expire. The mock keeps the
 pick and has the result ready `MOCK_SETTLE_SECONDS` later (20 by
-default), so the waiting state is real. A check nobody finishes closes
-after 30 minutes. See [docs/providers/kyc.md](../providers/kyc.md) for
+default), so the waiting state is real. "Let it expire" plays a check
+nobody finished: it keeps waiting for the person and closes at that
+time, so the application goes from `hosted_check` to `expired`. A
+check nobody finishes closes after 30 minutes. See [docs/providers/kyc.md](../providers/kyc.md) for
 the details.
 
 ## Try it

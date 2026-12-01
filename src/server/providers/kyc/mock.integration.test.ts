@@ -134,10 +134,11 @@ describe('the mock identity check: the port', () => {
       const pickedAt = later(start, 30)
       await kyc.sandbox.pick(reference, outcome, pickedAt)
 
-      // The person is done, and the provider is deciding
+      // The person is done, and the provider is deciding. Except when
+      // the pick is to let it run out: then nobody finished it.
       expect(await kyc.getResult(reference, pickedAt)).toEqual({
         status: 'pending',
-        waitingFor: 'provider',
+        waitingFor: outcome === 'expire' ? 'customer' : 'provider',
       })
       const answer = settled(pickedAt)
       expect(await kyc.getResult(reference, answer)).toEqual(results[outcome])
@@ -185,6 +186,20 @@ describe('the mock identity check: its sandbox page', () => {
     expect(await kyc.sandbox.read(session.reference, pickedAt)).toMatchObject({
       phase: 'picked',
       outcome: 'refer',
+    })
+  })
+
+  it('reads a check left to run out as closed once its time is up', async () => {
+    const kyc = mock()
+    const { reference } = await openSession(kyc)
+    await kyc.sandbox.pick(reference, 'expire', start)
+    expect(await kyc.sandbox.read(reference, start)).toMatchObject({
+      phase: 'picked',
+      outcome: 'expire',
+    })
+    expect(await kyc.sandbox.read(reference, settled(start))).toMatchObject({
+      phase: 'expired',
+      outcome: 'expire',
     })
   })
 

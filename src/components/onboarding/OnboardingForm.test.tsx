@@ -1,5 +1,5 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
-import { render, screen } from '@testing-library/react'
+import { act, render, screen } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 
@@ -116,6 +116,67 @@ describe('OnboardingForm', () => {
     expect(onDone).not.toHaveBeenCalled()
   })
 
+  it('moves to the first question left open, and ties each message to its question', async () => {
+    renderForm()
+    await userEvent.click(
+      screen.getByRole('button', { name: 'Send for checking' })
+    )
+    expect(
+      screen.getByRole('combobox', { name: /Country you live in/ })
+    ).toHaveFocus()
+
+    const group = screen.getByRole('radiogroup', {
+      name: /senior public office/,
+    })
+    expect(group).toHaveAttribute('aria-required', 'true')
+    expect(group).toHaveAttribute('aria-invalid', 'true')
+    const described = (group.getAttribute('aria-describedby') ?? '')
+      .split(' ')
+      .map((id) => document.getElementById(id)?.textContent)
+    expect(described).toEqual([
+      expect.stringMatching(/politically exposed person/),
+      expect.stringMatching(/Choose yes or no/),
+    ])
+  })
+
+  it('moves to the yes or no question when it is the one left open', async () => {
+    renderForm({ answers: { ...saved, politicallyExposed: null } })
+    const group = screen.getByRole('radiogroup', {
+      name: /senior public office/,
+    })
+    expect(group).not.toHaveAttribute('aria-invalid')
+    await userEvent.click(
+      screen.getByRole('button', { name: 'Send for checking' })
+    )
+    expect(group.contains(document.activeElement)).toBe(true)
+    expect(document.activeElement).toHaveAttribute('role', 'radio')
+  })
+
+  it('moves to the question the server refused', async () => {
+    fetchMock.mockResolvedValueOnce(
+      json(
+        {
+          type: 'about:blank',
+          title: 'Unprocessable Content',
+          status: 422,
+          code: 'VALIDATION_FAILED',
+          detail: 'A field is missing or wrong.',
+          errors: [{ path: 'sourceOfFunds', message: 'Not on the list' }],
+        },
+        422
+      )
+    )
+    renderForm({ answers: saved })
+    await userEvent.click(
+      screen.getByRole('button', { name: 'Send for checking' })
+    )
+    await vi.waitFor(() =>
+      expect(
+        screen.getByRole('combobox', { name: /Where your money comes from/ })
+      ).toHaveFocus()
+    )
+  })
+
   it('sends the answers with a key, and hands on what the server answered', async () => {
     fetchMock.mockResolvedValueOnce(json(answer))
     const { onDone } = renderForm({ answers: saved })
@@ -138,6 +199,21 @@ describe('OnboardingForm', () => {
     await vi.waitFor(() => expect(onDone).toHaveBeenCalledWith(answer, 'sent'))
   })
 
+  it('sends once for two presses in one frame', async () => {
+    fetchMock.mockImplementation(() => Promise.resolve(json(answer)))
+    const { onDone } = renderForm({ answers: saved })
+    const button = screen.getByRole('button', { name: 'Send for checking' })
+    act(() => {
+      button.click()
+      button.click()
+    })
+    await vi.waitFor(() => expect(onDone).toHaveBeenCalled())
+    // Let a second send, had one been queued, go out
+    await new Promise((resolve) => setTimeout(resolve, 50))
+    expect(fetchMock).toHaveBeenCalledOnce()
+    expect(onDone).toHaveBeenCalledOnce()
+  })
+
   it('saves for later without sending', async () => {
     fetchMock.mockResolvedValueOnce(json({ ...answer, status: 'in_progress' }))
     const { onDone } = renderForm({ answers: saved })
@@ -154,6 +230,38 @@ describe('OnboardingForm', () => {
         'saved'
       )
     )
+  })
+
+  it('saves a form answered in part, and sends only a complete one', async () => {
+    fetchMock.mockResolvedValueOnce(json({ ...answer, status: 'in_progress' }))
+    const partly: OnboardingAnswersData = {
+      residenceCountry: 'PT',
+      employmentStatus: null,
+      sourceOfFunds: null,
+      politicallyExposed: null,
+      expectedActivity: null,
+    }
+    const { onDone } = renderForm({ answers: partly })
+    await userEvent.click(
+      screen.getByRole('button', { name: 'Save for later' })
+    )
+    expect(await sent()).toMatchObject({
+      method: 'PUT',
+      path: '/api/v1/onboarding/draft',
+      body: partly,
+    })
+    await vi.waitFor(() => expect(onDone).toHaveBeenCalledOnce())
+    expect(screen.queryByRole('alert')).toBeNull()
+
+    // The same answers, sent: refused here, with what is missing named
+    await userEvent.click(
+      screen.getByRole('button', { name: 'Send for checking' })
+    )
+    expect(
+      await screen.findByText('Choose your employment status')
+    ).toBeInTheDocument()
+    expect(screen.queryByText('Choose the country you live in')).toBeNull()
+    expect(fetchMock).toHaveBeenCalledOnce()
   })
 
   it('asks the question a check asked, and wants an answer to it', async () => {

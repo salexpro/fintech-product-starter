@@ -92,7 +92,7 @@ export const EXPECTED_ACTIVITY_LABELS: Record<ExpectedActivity, string> = {
   over_10000: 'More than $10,000',
 }
 
-/** The answers as they are stored and sent back. */
+/** The answers of an application that was sent: every one is there. */
 export interface OnboardingAnswers {
   residenceCountry: ResidenceCountry
   employmentStatus: EmploymentStatus
@@ -104,26 +104,58 @@ export interface OnboardingAnswers {
 }
 
 /**
- * The answers as a form sends them. Each one has a message of its own,
- * so a form can show it under the field it belongs to.
+ * The answers as an application keeps them. A draft may be partial:
+ * "save for later" takes whatever the person has chosen so far, and a
+ * question not answered yet is null. Once the application is sent,
+ * every answer of the first form is there, and the database holds it
+ * to that.
+ */
+export type DraftAnswers = {
+  [Key in keyof OnboardingAnswers]: OnboardingAnswers[Key] | null
+}
+
+// Each answer, with the words a form shows when it is missing
+const residenceCountrySchema = z.enum(RESIDENCE_COUNTRIES, {
+  error: 'Choose the country you live in',
+})
+const employmentStatusSchema = z.enum(EMPLOYMENT_STATUSES, {
+  error: 'Choose your employment status',
+})
+const sourceOfFundsSchema = z.enum(SOURCES_OF_FUNDS, {
+  error: 'Choose the main source of your money',
+})
+const politicallyExposedSchema = z.boolean({ error: 'Choose yes or no' })
+const expectedActivitySchema = z.enum(EXPECTED_ACTIVITY, {
+  error: 'Choose an amount',
+})
+
+/**
+ * The answers as a form sends them for checking: all of them, but the
+ * one a check asks for later. Each one has a message of its own, so a
+ * form can show it under the field it belongs to.
  */
 export const onboardingAnswersSchema = z.object({
-  residenceCountry: z.enum(RESIDENCE_COUNTRIES, {
-    error: 'Choose the country you live in',
-  }),
-  employmentStatus: z.enum(EMPLOYMENT_STATUSES, {
-    error: 'Choose your employment status',
-  }),
-  sourceOfFunds: z.enum(SOURCES_OF_FUNDS, {
-    error: 'Choose the main source of your money',
-  }),
-  politicallyExposed: z.boolean({ error: 'Choose yes or no' }),
-  expectedActivity: z
-    .enum(EXPECTED_ACTIVITY, { error: 'Choose an amount' })
-    .nullable()
-    .optional(),
+  residenceCountry: residenceCountrySchema,
+  employmentStatus: employmentStatusSchema,
+  sourceOfFunds: sourceOfFundsSchema,
+  politicallyExposed: politicallyExposedSchema,
+  expectedActivity: expectedActivitySchema.nullable().optional(),
 })
 export type OnboardingAnswersInput = z.input<typeof onboardingAnswersSchema>
+
+/**
+ * The answers as a form saves them for later: any of them, each left
+ * out or null while it is not answered. What is there is still held to
+ * its list.
+ */
+export const onboardingDraftSchema = z.object({
+  residenceCountry: residenceCountrySchema.nullish(),
+  employmentStatus: employmentStatusSchema.nullish(),
+  sourceOfFunds: sourceOfFundsSchema.nullish(),
+  politicallyExposed: politicallyExposedSchema.nullish(),
+  expectedActivity: expectedActivitySchema.nullish(),
+})
+export type OnboardingDraftInput = z.input<typeof onboardingDraftSchema>
 
 /** The stored form of what a form sent: a missing answer becomes null. */
 export function toAnswers(
@@ -136,6 +168,42 @@ export function toAnswers(
     politicallyExposed: input.politicallyExposed,
     expectedActivity: input.expectedActivity ?? null,
   }
+}
+
+/** The stored form of what a form saved: every missing answer is null. */
+export function toDraftAnswers(
+  input: z.output<typeof onboardingDraftSchema>
+): DraftAnswers {
+  return {
+    residenceCountry: input.residenceCountry ?? null,
+    employmentStatus: input.employmentStatus ?? null,
+    sourceOfFunds: input.sourceOfFunds ?? null,
+    politicallyExposed: input.politicallyExposed ?? null,
+    expectedActivity: input.expectedActivity ?? null,
+  }
+}
+
+/**
+ * The answers a sending still needs, each with the words the form
+ * shows under its field. Empty when the answers can be sent.
+ */
+export function missingAnswers(
+  answers: DraftAnswers
+): { path: string; message: string }[] {
+  const parsed = onboardingAnswersSchema.safeParse(answers)
+  if (parsed.success) return []
+  return parsed.error.issues.map((issue) => ({
+    path: issue.path.join('.'),
+    message: issue.message,
+  }))
+}
+
+/** The answers of a draft once every one is there, or null. */
+export function completeAnswers(
+  answers: DraftAnswers
+): OnboardingAnswers | null {
+  const parsed = onboardingAnswersSchema.safeParse(answers)
+  return parsed.success ? toAnswers(parsed.data) : null
 }
 
 /**

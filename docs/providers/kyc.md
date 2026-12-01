@@ -26,7 +26,7 @@ export interface KycPort {
 
 **`createSession`** opens a check for one submission of an application.
 It gets the answers, the ids of the application and the customer, the
-app's clock, and `key`, the id of the outbox event that asked for it.
+app's clock, and `key`, its idempotency key for this step.
 It returns:
 
 - `reference`, the provider's own id for the check. The app stores it
@@ -36,7 +36,12 @@ It returns:
 - `expiresAt`, when the provider closes a check nobody finished.
 
 A second call with the same `key` must open nothing new and return the
-first session. The handler that calls it can run again after a crash.
+first session. The step can run again after a crash, a retry or a
+requeue, each time under whatever outbox event carries it, so the key
+names the application and the submission, never the event:
+`kyc-session:<applicationId>:<submission>`, from `providerKey` in
+`src/server/providers/key.ts`. A new sending after a request for more
+is a new submission, and opens a new check.
 
 **`getResult`** says where a check stands at `now`. It can be asked any
 number of times.
@@ -45,9 +50,9 @@ number of times.
 | ------------ | ------------------------------------------------------- | ------------------------------------------ |
 | `pending`    | Not decided. `waitingFor` is `customer` or `provider`   | stays, or `checking` once it is `provider` |
 | `approved`   | The check passed                                        | `approved`, and the customer is verified   |
-| `needs_info` | The provider wants one more answer, named by `request`  | `needs_info`                               |
+| `needs_info` | The provider wants one more answer, named by `request`  | `needs_info`, or `in_review` (see below)   |
 | `in_review`  | The provider cannot decide                              | `in_review`, for a member of staff         |
-| `rejected`   | Declined, with a `reason` code and `retryAllowed`       | `rejected`                                 |
+| `rejected`   | Declined, with a `reason` and `retryAllowed`            | `rejected`                                 |
 | `expired`    | Nobody finished the check before the provider closed it | `expired`                                  |
 
 An unknown reference is a `ProviderError` that is not retryable.
@@ -56,16 +61,43 @@ An unknown reference is a `ProviderError` that is not retryable.
 
 Never a route. Two outbox handlers in `src/server/onboarding/checks.ts`:
 
-- `kyc_application.submitted` calls `createSession` with the event id
-  as the key.
+- `kyc_application.submitted` calls `createSession` with the key
+  `kyc-session:<applicationId>:<submission>`.
 - `kyc_application.check_due` calls `getResult`. The `onboarding.check`
   sweeper appends that event when a check is due to be asked about
   again.
 
 A failure that is worth another try is thrown, and the outbox retries
 the event with a growing wait. A failure that is final closes the
-application as `expired`, with the provider's code as the reason, so
-the person can start again.
+application as `expired`, so the person can start again.
+
+### The provider's reasons
+
+A provider gives a reason for a decline, and a failed call carries a
+code. A real provider may use its own codes or a sentence, and the
+columns that hold a reason (the application's `outcome_reason` and the
+transitions log) take only reason codes. So every reason is mapped
+first, by `reasonFromProvider` in `src/server/onboarding`:
+
+- A decline reason in `DECLINE_REASONS`, or a failure code of
+  `PROVIDER_ERROR_CODES`, is stored as it is.
+- Anything else is stored as `PROVIDER_REJECTED`, and the provider's
+  own words go in the move's `detail` as `providerReason`, cut to 200
+  characters, for staff. The ops view of one application
+  (`GET /api/ops/v1/kyc/applications/{applicationId}`) shows them on
+  each move as `providerReason`. No customer route carries them.
+
+The customer is told none of the provider's words. A decline reason
+reaches them only when it is one of the product's that they may hear.
+
+A request for one more thing works the same way. The product asks only
+what it has a question for (`INFO_REQUESTS`). A request outside that
+list cannot be asked of the person, and the column that holds it takes
+only the product's requests. So the application goes to `in_review`
+with the reason `INFO_REQUEST_UNKNOWN`, the request goes in the move's
+`detail` as `providerReason`, and a member of staff decides with the
+provider. The person sees that a reviewer is looking at their
+application.
 
 ## The mock
 
@@ -103,6 +135,11 @@ How it behaves:
   provider, for `MOCK_SETTLE_SECONDS` (20 by default), and then the
   outcome. Worked out from the stored times and the clock it is
   handed, so nothing sleeps and a test moves its clock.
+- **Letting it expire is not finishing it.** After that pick the check
+  stays `pending`, waiting for the customer, as one nobody finished
+  would. After the same wait it answers `expired`, and the sandbox
+  page reads it as closed. So the application goes from
+  `hosted_check` to `expired` and never reads as a finished check.
 - **A session closes after 30 minutes** without a pick, and then
   answers `expired`.
 - **It declines with codes from the product's list:**
@@ -122,15 +159,16 @@ the mock and add its factory to the `defineProvider` call, as in
 [the providers guide](README.md#adding-a-real-adapter). For this kind
 in particular:
 
-- Send the answers the provider needs, and the event id as its
-  idempotency key. If it has none, keep a map from key to session on
-  your side before you call it.
+- Send the answers the provider needs, and `key` as its idempotency
+  key. If it has none, keep a map from key to session on your side
+  before you call it.
 - Return the provider's hosted page as `checkUrl`, with the return
   address set to `/app/onboarding`.
-- Map every result to the six statuses above. A decline reason the
-  product does not know is stored as it is, if it is a code in upper
-  snake case, and is never shown to the customer. Add it to
-  `DECLINE_REASONS` to give it words.
+- Map every result to the six statuses above. Pass the provider's
+  decline reason as it comes: one the product does not know is stored
+  as `PROVIDER_REJECTED`, with the provider's words beside it (see "The
+  provider's reasons"). To store it as itself and give it words, add it
+  to `DECLINE_REASONS`.
 - A real provider also calls back when a check is decided. Webhooks
   arrive in a later milestone. Until then the sweeper asks, and it
   stays as the fallback.

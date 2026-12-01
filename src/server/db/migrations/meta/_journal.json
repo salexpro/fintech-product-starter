@@ -204,6 +204,13 @@
       "when": 1796065414961,
       "tag": "0028_transfers_row_version",
       "breakpoints": true
+    },
+    {
+      "idx": 29,
+      "version": "7",
+      "when": 1796070242017,
+      "tag": "0029_kyc_partial_drafts",
+      "breakpoints": true
     }
   ]
 }

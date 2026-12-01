@@ -872,7 +872,7 @@
       "get": {
         "operationId": "getOnboarding",
         "summary": "Where the caller stands with identity verification",
-        "description": "The status the person is shown, their latest application and its timeline. A verified customer is `approved`, with or without an application. While the provider or the background work has the next step, ask again every few seconds: the status changes by itself.",
+        "description": "The status the person is shown, their latest application and its timeline. A verified customer is `approved`, with or without an application. While the provider, the background work or a reviewer has the next step, ask again: the status changes by itself. Ask often just after the last step of the timeline and less often the longer nothing happens.",
         "tags": ["Onboarding"],
         "security": [
           {
@@ -952,7 +952,7 @@
       "put": {
         "operationId": "saveOnboardingDraft",
         "summary": "Start an application, or change its answers, without sending",
-        "description": "Starts an application when there is none open and one may be started, or saves the answers of the open one. The answers can change while the application is a draft, and after a check asked for one more thing. Nothing is sent to the provider.",
+        "description": "Starts an application when there is none open and one may be started, or saves the answers of the open one. The answers can change while the application is a draft, and after a check asked for one more thing. A draft may be saved in part. After a check asked for one more thing, every answer of the first form is needed. Nothing is sent to the provider.",
         "tags": ["Onboarding"],
         "security": [
           {
@@ -982,7 +982,7 @@
           "content": {
             "application/json": {
               "schema": {
-                "$ref": "#/components/schemas/OnboardingAnswersInput"
+                "$ref": "#/components/schemas/OnboardingDraftInput"
               }
             }
           }
@@ -5415,6 +5415,71 @@
         ],
         "description": "What a step-up verification is for."
       },
+      "OnboardingDraftInput": {
+        "type": "object",
+        "properties": {
+          "residenceCountry": {
+            "anyOf": [
+              {
+                "type": "string",
+                "enum": ["AU", "BR", "CA", "DE", "JP", "PT", "GB", "US"]
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "employmentStatus": {
+            "anyOf": [
+              {
+                "type": "string",
+                "enum": [
+                  "employed",
+                  "self_employed",
+                  "student",
+                  "retired",
+                  "not_working"
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "sourceOfFunds": {
+            "anyOf": [
+              {
+                "type": "string",
+                "enum": [
+                  "salary",
+                  "savings",
+                  "business_income",
+                  "investments",
+                  "gift_or_inheritance"
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "politicallyExposed": {
+            "type": ["boolean", "null"]
+          },
+          "expectedActivity": {
+            "anyOf": [
+              {
+                "type": "string",
+                "enum": ["under_1000", "from_1000_to_10000", "over_10000"]
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "description": "What the person has answered so far. A draft may be partial: an answer left out or null is a question not answered yet. After the application was sent, every answer of the first form is needed."
+      },
       "OnboardingAnswersInput": {
         "type": "object",
         "properties": {
@@ -5932,31 +5997,52 @@
         "type": "object",
         "properties": {
           "residenceCountry": {
-            "type": "string",
-            "enum": ["AU", "BR", "CA", "DE", "JP", "PT", "GB", "US"]
+            "anyOf": [
+              {
+                "type": "string",
+                "enum": ["AU", "BR", "CA", "DE", "JP", "PT", "GB", "US"]
+              },
+              {
+                "type": "null"
+              }
+            ]
           },
           "employmentStatus": {
-            "type": "string",
-            "enum": [
-              "employed",
-              "self_employed",
-              "student",
-              "retired",
-              "not_working"
+            "anyOf": [
+              {
+                "type": "string",
+                "enum": [
+                  "employed",
+                  "self_employed",
+                  "student",
+                  "retired",
+                  "not_working"
+                ]
+              },
+              {
+                "type": "null"
+              }
             ]
           },
           "sourceOfFunds": {
-            "type": "string",
-            "enum": [
-              "salary",
-              "savings",
-              "business_income",
-              "investments",
-              "gift_or_inheritance"
+            "anyOf": [
+              {
+                "type": "string",
+                "enum": [
+                  "salary",
+                  "savings",
+                  "business_income",
+                  "investments",
+                  "gift_or_inheritance"
+                ]
+              },
+              {
+                "type": "null"
+              }
             ]
           },
           "politicallyExposed": {
-            "type": "boolean"
+            "type": ["boolean", "null"]
           },
           "expectedActivity": {
             "anyOf": [
@@ -5977,7 +6063,8 @@
           "politicallyExposed",
           "expectedActivity"
         ],
-        "additionalProperties": false
+        "additionalProperties": false,
+        "description": "The answers on file. Null for a question a draft has not answered yet. An application that was sent has every answer but `expectedActivity`, which a check may ask for."
       },
       "KycInfoRequest": {
         "type": "string",
@@ -6775,6 +6862,10 @@
           "reason": {
             "type": ["string", "null"]
           },
+          "providerReason": {
+            "description": "What the provider said, in its own words, when it was not a code the product knows. The move's `reason` is then a code of the product's. For staff only: the customer is never shown it.",
+            "type": ["string", "null"]
+          },
           "actor": {
             "type": "object",
             "properties": {
@@ -6794,7 +6885,15 @@
             "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z))$"
           }
         },
-        "required": ["id", "from", "to", "reason", "actor", "at"],
+        "required": [
+          "id",
+          "from",
+          "to",
+          "reason",
+          "providerReason",
+          "actor",
+          "at"
+        ],
         "additionalProperties": false
       },
       "HoldSummary": {

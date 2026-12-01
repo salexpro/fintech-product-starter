@@ -7,6 +7,7 @@ import {
   auditLog,
   customers,
   kycApplications,
+  mockProviderRecords,
   outboxEvents,
   stateTransitions,
 } from '~server/db/schema'
@@ -309,6 +310,79 @@ describe('one more thing is needed', () => {
   })
 })
 
+describe('a draft', () => {
+  const partial = { residenceCountry: 'PT', politicallyExposed: false }
+
+  it('is saved with only some of the answers, and sent only once it has them all', async () => {
+    const sam = await h.customer()
+    const saved = await h.call('saveOnboardingDraft', sam, { body: partial })
+    expect(saved.status).toBe(200)
+    expect(await saved.json()).toMatchObject({
+      status: 'in_progress',
+      application: {
+        state: 'draft',
+        answers: {
+          residenceCountry: 'PT',
+          employmentStatus: null,
+          sourceOfFunds: null,
+          politicallyExposed: false,
+          expectedActivity: null,
+        },
+      },
+    })
+
+    // Sent as it is: every answer still missing is named
+    const sent = await h.call('submitOnboarding', sam, { body: partial })
+    expect(sent.status).toBe(422)
+    const problem = await problemOf(sent)
+    expect(problem.code).toBe('VALIDATION_FAILED')
+    expect(problem.errors?.map((error) => error.path).sort()).toEqual([
+      'employmentStatus',
+      'sourceOfFunds',
+    ])
+
+    const complete = await h.call('submitOnboarding', sam, { body: ANSWERS })
+    expect(complete.status).toBe(200)
+    expect((await complete.json()).application.state).toBe('submitted')
+  })
+
+  it('keeps every answer once the application was sent', async () => {
+    const sam = await h.customer()
+    await h.submit(sam)
+    await h.pick(sam, 'request_info')
+    await h.until(sam, 'more_needed')
+
+    const save = await h.call('saveOnboardingDraft', sam, { body: partial })
+    expect(save.status).toBe(422)
+    const problem = await problemOf(save)
+    expect(problem.code).toBe('VALIDATION_FAILED')
+    expect(problem.errors?.map((error) => error.path).sort()).toEqual([
+      'employmentStatus',
+      'sourceOfFunds',
+    ])
+    expect((await h.view(sam)).application?.answers).toMatchObject(ANSWERS)
+  })
+
+  it('is the only state the database lets go without an answer', async () => {
+    const sam = await h.customer()
+    await h.call('saveOnboardingDraft', sam, { body: partial })
+    const [row] = await t.db
+      .select()
+      .from(kycApplications)
+      .where(eq(kycApplications.customerId, sam.customer.id))
+    const error = await pgError(
+      t.db
+        .update(kycApplications)
+        .set({ state: 'submitted' })
+        .where(eq(kycApplications.id, row.id))
+    )
+    expect(error).toMatchObject({
+      code: '23514',
+      constraint: 'kyc_applications_sent_answers_check',
+    })
+  })
+})
+
 describe('declined', () => {
   it('with another try: says why, and takes a new application', async () => {
     const sam = await h.customer()
@@ -374,6 +448,16 @@ describe('expired', () => {
       outcomeReason: 'CHECK_EXPIRED',
       nextAttemptAt: null,
     })
+    // Nobody finished the check, so it never reads as finished
+    expect(await movesOf(row.id)).toEqual([
+      'draft',
+      'submitted',
+      'hosted_check',
+      'expired',
+    ])
+    expect(expired.timeline.map((entry) => entry.title)).not.toContain(
+      'Identity check finished'
+    )
     const again = await h.call('submitOnboarding', sam, { body: ANSWERS })
     expect(again.status).toBe(200)
     expect((await again.json()).application.id).not.toBe(row.id)
@@ -549,6 +633,45 @@ describe('the background work', () => {
     expect(await applicationRow(id)).toEqual(before)
   })
 
+  it('opens one check per sending, even when the step runs again under another event', async () => {
+    const sam = await h.customer()
+    const sent = await (
+      await h.call('submitOnboarding', sam, { body: ANSWERS })
+    ).json()
+    const id = sent.application.id
+    const event = await submittedEvent(id)
+
+    // The provider opens the check, and the handler's transaction is
+    // lost before it commits, as in a crash
+    await t.db
+      .transaction(async (tx) => {
+        await openCheck(tx, event)
+        throw new Error('crashed after the call')
+      })
+      .catch(() => {})
+    expect((await applicationRow(id)).state).toBe('submitted')
+
+    // The step runs again under a fresh event, as a requeue would
+    await withTx(t.db, (tx) =>
+      openCheck(tx, { ...event, eventId: crypto.randomUUID() })
+    )
+    const sessions = await t.db
+      .select()
+      .from(mockProviderRecords)
+      .where(
+        and(
+          eq(mockProviderRecords.kind, 'kyc'),
+          sql`${mockProviderRecords.data}->>'applicationId' = ${id}`
+        )
+      )
+    expect(sessions).toHaveLength(1)
+    expect(sessions[0].idempotencyKey).toBe(`kyc-session:${id}:1`)
+    expect(await applicationRow(id)).toMatchObject({
+      state: 'hosted_check',
+      providerReference: sessions[0].reference,
+    })
+  })
+
   it('asks the provider again when it fails for now, and gives up when it says no', async () => {
     const failing = (retryable: boolean): KycPort => ({
       createSession: () =>
@@ -586,6 +709,142 @@ describe('the background work', () => {
     expect(await applicationRow(sent.application.id)).toMatchObject({
       outcomeReason: 'PROVIDER_REJECTED',
     })
+  })
+
+  /** The last move of an application, as the transitions log has it. */
+  const lastMoveOf = async (id: string) =>
+    (
+      await t.db
+        .select()
+        .from(stateTransitions)
+        .where(
+          and(
+            eq(stateTransitions.aggregateType, APPLICATION_AGGREGATE),
+            eq(stateTransitions.aggregateId, id)
+          )
+        )
+        .orderBy(stateTransitions.id)
+    ).at(-1)!
+
+  it.each([
+    'The image of the document is too blurry to read (code 7)',
+    'FACE_MISMATCH_V2',
+  ])(
+    'stores a decline reason it does not know under a code of its own, with the words for staff (%s)',
+    async (given) => {
+      // A scripted provider: a real session, then a decline in its own words
+      const mock = kycProvider.get()
+      kycProvider.override({
+        createSession: (input) => mock.createSession(input),
+        getResult: async () => ({
+          status: 'rejected',
+          reason: given,
+          retryAllowed: true,
+        }),
+      })
+      const sam = await h.customer()
+      await h.submit(sam)
+      const declined = await h.until(sam, 'declined_can_retry')
+      const id = declined.application!.id
+
+      expect(await applicationRow(id)).toMatchObject({
+        state: 'rejected',
+        outcomeReason: 'PROVIDER_REJECTED',
+        retryAllowed: true,
+      })
+      expect(await lastMoveOf(id)).toMatchObject({
+        toState: 'rejected',
+        reason: 'PROVIDER_REJECTED',
+        detail: { providerReason: given },
+      })
+      // The customer hears nothing of it
+      expect(declined.application?.declineReason).toBeNull()
+      expect(JSON.stringify(declined)).not.toContain(given)
+    }
+  )
+
+  it('keeps a decline reason the product knows as it is', async () => {
+    const mock = kycProvider.get()
+    kycProvider.override({
+      createSession: (input) => mock.createSession(input),
+      getResult: async () => ({
+        status: 'rejected',
+        reason: 'DETAILS_DO_NOT_MATCH',
+        retryAllowed: true,
+      }),
+    })
+    const sam = await h.customer()
+    await h.submit(sam)
+    const declined = await h.until(sam, 'declined_can_retry')
+    expect(declined.application?.declineReason).toBe('DETAILS_DO_NOT_MATCH')
+    const move = await lastMoveOf(declined.application!.id)
+    expect(move.reason).toBe('DETAILS_DO_NOT_MATCH')
+    expect(move.detail).not.toHaveProperty('providerReason')
+  })
+
+  it('stores a failure code it does not know under a code of its own, with the code for staff', async () => {
+    kycProvider.override({
+      createSession: () =>
+        Promise.reject(
+          new ProviderError({
+            code: 'VENDOR_ACCOUNT_SUSPENDED',
+            retryable: false,
+            provider: 'kyc',
+            message: 'The account of this workspace is suspended',
+          })
+        ),
+      getResult: () => Promise.reject(new Error('not called')),
+    })
+    const sam = await h.customer()
+    const sent = await (
+      await h.call('submitOnboarding', sam, { body: ANSWERS })
+    ).json()
+    await h.work()
+    const id = sent.application.id
+    expect(await applicationRow(id)).toMatchObject({
+      state: 'expired',
+      outcomeReason: 'PROVIDER_REJECTED',
+    })
+    expect(await lastMoveOf(id)).toMatchObject({
+      toState: 'expired',
+      reason: 'PROVIDER_REJECTED',
+      detail: { providerReason: 'VENDOR_ACCOUNT_SUSPENDED' },
+    })
+  })
+
+  it('passes a request for more that the product cannot ask to a reviewer, with the request for staff', async () => {
+    // A scripted provider asks for something the form has no question for
+    const mock = kycProvider.get()
+    kycProvider.override({
+      createSession: (input) => mock.createSession(input),
+      getResult: async () => ({
+        status: 'needs_info',
+        request: 'proof_of_address' as never,
+      }),
+    })
+    const sam = await h.customer()
+    await h.submit(sam)
+    const passed = await h.until(sam, 'with_reviewer')
+    const id = passed.application!.id
+
+    expect(await applicationRow(id)).toMatchObject({
+      state: 'in_review',
+      requestedInfo: null,
+      nextAttemptAt: null,
+    })
+    expect(await lastMoveOf(id)).toMatchObject({
+      toState: 'in_review',
+      reason: 'INFO_REQUEST_UNKNOWN',
+      detail: { providerReason: 'proof_of_address' },
+    })
+    // Nothing is left waiting behind it
+    for (const event of await t.db
+      .select()
+      .from(outboxEvents)
+      .where(eq(outboxEvents.aggregateId, id))) {
+      expect(event.status).toBe('done')
+    }
+    expect(JSON.stringify(passed)).not.toContain('proof_of_address')
   })
 
   it('claims only due checks, pushes each one on and queues one question per poll', async () => {

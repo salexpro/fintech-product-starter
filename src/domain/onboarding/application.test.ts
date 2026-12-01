@@ -18,6 +18,7 @@ import {
   isDeclineReason,
   isEditableApplication,
   isOpenApplication,
+  isPastCheckDeadline,
   isPolledApplication,
   mayStartApplication,
   nextCheckDelayMs,
@@ -278,5 +279,13 @@ describe('nextCheckDelayMs', () => {
 
   it('gives up long after any single wait', () => {
     expect(CHECK_DEADLINE_MS).toBeGreaterThan(nextCheckDelayMs(10_000) * 60)
+  })
+
+  it('is past the deadline from seven days after the sending, and never before one', () => {
+    const sent = new Date('2026-03-02T09:00:00.000Z')
+    const after = (ms: number) => new Date(sent.getTime() + ms)
+    expect(isPastCheckDeadline(sent, after(CHECK_DEADLINE_MS - 1))).toBe(false)
+    expect(isPastCheckDeadline(sent, after(CHECK_DEADLINE_MS))).toBe(true)
+    expect(isPastCheckDeadline(null, after(CHECK_DEADLINE_MS * 10))).toBe(false)
   })
 })

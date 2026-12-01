@@ -3,7 +3,7 @@ import 'server-only'
 import { and, desc, eq, inArray, type SQL } from 'drizzle-orm'
 
 import type { AuditActorType } from '~domain/audit/types'
-import type { OnboardingAnswers } from '~domain/onboarding/answers'
+import type { DraftAnswers } from '~domain/onboarding/answers'
 import {
   APPLICATION_AGGREGATE,
   applicationMachine,
@@ -37,8 +37,12 @@ export interface ApplicationActor {
   id?: string
 }
 
-/** The answers of an application, as the domain names them. */
-export function answersOf(application: Application): OnboardingAnswers {
+/**
+ * The answers of an application, as the domain names them. A draft may
+ * leave some of them null. An application that was sent has every
+ * answer of the first form (kyc_applications_sent_answers_check).
+ */
+export function answersOf(application: Application): DraftAnswers {
   return {
     residenceCountry: application.residenceCountry,
     employmentStatus: application.employmentStatus,
@@ -49,7 +53,7 @@ export function answersOf(application: Application): OnboardingAnswers {
 }
 
 /** The columns that hold the answers, for an insert or an update. */
-export function answerColumns(answers: OnboardingAnswers) {
+export function answerColumns(answers: DraftAnswers) {
   return {
     residenceCountry: answers.residenceCountry,
     employmentStatus: answers.employmentStatus,

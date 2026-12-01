@@ -1,7 +1,7 @@
 'use client'
 
 import { useQuery, useQueryClient } from '@tanstack/react-query'
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 
 import {
   Card,
@@ -9,22 +9,26 @@ import {
   CardHeader,
   CardTitle,
   Timeline,
+  useAnnounce,
+  useFocusAfter,
   type TimelineStep,
 } from '@acme/ui'
 import { capabilitiesQueryKey } from '~components/auth/use-capabilities'
 import type { InfoRequest } from '~domain/onboarding/answers'
 import {
-  onboardingPollMs,
+  ONBOARDING_STATUS_COPY,
   upcomingApplicationSteps,
 } from '~domain/onboarding/status'
+import { stopOnClientError } from '~lib/api/polling'
 
 import {
   onboardingQueryKey,
   onboardingQueryOptions,
+  onboardingRefetchInterval,
   type OnboardingData,
 } from './onboarding-query'
 import { OnboardingForm } from './OnboardingForm'
-import { OnboardingStatusCard } from './OnboardingStatusCard'
+import { ANSWERS_ANCHOR, OnboardingStatusCard } from './OnboardingStatusCard'
 
 /** The steps so far, then the ones still ahead. */
 function stepsOf(view: OnboardingData): TimelineStep[] {
@@ -64,24 +68,44 @@ export interface OnboardingFlowProps {
  * step is theirs, and what has happened so far.
  *
  * While the provider, the background work or a reviewer has the next
- * step, it asks the server again every few seconds and stops once the
- * status is one only the person can change. It shows only what the
- * server said: a send shows "being checked" because the server
- * answered that, and an approval shows once the server has made it.
+ * step, it asks the server again by itself, less often the longer
+ * nothing happens, and stops once the status is one only the person
+ * can change. It shows only what the server said: a send shows "being
+ * checked" because the server answered that, and an approval shows
+ * once the server has made it. A poll that fails keeps what the page
+ * knows on screen, with a small notice.
  */
 export function OnboardingFlow({ name, initial }: OnboardingFlowProps) {
   const queryClient = useQueryClient()
-  const { data: view = initial } = useQuery({
+  const query = useQuery({
     ...onboardingQueryOptions,
     initialData: initial,
-    refetchInterval: (query) =>
-      onboardingPollMs(
-        query.state.data?.status,
-        query.state.data?.application?.state
-      ),
+    refetchInterval: (current) =>
+      onboardingRefetchInterval({
+        data: current.state.data,
+        error: current.state.error,
+      }),
   })
+  // Never without data: the page starts from the server's answer
+  const view = query.data ?? initial
   const [startingAgain, setStartingAgain] = useState(false)
-  const [note, setNote] = useState<string | null>(null)
+  const announce = useAnnounce()
+  const focusAfter = useFocusAfter()
+
+  // A status that arrives by polling is read out by its title. Not the
+  // first one, which is on the page already, and not one the person's
+  // own save or send led to: that reads out what they did instead.
+  const heard = useRef(view.status)
+  useEffect(() => {
+    if (view.status === heard.current) return
+    heard.current = view.status
+    announce(ONBOARDING_STATUS_COPY[view.status].title)
+  }, [view.status, announce])
+
+  // A save or a send can take away the control that had focus: the
+  // form closes, or comes back as a new one. Focus then moves to the
+  // heading of the status card, which says where the person stands.
+  const heading = useRef<HTMLHeadingElement>(null)
 
   // What the person may do follows from the verification. Read it again
   // once the server says it happened.
@@ -97,14 +121,28 @@ export function OnboardingFlow({ name, initial }: OnboardingFlowProps) {
 
   return (
     <div className="flex flex-col gap-4">
+      {query.isError && (
+        <p className="text-caption text-fg-muted">
+          {stopOnClientError(query.error)
+            ? 'This page could not check for news and has stopped. Reload it to see where you stand.'
+            : 'This page could not check for news just now. It tries again by itself.'}
+        </p>
+      )}
       <OnboardingStatusCard
         view={view}
         formShown={showForm}
-        onStartAgain={() => setStartingAgain(true)}
+        headingRef={heading}
+        onStartAgain={() => {
+          setStartingAgain(true)
+          // The button is gone once the form is open: the form's first
+          // question takes focus
+          focusAfter(() =>
+            document
+              .getElementById(ANSWERS_ANCHOR)
+              ?.querySelector<HTMLElement>('[role="combobox"]')
+          )
+        }}
       />
-      <p aria-live="polite" className="sr-only">
-        {note}
-      </p>
 
       {showForm && (
         <Card>
@@ -127,9 +165,11 @@ export function OnboardingFlow({ name, initial }: OnboardingFlowProps) {
                 : null
             }
             onDone={(next, how) => {
+              heard.current = next.status
               queryClient.setQueryData(onboardingQueryKey, next)
               setStartingAgain(false)
-              setNote(
+              focusAfter(heading)
+              announce(
                 how === 'saved'
                   ? 'Your answers are saved.'
                   : 'Your answers were sent.'

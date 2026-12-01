@@ -207,6 +207,11 @@ export const APPLICATION_REASONS = {
   info_requested: 'INFO_REQUESTED',
   /** The provider could not decide and passed it to staff. */
   referred: 'REFERRED_TO_REVIEW',
+  /**
+   * The provider asked for one more thing that the product has no
+   * question for, so a member of staff decides instead.
+   */
+  info_request_unknown: 'INFO_REQUEST_UNKNOWN',
 } as const
 
 /**
@@ -216,6 +221,20 @@ export const APPLICATION_REASONS = {
  * that never answers.
  */
 export const CHECK_DEADLINE_MS = 7 * 24 * 60 * 60 * 1000
+
+/**
+ * Whether an application sent at `submittedAt` has passed the deadline
+ * at `now`. Never one that was not sent.
+ */
+export function isPastCheckDeadline(
+  submittedAt: Date | null,
+  now: Date
+): boolean {
+  return (
+    submittedAt !== null &&
+    now.getTime() - submittedAt.getTime() >= CHECK_DEADLINE_MS
+  )
+}
 
 /**
  * How long to wait before asking the provider again, after `attempt`

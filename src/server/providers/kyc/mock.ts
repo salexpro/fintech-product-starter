@@ -114,20 +114,24 @@ export function createMockKyc(options: MockStoreOptions = {}): MockKyc {
     now: Date
   ): MockKycCheck => {
     const expiresAt = new Date(data.expiresAt)
-    const picked = data.outcome !== null && data.pickedAt !== null
+    const settlement =
+      data.outcome !== null && data.pickedAt !== null
+        ? mockSettlementAt(new Date(data.pickedAt), now)
+        : null
     return {
       reference,
       applicationId: data.applicationId,
       customerId: data.customerId,
-      phase: picked
-        ? 'picked'
+      phase: settlement
+        ? // A check left to run out has closed once its time is up
+          data.outcome === 'expire' && settlement.settled
+          ? 'expired'
+          : 'picked'
         : now.getTime() >= expiresAt.getTime()
           ? 'expired'
           : 'open',
       outcome: data.outcome,
-      resultAt: picked
-        ? mockSettlementAt(new Date(data.pickedAt!), now).settlesAt
-        : null,
+      resultAt: settlement?.settlesAt ?? null,
       expiresAt,
     }
   }
@@ -175,10 +179,17 @@ export function createMockKyc(options: MockStoreOptions = {}): MockKyc {
           ? { status: 'expired' }
           : { status: 'pending', waitingFor: 'customer' }
       }
-      // Picked. The answer takes a moment, as a real decision does.
-      return mockSettlementAt(new Date(pickedAt), now).settled
-        ? resultOf(outcome)
-        : { status: 'pending', waitingFor: 'provider' }
+      // Picked. The answer takes a moment, as a real decision does. A
+      // check left to run out was never finished: it waits for the
+      // person until it closes, so the application never reads it as
+      // finished.
+      if (mockSettlementAt(new Date(pickedAt), now).settled) {
+        return resultOf(outcome)
+      }
+      return {
+        status: 'pending',
+        waitingFor: outcome === 'expire' ? 'customer' : 'provider',
+      }
     },
 
     sandbox: {

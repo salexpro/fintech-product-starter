@@ -185,7 +185,7 @@ export interface paths {
     }
     /**
      * Where the caller stands with identity verification
-     * @description The status the person is shown, their latest application and its timeline. A verified customer is `approved`, with or without an application. While the provider or the background work has the next step, ask again every few seconds: the status changes by itself.
+     * @description The status the person is shown, their latest application and its timeline. A verified customer is `approved`, with or without an application. While the provider, the background work or a reviewer has the next step, ask again: the status changes by itself. Ask often just after the last step of the timeline and less often the longer nothing happens.
      */
     get: operations['getOnboarding']
     put?: never
@@ -206,7 +206,7 @@ export interface paths {
     get?: never
     /**
      * Start an application, or change its answers, without sending
-     * @description Starts an application when there is none open and one may be started, or saves the answers of the open one. The answers can change while the application is a draft, and after a check asked for one more thing. Nothing is sent to the provider.
+     * @description Starts an application when there is none open and one may be started, or saves the answers of the open one. The answers can change while the application is a draft, and after a check asked for one more thing. A draft may be saved in part. After a check asked for one more thing, every answer of the first form is needed. Nothing is sent to the provider.
      */
     put: operations['saveOnboardingDraft']
     post?: never
@@ -780,6 +780,26 @@ export interface components {
       | 'ops:hold:release'
       | 'ops:role:assign'
       | 'ops:outbox:switch'
+    /** @description What the person has answered so far. A draft may be partial: an answer left out or null is a question not answered yet. After the application was sent, every answer of the first form is needed. */
+    OnboardingDraftInput: {
+      residenceCountry?:
+        ('AU' | 'BR' | 'CA' | 'DE' | 'JP' | 'PT' | 'GB' | 'US') | null
+      employmentStatus?:
+        | ('employed' | 'self_employed' | 'student' | 'retired' | 'not_working')
+        | null
+      sourceOfFunds?:
+        | (
+            | 'salary'
+            | 'savings'
+            | 'business_income'
+            | 'investments'
+            | 'gift_or_inheritance'
+          )
+        | null
+      politicallyExposed?: boolean | null
+      expectedActivity?:
+        ('under_1000' | 'from_1000_to_10000' | 'over_10000') | null
+    }
     /** @description What the person answers. Every answer is a choice from a fixed list. `expectedActivity` is asked only when a check wants it. */
     OnboardingAnswersInput: {
       /** @enum {string} */
@@ -1051,20 +1071,23 @@ export interface components {
       | 'approved'
       | 'rejected'
       | 'expired'
+    /** @description The answers on file. Null for a question a draft has not answered yet. An application that was sent has every answer but `expectedActivity`, which a check may ask for. */
     OnboardingAnswers: {
-      /** @enum {string} */
-      residenceCountry: 'AU' | 'BR' | 'CA' | 'DE' | 'JP' | 'PT' | 'GB' | 'US'
-      /** @enum {string} */
+      residenceCountry:
+        ('AU' | 'BR' | 'CA' | 'DE' | 'JP' | 'PT' | 'GB' | 'US') | null
       employmentStatus:
-        'employed' | 'self_employed' | 'student' | 'retired' | 'not_working'
-      /** @enum {string} */
+        | ('employed' | 'self_employed' | 'student' | 'retired' | 'not_working')
+        | null
       sourceOfFunds:
-        | 'salary'
-        | 'savings'
-        | 'business_income'
-        | 'investments'
-        | 'gift_or_inheritance'
-      politicallyExposed: boolean
+        | (
+            | 'salary'
+            | 'savings'
+            | 'business_income'
+            | 'investments'
+            | 'gift_or_inheritance'
+          )
+        | null
+      politicallyExposed: boolean | null
       expectedActivity:
         ('under_1000' | 'from_1000_to_10000' | 'over_10000') | null
     }
@@ -1365,6 +1388,8 @@ export interface components {
       from: string | null
       to: string
       reason: string | null
+      /** @description What the provider said, in its own words, when it was not a code the product knows. The move's `reason` is then a code of the product's. For staff only: the customer is never shown it. */
+      providerReason: string | null
       actor: {
         type: string
         id: string | null
@@ -2291,7 +2316,7 @@ export interface operations {
     }
     requestBody: {
       content: {
-        'application/json': components['schemas']['OnboardingAnswersInput']
+        'application/json': components['schemas']['OnboardingDraftInput']
       }
     }
     responses: {

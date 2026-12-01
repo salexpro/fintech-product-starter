@@ -2,16 +2,16 @@ import 'server-only'
 
 import {
   APPLICATION_REASONS,
-  CHECK_DEADLINE_MS,
+  isPastCheckDeadline,
   isPolledApplication,
   nextCheckDelayMs,
 } from '~domain/onboarding/application'
-import { isReasonCode } from '~domain/shared/reason-code'
+import { completeAnswers, isInfoRequest } from '~domain/onboarding/answers'
 import { verifyCustomer } from '~server/customers/changes'
 import type { Tx } from '~server/db/client'
 import { getRouteRuntime } from '~server/http/runtime'
 import type { OutboxEvent } from '~server/outbox/handlers'
-import { classifyProviderError, PROVIDER_ERROR_CODES } from '~server/providers'
+import { classifyProviderError, providerKey } from '~server/providers'
 import { kycProvider, type KycResult } from '~server/providers/kyc'
 
 import {
@@ -21,6 +21,12 @@ import {
   type Application,
 } from './applications'
 import { submissionOf } from './events'
+import {
+  providerReasonDetail,
+  providerWords,
+  reasonFromProvider,
+  type ProviderReason,
+} from './provider-reason'
 
 // The background half of onboarding: the outbox handlers that open a
 // check with the provider and ask it for the result. Each one locks the
@@ -51,12 +57,14 @@ async function applicationFor(
 
 /**
  * Closes an application after a provider failure that trying again
- * will not fix. It ends as expired, so the person may start again.
+ * will not fix. It ends as expired, so the person may start again. The
+ * failure's code is one the product knows (reasonFromProvider), and a
+ * code of the provider's own is kept in the move's detail.
  */
 async function giveUp(
   tx: Tx,
   application: Application,
-  code: string,
+  failure: ProviderReason,
   now: Date
 ) {
   await moveApplication(tx, application, {
@@ -64,10 +72,36 @@ async function giveUp(
     changes: {
       nextAttemptAt: null,
       attempt: 0,
-      outcomeReason: code,
+      outcomeReason: failure.reason,
       decidedAt: now,
     },
-    reason: code,
+    reason: failure.reason,
+    detail: providerReasonDetail(failure),
+    actor: system,
+  })
+}
+
+/**
+ * Closes an application whose check has passed the seven-day deadline
+ * without a final answer: the net under a provider that never answers.
+ * It ends as expired, so the person may start again. The handler that
+ * polls applies it, and so does the sweeper, which also reaches an
+ * application whose poll is not handled.
+ */
+export async function closeOverdueCheck(
+  tx: Tx,
+  application: Application,
+  now: Date
+) {
+  await moveApplication(tx, application, {
+    to: 'expired',
+    changes: {
+      nextAttemptAt: null,
+      attempt: 0,
+      outcomeReason: APPLICATION_REASONS.check_timed_out,
+      decidedAt: now,
+    },
+    reason: APPLICATION_REASONS.check_timed_out,
     actor: system,
   })
 }
@@ -75,30 +109,30 @@ async function giveUp(
 /**
  * Calls the provider. A failure worth another try is thrown, so the
  * outbox retries the event with a growing wait. A final one is returned
- * as its code.
+ * as a code the product knows, with the provider's own beside it.
  */
 async function callProvider<Result>(
   call: () => Promise<Result>
-): Promise<{ ok: true; result: Result } | { ok: false; code: string }> {
+): Promise<
+  { ok: true; result: Result } | { ok: false; failure: ProviderReason }
+> {
   try {
     return { ok: true, result: await call() }
   } catch (error) {
     const failure = classifyProviderError(error)
     if (failure.retryable) throw error
-    return {
-      ok: false,
-      code: isReasonCode(failure.code)
-        ? failure.code
-        : PROVIDER_ERROR_CODES.rejected,
-    }
+    return { ok: false, failure: reasonFromProvider('failed', failure.code) }
   }
 }
 
 /**
  * `kyc_application.submitted`: opens the provider's check for this
- * submission and stores where the person finishes it. The event id is
- * the provider's idempotency key, so a run after a crash gets the same
- * session back.
+ * submission and stores where the person finishes it. The provider's
+ * idempotency key names the application and the submission
+ * (`kyc-session:<applicationId>:<submission>`), never the event, so a
+ * run after a crash, a retry or a requeue under a fresh event gets the
+ * same session back. A new sending after a request for more is a new
+ * submission, and opens a new check.
  */
 export async function openCheck(tx: Tx, event: OutboxEvent): Promise<void> {
   const application = await applicationFor(
@@ -108,17 +142,29 @@ export async function openCheck(tx: Tx, event: OutboxEvent): Promise<void> {
   )
   if (!application) return
 
+  // A sent application has every answer: the database holds it to that
+  const answers = completeAnswers(answersOf(application))
+  if (!answers) {
+    throw new Error(
+      `Application ${application.id} was sent without its answers`
+    )
+  }
+
   const now = getRouteRuntime().now()
   const call = await callProvider(() =>
     kycProvider.get().createSession({
-      key: event.eventId,
+      key: providerKey(
+        'kyc-session',
+        application.id,
+        String(application.submissions)
+      ),
       applicationId: application.id,
       customerId: application.customerId,
-      answers: answersOf(application),
+      answers,
       now,
     })
   )
-  if (!call.ok) return giveUp(tx, application, call.code, now)
+  if (!call.ok) return giveUp(tx, application, call.failure, now)
 
   const session = call.result
   await moveApplication(tx, application, {
@@ -144,21 +190,8 @@ async function applyResult(
   const stop = { nextAttemptAt: null, attempt: 0 }
   switch (result.status) {
     case 'pending': {
-      if (
-        now.getTime() - (application.submittedAt ?? now).getTime() >=
-        CHECK_DEADLINE_MS
-      ) {
-        // The net under a provider that never answers
-        await moveApplication(tx, application, {
-          to: 'expired',
-          changes: {
-            ...stop,
-            outcomeReason: APPLICATION_REASONS.check_timed_out,
-            decidedAt: now,
-          },
-          reason: APPLICATION_REASONS.check_timed_out,
-          actor: system,
-        })
+      if (isPastCheckDeadline(application.submittedAt, now)) {
+        await closeOverdueCheck(tx, application, now)
         return
       }
       // The person is done and the provider is deciding. Ask often
@@ -194,6 +227,22 @@ async function applyResult(
       return
     }
     case 'needs_info':
+      if (!isInfoRequest(result.request)) {
+        // The form has no question for it, and the column takes only the
+        // product's requests: a member of staff decides with the
+        // provider, and the request goes in the detail for them
+        await moveApplication(tx, application, {
+          to: 'in_review',
+          changes: stop,
+          reason: APPLICATION_REASONS.info_request_unknown,
+          detail: providerReasonDetail({
+            reason: APPLICATION_REASONS.info_request_unknown,
+            providerReason: providerWords(result.request),
+          }),
+          actor: system,
+        })
+        return
+      }
       await moveApplication(tx, application, {
         to: 'needs_info',
         changes: { ...stop, requestedInfo: result.request },
@@ -211,18 +260,19 @@ async function applyResult(
       })
       return
     case 'rejected': {
-      const reason = isReasonCode(result.reason)
-        ? result.reason
-        : PROVIDER_ERROR_CODES.rejected
+      // A reason off the product's list is stored as a code of its own,
+      // with the provider's words in the detail, for staff
+      const declined = reasonFromProvider('declined', result.reason)
       await moveApplication(tx, application, {
         to: 'rejected',
         changes: {
           ...stop,
-          outcomeReason: reason,
+          outcomeReason: declined.reason,
           retryAllowed: result.retryAllowed,
           decidedAt: now,
         },
-        reason,
+        reason: declined.reason,
+        detail: providerReasonDetail(declined),
         actor: system,
       })
       return
@@ -259,6 +309,6 @@ export async function askForResult(tx: Tx, event: OutboxEvent): Promise<void> {
   const call = await callProvider(() =>
     kycProvider.get().getResult(reference, now)
   )
-  if (!call.ok) return giveUp(tx, application, call.code, now)
+  if (!call.ok) return giveUp(tx, application, call.failure, now)
   await applyResult(tx, application, call.result, now)
 }

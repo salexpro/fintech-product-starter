@@ -5,7 +5,7 @@ import { submitOnboardingContract } from '~server/http/contracts'
 import { defineRoute } from '~server/http/define-route'
 import { applicationById } from '~server/onboarding/applications'
 import { submitApplication } from '~server/onboarding/customer'
-import { onboardingViewOf } from '~server/onboarding/view'
+import { onboardingViewIn } from '~server/onboarding/view'
 import { kickBackgroundWork } from '~server/work/kick'
 
 export const POST = defineRoute(submitOnboardingContract, {
@@ -31,7 +31,7 @@ export const POST = defineRoute(submitOnboardingContract, {
   kickBackgroundWork()
   return {
     status: 200,
-    body: await onboardingViewOf(tx, customer),
+    body: await onboardingViewIn(tx, customer),
     resource: { type: 'kyc_application', id: application.id },
   }
 })
