@@ -1,6 +1,7 @@
 'use client'
 
 import { useQuery } from '@tanstack/react-query'
+import { useState } from 'react'
 
 import {
   AmountInput,
@@ -10,11 +11,15 @@ import {
   SelectItem,
   SelectTrigger,
   SelectValue,
+  useAnnounce,
 } from '@acme/ui'
 import { ASSETS } from '~domain/money/assets'
 import { describeFundingSource } from '~domain/transfers/funding-sources'
+import { limitsHint } from '~domain/transfers/limits'
 import type { TransferKind } from '~domain/transfers/transfer'
 import { errorMessage } from '~lib/api/errors'
+
+import { pasteRefusedMessage } from './transfer-form'
 
 import { fundingSourcesQueryOptions } from './transfer-queries'
 
@@ -55,17 +60,31 @@ export function TransferFields({
       ? errorMessage(sources.error, 'Your linked accounts did not load.')
       : undefined)
 
+  // A paste the field refused, said under it until the amount changes
+  const [pasteNote, setPasteNote] = useState<string | null>(null)
+  const announce = useAnnounce()
+  const amountError = errors.amount ?? pasteNote
+
   return (
     <div className="flex flex-col gap-5">
       <Field
         label="Amount"
+        hint={limitsHint(kind, 'USD')}
         error={
-          errors.amount ? <span role="alert">{errors.amount}</span> : undefined
+          amountError ? <span role="alert">{amountError}</span> : undefined
         }
       >
         <AmountInput
           value={amount}
-          onValueChange={onAmountChange}
+          onValueChange={(value) => {
+            setPasteNote(null)
+            onAmountChange(value)
+          }}
+          onPasteRefused={(reason) => {
+            const note = pasteRefusedMessage(reason)
+            setPasteNote(note)
+            announce(note)
+          }}
           currency={usd.code}
           currencySymbol={usd.symbol}
           currencyKind={usd.kind}

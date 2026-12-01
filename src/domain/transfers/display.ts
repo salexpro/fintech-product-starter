@@ -55,6 +55,8 @@ export interface DisplayFacts {
   state: TransferState
   /** The stored reason code, if any. */
   failureReason: string | null
+  /** When it settled, kept after a return. Null or left out if it never did. */
+  settledAt?: Date | null
 }
 
 /**

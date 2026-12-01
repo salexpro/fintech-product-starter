@@ -1,13 +1,39 @@
 import { z } from 'zod'
 
+import type { PasteRefusal } from '@acme/ui'
+
 import { ASSETS, type AssetCode } from '~domain/money/assets'
 import { MoneyError, parseDecimal } from '~domain/money/decimal'
+import { formatMoney } from '~domain/money/format'
 import { checkAddress, checkLabel } from '~domain/transfers/destinations'
 import { checkTransferAmount } from '~domain/transfers/limits'
-import type { TransferAsset, TransferKind } from '~domain/transfers/transfer'
+import {
+  TRANSFER_ERROR_CODES,
+  type TransferAsset,
+  type TransferKind,
+} from '~domain/transfers/transfer'
+import { ApiError, isApiError } from '~lib/api/errors'
 
-/** The amount of a transfer, checked with the server's own limits and words. */
-function amountRule(kind: TransferKind, asset: TransferAsset) {
+/** Minor units of a decimal string, or null for one that is not an amount. */
+function unitsOf(text: string, scale: number): bigint | null {
+  try {
+    return parseDecimal(text, scale)
+  } catch (error) {
+    if (!(error instanceof MoneyError)) throw error
+    return null
+  }
+}
+
+/**
+ * The amount of a transfer, checked with the server's own limits and
+ * words, and against what the customer has available when the form
+ * knows it. The server checks again, and its answer wins.
+ */
+function amountRule(
+  kind: TransferKind,
+  asset: TransferAsset,
+  available?: string
+) {
   const { scale } = ASSETS[asset]
   return z.string().superRefine((value, context) => {
     if (value.trim() === '') {
@@ -26,7 +52,17 @@ function amountRule(kind: TransferKind, asset: TransferAsset) {
       return
     }
     const check = checkTransferAmount(kind, asset, units)
-    if (!check.ok) context.addIssue({ code: 'custom', message: check.message })
+    if (!check.ok) {
+      context.addIssue({ code: 'custom', message: check.message })
+      return
+    }
+    const spendable = available === undefined ? null : unitsOf(available, scale)
+    if (spendable !== null && units > spendable) {
+      context.addIssue({
+        code: 'custom',
+        message: `You have ${formatMoney(spendable, asset)} available.`,
+      })
+    }
   })
 }
 
@@ -38,18 +74,23 @@ function amountRule(kind: TransferKind, asset: TransferAsset) {
  */
 export function transferFormSchema(
   kind: TransferKind,
-  asset: TransferAsset = 'USD'
+  asset: TransferAsset = 'USD',
+  /** What the customer can spend, for a withdrawal. A decimal string. */
+  available?: string
 ) {
   return z.object({
-    amount: amountRule(kind, asset),
+    amount: amountRule(kind, asset, available),
     fundingSourceId: z.string().min(1, { error: 'Choose an account.' }),
   })
 }
 
 /** The form of a withdrawal of ACUSD to an address on the list. */
-export function chainWithdrawalSchema() {
+export function chainWithdrawalSchema(
+  /** ACUSD the customer can spend. A decimal string. */
+  available?: string
+) {
   return z.object({
-    amount: amountRule('withdrawal', 'ACUSD'),
+    amount: amountRule('withdrawal', 'ACUSD', available),
     destinationId: z.string().min(1, { error: 'Choose an address.' }),
   })
 }
@@ -101,4 +142,50 @@ export function issuesOf(error: {
     if (!(path in errors)) errors[path] = issue.message
   }
   return errors
+}
+
+/** Whether an error is the server's refusal for lack of money. */
+export function isInsufficientFunds(error: unknown): boolean {
+  return (
+    isApiError(error) && error.code === TRANSFER_ERROR_CODES.insufficient_funds
+  )
+}
+
+/**
+ * A refusal for lack of money is about the amount, so the form shows
+ * it under that field, as it shows its own check. Any other error goes
+ * on as it came.
+ */
+export function insufficientFundsOnAmount(error: unknown): never {
+  if (
+    isApiError(error) &&
+    isInsufficientFunds(error) &&
+    error.problem &&
+    Object.keys(error.fieldErrors).length === 0
+  ) {
+    throw new ApiError(
+      error.status,
+      {
+        ...error.problem,
+        errors: [{ path: 'amount', message: error.message }],
+      },
+      error.requestId
+    )
+  }
+  throw error
+}
+
+/**
+ * What a person is told when the amount field refuses a paste, so a
+ * paste never fails without a word. The field keeps what it had.
+ */
+export function pasteRefusedMessage(reason: PasteRefusal): string {
+  switch (reason) {
+    case 'ambiguous':
+      return 'That paste could be read as two amounts, so it was not used. Type the amount with a point before the cents, such as 1234.56.'
+    case 'partial':
+      return 'Only digits can be pasted into part of the amount. Type the amount instead.'
+    case 'invalid':
+      return 'That paste is not an amount, so it was not used. Type the amount in digits, such as 1234.56.'
+  }
 }

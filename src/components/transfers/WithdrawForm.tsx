@@ -3,10 +3,16 @@
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { Building2, Wallet } from 'lucide-react'
 import { useRouter } from 'next/navigation'
-import { useState, useSyncExternalStore } from 'react'
-import type { z } from 'zod'
+import { useRef, useState, useSyncExternalStore } from 'react'
 
-import { finishAmount, RadioCard, RadioCardGroup, StepUpButton } from '@acme/ui'
+import {
+  finishAmount,
+  firstInvalidField,
+  RadioCard,
+  RadioCardGroup,
+  StepUpButton,
+  useFocusAfter,
+} from '@acme/ui'
 import { ActionGate } from '~components/auth/ActionGate'
 import { useMe } from '~components/auth/use-me'
 import {
@@ -27,12 +33,18 @@ import { AddressFields } from './AddressFields'
 import type { TransferFormProps } from './DepositForm'
 import {
   chainWithdrawalSchema,
+  insufficientFundsOnAmount,
+  isInsufficientFunds,
   transferFormSchema,
   type ChainWithdrawalValues,
   type TransferFormValues,
 } from './transfer-form'
 import { TransferFields } from './TransferFields'
-import { bodyOf, transfersQueryKey } from './transfer-queries'
+import {
+  bodyOf,
+  destinationsQueryOptions,
+  transfersQueryKey,
+} from './transfer-queries'
 
 const ROUTE = '/api/v1/withdrawals'
 // From the generated allowlist: if the route loses its guard, this
@@ -41,11 +53,6 @@ const scope = stepUpScopeFor(ROUTE, 'post')
 
 /** What the route takes: dollars to an account, or ACUSD to an address. */
 type WithdrawRequest = TransferFormValues | ChainWithdrawalValues
-
-const SCHEMAS: Record<TransferRail, z.ZodType<WithdrawRequest>> = {
-  bank: transferFormSchema('withdrawal'),
-  chain: chainWithdrawalSchema(),
-}
 
 /**
  * A withdrawal behind step-up: dollars to a linked bank account, or
@@ -70,6 +77,8 @@ export function WithdrawForm({ onCreated }: TransferFormProps = {}) {
   const [amount, setAmount] = useState('')
   const [fundingSourceId, setFundingSourceId] = useState('')
   const [destinationId, setDestinationId] = useState('')
+  const formRef = useRef<HTMLFormElement>(null)
+  const focusAfter = useFocusAfter()
 
   // Re-render when this tab learns of a grant, or spends one
   useSyncExternalStore(
@@ -83,19 +92,44 @@ export function WithdrawForm({ onCreated }: TransferFormProps = {}) {
     balances.data?.balances.find((balance) => balance.asset.code === code)
       ?.available
 
+  // The address chosen, while it is still on the list and usable. One
+  // removed meanwhile, here or in another tab, is no longer chosen: the
+  // field shows it, and the form asks for an address before any code.
+  const destinations = useQuery({
+    ...destinationsQueryOptions,
+    enabled: rail === 'chain',
+  })
+  const chosenDestination = destinations.data?.destinations.some(
+    (destination) => destination.id === destinationId && destination.usable
+  )
+    ? destinationId
+    : ''
+
   const form = useStepUpForm({
-    schema: SCHEMAS[rail],
+    // Checked against what is available, so a request the server would
+    // refuse for lack of money never asks for a code
+    schema:
+      rail === 'bank'
+        ? transferFormSchema('withdrawal', 'USD', availableOf('USD'))
+        : chainWithdrawalSchema(availableOf('ACUSD')),
     scope,
     // While the server's kill switch is on it asks for no grant, so
     // the form does not ask for a code either
     enforced: me.data?.stepUpEnforced ?? true,
-    submit: (request) =>
+    submit: (request: WithdrawRequest) =>
       sendWithIdempotencyKey(keys, request, async (header) => {
         const { data } = await api.POST(ROUTE, {
           params: { header },
           body: request,
         })
         return bodyOf(data)
+      }).catch((error: unknown) => {
+        // The balance changed under the page: read it again, so the
+        // form shows what is there and checks the next try against it
+        if (isInsufficientFunds(error)) {
+          void queryClient.invalidateQueries({ queryKey: balancesQueryKey })
+        }
+        return insufficientFundsOnAmount(error)
       }),
     onSuccess: async ({ transfer }) => {
       // The lock is in the ledger now: what the balances say comes
@@ -120,6 +154,7 @@ export function WithdrawForm({ onCreated }: TransferFormProps = {}) {
 
   return (
     <form
+      ref={formRef}
       noValidate
       className="flex flex-col gap-6"
       onSubmit={(event) => {
@@ -128,8 +163,21 @@ export function WithdrawForm({ onCreated }: TransferFormProps = {}) {
         const values =
           rail === 'bank'
             ? { amount: finishAmount(amount), fundingSourceId }
-            : { amount: finishAmount(amount), destinationId }
-        void form.submit(values)
+            : { amount: finishAmount(amount), destinationId: chosenDestination }
+        void form.submit(values).then((created) => {
+          if (created !== undefined) return
+          // Stopped: a field to fix, a refusal, or a prompt the person
+          // closed. The button that opened the prompt was disabled while
+          // it was open and could not take focus back, so focus goes to
+          // the first field to fix, or to the button again.
+          focusAfter(
+            () =>
+              firstInvalidField(formRef.current) ??
+              formRef.current?.querySelector<HTMLElement>(
+                'button[type="submit"]'
+              )
+          )
+        })
       }}
     >
       <ActionGate action="withdraw">
@@ -183,7 +231,7 @@ export function WithdrawForm({ onCreated }: TransferFormProps = {}) {
                 setAmount(value)
                 edit()
               }}
-              destinationId={destinationId}
+              destinationId={chosenDestination}
               onDestinationChange={(value) => {
                 setDestinationId(value)
                 edit()

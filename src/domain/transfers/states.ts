@@ -8,10 +8,10 @@ import type { TransferKind } from './transfer'
  *
  * `parked` is the same idea in both: background work could not finish
  * the transfer and has stopped trying, so a person has to look. A
- * parked transfer keeps what it had set aside. Nothing in this version
- * moves a transfer out of `parked`. The moves listed for it are the
- * ones a member of staff will make, back to where the transfer was or
- * on to an end.
+ * parked transfer keeps what it had set aside, and remembers the state
+ * it was parked from. Only a person moves it out of `parked`: back to
+ * that state, or on to an end they decided (parkedExits). The moves
+ * listed for `parked` in each machine are all of those together.
  */
 
 /**
@@ -69,8 +69,9 @@ export const depositMachine = defineStateMachine({
  * - `submitted`: the provider took the payout.
  * - `settled`: the money left the platform.
  * - `rejected`: a person refused it after a hold. The lock is undone.
- * - `failed`: the provider refused it or reported it failed. The lock
- *   is undone.
+ * - `failed`: the provider refused it or reported it failed, or the
+ *   customer removed the address of a send before it went out. The
+ *   lock is undone.
  * - `returned`: the payout came back. The money is the customer's
  *   again.
  * - `parked`: waiting for a person. The lock stays.
@@ -93,13 +94,15 @@ export const withdrawalMachine = defineStateMachine({
   states: WITHDRAWAL_STATES,
   initial: 'created',
   transitions: {
-    created: ['held', 'submitting', 'parked'],
-    held: ['submitting', 'rejected'],
+    // `failed` before the payout: the address of a send was removed
+    created: ['held', 'submitting', 'failed', 'parked'],
+    held: ['submitting', 'rejected', 'failed'],
     submitting: ['submitted', 'failed', 'parked'],
     submitted: ['settled', 'returned', 'failed', 'parked'],
     // A payout the receiving bank sends back after it looked final
     settled: ['returned'],
-    parked: ['created', 'submitting', 'submitted', 'failed'],
+    // `settled` when a person learns the bank paid it out after all
+    parked: ['created', 'submitting', 'submitted', 'settled', 'failed'],
   },
   terminal: ['rejected', 'failed', 'returned'],
 })
@@ -125,6 +128,55 @@ const MACHINES = {
 /** The machine of a kind, typed loosely for code that handles both. */
 export function machineFor(kind: TransferKind): StateMachine<TransferState> {
   return MACHINES[kind] as unknown as StateMachine<TransferState>
+}
+
+/**
+ * Where a parked transfer may go, by the state it was parked from.
+ *
+ * - Back to that state, to carry on where it stopped. Never further on
+ *   along the path: a withdrawal parked before screening is never sent
+ *   to the payout, and one parked before the provider took it is never
+ *   marked as taken.
+ * - On to an end, when a person knows how the transfer ended outside
+ *   the platform. `settled` only where the provider had the transfer:
+ *   a withdrawal the bank paid out after all, a deposit the bank says
+ *   arrived. `failed` and `returned` undo what was posted.
+ *
+ * A state a transfer is never parked from has no exits.
+ */
+const PARKED_EXITS: {
+  deposit: Partial<Record<DepositState, readonly DepositState[]>>
+  withdrawal: Partial<Record<WithdrawalState, readonly WithdrawalState[]>>
+} = {
+  deposit: {
+    created: ['created', 'failed'],
+    submitted: ['submitted', 'settled', 'returned', 'failed'],
+    pending: ['pending', 'settled', 'returned', 'failed'],
+    // A late return the customer could not cover: it stays settled, or
+    // the return is booked once the money is there
+    settled: ['settled', 'returned'],
+  },
+  withdrawal: {
+    created: ['created', 'failed'],
+    submitting: ['submitting', 'settled', 'failed'],
+    submitted: ['submitted', 'settled', 'failed'],
+  },
+}
+
+/** The states each kind can be parked from, in the order of its path. */
+export const PARKABLE_STATES = {
+  deposit: Object.keys(PARKED_EXITS.deposit) as DepositState[],
+  withdrawal: Object.keys(PARKED_EXITS.withdrawal) as WithdrawalState[],
+} as const satisfies Record<TransferKind, readonly TransferState[]>
+
+export function parkedExits(
+  kind: TransferKind,
+  parkedFrom: TransferState
+): readonly TransferState[] {
+  const exits = PARKED_EXITS[kind] as Partial<
+    Record<TransferState, readonly TransferState[]>
+  >
+  return Object.hasOwn(exits, parkedFrom) ? (exits[parkedFrom] ?? []) : []
 }
 
 /**

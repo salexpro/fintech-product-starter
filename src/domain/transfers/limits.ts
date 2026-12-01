@@ -1,5 +1,4 @@
-import { getAsset } from '../money/assets'
-import { formatDecimal } from '../money/decimal'
+import { formatMoney } from '../money/format'
 import type { TransferAsset, TransferKind } from './transfer'
 
 /**
@@ -51,7 +50,8 @@ export type AmountCheck =
 /**
  * Whether an amount is one a transfer may carry. The answer for a
  * refusal is a sentence that names the limit, so the form can show it
- * under the field.
+ * under the field. Amounts are written as people read them: grouped,
+ * with the decimals the asset shows (formatMoney).
  */
 export function checkTransferAmount(
   kind: TransferKind,
@@ -66,20 +66,33 @@ export function checkTransferAmount(
       message: `A ${kind} in ${asset} is not offered.`,
     }
   }
-  const { scale } = getAsset(asset)
   if (amount < limits.min) {
     return {
       ok: false,
       code: 'TOO_SMALL',
-      message: `The smallest ${kind} is ${formatDecimal(limits.min, scale)} ${asset}.`,
+      message: `The smallest ${kind} is ${formatMoney(limits.min, asset)}.`,
     }
   }
   if (amount > limits.max) {
     return {
       ok: false,
       code: 'TOO_LARGE',
-      message: `The largest ${kind} is ${formatDecimal(limits.max, scale)} ${asset}.`,
+      message: `The largest ${kind} is ${formatMoney(limits.max, asset)}.`,
     }
   }
   return { ok: true }
+}
+
+/**
+ * The limits of one transfer as a hint for the amount field, so a
+ * person reads them before they break one. Null when the pair is not
+ * offered.
+ */
+export function limitsHint(
+  kind: TransferKind,
+  asset: TransferAsset
+): string | null {
+  const limits = limitsFor(kind, asset)
+  if (limits === null) return null
+  return `From ${formatMoney(limits.min, asset)} to ${formatMoney(limits.max, asset)} per ${kind}.`
 }

@@ -217,6 +217,32 @@ export async function usableDestination(
   return row
 }
 
+/**
+ * Whether the customer has taken an address off their list. The row is
+ * locked FOR SHARE, so a removal that comes at the same moment waits
+ * until this transaction ends: a send either sees the removal or is
+ * handed over before it.
+ *
+ * Removing an address is the customer's one lever after spotting an
+ * address they did not add, so a send that has not gone out yet asks
+ * this before it is handed to the custodian.
+ */
+export async function isDestinationRemoved(
+  tx: Tx,
+  destinationId: string
+): Promise<boolean> {
+  const [row] = await tx
+    .select({ removedAt: withdrawalDestinations.removedAt })
+    .from(withdrawalDestinations)
+    .where(eq(withdrawalDestinations.id, destinationId))
+    .for('share')
+  if (!row) {
+    // The foreign key does not let this happen
+    throw new Error(`There is no destination ${destinationId}`)
+  }
+  return row.removedAt !== null
+}
+
 /** A destination as its customer sees it. */
 export interface DestinationView {
   id: string

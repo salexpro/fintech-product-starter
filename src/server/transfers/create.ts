@@ -3,6 +3,7 @@ import 'server-only'
 import type { AuditTrigger } from '~domain/audit/types'
 import { getAsset } from '~domain/money/assets'
 import { formatDecimal } from '~domain/money/decimal'
+import { formatMoney } from '~domain/money/format'
 import { transferCreatedEvent } from '~domain/transfers/events'
 import { findFundingSource } from '~domain/transfers/funding-sources'
 import { checkTransferAmount } from '~domain/transfers/limits'
@@ -174,7 +175,7 @@ async function createTransfer(
         throw new ApiProblem({
           status: 409,
           code: TRANSFER_ERROR_CODES.insufficient_funds,
-          detail: `You do not have ${formatDecimal(transfer.amount, scale)} ${asset} available.`,
+          detail: `You do not have ${formatMoney(transfer.amount, asset)} available.`,
         })
       }
     }

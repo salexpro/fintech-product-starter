@@ -28,8 +28,10 @@ stateDiagram-v2
     [*] --> created: POST /api/v1/withdrawals, amount locked
     created --> submitting: screening is clear
     created --> held: screening holds it
+    created --> failed: the address was removed
     held --> submitting: a person releases it
     held --> rejected: a person rejects it
+    held --> failed: the address was removed
     submitting --> submitted: the bank takes the payout
     submitting --> failed: the bank refuses it
     submitted --> settled: the money left
@@ -39,19 +41,20 @@ stateDiagram-v2
     created --> parked: the retry lane ran out
     submitting --> parked
     submitted --> parked
+    parked --> settled: a person learns the bank paid it
 ```
 
-| State        | What it means                                     | Ledger                                   |
-| ------------ | ------------------------------------------------- | ---------------------------------------- |
-| `created`    | The customer asked                                | `withdrawal.locked`: available to locked |
-| `held`       | Screening wants a person to look first            | Still locked                             |
-| `submitting` | Cleared, and about to go to the bank              | Still locked                             |
-| `submitted`  | The bank took the payout                          | Still locked                             |
-| `settled`    | The money left the platform                       | `withdrawal.settled`: locked leaves      |
-| `rejected`   | A person refused it after a hold. An end          | Lock reverted                            |
-| `failed`     | The bank refused it or reported it failed. An end | Lock reverted                            |
-| `returned`   | The payout came back. An end                      | Settlement, if any, and lock reverted    |
-| `parked`     | Background work stopped. A person decides         | Left as it was: the amount stays locked  |
+| State        | What it means                             | Ledger                                   |
+| ------------ | ----------------------------------------- | ---------------------------------------- |
+| `created`    | The customer asked                        | `withdrawal.locked`: available to locked |
+| `held`       | Screening wants a person to look first    | Still locked                             |
+| `submitting` | Cleared, and about to go to the bank      | Still locked                             |
+| `submitted`  | The bank took the payout                  | Still locked                             |
+| `settled`    | The money left the platform               | `withdrawal.settled`: locked leaves      |
+| `rejected`   | A person refused it after a hold. An end  | Lock reverted                            |
+| `failed`     | It was refused, failed or stopped. An end | Lock reverted                            |
+| `returned`   | The payout came back. An end              | Settlement, if any, and lock reverted    |
+| `parked`     | Background work stopped. A person decides | Left as it was: the amount stays locked  |
 
 ## The request
 
@@ -82,7 +85,9 @@ account as the counterparty.
 
 - **Clear**: the transfer moves to `submitting` and the payout event,
   `transfer.cleared`, is appended. Its handler hands the payout to the
-  bank with the event id as the key.
+  bank under the key of the step, `payout:<transferId>` (`providerKey`),
+  never the event id, so any event that runs the payout again reaches
+  the same payout.
 - **Hold**: the transfer moves to `held` and stores the hold's id. The
   reason goes into the transitions log for staff. Nothing more happens
   until a person decides.
@@ -95,16 +100,27 @@ resolution. Its handler, `onScreeningDecided` in
 in the same file, reads the payload with `screeningEventPayload` and
 passes it on by the resolution:
 
-| Resolution | Function              | What it does                            |
-| ---------- | --------------------- | --------------------------------------- |
-| `released` | `onScreeningReleased` | `held` to `submitting`, then the payout |
-| `rejected` | `onScreeningRejected` | `held` to `rejected`, the lock reverted |
+| Resolution | Function              | What it does                                                                |
+| ---------- | --------------------- | --------------------------------------------------------------------------- |
+| `released` | `onScreeningReleased` | `held` to `submitting`, then the payout. A removed address fails it instead |
+| `rejected` | `onScreeningRejected` | `held` to `rejected`, the lock reverted                                     |
 
-Each reads the hold's id through `screeningEventPayload` and acts only
-on a transfer that is still `held` by that hold. A transfer that is no
-longer held does nothing, so a decision that arrives twice, or the
-other decision arriving later, changes nothing. A decision for another
-hold is a bug on one side of the seam and throws.
+Each locks the transfer first and acts only on one that is still
+`held`, by the hold the payload names. A transfer that is no longer
+held does nothing, so a decision that arrives twice, or the other
+decision arriving later, changes nothing. The state is read before the
+payload: a decision for a transfer that has moved on changes nothing
+whatever it carries, so even one that cannot be read never dies and
+never holds back the transfer's later events, such as its status
+checks. For a transfer that is still held, a payload that cannot be
+read, or a decision for another hold, is a bug on one side of the seam
+and throws.
+
+A held withdrawal has no deadline of its own: it waits for a person.
+If the event that carries their decision dies, the transfer stays in
+review with its money locked. The status sweeper counts it as `stuck`
+in every run until the event is requeued
+([runbook](../runbooks/stuck-background-work.md)).
 
 ### What the customer is told
 
@@ -154,8 +170,19 @@ and the one of all zeros is refused. Each has a short label.
   an address they did not add and to remove it.
 - **Removing one** is `DELETE /api/v1/destinations/{destinationId}`.
   The row stays with a `removed_at`, so a transfer that went to it
-  still says where. A send already under way still goes. The same
-  address can be added again later, and starts a new cool-off.
+  still says where. The same address can be added again later, and
+  starts a new cool-off.
+- **Removing one stops a send that has not gone out.** Removing an
+  address is the customer's one lever after spotting one they did not
+  add. So when a send is about to be handed to the custodian, after
+  screening clears it or after a person releases its hold, the address
+  row is read `FOR SHARE`. If it was removed, the send fails with the
+  reason `DESTINATION_REMOVED` and its lock is undone. The customer
+  is told so, with the public code `ADDRESS_REMOVED`: they removed the
+  address themselves, so nothing was sent and the money is available
+  again. A send already handed to the custodian still goes: the payout
+  handler does not ask again, because the custodian may already have
+  it.
 
 The request locks the address row against removal until it commits,
 so an address cannot be removed between the check and the lock of the
@@ -163,8 +190,9 @@ amount.
 
 ### The send
 
-The payout handler hands the send to the custody provider with the
-event id as the key. The answer is the id of the send on the network.
+The payout handler hands the send to the custody provider under the
+same key as a bank payout, `payout:<transferId>`. The answer is the id
+of the send on the network.
 The status sweeper then asks for it as for a bank payout. A confirmed
 send is final: unlike a bank payout, it is not watched for a return.
 A send that fails on the network gives the tokens back.
@@ -177,6 +205,22 @@ the transfer is parked with `PROVIDER_RETRIES_EXHAUSTED`, and the
 amount stays locked: the bank may still have taken the payout, and
 giving the money back on a guess could pay it out twice. The customer
 keeps seeing "processing" until a person has looked.
+
+A person takes it out of `parked` as for a deposit
+([leaving parked](deposit.md#leaving-parked)):
+
+| Parked from  | May go to                         |
+| ------------ | --------------------------------- |
+| `created`    | `created`, `failed`               |
+| `submitting` | `submitting`, `settled`, `failed` |
+| `submitted`  | `submitted`, `settled`, `failed`  |
+
+`settled` is for a payout the bank made after all: it posts the
+settlement, and the money is not given back twice. A withdrawal parked
+before screening is never sent on to the payout. One sent back to
+`submitting` gets a new payout event, and the payout is asked for again
+under `payout:<transferId>`: a bank or custodian that took it the
+first time answers with that same payout, and nothing goes out twice.
 
 ## Trying it
 

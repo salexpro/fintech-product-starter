@@ -1,0 +1,4 @@
+ALTER TABLE "transfers" ADD COLUMN "parked_from" text;--> statement-breakpoint
+ALTER TABLE "transfers" ADD COLUMN "resumes" integer DEFAULT 0 NOT NULL;--> statement-breakpoint
+ALTER TABLE "transfers" ADD CONSTRAINT "transfers_resumes_check" CHECK ("transfers"."resumes" >= 0);--> statement-breakpoint
+ALTER TABLE "transfers" ADD CONSTRAINT "transfers_parked_from_check" CHECK ("transfers"."parked_from" is null or ("transfers"."kind" = 'deposit' and "transfers"."parked_from" in ('created', 'submitted', 'pending', 'settled')) or ("transfers"."kind" = 'withdrawal' and "transfers"."parked_from" in ('created', 'submitting', 'submitted')));

@@ -23,20 +23,32 @@ interface RailsPort {
 
 - **`submitDeposit` and `submitPayout`** hand a transfer over. The input
   carries the amount in cents as a `bigint`, the id of the linked
-  account and an idempotency key. The app sends the id of the outbox
-  event that makes the call as the key, so a call repeated after a
-  crash gets the first answer and moves no money twice.
+  account and an idempotency key. The key names the transfer and the
+  step, `deposit:<transferId>` or `payout:<transferId>` (`providerKey`),
+  never the outbox event that makes the call. A call repeated after a
+  crash, a requeue or a resume under a new event gets the first answer
+  and moves no money twice.
 - **`getTransfer`** says where a transfer stands: `pending`, `settled`,
-  `returned` or `failed`, with a reason code for the last two. The app
-  asks it again and again, because nothing calls the app back in this
-  phase.
+  `returned` or `failed`, with a reason for the last two. The app asks
+  it again and again, because nothing calls the app back in this phase.
+- **The reason** is whatever the bank says: one of the app's codes, a
+  bank's own return code such as `R01-NSF`, or words. The app never
+  stores it as it comes. `reasonFromProvider` in
+  `src/domain/transfers/reasons.ts` maps it to a code the app knows,
+  `RETURNED_BY_BANK` for a return and `PROVIDER_FAILED` for a failure
+  unless it is one of the app's own, and the bank's words go in the
+  `detail` of the move as `providerReason`, for staff. A reason that
+  is not a code would otherwise fail the CHECKs on the reason columns,
+  and the return would never be booked.
 - **Failures** are a `ProviderError`. An outage is retryable. A refusal
   that will not change is not, and has the code `PROVIDER_REJECTED`.
   The message is for the log and is never shown to a customer.
 
 A transfer that is `settled` can still come back as `returned` later.
-Banks do send money back after it arrived, so the app keeps asking for
-a few minutes after the settlement (see the flow docs).
+Banks do send money back after it arrived, days or weeks later, so the
+app keeps asking until the return window has passed:
+`BANK_RETURN_WINDOW_HOURS`, 60 days unless set, and one hour with the
+mock ([the deposit flow](../flows/deposit.md#the-return-window)).
 
 ## The mock
 
@@ -67,8 +79,8 @@ For example, a deposit of `120.13` comes back before it settles, and a
 withdrawal of `40.17` waits until the app stops trying and parks it.
 
 A late return comes one mock delay after the first answer that said
-`settled`, and never more than 60 seconds after it, so it lands while
-the app still asks.
+`settled`, and never more than 60 seconds after it, so it lands well
+inside the hour the app watches a transfer of the mock bank.
 
 The table is printed from `railsOutcomes` in the mock, and a test fails
 when the two disagree.

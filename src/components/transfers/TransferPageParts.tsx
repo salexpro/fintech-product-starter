@@ -54,12 +54,19 @@ export function NoCustomerAccount() {
 
 /**
  * Said wherever a person could think the money is real. The demo runs
- * on mock providers (ADR 0011).
+ * on mock providers (ADR 0011). Where a form also sends ACUSD to an
+ * address, it says that the network for it is a mock too.
  */
-export function DemoMoneyNote() {
+export function DemoMoneyNote({
+  sendsToAddresses = false,
+}: {
+  sendsToAddresses?: boolean
+}) {
   return (
     <p className="text-caption text-fg-subtle">
-      This is a demo. The bank is a mock and no real money moves.
+      {sendsToAddresses
+        ? 'This is a demo. The bank and the network that carries ACUSD to an address are mocks, and no real money moves.'
+        : 'This is a demo. The bank is a mock and no real money moves.'}
     </p>
   )
 }

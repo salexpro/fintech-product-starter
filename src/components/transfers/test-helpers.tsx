@@ -3,6 +3,8 @@ import { render, screen } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import type { ReactNode } from 'react'
 
+import { LiveRegion } from '@acme/ui'
+
 import { capabilitiesQueryKey } from '~components/auth/use-capabilities'
 import { meQueryKey } from '~components/auth/use-me'
 import { balancesQueryKey } from '~components/balances/balances-query'
@@ -71,9 +73,18 @@ export function seededClient(options: SeedOptions = {}) {
   return client
 }
 
+/** Renders inside the query cache and the one live region of a screen. */
 export function renderWith(ui: ReactNode, client: QueryClient) {
-  return render(<QueryClientProvider client={client}>{ui}</QueryClientProvider>)
+  return render(
+    <QueryClientProvider client={client}>
+      <LiveRegion>{ui}</LiveRegion>
+    </QueryClientProvider>
+  )
 }
+
+/** What the screen's live region says now. */
+export const announced = () =>
+  document.querySelector('[data-slot="live-region"]')?.textContent ?? ''
 
 export const json = (body: unknown, status = 200) =>
   new Response(JSON.stringify(body), {

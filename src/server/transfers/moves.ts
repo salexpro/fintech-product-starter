@@ -4,6 +4,7 @@ import { and, eq, inArray } from 'drizzle-orm'
 
 import type { AuditActorType } from '~domain/audit/types'
 import type { Journal } from '~domain/ledger/journal'
+import { InvalidTransitionError } from '~domain/shared/state-machine'
 import {
   depositInitiated,
   depositSettled,
@@ -11,16 +12,31 @@ import {
   withdrawalSettled,
   type Template,
 } from '~domain/ledger/templates'
+import type { OutboxEventInput } from '~domain/outbox/events'
+import {
+  transferClearedEvent,
+  transferCreatedEvent,
+} from '~domain/transfers/events'
 import { TRANSFER_REASONS } from '~domain/transfers/reasons'
-import { RETURN_WATCH_INTERVAL_SECONDS } from '~domain/transfers/schedule'
-import { machineFor, type TransferState } from '~domain/transfers/states'
+import {
+  nextReturnCheckAt,
+  returnCheckDelaySeconds,
+} from '~domain/transfers/schedule'
+import {
+  machineFor,
+  parkedExits,
+  type TransferState,
+} from '~domain/transfers/states'
 import { TRANSFER_AGGREGATE } from '~domain/transfers/transfer'
 import { writeAudit } from '~server/audit/write'
 import type { Tx } from '~server/db/client'
 import { ledgerJournals, transfers } from '~server/db/schema'
 import { InsufficientFundsError } from '~server/ledger/errors'
 import { post } from '~server/ledger/post'
+import { append } from '~server/outbox/append'
 import { recordTransition } from '~server/transitions/record'
+
+import { returnWindowSeconds } from './return-window'
 
 /**
  * The moves of a transfer. Every change of state goes through
@@ -71,6 +87,12 @@ export interface MoveChanges {
   /** When to ask the provider next, on the app's clock. Null stops the asking. */
   nextAttemptAt?: Date | null
   completedAt?: Date | null
+  /** When it settled. Set once, by settleTransfer, and kept after a return. */
+  settledAt?: Date
+  /** The count of status checks, set back to zero when a person resumes it. */
+  attempt?: number
+  /** How often a person sent it back from `parked`. */
+  resumes?: number
 }
 
 export interface MoveInput {
@@ -87,6 +109,10 @@ export interface MoveInput {
 /**
  * Moves a transfer to another state. Throws InvalidTransitionError for
  * a move its machine does not allow, before anything is written.
+ *
+ * A move to `parked` remembers the state it came from in
+ * `parked_from`, and a move out of `parked` clears it. Where a parked
+ * transfer may go is unparkTransfer's to check.
  */
 export async function moveTransfer(
   tx: Tx,
@@ -95,6 +121,12 @@ export async function moveTransfer(
 ): Promise<Transfer> {
   machineFor(transfer.kind).assertTransition(transfer.state, input.to)
   const { changes = {} } = input
+  const parkedFrom =
+    input.to === 'parked'
+      ? transfer.state
+      : transfer.state === 'parked'
+        ? null
+        : undefined
 
   // Each column by name, and only the ones this move changes
   const [moved] = await tx
@@ -114,6 +146,12 @@ export async function moveTransfer(
       ...(changes.completedAt !== undefined && {
         completedAt: changes.completedAt,
       }),
+      ...(changes.settledAt !== undefined && {
+        settledAt: changes.settledAt,
+      }),
+      ...(changes.attempt !== undefined && { attempt: changes.attempt }),
+      ...(changes.resumes !== undefined && { resumes: changes.resumes }),
+      ...(parkedFrom !== undefined && { parkedFrom }),
     })
     .where(eq(transfers.id, transfer.id))
     .returning()
@@ -156,6 +194,15 @@ const settledJournal = (transfer: Transfer): Journal =>
   transfer.kind === 'deposit'
     ? depositSettled(depositOf(transfer))
     : withdrawalSettled(withdrawalOf(transfer))
+
+/**
+ * Who made an ending move and why, when it is a person and not
+ * background work. Background work leaves it out.
+ */
+export type PersonMove = Pick<
+  MoveInput,
+  'actor' | 'reason' | 'detail' | 'requestId'
+>
 
 /** One journal a transfer posts on its way, and the one that undoes it. */
 interface Step {
@@ -226,37 +273,66 @@ async function revertPosted(tx: Tx, transfer: Transfer): Promise<void> {
 /**
  * The provider says the money arrived, or left. The journal is posted
  * and the transfer is settled. A bank transfer is then still asked
- * about for a while, because a bank can send it back.
+ * about until its return window closes, because a bank can send it
+ * back (nextReturnCheckAt).
  */
 export async function settleTransfer(
   tx: Tx,
   transfer: Transfer,
-  now: Date
+  now: Date,
+  move: PersonMove = {}
 ): Promise<Transfer> {
   machineFor(transfer.kind).assertTransition(transfer.state, 'settled')
   await post(tx, settledJournal(transfer))
   return moveTransfer(tx, transfer, {
+    ...move,
     to: 'settled',
     changes: {
       completedAt: now,
-      nextAttemptAt:
-        transfer.rail === 'bank'
-          ? secondsAfter(now, RETURN_WATCH_INTERVAL_SECONDS)
-          : null,
+      settledAt: now,
+      nextAttemptAt: nextReturnCheckAt({
+        settledAt: now,
+        now,
+        windowSeconds: returnWindowSeconds(transfer.rail),
+      }),
     },
   })
 }
 
 /**
- * Ends the asking about a transfer and leaves its state as it is. For
- * a settled bank transfer once the time a bank could still send it
- * back has passed. It is not a move, so the transitions log gets no
- * entry.
+ * Ends the asking about a transfer and leaves its state as it is: for
+ * a settled transfer whose provider cannot say where it stands, and
+ * will not be able to later. It is not a move, so the transitions log
+ * gets no entry. The end of a return window is the sweeper's to apply.
  */
 export async function stopAsking(tx: Tx, transfer: Transfer): Promise<void> {
   await tx
     .update(transfers)
     .set({ nextAttemptAt: null })
+    .where(eq(transfers.id, transfer.id))
+}
+
+/**
+ * Asks about a settled bank transfer again, at the next time of its
+ * watch, when the provider could not answer a check for a return. A
+ * check the provider did not answer does not count: if it was the last
+ * one of the window, the window waits for an answer. So a return the
+ * bank sent within the window is booked, however long the bank was
+ * down. The sweeper ends the watch once a check is answered after the
+ * window closed.
+ */
+export async function askAgainLater(
+  tx: Tx,
+  transfer: Transfer,
+  now: Date
+): Promise<void> {
+  if (transfer.nextAttemptAt !== null || transfer.completedAt === null) return
+  const since = Math.max(0, now.getTime() - transfer.completedAt.getTime())
+  await tx
+    .update(transfers)
+    .set({
+      nextAttemptAt: secondsAfter(now, returnCheckDelaySeconds(since / 1000)),
+    })
     .where(eq(transfers.id, transfer.id))
 }
 
@@ -273,6 +349,8 @@ export async function failTransfer(
     reason: string
     detail?: Record<string, unknown>
     now: Date
+    actor?: MoveActor
+    requestId?: string
   }
 ): Promise<Transfer> {
   machineFor(transfer.kind).assertTransition(transfer.state, input.to)
@@ -281,6 +359,8 @@ export async function failTransfer(
     to: input.to,
     reason: input.reason,
     detail: input.detail,
+    actor: input.actor,
+    requestId: input.requestId,
     changes: {
       failureReason: input.reason,
       completedAt: input.now,
@@ -331,7 +411,13 @@ export async function parkTransfer(
 export async function returnTransfer(
   tx: Tx,
   transfer: Transfer,
-  input: { reason: string; detail?: Record<string, unknown>; now: Date }
+  input: {
+    reason: string
+    detail?: Record<string, unknown>
+    now: Date
+    actor?: MoveActor
+    requestId?: string
+  }
 ): Promise<Transfer> {
   machineFor(transfer.kind).assertTransition(transfer.state, 'returned')
   try {
@@ -343,6 +429,7 @@ export async function returnTransfer(
     return parkTransfer(tx, transfer, {
       reason: TRANSFER_REASONS.late_return_uncovered,
       detail: {
+        ...input.detail,
         returnReason: input.reason,
         account: error.account,
         bucket: error.bucket,
@@ -353,10 +440,167 @@ export async function returnTransfer(
     to: 'returned',
     reason: input.reason,
     detail: input.detail,
+    actor: input.actor,
+    requestId: input.requestId,
     changes: {
       failureReason: input.reason,
       completedAt: input.now,
       nextAttemptAt: null,
     },
   })
+}
+
+export interface UnparkInput {
+  /** Where to: back to `parked_from`, or an end (parkedExits). */
+  to: TransferState
+  /** The member of staff who decided. */
+  actor: MoveActor
+  /**
+   * Why, as a reason code, for a move to an end. A move back is
+   * recorded as RESUMED.
+   */
+  reason?: string
+  detail?: Record<string, unknown>
+  requestId?: string
+  now: Date
+}
+
+/**
+ * Takes a parked transfer out of `parked`, as a person decided, and
+ * writes an audit row at high severity.
+ *
+ * - **Back to `parked_from`**, to carry on where it stopped. The count
+ *   of status checks starts again from zero, so a transfer parked when
+ *   its checks ran out is not parked again at once, and a watched
+ *   state is asked about at the next run. Its new checks are keyed
+ *   apart from the old ones (statusDueEvent).
+ * - **On to an end** the person knows of: `settled` posts the
+ *   settlement, `failed` and `returned` undo what was posted.
+ *
+ * Any other move throws InvalidTransitionError and writes nothing:
+ * never further on along the path, so a withdrawal parked before
+ * screening is never sent to the payout.
+ *
+ * A transfer sent back to a hand-over to its provider, `created` or
+ * `submitting`, gets that step's event anew, and the handler calls the
+ * provider under the idempotency key of the step (handOverKey). A
+ * provider that took the transfer the first time answers with that
+ * same record, so nothing is paid out or pulled in twice.
+ */
+export async function unparkTransfer(
+  tx: Tx,
+  transfer: Transfer,
+  input: UnparkInput
+): Promise<Transfer> {
+  const { parkedFrom } = transfer
+  if (
+    transfer.state !== 'parked' ||
+    parkedFrom === null ||
+    !parkedExits(transfer.kind, parkedFrom).includes(input.to)
+  ) {
+    throw new InvalidTransitionError(
+      transfer.state,
+      input.to,
+      machineFor(transfer.kind).name
+    )
+  }
+  const person: PersonMove = {
+    actor: input.actor,
+    detail: input.detail,
+    requestId: input.requestId,
+  }
+
+  let moved: Transfer
+  if (input.to === parkedFrom) {
+    moved = await resumeTransfer(tx, transfer, parkedFrom, input, person)
+  } else if (input.to === 'settled') {
+    moved = await settleTransfer(tx, transfer, input.now, {
+      ...person,
+      reason: input.reason,
+    })
+  } else if (input.to === 'failed') {
+    moved = await failTransfer(tx, transfer, {
+      ...person,
+      to: 'failed',
+      reason: input.reason ?? TRANSFER_REASONS.provider_failed,
+      now: input.now,
+    })
+  } else {
+    moved = await returnTransfer(tx, transfer, {
+      ...person,
+      reason: input.reason ?? TRANSFER_REASONS.returned_by_bank,
+      now: input.now,
+    })
+  }
+
+  await writeAudit(tx, {
+    actor: input.actor,
+    action: 'transfers.transfer.unparked',
+    entity: { type: 'transfer', id: transfer.id },
+    severity: 'high',
+    trigger: 'api',
+    requestId: input.requestId,
+    before: { state: 'parked', parkedFrom, reason: transfer.failureReason },
+    after: { state: moved.state, reason: input.reason ?? null },
+  })
+  return moved
+}
+
+/** The states a transfer is resumed to by asking its provider again. */
+const RESUMED_BY_STATUS_CHECKS: readonly TransferState[] = [
+  'submitted',
+  'pending',
+]
+
+/**
+ * The event that runs a step again, for a transfer resumed to it. A
+ * step with an event of its own gets it anew, under the key of the new
+ * round, so it is a new event and not a replay of the one that ran
+ * before.
+ */
+function redriveEvent(
+  transfer: Transfer,
+  state: TransferState,
+  resumes: number
+): OutboxEventInput | null {
+  if (state === 'created') {
+    return transferCreatedEvent(transfer.id, {}, resumes)
+  }
+  if (state === 'submitting') return transferClearedEvent(transfer.id, resumes)
+  return null
+}
+
+/** unparkTransfer's move back to `parked_from`. */
+async function resumeTransfer(
+  tx: Tx,
+  transfer: Transfer,
+  parkedFrom: TransferState,
+  input: UnparkInput,
+  person: PersonMove
+): Promise<Transfer> {
+  const resumes = transfer.resumes + 1
+  let nextAttemptAt: Date | null = null
+  if (RESUMED_BY_STATUS_CHECKS.includes(parkedFrom)) {
+    // Asked about at the next run, and then as for a new transfer
+    nextAttemptAt = input.now
+  } else if (parkedFrom === 'settled') {
+    // Watched for a return again, for what is left of its window
+    nextAttemptAt = nextReturnCheckAt({
+      settledAt: transfer.completedAt ?? input.now,
+      now: input.now,
+      windowSeconds: returnWindowSeconds(transfer.rail),
+    })
+  }
+  const moved = await moveTransfer(tx, transfer, {
+    ...person,
+    to: parkedFrom,
+    reason: TRANSFER_REASONS.resumed,
+    changes: { failureReason: null, attempt: 0, resumes, nextAttemptAt },
+  })
+  // A hand-over runs again under a new event. The provider is asked
+  // under the key of the step, so it answers with what it did the
+  // first time, if it acted then, and never acts twice
+  const redrive = redriveEvent(transfer, parkedFrom, resumes)
+  if (redrive) await append(tx, redrive)
+  return moved
 }

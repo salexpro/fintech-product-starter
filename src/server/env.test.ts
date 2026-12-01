@@ -163,6 +163,31 @@ describe('parseServerEnv', () => {
     }
   })
 
+  it('reads how long a settled bank transfer is watched for a return, zero included', () => {
+    // Unset, the return window takes the default of the rails adapter
+    expect(parseServerEnv({}).BANK_RETURN_WINDOW_HOURS).toBeUndefined()
+    for (const [value, hours] of [
+      ['0', 0],
+      ['1', 1],
+      ['1440', 1440],
+      [' 4320 ', 4320],
+      // Only spaces: the long default, never zero
+      ['  ', 1440],
+    ] as const) {
+      expect(
+        parseServerEnv({ BANK_RETURN_WINDOW_HOURS: value })
+          .BANK_RETURN_WINDOW_HOURS
+      ).toBe(hours)
+    }
+    // Hexadecimal and exponents would read as a number and change the
+    // watch without anyone meaning to
+    for (const value of ['-1', '4321', '1.5', '0x18', '1e1', 'long']) {
+      expect(() => parseServerEnv({ BANK_RETURN_WINDOW_HOURS: value })).toThrow(
+        /BANK_RETURN_WINDOW_HOURS: must be a whole number of hours from 0 to 4320/
+      )
+    }
+  })
+
   // Each whole-number setting, with its default, its range and the
   // words of its message
   const WHOLE_NUMBERS = [

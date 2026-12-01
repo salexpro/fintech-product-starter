@@ -2,9 +2,14 @@
 
 import { useMutation, useQueryClient } from '@tanstack/react-query'
 import { useRouter } from 'next/navigation'
-import { useState } from 'react'
+import { useRef, useState } from 'react'
 
-import { Button, finishAmount } from '@acme/ui'
+import {
+  Button,
+  finishAmount,
+  firstInvalidField,
+  useFocusAfter,
+} from '@acme/ui'
 import { ActionGate } from '~components/auth/ActionGate'
 import { api } from '~lib/api/client'
 import { errorMessage, isApiError } from '~lib/api/errors'
@@ -13,6 +18,7 @@ import {
   sendWithIdempotencyKey,
 } from '~lib/api/idempotency'
 import { writePolicy } from '~lib/api/query-policy'
+import { useSubmitGuard } from '~lib/api/submit-guard'
 
 import {
   issuesOf,
@@ -38,10 +44,11 @@ const schema = transferFormSchema('deposit')
  *
  * The form is checked first, with the server's own limits. Then the
  * request goes out under the idempotency key of its content, so a
- * second press after a lost answer is the same request. The button is
- * busy while it is in flight, and a second press does nothing. On the
- * server's answer the person is taken to the transfer, which says
- * "Processing" until the bank has said otherwise.
+ * second press after a lost answer is the same request. A second press
+ * while it is in flight does nothing, even two in one frame, before
+ * the button has rendered as busy (useSubmitGuard). On the server's
+ * answer the person is taken to the transfer, which says "Processing"
+ * until the bank has said otherwise.
  */
 export function DepositForm({ onCreated }: TransferFormProps = {}) {
   const router = useRouter()
@@ -50,6 +57,17 @@ export function DepositForm({ onCreated }: TransferFormProps = {}) {
   const [amount, setAmount] = useState('')
   const [fundingSourceId, setFundingSourceId] = useState('')
   const [checkErrors, setCheckErrors] = useState<Record<string, string>>({})
+  const { guard, inFlight } = useSubmitGuard()
+  const formRef = useRef<HTMLFormElement>(null)
+  const focusAfter = useFocusAfter()
+  // After a refusal: the first field it marked, or the button, so focus
+  // is never left on the page
+  const focusOnProblem = () =>
+    focusAfter(
+      () =>
+        firstInvalidField(formRef.current) ??
+        formRef.current?.querySelector<HTMLElement>('button[type="submit"]')
+    )
 
   const deposit = useMutation({
     ...writePolicy('createDeposit'),
@@ -78,7 +96,7 @@ export function DepositForm({ onCreated }: TransferFormProps = {}) {
       Object.keys(deposit.error.fieldErrors).length === 0)
       ? errorMessage(deposit.error)
       : null
-  const busy = deposit.isPending || deposit.isSuccess
+  const busy = inFlight || deposit.isPending || deposit.isSuccess
 
   const edit = () => {
     setCheckErrors({})
@@ -87,6 +105,7 @@ export function DepositForm({ onCreated }: TransferFormProps = {}) {
 
   return (
     <form
+      ref={formRef}
       noValidate
       className="flex flex-col gap-6"
       onSubmit={(event) => {
@@ -98,9 +117,11 @@ export function DepositForm({ onCreated }: TransferFormProps = {}) {
         })
         if (!parsed.success) {
           setCheckErrors(issuesOf(parsed.error))
+          focusOnProblem()
           return
         }
-        deposit.mutate(parsed.data)
+        // The mutation's own state shows a failure under the form
+        void guard(() => deposit.mutateAsync(parsed.data)).catch(focusOnProblem)
       }}
     >
       <ActionGate action="deposit">

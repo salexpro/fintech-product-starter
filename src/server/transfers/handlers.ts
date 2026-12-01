@@ -10,10 +10,9 @@ import {
   TRANSFER_EVENTS,
   transferClearedEvent,
 } from '~domain/transfers/events'
-import { TRANSFER_REASONS } from '~domain/transfers/reasons'
+import { reasonFromProvider, TRANSFER_REASONS } from '~domain/transfers/reasons'
 import {
   MAX_STATUS_CHECKS,
-  RETURN_WATCH_SECONDS,
   statusCheckDelaySeconds,
 } from '~domain/transfers/schedule'
 import { isWatchedState } from '~domain/transfers/states'
@@ -30,12 +29,15 @@ import type {
   OutboxHandler,
 } from '~server/outbox/handlers'
 import { classifyProviderError } from '~server/providers/errors'
+import { providerKey } from '~server/providers/key'
 
 import {
+  askAgainLater,
   failTransfer,
   initiatedJournal,
   lockTransfer,
   moveTransfer,
+  type MoveInput,
   parkTransfer,
   returnTransfer,
   secondsAfter,
@@ -43,6 +45,7 @@ import {
   stopAsking,
   type Transfer,
 } from './moves'
+import { isDestinationRemoved } from './destinations'
 import { providerOf } from './provider'
 
 /**
@@ -56,8 +59,13 @@ import { providerOf } from './provider'
  *    event can be delivered again, and a second delivery changes
  *    nothing.
  * 3. Ask the state machine before anything is done.
- * 4. Call the provider with the event id as the idempotency key. An
- *    error that is worth another try is thrown, so the outbox retries
+ * 4. Call the provider with the idempotency key of the step, made from
+ *    the transfer and the step and never from the event
+ *    (handOverKey, providerKey). A step can run under more than one
+ *    event: a retry, a requeue, or a parked transfer a person resumes
+ *    under a fresh event. Each reaches the same outside record, so the
+ *    provider acts once. An error that is worth another try is
+ *    thrown, so the outbox retries
  *    with a growing wait and the transfer stays where it is. On the
  *    outbox's last attempt the transfer is parked instead, so a person
  *    sees it and the event does not die. An error that is final ends
@@ -127,10 +135,19 @@ async function lockedTransferOf(tx: Tx, event: OutboxEvent): Promise<Transfer> {
 }
 
 /**
+ * The idempotency key of a transfer's hand-over to its provider:
+ * `deposit:<id>` or `payout:<id>`. It names the transfer and the step,
+ * not the event that runs it, so a deposit or a payout reaches the
+ * provider's same record under every event that runs it.
+ */
+export const handOverKey = (transfer: Transfer): string =>
+  providerKey(transfer.kind === 'deposit' ? 'deposit' : 'payout', transfer.id)
+
+/**
  * Hands a transfer to its provider: a deposit that was just created,
- * or a withdrawal that was cleared. The id of the event is the
- * idempotency key, so the provider takes the transfer once however
- * often this runs.
+ * or a withdrawal that was cleared. The key of the step is the
+ * idempotency key (handOverKey), so the provider takes the transfer
+ * once however often, and under whichever event, this runs.
  */
 async function submitToProvider(
   tx: Tx,
@@ -143,7 +160,7 @@ async function submitToProvider(
   let reference: string
   try {
     ;({ reference } = await provider.submit({
-      key: event.eventId,
+      key: handOverKey(transfer),
       now,
     }))
   } catch (error) {
@@ -212,7 +229,40 @@ async function screenWithdrawal(
     })
     return
   }
-  await moveTransfer(tx, transfer, { to: 'submitting', requestId })
+  await clearForPayout(tx, transfer, { requestId })
+}
+
+/**
+ * The move of a withdrawal to `submitting`, with the payout event that
+ * follows it. Screening clearing it and a person releasing its hold
+ * both come here.
+ *
+ * A send to an address the customer has removed since is stopped here
+ * instead: it fails with DESTINATION_REMOVED and its lock is undone.
+ * Removing the address is the customer's one lever after spotting an
+ * address they did not add. This is the last point before the payout
+ * event, so it is the last point at which nothing has been handed to
+ * the custodian. The payout handler does not ask again, because by
+ * then the custodian may already have taken the send.
+ */
+async function clearForPayout(
+  tx: Tx,
+  transfer: Transfer,
+  move: Pick<MoveInput, 'reason' | 'detail' | 'requestId'>
+): Promise<void> {
+  if (
+    transfer.destinationId !== null &&
+    (await isDestinationRemoved(tx, transfer.destinationId))
+  ) {
+    await failTransfer(tx, transfer, {
+      to: 'failed',
+      reason: TRANSFER_REASONS.destination_removed,
+      detail: { ...move.detail, destinationId: transfer.destinationId },
+      now: clock(),
+    })
+    return
+  }
+  await moveTransfer(tx, transfer, { ...move, to: 'submitting' })
   await append(tx, transferClearedEvent(transfer.id))
 }
 
@@ -238,16 +288,23 @@ export const onTransferCleared: TransferHandler = async (tx, event, run) => {
  * The held transfer a screening decision is for, locked, or null when
  * the transfer is no longer held. A decision can arrive more than once,
  * and the other decision may have run first: either way there is
- * nothing left to do. A decision for another hold than the one that
- * stopped the transfer is a bug on one side of the seam, and throws.
+ * nothing left to do.
+ *
+ * The state is read before the payload. A decision for a transfer that
+ * is no longer held changes nothing, whatever it carries, so a payload
+ * that cannot be read must not make its event die: a dead event would
+ * hold back every later event of the transfer, its status checks
+ * among them. For a transfer that is still held, a payload that cannot
+ * be read, or a decision for another hold than the one that stopped
+ * it, is a bug on one side of the seam, and throws.
  */
 async function heldTransferOf(
   tx: Tx,
   event: OutboxEvent
 ): Promise<{ transfer: Transfer; holdId: string } | null> {
-  const { holdId } = screeningEventPayload(event.payload)
   const transfer = await lockedTransferOf(tx, event)
   if (transfer.state !== 'held') return null
+  const { holdId } = screeningEventPayload(event.payload)
   if (transfer.holdId !== holdId) {
     throw new Error(
       `Transfer ${transfer.id} is held by another hold than ${holdId}`
@@ -263,12 +320,10 @@ export async function onScreeningReleased(
 ): Promise<void> {
   const held = await heldTransferOf(tx, event)
   if (!held) return
-  await moveTransfer(tx, held.transfer, {
-    to: 'submitting',
+  await clearForPayout(tx, held.transfer, {
     reason: TRANSFER_REASONS.screening_released,
     detail: { holdId: held.holdId },
   })
-  await append(tx, transferClearedEvent(held.transfer.id))
 }
 
 /** A person refused a held withdrawal: it ends, and the lock is undone. */
@@ -286,6 +341,10 @@ export async function onScreeningRejected(
   })
 }
 
+/** The provider's own words about a return or failure, for staff. */
+const providerDetail = (providerReason: string | null) =>
+  providerReason === null ? undefined : { providerReason }
+
 /**
  * `transfer.status_due`: asks the provider where the transfer stands
  * and acts on the answer.
@@ -294,11 +353,14 @@ export async function onScreeningRejected(
  *   After MAX_STATUS_CHECKS the transfer is parked.
  * - Settled: the journal is posted and the transfer is settled.
  * - Returned or failed: what was posted is undone and the transfer
- *   ends.
+ *   ends. The provider's reason is mapped to a code of the product
+ *   first (reasonFromProvider), and its own words go in the detail.
  *
- * A settled bank transfer is asked about for a while longer, because a
- * bank can send it back. Once RETURN_WATCH_SECONDS have passed the
- * asking stops.
+ * A settled bank transfer is asked about until its return window
+ * closes, because a bank can send it back. The sweeper keeps that
+ * watch and ends it. A check the provider could not answer, on the
+ * outbox's last attempt, is asked again later (askAgainLater), so the
+ * window never closes on a check that went unanswered.
  */
 export const onStatusDue: TransferHandler = async (tx, event, run) => {
   const attempt = statusDueAttempt(event.payload)
@@ -316,7 +378,13 @@ export const onStatusDue: TransferHandler = async (tx, event, run) => {
     status = await provider.status(transfer.providerReference, now)
   } catch (error) {
     const failure = classifyProviderError(error)
-    if (failure.retryable && !(settled && isLastAttempt(event, run))) {
+    if (failure.retryable && settled && isLastAttempt(event, run)) {
+      // Down for every try of this check. The money stays where it is,
+      // and the check for a return comes again later.
+      await askAgainLater(tx, transfer, now)
+      return
+    }
+    if (failure.retryable) {
       return retryOrPark(tx, transfer, event, run, error)
     }
     // The provider cannot say where the transfer stands, and will not
@@ -351,20 +419,18 @@ export const onStatusDue: TransferHandler = async (tx, event, run) => {
       return
     }
     case 'settled': {
-      if (!settled) {
-        await settleTransfer(tx, transfer, now)
-      } else if (
-        transfer.completedAt === null ||
-        now.getTime() - transfer.completedAt.getTime() >=
-          RETURN_WATCH_SECONDS * 1000
-      ) {
-        await stopAsking(tx, transfer)
-      }
+      // Still settled: nothing to do. The sweeper keeps the watch.
+      if (!settled) await settleTransfer(tx, transfer, now)
       return
     }
     case 'returned': {
+      const { reason, providerReason } = reasonFromProvider(
+        'returned',
+        status.reason
+      )
       await returnTransfer(tx, transfer, {
-        reason: status.reason ?? TRANSFER_REASONS.returned_by_bank,
+        reason,
+        detail: providerDetail(providerReason),
         now,
       })
       return
@@ -376,9 +442,14 @@ export const onStatusDue: TransferHandler = async (tx, event, run) => {
         await stopAsking(tx, transfer)
         return
       }
+      const { reason, providerReason } = reasonFromProvider(
+        'failed',
+        status.reason
+      )
       await failTransfer(tx, transfer, {
         to: 'failed',
-        reason: status.reason ?? TRANSFER_REASONS.provider_failed,
+        reason,
+        detail: providerDetail(providerReason),
         now,
       })
     }
@@ -391,6 +462,10 @@ export const onStatusDue: TransferHandler = async (tx, event, run) => {
  * the payout or ends with its lock undone.
  */
 export const onScreeningDecided: OutboxHandler = async (tx, event) => {
+  // The state first, as in heldTransferOf: a transfer that is no
+  // longer held has nothing to decide, whatever the payload holds
+  const transfer = await lockedTransferOf(tx, event)
+  if (transfer.state !== 'held') return
   const { resolution } = screeningEventPayload(event.payload)
   return resolution === 'released'
     ? onScreeningReleased(tx, event)

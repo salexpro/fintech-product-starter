@@ -3,10 +3,17 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
 import { balancesQueryKey } from '~components/balances/balances-query'
 import { IN_REVIEW_COPY } from '~domain/transfers/display'
+import { POLL_FAST_MS, POLL_SLOWEST_MS } from '~lib/api/polling'
 
-import { json, renderWith, seededClient, transfer } from './test-helpers'
 import {
-  TRANSFER_POLL_MS,
+  address,
+  json,
+  problem,
+  renderWith,
+  seededClient,
+  transfer,
+} from './test-helpers'
+import {
   transferQueryOptions,
   type ApiTimelineEntry,
   type ApiTransfer,
@@ -90,7 +97,9 @@ describe('TransferStatusView', () => {
     expect(
       screen.getByText('From your balance to an address outside the platform.')
     ).toBeInTheDocument()
-    expect(screen.getByText('My wallet, 0x5e5e...5e5e')).toBeInTheDocument()
+    // The whole address, not only a short form behind a hover title
+    expect(screen.getByText('My wallet')).toBeInTheDocument()
+    expect(screen.getByText(address)).toBeVisible()
     expect(document.body.textContent).not.toMatch(/bank account/)
   })
 
@@ -124,6 +133,79 @@ describe('TransferStatusView', () => {
     ).toHaveAttribute('href', '/app/deposit')
   })
 
+  it('tells a deposit taken back after it arrived that the amount left the balance', () => {
+    renderView(
+      transfer({
+        state: 'returned',
+        final: true,
+        failureCode: 'RETURNED_LATE',
+        completedAt: '2026-03-03T10:05:00.000Z',
+      }),
+      [
+        step('Money arrived', 'done', 1),
+        step('Sent back by your bank', 'failed', 2),
+      ]
+    )
+    expect(
+      screen.getByText('Your bank took this deposit back')
+    ).toBeInTheDocument()
+    expect(
+      screen.getByText(/^The amount was taken back out of your balance\./)
+    ).toBeInTheDocument()
+    expect(screen.queryByText(/Nothing was added/)).not.toBeInTheDocument()
+  })
+
+  it('says plainly when there is no such transfer, and offers no retry', async () => {
+    fetchMock.mockImplementation(async () =>
+      problem(404, 'NOT_FOUND', {
+        detail: 'There is no transfer with this id.',
+      })
+    )
+    renderWith(<TransferStatusView transferId={id} />, seededClient())
+
+    expect(
+      await screen.findByText('There is no transfer with this id')
+    ).toBeInTheDocument()
+    expect(
+      screen.queryByRole('button', { name: /Try again/ })
+    ).not.toBeInTheDocument()
+    expect(
+      screen.getByRole('link', { name: 'See your transfers' })
+    ).toHaveAttribute('href', '/app/transfers')
+  })
+
+  it('tells a send stopped by a removed address that nothing was sent', () => {
+    renderView(
+      transfer({
+        kind: 'withdrawal',
+        rail: 'chain',
+        asset: {
+          code: 'ACUSD',
+          name: 'Acme USD',
+          kind: 'stablecoin',
+          scale: 6,
+        },
+        amount: '30.000000',
+        fundingSource: null,
+        destination: {
+          id: 'a1b2c3d4-0000-4000-8000-000000000001',
+          label: 'My wallet',
+          address,
+        },
+        state: 'failed',
+        final: true,
+        failureCode: 'ADDRESS_REMOVED',
+      })
+    )
+    expect(
+      screen.getByText('You removed the address of this send')
+    ).toBeInTheDocument()
+    expect(screen.getByText(/so nothing was sent\./)).toBeInTheDocument()
+    expect(
+      screen.getByRole('link', { name: 'Start a new withdrawal' })
+    ).toHaveAttribute('href', '/app/withdraw')
+  })
+
   it('tells a withdrawal refused after a review the same as any failure', () => {
     renderView(
       transfer({
@@ -144,6 +226,8 @@ describe('TransferStatusView', () => {
 
   it('asks again while the transfer is under way, and reads the balances once it is final', async () => {
     vi.useFakeTimers({ shouldAdvanceTime: true })
+    // Ten seconds after the deposit was asked for
+    vi.setSystemTime(new Date('2026-03-01T10:00:10.000Z'))
     fetchMock.mockImplementation(async () =>
       json({
         transfer: transfer({
@@ -157,7 +241,7 @@ describe('TransferStatusView', () => {
     const { invalidate } = renderView(transfer())
     expect(invalidate).not.toHaveBeenCalledWith({ queryKey: balancesQueryKey })
 
-    await act(() => vi.advanceTimersByTimeAsync(TRANSFER_POLL_MS + 100))
+    await act(() => vi.advanceTimersByTimeAsync(POLL_FAST_MS + 100))
 
     await waitFor(() =>
       expect(screen.getByText('Completed')).toBeInTheDocument()
@@ -166,8 +250,61 @@ describe('TransferStatusView', () => {
 
     // Final: nothing asks again
     const asked = fetchMock.mock.calls.length
-    await act(() => vi.advanceTimersByTimeAsync(TRANSFER_POLL_MS * 3))
+    await act(() => vi.advanceTimersByTimeAsync(POLL_FAST_MS * 3))
     expect(fetchMock.mock.calls.length).toBe(asked)
+  })
+
+  it('asks less often about a transfer that has not moved for a while', async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true })
+    // In review for an hour
+    vi.setSystemTime(new Date('2026-03-01T11:00:00.000Z'))
+    fetchMock.mockImplementation(async () =>
+      json({
+        transfer: transfer({ kind: 'withdrawal', state: 'in_review' }),
+        timeline: [step('In review', 'attention', 1)],
+      })
+    )
+    renderView(transfer({ kind: 'withdrawal', state: 'in_review' }), [
+      step('In review', 'attention', 1),
+    ])
+
+    await act(() => vi.advanceTimersByTimeAsync(POLL_FAST_MS * 5))
+    expect(fetchMock).not.toHaveBeenCalled()
+    await act(() => vi.advanceTimersByTimeAsync(POLL_SLOWEST_MS))
+    expect(fetchMock).toHaveBeenCalledTimes(1)
+  })
+
+  it('keeps the transfer on screen when a check fails, and says it could not update', async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true })
+    vi.setSystemTime(new Date('2026-03-01T10:00:10.000Z'))
+    fetchMock.mockImplementation(async () =>
+      problem(503, 'SERVICE_UNAVAILABLE')
+    )
+    renderView(transfer())
+
+    await act(() => vi.advanceTimersByTimeAsync(POLL_FAST_MS + 100))
+
+    await waitFor(() => expect(fetchMock).toHaveBeenCalled())
+    expect(
+      await screen.findByText(/could not check for news just now/)
+    ).toBeInTheDocument()
+    expect(screen.getByText('$25.00')).toBeInTheDocument()
+    expect(screen.getByText('Processing')).toBeInTheDocument()
+    expect(
+      screen.queryByText('This transfer did not load')
+    ).not.toBeInTheDocument()
+  })
+
+  it('stops asking once the server answers that the transfer is not there', async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true })
+    vi.setSystemTime(new Date('2026-03-01T10:00:10.000Z'))
+    fetchMock.mockImplementation(async () => problem(404, 'NOT_FOUND'))
+    renderView(transfer())
+
+    await act(() => vi.advanceTimersByTimeAsync(POLL_FAST_MS + 100))
+    await waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(1))
+    await act(() => vi.advanceTimersByTimeAsync(POLL_SLOWEST_MS * 3))
+    expect(fetchMock).toHaveBeenCalledTimes(1)
   })
 
   it('does not ask again for a transfer that is already final', async () => {
@@ -179,7 +316,7 @@ describe('TransferStatusView', () => {
         completedAt: '2026-03-01T10:00:30.000Z',
       })
     )
-    await act(() => vi.advanceTimersByTimeAsync(TRANSFER_POLL_MS * 3))
+    await act(() => vi.advanceTimersByTimeAsync(POLL_FAST_MS * 3))
     expect(fetchMock).not.toHaveBeenCalled()
   })
 })

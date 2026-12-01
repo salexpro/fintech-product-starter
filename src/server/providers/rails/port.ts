@@ -21,9 +21,10 @@ export type RailsStatus = (typeof RAILS_STATUSES)[number]
 
 export interface RailsSubmitInput {
   /**
-   * The idempotency key. The app sends the id of the outbox event that
-   * makes the call, so a call repeated after a crash is recognised and
-   * answered with the first result.
+   * The idempotency key. It names the transfer and the step,
+   * `deposit:<transferId>` or `payout:<transferId>` (providerKey), never
+   * the outbox event that makes the call, so a call repeated under any
+   * event is recognised and answered with the first result.
    */
   key: string
   /** The app's own id of the transfer, for the provider's records. */
@@ -47,9 +48,12 @@ export interface RailsTransfer {
   reference: string
   status: RailsStatus
   /**
-   * Why, for a transfer that was returned or failed, as a reason code
-   * in upper snake case. It is stored for staff and never shown to a
-   * customer.
+   * Why, for a transfer that was returned or failed, as the provider
+   * puts it: a code in upper snake case, a bank's own return code such
+   * as `R01-NSF`, or words. The app maps it to a reason code of its
+   * own before it stores anything (reasonFromProvider in
+   * src/domain/transfers/reasons.ts) and keeps these words for staff.
+   * Never shown to a customer.
    */
   reason?: string
 }

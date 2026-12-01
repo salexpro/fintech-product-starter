@@ -1,0 +1,1 @@
+ALTER TABLE "transfers" ADD CONSTRAINT "transfers_parked_from_required_check" CHECK (("transfers"."state" = 'parked') = ("transfers"."parked_from" is not null));

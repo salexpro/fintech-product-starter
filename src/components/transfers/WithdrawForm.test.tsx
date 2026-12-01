@@ -1,6 +1,7 @@
-import { screen, waitFor } from '@testing-library/react'
+import { act, screen, waitFor } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
+import { balancesQueryKey } from '~components/balances/balances-query'
 import { IDEMPOTENCY_KEY_HEADER } from '~lib/api/idempotency'
 import { stepUpStore } from '~lib/auth/step-up-store'
 import { registerStepUpUi, type StepUpOutcome } from '~lib/auth/step-up-ui'
@@ -68,13 +69,24 @@ describe('WithdrawForm', () => {
     expect(screen.getByText(/379\.50/)).toBeInTheDocument()
   })
 
+  it('says the limits of one withdrawal before any is broken', async () => {
+    renderWith(<WithdrawForm onCreated={vi.fn()} />, seededClient())
+    expect(screen.getByLabelText('Amount')).toHaveAccessibleDescription(
+      /From \$1\.00 to \$10,000\.00 per withdrawal\./
+    )
+    await userEvent.click(screen.getByRole('radio', { name: /To an address/ }))
+    expect(screen.getByLabelText('Amount')).toHaveAccessibleDescription(
+      /From 1\.00 ACUSD to 10,000\.00 ACUSD per withdrawal\./
+    )
+  })
+
   it('checks the form first, and asks for no code when it is wrong', async () => {
     renderWith(<WithdrawForm onCreated={vi.fn()} />, seededClient())
     const user = await fillTransfer('10000.01')
     await user.click(submit())
 
     expect(await screen.findByRole('alert')).toHaveTextContent(
-      'The largest withdrawal is 10000.00 USD.'
+      'The largest withdrawal is $10,000.00.'
     )
     expect(prompt).not.toHaveBeenCalled()
     expect(withdrawals()).toEqual([])
@@ -103,6 +115,23 @@ describe('WithdrawForm', () => {
     expect(withdrawals()).toHaveLength(1)
   })
 
+  it('sends one withdrawal for two clicks in one frame', async () => {
+    fetchMock.mockImplementation(async () => created())
+    const onCreated = vi.fn()
+    renderWith(<WithdrawForm onCreated={onCreated} />, seededClient())
+    await fillTransfer('20.00')
+
+    act(() => {
+      submit().click()
+      submit().click()
+    })
+
+    await waitFor(() => expect(onCreated).toHaveBeenCalled())
+    await new Promise((resolve) => setTimeout(resolve, 50))
+    expect(prompt).toHaveBeenCalledTimes(1)
+    expect(withdrawals()).toHaveLength(1)
+  })
+
   it('sends nothing when the person closes the prompt', async () => {
     prompt.mockImplementation(async () => ({ status: 'cancelled' }))
     const onCreated = vi.fn()
@@ -115,6 +144,8 @@ describe('WithdrawForm', () => {
     await waitFor(() => expect(submit()).not.toHaveAttribute('aria-busy'))
     expect(withdrawals()).toEqual([])
     expect(onCreated).not.toHaveBeenCalled()
+    // Not lost to the page: back on the button that opened the prompt
+    await waitFor(() => expect(submit()).toHaveFocus())
   })
 
   it('asks again when the server still wants a code, and resends the same request', async () => {
@@ -139,21 +170,49 @@ describe('WithdrawForm', () => {
     )
   })
 
-  it('says so when the money is not there, and shows no success', async () => {
+  it('checks the amount against what is available before asking for a code', async () => {
+    renderWith(
+      <WithdrawForm onCreated={vi.fn()} />,
+      seededClient({ available: '50.00' })
+    )
+    const user = await fillTransfer('60.00')
+    await user.click(submit())
+
+    expect(await screen.findByRole('alert')).toHaveTextContent(
+      'You have $50.00 available.'
+    )
+    expect(screen.getByLabelText('Amount')).toHaveAccessibleDescription(
+      /You have \$50\.00 available\./
+    )
+    expect(prompt).not.toHaveBeenCalled()
+    expect(withdrawals()).toEqual([])
+  })
+
+  it('shows a refusal for lack of money under the amount, and shows no success', async () => {
+    // The balances on the page were out of date: the server knows better
     fetchMock.mockImplementation(async () =>
       problem(409, 'INSUFFICIENT_FUNDS', {
-        detail: 'You do not have 600.00 USD available.',
+        detail: 'You do not have $600.00 available.',
       })
     )
     const onCreated = vi.fn()
-    renderWith(<WithdrawForm onCreated={onCreated} />, seededClient())
+    const client = seededClient({ available: '700.00' })
+    const invalidate = vi.spyOn(client, 'invalidateQueries')
+    renderWith(<WithdrawForm onCreated={onCreated} />, client)
 
     const user = await fillTransfer('600.00')
     await user.click(submit())
 
     expect(await screen.findByRole('alert')).toHaveTextContent(
-      'You do not have 600.00 USD available.'
+      'You do not have $600.00 available.'
     )
+    // The balance changed under the page: it is read again, so the form
+    // checks the next try against what is there now
+    expect(invalidate).toHaveBeenCalledWith({ queryKey: balancesQueryKey })
+    expect(screen.getByLabelText('Amount')).toHaveAccessibleDescription(
+      /You do not have \$600\.00 available\./
+    )
+    await waitFor(() => expect(screen.getByLabelText('Amount')).toHaveFocus())
     expect(onCreated).not.toHaveBeenCalled()
   })
 
@@ -229,6 +288,30 @@ describe('WithdrawForm, to an address', () => {
     })
   })
 
+  it('forgets an address that leaves the list, and asks for no code', async () => {
+    const client = seededClient()
+    seedDestinations(client, [destination()])
+    renderWith(<WithdrawForm onCreated={vi.fn()} />, client)
+    const user = userEvent.setup()
+    await user.click(screen.getByRole('radio', { name: /To an address/ }))
+    await user.type(screen.getByLabelText('Amount'), '25')
+    await user.click(screen.getByRole('combobox'))
+    await user.click(
+      await screen.findByRole('option', { name: /My wallet, 0x5e5e/ })
+    )
+
+    // Removed meanwhile, in the card under the form or another tab
+    act(() => seedDestinations(client, []))
+    await user.click(submit())
+
+    expect(await screen.findByRole('alert')).toHaveTextContent(
+      'Choose an address.'
+    )
+    expect(screen.getByRole('combobox')).not.toHaveTextContent(/My wallet/)
+    expect(prompt).not.toHaveBeenCalled()
+    expect(withdrawals()).toEqual([])
+  })
+
   it('lists an address in its cool-off, and does not let it be picked', async () => {
     renderChain()
     const user = userEvent.setup()
@@ -250,7 +333,7 @@ describe('WithdrawForm, to an address', () => {
     expect(await screen.findAllByRole('alert')).toEqual(
       expect.arrayContaining([
         expect.objectContaining({
-          textContent: 'The smallest withdrawal is 1.000000 ACUSD.',
+          textContent: 'The smallest withdrawal is 1.00 ACUSD.',
         }),
       ])
     )

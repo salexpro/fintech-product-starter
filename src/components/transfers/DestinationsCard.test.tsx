@@ -9,7 +9,9 @@ import { registerStepUpUi, type StepUpOutcome } from '~lib/auth/step-up-ui'
 import { DestinationsCard } from './DestinationsCard'
 import {
   address,
+  announced,
   destination,
+  everyAction,
   json,
   renderWith,
   seedDestinations,
@@ -45,8 +47,11 @@ const writes = () =>
     .map(([input]) => input as Request)
     .filter((request) => request.method !== 'GET')
 
-function renderCard(list = [destination()], coolOffHours = 24) {
-  const client = seededClient()
+function renderCard(
+  list = [destination()],
+  coolOffHours = 24,
+  client = seededClient()
+) {
   seedDestinations(client, list, coolOffHours)
   renderWith(<DestinationsCard />, client)
 }
@@ -64,7 +69,8 @@ describe('DestinationsCard', () => {
     ])
     const items = screen.getAllByRole('listitem')
     expect(within(items[0]).getByText('Ready')).toBeInTheDocument()
-    expect(within(items[0]).getByText('0x5e5e...5e5e')).toBeInTheDocument()
+    // The whole address, not only a short form behind a hover title
+    expect(within(items[0]).getByText(address)).toBeVisible()
     expect(within(items[1]).getByText(/^From Mar 2, 2026/)).toBeInTheDocument()
     expect(
       screen.getByText(/A new address can be used 24 hours after you add it/)
@@ -113,6 +119,26 @@ describe('DestinationsCard', () => {
     )
   })
 
+  it('keeps adding an address closed, with the reason, for a customer who may not withdraw', async () => {
+    renderCard(
+      [],
+      24,
+      seededClient({
+        capabilities: {
+          ...everyAction({ allowed: true }),
+          withdraw: { allowed: false, reason: 'IDENTITY_NOT_VERIFIED' },
+        },
+      })
+    )
+    const add = screen.getByRole('button', { name: /Add address/ })
+    expect(add).toBeDisabled()
+    expect(screen.getByRole('note')).toHaveTextContent(/identity/i)
+
+    await userEvent.click(add)
+    expect(prompt).not.toHaveBeenCalled()
+    expect(writes()).toEqual([])
+  })
+
   it('removes an address with a key, and asks for no code', async () => {
     fetchMock.mockImplementation(async (input) =>
       (input as Request).method === 'DELETE'
@@ -127,6 +153,14 @@ describe('DestinationsCard', () => {
     )
 
     await waitFor(() => expect(writes()).toHaveLength(1))
+    // The button it was on is gone: focus goes to the list's heading,
+    // and the removal is said out loud
+    await waitFor(() =>
+      expect(
+        screen.getByRole('heading', { name: 'Your addresses' })
+      ).toHaveFocus()
+    )
+    expect(announced()).toBe('My wallet was removed from your addresses.')
     const [request] = writes()
     expect(request.method).toBe('DELETE')
     expect(new URL(request.url).pathname).toBe(

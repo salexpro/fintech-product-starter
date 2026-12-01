@@ -30,6 +30,12 @@ describe('the words for each move', () => {
     expect(move('deposit', 'parked', 'STATUS_CHECKS_EXHAUSTED')).toBeNull()
   })
 
+  it('do not show a step again when a person resumes a parked transfer', () => {
+    expect(move('deposit', 'submitted', TRANSFER_REASONS.resumed)).toBeNull()
+    expect(move('deposit', 'settled', TRANSFER_REASONS.resumed)).toBeNull()
+    expect(move('withdrawal', 'submitted', TRANSFER_REASONS.resumed)).toBeNull()
+  })
+
   it('say a held withdrawal is in review, and nothing about why', () => {
     expect(move('withdrawal', 'held', 'SCREENING_AMOUNT_LIMIT')).toEqual({
       state: 'in_review',

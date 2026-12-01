@@ -24,6 +24,8 @@ stateDiagram-v2
     pending --> settled: the money arrived
     submitted --> returned: sent back before it settled
     pending --> returned
+    submitted --> failed: the bank reports it failed
+    pending --> failed
     settled --> returned: sent back after it settled
     settled --> parked: sent back, and the money was spent
     created --> parked: the retry lane ran out
@@ -38,17 +40,47 @@ stateDiagram-v2
 | `pending`   | The bank says the money is on its way               | As before                               |
 | `settled`   | The money arrived and can be spent                  | `deposit.settled`: pending to available |
 | `returned`  | The bank sent it back. An end                       | Both journals reverted                  |
-| `failed`    | The bank refused it. An end                         | Whatever was posted is reverted         |
+| `failed`    | The bank refused it or reported it failed. An end   | Whatever was posted is reverted         |
 | `parked`    | Background work stopped. A person decides what next | Left as it was                          |
 
 `settled` is not an end. A bank can still send a deposit back after it
-arrived, so the app keeps asking for five minutes after the settlement
-(`RETURN_WATCH_SECONDS`). Then it stops asking, and the transfer stays
-settled.
+arrived, days or weeks later, so the app keeps asking until the return
+window has passed. See [the return window](#the-return-window).
 
-Nothing in this version moves a transfer out of `parked`. The staff
-actions on parked transfers come next, and the row carries a `version`
-for them already.
+### Leaving `parked`
+
+Only a person moves a transfer out of `parked`, through
+`unparkTransfer` in `src/server/transfers/moves.ts`. The screens for
+staff come next, and the row carries a `version` for them already. A
+parked transfer remembers the state it was parked from in
+`parked_from`, and may go only:
+
+- **back to that state**, to carry on where it stopped. Never further
+  on: a withdrawal parked before screening is never sent to the payout.
+  The count of status checks starts again, so a deposit parked when its
+  checks ran out is not parked again at once, and its new checks are
+  keyed apart from the old ones.
+- **on to an end** the person knows of from outside: `settled` where
+  the provider had the transfer, such as a payout the bank made after
+  all, or `failed` and `returned`, which undo what was posted.
+
+| Parked from | May go to                                            |
+| ----------- | ---------------------------------------------------- |
+| `created`   | `created`, `failed`                                  |
+| `submitted` | `submitted`, `settled`, `returned`, `failed`         |
+| `pending`   | `pending`, `settled`, `returned`, `failed`           |
+| `settled`   | `settled`, `returned` (a late return not yet booked) |
+
+Each such move is recorded with the person as its actor and writes an
+audit row, `transfers.transfer.unparked`, at high severity. A move back
+is recorded as `RESUMED`, and the timeline does not show the step a
+second time.
+
+A transfer sent back to a hand-over, `created`, gets that step's event
+anew, under a key of the new round, and the bank is asked again under
+the idempotency key of the step, `deposit:<transferId>`. A bank that
+took the deposit the first time answers with that same record, so
+nothing is pulled in twice.
 
 ## The request
 
@@ -83,10 +115,13 @@ Each step runs in an outbox handler, under the transfer's row lock.
 A handler returns quietly when the transfer has already moved past its
 step, since an event can be delivered again.
 
-- **`transfer.created`** hands the deposit to the bank with the event
-  id as the idempotency key, moves it to `submitted` and posts
-  `deposit.initiated`, in one transaction. A refusal that will not
-  change fails the transfer.
+- **`transfer.created`** hands the deposit to the bank, moves it to
+  `submitted` and posts `deposit.initiated`, in one transaction. A
+  refusal that will not change fails the transfer. The idempotency key
+  names the transfer and the step, `deposit:<transferId>`
+  (`providerKey`), and never the event: a retry, a requeue or a resume
+  under a fresh event reaches the bank's same record, and the bank
+  acts once.
 - **The status sweeper** (`transfers.status_checks`) finds transfers
   whose `next_attempt_at` is due, with `FOR UPDATE SKIP LOCKED`. For each
   it counts the check, pushes the time forward and appends
@@ -105,12 +140,58 @@ A return reverts what the ledger holds for the transfer, last journal
 first, in one savepoint. What was posted is read from the ledger, not
 guessed from the state.
 
+The bank's reason is mapped to a code the app knows before it is
+stored, `RETURNED_BY_BANK` unless it is one of the app's own, and the
+bank's words go in the `detail` of the move for staff
+([rails](../providers/rails.md#the-port)). A bank's own return code,
+such as `R01-NSF`, never stops the return from being booked.
+
 A return after settlement takes money out of the customer's available
 balance. If the customer has spent it, the ledger refuses: a customer
 balance never goes below zero. Then the transfer is parked with the
 reason `LATE_RETURN_UNCOVERED`, the ledger stays as it was, and an audit
 row at `high` severity tells staff. The app never forces a negative
 balance. The customer sees the deposit as in review.
+
+## The return window
+
+A real bank can send a payment back long after it settled: for a closed
+account, a payment the account holder disputes, or one they never
+allowed. With no callback in this phase, the only way to learn of a
+return is to ask. So the status sweeper keeps asking about a settled
+bank transfer until its return window has passed:
+
+- every 30 seconds for the first five minutes, for the person who is
+  watching,
+- then hourly for the rest of the first day,
+- then daily until the window ends, with the last check right at its
+  end (`nextReturnCheckAt`).
+
+The window is a setting of the rail, `BANK_RETURN_WINDOW_HOURS`. Unset,
+it is 60 days (1440 hours), which fits a real bank, and one hour with
+the mock bank, whose late returns come within a minute. That is the
+demo's setting. Zero stops the watch at settlement. A send on chain has
+no window: once the network confirms it, it is final.
+
+The sweeper applies the end of the window itself. At or after the end,
+the check it queues is the last one, and nothing is asked after it. A
+check the bank could not answer, even on the outbox's last attempt,
+does not count: the watch goes on until a check is answered after the
+window closed. So a return the bank sends within the window is always
+booked, or parked when the customer has spent the money. While a dead
+event holds the watch back, the transfer is counted as stuck (see the
+retry lane below).
+
+A return within the window takes the amount back out of the customer's
+available balance. If they spent it, the ledger refuses and the
+transfer is parked (above). A product can avoid that case by holding
+deposited money from withdrawal until the window has passed, and
+letting it be spent inside the platform meanwhile. The starter does not
+do that by default: with a window of 60 days it would keep a new
+customer's first deposit out of reach for two months, and which money
+to hold, for how long and for whom is a decision about risk that each
+product makes for itself. The parked late return is the place where
+such a rule would show its worth.
 
 ## The retry lane
 
@@ -127,12 +208,14 @@ keep a customer waiting with no one watching. The lane has three exits:
 3. **After 40 status checks without an answer** the transfer is parked
    with `STATUS_CHECKS_EXHAUSTED`.
 
-Under those, a transfer still under way whose event died for any other
-reason stays where it is. The status sweeper leaves a transfer alone
-while an event of it is unfinished, and counts one held back by a dead
-event as `stuck` in the run's result, so the tick and the runbook show
-it. Once a person requeues the event, the transfer goes on from where
-it stopped
+Under those, a transfer whose event died for any other reason stays
+where it is. The status sweeper leaves a transfer alone while an event
+of it is unfinished, and counts one held back by a dead event as
+`stuck` in the run's result, so the tick and the runbook show it. That
+holds for a transfer still under way, and for a settled one still
+watched for a return: its checks stop with the dead event, so it is
+counted until the event is requeued. Once a person requeues the event,
+the transfer goes on from where it stopped
 ([runbook](../runbooks/stuck-background-work.md)).
 
 Nothing is undone when a transfer is parked. The bank may still act on
@@ -153,18 +236,35 @@ short list, from `displayStateOf`:
 | `in_review`  | `parked` after a late return the customer could not cover   |
 
 A returned or failed transfer carries a public `failureCode`:
-`RETURNED`, `DECLINED` when the bank said no, or `NOT_COMPLETED`. The
+`RETURNED`, `RETURNED_LATE` for a deposit the bank took back after it
+had arrived, `DECLINED` when the bank said no, `ADDRESS_REMOVED` for
+a send whose address the customer removed before it went out (see the
+withdrawal flow), or `NOT_COMPLETED`. The
 screen turns it into a title, a message that says first what happened
-to the money, and what to do next (`failureCopyFor`). The stored reason
-code stays on the server.
+to the money, and what to do next (`failureCopyFor`). A return before
+the money arrived added nothing to the balance. A late return took the
+amount back out of it, and says so: the row keeps `settled_at` after a
+return for this. The stored reason code stays on the server.
 
 The timeline comes from the transitions log through `toTimeline`. A
 move the customer should not read, such as a hand-over or a parked
 transfer in the lane, is left out.
 
-`/app/transfers/{id}` asks again every two seconds until the transfer
-is final, and each ask also starts a short run of background work. Once
-it is final the page stops asking and reads the balances again.
+`/app/transfers/{id}` asks again until the transfer is final, and each
+ask also starts a short run of background work. It asks every two
+seconds for the first minute after the last step, then every 30 seconds,
+and from ten minutes on once a minute, so a transfer in review for days
+costs little; coming back to the tab asks at once (`pollInterval`). A
+4xx answer stops the asking. A check that fails leaves the transfer on
+screen with a line that says so. Once it is final the page stops asking
+and reads the balances again. `/app/transfers` asks again for its first
+page only, while a transfer on it is under way.
+
+A completed deposit can still be sent back while its return window
+lasts, and only a run of background work books the return. So reading
+the transfer, or a page of the list that shows it, still starts a short
+run while the window lasts. Locally, with no scheduler calling the
+tick, opening the transfer is what brings a late return in.
 
 ## Trying it
 

@@ -218,6 +218,41 @@
       "when": 1796084299059,
       "tag": "0030_orders_fill_amount_zero",
       "breakpoints": true
+    },
+    {
+      "idx": 31,
+      "version": "7",
+      "when": 1796085739423,
+      "tag": "0031_transfers_parked_from",
+      "breakpoints": true
+    },
+    {
+      "idx": 32,
+      "version": "7",
+      "when": 1796085739969,
+      "tag": "0032_transfers_parked_from_backfill",
+      "breakpoints": true
+    },
+    {
+      "idx": 33,
+      "version": "7",
+      "when": 1796085740575,
+      "tag": "0033_transfers_parked_from_required",
+      "breakpoints": true
+    },
+    {
+      "idx": 34,
+      "version": "7",
+      "when": 1796085741178,
+      "tag": "0034_transfers_settled_at",
+      "breakpoints": true
+    },
+    {
+      "idx": 35,
+      "version": "7",
+      "when": 1796085741716,
+      "tag": "0035_transfers_settled_at_backfill",
+      "breakpoints": true
     }
   ]
 }

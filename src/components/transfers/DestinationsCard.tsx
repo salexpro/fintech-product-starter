@@ -2,7 +2,7 @@
 
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { Wallet } from 'lucide-react'
-import { useState, useSyncExternalStore } from 'react'
+import { useId, useRef, useState, useSyncExternalStore } from 'react'
 
 import {
   Badge,
@@ -14,11 +14,14 @@ import {
   ContentState,
   Field,
   Input,
+  firstInvalidField,
   Skeleton,
   StepUpButton,
+  useAnnounce,
+  useFocusAfter,
 } from '@acme/ui'
+import { ActionGate } from '~components/auth/ActionGate'
 import { useMe } from '~components/auth/use-me'
-import { shortAddress } from '~domain/transfers/destinations'
 import { api } from '~lib/api/client'
 import { errorMessage } from '~lib/api/errors'
 import {
@@ -52,7 +55,14 @@ function waitingTime(hours: number): string {
 }
 
 /** One address on the list, with a way to take it off. */
-function DestinationRow({ destination }: { destination: ApiDestination }) {
+function DestinationRow({
+  destination,
+  onRemoved,
+}: {
+  destination: ApiDestination
+  /** Called once the server has removed it, before the list reloads. */
+  onRemoved: (destination: ApiDestination) => void
+}) {
   const queryClient = useQueryClient()
   const [keys] = useState(() => createIdempotencyKeys<{ id: string }>())
   const remove = useMutation({
@@ -67,10 +77,12 @@ function DestinationRow({ destination }: { destination: ApiDestination }) {
         )
         return bodyOf(data)
       }),
-    onSuccess: () =>
-      queryClient.invalidateQueries({
+    onSuccess: async () => {
+      onRemoved(destination)
+      await queryClient.invalidateQueries({
         queryKey: destinationsQueryOptions.queryKey,
-      }),
+      })
+    },
   })
 
   return (
@@ -79,11 +91,9 @@ function DestinationRow({ destination }: { destination: ApiDestination }) {
         <span className="text-body-sm font-medium text-fg">
           {destination.label}
         </span>
-        <span
-          className="font-mono text-caption text-fg-muted"
-          title={destination.address}
-        >
-          {shortAddress(destination.address)}
+        {/* The whole address, so a person can check every character */}
+        <span className="font-mono text-caption [overflow-wrap:anywhere] text-fg-muted">
+          {destination.address}
         </span>
       </span>
       <span className="flex flex-wrap items-center gap-3">
@@ -115,7 +125,12 @@ function DestinationRow({ destination }: { destination: ApiDestination }) {
   )
 }
 
-/** The form that adds an address, behind step-up. */
+/**
+ * The form that adds an address, behind step-up. It sits behind the
+ * same capability as a withdrawal, since an address is only of use for
+ * one: a customer who may not withdraw sees the reason, and is not sent
+ * into the prompt for a request the server would refuse.
+ */
 function AddDestination() {
   const queryClient = useQueryClient()
   const me = useMe()
@@ -124,6 +139,9 @@ function AddDestination() {
   )
   const [label, setLabel] = useState('')
   const [address, setAddress] = useState('')
+  const formRef = useRef<HTMLFormElement>(null)
+  const focusAfter = useFocusAfter()
+  const announce = useAnnounce()
 
   useSyncExternalStore(
     stepUpStore.subscribe,
@@ -143,9 +161,12 @@ function AddDestination() {
         })
         return bodyOf(data)
       }),
-    onSuccess: async () => {
+    onSuccess: async ({ destination }) => {
       setLabel('')
       setAddress('')
+      announce(`${destination.label} was added to your addresses.`)
+      // Ready for another, from the first field
+      focusAfter(() => formRef.current?.querySelector<HTMLElement>('input'))
       await queryClient.invalidateQueries({
         queryKey: destinationsQueryOptions.queryKey,
       })
@@ -155,71 +176,86 @@ function AddDestination() {
 
   return (
     <form
+      ref={formRef}
       noValidate
       className="flex flex-col gap-4 border-t border-border px-6 py-5"
       onSubmit={(event) => {
         event.preventDefault()
         if (busy) return
-        void form.submit({ label, address })
+        void form.submit({ label, address }).then((added) => {
+          if (added !== undefined) return
+          // A field to fix, a refusal, or a closed prompt
+          focusAfter(
+            () =>
+              firstInvalidField(formRef.current) ??
+              formRef.current?.querySelector<HTMLElement>(
+                'button[type="submit"]'
+              )
+          )
+        })
       }}
     >
-      <div className="grid gap-4 sm:grid-cols-[minmax(0,1fr)_minmax(0,2fr)]">
-        <Field
-          label="Name"
-          error={
-            form.fieldErrors.label ? (
-              <span role="alert">{form.fieldErrors.label}</span>
-            ) : undefined
-          }
-        >
-          <Input
-            value={label}
-            onChange={(event) => {
-              setLabel(event.target.value)
-              if (form.status === 'idle') form.reset()
-            }}
-            placeholder="My wallet"
-            maxLength={40}
-            disabled={busy}
-          />
-        </Field>
-        <Field
-          label="Address"
-          error={
-            form.fieldErrors.address ? (
-              <span role="alert">{form.fieldErrors.address}</span>
-            ) : undefined
-          }
-        >
-          <Input
-            value={address}
-            onChange={(event) => {
-              setAddress(event.target.value)
-              if (form.status === 'idle') form.reset()
-            }}
-            placeholder="0x..."
-            spellCheck={false}
-            autoComplete="off"
-            className="font-mono"
-            disabled={busy}
-          />
-        </Field>
-      </div>
-      {form.formError && (
-        <p role="alert" className="text-body-sm text-danger-100">
-          {form.formError}
-        </p>
-      )}
-      <StepUpButton
-        type="submit"
-        variant="outline"
-        className="self-start"
-        verified={stepUpStore.has(scope)}
-        verifying={form.status === 'verifying'}
-        loading={form.status === 'submitting'}
-      >
-        Add address
-      </StepUpButton>
+      <ActionGate action="withdraw">
+        <div className="flex flex-col gap-4">
+          <div className="grid gap-4 sm:grid-cols-[minmax(0,1fr)_minmax(0,2fr)]">
+            <Field
+              label="Name"
+              error={
+                form.fieldErrors.label ? (
+                  <span role="alert">{form.fieldErrors.label}</span>
+                ) : undefined
+              }
+            >
+              <Input
+                value={label}
+                onChange={(event) => {
+                  setLabel(event.target.value)
+                  if (form.status === 'idle') form.reset()
+                }}
+                placeholder="My wallet"
+                maxLength={40}
+                disabled={busy}
+              />
+            </Field>
+            <Field
+              label="Address"
+              error={
+                form.fieldErrors.address ? (
+                  <span role="alert">{form.fieldErrors.address}</span>
+                ) : undefined
+              }
+            >
+              <Input
+                value={address}
+                onChange={(event) => {
+                  setAddress(event.target.value)
+                  if (form.status === 'idle') form.reset()
+                }}
+                placeholder="0x..."
+                spellCheck={false}
+                autoComplete="off"
+                className="font-mono"
+                disabled={busy}
+              />
+            </Field>
+          </div>
+          {form.formError && (
+            <p role="alert" className="text-body-sm text-danger-100">
+              {form.formError}
+            </p>
+          )}
+          <StepUpButton
+            type="submit"
+            variant="outline"
+            className="self-start"
+            verified={stepUpStore.has(scope)}
+            verifying={form.status === 'verifying'}
+            loading={form.status === 'submitting'}
+          >
+            Add address
+          </StepUpButton>
+        </div>
+      </ActionGate>
     </form>
   )
 }
@@ -232,11 +268,28 @@ function AddDestination() {
 export function DestinationsCard() {
   const destinations = useQuery(destinationsQueryOptions)
   const list = destinations.data?.destinations ?? []
+  const headingId = useId()
+  const focusAfter = useFocusAfter()
+  const announce = useAnnounce()
+
+  // The Remove button that had focus goes with its row: focus moves to
+  // the heading of the list, and the removal is said out loud
+  const onRemoved = (destination: ApiDestination) => {
+    announce(`${destination.label} was removed from your addresses.`)
+    focusAfter(() => document.getElementById(headingId))
+  }
 
   return (
     <Card padding="none" className="overflow-hidden">
       <CardHeader className="p-6 pb-4">
-        <CardTitle as="h2">Your addresses</CardTitle>
+        <CardTitle
+          as="h2"
+          id={headingId}
+          tabIndex={-1}
+          className="outline-none"
+        >
+          Your addresses
+        </CardTitle>
         <CardDescription>
           Where you can send ACUSD.{' '}
           {destinations.data
@@ -277,7 +330,11 @@ export function DestinationsCard() {
       >
         <ul className="flex flex-col">
           {list.map((destination) => (
-            <DestinationRow key={destination.id} destination={destination} />
+            <DestinationRow
+              key={destination.id}
+              destination={destination}
+              onRemoved={onRemoved}
+            />
           ))}
         </ul>
       </ContentState>

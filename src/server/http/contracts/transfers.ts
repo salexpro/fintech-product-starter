@@ -99,7 +99,7 @@ const transferSchema = z
     }),
     failureCode: z.enum(TRANSFER_FAILURE_CODES).nullable().meta({
       description:
-        'Why a transfer was returned or failed, as far as the customer is told. Null for any other state. `NOT_COMPLETED` says only that it did not happen.',
+        'Why a transfer was returned or failed, as far as the customer is told. Null for any other state. `RETURNED_LATE` is a deposit the bank took back after it had arrived, so the amount left the balance again. `ADDRESS_REMOVED` is a send stopped because the customer removed its address before it went out. `NOT_COMPLETED` says only that it did not happen.',
     }),
     fundingSource: fundingSourceSchema.nullable().meta({
       description: 'The linked bank account of a bank transfer.',
@@ -262,7 +262,7 @@ export const getTransferContract = defineContract({
   path: '/api/v1/transfers/{transferId}',
   summary: 'One transfer, with its timeline',
   description:
-    'The transfer and the steps it has taken so far, in words for the customer. While the transfer is under way, asking also starts a short run of background work, so a customer who is watching keeps it moving.',
+    'The transfer and the steps it has taken so far, in words for the customer. While the transfer is under way, or a completed bank transfer can still be sent back, asking also starts a short run of background work, so a customer who is watching sees the next step.',
   tag: 'Transfers',
   auth: 'session',
   permission: null,
@@ -363,7 +363,7 @@ export const removeDestinationContract = defineContract({
   path: '/api/v1/destinations/{destinationId}',
   summary: 'Take an address off the list',
   description:
-    'No new withdrawal can go to it. One already under way still goes. Removing an address that is gone already changes nothing.',
+    'No new withdrawal can go to it. A withdrawal to it that has not been sent yet is stopped, and its amount is available again. One already handed to the network still goes. Removing an address that is gone already changes nothing.',
   tag: 'Transfers',
   auth: 'session',
   permission: null,

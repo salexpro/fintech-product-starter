@@ -1,14 +1,27 @@
 import 'server-only'
 
-import { and, asc, count, eq, inArray, lte, sql } from 'drizzle-orm'
+import {
+  and,
+  asc,
+  count,
+  eq,
+  inArray,
+  isNotNull,
+  lte,
+  or,
+  sql,
+} from 'drizzle-orm'
 
 import { statusDueEvent } from '~domain/transfers/events'
 import {
-  RETURN_WATCH_INTERVAL_SECONDS,
+  nextReturnCheckAt,
   statusCheckDelaySeconds,
 } from '~domain/transfers/schedule'
 import { IN_FLIGHT_STATES } from '~domain/transfers/states'
-import { TRANSFER_AGGREGATE } from '~domain/transfers/transfer'
+import {
+  TRANSFER_AGGREGATE,
+  type TransferRail,
+} from '~domain/transfers/transfer'
 import { withTx, type Db, type Executor } from '~server/db/client'
 import { outboxEvents, transfers } from '~server/db/schema'
 import { append } from '~server/outbox/append'
@@ -17,8 +30,38 @@ import type { Sweeper, SweeperRegistry } from '~server/work/sweepers'
 import { noUnfinishedEvent } from '~server/work/unfinished'
 
 import { secondsAfter } from './moves'
+import { returnWindowSeconds } from './return-window'
 
 const BATCH = 20
+
+/**
+ * When to ask about a transfer after the check this sweep queues, or
+ * null when this check is the last.
+ *
+ * One still under way is asked about quickly at first and then less
+ * often. A settled one is only watched for a return, until its return
+ * window closes. The sweeper applies that end itself: at or after it,
+ * the check it queues is the last, and it never depends on a handler
+ * running to stop the watch.
+ */
+function nextCheckAt(
+  row: {
+    state: string
+    rail: TransferRail
+    completedAt: Date | null
+  },
+  attempt: number,
+  now: Date
+): Date | null {
+  if (row.state !== 'settled') {
+    return secondsAfter(now, statusCheckDelaySeconds(attempt))
+  }
+  return nextReturnCheckAt({
+    settledAt: row.completedAt ?? now,
+    now,
+    windowSeconds: returnWindowSeconds(row.rail),
+  })
+}
 
 /**
  * Finds the transfers whose next status check is due and queues the
@@ -38,9 +81,10 @@ const BATCH = 20
  *
  * A transfer with an outbox event that is not done yet is left alone
  * (noUnfinishedEvent): its next check would only queue behind that
- * event. One still under way whose event is dead waits for a person to
- * requeue the event, and is counted in `stuck` until then. Nothing of
- * it is changed here.
+ * event. This holds for a settled transfer watched for a return as for
+ * one still under way. Either one whose event is dead waits for a
+ * person to requeue the event, and is counted in `stuck` until then
+ * (stuckTransfers). Nothing of it is changed here.
  */
 export const transferStatusSweeper: Sweeper = {
   name: 'transfers.status_checks',
@@ -54,7 +98,10 @@ export const transferStatusSweeper: Sweeper = {
           .select({
             id: transfers.id,
             state: transfers.state,
+            rail: transfers.rail,
             attempt: transfers.attempt,
+            resumes: transfers.resumes,
+            completedAt: transfers.completedAt,
           })
           .from(transfers)
           .where(
@@ -69,18 +116,11 @@ export const transferStatusSweeper: Sweeper = {
 
         for (const row of due) {
           const attempt = row.attempt + 1
-          // A settled transfer is only watched for a late return, at a
-          // steady pace. One still under way is asked about quickly at
-          // first and then less often.
-          const wait =
-            row.state === 'settled'
-              ? RETURN_WATCH_INTERVAL_SECONDS
-              : statusCheckDelaySeconds(attempt)
           await tx
             .update(transfers)
-            .set({ attempt, nextAttemptAt: secondsAfter(now, wait) })
+            .set({ attempt, nextAttemptAt: nextCheckAt(row, attempt, now) })
             .where(eq(transfers.id, row.id))
-          await append(tx, statusDueEvent(row.id, attempt))
+          await append(tx, statusDueEvent(row.id, attempt, row.resumes))
         }
         return due.length
       })
@@ -93,9 +133,17 @@ export const transferStatusSweeper: Sweeper = {
 }
 
 /**
- * The transfers still under way that a dead outbox event holds back.
- * Nothing moves them until a person requeues that event (see the
- * runbook on stuck background work), so the run counts them as stuck.
+ * The transfers that a dead outbox event holds back. Nothing moves them
+ * until a person requeues that event (see the runbook on stuck
+ * background work), so the run counts them as stuck:
+ *
+ * - one still under way, which background work would move on by itself,
+ * - a held withdrawal, whose decision is an outbox event. Behind a dead
+ *   one it stays in review with its money locked, and nothing times
+ *   out.
+ * - a settled bank transfer still watched for a return. Its checks
+ *   stop with the dead event, and a return the bank sends meanwhile
+ *   would not be booked.
  */
 export async function stuckTransfers(db: Executor): Promise<number> {
   const [row] = await db
@@ -103,7 +151,13 @@ export async function stuckTransfers(db: Executor): Promise<number> {
     .from(transfers)
     .where(
       and(
-        inArray(transfers.state, [...IN_FLIGHT_STATES]),
+        or(
+          inArray(transfers.state, [...IN_FLIGHT_STATES, 'held']),
+          and(
+            eq(transfers.state, 'settled'),
+            isNotNull(transfers.nextAttemptAt)
+          )
+        ),
         sql`exists (
           select 1 from ${outboxEvents}
            where ${outboxEvents.aggregateType} = ${TRANSFER_AGGREGATE}

@@ -31,7 +31,7 @@ export default async function WithdrawPage() {
         <>
           <Card className="flex flex-col gap-6">
             <WithdrawForm />
-            <DemoMoneyNote />
+            <DemoMoneyNote sendsToAddresses />
           </Card>
           <DestinationsCard />
         </>
