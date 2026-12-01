@@ -1,16 +1,22 @@
-# Moving the ledger to TigerBeetle
+# Choosing TigerBeetle for the ledger
 
-This guide is for a team that has grown out of the Postgres ledger, or
-knows from the start that it will. [ADR 0013](adr/0013-ledger-store.md)
-says when to make the move and why this starter does not make it by
-default. [docs/ledger.md](ledger.md) describes the ledger as it is.
+Which database holds the ledger is chosen once, when the app starts,
+and the choice holds for every flow. Postgres is the default.
+[ADR 0013](adr/0013-ledger-store.md) says how to choose, and
+[docs/ledger.md](ledger.md) describes the Postgres ledger.
+
+This guide is for a team that chooses TigerBeetle: what the choice
+means for the design, what TigerBeetle needs to run, and what changes in
+this code. A team that moves a live Postgres ledger later needs all of
+it, plus a one-time import of the history, in order. That is the costly
+path, which is why the choice belongs at the start.
 
 ## One ledger, two databases
 
-The ledger lives in one place or the other, never in both. With
-TigerBeetle, the tables `ledger_accounts`, `ledger_journals`,
-`ledger_entries` and `ledger_balances` go away, and balances are read
-from TigerBeetle alone.
+The ledger lives in one place or the other, never in both, and no flow
+uses a different store from the others. With TigerBeetle, the tables
+`ledger_accounts`, `ledger_journals`, `ledger_entries` and
+`ledger_balances` go away, and balances are read from TigerBeetle alone.
 
 The app still needs Postgres for everything TigerBeetle cannot hold.
 TigerBeetle stores accounts and transfers made of integers, and nothing
@@ -98,9 +104,10 @@ against the version you use.
 
 ## Keeping Postgres and TigerBeetle consistent
 
-Today one Postgres transaction holds the record, its journals, the
-transition, the audit row and the outbox event. With TigerBeetle the
-ledger write is in another system, so the design changes in seven ways.
+With the Postgres store, one transaction holds the record, its
+journals, the transition, the audit row and the outbox event. With
+TigerBeetle the ledger write is in another system, so the design
+changes in seven ways.
 
 - **Ids chosen with the intent.** Every transfer id is chosen before the
   first attempt and stored in Postgres with the record or the step it
@@ -209,14 +216,24 @@ The new failure cases, and what handles each:
 
 ## What changes in this code
 
+A later milestone makes the store a setting, `LEDGER_STORE`, chosen when
+the app starts ([ADR 0013](adr/0013-ledger-store.md)). Until it lands,
+the starter ships the Postgres ledger only, and these are the changes a
+team that chooses TigerBeetle makes.
+
+- **The setting.** `LEDGER_STORE` is `postgres` (the default) or
+  `tigerbeetle`. The app records the chosen store in the database the
+  first time it starts, and refuses to start if the setting later
+  disagrees, so the store cannot change under a running app.
 - **`src/server/ledger`.** A ledger port with two adapters. The Postgres
-  adapter is today's `post`, balances and `health()`. The TigerBeetle
-  adapter creates accounts, maps journals to chains, reads balances,
-  and reconciles.
+  adapter is today's `post`, balances and `health()`, and keeps writing
+  inside the caller's transaction. The TigerBeetle adapter creates
+  accounts, maps journals to chains, reads balances, and reconciles.
 - **`src/domain/ledger`.** Registries from kind and bucket to code, and a
   check that a journal pairs up. The templates already do.
-- **The flows.** Every `post()` call becomes "collect the journals of
-  this commit point and post them once", in `src/server/transfers`,
+- **The flows.** They are written once and work with either store.
+  Every `post()` call becomes "collect the journals of this commit
+  point and post them once", in `src/server/transfers`,
   `src/server/orders`, `src/server/conversions`,
   `src/server/db/persona-fund.ts` and the test helpers.
 - **Ids.** Transfer ids chosen with the intent and stored, and fixed ids

@@ -1,4 +1,4 @@
-# 0013: The ledger stays in Postgres, with a path to TigerBeetle
+# 0013: The ledger store is chosen when the app starts
 
 Status: accepted
 
@@ -19,34 +19,46 @@ for a high volume of writes on accounts that most transfers touch. It
 holds the ledger and nothing else, so an app that uses it still keeps
 its users, records, audit log and outbox in a general purpose database
 such as Postgres. The choice is where the ledger lives, not which one
-database the app has. A team starting a money product should know when
-TigerBeetle is the better home for the ledger, and this starter should
-say so.
+database the app has.
+
+That choice is made once, when the app starts, and it holds for every
+flow:
+
+- Every flow posts to the same ledger, so the two cannot be mixed. A
+  trade moves two assets in one step, and one step cannot commit across
+  two databases.
+- Moving a live ledger later means rewriting every flow at once and
+  importing the whole history, in order, into a store where nothing can
+  be edited.
 
 ## Decision
 
-The starter keeps the ledger in Postgres, and is written so that it can
-move:
-
-- The posting templates are pure functions in `src/domain/ledger`.
-- Every journal they build is made of pairs: one debit and one credit
-  of the same asset and amount. That is the shape of a TigerBeetle
-  transfer.
-- Amounts are `bigint` minor units, which fit TigerBeetle's 128-bit
+- The ledger store is the first choice a team makes with this starter:
+  Postgres or TigerBeetle, for the whole app, before it goes live.
+- Postgres is the default, and the store of the demo.
+- The ledger is written so that the other choice stays open. The
+  posting templates are pure functions in `src/domain/ledger`. Every
+  journal they build is made of pairs: one debit and one credit of the
+  same asset and amount, which is the shape of a TigerBeetle transfer.
+  Amounts are `bigint` minor units, which fit TigerBeetle's 128-bit
   amounts, and each asset maps to one TigerBeetle ledger.
+- A later milestone makes the store a setting, `LEDGER_STORE`, read when
+  the app starts, as `AUTH_PROVIDER` is for sign-in
+  ([ADR 0008](0008-auth-behind-an-adapter.md)). Until it lands, the
+  starter ships the Postgres ledger only, and a team that chooses
+  TigerBeetle does the work that
+  [docs/ledger-tigerbeetle.md](../ledger-tigerbeetle.md) lists.
 
-[docs/ledger-tigerbeetle.md](../ledger-tigerbeetle.md) describes the
-move: how the model maps, how the two databases stay consistent, what
-TigerBeetle needs to run, and what changes in this code.
+## How to choose
 
-## When to start with TigerBeetle instead
-
-Start with TigerBeetle when most of these hold:
+Choose TigerBeetle when most of these hold:
 
 - Moving money is the product: a payments platform, a wallet, an
   exchange, a card program. Transfers are many, and a few accounts (a
   settlement account, a fee account) take part in most of them. In
   Postgres the row locks on those accounts set the limit.
+- The volume is expected to grow to that point. Since moving later
+  costs a lot, the volume to plan for counts, not only today's.
 - The services that write to the ledger run for a long time, in
   containers or on virtual machines, not only as short serverless
   functions.
@@ -57,44 +69,54 @@ Start with TigerBeetle when most of these hold:
   before the first attempt and stored with the business intent, the
   intent written to Postgres before the transfer is written to
   TigerBeetle, and a reconciliation between them.
-- Moving a live ledger later would cost a lot. Transfers in TigerBeetle
-  cannot be changed or deleted, and history brought in from elsewhere
-  has to be imported in order.
 
-Stay with Postgres when most of these hold:
+Choose Postgres when most of these hold:
 
-- The team is small and the volume is modest.
+- The team is small and the volume is modest, now and as planned.
 - The app runs on serverless functions.
 - A money move should commit together with its business record.
 - People need SQL over the ledger for reports, support and runbooks.
 
-This starter is in the second group. A product that grows out of it can
-move when the first group starts to describe it.
+The demo is in the second group.
 
 ## Alternatives
 
-- **TigerBeetle as the default.** Rejected for now. The one-transaction
-  guarantee would go, the default deployment runs on serverless
-  functions ([ADR 0007](0007-background-work-on-serverless.md)) and has
-  no private network for a cluster, and the work is three to six weeks.
+- **TigerBeetle as the default.** Rejected. The default deployment runs
+  on serverless functions
+  ([ADR 0007](0007-background-work-on-serverless.md)) and has no private
+  network for a cluster, and a small team on that deployment is better
+  served by the one-transaction guarantee.
+- **Both stores, or a store per flow.** Rejected. A step that moves two
+  assets cannot commit across two databases, and two copies of the
+  ledger would need a reconciliation of their own.
+- **Starting on Postgres and moving when needed.** Possible, but it is
+  the costly path: every flow changes at once, and the history has to be
+  imported in order. A product that expects the first group above to
+  describe it should choose TigerBeetle at the start.
 - **A ledger service of our own, in front of Postgres.** The same split
   into two systems, without the guarantees TigerBeetle's engine gives.
 
 ## Consequences
 
-- The rules in [docs/ledger.md](../ledger.md) hold as they are, and so
-  do the gaps it lists, such as `TRUNCATE`, schema changes, and a
-  balance cache that `health()` has to check.
-- Hot accounts serialize ([ADR 0004](0004-ledger-buckets.md)). When that
-  becomes the limit, the first steps are batching and splitting the
-  platform account; the next is TigerBeetle.
-- A later milestone adds a TigerBeetle adapter behind a ledger port.
-  Today's ledger integration tests become contract tests, like
-  `test/contracts/auth-adapter.ts`, and both adapters run them and the
-  random run against `createBook()`, the TigerBeetle one in a CI job of
-  its own. Wiring the flows to it is the larger step, and
-  [docs/ledger-tigerbeetle.md](../ledger-tigerbeetle.md) lists what it
-  needs.
+- With Postgres, the rules in [docs/ledger.md](../ledger.md) hold as
+  they are, and so do the gaps it lists, such as `TRUNCATE`, schema
+  changes, and a balance cache that `health()` has to check.
+- Hot accounts serialize in Postgres ([ADR 0004](0004-ledger-buckets.md)).
+  When that becomes the limit, the first steps are batching and
+  splitting the platform account.
+- The `LEDGER_STORE` milestone adds a ledger port with a Postgres and a
+  TigerBeetle adapter, and rewrites the flows to work with either store:
+  ids chosen and stored with the intent, accounts created before their
+  first transfer, and the journals of each commit point posted once. The
+  Postgres adapter keeps writing inside the caller's transaction, so a
+  Postgres app keeps the one-transaction guarantee.
+- In that milestone, today's ledger integration tests become contract
+  tests, like `test/contracts/auth-adapter.ts`, and both adapters run
+  them and the random run against `createBook()`, the TigerBeetle one in
+  a CI job of its own against a TigerBeetle container.
+- The setting cannot change under a running app. The milestone records
+  the chosen store in the database the first time the app starts, and
+  the app refuses to start if the setting later disagrees.
 
 ## Sources
 

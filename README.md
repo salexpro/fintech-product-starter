@@ -137,9 +137,11 @@ and security worked out from the first commit.
 - **Double-entry ledger.** Every balance change is a balanced journal.
   Postgres itself keeps customer balances at or above zero and rejects
   edits to posted entries. [docs/ledger.md](docs/ledger.md)
-- **A path to a dedicated ledger database.** When to start with
-  TigerBeetle instead of Postgres, and how this ledger would move.
-  [ADR 0013](docs/adr/0013-ledger-store.md),
+- **The ledger store, chosen at the start.** Which database holds the
+  ledger is decided once, when the app starts, for every flow. The
+  ledger is in Postgres by default; the docs say when TigerBeetle is the
+  better choice and what that choice needs. A later version makes it a
+  setting. [ADR 0013](docs/adr/0013-ledger-store.md),
   [docs/ledger-tigerbeetle.md](docs/ledger-tigerbeetle.md)
 - **Idempotent writes.** A key from the client, a record on the server
   and a hash in the ledger, so a retry or a double click runs the work
@@ -292,6 +294,17 @@ address in `NEXT_PUBLIC_SITE_URL`.
 Stop the database with `docker compose down`. Add `-v` to delete its
 data.
 
+### Choose the ledger store first
+
+Which database holds the ledger is decided once, when the app starts,
+and holds for every flow. Moving a live ledger later means changing
+every flow at once and importing its history. The ledger is in
+Postgres, the better fit for a small team at modest volume. If moving
+money at high volume is the product, read [ADR 0013](docs/adr/0013-ledger-store.md) before you
+build on it: it says when TigerBeetle is the better choice, and
+[docs/ledger-tigerbeetle.md](docs/ledger-tigerbeetle.md) says what that
+choice needs. A later version makes the store a setting.
+
 ### Background work, locally
 
 Outbox events and flows that wait for a provider are moved along by a
@@ -403,8 +416,9 @@ ESLint and a unit test enforce the import rules between `src/domain`,
   the server and in the browser.
 - [The ledger](docs/ledger.md): accounts, buckets, the journal each flow
   posts, and the rules the database enforces.
-- [Moving the ledger to TigerBeetle](docs/ledger-tigerbeetle.md): how
-  the model maps, how two databases stay consistent, and what
+- [Choosing TigerBeetle for the ledger](docs/ledger-tigerbeetle.md): a
+  choice made when the app starts. How the model maps, how two
+  databases stay consistent, and what
   TigerBeetle needs to run.
 - [Providers](docs/providers/README.md): how a kind of outside service
   is wired behind a port, how mocks behave and how to add a real
@@ -444,7 +458,7 @@ ESLint and a unit test enforce the import rules between `src/domain`,
   - [0010: OpenAPI from zod contracts, with a drift gate](docs/adr/0010-openapi-from-zod-contracts.md)
   - [0011: Mock providers by default](docs/adr/0011-mock-providers-by-default.md)
   - [0012: No optimistic UI for money](docs/adr/0012-no-optimistic-ui-for-money.md)
-  - [0013: The ledger stays in Postgres, with a path to TigerBeetle](docs/adr/0013-ledger-store.md)
+  - [0013: The ledger store is chosen when the app starts](docs/adr/0013-ledger-store.md)
 
 ## License
 
