@@ -281,6 +281,20 @@
       "when": 1796158980866,
       "tag": "0039_ops_step_up_scopes",
       "breakpoints": true
+    },
+    {
+      "idx": 40,
+      "version": "7",
+      "when": 1796164530732,
+      "tag": "0040_ops_system_switch_version",
+      "breakpoints": true
+    },
+    {
+      "idx": 41,
+      "version": "7",
+      "when": 1796164531390,
+      "tag": "0041_ops_system_switch_version_trigger",
+      "breakpoints": true
     }
   ]
 }

@@ -15,7 +15,7 @@ import {
   OUTBOX_STATUSES,
   type OutboxStatus,
 } from '../../../domain/outbox/events'
-import { oneOf, timestamptz } from './columns'
+import { oneOf, rowVersion, timestamptz } from './columns'
 
 /**
  * Events waiting for, or done with, their handler. A row is inserted in
@@ -93,4 +93,9 @@ export const systemSwitches = pgTable('system_switches', {
   value: boolean('value').notNull().default(false),
   updatedBy: text('updated_by').notNull().default('system'),
   updatedAt: timestamptz('updated_at').notNull().defaultNow(),
+  /**
+   * The ops console sends it back when it sets a switch, so a change
+   * made since the person looked is refused (see rowVersion).
+   */
+  version: rowVersion(),
 })
