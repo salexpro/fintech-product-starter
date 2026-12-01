@@ -83,7 +83,9 @@ first, by `reasonFromProvider` in `src/server/onboarding`:
   `PROVIDER_ERROR_CODES`, is stored as it is.
 - Anything else is stored as `PROVIDER_REJECTED`, and the provider's
   own words go in the move's `detail` as `providerReason`, cut to 200
-  characters, for staff.
+  characters, for staff. The ops view of one application
+  (`GET /api/ops/v1/kyc/applications/{applicationId}`) shows them on
+  each move as `providerReason`. No customer route carries them.
 
 The customer is told none of the provider's words. A decline reason
 reaches them only when it is one of the product's that they may hear.

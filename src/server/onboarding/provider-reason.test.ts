@@ -3,7 +3,7 @@ import { describe, expect, it } from 'vitest'
 import { DECLINE_REASON_CODES } from '~domain/onboarding/application'
 import { isReasonCode } from '~domain/shared/reason-code'
 
-import { reasonFromProvider } from './provider-reason'
+import { providerReasonOf, reasonFromProvider } from './provider-reason'
 
 describe('reasonFromProvider', () => {
   it.each(DECLINE_REASON_CODES)('keeps the decline reason %s', (code) => {
@@ -69,6 +69,17 @@ describe('reasonFromProvider', () => {
           true
         )
       }
+    }
+  })
+})
+
+describe('providerReasonOf', () => {
+  it("reads the provider's words from a move's detail, and nothing else", () => {
+    expect(providerReasonOf({ providerReason: 'proof_of_address' })).toBe(
+      'proof_of_address'
+    )
+    for (const detail of [{}, null, undefined, 'x', { providerReason: 7 }]) {
+      expect(providerReasonOf(detail)).toBeNull()
     }
   })
 })

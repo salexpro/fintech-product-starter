@@ -66,3 +66,10 @@ export function providerWords(given: unknown): string | null {
 /** The detail of a move that keeps the provider's words, if any. */
 export const providerReasonDetail = ({ providerReason }: ProviderReason) =>
   providerReason === null ? undefined : { providerReason }
+
+/** The provider's words kept in a move's detail, or null. */
+export function providerReasonOf(detail: unknown): string | null {
+  if (typeof detail !== 'object' || detail === null) return null
+  const { providerReason } = detail as { providerReason?: unknown }
+  return typeof providerReason === 'string' ? providerReason : null
+}

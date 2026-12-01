@@ -213,7 +213,8 @@ screens arrive in v0.5. The API is here:
 - The list is the queue: applications in review, the longest waiting
   first.
 - One application comes with every move, its reason code and who made
-  it.
+  it, and the provider's own words as `providerReason` when they were
+  not a code the product knows.
 - A decision is `approve`, or `reject` with a reason from
   `DECLINE_REASONS`. It carries the `expectedVersion` the reviewer saw.
   The row is locked, and an old copy is refused with `STALE_RECORD`. An

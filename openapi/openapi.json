@@ -6862,6 +6862,10 @@
           "reason": {
             "type": ["string", "null"]
           },
+          "providerReason": {
+            "description": "What the provider said, in its own words, when it was not a code the product knows. The move's `reason` is then a code of the product's. For staff only: the customer is never shown it.",
+            "type": ["string", "null"]
+          },
           "actor": {
             "type": "object",
             "properties": {
@@ -6881,7 +6885,15 @@
             "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z))$"
           }
         },
-        "required": ["id", "from", "to", "reason", "actor", "at"],
+        "required": [
+          "id",
+          "from",
+          "to",
+          "reason",
+          "providerReason",
+          "actor",
+          "at"
+        ],
         "additionalProperties": false
       },
       "HoldSummary": {

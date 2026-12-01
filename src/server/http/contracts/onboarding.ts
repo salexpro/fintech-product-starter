@@ -298,6 +298,10 @@ const staffTimelineSchema = z.array(
       from: z.string().nullable(),
       to: z.string(),
       reason: z.string().nullable(),
+      providerReason: z.string().nullable().meta({
+        description:
+          "What the provider said, in its own words, when it was not a code the product knows. The move's `reason` is then a code of the product's. For staff only: the customer is never shown it.",
+      }),
       actor: z.object({ type: z.string(), id: z.string().nullable() }),
       at: timestampSchema,
     })

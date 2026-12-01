@@ -1388,6 +1388,8 @@ export interface components {
       from: string | null
       to: string
       reason: string | null
+      /** @description What the provider said, in its own words, when it was not a code the product knows. The move's `reason` is then a code of the product's. For staff only: the customer is never shown it. */
+      providerReason: string | null
       actor: {
         type: string
         id: string | null
