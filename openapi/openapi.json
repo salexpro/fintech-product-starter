@@ -2,7 +2,7 @@
   "openapi": "3.1.0",
   "info": {
     "title": "Acme API",
-    "version": "0.3.0",
+    "version": "0.4.0",
     "description": "Generated from the route contracts in src/server/http/contracts. Errors are problem documents (RFC 9457) with a stable `code`."
   },
   "tags": [
