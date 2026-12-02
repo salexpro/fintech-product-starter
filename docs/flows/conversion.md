@@ -168,6 +168,26 @@ see: `conversions.conversion.requested`,
 `conversions.conversion.submitted`, `conversions.conversion.confirmed`,
 `conversions.conversion.failed`.
 
+## In the ops console
+
+Staff read conversions at `/ops/conversions` with `ops:orders:read`.
+The Stuck view lists the conversions the sweeper counts under `stuck`,
+by the same condition (`stuckConversions`), and each page shows the
+journals, outbox events and audit trail
+([docs/ops.md](../ops.md#conversions)).
+
+Once the cause is fixed, an admin has a conversion past its day of
+polling polled again with **Poll again**:
+`POST /api/ops/v1/conversions/{conversionId}/poll-again`, operation
+`pollConversionAgain`, with `ops:orders:resolve` and no code. It sets
+`polling_since` to now, counts the next attempt and queues its
+`conversion.poll` under `attempt:<n>`, as the sweeper would, so the
+next run of background work asks the issuer. The attempt is never
+reset: a key used before would append nothing. `created_at` stays as
+the customer sees it, and no money moves. The audit row is
+`conversions.conversion.polling_restarted`, at high severity, with the
+person and their note.
+
 ## Requesting a conversion from server code
 
 ```ts
