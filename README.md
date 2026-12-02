@@ -5,10 +5,12 @@ and security worked out from the first commit.
 
 > **Work in progress:** being rebuilt into a fintech product starter.
 > Version 0.3 added sign-in, roles, step-up and a typed API. Version
-> 0.4 adds the product flows on a foundation of customers, balances,
+> 0.4 added the product flows on a foundation of customers, balances,
 > eligibility, providers behind ports and background work: onboarding
 > with identity checks, deposits and withdrawals, screening holds,
-> share orders and conversion between dollars and ACUSD.
+> share orders and conversion between dollars and ACUSD. Version 0.5
+> adds the ops console, where staff work what those flows leave for a
+> person.
 
 ## What works today
 
@@ -41,6 +43,30 @@ and security worked out from the first commit.
   their own money, and the customer is told only that the request is in
   review.
   [docs/flows/screening-holds.md](docs/flows/screening-holds.md)
+
+**Ops console**
+
+- **One place for staff.** `/ops` opens on what waits for a person:
+  identity reviews, holds, parked transfers, dead events, and stuck
+  orders and conversions, each counted as its list counts it. The nav
+  shows each screen only to the roles that read it, and works on a
+  phone. [docs/ops.md](docs/ops.md)
+- **Queues and records.** Identity reviews, holds, transfers, orders
+  and conversions each have a list, with its filters and page in the
+  URL, and a page per record with its facts, moves, journals, outbox
+  events and audit trail. Nobody sees their own records there.
+- **Actions behind a gate.** Deciding a review or a hold, resolving a
+  parked transfer, cancelling an order at the broker, polling a
+  conversion again and requeueing a dead event each go through one pure
+  function, on the server to refuse and on the screen to show the
+  button disabled with its reason. Each asks why from a fixed list, and
+  the ones that move money ask for a fresh code.
+- **Background work, the ledger and the audit log.** The outbox screen
+  shows how background work stands, with the emergency stop and the
+  pause of each type. The ledger screen says whether the ledger
+  balances, and the audit log shows who did what, with a filter for
+  each thing a row says.
+  [Runbook](docs/runbooks/stuck-background-work.md)
 
 **Auth and API**
 
@@ -225,9 +251,18 @@ With dollars in, the other flows open up:
   "Watched wallet" is on the mock's watch list, so screening holds it
   and Jordan sees it in review. A dollar withdrawal whose cents end in
   66 is held the same way.
+- **Decide an identity review.** As Sam Patel, apply at
+  `/app/onboarding` and pick "Send to a reviewer" in the check. As Riley
+  Chen, `/ops` counts it, and `/ops/kyc` lists it. Approve, and Sam can
+  move money.
 - **Decide a hold.** As Riley Chen, `/ops/holds` lists what is held.
   Release asks for a code first and the send goes out. Reject, with a
   reason from the list, and the money comes back to Jordan.
+- **Resolve a parked transfer.** A deposit whose cents end in 17 finds
+  the bank down on every try, and is parked after the last one, an hour
+  or two later. As Morgan Diaz, `/ops/transfers` lists it under Parked.
+  Its page says why and offers the ways out, each with a reason from
+  the list and a code. [docs/ops.md](docs/ops.md#transfers)
 - **Read orders and conversions in ops.** `/ops/orders` and
   `/ops/conversions` list Jordan's orders and conversions, with their
   fills, journals and events. Their Stuck view is what the sweepers left
@@ -238,10 +273,6 @@ With dollars in, the other flows open up:
   it says what stops, asks why and for a code, and every console page
   says it is on until it is off again. `/ops/ledger` says whether the
   ledger balances, and `/ops/audit` shows the change you just made.
-- **Decide an identity review.** As Sam Patel, apply at
-  `/app/onboarding` and pick "Send to a reviewer" in the check. As Riley
-  Chen, `/ops` counts it, and `/ops/kyc` lists it. Approve, and Sam can
-  move money.
 
 ### Demo users
 
@@ -455,8 +486,12 @@ ESLint and a unit test enforce the import rules between `src/domain`,
   aside, how it moves along and the routes.
 - [Conversion](docs/flows/conversion.md): dollars to ACUSD and back,
   the four ledger steps and why two of them are posted together.
+- [The ops console](docs/ops.md): who can do what, every route, how a
+  gate and an action work, how to add a screen, and each area.
 - [Runbook: background work is stuck](docs/runbooks/stuck-background-work.md):
-  reading the counts, the emergency stop and requeueing a dead event.
+  the console first, then reading the counts, the emergency stop,
+  requeueing a dead event, and stuck orders, conversions and
+  transfers.
 - Auth providers: [Better Auth](docs/auth/better-auth.md),
   [Auth0](docs/auth/auth0.md) and [Clerk](docs/auth/clerk.md).
 - Decision records:
