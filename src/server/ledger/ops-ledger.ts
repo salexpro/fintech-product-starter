@@ -20,6 +20,7 @@ import type {
 } from '~server/http/contracts/ops-system'
 import { decodeCursor, encodeCursor } from '~server/http/cursor'
 import { ApiProblem } from '~server/http/problem'
+import { journalNotAboutViewer } from '~server/ops/own-records'
 import { postingsFor } from '~server/ops/postings'
 
 import { health } from './health'
@@ -28,6 +29,10 @@ import { health } from './health'
  * What the ops console reads of the ledger, for the routes under
  * /api/ops/v1/ledger. It only reads: the ledger is changed by post()
  * alone. Amounts leave as decimal strings of their asset's scale.
+ *
+ * A journal with an entry on the person asking's own account is left
+ * out of the list, and its page answers 404 (journalNotAboutViewer).
+ * health() reads the whole ledger and stays as it is.
  */
 
 export type LedgerHealthBody = z.input<typeof ledgerHealthSchema>
@@ -178,10 +183,12 @@ export async function listJournals(
   input: JournalListFilters & {
     cursor: { at: Date; id: string } | null
     limit: number
+    /** The person asking. Journals on their own account are left out. */
+    viewerId: string
   }
 ): Promise<{ journals: JournalSummaryBody[]; nextCursor: string | null }> {
   const j = ledgerJournals
-  const conditions: SQL[] = []
+  const conditions: SQL[] = [journalNotAboutViewer(input.viewerId)]
   if (input.kind) {
     // starts_with, not LIKE: an underscore in a kind is not a wildcard
     conditions.push(
@@ -265,16 +272,20 @@ export async function listJournals(
 
 /**
  * A journal with its entries, the account and bucket of each in words,
- * and the journal that undid it, if any.
+ * and the journal that undid it, if any. 404 for one with an entry on
+ * the person asking's own account, as for an id that names nothing.
  */
 export async function journalView(
   db: Executor,
-  journalId: string
+  journalId: string,
+  viewerId: string
 ): Promise<JournalBody> {
   const [journal] = await db
     .select({ reference: ledgerJournals.reference })
     .from(ledgerJournals)
-    .where(eq(ledgerJournals.id, journalId))
+    .where(
+      and(eq(ledgerJournals.id, journalId), journalNotAboutViewer(viewerId))
+    )
   if (!journal) {
     throw new ApiProblem({
       status: 404,

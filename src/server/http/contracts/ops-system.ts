@@ -249,7 +249,8 @@ const eventIdParams = z.object({
 const eventNotFound: RouteProblem = {
   status: 404,
   code: API_ERROR_CODES.not_found,
-  description: 'There is no event with this id.',
+  description:
+    'There is no event with this id, or it is about your own customer account.',
 }
 
 export const getOutboxSummaryContract = defineContract({
@@ -258,7 +259,7 @@ export const getOutboxSummaryContract = defineContract({
   path: '/api/ops/v1/outbox/summary',
   summary: 'How the outbox stands',
   description:
-    'Events by status and by type, how long the oldest pending one has waited, and the switches.',
+    'Events by status and by type, how long the oldest pending one has waited, and the switches. Events of your own customer account are not counted.',
   tag: 'Ops',
   auth: 'session',
   permission: 'ops:outbox:read',
@@ -278,7 +279,7 @@ export const listOutboxEventsContract = defineContract({
   path: '/api/ops/v1/outbox/events',
   summary: 'Outbox events, a page at a time',
   description:
-    'Dead events first, then the others oldest first, in the order they were appended. Pass `nextCursor` back as `cursor` for the next page.',
+    'Dead events first, then the others oldest first, in the order they were appended. Pass `nextCursor` back as `cursor` for the next page. An event of your own customer account is never listed.',
   tag: 'Ops',
   auth: 'session',
   permission: 'ops:outbox:read',
@@ -574,7 +575,7 @@ export const listJournalsContract = defineContract({
   path: '/api/ops/v1/ledger/journals',
   summary: 'Ledger journals, a page at a time',
   description:
-    'Newest first. Pass `nextCursor` back as `cursor` for the next page.',
+    'Newest first. Pass `nextCursor` back as `cursor` for the next page. A journal with an entry on your own customer account is never listed.',
   tag: 'Ops',
   auth: 'session',
   permission: 'ops:ledger:read',
@@ -637,7 +638,8 @@ export const getJournalContract = defineContract({
     {
       status: 404,
       code: API_ERROR_CODES.not_found,
-      description: 'There is no journal with this id.',
+      description:
+        'There is no journal with this id, or it has an entry on your own customer account.',
     },
   ],
 })
@@ -683,7 +685,7 @@ export const listAuditEntriesContract = defineContract({
   path: '/api/ops/v1/audit',
   summary: 'The audit log, a page at a time',
   description:
-    'Newest first. Every filter narrows the list. Pass `nextCursor` back as `cursor` for the next page.',
+    'Newest first. Every filter narrows the list. Pass `nextCursor` back as `cursor` for the next page. A row about your own customer account is never listed.',
   tag: 'Ops',
   auth: 'session',
   permission: 'ops:audit:read',
@@ -764,7 +766,8 @@ export const getAuditEntryContract = defineContract({
     {
       status: 404,
       code: API_ERROR_CODES.not_found,
-      description: 'There is no audit row with this id.',
+      description:
+        'There is no audit row with this id, or it is about your own customer account.',
     },
   ],
 })

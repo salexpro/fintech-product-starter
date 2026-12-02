@@ -204,13 +204,30 @@ the answers into buttons:
   loads, the one before stays on screen and the pager says it is
   loading.
 - **A person's own records.** A member of staff can be a customer too.
-  Their own identity application, holds, transfers, orders and
-  conversions do not exist to them in the console. They are left out of
-  every list and of the home's counts (`notOwnedBy` in
-  `src/server/ops/own-records.ts`), and the page and the actions of one
-  answer 404, as for an id that names nothing, before anything else is
-  said about it. Each gate keeps an own-record rule as its last, which
-  a route never reaches.
+  Their own records do not exist to them in the console: their customer
+  record, its identity applications, holds, transfers, orders,
+  conversions and withdrawal addresses, its ledger account and every
+  journal with an entry on it. The conditions are in
+  `src/server/ops/own-records.ts`:
+  - the lists of holds, transfers, orders and conversions, and their
+    counts on the home, leave them out (`notOwnedBy`), and so do the
+    identity review queue and its count, through their join on the
+    customer;
+  - the outbox list, its summary counts and the home's dead events
+    leave out the events of those records (`eventNotAboutViewer`);
+  - the audit log leaves out a row whose record is one of them, whose
+    record is an outbox event of one of them, or that stores their
+    customer id, also for rows written before this rule
+    (`auditRowNotAboutViewer`);
+  - the journals list leaves out a journal with an entry on their
+    account (`journalNotAboutViewer`). The ledger's health reads the
+    whole ledger and stays as it is.
+
+  The page and the action of one answer 404, as for an id that names
+  nothing, before anything else is said about it. Each gate of a
+  customer's record keeps an own-record rule as its last, which a route
+  never reaches.
+
 - **A detail page** reads in one order: the facts, the timeline, the
   postings, the outbox events, the audit trail, then the actions, each
   part it has. The postings go only to a role that reads the ledger,
@@ -289,7 +306,7 @@ links to, or with the `stuck` a run of background work reports:
 | Identity reviews  | `countReviewQueue`, as the queue lists them                                      | `ops:kyc:read`       |
 | Holds             | `countOpenHolds`, as the holds list shows them                                   | `ops:holds:read`     |
 | Parked transfers  | Transfers in `parked`, as the list shows them, and `stuckTransfers` for the rest | `ops:transfers:read` |
-| Dead events       | Outbox events with the status `dead`                                             | `ops:outbox:read`    |
+| Dead events       | Outbox events with the status `dead`, as the outbox list shows them              | `ops:outbox:read`    |
 | Stuck orders      | `countStuckOrders`, the order sweeper's count, as the Stuck list shows them      | `ops:orders:read`    |
 | Stuck conversions | `countStuckConversions`, the conversion sweeper's count, as the list shows them  | `ops:orders:read`    |
 | Emergency stop    | The `outbox_paused` switch, and when it last changed                             | The console          |

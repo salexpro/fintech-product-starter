@@ -14,7 +14,7 @@ export const GET = defineRoute(getOutboxEventContract)(async ({
   // The event and its audit rows at one moment
   const body = await readSnapshot(db as Db, async (tx) =>
     eventView(tx, {
-      event: eventOr404(await findEvent(tx, params.eventId)),
+      event: eventOr404(await findEvent(tx, params.eventId, session.user.id)),
       viewer: { id: session.user.id, permissions },
       auth,
     })

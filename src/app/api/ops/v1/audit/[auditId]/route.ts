@@ -11,6 +11,7 @@ export const GET = defineRoute(getAuditEntryContract)(async ({
   auth,
   db,
   params,
+  session,
 }) => {
   const id = BigInt(params.auditId)
   if (id > MAX_ID) {
@@ -20,6 +21,6 @@ export const GET = defineRoute(getAuditEntryContract)(async ({
       detail: 'There is no audit row with this id.',
     })
   }
-  const body = await auditEntryView(db, { id, auth })
+  const body = await auditEntryView(db, { id, auth, viewerId: session.user.id })
   return { status: 200, body }
 })

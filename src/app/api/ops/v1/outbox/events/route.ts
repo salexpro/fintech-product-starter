@@ -10,6 +10,7 @@ import {
 export const GET = defineRoute(listOutboxEventsContract)(async ({
   db,
   query,
+  session,
 }) => {
   const cursor = query.cursor ? decodeEventCursor(query.cursor) : null
   if (query.cursor && !cursor) throw invalidCursorProblem()
@@ -21,6 +22,7 @@ export const GET = defineRoute(listOutboxEventsContract)(async ({
     aggregateId: query.aggregateId,
     cursor,
     limit: query.limit ?? OUTBOX_PAGE_SIZE,
+    viewerId: session.user.id,
   })
   return { status: 200, body: page }
 })

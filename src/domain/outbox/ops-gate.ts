@@ -143,7 +143,10 @@ export interface OutboxEventGateInput {
  *    one, so a requeue would leave it pending for ever.
  * 3. The person holds the permission to manage background work.
  *
- * Background work belongs to no customer, so no rule asks whose it is.
+ * An event of the person's own customer records never reaches the
+ * gate: the route answers 404 for it first, as for an id that names
+ * nothing (eventNotAboutViewer in src/server/ops/own-records.ts). A
+ * switch belongs to no customer. So no rule here asks whose it is.
  */
 export function outboxEventGate(input: OutboxEventGateInput): OutboxEventGate {
   return gateOf(OUTBOX_EVENT_ACTIONS, () =>

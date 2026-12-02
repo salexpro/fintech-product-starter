@@ -19,6 +19,7 @@ import type {
   auditEntrySummarySchema,
 } from '~server/http/contracts/ops-system'
 import { ApiProblem } from '~server/http/problem'
+import { auditRowNotAboutViewer } from '~server/ops/own-records'
 import { namesOf } from '~server/outbox/ops-shared'
 
 import { decodeRowCursor, encodeRowCursor } from './ops-cursor'
@@ -32,6 +33,10 @@ import { recordRef } from './ops-links'
  * auditChanges (src/domain/ops/audit-summary.ts), the allow list of
  * plain fields a record's audit trail shows, so no provider answer,
  * error or nested value reaches a screen.
+ *
+ * A row about the person asking's own customer records is left out,
+ * and its page answers 404 (auditRowNotAboutViewer): a member of staff
+ * who is also a customer never reads what ops wrote about them.
  */
 
 export type AuditEntrySummaryBody = z.input<typeof auditEntrySummarySchema>
@@ -109,10 +114,12 @@ export async function listAuditEntries(
     cursor: bigint | null
     limit: number
     auth: AuthAdapter
+    /** The person asking. Rows about their own records are left out. */
+    viewerId: string
   }
 ): Promise<{ entries: AuditEntrySummaryBody[]; nextCursor: string | null }> {
   const a = auditLog
-  const conditions: SQL[] = []
+  const conditions: SQL[] = [auditRowNotAboutViewer(input.viewerId)]
   if (input.actorType) conditions.push(eq(a.actorType, input.actorType))
   if (input.actorId) conditions.push(eq(a.actorId, input.actorId))
   if (input.action) conditions.push(eq(a.action, input.action))
@@ -145,15 +152,20 @@ export async function listAuditEntries(
   }
 }
 
-/** One row, with the safe summary of what changed. 404 when there is none. */
+/**
+ * One row, with the safe summary of what changed. 404 when there is
+ * none, and for one about the person asking's own records.
+ */
 export async function auditEntryView(
   db: Executor,
-  input: { id: bigint; auth: AuthAdapter }
+  input: { id: bigint; auth: AuthAdapter; viewerId: string }
 ): Promise<AuditEntryBody> {
   const [row] = await db
     .select()
     .from(auditLog)
-    .where(eq(auditLog.id, input.id))
+    .where(
+      and(eq(auditLog.id, input.id), auditRowNotAboutViewer(input.viewerId))
+    )
   if (!row) {
     throw new ApiProblem({
       status: 404,

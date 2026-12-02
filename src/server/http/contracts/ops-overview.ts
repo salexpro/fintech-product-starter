@@ -65,7 +65,7 @@ const opsOverviewSchema = z
       .object({
         dead: countSchema.meta({
           description:
-            'Events that used their last attempt. Each holds back the later events of its record until it is requeued.',
+            'Events that used their last attempt, without those of your own records. Each holds back the later events of its record until it is requeued.',
         }),
       })
       .optional()

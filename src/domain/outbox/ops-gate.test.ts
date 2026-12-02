@@ -28,8 +28,9 @@ import {
   type OutboxSwitchGateReason,
 } from './ops-gate'
 
-// Background work belongs to no customer, so the matrix has no "own
-// customer" side: a state (or a known key) and a role, every pair.
+// An event of the person's own records is 404 before the gate, and a
+// switch belongs to no customer, so the matrix has no "own customer"
+// side: a state (or a known key) and a role, every pair.
 
 const KNOWN = knownSwitchKeys(['transfer.created', 'order.created'])
 

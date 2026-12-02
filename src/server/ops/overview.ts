@@ -1,6 +1,6 @@
 import 'server-only'
 
-import { count, eq, sql } from 'drizzle-orm'
+import { and, count, eq, sql } from 'drizzle-orm'
 
 import type { Permission } from '~domain/authz/permissions'
 import { holdsPermission } from '~domain/ops/gate'
@@ -13,7 +13,7 @@ import { countReviewQueue } from '~server/onboarding/review'
 import { countStuckOrders } from '~server/orders/sweeper'
 import { stuckTransfers } from '~server/transfers/sweepers'
 
-import { notOwnedBy } from './own-records'
+import { eventNotAboutViewer, notOwnedBy } from './own-records'
 
 /**
  * What the home of the ops console shows: how much waits for a person
@@ -28,7 +28,8 @@ import { notOwnedBy } from './own-records'
  * - orders and conversions are counted by their sweepers' own
  *   functions, the ones that give a run its `stuck`, and so is the
  *   transfers' count of everything stuck, whoever's it is;
- * - dead events are every event with the status `dead`.
+ * - dead events are the events with the status `dead`, without those of
+ *   the viewer's own records, as the outbox list shows them.
  *
  * A person sees only the counts their roles let them read. The
  * emergency stop is for everyone who opens the console: it changes
@@ -99,11 +100,12 @@ async function parkedTransfers(db: Executor, viewerId: string) {
   return row
 }
 
-async function deadEvents(db: Executor): Promise<number> {
+/** Dead events, as the outbox list shows them to this viewer. */
+async function deadEvents(db: Executor, viewerId: string): Promise<number> {
   const [row] = await db
     .select({ dead: count() })
     .from(outboxEvents)
-    .where(eq(outboxEvents.status, 'dead'))
+    .where(and(eq(outboxEvents.status, 'dead'), eventNotAboutViewer(viewerId)))
   return row.dead
 }
 
@@ -135,7 +137,7 @@ export async function opsOverview(
       when('holds', () => countOpenHolds(db, input.viewerId)),
       when('transfers', () => parkedTransfers(db, input.viewerId)),
       when('transfers', () => stuckTransfers(db)),
-      when('outbox', () => deadEvents(db)),
+      when('outbox', () => deadEvents(db, input.viewerId)),
       when('orders', () => countStuckOrders(db, input.now, input.viewerId)),
       when('conversions', () =>
         countStuckConversions(db, input.now, input.viewerId)

@@ -30,6 +30,7 @@ import type {
 import { assertFresh } from '~server/http/fresh'
 import { ApiProblem } from '~server/http/problem'
 import { auditTrail } from '~server/ops/audit-trail'
+import { eventNotAboutViewer } from '~server/ops/own-records'
 
 import { outboxHandlers, type HandlerRegistry } from './handlers'
 import { outboxRefusal, type OpsViewer } from './ops-shared'
@@ -41,6 +42,10 @@ import { requeueDead } from './requeue'
  * routes under /api/ops/v1/outbox. Requeueing is requeueDead's job:
  * this adds the shapes the API sends, the paging of the list, the
  * version check and the gate.
+ *
+ * An event of one of the person asking's own customer records is left
+ * out of the list and of the summary's counts, and its page and its
+ * requeue answer 404 (eventNotAboutViewer).
  */
 
 export type OutboxEventSummaryBody = z.input<typeof outboxEventSummarySchema>
@@ -141,6 +146,7 @@ export async function outboxSummary(
   input: { viewer: OpsViewer; auth: AuthAdapter; registry?: HandlerRegistry }
 ): Promise<OutboxSummaryBody> {
   const registry = input.registry ?? outboxHandlers
+  const notOwn = eventNotAboutViewer(input.viewer.id)
   const rows = await db
     .select({
       type: outboxEvents.type,
@@ -148,6 +154,7 @@ export async function outboxSummary(
       count: sql<number>`count(*)::int`,
     })
     .from(outboxEvents)
+    .where(notOwn)
     .groupBy(outboxEvents.type, outboxEvents.status)
 
   const zero = () => ({ pending: 0, processing: 0, done: 0, dead: 0 })
@@ -170,7 +177,7 @@ export async function outboxSummary(
       ageSeconds: sql<number>`greatest(0, floor(extract(epoch from now() - ${outboxEvents.createdAt})))::int`,
     })
     .from(outboxEvents)
-    .where(eq(outboxEvents.status, 'pending'))
+    .where(and(eq(outboxEvents.status, 'pending'), notOwn))
     .orderBy(asc(outboxEvents.id))
     .limit(1)
 
@@ -246,10 +253,12 @@ export async function listEvents(
     cursor: EventCursor | null
     limit: number
     registry?: HandlerRegistry
+    /** The person asking. Events of their own records are left out. */
+    viewerId: string
   }
 ): Promise<{ events: OutboxEventSummaryBody[]; nextCursor: string | null }> {
   const t = outboxEvents
-  const conditions: SQL[] = []
+  const conditions: SQL[] = [eventNotAboutViewer(input.viewerId)]
   if (input.status === 'unfinished') conditions.push(ne(t.status, 'done'))
   else if (input.status !== 'all') conditions.push(eq(t.status, input.status))
   if (input.type) conditions.push(eq(t.type, input.type))
@@ -285,29 +294,38 @@ export async function listEvents(
 
 // One event
 
+/** An event by id, or null, also for one of the viewer's own records. */
 export async function findEvent(
   db: Executor,
-  eventId: string
+  eventId: string,
+  viewerId: string
 ): Promise<OutboxEventRow | null> {
   const [event] = await db
     .select()
     .from(outboxEvents)
-    .where(eq(outboxEvents.eventId, eventId))
+    .where(
+      and(eq(outboxEvents.eventId, eventId), eventNotAboutViewer(viewerId))
+    )
   return event ?? null
 }
 
 /**
  * The event, locked until the transaction ends. A drain running its
  * handler holds the same lock, so this waits for the run to finish.
+ * Null, as for an id that names nothing, for an event of one of the
+ * viewer's own records.
  */
 async function lockEvent(
   tx: Tx,
-  eventId: string
+  eventId: string,
+  viewerId: string
 ): Promise<OutboxEventRow | null> {
   const [event] = await tx
     .select()
     .from(outboxEvents)
-    .where(eq(outboxEvents.eventId, eventId))
+    .where(
+      and(eq(outboxEvents.eventId, eventId), eventNotAboutViewer(viewerId))
+    )
     .for('update')
   return event ?? null
 }
@@ -386,7 +404,9 @@ export interface RequeueRequest {
  * A person requeueing a dead event, as the route takes it, in the
  * route's transaction:
  *
- * 1. Lock the event's row, so a drain cannot move it meanwhile.
+ * 1. Lock the event's row, so a drain cannot move it meanwhile. An
+ *    event of one of the person's own records is 404, as for an id
+ *    that names nothing, before anything else is said about it.
  * 2. Compare the version the person looked at (outboxEventVersion). An
  *    old copy is 409 STALE_RECORD.
  * 3. Ask the gate, with the person's roles read again in this
@@ -402,7 +422,7 @@ export async function requeueEventRequest(
   tx: Tx,
   input: RequeueRequest
 ): Promise<OutboxEventBody> {
-  const event = eventOr404(await lockEvent(tx, input.eventId))
+  const event = eventOr404(await lockEvent(tx, input.eventId, input.viewer.id))
   const registry = outboxHandlers
   assertFresh(
     outboxEventVersion(event, maxAttemptsOf(registry, event.type)),
@@ -430,6 +450,6 @@ export async function requeueEventRequest(
   // The row is locked and was dead, so this cannot be false
   if (!requeued) throw new Error(`Event ${event.eventId} was not requeued`)
 
-  const fresh = eventOr404(await findEvent(tx, event.eventId))
+  const fresh = eventOr404(await findEvent(tx, event.eventId, viewer.id))
   return eventView(tx, { event: fresh, viewer, auth: input.auth })
 }
