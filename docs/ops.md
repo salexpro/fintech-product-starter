@@ -257,7 +257,10 @@ answers for every state a parked transfer could go to, in this order:
 | `TRANSFER_NOT_PARKED`            | 409    | The transfer is not parked                             |
 | `TRANSFER_EXIT_NOT_ALLOWED`      | 409    | The machine does not allow that way out from its state |
 | `TRANSFER_RESOLVE_NOT_PERMITTED` | 403    | The role cannot resolve transfers (`FORBIDDEN`)        |
-| `TRANSFER_OWN_CUSTOMER`          | 403    | It is the caller's own transfer                        |
+
+The gate also refuses a transfer of the caller's own customer account
+(`TRANSFER_OWN_CUSTOMER`), as a last rule. The route never gets that far
+with one: it answers 404 first, as for a transfer that does not exist.
 
 `POST /api/ops/v1/transfers/{id}/resolve` locks the row, checks
 `expectedVersion`, asks the gate with the caller's roles read again, and
