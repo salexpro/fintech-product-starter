@@ -1,7 +1,7 @@
 import 'server-only'
 
 import { symmetricDecrypt } from 'better-auth/crypto'
-import { and, asc, eq, ne } from 'drizzle-orm'
+import { and, asc, eq, inArray, ne } from 'drizzle-orm'
 
 import type { Db, Executor } from '~server/db/client'
 import { authSession, authTwoFactor, authUser } from '~server/db/schema'
@@ -134,6 +134,15 @@ export function createBetterAuthAdapter({
           .where(eq(authUser.id, id))
           .limit(1)
         return user ?? null
+      },
+
+      async findMany(executor, ids) {
+        const unique = [...new Set(ids)]
+        if (unique.length === 0) return []
+        return executor
+          .select(userColumns)
+          .from(authUser)
+          .where(inArray(authUser.id, unique))
       },
 
       list(executor, { limit = 100, offset = 0 } = {}) {

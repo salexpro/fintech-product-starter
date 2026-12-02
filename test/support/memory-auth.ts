@@ -101,6 +101,12 @@ export function createMemoryAuth(): MemoryAuth {
       async find(_db, id) {
         return users.get(id) ?? null
       },
+      async findMany(_db, ids) {
+        return [...new Set(ids)].flatMap((id) => {
+          const user = users.get(id)
+          return user ? [user] : []
+        })
+      },
       async list(_db, { limit = 100, offset = 0 } = {}) {
         return [...users.values()]
           .sort(
