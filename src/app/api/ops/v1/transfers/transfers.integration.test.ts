@@ -779,6 +779,33 @@ describe('GET /api/ops/v1/transfers/{transferId}', () => {
     )
   })
 
+  it('says a provider call failed in plain words, never what the provider said', async () => {
+    const reviewer = await person(['ops_reviewer'])
+    // 40.17: the mock bank is down for every try of the hand-over
+    const transfer = await newDeposit((await createTestCustomer(t)).id, 40_17n)
+    await work()
+
+    const [event] = await eventsOf(transfer.id)
+    // The drain kept what the provider said, for the log and engineers
+    expect(event).toMatchObject({ status: 'pending', attempts: 1 })
+    expect(event.lastError).toContain('ProviderError')
+    expect(event.lastError).toContain('mock bank')
+
+    const body = (await (
+      await detail(reviewer, transfer.id)
+    ).json()) as OpsTransfer
+    expect(body.state).toBe('created')
+    expect(body.events).toEqual([
+      expect.objectContaining({
+        type: 'transfer.created',
+        status: 'pending',
+        attempts: 1,
+        lastError: 'The call to the bank failed.',
+      }),
+    ])
+    expect(JSON.stringify(body)).not.toMatch(/mock bank|ProviderError/)
+  })
+
   it('holds back the audit trail from a reviewer, and closes every way out to them', async () => {
     const reviewer = await person(['ops_reviewer'])
     const transfer = await depositParkedAt('pending')

@@ -223,7 +223,10 @@ the filters and the page are in the query string.
   credits side by side,
 - the audit trail, for the roles that read the audit log. A reviewer
   sees one line instead,
-- the outbox events, with the last error in words.
+- the outbox events, with the last error in words. A failed provider
+  call reads as "The call to the bank failed (timeout).", never as what
+  the provider said (`lastErrorInWords` in
+  `src/domain/outbox/last-error.ts`).
 
 A transfer of your own customer account is not listed, and its page
 answers as one that does not exist, as for holds.
