@@ -22,6 +22,9 @@ export const stepUpRoutes = {
   '/api/ops/v1/transfers/{transferId}/resolve': {
     post: 'ops:transfer:resolve',
   },
+  '/api/ops/v1/orders/{orderId}/cancel-at-broker': {
+    post: 'ops:order:resolve',
+  },
 } as const satisfies Partial<
   Record<keyof paths, Partial<Record<Method, StepUpScope>>>
 >

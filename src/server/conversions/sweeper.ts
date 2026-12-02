@@ -1,6 +1,6 @@
 import 'server-only'
 
-import { and, asc, eq, gt, lte, or, sql } from 'drizzle-orm'
+import { and, asc, eq, gt, lte, or, sql, type SQL } from 'drizzle-orm'
 
 import {
   CONVERSION_POLLING_MAX_AGE_MS,
@@ -30,28 +30,34 @@ const deadEvent = sql`exists (
 )`
 
 /**
- * The conversions the sweeper leaves for a person, counted on every
- * run, as the transfer sweeper counts its own:
+ * The condition "the sweeper leaves this conversion for a person", for
+ * the WHERE of a query on `conversions`, as the transfer sweeper has
+ * its own:
  *
  * - polled for longer than CONVERSION_POLLING_MAX_AGE_MS (counted from
  *   `polling_since`) and still submitted, which are no longer polled;
  * - submitted and held back by a dead outbox event, until a person
  *   requeues it.
  *
- * A poll that failed and is only waiting for its next try is not
- * counted. The outbox tries it again by itself.
+ * A poll that failed and is only waiting for its next try is not in
+ * it. The outbox tries it again by itself. The sweeper counts these
+ * under `stuck` on every run, and the ops list of stuck conversions
+ * shows the same rows.
  */
-async function countStuck(db: Executor, now: Date): Promise<number> {
+export function stuckConversions(now: Date): SQL {
   const tooOld = new Date(now.getTime() - CONVERSION_POLLING_MAX_AGE_MS)
+  return and(
+    eq(conversions.state, 'submitted'),
+    or(lte(conversions.pollingSince, tooOld), deadEvent)
+  )!
+}
+
+/** The conversions the sweeper leaves for a person, counted. */
+async function countStuck(db: Executor, now: Date): Promise<number> {
   const [{ stuck }] = await db
     .select({ stuck: sql<number>`count(*)::int` })
     .from(conversions)
-    .where(
-      and(
-        eq(conversions.state, 'submitted'),
-        or(lte(conversions.pollingSince, tooOld), deadEvent)
-      )
-    )
+    .where(stuckConversions(now))
   return stuck
 }
 

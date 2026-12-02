@@ -1,0 +1,29 @@
+import { notFound } from 'next/navigation'
+
+import { AreaNotice } from '~components/app/AreaNotice'
+import { OrderDetail } from '~components/ops/orders/OrderDetail'
+import { getMeta } from '~lib/metadata'
+import { getPageAccess } from '~server/pages/access'
+
+export const metadata = getMeta({
+  title: 'Order',
+  path: '/ops/orders',
+  noIndex: true,
+})
+
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
+
+export default async function OrderPage({
+  params,
+}: {
+  params: Promise<{ orderId: string }>
+}) {
+  const { orderId } = await params
+  if (!UUID.test(orderId)) notFound()
+  const access = await getPageAccess()
+  if (access.status !== 'ready') return null
+  if (!access.permissions.includes('ops:orders:read')) {
+    return <AreaNotice kind="forbidden" />
+  }
+  return <OrderDetail orderId={orderId} />
+}
