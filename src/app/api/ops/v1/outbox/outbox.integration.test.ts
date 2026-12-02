@@ -1,5 +1,13 @@
 import { and, asc, eq } from 'drizzle-orm'
-import { afterAll, beforeAll, describe, expect, it } from 'vitest'
+import {
+  afterAll,
+  beforeAll,
+  beforeEach,
+  describe,
+  expect,
+  it,
+  vi,
+} from 'vitest'
 
 import { ROLES, type Role } from '~domain/authz/roles'
 import {
@@ -36,6 +44,19 @@ import { POST as requeueOutboxEvent } from './events/[eventId]/requeue/route'
 import { GET as getOutboxEvent } from './events/[eventId]/route'
 import { GET as listOutboxEvents } from './events/route'
 import { GET as getOutboxSummary } from './summary/route'
+
+// Whether a route starts background work once it has written. The
+// real kick does nothing outside a request, so a call is what is seen.
+const kick = vi.hoisted(() => ({ calls: 0 }))
+vi.mock('~server/work/kick', () => ({
+  kickBackgroundWork: () => {
+    kick.calls += 1
+    return false
+  },
+}))
+beforeEach(() => {
+  kick.calls = 0
+})
 
 // The outbox and switch routes of the ops console, called the way
 // Next.js calls them, on a real database, with real sessions and real
@@ -585,6 +606,8 @@ describe('POST /api/ops/v1/outbox/events/{eventId}/requeue', () => {
       },
     })
     expect((await rowOf(dead.eventId)).requeues).toBe(1)
+    // Background work starts once the requeue has committed
+    expect(kick.calls).toBe(1)
     expect(body.auditTrail?.entries.map((entry) => entry.action)).toEqual([
       'outbox.event.dead',
       'outbox.event.requeued',
@@ -713,6 +736,7 @@ describe('POST /api/ops/v1/outbox/events/{eventId}/requeue', () => {
         'This version has no handler for its type, so it would wait for ever. Release one first.',
     })
     expect((await rowOf(eventId)).status).toBe('dead')
+    expect(kick.calls).toBe(0)
     expect(await auditOf(eventId, 'outbox.event.requeued')).toEqual([])
   })
 
@@ -796,6 +820,9 @@ describe('PUT /api/ops/v1/switches/{key}', () => {
       changedBy: { id: admin.id },
     })
 
+    // Turned on, there is nothing to start
+    expect(kick.calls).toBe(0)
+
     const stopped = await runDrain()
     expect(stopped).toMatchObject({ stopped: true, claimed: 0, done: 0 })
     expect((await rowOf(event.eventId)).status).toBe('pending')
@@ -803,6 +830,9 @@ describe('PUT /api/ops/v1/switches/{key}', () => {
     const off = await setSwitch(admin, OUTBOX_PAUSED_SWITCH, false)
     expect(off.status).toBe(200)
     expect(((await off.json()) as OutboxSwitch).version).toBe(body.version + 1)
+
+    // Turned off, background work starts at once
+    expect(kick.calls).toBe(1)
 
     const ran = await runDrain()
     expect(ran.stopped).toBe(false)
@@ -859,6 +889,32 @@ describe('PUT /api/ops/v1/switches/{key}', () => {
     expect(stale.status).toBe(409)
     expect((await problemOf(stale)).code).toBe('STALE_RECORD')
     expect(await switchRow(key)).toMatchObject({ value: true, version: 1 })
+
+    await setSwitch(admin, key, false)
+  })
+
+  it('lets one of two first changes of a switch through, and refuses the other as stale', async () => {
+    const admin = await verifiedAdmin()
+    const key = handlerPausedSwitch('conversion.poll')
+    expect(await switchRow(key)).toBeUndefined()
+
+    const responses = await Promise.all(
+      (['PLANNED_WORK', 'HANDLERS_DOING_HARM'] as const).map((note) =>
+        call('setOutboxSwitch', {
+          cookie: admin.cookie,
+          params: { key },
+          body: { value: true, note, expectedVersion: 0 },
+        })
+      )
+    )
+
+    expect(responses.map((response) => response.status).sort()).toEqual([
+      200, 409,
+    ])
+    const loser = responses.find((response) => response.status === 409)!
+    expect((await problemOf(loser)).code).toBe('STALE_RECORD')
+    expect(await switchRow(key)).toMatchObject({ value: true, version: 1 })
+    expect(await auditOf(key, 'system.switch.changed')).toHaveLength(1)
 
     await setSwitch(admin, key, false)
   })
