@@ -282,7 +282,9 @@ an event without one, so a requeue would leave it pending for ever:
 `GET /api/ops/v1/ledger/health` is `health()` in words: balanced or
 not, each asset or journal that does not balance, and each balance the
 cache (`ledger_balances`) holds that its entries disagree with, the
-amounts as decimal strings that can be below zero. It reads every
+amounts as decimal strings that can be below zero. `health()` lists at
+most 100 journals and 100 balances, so a full list is counted as "at
+least 100" in the summary. Every asset is listed. It reads every
 entry, so the screen asks for it when it opens and when a person
 presses Check again, not each time the window takes focus. The
 journals come newest first, with filters for the kind (one kind with

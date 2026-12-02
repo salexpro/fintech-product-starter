@@ -50,14 +50,44 @@ async function scalesOf(
   return new Map(rows.map((row) => [row.code, row.scale]))
 }
 
-const plural = (count: number, one: string, many: string) =>
-  `${count} ${count === 1 ? one : many}`
+/**
+ * The most journals and balances health() lists of each kind. A full
+ * list may have left some out, so it is counted as "at least".
+ */
+export const HEALTH_LIST_LIMIT = 100
+
+/** "1 journal does", "at least 100 journals do". */
+const counted = (count: number, one: string, many: string, capped: boolean) =>
+  `${capped && count >= HEALTH_LIST_LIMIT ? 'at least ' : ''}${count} ${count === 1 ? one : many}`
 
 /** "A", "A and B", "A, B and C". */
 const andList = (items: readonly string[]) =>
   items.length <= 1
     ? items.join('')
     : `${items.slice(0, -1).join(', ')} and ${items.at(-1)}`
+
+/**
+ * What health() found, in a sentence, from how long each of its lists
+ * is. Every asset is listed, so that count is exact. The journals and
+ * the balances stop at HEALTH_LIST_LIMIT.
+ */
+export function healthSummary(counts: {
+  assetImbalances: number
+  unbalancedJournals: number
+  balanceMismatches: number
+}): string {
+  const problems = [
+    counts.assetImbalances > 0 &&
+      `${counted(counts.assetImbalances, 'asset does', 'assets do', false)} not balance`,
+    counts.unbalancedJournals > 0 &&
+      `${counted(counts.unbalancedJournals, 'journal does', 'journals do', true)} not balance`,
+    counts.balanceMismatches > 0 &&
+      `${counted(counts.balanceMismatches, 'cached balance disagrees', 'cached balances disagree', true)} with the entries`,
+  ].filter((problem): problem is string => Boolean(problem))
+  return problems.length === 0
+    ? 'The ledger balances, and every cached balance agrees with its entries.'
+    : `The ledger does not agree with itself: ${andList(problems)}. Something wrote to the ledger tables without posting a journal. Find it before anything else.`
+}
 
 /**
  * What health() finds, in words: whether the ledger balances, and each
@@ -86,20 +116,13 @@ export async function ledgerHealthView(
           .where(inArray(ledgerAccounts.code, codes))
   const names = new Map(accounts.map((row) => [row.code, row.name]))
 
-  const problems = [
-    report.assetImbalances.length > 0 &&
-      `${plural(report.assetImbalances.length, 'asset does', 'assets do')} not balance`,
-    report.unbalancedJournals.length > 0 &&
-      `${plural(report.unbalancedJournals.length, 'journal does', 'journals do')} not balance`,
-    report.balanceMismatches.length > 0 &&
-      `${plural(report.balanceMismatches.length, 'cached balance disagrees', 'cached balances disagree')} with the entries`,
-  ].filter((problem): problem is string => Boolean(problem))
-
   return {
     balanced: report.ok,
-    summary: report.ok
-      ? 'The ledger balances, and every cached balance agrees with its entries.'
-      : `The ledger does not agree with itself: ${andList(problems)}. Something wrote to the ledger tables without posting a journal. Find it before anything else.`,
+    summary: healthSummary({
+      assetImbalances: report.assetImbalances.length,
+      unbalancedJournals: report.unbalancedJournals.length,
+      balanceMismatches: report.balanceMismatches.length,
+    }),
     assetImbalances: report.assetImbalances.map((row) => ({
       asset: row.asset,
       net: amount(row.net, row.asset),

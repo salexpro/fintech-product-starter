@@ -484,13 +484,18 @@ export const ledgerHealthSchema = z
     assetImbalances: z.array(
       z.object({ asset: z.string(), net: signedAmountSchema })
     ),
-    unbalancedJournals: z.array(
-      z.object({
-        journalId: z.string(),
-        asset: z.string(),
-        net: signedAmountSchema,
-      })
-    ),
+    unbalancedJournals: z
+      .array(
+        z.object({
+          journalId: z.string(),
+          asset: z.string(),
+          net: signedAmountSchema,
+        })
+      )
+      .meta({
+        description:
+          'Journals whose entries do not balance for an asset, at most 100. With 100, there may be more, and the summary says at least 100.',
+      }),
     balanceMismatches: z
       .array(
         z.object({
@@ -508,7 +513,7 @@ export const ledgerHealthSchema = z
       )
       .meta({
         description:
-          'Balances the cache holds that the entries disagree with, at most 100.',
+          'Balances the cache holds that the entries disagree with, at most 100. With 100, there may be more, and the summary says at least 100.',
       }),
   })
   .meta({ id: 'LedgerHealth' })
@@ -639,6 +644,19 @@ export const getJournalContract = defineContract({
 
 // The audit log
 
+/**
+ * A time to narrow the log by: an ISO time from 1970 to the end of
+ * 9999, the years a row of this product can have, as the shared cursor
+ * codec reads them (src/server/http/cursor.ts). Postgres refuses a
+ * year 0, which a plain ISO time allows.
+ */
+const EARLIEST_ROW_TIME = Date.UTC(1970, 0, 1)
+const LATEST_ROW_TIME = Date.UTC(9999, 11, 31, 23, 59, 59, 999)
+const rowTimeSchema = z.iso.datetime().refine((text) => {
+  const time = Date.parse(text)
+  return time >= EARLIEST_ROW_TIME && time <= LATEST_ROW_TIME
+}, 'A time from 1970 to 9999.')
+
 const auditTargetSchema = recordRefSchema.meta({
   description: 'The record the row is about.',
 })
@@ -696,10 +714,10 @@ export const listAuditEntriesContract = defineContract({
       minSeverity: z.enum(AUDIT_SEVERITIES).optional().meta({
         description: 'This severity and the ones above it.',
       }),
-      from: z.iso.datetime().optional().meta({
+      from: rowTimeSchema.optional().meta({
         description: 'Rows at this time or later.',
       }),
-      to: z.iso.datetime().optional().meta({
+      to: rowTimeSchema.optional().meta({
         description: 'Rows before this time.',
       }),
       cursor: cursorParam,
