@@ -1,7 +1,7 @@
 import { useState } from 'react'
 import { render, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
-import { describe, expect, it } from 'vitest'
+import { describe, expect, it, vi } from 'vitest'
 
 import { ConfirmDialog, type ConfirmDialogProps } from './ConfirmDialog'
 
@@ -55,5 +55,29 @@ describe('ConfirmDialog', () => {
     await user.click(screen.getByRole('button', { name: 'Remove' }))
     await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull())
     await waitFor(() => expect(opener()).toHaveFocus())
+  })
+
+  it('says when it has gone, before focus goes back, and lets the caller move focus', async () => {
+    const onCloseAutoFocus = vi.fn((event: Event) => {
+      // The dialog is gone by now
+      expect(screen.queryByRole('dialog')).toBeNull()
+      event.preventDefault()
+      document.getElementById('elsewhere')?.focus()
+    })
+    const user = userEvent.setup()
+    render(
+      <>
+        <button type="button" id="elsewhere">
+          Elsewhere
+        </button>
+        <Page onCloseAutoFocus={onCloseAutoFocus} />
+      </>
+    )
+    await user.click(opener())
+    await screen.findByRole('dialog')
+    await user.click(screen.getByRole('button', { name: 'Cancel' }))
+
+    await waitFor(() => expect(onCloseAutoFocus).toHaveBeenCalledOnce())
+    expect(screen.getByRole('button', { name: 'Elsewhere' })).toHaveFocus()
   })
 })

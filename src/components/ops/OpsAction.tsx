@@ -180,7 +180,10 @@ interface Group {
   notify: (notice: Notice | null) => void
   /** Starts watching for the answer to close the action. */
   watch: (actionId: string) => void
-  /** A dialog is open, so focus is the dialog's to give back. */
+  /**
+   * A dialog opened, or has gone and given focus back. Until then focus
+   * is the dialog's to give back.
+   */
   dialogOpen: (open: boolean) => void
   guard: <T>(send: () => Promise<T>) => Promise<T | undefined>
   inFlight: boolean
@@ -229,7 +232,9 @@ export function OpsActions({
     shown: string
     until: number
   } | null>(null)
-  const dialogs = useRef(0)
+  // State, not a ref: the check below runs on a render of this
+  // component, and the last dialog going is often the last change
+  const [dialogs, setDialogs] = useState(0)
   // What the screen shows of the record: its version and which actions
   // are open. An answer has arrived on screen once this changes.
   const shown = `${record.version}:${actions
@@ -245,9 +250,15 @@ export function OpsActions({
   // left it, and no dialog holds focus, move focus on if the answer
   // closed the action. Its button is disabled now, and focus would fall
   // to the page.
+  //
+  // A dialog that animates out is still on screen after it closes, and
+  // gives focus back when it goes. The code dialog of step-up opens from
+  // the confirm dialog, and gives focus back into it. So a dialog counts
+  // as closed only once it has gone, and focus moves after every dialog
+  // has done so.
   useEffect(() => {
     const watched = watching.current
-    if (!watched || dialogs.current > 0) return
+    if (!watched || dialogs > 0) return
     if (Date.now() > watched.until) {
       watching.current = null
       return
@@ -268,9 +279,8 @@ export function OpsActions({
     watch: (actionId) => {
       watching.current = { actionId, shown, until: Date.now() + WATCH_MS }
     },
-    dialogOpen: (open) => {
-      dialogs.current = Math.max(0, dialogs.current + (open ? 1 : -1))
-    },
+    dialogOpen: (open) =>
+      setDialogs((count) => Math.max(0, count + (open ? 1 : -1))),
     guard,
     inFlight,
     stepUpEnforced: me.data?.stepUpEnforced ?? true,
@@ -500,10 +510,9 @@ function OpsActionControl({
       {action.confirm && (
         <ConfirmDialog
           open={confirming}
-          onOpenChange={(open) => {
-            setConfirming(open)
-            if (!open) group.dialogOpen(false)
-          }}
+          onOpenChange={setConfirming}
+          // Gone, after its exit and after the code dialog it opened
+          onCloseAutoFocus={() => group.dialogOpen(false)}
           title={action.confirm.title}
           description={action.confirm.description}
           confirmLabel={action.confirm.confirmLabel ?? action.label}
