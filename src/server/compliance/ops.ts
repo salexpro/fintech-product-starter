@@ -27,12 +27,13 @@ import {
 } from '~domain/compliance/holds'
 import type { TimelineDescription } from '~domain/shared/timeline'
 import { API_ERROR_CODES } from '~lib/api/problem'
-import type { AuthAdapter, AuthUser } from '~server/auth/adapter'
+import type { AuthAdapter } from '~server/auth/adapter'
 import { accessOf } from '~server/authz/roles'
 import type { Executor, Tx } from '~server/db/client'
 import { customers, screeningHolds } from '~server/db/schema'
 import { auditTrail } from '~server/ops/audit-trail'
 import { notOwnedBy } from '~server/ops/own-records'
+import { usersById } from '~server/ops/people'
 import type {
   HoldListFilter,
   holdSchema,
@@ -256,19 +257,6 @@ export async function countOpenHolds(
 
 // One hold
 
-/** The users with these ids, by id. A user the provider no longer has is null. */
-async function usersOf(
-  db: Executor,
-  auth: AuthAdapter,
-  ids: readonly string[]
-): Promise<Map<string, AuthUser | null>> {
-  // One call for every person, never one per id: a page of 100 would
-  // be 100 queries on one connection, or 100 requests to a provider
-  const users = await auth.users.findMany(db, ids)
-  const byId = new Map(users.map((user) => [user.id, user]))
-  return new Map(ids.map((id) => [id, byId.get(id) ?? null]))
-}
-
 /**
  * Everything the detail screen shows of a hold: the movement as it was
  * screened, the customer, the moves in words for ops, for each action
@@ -294,7 +282,7 @@ export async function holdView(
   }
 
   const moves = await timelineOf(db, HOLD_AGGREGATE, hold.id)
-  const users = await usersOf(db, auth, [
+  const users = await usersById(db, auth, [
     customer.userId,
     ...(hold.decidedBy ? [hold.decidedBy] : []),
     ...moves.flatMap((move) =>

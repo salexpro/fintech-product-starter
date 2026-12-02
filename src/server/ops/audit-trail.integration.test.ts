@@ -1,4 +1,4 @@
-import { afterAll, beforeAll, describe, expect, it } from 'vitest'
+import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest'
 
 import type { AuditEntry } from '~domain/audit/types'
 import { permissionsFor } from '~domain/authz/permissions'
@@ -116,9 +116,11 @@ describe('auditTrail', () => {
     expect(new Date(trail[0].at).toISOString()).toBe(trail[0].at)
   })
 
-  it('names the people who acted, through the auth adapter', async () => {
+  it('names the people who acted, through the auth adapter, in one call', async () => {
     const memory = createMemoryAuth()
     const morgan = memory.addUser({ name: 'Morgan Diaz' })
+    const findMany = vi.spyOn(memory.adapter.users, 'findMany')
+    const find = vi.spyOn(memory.adapter.users, 'find')
     const transfer = target()
     await writeAudit(
       t.db,
@@ -144,6 +146,9 @@ describe('auditTrail', () => {
       // A user the provider no longer has keeps their id
       { type: 'operator', id: 'user_gone', name: null },
     ])
+    // Never one lookup per row, side by side on one connection
+    expect(findMany).toHaveBeenCalledTimes(1)
+    expect(find).not.toHaveBeenCalled()
   })
 
   it('never shows a secret, a provider answer or an error', async () => {

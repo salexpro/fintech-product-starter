@@ -14,6 +14,8 @@ import type { AuthAdapter } from '~server/auth/adapter'
 import type { Executor } from '~server/db/client'
 import { auditLog } from '~server/db/schema'
 
+import { usersById } from './people'
+
 /** One row of a record's audit trail, ready for an API response. */
 export interface AuditTrailEntry {
   /** The row's id, as text: it is a bigint. */
@@ -103,19 +105,14 @@ export async function auditTrail(
   const truncated = read.length > limit
   const rows = read.slice(0, limit).reverse()
 
-  const names = new Map<string, string | null>()
-  const { auth } = input
-  if (auth) {
-    const ids = [
-      ...new Set(
-        rows.flatMap((row) =>
-          PEOPLE.includes(row.actorType) && row.actorId ? [row.actorId] : []
-        )
-      ),
-    ]
-    const users = await Promise.all(ids.map((id) => auth.users.find(db, id)))
-    ids.forEach((id, index) => names.set(id, users[index]?.name ?? null))
-  }
+  // Every person of the page in one call (usersById)
+  const users = input.auth
+    ? await usersById(
+        db,
+        input.auth,
+        rows.map((row) => (PEOPLE.includes(row.actorType) ? row.actorId : null))
+      )
+    : new Map<string, null>()
 
   const entries = rows.map((row) => ({
     id: row.id.toString(),
@@ -123,7 +120,7 @@ export async function auditTrail(
     actor: {
       type: row.actorType,
       id: row.actorId,
-      name: row.actorId ? (names.get(row.actorId) ?? null) : null,
+      name: row.actorId ? (users.get(row.actorId)?.name ?? null) : null,
     },
     action: row.action,
     severity: row.severity,

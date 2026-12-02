@@ -46,6 +46,7 @@ import { decodeCursor, encodeCursor } from '~server/http/cursor'
 import { ApiProblem } from '~server/http/problem'
 import { auditTrail } from '~server/ops/audit-trail'
 import { notOwnedBy } from '~server/ops/own-records'
+import { usersById } from '~server/ops/people'
 import { postingsFor } from '~server/ops/postings'
 import { timelineOf, type StateTransition } from '~server/transitions/record'
 import { toTimeline } from '~server/transitions/timeline'
@@ -244,17 +245,6 @@ export async function listOpsTransfers(
 }
 
 // One transfer
-
-/** The users with these ids, by id. One the provider no longer has is null. */
-async function usersOf(
-  db: Executor,
-  auth: AuthAdapter,
-  ids: readonly string[]
-): Promise<Map<string, AuthUser | null>> {
-  const unique = [...new Set(ids)]
-  const users = await Promise.all(unique.map((id) => auth.users.find(db, id)))
-  return new Map(unique.map((id, index) => [id, users[index]]))
-}
 
 /** The bank account or the address of a transfer, masked. */
 async function counterpartyOf(
@@ -546,7 +536,7 @@ export async function opsTransferView(
   }
 
   const moves = await timelineOf(tx, TRANSFER_AGGREGATE, transfer.id)
-  const names = await usersOf(tx, auth, [
+  const names = await usersById(tx, auth, [
     customer.userId,
     ...moves.flatMap((move) =>
       (move.actorType === 'operator' || move.actorType === 'user') &&
