@@ -123,6 +123,8 @@ function SwitchAction({ item }: { item: OutboxSwitch }) {
         opsAction({
           id: 'set',
           label: copy.label,
+          // Every row's button reads Pause or Run again: say which type
+          ...(item.eventType ? { hiddenLabel: item.eventType } : {}),
           gate: item.actions.set,
           operationId: 'setOutboxSwitch',
           variant:
@@ -209,7 +211,7 @@ export function OutboxSwitches() {
     <div className="flex flex-col gap-6">
       <Card>
         <CardHeader>
-          <CardTitle as="h2">Emergency stop</CardTitle>
+          <CardTitle as="h3">Emergency stop</CardTitle>
           <CardDescription>
             For when handlers are doing harm and have to stop now. Turn it off
             once the cause is fixed.
@@ -256,7 +258,7 @@ export function OutboxSwitches() {
 
       <Card padding="none" className="overflow-hidden">
         <CardHeader className="p-4 pb-0 sm:p-6 sm:pb-0">
-          <CardTitle as="h2">Pause one type of event</CardTitle>
+          <CardTitle as="h3">Pause one type of event</CardTitle>
           <CardDescription>
             Stops the handler of one type and leaves the others running. Its
             events wait, and so do the later events of the same record.
