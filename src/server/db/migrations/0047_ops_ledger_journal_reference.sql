@@ -1,0 +1,1 @@
+CREATE INDEX "ledger_journals_reference_idx" ON "ledger_journals" USING btree ("reference");
