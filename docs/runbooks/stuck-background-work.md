@@ -9,6 +9,33 @@ outbox itself is in [ADR 0006](../adr/0006-postgres-outbox.md).
 
 ## 1. Look before you touch
 
+### Open the outbox screen
+
+Start on `/ops/outbox` in the ops console. Every member of staff can
+read it. It has what the queries below find, without a database
+session:
+
+- **How it stands:** events by status and by type, and how long the
+  oldest pending event has waited. A dead count above zero is where to
+  look first: each dead event holds back its record.
+- **Switches:** whether the emergency stop is on, and which types are
+  paused, who changed each and when. While the stop is on, every page
+  of the console says so at the top.
+- **Events:** dead first, then the oldest first, with filters for
+  status, type and record. Paste a record's id into the field to see
+  every unfinished event of it.
+- **An event's page:** its record, with a link to the record's page,
+  its attempts, its last error in the same words as the log line, the
+  ids of its payload, and who requeued it before.
+
+The record's story is in the audit log screen, `/ops/audit`, for the
+roles that read it: open a row and follow "Everything about this
+record". The ledger screen, `/ops/ledger`, says whether the ledger
+still balances.
+
+Use the tick route and the queries below when the console is not
+there, or to see what one run did.
+
 ### Ask a run what it did
 
 The tick route runs background work once and answers with counts:
@@ -158,14 +185,29 @@ Turn it on when handlers are doing harm and you need them to stop now:
 a provider is answering nonsense, a release posts wrong journals. Turn
 it off when the cause is fixed.
 
-```sql
-SELECT key, value, updated_by, updated_at FROM system_switches;
-```
+### From the console
+
+An ops admin turns it on and off on `/ops/outbox`, under Switches:
+
+1. Press **Turn on the emergency stop**. The confirm says what stops.
+2. Choose why from the list, confirm, and type your authenticator code
+   (`ops:outbox:switch`, good for ten minutes).
+3. The screen says it is on, and a banner shows at the top of every
+   console page until someone turns it off. The change and its reason
+   are in the audit log at high severity (`system.switch.changed`).
+
+To stop one kind of event and leave the rest running, press **Pause**
+on the row of its type in the same card. Its events wait in order, and
+so do the later events of the same record.
+
+If someone changed the switch while you were looking, the screen loads
+it again and says so. Look, then decide again.
+
+### Without the console
 
 Change it through `setSwitch`, never with an `UPDATE`. The function
 writes the switch and an audit row at high severity together, so there
-is a record of who stopped the system and when. The ops console does
-not have a screen for it yet. Until it does, run a short script:
+is a record of who stopped the system and when. Run a short script:
 
 ```ts
 // stop.ts, next to the other scripts. Not committed.
@@ -181,6 +223,7 @@ async function main() {
       key: OUTBOX_PAUSED_SWITCH,
       value: true, // false to turn it off again
       actor: { type: 'operator', id: '<your user id>' },
+      note: 'HANDLERS_DOING_HARM', // from OUTBOX_SWITCH_NOTES
     })
   } finally {
     await closeDb()
@@ -197,8 +240,12 @@ main().catch((error) => {
 pnpm exec tsx --conditions=react-server scripts/stop.ts
 ```
 
-To stop one kind of event and leave the rest running, use the switch
-`outbox_handler_paused:<event type>` the same way.
+```sql
+SELECT key, value, version, updated_by, updated_at FROM system_switches;
+```
+
+The switch `outbox_handler_paused:<event type>` stops one kind of event
+the same way.
 
 ## 3. A dead event
 
@@ -206,14 +253,26 @@ An event is marked `dead` after its last attempt: 33 by default, which
 is between about one and two hours of retries (ADR 0006), or the number
 its handler was registered with. It will not run again on its own.
 
-1. **Find out why.** `last_error` on the row has the last failure. The
-   log has a line for every attempt (see "Read the failures").
+1. **Find out why.** Open the event from the Events list on
+   `/ops/outbox`, dead ones first. Its page has the last error in the
+   words of the log (see "Read the failures"), and the log has a line
+   for every attempt.
 2. **Fix the cause.** A bug needs a release. A provider outage needs to
    be over. Requeueing without a fix uses up another hour or two of
-   attempts and ends in the same place.
-3. **Requeue it.** `requeueDead` puts the event back with a fresh set
-   of attempts and writes an audit row. It also frees the events that
-   were waiting behind it.
+   attempts and ends in the same place. The event's page says so next
+   to the button.
+3. **Requeue it.** An ops admin presses **Requeue** on the event's
+   page, chooses what was fixed and types their authenticator code
+   (`ops:outbox:requeue`). The event goes back with a fresh set of
+   attempts, the events waiting behind it on the same record are freed,
+   and the audit log has a row at high severity with who and why
+   (`outbox.event.requeued`). If a drain moved the event while you were
+   looking, the screen loads it again and says so.
+4. **Run it.** A requeue from the console starts background work at
+   once. Reload the event: it should be done within a moment. If it is
+   pending again with one attempt more, the cause is not fixed.
+
+Without the console, `requeueDead` does the same from a script:
 
 ```ts
 // requeue.ts, next to the other scripts. Not committed.
@@ -227,6 +286,7 @@ async function main() {
     const requeued = await requeueDead(getDb(), {
       eventId: '<event_id of the dead event>',
       actor: { type: 'operator', id: '<your user id>' },
+      note: 'FIX_RELEASED', // from OUTBOX_REQUEUE_NOTES
     })
     console.log(requeued ? 'Requeued.' : 'That event is not dead.')
   } finally {
@@ -244,8 +304,8 @@ main().catch((error) => {
 pnpm exec tsx --conditions=react-server scripts/requeue.ts
 ```
 
-4. **Run it.** Call the tick, and read the counts. The event should
-   show up under `done`.
+Then call the tick, and read the counts. The event should show up
+under `done`.
 
 A record past its deadline behind a dead event waits for the requeue.
 Its sweeper leaves it alone while an event of it is unfinished, and
