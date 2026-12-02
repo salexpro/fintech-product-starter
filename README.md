@@ -233,6 +233,11 @@ With dollars in, the other flows open up:
   fills, journals and events. Their Stuck view is what the sweepers left
   for a person, and is empty until a broker or issuer stays silent for
   days. [docs/ops.md](docs/ops.md#orders)
+- **Look after background work.** As Morgan Diaz, `/ops/outbox` shows
+  how the outbox stands, dead events first. Turn on the emergency stop:
+  it says what stops, asks why and for a code, and every console page
+  says it is on until it is off again. `/ops/ledger` says whether the
+  ledger balances, and `/ops/audit` shows the change you just made.
 
 ### Demo users
 

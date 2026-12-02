@@ -35,6 +35,8 @@ export interface SetSwitchInput {
   actor: { type: AuditActorType; id: string }
   trigger?: AuditTrigger
   requestId?: string
+  /** Why, as a code from a fixed list, such as OUTBOX_SWITCH_NOTES. */
+  note?: string
 }
 
 /**
@@ -74,7 +76,10 @@ export async function setSwitch(db: Executor, input: SetSwitchInput) {
       trigger: input.trigger ?? 'manual',
       requestId: input.requestId,
       before: { value: before?.value ?? false },
-      after: { value: input.value },
+      after: {
+        value: input.value,
+        ...(input.note !== undefined && { note: input.note }),
+      },
     })
   })
 }
