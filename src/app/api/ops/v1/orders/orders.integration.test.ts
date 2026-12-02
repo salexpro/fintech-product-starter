@@ -1160,6 +1160,29 @@ describe('GET /api/ops/v1/orders', () => {
       clock = new Date(clock.getTime() + 60_000)
       placed.push(await placeTestOrder(own, { now: clock, stuck }))
     }
+    // A sixth, a day and a half old and past its end, that a dead poll
+    // holds back: stuck before its age
+    clock = new Date(clock.getTime() + 60_000)
+    const held = await placeTestOrder(own, { now: clock, stuck: false })
+    await own.db
+      .update(orders)
+      .set({
+        createdAt: new Date(clock.getTime() - 36 * 60 * 60_000),
+        expiresAt: new Date(clock.getTime() - 60_000),
+      })
+      .where(eq(orders.id, held.id))
+    const { eventId } = await append(own.db, {
+      aggregateType: 'order',
+      aggregateId: held.id,
+      type: 'order.poll',
+      key: 'attempt:1',
+      payload: { orderId: held.id, attempt: 1 },
+    })
+    await own.db
+      .update(outboxEvents)
+      .set({ status: 'dead', attempts: 33 })
+      .where(eq(outboxEvents.eventId, eventId))
+    placed.push(held)
   })
 
   afterAll(async () => {
@@ -1180,19 +1203,21 @@ describe('GET /api/ops/v1/orders', () => {
   }
 
   const ids = (rows: { id: string }[]) => rows.map((row) => row.id)
-  const stuck = () => placed.filter((_, index) => index % 2 === 0)
+  /** The stuck ones, oldest first: three past their age, then the held one. */
+  const stuck = () => [placed[0], placed[2], placed[4], placed[5]]
 
   it('lists every order newest first, each with why it is stuck', async () => {
     const { orders: rows, nextCursor } = await page()
     // Moving created_at back makes the stuck ones the oldest
     expect(ids(rows)).toEqual(
-      ids([placed[3], placed[1], placed[4], placed[2], placed[0]])
+      ids([placed[3], placed[1], placed[5], placed[4], placed[2], placed[0]])
     )
     expect(nextCursor).toBeNull()
     expect(rows.find((row) => row.id === placed[0].id)?.stuck).toBe(
       'polling_ended'
     )
     expect(rows.find((row) => row.id === placed[1].id)?.stuck).toBeNull()
+    expect(rows.find((row) => row.id === placed[5].id)?.stuck).toBe('held_back')
   })
 
   it('lists the stuck orders oldest first, the same ones the sweeper counts', async () => {
@@ -1231,7 +1256,7 @@ describe('GET /api/ops/v1/orders', () => {
     expect((await page({ state: 'filled' })).orders).toEqual([])
     expect((await page({ side: 'sell' })).orders).toEqual([])
     expect((await page({ symbol: 'ACME' })).orders).toEqual([])
-    expect((await page({ symbol: 'NOVA', side: 'buy' })).orders).toHaveLength(5)
+    expect((await page({ symbol: 'NOVA', side: 'buy' })).orders).toHaveLength(6)
     expect(
       ids((await page({ view: 'stuck', orderId: placed[1].id })).orders)
     ).toEqual([])
