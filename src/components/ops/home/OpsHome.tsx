@@ -1,7 +1,7 @@
 'use client'
 
 import { useQuery } from '@tanstack/react-query'
-import { ArrowRight, OctagonPause } from 'lucide-react'
+import { ArrowRight } from 'lucide-react'
 import Link from 'next/link'
 import type { ReactNode } from 'react'
 
@@ -11,7 +11,6 @@ import {
   CardHeader,
   CardTitle,
   ContentState,
-  InfoCard,
   Skeleton,
   Typography,
 } from '@acme/ui'
@@ -182,6 +181,11 @@ function CountTile({ card }: { card: CountCard }) {
   )
 }
 
+/**
+ * Whether the emergency stop is on, as a plain status. The warning is
+ * the layout's banner, on every page of the console, so the home does
+ * not say it a second time.
+ */
 function EmergencyStop({
   stop,
   link,
@@ -197,16 +201,12 @@ function EmergencyStop({
     )
   }
   return (
-    <InfoCard
-      tone="danger"
-      icon={<OctagonPause />}
-      title="The emergency stop is on"
-      action={link}
-    >
-      No outbox event is handled and no sweeper runs, on any instance. Nothing
-      is lost: the work waits until the stop is off.
-      {stop.changedAt ? ` Turned on ${formatTime(stop.changedAt)}.` : ''}
-    </InfoCard>
+    <p className="text-body-sm text-fg">
+      The emergency stop is on
+      {stop.changedAt ? ` since ${formatTime(stop.changedAt)}` : ''}. Background
+      work waits until it is off, and nothing is lost.
+      {link && <> {link}</>}
+    </p>
   )
 }
 
@@ -214,7 +214,8 @@ function EmergencyStop({
  * The home of the ops console: one card per area the person's roles
  * read, with how much waits for a person there, how long the oldest
  * has waited where that helps, and a link to its queue. Above them,
- * whether the emergency stop is on. The counts are the ones each area
+ * whether the emergency stop is on, as a status: the layout's banner is
+ * the warning. The counts are the ones each area
  * keeps, so a card never disagrees with the list it links to.
  */
 export function OpsHome({ now }: { now?: () => Date } = {}) {
@@ -260,7 +261,7 @@ export function OpsHome({ now }: { now?: () => Date } = {}) {
               overview.data.outbox ? (
                 <Link
                   href="/ops/outbox"
-                  className="rounded-control text-body-sm font-medium text-danger-100 underline underline-offset-4 outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                  className="rounded-control text-brand-fg underline-offset-4 outline-none hover:underline focus-visible:ring-2 focus-visible:ring-ring"
                 >
                   Open the outbox
                 </Link>

@@ -500,7 +500,8 @@ as the hex digits of one (`src/server/audit/ops-cursor.ts`).
 `/ops` is where a shift starts: one card for each count the person's
 roles read, with how much waits for a person, how long the oldest has
 waited where that helps, and a link to the queue. Above the cards it
-says whether the emergency stop is on.
+says whether the emergency stop is on, as a plain status: the warning
+is the banner every page of the console shows while it is on.
 
 `GET /api/ops/v1/overview` (`getOpsOverview`) needs
 `ops:console:access`. Each count needs its area's read permission as
@@ -514,13 +515,16 @@ links to, or with the `stuck` a run of background work reports:
 | Holds             | `countOpenHolds`, as the holds list shows them                                   | `ops:holds:read`     |
 | Parked transfers  | Transfers in `parked`, as the list shows them, and `stuckTransfers` for the rest | `ops:transfers:read` |
 | Dead events       | Outbox events with the status `dead`                                             | `ops:outbox:read`    |
-| Stuck orders      | `countStuck` of the order sweeper                                                | `ops:orders:read`    |
-| Stuck conversions | `countStuck` of the conversion sweeper                                           | `ops:orders:read`    |
+| Stuck orders      | `countStuckOrders`, the order sweeper's count, as the Stuck list shows them      | `ops:orders:read`    |
+| Stuck conversions | `countStuckConversions`, the conversion sweeper's count, as the list shows them  | `ops:orders:read`    |
 | Emergency stop    | The `outbox_paused` switch, and when it last changed                             | The console          |
 
-- The queues and the parked transfers leave out what is about the
-  person asking, as their lists do, oldest age included, so a member of
-  staff who is also a customer sees fewer.
+- The queues, the parked transfers and the stuck orders and
+  conversions leave out what is about the person asking, as their lists
+  do (`notOwnedBy`), oldest age included, so a member of staff who is
+  also a customer sees fewer. The sweepers count every record.
+- The oldest parked transfer is the one parked first (`parked_at`),
+  the order of the Parked view.
 - The parked card also says how many more transfers the sweeper counts
   as stuck: those behind a dead event, or with an answer that cannot be
   read. That is the sweeper's `stuck` less every parked transfer,
