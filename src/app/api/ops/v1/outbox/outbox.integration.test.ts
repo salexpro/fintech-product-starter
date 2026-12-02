@@ -222,7 +222,10 @@ const requeue = (who: Person, event: EventRow, options: CallOptions = {}) =>
   call('requeueOutboxEvent', {
     cookie: who.cookie,
     params: { eventId: event.eventId },
-    body: { note: 'FIX_RELEASED', expectedVersion: outboxEventVersion(event) },
+    body: {
+      note: 'FIX_RELEASED',
+      expectedVersion: outboxEventVersion(event, 33),
+    },
     ...options,
   })
 
@@ -575,11 +578,13 @@ describe('POST /api/ops/v1/outbox/events/{eventId}/requeue', () => {
     expect(body).toMatchObject({
       status: 'pending',
       attempts: 0,
-      version: 1,
+      // One requeue, a fresh set of 33 attempts: 1 * 4 * 34 + 0 + 0 + 1
+      version: 137,
       actions: {
         requeue: { allowed: false, reason: 'OUTBOX_EVENT_NOT_DEAD' },
       },
     })
+    expect((await rowOf(dead.eventId)).requeues).toBe(1)
     expect(body.auditTrail?.entries.map((entry) => entry.action)).toEqual([
       'outbox.event.dead',
       'outbox.event.requeued',
@@ -624,13 +629,18 @@ describe('POST /api/ops/v1/outbox/events/{eventId}/requeue', () => {
     expect(await auditOf(event.eventId)).toEqual([])
   })
 
-  it('refuses an old copy with STALE_RECORD once a drain has moved the event', async () => {
+  it('refuses an old copy with STALE_RECORD after someone else requeued it and it died again', async () => {
+    const someone = await verifiedAdmin()
     const admin = await verifiedAdmin()
+    // The copy the admin looked at: dead after 33 attempts
     const event = await deadEvent()
-    // Requeued and dead again with one attempt more, since the person looked
+
+    // Someone else requeues it, and every attempt fails again, so a
+    // drain leaves it dead after 33 attempts, as it was
+    expect((await requeue(someone, event)).status).toBe(200)
     await t.db
       .update(outboxEvents)
-      .set({ attempts: 34 })
+      .set({ status: 'dead', attempts: 33 })
       .where(eq(outboxEvents.eventId, event.eventId))
 
     const response = await requeue(admin, event)
@@ -638,7 +648,72 @@ describe('POST /api/ops/v1/outbox/events/{eventId}/requeue', () => {
     expect(response.status).toBe(409)
     expect((await problemOf(response)).code).toBe('STALE_RECORD')
     expect((await rowOf(event.eventId)).status).toBe('dead')
-    expect(await auditOf(event.eventId, 'outbox.event.requeued')).toEqual([])
+    expect(await auditOf(event.eventId, 'outbox.event.requeued')).toHaveLength(
+      1
+    )
+  })
+
+  it('answers a fresh request on an event that died again, rather than an old success', async () => {
+    const admin = await verifiedAdmin()
+    const event = await deadEvent()
+    const first = await requeue(admin, event)
+    expect(first.status).toBe(200)
+    await t.db
+      .update(outboxEvents)
+      .set({ status: 'dead', attempts: 33 })
+      .where(eq(outboxEvents.eventId, event.eventId))
+    const again = await rowOf(event.eventId)
+    expect(outboxEventVersion(again, 33)).not.toBe(
+      outboxEventVersion(event, 33)
+    )
+
+    // Requeued from the copy that shows it dead again: a new version,
+    // so a new request, and not the stored answer of the first
+    const second = await requeue(admin, again)
+
+    expect(second.status).toBe(200)
+    expect(second.headers.get('idempotent-replayed')).toBeNull()
+    expect(((await second.json()) as OutboxEvent).version).toBe(2 * 4 * 34 + 1)
+    expect((await rowOf(event.eventId)).requeues).toBe(2)
+  })
+
+  it('refuses an event whose type no handler takes in this version', async () => {
+    const admin = await verifiedAdmin()
+    const { eventId } = await append(t.db, {
+      aggregateType: 'transfer',
+      aggregateId: crypto.randomUUID(),
+      type: 'nobody.handles',
+      key: 'k',
+    })
+    const [dead] = await t.db
+      .update(outboxEvents)
+      .set({ status: 'dead', attempts: 33 })
+      .where(eq(outboxEvents.eventId, eventId))
+      .returning()
+
+    const read = (await (
+      await call('getOutboxEvent', {
+        cookie: admin.cookie,
+        params: { eventId },
+      })
+    ).json()) as OutboxEvent
+    expect(read).toMatchObject({
+      handled: false,
+      actions: {
+        requeue: { allowed: false, reason: 'OUTBOX_EVENT_NOT_HANDLED' },
+      },
+    })
+
+    const response = await requeue(admin, dead)
+
+    expect(response.status).toBe(409)
+    expect(await problemOf(response)).toMatchObject({
+      code: 'OUTBOX_EVENT_NOT_HANDLED',
+      detail:
+        'This version has no handler for its type, so it would wait for ever. Release one first.',
+    })
+    expect((await rowOf(eventId)).status).toBe('dead')
+    expect(await auditOf(eventId, 'outbox.event.requeued')).toEqual([])
   })
 
   it('asks for a fresh code first', async () => {
@@ -659,8 +734,11 @@ describe('POST /api/ops/v1/outbox/events/{eventId}/requeue', () => {
     const admin = await verifiedAdmin()
     const event = await deadEvent()
     for (const body of [
-      { expectedVersion: outboxEventVersion(event) },
-      { expectedVersion: outboxEventVersion(event), note: 'Fixed it, I think' },
+      { expectedVersion: outboxEventVersion(event, 33) },
+      {
+        expectedVersion: outboxEventVersion(event, 33),
+        note: 'Fixed it, I think',
+      },
       { expectedVersion: 0, note: 'FIX_RELEASED' },
     ]) {
       const response = await requeue(admin, event, { body })

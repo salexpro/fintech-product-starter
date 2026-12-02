@@ -32,7 +32,13 @@ export async function requeueDead(
       // The database's clock, like the claim that compares against it.
       // The app's clock can run ahead, and the event would then not be
       // due yet for the next drain.
-      .set({ status: 'pending', attempts: 0, nextAttemptAt: sql`now()` })
+      .set({
+        status: 'pending',
+        attempts: 0,
+        // The only place it goes up
+        requeues: sql`${outboxEvents.requeues} + 1`,
+        nextAttemptAt: sql`now()`,
+      })
       .where(
         and(
           eq(outboxEvents.eventId, input.eventId),

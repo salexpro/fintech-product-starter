@@ -1,0 +1,2 @@
+ALTER TABLE "outbox_events" ADD COLUMN "requeues" integer DEFAULT 0 NOT NULL;--> statement-breakpoint
+ALTER TABLE "outbox_events" ADD CONSTRAINT "outbox_events_requeues_check" CHECK ("outbox_events"."requeues" >= 0);

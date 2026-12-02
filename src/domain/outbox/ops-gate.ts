@@ -36,6 +36,8 @@ export const OUTBOX_MANAGE_PERMISSION = 'ops:outbox:manage' satisfies Permission
 export const OUTBOX_OPS_ERROR_CODES = {
   /** Only a dead event can be requeued. */
   event_not_dead: 'OUTBOX_EVENT_NOT_DEAD',
+  /** No handler takes the event's type, so it would wait for ever. */
+  event_not_handled: 'OUTBOX_EVENT_NOT_HANDLED',
   /** No switch of that name exists in this version of the code. */
   switch_unknown: 'OUTBOX_SWITCH_UNKNOWN',
 } as const
@@ -57,6 +59,7 @@ const NOT_PERMITTED = 'OUTBOX_MANAGE_NOT_PERMITTED'
  */
 export const OUTBOX_EVENT_GATE_REASONS = [
   OUTBOX_OPS_ERROR_CODES.event_not_dead,
+  OUTBOX_OPS_ERROR_CODES.event_not_handled,
   NOT_PERMITTED,
 ] as const
 export type OutboxEventGateReason = (typeof OUTBOX_EVENT_GATE_REASONS)[number]
@@ -95,6 +98,8 @@ export function outboxGateMessage(
       return status && status !== 'dead'
         ? `Only a dead event can be requeued. This one is ${STATUS_WORDS[status]}.`
         : 'Only a dead event can be requeued.'
+    case 'OUTBOX_EVENT_NOT_HANDLED':
+      return 'This version has no handler for its type, so it would wait for ever. Release one first.'
     case 'OUTBOX_SWITCH_UNKNOWN':
       return 'There is no switch with this name.'
     case 'OUTBOX_MANAGE_NOT_PERMITTED':
@@ -120,8 +125,11 @@ const permissionRule = (
   )
 
 export interface OutboxEventGateInput {
-  /** The event as it is now. */
-  event: { status: OutboxStatus }
+  /**
+   * The event as it is now, and whether this version of the code has a
+   * handler for its type.
+   */
+  event: { status: OutboxStatus; handled: boolean }
   /** What the person's roles allow. */
   permissions: readonly Permission[]
 }
@@ -131,7 +139,9 @@ export interface OutboxEventGateInput {
  *
  * 1. The event is dead. Any other event will run again by itself, or
  *    has run.
- * 2. The person holds the permission to manage background work.
+ * 2. A handler takes its type. A drain never claims an event without
+ *    one, so a requeue would leave it pending for ever.
+ * 3. The person holds the permission to manage background work.
  *
  * Background work belongs to no customer, so no rule asks whose it is.
  */
@@ -143,6 +153,11 @@ export function outboxEventGate(input: OutboxEventGateInput): OutboxEventGate {
         'OUTBOX_EVENT_NOT_DEAD',
         outboxGateMessage('OUTBOX_EVENT_NOT_DEAD', input.event.status)
       ),
+      {
+        passes: input.event.handled,
+        reason: 'OUTBOX_EVENT_NOT_HANDLED',
+        message: outboxGateMessage('OUTBOX_EVENT_NOT_HANDLED'),
+      },
       permissionRule(input.permissions),
     ])
   )
