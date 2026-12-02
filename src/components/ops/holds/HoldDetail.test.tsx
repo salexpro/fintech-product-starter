@@ -95,6 +95,8 @@ const openHold: Hold = {
     },
   ],
   actions: { release: allowed, reject: allowed },
+  // A reviewer does not read the audit log
+  auditTrail: null,
 }
 
 /** The same hold, decided by someone else while the screen was open. */
@@ -229,6 +231,44 @@ describe('HoldDetail: the snapshot', () => {
       screen.getByText('None: the provider could not check it')
     ).toBeVisible()
     expect(screen.queryByText(/a rule of the app/)).toBeNull()
+  })
+})
+
+describe('HoldDetail: the audit trail', () => {
+  it('shows the trail to a role that reads the audit log', () => {
+    renderDetail(
+      {
+        ...openHold,
+        auditTrail: {
+          entries: [
+            {
+              id: '7',
+              at: '2026-03-02T09:00:00.000Z',
+              actor: { type: 'system', id: null, name: null },
+              action: 'compliance.hold.opened',
+              severity: 'medium',
+              trigger: 'system',
+              requestId: null,
+              changes: [
+                { field: 'state', label: 'State', before: null, after: 'open' },
+              ],
+            },
+          ],
+          truncated: true,
+        },
+      },
+      me(['auditor'])
+    )
+    const section = screen.getByRole('region', { name: 'Audit trail' })
+    expect(within(section).getByText('compliance.hold.opened')).toBeVisible()
+    expect(within(section).getByText('The system')).toBeVisible()
+    expect(within(section).getByText(/Severity: Medium/)).toBeVisible()
+    expect(within(section).getByText(/Older rows are left out/)).toBeVisible()
+  })
+
+  it('leaves the section out when the API sends none', () => {
+    renderDetail(openHold)
+    expect(screen.queryByRole('heading', { name: 'Audit trail' })).toBeNull()
   })
 })
 
