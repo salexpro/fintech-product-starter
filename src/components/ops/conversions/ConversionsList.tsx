@@ -1,6 +1,6 @@
 'use client'
 
-import { useQuery } from '@tanstack/react-query'
+import { keepPreviousData, useQuery } from '@tanstack/react-query'
 import { useId } from 'react'
 
 import {
@@ -133,9 +133,11 @@ export function ConversionsList() {
   const tab = useUrlState(conversionView)
   const filters = useUrlState(conversionFilters)
   const { view } = tab.values
-  const conversions = useQuery(
-    conversionListQueryOptions(view, filters.values, filters.cursor)
-  )
+  const conversions = useQuery({
+    ...conversionListQueryOptions(view, filters.values, filters.cursor),
+    // The page before stays on screen while the next one loads
+    placeholderData: keepPreviousData,
+  })
   const tableId = useId()
   const rows = conversions.data?.conversions ?? []
   const findLabel =
@@ -227,6 +229,7 @@ export function ConversionsList() {
       <CursorPager
         state={filters}
         nextCursor={conversions.data?.nextCursor}
+        loading={conversions.isPending || conversions.isPlaceholderData}
         focusTarget={tableId}
         label="Pages of conversions"
         className="border-t border-border p-4"

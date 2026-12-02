@@ -233,6 +233,37 @@ describe('OrdersList: empty, failed and paged', () => {
     expect(screen.getByRole('button', { name: /Try again/ })).toBeVisible()
   })
 
+  it('keeps the page on screen while the next one loads, then moves focus to it', async () => {
+    let answer: (response: Response) => void = () => {}
+    const base = fetchMock.getMockImplementation()!
+    fetchMock.mockImplementation((input, init) =>
+      new URL((input as Request).url).search.includes('cursor=page-2')
+        ? new Promise<Response>((resolve) => {
+            answer = resolve
+          })
+        : base(input, init)
+    )
+    renderList()
+    await screen.findByRole('link', { name: 'Buy 1.5 NOVA' })
+
+    await userEvent.click(screen.getByRole('button', { name: /Next/ }))
+
+    // The first page stays while the second is on its way
+    expect(fakeBrowser.search).toBe('cursor=page-2')
+    expect(screen.getByRole('link', { name: 'Buy 1.5 NOVA' })).toBeVisible()
+    expect(screen.queryByText('Nothing is stuck')).toBeNull()
+
+    answer(
+      new Response(JSON.stringify(pages['?view=stuck&cursor=page-2']), {
+        headers: { 'content-type': 'application/json' },
+      })
+    )
+    const row = await screen.findByRole('link', { name: 'Buy 3.5 NOVA' })
+    await waitFor(() =>
+      expect(document.activeElement).toBe(row.closest('[role=table]'))
+    )
+  })
+
   it('moves to the next page with the cursor in the URL, and back to the first', async () => {
     renderList()
     await screen.findByRole('link', { name: 'Buy 1.5 NOVA' })
