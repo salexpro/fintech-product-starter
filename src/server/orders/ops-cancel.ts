@@ -13,6 +13,7 @@ import { writeAudit } from '~server/audit/write'
 import type { AuthAdapter } from '~server/auth/adapter'
 import { accessOf } from '~server/authz/roles'
 import type { Tx } from '~server/db/client'
+import { orders } from '~server/db/schema'
 import { assertFresh } from '~server/http/fresh'
 import { ApiProblem } from '~server/http/problem'
 import {
@@ -20,8 +21,14 @@ import {
   PROVIDER_ERROR_CODES,
 } from '~server/providers/errors'
 
+import { ORDER_AGGREGATE } from './events'
 import { opsOrderView, type OpsOrderBody } from './ops-read'
-import { customerRowOf, recordOr404, type OpsViewer } from './ops-shared'
+import {
+  customerRowOf,
+  eventFlagsOf,
+  recordOr404,
+  type OpsViewer,
+} from './ops-shared'
 import { cancelAtBroker } from './progress'
 import { lockOrder } from './store'
 
@@ -145,8 +152,16 @@ export async function cancelOrderAtBrokerRequest(
   const { permissions } = await accessOf(tx, input.viewer.id)
   const viewer = { id: input.viewer.id, permissions }
   const customer = await customerRowOf(tx, order.customerId)
+  // Under the row's lock, so no sweeper appends to the order meanwhile
+  const events = await eventFlagsOf(tx, {
+    table: orders,
+    idColumn: orders.id,
+    aggregateType: ORDER_AGGREGATE,
+    id: order.id,
+  })
   const answer = orderOpsGate({
     order,
+    deadEvent: events.dead,
     now: input.now,
     permissions,
     actorId: viewer.id,

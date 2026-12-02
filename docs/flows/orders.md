@@ -295,7 +295,8 @@ An admin ends a stuck order with **Cancel at the broker**:
 `POST /api/ops/v1/orders/{orderId}/cancel-at-broker`, operation
 `cancelOrderAtBroker`, with `ops:orders:resolve` and a fresh code for
 `ops:order:resolve`. It is open only once the sweeper has stopped
-asking, two days after the order was placed. It sends the broker the
+asking: two days after the order was placed, or once a dead event
+holds it back. It sends the broker the
 same cancel as every other, under `order-cancel:<orderId>`, through
 `cancelAtBroker`, and takes in the answer as a handler does. A fill
 that came first stands. When the customer had asked to cancel, the

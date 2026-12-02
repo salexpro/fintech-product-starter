@@ -36,8 +36,10 @@ import {
   afterCursor,
   customerRowOf,
   customerViewOf,
+  deadEventOf,
   decodeOpsCursor,
   encodeOpsCursor,
+  eventFlagsOf,
   recordEventsOf,
   type OpsCursor,
   type OpsViewer,
@@ -60,15 +62,20 @@ const price = (units: bigint) => formatDecimal(units, PRICE_SCALE)
 const dollars = (units: bigint) => formatDecimal(units, ASSETS.USD.scale)
 
 /** Why a stuck order is stuck, or null for one that is not. */
-function stuckReason(order: Order, stuck: boolean, now: Date) {
-  if (!stuck) return null
-  return isPastOrderPolling(order, now) ? 'polling_ended' : 'held_back'
+function stuckReason(
+  order: Order,
+  context: { stuck: boolean; dead: boolean; now: Date }
+) {
+  if (!context.stuck) return null
+  // A dead event first: it is what a person acts on
+  if (context.dead) return 'held_back'
+  return isPastOrderPolling(order, context.now) ? 'polling_ended' : 'held_back'
 }
 
 /** An order as the ops list shows it. `stuck` is the sweeper's rule. */
 export function opsOrderSummaryOf(
   order: Order,
-  context: { stuck: boolean; now: Date }
+  context: { stuck: boolean; dead: boolean; now: Date }
 ): OpsOrderSummaryBody {
   return {
     id: order.id,
@@ -88,7 +95,7 @@ export function opsOrderSummaryOf(
     attempt: order.attempt,
     nextAttemptAt: order.nextAttemptAt?.toISOString() ?? null,
     pollingEndsAt: orderPollingEndsAt(order).toISOString(),
-    stuck: stuckReason(order, context.stuck, context.now),
+    stuck: stuckReason(order, context),
     expiresAt: order.expiresAt?.toISOString() ?? null,
     createdAt: order.createdAt.toISOString(),
     updatedAt: order.updatedAt.toISOString(),
@@ -157,7 +164,11 @@ export async function listOpsOrders(
   ]
 
   const rows = await db
-    .select({ order: orders, stuck: sql<boolean>`${stuck}` })
+    .select({
+      order: orders,
+      stuck: sql<boolean>`${stuck}`,
+      dead: sql<boolean>`${deadEventOf(ORDER_AGGREGATE, orders.id)}`,
+    })
     .from(orders)
     .where(and(...conditions))
     .orderBy(
@@ -172,7 +183,7 @@ export async function listOpsOrders(
   const last = page.at(-1)
   return {
     orders: page.map((row) =>
-      opsOrderSummaryOf(row.order, { stuck: row.stuck, now })
+      opsOrderSummaryOf(row.order, { stuck: row.stuck, dead: row.dead, now })
     ),
     nextCursor:
       rows.length > limit && last
@@ -307,9 +318,15 @@ export async function opsOrderView(
   const fills = await fillsOf(db, order.id)
   const moves = await timelineOf(db, ORDER_AGGREGATE, order.id)
   const stuck = await isStuck(db, order.id, now)
+  const events = await eventFlagsOf(db, {
+    table: orders,
+    idColumn: orders.id,
+    aggregateType: ORDER_AGGREGATE,
+    id: order.id,
+  })
 
   return {
-    ...opsOrderSummaryOf(order, { stuck, now }),
+    ...opsOrderSummaryOf(order, { stuck, dead: events.dead, now }),
     quotePrice: price(order.quotePrice),
     brokerReference: order.providerRef,
     customer: await customerViewOf(db, auth, customer),
@@ -329,6 +346,7 @@ export async function opsOrderView(
     events: await recordEventsOf(db, ORDER_AGGREGATE, order.id),
     actions: orderOpsGate({
       order,
+      deadEvent: events.dead,
       now,
       permissions: viewer.permissions,
       actorId: viewer.id,

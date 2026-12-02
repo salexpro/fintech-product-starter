@@ -25,8 +25,9 @@ import {
  * ORDER_POLLING_MAX_AGE_MS after it was placed. An order still open
  * then is left for a person, and the sweeper counts it as stuck. The
  * person can ask the broker to cancel it: what filled stands, and the
- * rest of the lock comes back. Before that the sweeper is still at
- * work, and the gate says how long it has left.
+ * rest of the lock comes back. So can an order a dead event holds
+ * back, at any age: the sweeper leaves it alone too. Before that the
+ * sweeper is still at work, and the gate says how long it has left.
  */
 
 /** What a person can do with an order. */
@@ -101,6 +102,12 @@ export const ORDER_CANCEL_NOTE_LABELS: Record<OrderCancelNote, string> = {
 export interface OrderGateInput {
   /** The order as it is now. */
   order: { state: OrderState; createdAt: Date }
+  /**
+   * Whether a dead outbox event holds the order back. The sweeper then
+   * leaves it alone, so nothing asks the broker about it, whatever its
+   * age.
+   */
+  deadEvent: boolean
   /** The app's clock: the one the sweeper decides with. */
   now: Date
   /** What the person's roles allow. */
@@ -202,8 +209,10 @@ export function orderGateMessage(
  *    broker as far as this side knows, so there is nothing to cancel
  *    there: its first event is what a person looks at.
  * 3. The sweeper has stopped asking about it: it was placed
- *    ORDER_POLLING_MAX_AGE_MS ago or more. Until then polling may still
- *    end it, and the answer says how long that has left.
+ *    ORDER_POLLING_MAX_AGE_MS ago or more, or a dead event holds it
+ *    back. The cancel needs no event, since it goes to the broker in
+ *    the request. Until then polling may still end the order, and the
+ *    answer says how long that has left.
  * 4. The person holds the permission to end orders.
  * 5. The person is not the customer the order belongs to.
  */
@@ -227,7 +236,7 @@ export function orderOpsGate(input: OrderGateInput): OrderOpsGate {
         message('ORDER_NOT_AT_BROKER')
       ),
       {
-        passes: isPastOrderPolling(input.order, input.now),
+        passes: isPastOrderPolling(input.order, input.now) || input.deadEvent,
         reason: 'ORDER_STILL_POLLED',
         message: message('ORDER_STILL_POLLED'),
       },
