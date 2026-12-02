@@ -8,6 +8,7 @@ import {
 } from '~domain/conversions/conversion'
 import { withTx, type Executor } from '~server/db/client'
 import { conversions, outboxEvents } from '~server/db/schema'
+import { notOwnedBy } from '~server/ops/own-records'
 import { append } from '~server/outbox/append'
 import { deadlineAfter } from '~server/work/budget'
 import type { Sweeper } from '~server/work/sweepers'
@@ -41,8 +42,8 @@ const deadEvent = sql`exists (
  *
  * A poll that failed and is only waiting for its next try is not in
  * it. The outbox tries it again by itself. The sweeper counts these
- * under `stuck` on every run, and the ops list of stuck conversions
- * shows the same rows.
+ * under `stuck` on every run, and the ops list of stuck conversions and
+ * the console's home show the same rows (countStuckConversions).
  */
 export function stuckConversions(now: Date): SQL {
   const tooOld = new Date(now.getTime() - CONVERSION_POLLING_MAX_AGE_MS)
@@ -52,12 +53,28 @@ export function stuckConversions(now: Date): SQL {
   )!
 }
 
-/** The conversions the sweeper leaves for a person, counted. */
-export async function countStuck(db: Executor, now: Date): Promise<number> {
+/**
+ * The conversions the sweeper leaves for a person (stuckConversions),
+ * counted. The sweeper counts every one. The console's home passes the
+ * person looking, and their own conversions are left out, as the ops
+ * list leaves them out.
+ */
+export async function countStuckConversions(
+  db: Executor,
+  now: Date,
+  viewerId?: string
+): Promise<number> {
   const [{ stuck }] = await db
     .select({ stuck: sql<number>`count(*)::int` })
     .from(conversions)
-    .where(stuckConversions(now))
+    .where(
+      viewerId === undefined
+        ? stuckConversions(now)
+        : and(
+            stuckConversions(now),
+            notOwnedBy(viewerId, conversions.customerId)
+          )
+    )
   return stuck
 }
 
@@ -71,7 +88,7 @@ export async function countStuck(db: Executor, now: Date): Promise<number> {
  * that is not done yet is left alone (noUnfinishedEvent). One polled
  * for longer than CONVERSION_POLLING_MAX_AGE_MS since its
  * `polling_since` is no longer polled.
- * What it has to leave is counted under `stuck` (countStuck).
+ * What it has to leave is counted under `stuck` (countStuckConversions).
  */
 export const conversionSweeper: Sweeper = {
   name: CONVERSION_SWEEPER,
@@ -79,7 +96,7 @@ export const conversionSweeper: Sweeper = {
     const deadline = deadlineAfter(budgetMs)
     // Counted before this run appends anything, so a poll it is about
     // to append does not count as one that holds a conversion back
-    const stuck = await countStuck(db, now)
+    const stuck = await countStuckConversions(db, now)
     const tooOld = new Date(now.getTime() - CONVERSION_POLLING_MAX_AGE_MS)
     let handled = 0
     while (!deadline.expired()) {
