@@ -4,6 +4,8 @@ import { and, asc, desc, eq, or, sql, type SQL } from 'drizzle-orm'
 import type { z } from 'zod'
 
 import type { Permission } from '~domain/authz/permissions'
+import { lastErrorInWords } from '~domain/outbox/last-error'
+import type { ProviderKind } from '~domain/providers/kinds'
 import { holdOpsCopy } from '~domain/compliance/hold-copy'
 import { maskCounterpartyReference } from '~domain/compliance/holds'
 import { getAsset } from '~domain/money/assets'
@@ -18,6 +20,7 @@ import {
   transferReasonLabel,
   isTransferResolveNote,
 } from '~domain/transfers/ops-gate'
+import { TRANSFER_EVENTS } from '~domain/transfers/events'
 import { opsListOrderOf, type OpsListOrder } from '~domain/transfers/ops-list'
 import { TRANSFER_REASONS } from '~domain/transfers/reasons'
 import type { TransferState } from '~domain/transfers/states'
@@ -436,28 +439,31 @@ function opsTimeline(
   })
 }
 
-/** The most of an error a screen shows. */
-const MAX_ERROR_WORDS = 300
-
 /**
- * An outbox error in words: its first line, without any stack frame,
- * and no longer than a screen needs. The drain writes it without a
- * stack (describeError), and this keeps it so whatever wrote it.
+ * The provider an event's handler calls, so its last error can name
+ * it: a deposit's hand-over and every payout and check go to the bank
+ * or the custodian, and a new withdrawal goes to screening first.
  */
-export function errorInWords(text: string | null): string | null {
-  if (text === null) return null
-  const [first] = text.split(/\r?\n/)
-  const words = first.replace(/\s+at\s+\S+\s+\(.*$/, '').trim()
-  if (words === '') return null
-  return words.length > MAX_ERROR_WORDS
-    ? `${words.slice(0, MAX_ERROR_WORDS - 3)}...`
-    : words
+function providerOfEvent(
+  transfer: Transfer,
+  type: string
+): ProviderKind | undefined {
+  const moves: ProviderKind = transfer.rail === 'bank' ? 'rails' : 'custody'
+  switch (type) {
+    case TRANSFER_EVENTS.created:
+      return transfer.kind === 'deposit' ? moves : 'screening'
+    case TRANSFER_EVENTS.cleared:
+    case TRANSFER_EVENTS.status_due:
+      return moves
+    default:
+      return undefined
+  }
 }
 
 /** The outbox events of a transfer, in the order they were appended. */
 async function eventsOf(
   db: Executor,
-  transferId: string
+  transfer: Transfer
 ): Promise<NonNullable<OpsTransferBody['events']>> {
   const rows = await db
     .select({
@@ -474,7 +480,7 @@ async function eventsOf(
     .where(
       and(
         eq(outboxEvents.aggregateType, TRANSFER_AGGREGATE),
-        eq(outboxEvents.aggregateId, transferId)
+        eq(outboxEvents.aggregateId, transfer.id)
       )
     )
     .orderBy(asc(outboxEvents.id))
@@ -483,7 +489,10 @@ async function eventsOf(
     type: row.type,
     status: row.status,
     attempts: row.attempts,
-    lastError: errorInWords(row.lastError),
+    // Never what a provider said, and never a stack
+    lastError: lastErrorInWords(row.lastError, {
+      provider: providerOfEvent(transfer, row.type),
+    }),
     createdAt: row.createdAt.toISOString(),
     nextAttemptAt: row.nextAttemptAt.toISOString(),
     processedAt: row.processedAt?.toISOString() ?? null,
@@ -584,7 +593,7 @@ export async function opsTransferView(
       permissions: viewer.permissions,
       auth,
     }),
-    events: can('ops:outbox:read') ? await eventsOf(tx, transfer.id) : null,
+    events: can('ops:outbox:read') ? await eventsOf(tx, transfer) : null,
     exits: exitOptionsOf(transfer),
     actions: transferActionGate({
       transfer,
