@@ -198,6 +198,26 @@ describe('HoldsQueue: the pager', () => {
     expect(fakeBrowser.search).toBe('')
   })
 
+  it('keeps the page before on screen while the next one loads, and gives focus to the new one', async () => {
+    renderQueue()
+    await screen.findByRole('link', { name: /101\.66/ })
+    let answer: (response: Response) => void = () => {}
+    fetchMock.mockImplementationOnce(
+      () => new Promise<Response>((resolve) => (answer = resolve))
+    )
+
+    await userEvent.click(screen.getByRole('button', { name: /Next/ }))
+
+    // Asked for, and not here yet: the rows before stay, without focus
+    expect(fakeBrowser.search).toBe('cursor=page-2')
+    expect(screen.getByRole('link', { name: /101\.66/ })).toBeVisible()
+    expect(screen.getByRole('table')).not.toHaveFocus()
+
+    await act(async () => answer(json(PAGES['open::page-2'])))
+    expect(await screen.findByRole('link', { name: /103\.66/ })).toBeVisible()
+    await waitFor(() => expect(screen.getByRole('table')).toHaveFocus())
+  })
+
   it('drops the cursor when a filter changes', async () => {
     fakeBrowser.reset('/ops/holds', 'cursor=page-2')
     renderQueue()
