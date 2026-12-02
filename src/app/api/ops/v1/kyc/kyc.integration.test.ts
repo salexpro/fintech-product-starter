@@ -214,6 +214,31 @@ describe('GET /api/ops/v1/kyc/applications: filters and pages', () => {
     })
   })
 
+  it('names the people of a page in one call to the sign-in provider', async () => {
+    await h.inReview()
+    await h.inReview()
+    const riley = await h.person(['ops_reviewer'])
+    const find = vi.spyOn(h.memory.adapter.users, 'find')
+    const findMany = vi.spyOn(h.memory.adapter.users, 'findMany')
+    try {
+      const page = await list(riley, { limit: '5' })
+      expect(page.applications.length).toBeGreaterThan(1)
+      expect(find).not.toHaveBeenCalled()
+      expect(findMany).toHaveBeenCalledTimes(1)
+
+      findMany.mockClear()
+      const response = await h.call('getKycApplication', riley, {
+        params: { applicationId: page.applications[0].id },
+      })
+      expect(response.status).toBe(200)
+      expect(find).not.toHaveBeenCalled()
+      expect(findMany).toHaveBeenCalledTimes(1)
+    } finally {
+      find.mockRestore()
+      findMany.mockRestore()
+    }
+  })
+
   it('walks the queue a page at a time, each once, the longest waiting first', async () => {
     await h.inReview()
     await h.inReview()

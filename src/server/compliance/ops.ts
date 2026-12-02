@@ -263,9 +263,11 @@ async function usersOf(
   auth: AuthAdapter,
   ids: readonly string[]
 ): Promise<Map<string, AuthUser | null>> {
-  const unique = [...new Set(ids)]
-  const users = await Promise.all(unique.map((id) => auth.users.find(db, id)))
-  return new Map(unique.map((id, index) => [id, users[index]]))
+  // One call for every person, never one per id: a page of 100 would
+  // be 100 queries on one connection, or 100 requests to a provider
+  const users = await auth.users.findMany(db, ids)
+  const byId = new Map(users.map((user) => [user.id, user]))
+  return new Map(ids.map((id) => [id, byId.get(id) ?? null]))
 }
 
 /**
