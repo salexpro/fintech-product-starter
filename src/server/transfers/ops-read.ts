@@ -522,32 +522,6 @@ async function eventsOf(
   }))
 }
 
-/** The most audit rows a detail screen shows: the latest ones. */
-const AUDIT_ROWS = 200
-
-/**
- * The audit trail of a transfer, for a role that reads the audit log.
- * Null for any other role: a reviewer reads transfers, and must not
- * read who on staff did what.
- */
-async function auditTrailOf(
-  db: Executor,
-  transfer: Transfer,
-  auth: AuthAdapter,
-  permissions: readonly Permission[]
-): Promise<OpsTransferBody['auditTrail']> {
-  if (!permissions.includes('ops:audit:read')) return null
-  // One more than shown, to know whether older rows were left out
-  const rows = await auditTrail(db, {
-    targetType: 'transfer',
-    targetId: transfer.id,
-    auth,
-    limit: AUDIT_ROWS + 1,
-  })
-  const truncated = rows.length > AUDIT_ROWS
-  return { entries: truncated ? rows.slice(1) : rows, truncated }
-}
-
 /**
  * For a parked withdrawal that can go back to `submitting`: whether
  * its customer can be paid right now, by the same check the payout
@@ -635,7 +609,13 @@ export async function opsTransferView(
     postings: can('ops:ledger:read')
       ? await postingsFor(tx, [transfer.id])
       : null,
-    auditTrail: await auditTrailOf(tx, transfer, auth, viewer.permissions),
+    // Null for a role that does not read the audit log, such as a reviewer
+    auditTrail: await auditTrail(tx, {
+      targetType: 'transfer',
+      targetId: transfer.id,
+      permissions: viewer.permissions,
+      auth,
+    }),
     events: can('ops:outbox:read') ? await eventsOf(tx, transfer.id) : null,
     exits: exitOptionsOf(transfer),
     actions: transferActionGate({

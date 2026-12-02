@@ -24,7 +24,7 @@ import { API_ERROR_CODES } from '~lib/api/problem'
 import { defineContract, type RouteProblem } from '../contract'
 import {
   actionGateSchemas,
-  auditTrailEntrySchema,
+  auditTrailSchema,
   decimalAmountSchema,
   expectedVersionSchema,
   ledgerPostingSchema,
@@ -124,13 +124,6 @@ const transferOutboxEventSchema = z
     id: 'TransferOutboxEvent',
     description: 'One event of the transfer in the outbox.',
   })
-
-// TODO(v0.5 foundation): the shared auditTrailSchema replaces this
-// once the foundation lands it, with the same shape
-const auditTrailShim = z.object({
-  entries: z.array(auditTrailEntrySchema),
-  truncated: z.boolean(),
-})
 
 export const opsTransferSchema = z
   .object({
@@ -234,7 +227,7 @@ export const opsTransferSchema = z
       description:
         'The journals of the transfer. Null for a role that does not read the ledger.',
     }),
-    auditTrail: auditTrailShim.nullable().meta({
+    auditTrail: auditTrailSchema.nullable().meta({
       description:
         'The audit rows about the transfer. Null for a role that does not read the audit log.',
     }),
