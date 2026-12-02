@@ -1,6 +1,6 @@
 'use client'
 
-import { useQuery } from '@tanstack/react-query'
+import { keepPreviousData, useQuery } from '@tanstack/react-query'
 import { useId } from 'react'
 
 import {
@@ -133,9 +133,11 @@ export function OrdersList() {
   const tab = useUrlState(orderView)
   const filters = useUrlState(orderFilters)
   const { view } = tab.values
-  const orders = useQuery(
-    orderListQueryOptions(view, filters.values, filters.cursor)
-  )
+  const orders = useQuery({
+    ...orderListQueryOptions(view, filters.values, filters.cursor),
+    // The page before stays on screen while the next one loads
+    placeholderData: keepPreviousData,
+  })
   const tableId = useId()
   const rows = orders.data?.orders ?? []
   const findLabel =
@@ -224,6 +226,7 @@ export function OrdersList() {
       <CursorPager
         state={filters}
         nextCursor={orders.data?.nextCursor}
+        loading={orders.isPending || orders.isPlaceholderData}
         focusTarget={tableId}
         label="Pages of orders"
         className="border-t border-border p-4"
