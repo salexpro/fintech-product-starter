@@ -195,6 +195,7 @@ export function HoldsQueue() {
         <CursorPager
           state={filters}
           nextCursor={holds.data?.nextCursor}
+          loading={holds.isPending || holds.isPlaceholderData}
           focusTarget={tableId}
           label="Pages of holds"
           className="border-t border-border p-4"

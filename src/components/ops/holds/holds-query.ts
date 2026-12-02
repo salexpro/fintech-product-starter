@@ -44,10 +44,16 @@ export interface HoldListPage {
   cursor: string | null
 }
 
-/** One page of a list of holds, with its cache key. */
-export const holdListQueryOptions = ({ state, reason, cursor }: HoldListPage) =>
-  queryOptions({
-    queryKey: [...holdListsKey, { state, reason, cursor }],
+/**
+ * One page of a list of holds, with its cache key. While the next page
+ * of the same list loads, the page before stays on screen. A list with
+ * other filters is not kept: its rows would be shown under the wrong
+ * filters.
+ */
+export const holdListQueryOptions = (page: HoldListPage) => {
+  const { state, reason, cursor } = page
+  return queryOptions({
+    queryKey: [...holdListsKey, { state, reason, cursor }] as const,
     queryFn: async () => {
       const { data } = await api.GET('/api/ops/v1/holds', {
         params: {
@@ -61,8 +67,15 @@ export const holdListQueryOptions = ({ state, reason, cursor }: HoldListPage) =>
       if (!data) throw new Error('No answer')
       return data
     },
+    placeholderData: (previous, previousQuery) => {
+      const before = previousQuery?.queryKey[1]
+      return before?.state === state && before.reason === reason
+        ? previous
+        : undefined
+    },
     ...readPolicy('listHolds'),
   })
+}
 
 /** How to write an amount of an asset: its symbol and its decimals. */
 export function amountDisplayOf(asset: string) {
