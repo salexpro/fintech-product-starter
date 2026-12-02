@@ -228,6 +228,11 @@ With dollars in, the other flows open up:
 - **Decide a hold.** As Riley Chen, `/ops/holds` lists what is held.
   Release asks for a code first and the send goes out. Reject, with a
   reason from the list, and the money comes back to Jordan.
+- **Look after background work.** As Morgan Diaz, `/ops/outbox` shows
+  how the outbox stands, dead events first. Turn on the emergency stop:
+  it says what stops, asks why and for a code, and every console page
+  says it is on until it is off again. `/ops/ledger` says whether the
+  ledger balances, and `/ops/audit` shows the change you just made.
 
 ### Demo users
 

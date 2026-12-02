@@ -195,3 +195,98 @@ Each area of the console adds its screens the same way.
 8. **Page and nav.** Replace the placeholder page under
    `src/app/(ops)/ops`. The link is in `src/components/ops/ops-nav.ts`
    already, behind the screen's read permission.
+
+## Background work, the ledger and the audit log
+
+The System group of the nav: three screens that explain what happened
+to a record when its own screen does not.
+
+| Screen        | What it shows                                              | Reads with        | Changes                                              |
+| ------------- | ---------------------------------------------------------- | ----------------- | ---------------------------------------------------- |
+| `/ops/outbox` | How the outbox stands, the switches, the events, one event | `ops:outbox:read` | A requeue and the switches, with `ops:outbox:manage` |
+| `/ops/ledger` | Whether the ledger balances, the journals, one journal     | `ops:ledger:read` | Nothing                                              |
+| `/ops/audit`  | The audit log, a row and the plain fields it changed       | `ops:audit:read`  | Nothing                                              |
+
+The routes are in `src/server/http/contracts/ops-system.ts`, and what
+they read is in `src/server/outbox/ops-*.ts`,
+`src/server/ledger/ops-ledger.ts` and `src/server/audit/ops-*.ts`.
+
+### The outbox
+
+`GET /api/ops/v1/outbox/summary` counts the events by status and by
+type, says how long the oldest pending event has waited, and lists the
+switches. The events come dead first, then oldest first, in the order
+they were appended, with filters for status (every event that is not
+done by default), type and record. An event's page has its record,
+with a link to the record's page when it has one, its attempts, its
+last error as the drain wrote it (`describeError`: the cause first,
+never a query's parameters), the ids of its payload and nothing else
+of it, and the audit rows about it for a role that reads the log.
+
+**Requeue.** `POST /api/ops/v1/outbox/events/{eventId}/requeue` puts a
+dead event back through `requeueDead`, which also frees the events of
+its record that wait behind it, and writes the audit row at high
+severity with the note. It needs a fresh code for
+`ops:outbox:requeue`. The screen says before the click that a requeue
+without a fix uses another set of attempts, an hour or two of them
+([ADR 0006](adr/0006-postgres-outbox.md)), and the event dies again.
+
+**The version of an event.** `outbox_events` has no row version: the
+drain updates those rows all the time, and a trigger there would only
+add writes. An event's `version` stands in for one: `attempts × 4`,
+plus 0 for pending, 1 for processing, 2 for done or 3 for dead, plus 1.
+A dead event that used 33 attempts is 136, and a requeued one is 1.
+It is not a counter, and a retry can take it down, but every pair of
+attempts and status has its own number, and those are what a drain
+changes. The route reads it under the event's row lock, and an old
+copy is 409 `STALE_RECORD`. A dead event that was requeued and died
+again with the same attempts reads the same: requeueing it again is
+what the person asked for, and the gate still holds.
+
+**Switches.** `GET /api/ops/v1/switches` lists the emergency stop
+(`outbox_paused`) and one pause per type that has a handler
+(`outbox_handler_paused:<type>`). `PUT /api/ops/v1/switches/{key}`
+sets one through `setSwitch`, with `{ value, note, expectedVersion }`
+and a fresh code for `ops:outbox:switch`. `system_switches` has a real
+row version. A switch nobody has set has no row, and its version is 0
+until the first change. A key the code does not know is 404
+`OUTBOX_SWITCH_UNKNOWN`: a switch nothing reads would seem to do
+something and do nothing. Turning the emergency stop on asks for a
+confirm that says what stops.
+
+While the emergency stop is on, every page of the console shows a
+banner at the top. The layout reads the switch for the first paint,
+and the banner's query keeps it current.
+
+The gate of both actions is `src/domain/outbox/ops-gate.ts`: the event
+is dead, the key is known, and the person holds `ops:outbox:manage`.
+The notes are fixed lists there too.
+
+### The ledger
+
+`GET /api/ops/v1/ledger/health` is `health()` in words: balanced or
+not, each asset or journal that does not balance, and each balance the
+cache (`ledger_balances`) holds that its entries disagree with, the
+amounts as decimal strings that can be below zero. It reads every
+entry, so the screen asks for it when it opens and when a person
+presses Check again, not each time the window takes focus. The
+journals come newest first, with filters for the kind (one kind with
+its reverts, or the first words of a kind, such as `deposit` or
+`conversion.mint`), the reference and an account. A journal's page
+has its entries in words, the journal it undoes and the one that
+undid it.
+
+### The audit log
+
+`GET /api/ops/v1/audit` lists the log newest first, in the order rows
+were written. Each filter narrows it: who acted (a kind of actor, or
+one person by id), the action, the kind of record and its id, a
+severity and the ones above it, and a time range. A row's page shows
+its fields through `auditChanges`, the same allow list a record's
+audit trail uses, so no provider answer, error or nested value is
+shown. The screen turns its time choices into a start time when it
+asks, and the person who acted comes from the link on a row's page.
+
+The outbox and the audit log order rows by a bigint id. The shared
+cursor names a row by a time and a UUID, so their cursors write the id
+as the hex digits of one (`src/server/audit/ops-cursor.ts`).
