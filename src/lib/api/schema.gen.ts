@@ -2799,7 +2799,7 @@ export interface components {
       handled: boolean
       claimedAt: string | null
       startedAt: string | null
-      /** @description The last failure, as the drain described it in its log: the cause first, with its code, and never a query's parameters. */
+      /** @description The last failure in words: its first line, never a stack trace or a query's parameters. A failed provider call reads as a sentence with its code, never as what the provider said. */
       lastError: string | null
       /** @description The ids in the payload, such as orderId. Nothing else of the payload is sent. */
       payloadIds: {

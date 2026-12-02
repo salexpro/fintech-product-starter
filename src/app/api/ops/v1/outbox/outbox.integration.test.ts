@@ -547,6 +547,29 @@ describe('GET /api/ops/v1/outbox/events/{eventId}', () => {
     expect(JSON.stringify(body)).not.toContain('987.65')
   })
 
+  it('says a failed provider call in plain words, as a transfer does', async () => {
+    const admin = await person(['ops_admin'])
+    const event = await deadEvent()
+    await t.db
+      .update(outboxEvents)
+      .set({
+        lastError:
+          'Error: connect ECONNREFUSED 10.0.0.7:443 [ECONNREFUSED]; via ProviderError: Upstream said: account 9900004321 is closed',
+      })
+      .where(eq(outboxEvents.eventId, event.eventId))
+
+    const body = (await (
+      await call('getOutboxEvent', {
+        cookie: admin.cookie,
+        params: { eventId: event.eventId },
+      })
+    ).json()) as OutboxEvent
+    expect(body.lastError).toBe(
+      'The call to the provider failed (connection refused).'
+    )
+    expect(JSON.stringify(body)).not.toContain('9900004321')
+  })
+
   it('shows a reviewer the reason instead of the action, and no audit trail', async () => {
     const reviewer = await person(['ops_reviewer'])
     const event = await deadEvent()

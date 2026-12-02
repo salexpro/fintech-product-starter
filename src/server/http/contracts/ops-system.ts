@@ -148,7 +148,7 @@ export const outboxEventSchema = z
     startedAt: z.iso.datetime().nullable(),
     lastError: z.string().nullable().meta({
       description:
-        "The last failure, as the drain described it in its log: the cause first, with its code, and never a query's parameters.",
+        "The last failure in words: its first line, never a stack trace or a query's parameters. A failed provider call reads as a sentence with its code, never as what the provider said.",
     }),
     payloadIds: z.array(z.object({ key: z.string(), value: z.string() })).meta({
       description:
