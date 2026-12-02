@@ -1,3 +1,4 @@
+import { opsListOrderOf } from '~domain/transfers/ops-list'
 import { API_ERROR_CODES } from '~lib/api/problem'
 import { listOpsTransfersContract } from '~server/http/contracts'
 import { defineRoute } from '~server/http/define-route'
@@ -7,7 +8,6 @@ import {
   listOpsTransfers,
   OPS_TRANSFER_PAGE_SIZE,
   opsTransferSummaryOf,
-  orderOfList,
 } from '~server/transfers/ops-read'
 
 export const GET = defineRoute(listOpsTransfersContract)(async ({
@@ -15,7 +15,7 @@ export const GET = defineRoute(listOpsTransfersContract)(async ({
   query,
   session,
 }) => {
-  const order = orderOfList(query.state)
+  const order = opsListOrderOf(query.state)
   const cursor = query.cursor
     ? decodeOpsTransferCursor(query.cursor, order)
     : null
@@ -48,9 +48,7 @@ export const GET = defineRoute(listOpsTransfersContract)(async ({
   return {
     status: 200,
     body: {
-      transfers: page.transfers.map((transfer) =>
-        opsTransferSummaryOf(transfer, page.parkedAt.get(transfer.id) ?? null)
-      ),
+      transfers: page.transfers.map(opsTransferSummaryOf),
       nextCursor: page.nextCursor,
     },
   }

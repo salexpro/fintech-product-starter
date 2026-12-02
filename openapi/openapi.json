@@ -5119,7 +5119,7 @@
       "get": {
         "operationId": "listOpsTransfers",
         "summary": "Deposits and withdrawals, a page at a time",
-        "description": "Parked transfers (`state=parked`) come oldest first, so the one that has waited longest is on top. Every other list comes newest first. Pass `nextCursor` back as `cursor` for the next page, with the same filters. A transfer of your own customer account is never listed.",
+        "description": "Parked transfers (`state=parked`) come by when each was last parked, so the one that has waited longest is on top. Every other list comes newest first. Pass `nextCursor` back as `cursor` for the next page, with the same filters. A transfer of your own customer account is never listed.",
         "tags": ["Ops"],
         "security": [
           {
@@ -7888,7 +7888,7 @@
                 "type": "null"
               }
             ],
-            "description": "When a parked transfer was parked. Null otherwise."
+            "description": "When a parked transfer was last parked: how long it has waited. Null otherwise."
           },
           "version": {
             "type": "integer",
@@ -7986,7 +7986,7 @@
                 "type": "null"
               }
             ],
-            "description": "When a parked transfer was parked. Null otherwise."
+            "description": "When a parked transfer was last parked: how long it has waited. Null otherwise."
           },
           "version": {
             "type": "integer",

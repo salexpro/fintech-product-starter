@@ -728,7 +728,7 @@ export interface paths {
     }
     /**
      * Deposits and withdrawals, a page at a time
-     * @description Parked transfers (`state=parked`) come oldest first, so the one that has waited longest is on top. Every other list comes newest first. Pass `nextCursor` back as `cursor` for the next page, with the same filters. A transfer of your own customer account is never listed.
+     * @description Parked transfers (`state=parked`) come by when each was last parked, so the one that has waited longest is on top. Every other list comes newest first. Pass `nextCursor` back as `cursor` for the next page, with the same filters. A transfer of your own customer account is never listed.
      */
     get: operations['listOpsTransfers']
     put?: never
@@ -1671,7 +1671,7 @@ export interface components {
       providerReference: string | null
       /** Format: date-time */
       createdAt: string
-      /** @description When a parked transfer was parked. Null otherwise. */
+      /** @description When a parked transfer was last parked: how long it has waited. Null otherwise. */
       parkedAt: string | null
       /** @description Goes up by one every time the record changes. Send it back as `expectedVersion` when you act on the record. */
       version: number
@@ -1700,7 +1700,7 @@ export interface components {
       providerReference: string | null
       /** Format: date-time */
       createdAt: string
-      /** @description When a parked transfer was parked. Null otherwise. */
+      /** @description When a parked transfer was last parked: how long it has waited. Null otherwise. */
       parkedAt: string | null
       /** @description Goes up by one every time the record changes. Send it back as `expectedVersion` when you act on the record. */
       version: number

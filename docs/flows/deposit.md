@@ -53,7 +53,8 @@ Only a person moves a transfer out of `parked`, from the ops console
 at `/ops/transfers` ([docs/ops.md](../ops.md#transfers)). The console
 calls `unparkTransfer` in `src/server/transfers/moves.ts`, after its
 gate and a check of the row's `version`. A parked transfer remembers
-the state it was parked from in `parked_from`, and may go only:
+the state it was parked from in `parked_from`, and when, in
+`parked_at`, which it keeps after it moves on. It may go only:
 
 - **back to that state**, to carry on where it stopped. Never further
   on: a withdrawal parked before screening is never sent to the payout.

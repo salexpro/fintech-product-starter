@@ -1,6 +1,6 @@
 import 'server-only'
 
-import { and, asc, desc, eq, inArray, or, sql, type SQL } from 'drizzle-orm'
+import { and, asc, desc, eq, or, sql, type SQL } from 'drizzle-orm'
 import type { z } from 'zod'
 
 import type { Permission } from '~domain/authz/permissions'
@@ -18,6 +18,7 @@ import {
   transferReasonLabel,
   isTransferResolveNote,
 } from '~domain/transfers/ops-gate'
+import { opsListOrderOf, type OpsListOrder } from '~domain/transfers/ops-list'
 import { TRANSFER_REASONS } from '~domain/transfers/reasons'
 import type { TransferState } from '~domain/transfers/states'
 import {
@@ -31,7 +32,6 @@ import {
   customers,
   outboxEvents,
   screeningHolds,
-  stateTransitions,
   transfers,
   withdrawalDestinations,
 } from '~server/db/schema'
@@ -118,8 +118,7 @@ function reasonLabelOf(transfer: Transfer): string | null {
 }
 
 export function opsTransferSummaryOf(
-  transfer: Transfer,
-  parkedAt: Date | null
+  transfer: Transfer
 ): OpsTransferSummaryBody {
   return {
     id: transfer.id,
@@ -134,29 +133,23 @@ export function opsTransferSummaryOf(
     amount: amountOf(transfer),
     providerReference: transfer.providerReference,
     createdAt: transfer.createdAt.toISOString(),
+    // The time it was last parked is kept after it moves on. Only the
+    // time a parked one has waited is news.
     parkedAt:
-      transfer.state === 'parked' ? (parkedAt?.toISOString() ?? null) : null,
+      transfer.state === 'parked'
+        ? (transfer.parkedAt?.toISOString() ?? null)
+        : null,
     version: transfer.version,
   }
 }
 
 // The list
 
-/**
- * The order of a list. Parked transfers wait for a person, so the one
- * that has waited longest comes first. Every other list is a record of
- * what happened, newest first.
- */
-export type OpsTransferOrder = 'oldest' | 'newest'
-
-export const orderOfList = (state: TransferState | undefined) =>
-  state === 'parked' ? 'oldest' : 'newest'
-
 /** The order is the list a cursor belongs to. See src/server/http/cursor.ts. */
-const listName = (order: OpsTransferOrder) => `ops-transfers:${order}`
+const listName = (order: OpsListOrder) => `ops-transfers:${order}`
 
 /** The cursor, or null for one this server did not write for a list in this order. */
-export function decodeOpsTransferCursor(text: string, order: OpsTransferOrder) {
+export function decodeOpsTransferCursor(text: string, order: OpsListOrder) {
   return decodeCursor(text, listName(order))
 }
 
@@ -170,19 +163,21 @@ export interface OpsTransferFilters {
 
 export interface OpsTransferPage {
   transfers: Transfer[]
-  /** When each parked transfer of the page was parked, by id. */
-  parkedAt: Map<string, Date>
   nextCursor: string | null
 }
 
 /**
  * One page of the transfers this user may see, narrowed by the
- * filters. Parked transfers come oldest first, every other list newest
- * first, by the time each was created and then its id. Transfers of
- * the user's own customer account are left out.
+ * filters (opsListOrderOf):
  *
- * The cursor is the time and id of the last transfer of the page, and
- * the next page starts after it. Rows are written to the millisecond,
+ * - The parked queue comes by when each was last parked, the one that
+ *   has waited longest first. A late return parked today waits behind
+ *   a payout parked yesterday, however old the deposit is.
+ * - Every other list comes by when each was made, newest first.
+ *
+ * Ties go by id. Transfers of the user's own customer account are left
+ * out. The cursor is the time and id of the last transfer of the page,
+ * and the next page starts after it. Times are kept to the millisecond,
  * so the time in the cursor names a row exactly.
  */
 export async function listOpsTransfers(
@@ -195,8 +190,11 @@ export async function listOpsTransfers(
   }
 ): Promise<OpsTransferPage> {
   const { filters, cursor, limit } = input
-  const order = orderOfList(filters.state)
+  const order = opsListOrderOf(filters.state)
   const t = transfers
+  const parkedFirst = order === 'parked_first'
+  // Every row of the parked queue has a park time (transfers_parked_at_check)
+  const sortAt = parkedFirst ? t.parkedAt : t.createdAt
 
   const conditions: SQL[] = [aboutSomeoneElse(input.viewerId)]
   if (filters.state) conditions.push(eq(t.state, filters.state))
@@ -215,9 +213,9 @@ export async function listOpsTransfers(
   if (cursor) {
     const after = sql`(${cursor.at.toISOString()}::timestamptz, ${cursor.id}::uuid)`
     conditions.push(
-      order === 'oldest'
-        ? sql`(${t.createdAt}, ${t.id}) > ${after}`
-        : sql`(${t.createdAt}, ${t.id}) < ${after}`
+      parkedFirst
+        ? sql`(${sortAt}, ${t.id}) > ${after}`
+        : sql`(${sortAt}, ${t.id}) < ${after}`
     )
   }
 
@@ -226,51 +224,21 @@ export async function listOpsTransfers(
     .from(t)
     .where(and(...conditions))
     .orderBy(
-      ...(order === 'oldest'
-        ? [asc(t.createdAt), asc(t.id)]
-        : [desc(t.createdAt), desc(t.id)])
+      ...(parkedFirst ? [asc(sortAt), asc(t.id)] : [desc(sortAt), desc(t.id)])
     )
     // One more than asked for, to learn whether there is a next page
     .limit(limit + 1)
 
   const page = rows.slice(0, limit)
   const last = page.at(-1)
+  const lastAt = last && (parkedFirst ? last.parkedAt : last.createdAt)
   return {
     transfers: page,
-    parkedAt: await parkedAtOf(db, page),
     nextCursor:
-      rows.length > limit && last
-        ? encodeCursor({ at: last.createdAt, id: last.id }, listName(order))
+      rows.length > limit && last && lastAt
+        ? encodeCursor({ at: lastAt, id: last.id }, listName(order))
         : null,
   }
-}
-
-/** When each parked transfer was parked: its latest move to `parked`. */
-async function parkedAtOf(
-  db: Executor,
-  list: readonly Transfer[]
-): Promise<Map<string, Date>> {
-  const ids = list
-    .filter((transfer) => transfer.state === 'parked')
-    .map((transfer) => transfer.id)
-  if (ids.length === 0) return new Map()
-  const rows = await db
-    .select({
-      id: stateTransitions.aggregateId,
-      at: sql<Date>`max(${stateTransitions.createdAt})`.mapWith(
-        stateTransitions.createdAt
-      ),
-    })
-    .from(stateTransitions)
-    .where(
-      and(
-        eq(stateTransitions.aggregateType, TRANSFER_AGGREGATE),
-        inArray(stateTransitions.aggregateId, ids),
-        eq(stateTransitions.toState, 'parked')
-      )
-    )
-    .groupBy(stateTransitions.aggregateId)
-  return new Map(rows.map((row) => [row.id, row.at]))
 }
 
 // One transfer
@@ -370,7 +338,7 @@ function parkOf(
     reason: transfer.failureReason,
     label: copy.label,
     meaning: copy.meaning,
-    at: move?.createdAt.toISOString() ?? null,
+    at: transfer.parkedAt?.toISOString() ?? null,
     providerMayHave:
       typeof detail.providerMayHave === 'boolean'
         ? detail.providerMayHave
@@ -583,7 +551,7 @@ export async function opsTransferView(
   const park = parkOf(transfer, moves)
 
   return {
-    ...opsTransferSummaryOf(transfer, park?.at ? new Date(park.at) : null),
+    ...opsTransferSummaryOf(transfer),
     providerKey: handOverKey(transfer),
     attempt: transfer.attempt,
     resumes: transfer.resumes,
