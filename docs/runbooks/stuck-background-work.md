@@ -197,8 +197,8 @@ An ops admin turns it on and off on `/ops/outbox`, under Switches:
    are in the audit log at high severity (`system.switch.changed`).
 
 To stop one kind of event and leave the rest running, press **Pause**
-on the row of its type in the same card. Its events wait in order, and
-so do the later events of the same record.
+on the row of its type, in the card below it. Its events wait in
+order, and so do the later events of the same record.
 
 If someone changed the switch while you were looking, the screen loads
 it again and says so. Look, then decide again.
