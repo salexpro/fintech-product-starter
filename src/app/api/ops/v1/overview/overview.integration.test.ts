@@ -1,7 +1,7 @@
 import { eq } from 'drizzle-orm'
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 
-import { can, type Permission } from '~domain/authz/permissions'
+import type { Permission } from '~domain/authz/permissions'
 import { ROLES, type Role } from '~domain/authz/roles'
 import { INSTRUMENTS, type InstrumentSymbol } from '~domain/money/assets'
 import { CONVERSION_POLLING_MAX_AGE_MS } from '~domain/conversions/conversion'
@@ -27,12 +27,7 @@ import {
 import { contracts } from '~server/http/contracts'
 import type { RouteContext } from '~server/http/define-route'
 import { setRouteRuntime } from '~server/http/runtime'
-import {
-  OVERVIEW_PERMISSIONS,
-  opsOverview,
-  type OpsOverview,
-  type OverviewArea,
-} from '~server/ops/overview'
+import { opsOverview, type OpsOverview } from '~server/ops/overview'
 import { append } from '~server/outbox/append'
 import {
   countStuck as countStuckOrders,
@@ -154,8 +149,14 @@ async function deadEvent(aggregateType: string, aggregateId: string) {
 }
 
 let staffCustomer: Caller
+// The member of staff's own records are the oldest of each queue, so
+// leaving them out shows in the oldest age as well as in the count
+const ownReview = hoursAgo(40)
 const oldestReview = hoursAgo(30)
+const ownParked = hoursAgo(60)
 const oldestParked = hoursAgo(50)
+let ownHoldAt: string
+let oldestHoldAt: string
 
 beforeAll(async () => {
   t = await createTestDb({ poolMax: 10 })
@@ -189,10 +190,15 @@ beforeAll(async () => {
   // The customer role opens a customer record
   const ownCustomer = await customerOfUser(t.db, staffCustomer.userId)
   if (!ownCustomer) throw new Error('The customer role opens a customer')
-  await inReview(ownCustomer.id, hoursAgo(1))
+  await inReview(ownCustomer.id, ownReview)
 
-  // Holds: two open, one decided, and one about the same member of staff
+  // Holds: one about the same member of staff, opened first, then two
+  // open and one decided
+  ownHoldAt = (
+    await openTestHold(t, { customerId: ownCustomer.id })
+  ).createdAt.toISOString()
   const holds = [await openTestHold(t), await openTestHold(t)]
+  oldestHoldAt = holds[0].createdAt.toISOString()
   const decided = await openTestHold(t)
   await t.db
     .update(screeningHolds)
@@ -203,10 +209,10 @@ beforeAll(async () => {
       note: 'OUTSIDE_POLICY',
     })
     .where(eq(screeningHolds.id, decided.id))
-  await openTestHold(t, { customerId: ownCustomer.id })
-  expect(holds).toHaveLength(2)
 
-  // Transfers: two parked, and one under way behind a dead event
+  // Transfers: one parked deposit of the member of staff, two of
+  // someone else, and one under way behind a dead event
+  await deposit(ownCustomer.id, 'parked', ownParked)
   const payer = await createTestCustomer(t)
   await deposit(payer.id, 'parked', oldestParked)
   await deposit(payer.id, 'parked', hoursAgo(3))
@@ -264,17 +270,32 @@ describe('GET /api/ops/v1/overview: what each count says', () => {
     const riley = await overviewOf(await person(['ops_reviewer']))
     expect(riley.identityReviews).toEqual({
       waiting: 3,
-      oldestAt: oldestReview.toISOString(),
+      oldestAt: ownReview.toISOString(),
     })
-    expect(riley.holds?.open).toBe(3)
+    expect(riley.holds).toEqual({ open: 3, oldestAt: ownHoldAt })
+    expect(riley.transfers).toEqual({
+      parked: 3,
+      oldestParkedAt: ownParked.toISOString(),
+      stuck: 4,
+      otherStuck: 1,
+    })
 
-    // The member of staff who applied, and whose money is held
+    // The member of staff who applied, whose money is held, and whose
+    // deposit is parked: none of their own is in the counts or the ages
     const own = await overviewOf(staffCustomer)
     expect(own.identityReviews).toEqual({
       waiting: 2,
       oldestAt: oldestReview.toISOString(),
     })
-    expect(own.holds?.open).toBe(2)
+    expect(own.holds).toEqual({ open: 2, oldestAt: oldestHoldAt })
+    // What the sweeper counts stays the sweeper's: every parked transfer
+    // and the one behind a dead event, whoever's money it is
+    expect(own.transfers).toEqual({
+      parked: 2,
+      oldestParkedAt: oldestParked.toISOString(),
+      stuck: 4,
+      otherStuck: 1,
+    })
   })
 
   it('counts what is stuck exactly as each sweeper counts it', async () => {
@@ -284,9 +305,10 @@ describe('GET /api/ops/v1/overview: what each count says', () => {
 
     // Parked, and every transfer the status sweeper calls stuck
     expect(overview.transfers).toEqual({
-      parked: 2,
-      oldestParkedAt: oldestParked.toISOString(),
-      stuck: 3,
+      parked: 3,
+      oldestParkedAt: ownParked.toISOString(),
+      stuck: 4,
+      otherStuck: 1,
     })
     expect(overview.transfers?.stuck).toBe(await stuckTransfers(t.db))
     expect(overview.transfers?.stuck).toBe(
@@ -332,14 +354,16 @@ describe('GET /api/ops/v1/overview: what each count says', () => {
 })
 
 describe('GET /api/ops/v1/overview: who sees which count', () => {
-  /** The counts these permissions read, as the table in the module says. */
-  const expectedKeys = (permissions: readonly Permission[]) =>
-    [
-      'emergencyStop',
-      ...(Object.keys(OVERVIEW_PERMISSIONS) as OverviewArea[]).filter((area) =>
-        permissions.includes(OVERVIEW_PERMISSIONS[area])
-      ),
-    ].sort()
+  /** Every count, as a role that reads every area gets them. */
+  const EVERY_COUNT = [
+    'conversions',
+    'emergencyStop',
+    'holds',
+    'identityReviews',
+    'orders',
+    'outbox',
+    'transfers',
+  ]
 
   it('covers the one route', () => {
     expect(
@@ -349,37 +373,71 @@ describe('GET /api/ops/v1/overview: who sees which count', () => {
     ).toEqual(['getOpsOverview'])
   })
 
-  it.each([...ROLES, 'no role' as const])('as %s', async (role) => {
-    const roles = role === 'no role' ? [] : [role]
+  // What each caller gets, spelled out. A change to who reads which
+  // count has to change this table too.
+  const BY_ROLE: Record<Role | 'no role', number | readonly string[]> = {
+    customer: 403,
+    ops_reviewer: EVERY_COUNT,
+    ops_admin: EVERY_COUNT,
+    auditor: EVERY_COUNT,
+    'no role': 403,
+  }
+
+  it('has a line for every role', () => {
+    expect(Object.keys(BY_ROLE).sort()).toEqual([...ROLES, 'no role'].sort())
+  })
+
+  it.each(Object.entries(BY_ROLE))('as %s', async (role, expected) => {
+    const roles = role === 'no role' ? [] : [role as Role]
     const response = await call(await person(roles))
 
-    if (!can(roles, 'ops:console:access')) {
+    if (expected === 403) {
       expect(response.status).toBe(403)
       expect(((await response.json()) as Problem).code).toBe('FORBIDDEN')
       return
     }
     expect(response.status).toBe(200)
     const body = (await response.json()) as OpsOverview
-    const held = (Object.values(OVERVIEW_PERMISSIONS) as Permission[]).filter(
-      (permission) => can(roles, permission)
-    )
-    expect(Object.keys(body).sort()).toEqual(expectedKeys(held))
+    expect(Object.keys(body).sort()).toEqual(expected)
   })
 
-  it.each<[string, Permission[]]>([
-    ['only the console', []],
-    ['identity reviews', ['ops:kyc:read']],
-    ['holds', ['ops:holds:read']],
-    ['transfers', ['ops:transfers:read']],
-    ['the outbox', ['ops:outbox:read']],
-    ['orders and conversions', ['ops:orders:read']],
-    ['holds and the outbox', ['ops:holds:read', 'ops:outbox:read']],
-  ])('reads %s, and nothing more', async (_, permissions) => {
+  it.each<[string, Permission[], string[]]>([
+    ['only the console', [], ['emergencyStop']],
+    [
+      'identity reviews',
+      ['ops:kyc:read'],
+      ['emergencyStop', 'identityReviews'],
+    ],
+    ['holds', ['ops:holds:read'], ['emergencyStop', 'holds']],
+    ['transfers', ['ops:transfers:read'], ['emergencyStop', 'transfers']],
+    ['the outbox', ['ops:outbox:read'], ['emergencyStop', 'outbox']],
+    [
+      'orders and conversions',
+      ['ops:orders:read'],
+      ['conversions', 'emergencyStop', 'orders'],
+    ],
+    [
+      'holds and the outbox',
+      ['ops:holds:read', 'ops:outbox:read'],
+      ['emergencyStop', 'holds', 'outbox'],
+    ],
+    // Permissions of other areas open no count
+    [
+      'users, roles, the ledger and the audit log',
+      [
+        'ops:users:read',
+        'ops:roles:assign',
+        'ops:ledger:read',
+        'ops:audit:read',
+      ],
+      ['emergencyStop'],
+    ],
+  ])('reads %s, and nothing more', async (_, permissions, expected) => {
     const overview = await opsOverview(t.db, {
       viewerId: 'someone',
       permissions: ['ops:console:access', ...permissions],
       now: clock,
     })
-    expect(Object.keys(overview).sort()).toEqual(expectedKeys(permissions))
+    expect(Object.keys(overview).sort()).toEqual(expected)
   })
 })
