@@ -113,6 +113,12 @@ export interface AuthAdapter {
 
   users: {
     find(db: Executor, id: string): Promise<AuthUser | null>
+    /**
+     * The users with these ids, in one call: one query, or one request
+     * to a provider. An id it does not know is left out, and the order
+     * is not kept. For a screen that names the people on a page.
+     */
+    findMany(db: Executor, ids: readonly string[]): Promise<AuthUser[]>
     /** Users by name, for the ops console. */
     list(
       db: Executor,
