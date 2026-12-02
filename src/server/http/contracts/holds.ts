@@ -21,6 +21,7 @@ import { API_ERROR_CODES } from '~lib/api/problem'
 import { defineContract, type RouteProblem } from '../contract'
 import {
   actionGateSchemas,
+  auditTrailSchema,
   decimalAmountSchema,
   expectedVersionSchema,
   staleRecordProblem,
@@ -125,6 +126,10 @@ export const holdSchema = z
       description: 'The moves of the hold, oldest first, in words for ops.',
     }),
     actions: holdActionsSchema,
+    auditTrail: auditTrailSchema.nullable().meta({
+      description:
+        "The hold's audit rows, oldest first. Null for a caller whose roles do not read the audit log.",
+    }),
   })
   .meta({ id: 'Hold', description: 'A hold, with what ops needs to decide.' })
 

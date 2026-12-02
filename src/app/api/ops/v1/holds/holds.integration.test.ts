@@ -576,6 +576,30 @@ describe('POST /api/ops/v1/holds/{holdId}/release', () => {
   })
 })
 
+describe('the audit trail of a decision', () => {
+  it('answers an admin with the decision in the trail, once, and a reviewer with none', async () => {
+    const admin = await person(['ops_admin'])
+    const hold = await openTestHold(t)
+    const response = await reject(admin, hold)
+    expect(response.status).toBe(200)
+    const { auditTrail } = (await response.json()) as Hold
+    expect(auditTrail?.entries.map((entry) => entry.action)).toEqual([
+      'compliance.hold.opened',
+      'compliance.hold.rejected',
+    ])
+    expect(auditTrail?.entries[1]).toMatchObject({
+      actor: { type: 'operator', id: admin.id, name: admin.name },
+      severity: 'high',
+    })
+
+    const reviewer = await person(['ops_reviewer'])
+    const other = await openTestHold(t)
+    const answer = await reject(reviewer, other)
+    expect(answer.status).toBe(200)
+    expect(((await answer.json()) as Hold).auditTrail).toBeNull()
+  })
+})
+
 describe('POST /api/ops/v1/holds/{holdId}/reject', () => {
   it('rejects: the note, the move, the audit row and one event on the subject', async () => {
     const reviewer = await person(['ops_reviewer'])
@@ -827,7 +851,47 @@ describe('GET /api/ops/v1/holds/{holdId}', () => {
           message: 'Your role can look at holds but cannot decide them.',
         },
       },
+      // An auditor reads the audit log: the one row of the opening
+      auditTrail: {
+        entries: [
+          {
+            id: expect.any(String),
+            at: expect.any(String),
+            actor: { type: 'system', id: null, name: null },
+            action: 'compliance.hold.opened',
+            severity: 'medium',
+            trigger: 'system',
+            requestId: null,
+            changes: expect.arrayContaining([
+              {
+                field: 'state',
+                label: 'State',
+                before: null,
+                after: 'open',
+              },
+            ]),
+          },
+        ],
+        truncated: false,
+      },
     })
+  })
+
+  it('sends the audit trail only to the roles that read the audit log', async () => {
+    const hold = await openTestHold(t)
+    const trailOf = async (roles: Role[]) => {
+      const caller = await person(roles)
+      const response = await call('getHold', {
+        cookie: caller.cookie,
+        params: { holdId: hold.id },
+      })
+      expect(response.status).toBe(200)
+      return ((await response.json()) as Hold).auditTrail
+    }
+
+    expect(await trailOf(['ops_reviewer'])).toBeNull()
+    expect((await trailOf(['ops_admin']))?.entries).toHaveLength(1)
+    expect((await trailOf(['auditor']))?.entries).toHaveLength(1)
   })
 
   it('opens the actions to a reviewer who is a customer, on a hold about someone else', async () => {

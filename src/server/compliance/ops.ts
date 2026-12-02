@@ -31,6 +31,7 @@ import type { AuthAdapter, AuthUser } from '~server/auth/adapter'
 import { accessOf } from '~server/authz/roles'
 import type { Executor, Tx } from '~server/db/client'
 import { customers, screeningHolds } from '~server/db/schema'
+import { auditTrail } from '~server/ops/audit-trail'
 import type {
   HoldListFilter,
   holdSchema,
@@ -269,8 +270,9 @@ async function usersOf(
 
 /**
  * Everything the detail screen shows of a hold: the movement as it was
- * screened, the customer, the moves in words for ops, and for each
- * action whether this viewer may take it now.
+ * screened, the customer, the moves in words for ops, for each action
+ * whether this viewer may take it now, and the audit trail for a viewer
+ * whose roles read the audit log.
  *
  * It reads the customer and the moves after the hold. Pass a
  * transaction that sees one moment: readSnapshot for a read, or the
@@ -365,6 +367,12 @@ export async function holdView(
       permissions: viewer.permissions,
       actorId: viewer.id,
       customerUserId: customer.userId,
+    }),
+    auditTrail: await auditTrail(db, {
+      targetType: 'screening_hold',
+      targetId: hold.id,
+      permissions: viewer.permissions,
+      auth,
     }),
   }
 }

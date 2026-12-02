@@ -7610,6 +7610,17 @@
           },
           "actions": {
             "$ref": "#/components/schemas/HoldActions"
+          },
+          "auditTrail": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/AuditTrail"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The hold's audit rows, oldest first. Null for a caller whose roles do not read the audit log."
           }
         },
         "required": [
@@ -7632,7 +7643,8 @@
           "customer",
           "decision",
           "timeline",
-          "actions"
+          "actions",
+          "auditTrail"
         ],
         "additionalProperties": false,
         "description": "A hold, with what ops needs to decide."
@@ -7690,6 +7702,131 @@
         ],
         "description": "Whether the caller may take one action on the hold now, and if not, why. The server asks the same rules when the action is sent.",
         "type": "object"
+      },
+      "AuditTrail": {
+        "type": "object",
+        "properties": {
+          "entries": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/AuditTrailEntry"
+            },
+            "description": "The rows about the record, oldest first."
+          },
+          "truncated": {
+            "type": "boolean",
+            "description": "True when the record has more rows than were sent. The latest ones are sent."
+          }
+        },
+        "required": ["entries", "truncated"],
+        "additionalProperties": false
+      },
+      "AuditTrailEntry": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "at": {
+            "type": "string",
+            "format": "date-time",
+            "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z))$"
+          },
+          "actor": {
+            "type": "object",
+            "properties": {
+              "type": {
+                "type": "string",
+                "enum": ["user", "operator", "api_key", "system"]
+              },
+              "id": {
+                "description": "A user id for a person, null for the system.",
+                "type": ["string", "null"]
+              },
+              "name": {
+                "type": ["string", "null"]
+              }
+            },
+            "required": ["type", "id", "name"],
+            "additionalProperties": false
+          },
+          "action": {
+            "type": "string",
+            "description": "What was done: area.thing.verb."
+          },
+          "severity": {
+            "type": "string",
+            "enum": ["info", "low", "medium", "high", "critical"]
+          },
+          "trigger": {
+            "type": "string",
+            "enum": ["api", "manual", "webhook", "schedule", "system"]
+          },
+          "requestId": {
+            "type": ["string", "null"]
+          },
+          "changes": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "field": {
+                  "type": "string",
+                  "enum": [
+                    "state",
+                    "status",
+                    "reason",
+                    "note",
+                    "outcome",
+                    "value",
+                    "roles",
+                    "kind",
+                    "rail",
+                    "direction",
+                    "side",
+                    "symbol",
+                    "type",
+                    "asset",
+                    "amount",
+                    "scope",
+                    "method",
+                    "singleUse",
+                    "retryAllowed",
+                    "parkedFrom",
+                    "aggregateType",
+                    "aggregateId",
+                    "attempts",
+                    "revoked",
+                    "customerId"
+                  ]
+                },
+                "label": {
+                  "type": "string"
+                },
+                "before": {
+                  "type": ["string", "null"]
+                },
+                "after": {
+                  "type": ["string", "null"]
+                }
+              },
+              "required": ["field", "label", "before", "after"],
+              "additionalProperties": false
+            },
+            "description": "A few plain fields, before and after. Provider answers, errors and anything nested are never here."
+          }
+        },
+        "required": [
+          "id",
+          "at",
+          "actor",
+          "action",
+          "severity",
+          "trigger",
+          "requestId",
+          "changes"
+        ],
+        "additionalProperties": false
       },
       "BackgroundWork": {
         "type": "object",
