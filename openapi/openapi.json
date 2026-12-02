@@ -6024,7 +6024,7 @@
             }
           },
           "409": {
-            "description": "`IDEMPOTENCY_CONFLICT`: The key was used before: for a different request, or for one whose answer is no longer kept. Use a new key.\n\n`IDEMPOTENCY_IN_PROGRESS`: The first request with this key is still running.\n\n`STALE_RECORD`: The record changed since it was loaded. Nothing was changed. Load it again and decide again.\n\n`CONVERSION_NOT_SUBMITTED`: The conversion is not waiting for the issuer: it is still locked, or it ended.\n\n`CONVERSION_STILL_POLLED`: The sweeper still asks the issuer about the conversion. The detail says how long that has left.",
+            "description": "`IDEMPOTENCY_CONFLICT`: The key was used before: for a different request, or for one whose answer is no longer kept. Use a new key.\n\n`IDEMPOTENCY_IN_PROGRESS`: The first request with this key is still running.\n\n`STALE_RECORD`: The record changed since it was loaded. Nothing was changed. Load it again and decide again.\n\n`CONVERSION_NOT_SUBMITTED`: The conversion is not waiting for the issuer: it is still locked, or it ended.\n\n`CONVERSION_HELD_BACK`: A dead outbox event holds the conversion back. A poll would wait behind it forever: requeue the event from the outbox first.\n\n`CONVERSION_CHECK_RUNNING`: An outbox event of the conversion is still being tried. Wait for it to end.\n\n`CONVERSION_STILL_POLLED`: The sweeper still asks the issuer about the conversion. The detail says how long that has left.",
             "content": {
               "application/problem+json": {
                 "schema": {
@@ -6652,6 +6652,8 @@
               "ORDER_BROKER_UNAVAILABLE",
               "ORDER_BROKER_REFUSED",
               "CONVERSION_NOT_SUBMITTED",
+              "CONVERSION_HELD_BACK",
+              "CONVERSION_CHECK_RUNNING",
               "CONVERSION_STILL_POLLED",
               "CONVERSION_OWN_CUSTOMER"
             ],
@@ -9332,11 +9334,13 @@
                 "type": "string",
                 "enum": [
                   "CONVERSION_NOT_SUBMITTED",
+                  "CONVERSION_HELD_BACK",
+                  "CONVERSION_CHECK_RUNNING",
                   "CONVERSION_STILL_POLLED",
                   "CONVERSION_RESOLVE_NOT_PERMITTED",
                   "CONVERSION_OWN_CUSTOMER"
                 ],
-                "description": "Why not, as a stable code: CONVERSION_NOT_SUBMITTED, CONVERSION_STILL_POLLED, CONVERSION_RESOLVE_NOT_PERMITTED or CONVERSION_OWN_CUSTOMER."
+                "description": "Why not, as a stable code: CONVERSION_NOT_SUBMITTED, CONVERSION_HELD_BACK, CONVERSION_CHECK_RUNNING, CONVERSION_STILL_POLLED, CONVERSION_RESOLVE_NOT_PERMITTED or CONVERSION_OWN_CUSTOMER."
               },
               "message": {
                 "type": "string",

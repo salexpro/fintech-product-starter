@@ -24,6 +24,12 @@ import {
  * stuck. Once the cause is fixed, the person has polling take it up
  * again, for another day from now. It moves no money: only the issuer's
  * answer does, through the same handler as before.
+ *
+ * The outbox handles the events of a conversion one at a time, and a
+ * poll waits behind every unfinished event before it. So a poll queued
+ * behind a dead event would never run, and one queued behind an event
+ * still being tried would run right after it. The gate refuses both,
+ * and says what to do instead.
  */
 
 /** What a person can do with a conversion. */
@@ -41,6 +47,10 @@ export const CONVERSION_RESOLVE_PERMISSION =
 export const CONVERSION_OPS_ERROR_CODES = {
   /** The conversion is not waiting for the issuer: locked or final. */
   not_submitted: 'CONVERSION_NOT_SUBMITTED',
+  /** A dead event holds the conversion back. It needs a requeue first. */
+  held_back: 'CONVERSION_HELD_BACK',
+  /** An event of the conversion is still being tried. */
+  check_running: 'CONVERSION_CHECK_RUNNING',
   /** The sweeper still asks the issuer about the conversion. */
   still_polled: 'CONVERSION_STILL_POLLED',
   /** The conversion belongs to the person who would act. */
@@ -53,6 +63,8 @@ export const CONVERSION_OPS_ERROR_CODES = {
  */
 export const CONVERSION_GATE_REASONS = [
   CONVERSION_OPS_ERROR_CODES.not_submitted,
+  CONVERSION_OPS_ERROR_CODES.held_back,
+  CONVERSION_OPS_ERROR_CODES.check_running,
   CONVERSION_OPS_ERROR_CODES.still_polled,
   /** The person's role does not let them act on conversions. */
   'CONVERSION_RESOLVE_NOT_PERMITTED',
@@ -87,6 +99,12 @@ export const CONVERSION_POLL_NOTE_LABELS: Record<ConversionPollNote, string> = {
 export interface ConversionGateInput {
   /** The conversion as it is now. */
   conversion: { state: ConversionState; pollingSince: Date | null }
+  /**
+   * Its outbox events, read with the sweeper's own conditions: whether
+   * one is dead, and whether any is not done yet, the dead ones among
+   * them.
+   */
+  events: { dead: boolean; unfinished: boolean }
   /** The app's clock: the one the sweeper decides with. */
   now: Date
   /** What the person's roles allow. */
@@ -145,6 +163,10 @@ export function conversionGateMessage(
       return state === 'submitted'
         ? 'This conversion is not waiting for the issuer.'
         : NOT_SUBMITTED_MESSAGES[state]
+    case 'CONVERSION_HELD_BACK':
+      return 'A dead event holds this conversion back. Requeue its event from the outbox first.'
+    case 'CONVERSION_CHECK_RUNNING':
+      return 'A check of this conversion is still running. Wait for it to end.'
     case 'CONVERSION_STILL_POLLED': {
       const endsAt = conversionPollingEndsAt(input.conversion)
       return endsAt === null
@@ -167,11 +189,15 @@ export function conversionGateMessage(
  * 1. The conversion is submitted: the issuer has the request and has
  *    not said how it ended. A locked one waits for its first event, and
  *    a final one has nothing left to ask.
- * 2. The sweeper has stopped asking: polling started
+ * 2. No event of it is dead. A poll would wait behind a dead event
+ *    forever: the event is requeued first.
+ * 3. No event of it is still being tried. The check under way may end
+ *    the conversion, and a poll queued now would run right after it.
+ * 4. The sweeper has stopped asking: polling started
  *    CONVERSION_POLLING_MAX_AGE_MS ago or more. Until then the answer
  *    says how long that has left.
- * 3. The person holds the permission.
- * 4. The person is not the customer the conversion belongs to.
+ * 5. The person holds the permission.
+ * 6. The person is not the customer the conversion belongs to.
  */
 export function conversionOpsGate(
   input: ConversionGateInput
@@ -186,6 +212,16 @@ export function conversionOpsGate(
         'CONVERSION_NOT_SUBMITTED',
         message('CONVERSION_NOT_SUBMITTED')
       ),
+      {
+        passes: !input.events.dead,
+        reason: 'CONVERSION_HELD_BACK',
+        message: message('CONVERSION_HELD_BACK'),
+      },
+      {
+        passes: !input.events.unfinished,
+        reason: 'CONVERSION_CHECK_RUNNING',
+        message: message('CONVERSION_CHECK_RUNNING'),
+      },
       {
         passes: isPastConversionPolling(input.conversion, input.now),
         reason: 'CONVERSION_STILL_POLLED',

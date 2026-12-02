@@ -518,6 +518,18 @@ export const pollConversionAgainContract = defineContract({
     },
     {
       status: 409,
+      code: CONVERSION_OPS_ERROR_CODES.held_back,
+      description:
+        'A dead outbox event holds the conversion back. A poll would wait behind it forever: requeue the event from the outbox first.',
+    },
+    {
+      status: 409,
+      code: CONVERSION_OPS_ERROR_CODES.check_running,
+      description:
+        'An outbox event of the conversion is still being tried. Wait for it to end.',
+    },
+    {
+      status: 409,
       code: CONVERSION_OPS_ERROR_CODES.still_polled,
       description:
         'The sweeper still asks the issuer about the conversion. The detail says how long that has left.',

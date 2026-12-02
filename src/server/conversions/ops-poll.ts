@@ -19,6 +19,7 @@ import { assertFresh } from '~server/http/fresh'
 import { ApiProblem } from '~server/http/problem'
 import {
   customerRowOf,
+  eventFlagsOf,
   recordOr404,
   type OpsViewer,
 } from '~server/orders/ops-shared'
@@ -42,6 +43,18 @@ function refusalOf(answer: Exclude<ConversionOpsAnswer, { allowed: true }>) {
       return new ApiProblem({
         status: 409,
         code: CONVERSION_OPS_ERROR_CODES.not_submitted,
+        detail: answer.message,
+      })
+    case 'CONVERSION_HELD_BACK':
+      return new ApiProblem({
+        status: 409,
+        code: CONVERSION_OPS_ERROR_CODES.held_back,
+        detail: answer.message,
+      })
+    case 'CONVERSION_CHECK_RUNNING':
+      return new ApiProblem({
+        status: 409,
+        code: CONVERSION_OPS_ERROR_CODES.check_running,
         detail: answer.message,
       })
     case 'CONVERSION_STILL_POLLED':
@@ -81,7 +94,10 @@ export interface PollAgainRequest {
  *
  * 1. Lock the row, and compare the version the person looked at. An old
  *    copy is 409 STALE_RECORD.
- * 2. Ask the gate, with the person's roles read again here.
+ * 2. Ask the gate, with the person's roles read again here, and with
+ *    the conversion's outbox events: a poll queued behind a dead event
+ *    would never run, and one behind an event still being tried would
+ *    run right after it.
  * 3. Start polling again from now: `polling_since` is now, so the
  *    sweeper asks for up to another day. The first poll is queued here,
  *    as the sweeper queues one: the attempt is counted, the poll after
@@ -110,8 +126,16 @@ export async function pollConversionAgainRequest(
   const { permissions } = await accessOf(tx, input.viewer.id)
   const viewer = { id: input.viewer.id, permissions }
   const customer = await customerRowOf(tx, conversion.customerId)
+  // Under the row's lock, so no sweeper appends a poll meanwhile
+  const events = await eventFlagsOf(tx, {
+    table: conversions,
+    idColumn: conversions.id,
+    aggregateType: CONVERSION_AGGREGATE,
+    id: conversion.id,
+  })
   const answer = conversionOpsGate({
     conversion,
+    events,
     now: input.now,
     permissions,
     actorId: viewer.id,

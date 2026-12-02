@@ -1,6 +1,7 @@
 import 'server-only'
 
 import { and, asc, eq, sql, type AnyColumn, type SQL } from 'drizzle-orm'
+import type { AnyPgColumn, PgTable } from 'drizzle-orm/pg-core'
 import type { z } from 'zod'
 
 import type { Permission } from '~domain/authz/permissions'
@@ -11,6 +12,7 @@ import { customers, outboxEvents } from '~server/db/schema'
 import type { opsRecordEventSchema } from '~server/http/contracts/ops-orders'
 import { decodeCursor, encodeCursor } from '~server/http/cursor'
 import { ApiProblem } from '~server/http/problem'
+import { noUnfinishedEvent } from '~server/work/unfinished'
 
 /**
  * What the ops screens of orders and conversions share: who is asking,
@@ -65,6 +67,53 @@ export async function recordEventsOf(
     createdAt: row.createdAt.toISOString(),
     processedAt: row.processedAt?.toISOString() ?? null,
   }))
+}
+
+/**
+ * The condition "this record has a dead outbox event", for a query on
+ * the record's table. The same as the conversion sweeper's.
+ */
+export function deadEventOf(aggregateType: string, idColumn: AnyPgColumn): SQL {
+  return sql`exists (
+    select 1 from ${outboxEvents}
+     where ${outboxEvents.aggregateType} = ${aggregateType}
+       and ${outboxEvents.aggregateId} = ${idColumn}::text
+       and ${outboxEvents.status} = 'dead'
+  )`
+}
+
+/** What the outbox holds for one record, as a gate needs it. */
+export interface RecordEventFlags {
+  /** One of its events is dead. */
+  dead: boolean
+  /** One of its events is not done: pending, processing or dead. */
+  unfinished: boolean
+}
+
+/**
+ * Whether a record has a dead outbox event, and whether it has any
+ * that is not done, with the sweepers' own condition
+ * (noUnfinishedEvent). Read it under the record's lock: a sweeper then
+ * skips the row and appends nothing to it meanwhile.
+ */
+export async function eventFlagsOf(
+  db: Executor,
+  record: {
+    table: PgTable
+    idColumn: AnyPgColumn
+    aggregateType: string
+    id: string
+  }
+): Promise<RecordEventFlags> {
+  const { table, idColumn, aggregateType, id } = record
+  const [row] = await db
+    .select({
+      dead: sql<boolean>`${deadEventOf(aggregateType, idColumn)}`,
+      unfinished: sql<boolean>`not ${noUnfinishedEvent(aggregateType, idColumn)}`,
+    })
+    .from(table)
+    .where(eq(idColumn, id))
+  return { dead: row?.dead ?? false, unfinished: row?.unfinished ?? false }
 }
 
 /** The customer of a record, with the user it belongs to. */
