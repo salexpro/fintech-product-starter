@@ -38,6 +38,7 @@ import {
   encodeOpsCursor,
   eventFlagsOf,
   EVENTS_PERMISSION,
+  notOwnedBy,
   POSTINGS_PERMISSION,
   recordEventsOf,
   type OpsCursor,
@@ -142,6 +143,8 @@ export async function listOpsConversions(
     cursor: OpsCursor | null
     limit: number
     now: Date
+    /** The person asking. Their own conversions are left out. */
+    viewerId: string
   }
 ): Promise<{
   conversions: OpsConversionSummaryBody[]
@@ -153,6 +156,7 @@ export async function listOpsConversions(
   const t = conversions
 
   const conditions: (SQL | undefined)[] = [
+    notOwnedBy(input.viewerId, t.customerId),
     view === 'stuck' ? stuck : undefined,
     filters.state ? eq(t.state, filters.state) : undefined,
     filters.direction ? eq(t.direction, filters.direction) : undefined,
@@ -201,12 +205,19 @@ export async function listOpsConversions(
 /** The conversion with this id, or null. */
 export async function findOpsConversion(
   db: Executor,
-  conversionId: string
+  conversionId: string,
+  /** The person asking. Their own conversion is one that does not exist. */
+  viewerId: string
 ): Promise<Conversion | null> {
   const [row] = await db
     .select()
     .from(conversions)
-    .where(eq(conversions.id, conversionId))
+    .where(
+      and(
+        eq(conversions.id, conversionId),
+        notOwnedBy(viewerId, conversions.customerId)
+      )
+    )
   return row ?? null
 }
 

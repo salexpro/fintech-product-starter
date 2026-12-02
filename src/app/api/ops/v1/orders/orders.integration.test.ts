@@ -669,7 +669,7 @@ describe('POST /api/ops/v1/orders/{orderId}/cancel-at-broker', () => {
     expect(cancels).toEqual([`order-cancel:${order.id}`])
   })
 
-  it('refuses the customer the order belongs to, with a code of its own', async () => {
+  it('answers 404 to the customer the order belongs to, as for one that does not exist', async () => {
     const both = await person(['ops_admin', 'customer'])
     await verify(both)
     const customer = (await customerOfUser(t.db, both.id))!
@@ -677,16 +677,52 @@ describe('POST /api/ops/v1/orders/{orderId}/cancel-at-broker', () => {
       now: clock,
       customerId: customer.id,
     })
+    const missing = await problemOf(
+      await call('getOpsOrder', {
+        cookie: both.cookie,
+        params: { orderId: crypto.randomUUID() },
+      })
+    )
+    /** A problem without the id of its request, which differs every time. */
+    const withoutId = (problem: Problem) =>
+      Object.fromEntries(
+        Object.entries(problem).filter(([key]) => key !== 'requestId')
+      )
 
-    const response = await cancel(both, order)
-
-    expect(response.status).toBe(403)
-    expect((await problemOf(response)).code).toBe('ORDER_OWN_CUSTOMER')
+    // Not its state, a stale version or a note: nothing about it at all
+    for (const response of [
+      await call('getOpsOrder', {
+        cookie: both.cookie,
+        params: { orderId: order.id },
+      }),
+      await cancel(both, order),
+      await cancel(both, { ...order, version: order.version + 7 }),
+    ]) {
+      expect(response.status).toBe(404)
+      expect(withoutId(await problemOf(response))).toEqual(withoutId(missing))
+    }
+    expect(missing.code).toBe('NOT_FOUND')
     expect((await findOrder(order.id)).state).toBe('submitted')
     expect(cancels).toEqual([])
+    for (const view of ['all', 'stuck']) {
+      const list = (await (
+        await call('listOpsOrders', {
+          cookie: both.cookie,
+          query: { view, customerId: customer.id },
+        })
+      ).json()) as { orders: OpsOrderSummary[] }
+      expect(list.orders).toEqual([])
+    }
 
-    // Someone else can
+    // Someone else sees it and can end it
     const other = await verifiedAdmin()
+    const listed = (await (
+      await call('listOpsOrders', {
+        cookie: other.cookie,
+        query: { customerId: customer.id },
+      })
+    ).json()) as { orders: OpsOrderSummary[] }
+    expect(listed.orders.map((row) => row.id)).toEqual([order.id])
     expect((await cancel(other, order)).status).toBe(200)
   })
 

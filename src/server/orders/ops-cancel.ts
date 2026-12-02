@@ -127,7 +127,8 @@ export interface CancelAtBrokerRequest {
  * Ends a stuck order at the broker, in the route's transaction:
  *
  * 1. Lock the row, so this and any handler of the order happen one
- *    after the other.
+ *    after the other. An order on the person's own account is then 404,
+ *    as one that does not exist, before anything else is said of it.
  * 2. Compare the version the person looked at. An old copy is 409
  *    STALE_RECORD.
  * 3. Ask the gate, with the person's roles read again in this
@@ -147,11 +148,14 @@ export async function cancelOrderAtBrokerRequest(
   input: CancelAtBrokerRequest
 ): Promise<OpsOrderBody> {
   const order = recordOr404(await lockOrder(tx, input.orderId), 'order')
+  // Before anything else: an order on the person's own account does not
+  // exist to them, so nothing may tell them its version or its state
+  const customer = await customerRowOf(tx, order.customerId)
+  if (customer.userId === input.viewer.id) recordOr404(null, 'order')
   assertFresh(order.version, input.expectedVersion)
 
   const { permissions } = await accessOf(tx, input.viewer.id)
   const viewer = { id: input.viewer.id, permissions }
-  const customer = await customerRowOf(tx, order.customerId)
   // Under the row's lock, so no sweeper appends to the order meanwhile
   const events = await eventFlagsOf(tx, {
     table: orders,

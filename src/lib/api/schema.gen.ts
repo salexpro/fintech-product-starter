@@ -728,7 +728,7 @@ export interface paths {
     }
     /**
      * Orders of every customer, a page at a time
-     * @description All orders come newest first. The stuck view has the orders the sweeper leaves for a person, by the rule it counts them with, oldest first. Every filter narrows the list. Pass `nextCursor` back as `cursor` for the next page.
+     * @description All orders come newest first. The stuck view has the orders the sweeper leaves for a person, by the rule it counts them with, oldest first. Every filter narrows the list. Pass `nextCursor` back as `cursor` for the next page. An order on your own customer account is never listed.
      */
     get: operations['listOpsOrders']
     put?: never
@@ -748,7 +748,7 @@ export interface paths {
     }
     /**
      * One order, for ops
-     * @description The order, its customer and fills, its moves, the journals of the order and its fills, its audit trail, the outbox events of its aggregate, and whether the caller may end it at the broker now.
+     * @description The order, its customer and fills, its moves, the journals of the order and its fills, its audit trail, the outbox events of its aggregate, and whether the caller may end it at the broker now. An order on your own customer account answers 404, as one that does not exist.
      */
     get: operations['getOpsOrder']
     put?: never
@@ -788,7 +788,7 @@ export interface paths {
     }
     /**
      * Conversions of every customer, a page at a time
-     * @description All conversions come newest first. The stuck view has the conversions the sweeper leaves for a person, by the rule it counts them with, oldest first. Every filter narrows the list. Pass `nextCursor` back as `cursor` for the next page.
+     * @description All conversions come newest first. The stuck view has the conversions the sweeper leaves for a person, by the rule it counts them with, oldest first. Every filter narrows the list. Pass `nextCursor` back as `cursor` for the next page. A conversion on your own customer account is never listed.
      */
     get: operations['listOpsConversions']
     put?: never
@@ -808,7 +808,7 @@ export interface paths {
     }
     /**
      * One conversion, for ops
-     * @description The conversion, its customer, its moves, its journals, its audit trail, the outbox events of its aggregate, and whether the caller may have it polled again now.
+     * @description The conversion, its customer, its moves, its journals, its audit trail, the outbox events of its aggregate, and whether the caller may have it polled again now. A conversion on your own customer account answers 404, as one that does not exist.
      */
     get: operations['getOpsConversion']
     put?: never
@@ -6378,7 +6378,7 @@ export interface operations {
           'application/problem+json': components['schemas']['Problem']
         }
       }
-      /** @description `NOT_FOUND`: There is no order with this id. */
+      /** @description `NOT_FOUND`: There is no order with this id, or it is on your own customer account. */
       404: {
         headers: {
           [name: string]: unknown
@@ -6495,8 +6495,6 @@ export interface operations {
        *     `FORBIDDEN`: The caller's role does not hold the permission.
        *
        *     `STEP_UP_REQUIRED`: There is no usable step-up grant. Verify for `scope`, then send the request again with the same key.
-       *
-       *     `ORDER_OWN_CUSTOMER`: The order is on the caller's own customer account.
        */
       403: {
         headers: {
@@ -6506,7 +6504,7 @@ export interface operations {
           'application/problem+json': components['schemas']['Problem']
         }
       }
-      /** @description `NOT_FOUND`: There is no order with this id. */
+      /** @description `NOT_FOUND`: There is no order with this id, or it is on your own customer account. */
       404: {
         headers: {
           [name: string]: unknown
@@ -6747,7 +6745,7 @@ export interface operations {
           'application/problem+json': components['schemas']['Problem']
         }
       }
-      /** @description `NOT_FOUND`: There is no conversion with this id. */
+      /** @description `NOT_FOUND`: There is no conversion with this id, or it is on your own customer account. */
       404: {
         headers: {
           [name: string]: unknown
@@ -6860,8 +6858,6 @@ export interface operations {
        * @description `CROSS_SITE_REQUEST`: A browser sent this write from another site.
        *
        *     `FORBIDDEN`: The caller's role does not hold the permission.
-       *
-       *     `CONVERSION_OWN_CUSTOMER`: The conversion is on the caller's own customer account.
        */
       403: {
         headers: {
@@ -6871,7 +6867,7 @@ export interface operations {
           'application/problem+json': components['schemas']['Problem']
         }
       }
-      /** @description `NOT_FOUND`: There is no conversion with this id. */
+      /** @description `NOT_FOUND`: There is no conversion with this id, or it is on your own customer account. */
       404: {
         headers: {
           [name: string]: unknown

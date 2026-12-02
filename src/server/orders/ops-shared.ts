@@ -122,6 +122,24 @@ export async function eventFlagsOf(
   return { dead: row?.dead ?? false, unfinished: row?.unfinished ?? false }
 }
 
+/**
+ * The condition "this record's customer is not the person asking", for
+ * a query on the record's table. A member of staff can be a customer
+ * too. Their own orders and conversions do not exist to them in ops:
+ * not in a list, not by id, and not for an action, so a colleague's
+ * note about their money never reaches them.
+ */
+export function notOwnedBy(
+  viewerId: string,
+  customerIdColumn: AnyPgColumn
+): SQL {
+  return sql`not exists (
+    select 1 from ${customers}
+     where ${customers.id} = ${customerIdColumn}
+       and ${customers.userId} = ${viewerId}
+  )`
+}
+
 /** The customer of a record, with the user it belongs to. */
 export async function customerRowOf(db: Executor, customerId: string) {
   const [customer] = await db

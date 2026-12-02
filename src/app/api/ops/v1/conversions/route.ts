@@ -10,6 +10,7 @@ export const GET = defineRoute(listOpsConversionsContract)(async ({
   db,
   now,
   query,
+  session,
 }) => {
   const view = query.view ?? 'all'
   const cursor = query.cursor
@@ -29,6 +30,7 @@ export const GET = defineRoute(listOpsConversionsContract)(async ({
     limit: query.limit ?? OPS_PAGE_SIZE,
     // The app's clock: the one the sweeper counts stuck conversions with
     now,
+    viewerId: session.user.id,
   })
   return { status: 200, body: page }
 })

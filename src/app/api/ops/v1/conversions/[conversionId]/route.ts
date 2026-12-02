@@ -16,11 +16,12 @@ export const GET = defineRoute(getOpsConversionContract)(async ({
   permissions,
   session,
 }) => {
-  // The conversion, its moves, journals and events at one moment
+  // The conversion, its moves, journals and events at one moment. One
+  // on the caller's own account does not exist, to them.
   const body = await readSnapshot(db as Db, async (tx) =>
     opsConversionView(tx, {
       conversion: recordOr404(
-        await findOpsConversion(tx, params.conversionId),
+        await findOpsConversion(tx, params.conversionId, session.user.id),
         'conversion'
       ),
       auth,

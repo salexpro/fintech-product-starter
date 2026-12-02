@@ -41,6 +41,7 @@ import {
   encodeOpsCursor,
   eventFlagsOf,
   EVENTS_PERMISSION,
+  notOwnedBy,
   POSTINGS_PERMISSION,
   recordEventsOf,
   type OpsCursor,
@@ -149,6 +150,8 @@ export async function listOpsOrders(
     cursor: OpsCursor | null
     limit: number
     now: Date
+    /** The person asking. Their own orders are left out. */
+    viewerId: string
   }
 ): Promise<{ orders: OpsOrderSummaryBody[]; nextCursor: string | null }> {
   const { view, filters, cursor, limit, now } = input
@@ -156,6 +159,7 @@ export async function listOpsOrders(
   const stuck = stuckOrders(now)
 
   const conditions: (SQL | undefined)[] = [
+    notOwnedBy(input.viewerId, orders.customerId),
     view === 'stuck' ? stuck : undefined,
     filters.state ? eq(orders.state, filters.state) : undefined,
     filters.side ? eq(orders.side, filters.side) : undefined,
@@ -199,12 +203,17 @@ export async function listOpsOrders(
 
 // One order
 
-/** The order with this id, or null. */
+/** The order with this id, or null, also for one on the viewer's account. */
 export async function findOpsOrder(
   db: Executor,
-  orderId: string
+  orderId: string,
+  /** The person asking. Their own order is one that does not exist. */
+  viewerId: string
 ): Promise<Order | null> {
-  const [row] = await db.select().from(orders).where(eq(orders.id, orderId))
+  const [row] = await db
+    .select()
+    .from(orders)
+    .where(and(eq(orders.id, orderId), notOwnedBy(viewerId, orders.customerId)))
   return row ?? null
 }
 
