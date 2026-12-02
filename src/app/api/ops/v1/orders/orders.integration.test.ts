@@ -19,6 +19,7 @@ import { customerOfUser } from '~server/customers'
 import { withTx } from '~server/db/client'
 import {
   auditLog,
+  ledgerJournals,
   mockProviderRecords,
   orders,
   outboxEvents,
@@ -32,6 +33,8 @@ import { encodeOpsOrderCursor } from '~server/orders/ops-read'
 import { placeOrder } from '~server/orders/place'
 import type { Order } from '~server/orders/store'
 import { orderSweeper } from '~server/orders/sweeper'
+import { append } from '~server/outbox/append'
+import { requeueDead } from '~server/outbox/requeue'
 import {
   brokerProvider,
   createMockBroker,
@@ -39,6 +42,7 @@ import {
 } from '~server/providers/broker'
 import { PROVIDER_ERROR_CODES, ProviderError } from '~server/providers/errors'
 import { timelineOf } from '~server/transitions'
+import { runBackgroundWork } from '~server/work/run'
 import {
   createTestAuth,
   createTestUser,
@@ -495,6 +499,67 @@ describe('POST /api/ops/v1/orders/{orderId}/cancel-at-broker', () => {
     expect(response.status).toBe(200)
     expect(((await response.json()) as OpsOrder).state).toBe('cancelled')
     expect((await brokerRecordOf(order)).data.cancelledAt).toBe(taken)
+  })
+
+  it('ends an order a dead event holds back before its age, and the event finds it ended', async () => {
+    vi.spyOn(console, 'error').mockImplementation(() => {})
+    const admin = await verifiedAdmin()
+    const order = await placeTestOrder(t, { now: clock, stuck: false })
+    // A poll that died: the sweeper leaves the order alone from now on
+    const { eventId } = await append(t.db, {
+      aggregateType: 'order',
+      aggregateId: order.id,
+      type: 'order.poll',
+      key: 'attempt:1',
+      payload: { orderId: order.id, attempt: 1 },
+    })
+    await t.db
+      .update(outboxEvents)
+      .set({ status: 'dead', attempts: 33 })
+      .where(eq(outboxEvents.eventId, eventId))
+
+    const read = (await (
+      await call('getOpsOrder', {
+        cookie: admin.cookie,
+        params: { orderId: order.id },
+      })
+    ).json()) as OpsOrder
+    expect(read.actions.cancelAtBroker).toEqual({ allowed: true })
+
+    const response = await cancel(admin, order)
+
+    expect(response.status).toBe(200)
+    expect(((await response.json()) as OpsOrder).state).toBe('cancelled')
+    const journals = await t.db
+      .select({ id: ledgerJournals.id })
+      .from(ledgerJournals)
+      .where(eq(ledgerJournals.reference, order.id))
+
+    // Requeued later, the dead poll finds the order ended and does nothing
+    await requeueDead(t.db, {
+      eventId,
+      actor: { type: 'operator', id: admin.id },
+    })
+    await runBackgroundWork(t.db, {
+      budgetMs: 10_000,
+      workerId: `test:${crypto.randomUUID()}`,
+      now: () => clock,
+    })
+    const [event] = await t.db
+      .select()
+      .from(outboxEvents)
+      .where(eq(outboxEvents.eventId, eventId))
+    expect(event.status).toBe('done')
+    expect((await findOrder(order.id)).state).toBe('cancelled')
+    expect(
+      await t.db
+        .select({ id: ledgerJournals.id })
+        .from(ledgerJournals)
+        .where(eq(ledgerJournals.reference, order.id))
+    ).toEqual(journals)
+    expect(await health(t.db)).toMatchObject({ ok: true })
+    expect((await balancesOf(order.customerId)).USD.locked).toBe(0n)
+    vi.restoreAllMocks()
   })
 
   it('needs a fresh code, spent by one write', async () => {

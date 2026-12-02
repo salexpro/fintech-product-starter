@@ -28,11 +28,16 @@ const NOW = new Date('2026-03-10T12:00:00.000Z')
 const placed = (past: boolean) =>
   new Date(NOW.getTime() - ORDER_POLLING_MAX_AGE_MS + (past ? 0 : 60_000))
 
-/** Every case the gate can meet: state, role, whose order, its age. */
+/**
+ * Every case the gate can meet: state, role, whose order, its age, and
+ * whether a dead event holds it back.
+ */
 const cases = ORDER_STATES.flatMap((state) =>
   [...ROLES, null].flatMap((role) =>
     [false, true].flatMap((own) =>
-      [false, true].map((past) => ({ state, role, own, past }) as const)
+      [false, true].flatMap((past) =>
+        [false, true].map((dead) => ({ state, role, own, past, dead }) as const)
+      )
     )
   )
 )
@@ -42,13 +47,14 @@ function expected(
   state: OrderState,
   permissions: readonly Permission[],
   own: boolean,
-  past: boolean
+  past: boolean,
+  dead: boolean
 ): OrderGateReason | null {
   if (!['created', 'submitted', 'partially_filled'].includes(state)) {
     return 'ORDER_NOT_OPEN'
   }
   if (state === 'created') return 'ORDER_NOT_AT_BROKER'
-  if (!past) return 'ORDER_STILL_POLLED'
+  if (!past && !dead) return 'ORDER_STILL_POLLED'
   if (!permissions.includes('ops:orders:resolve')) {
     return 'ORDER_RESOLVE_NOT_PERMITTED'
   }
@@ -57,16 +63,17 @@ function expected(
 }
 
 describe('orderOpsGate: the whole matrix', () => {
-  it('covers every state, role, both sides of the own rule and the age', () => {
-    expect(cases).toHaveLength(ORDER_STATES.length * (ROLES.length + 1) * 4)
+  it('covers every state, role, both sides of the own rule, the age and a dead event', () => {
+    expect(cases).toHaveLength(ORDER_STATES.length * (ROLES.length + 1) * 8)
   })
 
   it.each(cases)(
-    'an order that is $state, role $role, own: $own, past its age: $past',
-    ({ state, role, own, past }) => {
+    'an order that is $state, role $role, own: $own, past its age: $past, dead event: $dead',
+    ({ state, role, own, past, dead }) => {
       const permissions = role ? permissionsFor([role]) : []
       const input = {
         order: { state, createdAt: placed(past) },
+        deadEvent: dead,
         now: NOW,
         permissions,
         actorId: ACTOR,
@@ -75,7 +82,7 @@ describe('orderOpsGate: the whole matrix', () => {
       const gate = orderOpsGate(input)
 
       expect(Object.keys(gate)).toEqual([...ORDER_OPS_ACTIONS])
-      const reason = expected(state, permissions, own, past)
+      const reason = expected(state, permissions, own, past, dead)
       expect(gate.cancelAtBroker).toEqual(
         reason === null
           ? { allowed: true }
@@ -93,6 +100,7 @@ describe('orderOpsGate: the whole matrix', () => {
       (role) =>
         orderOpsGate({
           order: { state: 'submitted', createdAt: placed(true) },
+          deadEvent: false,
           now: NOW,
           permissions: permissionsFor([role]),
           actorId: ACTOR,
@@ -105,6 +113,7 @@ describe('orderOpsGate: the whole matrix', () => {
   it('opens an order whose customer is not known to be a user', () => {
     const gate = orderOpsGate({
       order: { state: 'partially_filled', createdAt: placed(true) },
+      deadEvent: false,
       now: NOW,
       permissions: [ORDER_RESOLVE_PERMISSION],
       actorId: ACTOR,
@@ -138,6 +147,24 @@ describe('the age of an order', () => {
   })
 })
 
+describe('an order a dead event holds back', () => {
+  // The sweeper leaves an order with an unfinished event alone, so
+  // nothing asks the broker about it, whatever its age. The cancel needs
+  // no event: it goes to the broker in the request.
+  it('can be ended before its age', () => {
+    expect(
+      orderOpsGate({
+        order: { state: 'submitted', createdAt: placed(false) },
+        deadEvent: true,
+        now: NOW,
+        permissions: permissionsFor(['ops_admin']),
+        actorId: ACTOR,
+        customerUserId: CUSTOMER,
+      }).cancelAtBroker
+    ).toEqual({ allowed: true })
+  })
+})
+
 describe('timeLeftText', () => {
   it.each([
     [0, 'less than a minute'],
@@ -165,6 +192,7 @@ describe('the order of the rules', () => {
     ] as const) {
       const gate = orderOpsGate({
         order: { state, createdAt: placed(false) },
+        deadEvent: false,
         now: NOW,
         permissions: [],
         actorId: CUSTOMER,
@@ -177,6 +205,7 @@ describe('the order of the rules', () => {
   it('names the age before a missing permission, so a reader learns when', () => {
     const gate = orderOpsGate({
       order: { state: 'submitted', createdAt: placed(false) },
+      deadEvent: false,
       now: NOW,
       permissions: permissionsFor(['auditor']),
       actorId: ACTOR,
@@ -188,6 +217,7 @@ describe('the order of the rules', () => {
   it('names a missing permission before the own rule', () => {
     const gate = orderOpsGate({
       order: { state: 'submitted', createdAt: placed(true) },
+      deadEvent: false,
       now: NOW,
       permissions: permissionsFor(['ops_reviewer']),
       actorId: CUSTOMER,
@@ -201,6 +231,7 @@ describe('the order of the rules', () => {
   it('stops an admin at an order of their own', () => {
     const gate = orderOpsGate({
       order: { state: 'submitted', createdAt: placed(true) },
+      deadEvent: false,
       now: NOW,
       permissions: permissionsFor(['ops_admin']),
       actorId: CUSTOMER,

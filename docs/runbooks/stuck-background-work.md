@@ -270,8 +270,10 @@ where it ended. An answer that still says the order is open ends
 nothing: press again once the broker has acted.
 
 The console refuses an order the sweeper still asks about, and says
-how long that has left. An order held back by a dead event before its
-two days needs the event requeued (step 3).
+how long that has left. An order a dead event holds back can be ended
+at any age, since the sweeper leaves it alone: end it at the broker,
+or requeue the event once its cause is fixed (step 3). A dead event
+requeued after the order ended finds it ended and does nothing.
 
 Without the console, as when the app cannot be reached, an engineer
 does the same with a script. It calls the same function, so it sends

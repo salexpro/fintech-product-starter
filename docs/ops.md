@@ -219,7 +219,10 @@ and of each fill, its outbox events, and its audit trail for a role
 that reads the audit log.
 
 **Cancel at the broker** is for an order the broker holds that the
-sweeper has stopped asking about. It needs `ops:orders:resolve`, a
+sweeper has stopped asking about: two days after it was placed, or at
+any age once a dead event holds it back, since the sweeper leaves such
+an order alone and the cancel needs no event. A dead event that is
+requeued later finds the order ended and does nothing. It needs `ops:orders:resolve`, a
 fresh code for `ops:order:resolve` (single use), and a note from a
 fixed list (`ORDER_CANCEL_NOTES`). The request asks the broker to
 cancel under `order-cancel:<orderId>` and takes in its answer, with
