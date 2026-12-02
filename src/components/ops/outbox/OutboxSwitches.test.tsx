@@ -225,6 +225,63 @@ describe('OutboxSwitches: the headings', () => {
   })
 })
 
+describe('OutboxSwitches: a change on an old copy', () => {
+  it('loads the switches again, says someone changed it, and sends nothing again', async () => {
+    const changed: OutboxSwitch = {
+      ...stop,
+      on: true,
+      version: 2,
+      changedBy: { id: 'user_riley', name: 'Riley Chen' },
+      changedAt: '2026-03-02T09:00:00.000Z',
+    }
+    fetchMock
+      .mockResolvedValueOnce(
+        new Response(
+          JSON.stringify({
+            type: 'about:blank',
+            title: 'Conflict',
+            status: 409,
+            code: 'STALE_RECORD',
+            detail: 'This changed since you loaded it. Reload and try again.',
+          }),
+          {
+            status: 409,
+            headers: { 'content-type': 'application/problem+json' },
+          }
+        )
+      )
+      .mockImplementation(async () => json({ switches: [changed, pause] }))
+    renderSwitches([stop, pause])
+
+    await userEvent.click(
+      screen.getByRole('button', { name: 'Turn on the emergency stop' })
+    )
+    const dialog = await screen.findByRole('dialog')
+    await userEvent.click(within(dialog).getByRole('combobox', { name: /Why/ }))
+    await userEvent.click(
+      await screen.findByRole('option', { name: 'Planned work on the system' })
+    )
+    await userEvent.click(
+      within(dialog).getByRole('button', { name: 'Turn on the emergency stop' })
+    )
+
+    expect(
+      await screen.findByText(
+        'Someone changed this switch while you were looking at it. It is shown as it is now. Check it, then decide again.'
+      )
+    ).toBeVisible()
+    // The fresh copy is on screen: on, with the button that turns it off
+    expect(
+      await screen.findByRole('button', { name: 'Turn off the emergency stop' })
+    ).toBeVisible()
+    expect(screen.getByText('On: nothing runs')).toBeVisible()
+    const sent = fetchMock.mock.calls.map(
+      ([input]) => (input as Request).method
+    )
+    expect(sent.filter((method) => method === 'PUT')).toHaveLength(1)
+  })
+})
+
 describe('OutboxSwitches: a role that only reads', () => {
   it.each(['ops_reviewer', 'auditor'] as const)(
     'shows a %s the state and no button',
