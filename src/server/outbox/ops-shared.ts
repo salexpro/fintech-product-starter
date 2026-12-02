@@ -31,6 +31,12 @@ export function outboxRefusal(answer: {
         code: OUTBOX_OPS_ERROR_CODES.event_not_dead,
         detail: answer.message,
       })
+    case 'OUTBOX_EVENT_NOT_HANDLED':
+      return new ApiProblem({
+        status: 409,
+        code: OUTBOX_OPS_ERROR_CODES.event_not_handled,
+        detail: answer.message,
+      })
     case 'OUTBOX_SWITCH_UNKNOWN':
       return new ApiProblem({
         status: 404,

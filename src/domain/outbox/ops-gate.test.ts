@@ -46,33 +46,37 @@ describe('knownSwitchKeys', () => {
 
 describe('outboxEventGate: the whole matrix', () => {
   const cases = OUTBOX_STATUSES.flatMap((status) =>
-    [...ROLES, null].map((role) => ({ status, role }) as const)
+    [true, false].flatMap((handled) =>
+      [...ROLES, null].map((role) => ({ status, handled, role }) as const)
+    )
   )
 
   /** The answer the rules give, written out apart from the function. */
   function expected(
     status: OutboxStatus,
+    handled: boolean,
     permissions: readonly Permission[]
   ): OutboxEventGateReason | null {
     if (status !== 'dead') return 'OUTBOX_EVENT_NOT_DEAD'
+    if (!handled) return 'OUTBOX_EVENT_NOT_HANDLED'
     if (!permissions.includes('ops:outbox:manage')) {
       return 'OUTBOX_MANAGE_NOT_PERMITTED'
     }
     return null
   }
 
-  it('covers every status and every role', () => {
-    expect(cases).toHaveLength(OUTBOX_STATUSES.length * (ROLES.length + 1))
+  it('covers every status, with and without a handler, and every role', () => {
+    expect(cases).toHaveLength(OUTBOX_STATUSES.length * 2 * (ROLES.length + 1))
   })
 
   it.each(cases)(
-    'an event that is $status, a caller with role $role',
-    ({ status, role }) => {
+    'an event that is $status, handled: $handled, a caller with role $role',
+    ({ status, handled, role }) => {
       const permissions = role ? permissionsFor([role]) : []
-      const gate = outboxEventGate({ event: { status }, permissions })
+      const gate = outboxEventGate({ event: { status, handled }, permissions })
 
       expect(Object.keys(gate)).toEqual([...OUTBOX_EVENT_ACTIONS])
-      const reason = expected(status, permissions)
+      const reason = expected(status, handled, permissions)
       expect(gate.requeue).toEqual(
         reason === null
           ? { allowed: true }
@@ -89,7 +93,7 @@ describe('outboxEventGate: the whole matrix', () => {
     const allowed = ROLES.filter(
       (role) =>
         outboxEventGate({
-          event: { status: 'dead' },
+          event: { status: 'dead', handled: true },
           permissions: permissionsFor([role]),
         }).requeue.allowed
     )
@@ -99,9 +103,24 @@ describe('outboxEventGate: the whole matrix', () => {
   it('names an event that is not dead first, whoever asks', () => {
     for (const status of ['pending', 'processing', 'done'] as const) {
       expect(
-        outboxEventGate({ event: { status }, permissions: [] }).requeue
+        outboxEventGate({ event: { status, handled: false }, permissions: [] })
+          .requeue
       ).toMatchObject({ reason: 'OUTBOX_EVENT_NOT_DEAD' })
     }
+  })
+
+  it('names a type with no handler before a missing permission', () => {
+    expect(
+      outboxEventGate({
+        event: { status: 'dead', handled: false },
+        permissions: permissionsFor(['ops_admin']),
+      }).requeue
+    ).toEqual({
+      allowed: false,
+      reason: 'OUTBOX_EVENT_NOT_HANDLED',
+      message:
+        'This version has no handler for its type, so it would wait for ever. Release one first.',
+    })
   })
 })
 
@@ -167,6 +186,7 @@ describe('the reasons', () => {
   it('are reason codes, and use the codes the API answers with', () => {
     expect(OUTBOX_EVENT_GATE_REASONS).toEqual([
       'OUTBOX_EVENT_NOT_DEAD',
+      'OUTBOX_EVENT_NOT_HANDLED',
       'OUTBOX_MANAGE_NOT_PERMITTED',
     ])
     expect(OUTBOX_SWITCH_GATE_REASONS).toEqual([
@@ -181,6 +201,9 @@ describe('the reasons', () => {
     }
     expect(OUTBOX_EVENT_GATE_REASONS).toContain(
       OUTBOX_OPS_ERROR_CODES.event_not_dead
+    )
+    expect(OUTBOX_EVENT_GATE_REASONS).toContain(
+      OUTBOX_OPS_ERROR_CODES.event_not_handled
     )
     expect(OUTBOX_SWITCH_GATE_REASONS).toContain(
       OUTBOX_OPS_ERROR_CODES.switch_unknown

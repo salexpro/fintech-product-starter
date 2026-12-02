@@ -163,9 +163,12 @@ export const outboxEventSchema = z
         description:
           'How long a fresh set of attempts keeps failing before the event is dead again: what a requeue without a fix costs.',
       }),
+    requeues: z.int().min(0).meta({
+      description: 'Times a person requeued it after it died.',
+    }),
     version: z.int().min(1).meta({
       description:
-        'Stands in for a row version, which an event does not have: attempts times 4, plus 0 for pending, 1 for processing, 2 for done or 3 for dead, plus 1. It changes when a drain moves the event. Send it back as `expectedVersion` to requeue.',
+        'Stands in for a row version, which an event does not have: `requeues * 4 * (maxAttempts + 1) + attempts * 4 + rank + 1`, with the rank 0 for pending, 1 for processing, 2 for done and 3 for dead. It changes when a drain moves the event, and each requeue takes it above every earlier number, so an event that died again never reads as the copy before. Send it back as `expectedVersion` to requeue.',
     }),
     actions: outboxEventActionsSchema,
     auditTrail: auditTrailSchema.nullable().meta({
@@ -356,7 +359,7 @@ export const requeueOutboxEventContract = defineContract({
       note: outboxRequeueNoteSchema,
       expectedVersion: z.int().min(1).meta({
         description:
-          'The `version` the event had when it was loaded. If a drain has moved it since, the request is refused with STALE_RECORD and nothing is changed.',
+          'The `version` the event had when it was loaded. If a drain or a requeue has moved it since, the request is refused with STALE_RECORD and nothing is changed.',
       }),
     }),
   },
@@ -371,6 +374,12 @@ export const requeueOutboxEventContract = defineContract({
       code: OUTBOX_OPS_ERROR_CODES.event_not_dead,
       description:
         'The event is not dead. It runs again by itself, or it has run.',
+    },
+    {
+      status: 409,
+      code: OUTBOX_OPS_ERROR_CODES.event_not_handled,
+      description:
+        'This version of the code has no handler for the type, so a requeued event would wait for ever. Release one first.',
     },
   ],
 })

@@ -74,6 +74,7 @@ const dead: OutboxEvent = {
   lastError: 'error: connection refused [ECONNREFUSED]; via Error: Broker',
   payloadIds: [{ key: 'orderId', value: ORDER_ID }],
   retryWindow: { shortestMinutes: 62, longestMinutes: 125 },
+  requeues: 0,
   version: 136,
   actions: { requeue: { allowed: true } },
   auditTrail: null,
@@ -83,7 +84,8 @@ const requeued: OutboxEvent = {
   ...dead,
   status: 'pending',
   attempts: 0,
-  version: 1,
+  requeues: 1,
+  version: 137,
   actions: { requeue: refusedNotDead('pending') },
 }
 
@@ -165,6 +167,12 @@ describe('OutboxEventDetail: the event', () => {
       )
     ).toBeVisible()
     expect(screen.getByText('orderId')).toBeVisible()
+  })
+
+  it('says how often it was requeued before, so a requeue that did not help shows', () => {
+    renderDetail({ ...dead, requeues: 2, version: 2 * 136 + 136 })
+    expect(screen.getByText('Requeued before')).toBeVisible()
+    expect(screen.getByText('2 times')).toBeVisible()
   })
 
   it('names a record that has no page without a link', () => {

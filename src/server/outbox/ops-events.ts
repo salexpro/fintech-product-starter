@@ -65,17 +65,34 @@ const STATUS_RANK: Record<OutboxStatus, number> = {
  * requeue can tell that the event moved since the person looked.
  *
  * The drain changes these rows all the time, so a version trigger
- * there would only add writes. Attempts and status are what a drain
- * moves: attempts times 4, plus the rank of the status, plus 1. Each
- * pair gives its own number. It is not a counter: a retry takes an
- * event from processing back to pending, and a requeue starts it at 1
- * again. It is only ever compared, under the row's lock.
+ * there would only add writes. A drain moves an event's attempts and
+ * status, and a requeue starts its attempts again and adds one to
+ * `requeues`. So the number is
+ *
+ *     requeues * 4 * (maxAttempts + 1) + attempts * 4 + rank + 1
+ *
+ * with the rank of the status: pending 0, processing 1, done 2, dead
+ * 3. Within one set of attempts each pair of attempts and status has
+ * its own number, and every number after a requeue is above every one
+ * before it. So an event that died again never reads as the copy taken
+ * before its requeue, though every dead event of a type stops at the
+ * same number of attempts. Within one set it is not a counter: a retry
+ * takes an event from processing back to pending. It is only ever
+ * compared, under the row's lock.
+ *
+ * `maxAttempts` is the type's, as the drain uses it. An event holds no
+ * more attempts than that, unless a later release lowered the number.
  */
-export function outboxEventVersion(event: {
-  status: OutboxStatus
-  attempts: number
-}): number {
-  return event.attempts * 4 + STATUS_RANK[event.status] + 1
+export function outboxEventVersion(
+  event: { status: OutboxStatus; attempts: number; requeues: number },
+  maxAttempts: number
+): number {
+  return (
+    event.requeues * 4 * (maxAttempts + 1) +
+    event.attempts * 4 +
+    STATUS_RANK[event.status] +
+    1
+  )
 }
 
 const maxAttemptsOf = (registry: HandlerRegistry, type: string) =>
@@ -322,10 +339,13 @@ export async function eventView(
 ): Promise<OutboxEventBody> {
   const { event, viewer } = input
   const registry = input.registry ?? outboxHandlers
-  const window = retryWindowMs(maxAttemptsOf(registry, event.type))
+  const maxAttempts = maxAttemptsOf(registry, event.type)
+  const window = retryWindowMs(maxAttempts)
+  const handled = registry.get(event.type) !== undefined
   return {
     ...outboxEventSummaryOf(event, registry),
-    handled: registry.get(event.type) !== undefined,
+    handled,
+    requeues: event.requeues,
     claimedAt: event.claimedAt?.toISOString() ?? null,
     startedAt: event.startedAt?.toISOString() ?? null,
     lastError: event.lastError,
@@ -334,8 +354,11 @@ export async function eventView(
       shortestMinutes: Math.floor(window.shortestMs / 60_000),
       longestMinutes: Math.ceil(window.longestMs / 60_000),
     },
-    version: outboxEventVersion(event),
-    actions: outboxEventGate({ event, permissions: viewer.permissions }),
+    version: outboxEventVersion(event, maxAttempts),
+    actions: outboxEventGate({
+      event: { status: event.status, handled },
+      permissions: viewer.permissions,
+    }),
     // When it died and who requeued it, for a role that reads the log
     auditTrail: await auditTrail(db, {
       targetType: 'outbox_event',
@@ -365,7 +388,8 @@ export interface RequeueRequest {
  *    old copy is 409 STALE_RECORD.
  * 3. Ask the gate, with the person's roles read again in this
  *    transaction. An event that is not dead is 409
- *    OUTBOX_EVENT_NOT_DEAD.
+ *    OUTBOX_EVENT_NOT_DEAD, and one whose type has no handler in this
+ *    version is 409 OUTBOX_EVENT_NOT_HANDLED.
  * 4. requeueDead puts it back with fresh attempts and writes the audit
  *    row at high severity, with the note, in this transaction.
  *
@@ -376,11 +400,21 @@ export async function requeueEventRequest(
   input: RequeueRequest
 ): Promise<OutboxEventBody> {
   const event = eventOr404(await lockEvent(tx, input.eventId))
-  assertFresh(outboxEventVersion(event), input.expectedVersion)
+  const registry = outboxHandlers
+  assertFresh(
+    outboxEventVersion(event, maxAttemptsOf(registry, event.type)),
+    input.expectedVersion
+  )
 
   const { permissions } = await accessOf(tx, input.viewer.id)
   const viewer = { id: input.viewer.id, permissions }
-  const answer = outboxEventGate({ event, permissions }).requeue
+  const answer = outboxEventGate({
+    event: {
+      status: event.status,
+      handled: registry.get(event.type) !== undefined,
+    },
+    permissions,
+  }).requeue
   if (!answer.allowed) throw outboxRefusal(answer)
 
   const requeued = await requeueDead(tx, {

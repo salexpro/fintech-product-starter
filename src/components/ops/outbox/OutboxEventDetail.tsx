@@ -212,6 +212,15 @@ function EventView({ event }: { event: OutboxEvent }) {
                 value={formatTime(event.nextAttemptAt)}
               />
             )}
+            {event.requeues > 0 && (
+              <InfoRow
+                label="Requeued before"
+                numeric
+                value={
+                  event.requeues === 1 ? 'Once' : `${event.requeues} times`
+                }
+              />
+            )}
             <InfoRow label="Appended" value={formatTime(event.createdAt)} />
             {event.startedAt && (
               <InfoRow

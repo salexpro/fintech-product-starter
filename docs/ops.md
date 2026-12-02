@@ -235,15 +235,26 @@ without a fix uses another set of attempts, an hour or two of them
 
 **The version of an event.** `outbox_events` has no row version: the
 drain updates those rows all the time, and a trigger there would only
-add writes. An event's `version` stands in for one: `attempts × 4`,
-plus 0 for pending, 1 for processing, 2 for done or 3 for dead, plus 1.
-A dead event that used 33 attempts is 136, and a requeued one is 1.
-It is not a counter, and a retry can take it down, but every pair of
-attempts and status has its own number, and those are what a drain
-changes. The route reads it under the event's row lock, and an old
-copy is 409 `STALE_RECORD`. A dead event that was requeued and died
-again with the same attempts reads the same: requeueing it again is
-what the person asked for, and the gate still holds.
+add writes. An event's `version` stands in for one, from what moves
+it: a drain changes its attempts and status, and a requeue starts its
+attempts again and adds one to `requeues`, a column nothing else
+writes. The number is
+
+    requeues × 4 × (maxAttempts + 1) + attempts × 4 + rank + 1
+
+with the rank 0 for pending, 1 for processing, 2 for done and 3 for
+dead, and `maxAttempts` the type's. A dead event that used 33 attempts
+and was never requeued is 136. Requeued, it is 137, and if it dies
+again after 33 attempts it is 272, not 136: every number after a
+requeue is above every one before it. So a person whose copy was taken
+before someone else's requeue is refused, even when the event died
+again exactly as it was, and a retry of their request is a new
+request, not the stored answer of the first. Within one set of
+attempts it is not a counter, since a retry takes an event from
+processing back to pending, but each pair of attempts and status has
+its own number. The route reads it under the event's row lock, and an
+old copy is 409 `STALE_RECORD`. The event's page says how often it was
+requeued before.
 
 **Switches.** `GET /api/ops/v1/switches` lists the emergency stop
 (`outbox_paused`) and one pause per type that has a handler
@@ -261,8 +272,10 @@ banner at the top. The layout reads the switch for the first paint,
 and the banner's query keeps it current.
 
 The gate of both actions is `src/domain/outbox/ops-gate.ts`: the event
-is dead, the key is known, and the person holds `ops:outbox:manage`.
-The notes are fixed lists there too.
+is dead, its type has a handler in this version (a drain never claims
+an event without one, so a requeue would leave it pending for ever:
+409 `OUTBOX_EVENT_NOT_HANDLED`), the key is known, and the person holds
+`ops:outbox:manage`. The notes are fixed lists there too.
 
 ### The ledger
 

@@ -266,8 +266,11 @@ its handler was registered with. It will not run again on its own.
    (`ops:outbox:requeue`). The event goes back with a fresh set of
    attempts, the events waiting behind it on the same record are freed,
    and the audit log has a row at high severity with who and why
-   (`outbox.event.requeued`). If a drain moved the event while you were
-   looking, the screen loads it again and says so.
+   (`outbox.event.requeued`). If a drain or someone else's requeue
+   moved the event while you were looking, the screen loads it again
+   and says so, and the page counts its requeues. An event whose type
+   has no handler in the running version cannot be requeued: no drain
+   would ever take it. Release the handler first.
 4. **Run it.** A requeue from the console starts background work at
    once. Reload the event: it should be done within a moment. If it is
    pending again with one attempt more, the cause is not fixed.

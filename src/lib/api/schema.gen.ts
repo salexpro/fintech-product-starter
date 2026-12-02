@@ -1167,6 +1167,7 @@ export interface components {
         | 'DESTINATION_COOLING_OFF'
         | 'DESTINATION_EXISTS'
         | 'OUTBOX_EVENT_NOT_DEAD'
+        | 'OUTBOX_EVENT_NOT_HANDLED'
         | 'OUTBOX_SWITCH_UNKNOWN'
       /** @description What went wrong, for a person to read. */
       detail?: string
@@ -1927,7 +1928,9 @@ export interface components {
         shortestMinutes: number
         longestMinutes: number
       }
-      /** @description Stands in for a row version, which an event does not have: attempts times 4, plus 0 for pending, 1 for processing, 2 for done or 3 for dead, plus 1. It changes when a drain moves the event. Send it back as `expectedVersion` to requeue. */
+      /** @description Times a person requeued it after it died. */
+      requeues: number
+      /** @description Stands in for a row version, which an event does not have: `requeues * 4 * (maxAttempts + 1) + attempts * 4 + rank + 1`, with the rank 0 for pending, 1 for processing, 2 for done and 3 for dead. It changes when a drain moves the event, and each requeue takes it above every earlier number, so an event that died again never reads as the copy before. Send it back as `expectedVersion` to requeue. */
       version: number
       actions: components['schemas']['OutboxEventActions']
       /** @description When it died and who requeued it, oldest first. Null for a role that does not read the audit log. */
@@ -1946,10 +1949,13 @@ export interface components {
           /** @constant */
           allowed: false
           /**
-           * @description Why not, as a stable code: OUTBOX_EVENT_NOT_DEAD or OUTBOX_MANAGE_NOT_PERMITTED.
+           * @description Why not, as a stable code: OUTBOX_EVENT_NOT_DEAD, OUTBOX_EVENT_NOT_HANDLED or OUTBOX_MANAGE_NOT_PERMITTED.
            * @enum {string}
            */
-          reason: 'OUTBOX_EVENT_NOT_DEAD' | 'OUTBOX_MANAGE_NOT_PERMITTED'
+          reason:
+            | 'OUTBOX_EVENT_NOT_DEAD'
+            | 'OUTBOX_EVENT_NOT_HANDLED'
+            | 'OUTBOX_MANAGE_NOT_PERMITTED'
           /** @description The same, in a sentence. */
           message: string
         }
@@ -6676,7 +6682,7 @@ export interface operations {
       content: {
         'application/json': {
           note: components['schemas']['OutboxRequeueNote']
-          /** @description The `version` the event had when it was loaded. If a drain has moved it since, the request is refused with STALE_RECORD and nothing is changed. */
+          /** @description The `version` the event had when it was loaded. If a drain or a requeue has moved it since, the request is refused with STALE_RECORD and nothing is changed. */
           expectedVersion: number
         }
       }
@@ -6749,6 +6755,8 @@ export interface operations {
        *     `STALE_RECORD`: The record changed since it was loaded. Nothing was changed. Load it again and decide again.
        *
        *     `OUTBOX_EVENT_NOT_DEAD`: The event is not dead. It runs again by itself, or it has run.
+       *
+       *     `OUTBOX_EVENT_NOT_HANDLED`: This version of the code has no handler for the type, so a requeued event would wait for ever. Release one first.
        */
       409: {
         headers: {

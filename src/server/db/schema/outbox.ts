@@ -44,6 +44,12 @@ export const outboxEvents = pgTable(
      * worker still counts. Being claimed is not an attempt.
      */
     attempts: integer('attempts').notNull().default(0),
+    /**
+     * Times a person put the event back after it died (requeueDead). It
+     * only goes up, so the ops console can tell an event that died again
+     * from the copy it showed before the requeue.
+     */
+    requeues: integer('requeues').notNull().default(0),
     nextAttemptAt: timestamptz('next_attempt_at').notNull().defaultNow(),
     claimedBy: text('claimed_by'),
     claimedAt: timestamptz('claimed_at'),
@@ -59,6 +65,7 @@ export const outboxEvents = pgTable(
   (table) => [
     check('outbox_events_status_check', oneOf(table.status, OUTBOX_STATUSES)),
     check('outbox_events_attempts_check', sql`${table.attempts} >= 0`),
+    check('outbox_events_requeues_check', sql`${table.requeues} >= 0`),
     // A claim is recorded exactly while the event is being processed
     check(
       'outbox_events_claim_check',
