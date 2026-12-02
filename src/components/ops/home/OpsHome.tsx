@@ -1,0 +1,307 @@
+'use client'
+
+import { useQuery } from '@tanstack/react-query'
+import { ArrowRight, OctagonPause } from 'lucide-react'
+import Link from 'next/link'
+import type { ReactNode } from 'react'
+
+import {
+  Card,
+  CardContent,
+  CardHeader,
+  CardTitle,
+  ContentState,
+  InfoCard,
+  Skeleton,
+  Typography,
+} from '@acme/ui'
+import { formatTime } from '~components/ops/holds/holds-query'
+import { $api } from '~lib/api/client'
+import { errorMessage } from '~lib/api/errors'
+import { showsLoadError } from '~lib/api/polling'
+import { readPolicy } from '~lib/api/query-policy'
+import type { components } from '~lib/api/schema.gen'
+
+export type OpsOverview = components['schemas']['OpsOverview']
+
+/** How often the counts are asked for again while the home is open. */
+const REFRESH_MS = 30_000
+
+/** The query of the home's counts, with its cache key. */
+export const opsOverviewQueryOptions = () =>
+  $api.queryOptions(
+    'get',
+    '/api/ops/v1/overview',
+    {},
+    { ...readPolicy('getOpsOverview'), refetchInterval: REFRESH_MS }
+  )
+
+const MINUTE = 60_000
+const HOUR = 60 * MINUTE
+const DAY = 24 * HOUR
+
+const plural = (count: number, one: string, many: string) =>
+  `${count} ${count === 1 ? one : many}`
+
+/** How long ago a time was, in words: "3 hours". */
+export function ageOf(iso: string, now: Date): string {
+  const elapsed = now.getTime() - new Date(iso).getTime()
+  if (Number.isNaN(elapsed) || elapsed < MINUTE) return 'less than a minute'
+  if (elapsed < HOUR) {
+    return plural(Math.floor(elapsed / MINUTE), 'minute', 'minutes')
+  }
+  if (elapsed < DAY) return plural(Math.floor(elapsed / HOUR), 'hour', 'hours')
+  return plural(Math.floor(elapsed / DAY), 'day', 'days')
+}
+
+/** One card of the home: a count, what it is, and where to go. */
+interface CountCard {
+  id: string
+  title: string
+  count: number
+  /** What the count is, for one and for many. */
+  one: string
+  many: string
+  /** A sentence under the count, such as how long the oldest waited. */
+  detail?: string
+  href: string
+  linkLabel: string
+}
+
+/** The cards this overview has, in the order of the nav. */
+function cardsOf(overview: OpsOverview, now: Date): CountCard[] {
+  const cards: CountCard[] = []
+  const oldest = (at: string | null, verb: string) =>
+    at ? `The oldest has ${verb} ${ageOf(at, now)}.` : undefined
+
+  if (overview.identityReviews) {
+    cards.push({
+      id: 'identity-reviews',
+      title: 'Identity reviews',
+      count: overview.identityReviews.waiting,
+      one: 'application waits for a reviewer',
+      many: 'applications wait for a reviewer',
+      detail: oldest(overview.identityReviews.oldestAt, 'waited'),
+      href: '/ops/kyc',
+      linkLabel: 'Open identity reviews',
+    })
+  }
+  if (overview.holds) {
+    cards.push({
+      id: 'holds',
+      title: 'Holds',
+      count: overview.holds.open,
+      one: 'hold waits for a decision',
+      many: 'holds wait for a decision',
+      detail: oldest(overview.holds.oldestAt, 'waited'),
+      href: '/ops/holds',
+      linkLabel: 'Open holds',
+    })
+  }
+  if (overview.transfers) {
+    const { parked, stuck, oldestParkedAt } = overview.transfers
+    const others = stuck - parked
+    cards.push({
+      id: 'transfers',
+      title: 'Parked transfers',
+      count: parked,
+      one: 'transfer is parked',
+      many: 'transfers are parked',
+      detail:
+        [
+          oldest(oldestParkedAt, 'been parked for'),
+          others > 0 &&
+            `${plural(others, 'more needs', 'more need')} a person, behind a dead event or an answer that cannot be read.`,
+        ]
+          .filter(Boolean)
+          .join(' ') || undefined,
+      href: '/ops/transfers',
+      linkLabel: 'Open transfers',
+    })
+  }
+  if (overview.outbox) {
+    cards.push({
+      id: 'outbox',
+      title: 'Dead events',
+      count: overview.outbox.dead,
+      one: 'event used its last attempt',
+      many: 'events used their last attempt',
+      detail:
+        overview.outbox.dead > 0
+          ? 'Each holds back the later events of its record until it is requeued.'
+          : undefined,
+      href: '/ops/outbox',
+      linkLabel: 'Open the outbox',
+    })
+  }
+  if (overview.orders) {
+    cards.push({
+      id: 'orders',
+      title: 'Stuck orders',
+      count: overview.orders.stuck,
+      one: 'order needs a person',
+      many: 'orders need a person',
+      href: '/ops/orders',
+      linkLabel: 'Open orders',
+    })
+  }
+  if (overview.conversions) {
+    cards.push({
+      id: 'conversions',
+      title: 'Stuck conversions',
+      count: overview.conversions.stuck,
+      one: 'conversion needs a person',
+      many: 'conversions need a person',
+      href: '/ops/conversions',
+      linkLabel: 'Open conversions',
+    })
+  }
+  return cards
+}
+
+function CountTile({ card }: { card: CountCard }) {
+  const headingId = `home-${card.id}`
+  return (
+    <Card role="region" aria-labelledby={headingId} className="h-full">
+      <CardHeader>
+        <CardTitle as="h2" id={headingId}>
+          {card.title}
+        </CardTitle>
+      </CardHeader>
+      <CardContent className="flex flex-1 flex-col gap-3">
+        <p className="flex flex-col gap-1">
+          <span
+            className={
+              card.count > 0
+                ? 'text-h2 text-fg tabular-nums'
+                : 'text-h2 text-fg-muted tabular-nums'
+            }
+          >
+            {card.count}
+          </span>
+          <span className="text-body-sm text-fg">
+            {card.count === 1 ? card.one : card.many}
+          </span>
+        </p>
+        {card.detail && (
+          <p className="text-body-sm text-fg-muted">{card.detail}</p>
+        )}
+        <Link
+          href={card.href}
+          className="mt-auto inline-flex items-center gap-1 self-start rounded-control text-body-sm text-brand-fg underline-offset-4 outline-none hover:underline focus-visible:ring-2 focus-visible:ring-ring"
+        >
+          {card.linkLabel}
+          <ArrowRight aria-hidden className="size-4" />
+        </Link>
+      </CardContent>
+    </Card>
+  )
+}
+
+function EmergencyStop({
+  stop,
+  link,
+}: {
+  stop: OpsOverview['emergencyStop']
+  link: ReactNode
+}) {
+  if (!stop.on) {
+    return (
+      <p className="text-body-sm text-fg-muted">
+        The emergency stop is off. Background work runs as usual.
+      </p>
+    )
+  }
+  return (
+    <InfoCard
+      tone="danger"
+      icon={<OctagonPause />}
+      title="The emergency stop is on"
+      action={link}
+    >
+      No outbox event is handled and no sweeper runs, on any instance. Nothing
+      is lost: the work waits until the stop is off.
+      {stop.changedAt ? ` Turned on ${formatTime(stop.changedAt)}.` : ''}
+    </InfoCard>
+  )
+}
+
+/**
+ * The home of the ops console: one card per area the person's roles
+ * read, with how much waits for a person there, how long the oldest
+ * has waited where that helps, and a link to its queue. Above them,
+ * whether the emergency stop is on. The counts are the ones each area
+ * keeps, so a card never disagrees with the list it links to.
+ */
+export function OpsHome({ now }: { now?: () => Date } = {}) {
+  const overview = useQuery(opsOverviewQueryOptions())
+  const at = now?.() ?? new Date()
+  const cards = overview.data ? cardsOf(overview.data, at) : []
+
+  return (
+    <ContentState
+      status={
+        overview.isPending
+          ? 'loading'
+          : showsLoadError(overview)
+            ? 'error'
+            : 'ready'
+      }
+      minHeight="16rem"
+      loadingLabel="Loading what waits for a person"
+      loading={
+        <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3">
+          {[0, 1, 2].map((index) => (
+            <Skeleton key={index} className="h-40 w-full" />
+          ))}
+        </div>
+      }
+      error={{
+        title: 'The counts did not load',
+        description: errorMessage(overview.error, 'Try again in a moment.'),
+        onRetry: () => void overview.refetch(),
+      }}
+    >
+      {overview.data && (
+        <div className="flex flex-col gap-6">
+          {overview.isError && (
+            <Typography variant="body-sm" tone="muted">
+              The counts could not be loaded again. They are shown as they were
+              when they last loaded.
+            </Typography>
+          )}
+          <EmergencyStop
+            stop={overview.data.emergencyStop}
+            link={
+              overview.data.outbox ? (
+                <Link
+                  href="/ops/outbox"
+                  className="rounded-control text-body-sm font-medium text-danger-100 underline underline-offset-4 outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                >
+                  Open the outbox
+                </Link>
+              ) : null
+            }
+          />
+          {cards.length > 0 ? (
+            <ul
+              aria-label="What waits for a person"
+              className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3"
+            >
+              {cards.map((card) => (
+                <li key={card.id} className="min-w-0">
+                  <CountTile card={card} />
+                </li>
+              ))}
+            </ul>
+          ) : (
+            <Typography tone="muted">
+              Your role reads none of the queues. The links on the side are the
+              screens you can open.
+            </Typography>
+          )}
+        </div>
+      )}
+    </ContentState>
+  )
+}
