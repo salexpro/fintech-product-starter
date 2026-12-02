@@ -8597,11 +8597,18 @@
             "description": "The moves of the order, oldest first, in words for ops."
           },
           "postings": {
-            "type": "array",
-            "items": {
-              "$ref": "#/components/schemas/LedgerPosting"
-            },
-            "description": "The journals of the order and of its fills."
+            "anyOf": [
+              {
+                "type": "array",
+                "items": {
+                  "$ref": "#/components/schemas/LedgerPosting"
+                }
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The journals of the order and of its fills. Null for a caller whose roles do not read the ledger."
           },
           "auditTrail": {
             "anyOf": [
@@ -8615,11 +8622,18 @@
             "description": "Null for a caller whose roles do not read the audit log."
           },
           "events": {
-            "type": "array",
-            "items": {
-              "$ref": "#/components/schemas/OpsRecordEvent"
-            },
-            "description": "The outbox events of the order's aggregate, oldest first."
+            "anyOf": [
+              {
+                "type": "array",
+                "items": {
+                  "$ref": "#/components/schemas/OpsRecordEvent"
+                }
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The outbox events of the order's aggregate, oldest first. Null for a caller whose roles do not read the outbox."
           },
           "actions": {
             "$ref": "#/components/schemas/OrderOpsActions"
@@ -9245,11 +9259,18 @@
             "description": "The moves of the conversion, oldest first, in words for ops."
           },
           "postings": {
-            "type": "array",
-            "items": {
-              "$ref": "#/components/schemas/LedgerPosting"
-            },
-            "description": "The journals of the conversion."
+            "anyOf": [
+              {
+                "type": "array",
+                "items": {
+                  "$ref": "#/components/schemas/LedgerPosting"
+                }
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The journals of the conversion. Null for a caller whose roles do not read the ledger."
           },
           "auditTrail": {
             "anyOf": [
@@ -9263,11 +9284,18 @@
             "description": "Null for a caller whose roles do not read the audit log."
           },
           "events": {
-            "type": "array",
-            "items": {
-              "$ref": "#/components/schemas/OpsRecordEvent"
-            },
-            "description": "The outbox events of the conversion's aggregate, oldest first."
+            "anyOf": [
+              {
+                "type": "array",
+                "items": {
+                  "$ref": "#/components/schemas/OpsRecordEvent"
+                }
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The outbox events of the conversion's aggregate, oldest first. Null for a caller whose roles do not read the outbox."
           },
           "actions": {
             "$ref": "#/components/schemas/ConversionOpsActions"

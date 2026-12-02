@@ -1,6 +1,7 @@
 import { and, eq } from 'drizzle-orm'
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest'
 
+import type { Permission } from '~domain/authz/permissions'
 import { ROLES, type Role } from '~domain/authz/roles'
 import {
   CONVERSION_POLLING_MAX_AGE_MS,
@@ -10,7 +11,10 @@ import { IDEMPOTENCY_KEY_HEADER } from '~lib/api/idempotency'
 import type { Problem } from '~lib/api/problem'
 import type { components } from '~lib/api/schema.gen'
 import { setRoles } from '~server/authz/roles'
-import { encodeOpsConversionCursor } from '~server/conversions/ops-read'
+import {
+  encodeOpsConversionCursor,
+  opsConversionView,
+} from '~server/conversions/ops-read'
 import type { Conversion } from '~server/conversions/store'
 import { conversionSweeper } from '~server/conversions/sweeper'
 import { customerOfUser } from '~server/customers'
@@ -545,7 +549,7 @@ describe('GET /api/ops/v1/conversions/{conversionId}', () => {
       ['locked', 'done'],
       ['submitted', 'current'],
     ])
-    expect(body.postings.map((posting) => posting.kind)).toEqual([
+    expect((body.postings ?? []).map((posting) => posting.kind)).toEqual([
       'conversion.mint.locked',
       'conversion.mint.reserved',
       'conversion.mint.submitted',
@@ -567,6 +571,30 @@ describe('GET /api/ops/v1/conversions/{conversionId}', () => {
       params: { conversionId: conversion.id },
     })
     expect(((await response.json()) as OpsConversion).auditTrail).toBeNull()
+  })
+
+  it('sends the journals and the events only to a role that reads the ledger and the outbox', async () => {
+    const conversion = await stuckConversion()
+    const view = (permissions: Permission[]) =>
+      opsConversionView(t.db, {
+        conversion,
+        auth: testAuth.adapter,
+        viewer: { id: 'user_reader', permissions },
+        now: clock,
+      })
+
+    expect(await view(['ops:orders:read'])).toMatchObject({
+      postings: null,
+      events: null,
+      auditTrail: null,
+    })
+    const all = await view([
+      'ops:orders:read',
+      'ops:ledger:read',
+      'ops:outbox:read',
+    ])
+    expect(all.postings).toHaveLength(3)
+    expect(all.events).toHaveLength(1)
   })
 
   it('answers 404 for a conversion that does not exist', async () => {

@@ -40,6 +40,8 @@ import {
   decodeOpsCursor,
   encodeOpsCursor,
   eventFlagsOf,
+  EVENTS_PERMISSION,
+  POSTINGS_PERMISSION,
   recordEventsOf,
   type OpsCursor,
   type OpsViewer,
@@ -301,8 +303,9 @@ function opsOrderTimeline(
 /**
  * Everything the detail screen shows of an order: the order, its
  * customer and fills, its moves, the journals of the order and of each
- * fill, its audit trail for a role that reads the audit log, the outbox
- * events of its aggregate, and whether this viewer may end it at the
+ * fill for a role that reads the ledger, its audit trail for a role
+ * that reads the audit log, the outbox events of its aggregate for a
+ * role that reads the outbox, and whether this viewer may end it at the
  * broker now.
  *
  * It reads several tables after the order. Pass a transaction that
@@ -332,18 +335,20 @@ export async function opsOrderView(
     customer: await customerViewOf(db, auth, customer),
     fills: fills.map(fillView),
     timeline: opsOrderTimeline(order, moves),
-    // Every fill's journals have the fill as their reference
-    postings: await postingsFor(db, [
-      order.id,
-      ...fills.map((fill) => fill.id),
-    ]),
+    // Every fill's journals have the fill as their reference. Each
+    // part is sent only to a role that reads its area of the console.
+    postings: viewer.permissions.includes(POSTINGS_PERMISSION)
+      ? await postingsFor(db, [order.id, ...fills.map((fill) => fill.id)])
+      : null,
     auditTrail: await auditTrail(db, {
       targetType: 'order',
       targetId: order.id,
       auth,
       permissions: viewer.permissions,
     }),
-    events: await recordEventsOf(db, ORDER_AGGREGATE, order.id),
+    events: viewer.permissions.includes(EVENTS_PERMISSION)
+      ? await recordEventsOf(db, ORDER_AGGREGATE, order.id)
+      : null,
     actions: orderOpsGate({
       order,
       deadEvent: events.dead,

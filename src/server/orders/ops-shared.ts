@@ -29,6 +29,12 @@ export interface OpsViewer {
 
 export type OpsRecordEvent = z.input<typeof opsRecordEventSchema>
 
+/** The permission that reads a record's journals. */
+export const POSTINGS_PERMISSION = 'ops:ledger:read' satisfies Permission
+
+/** The permission that reads a record's outbox events. */
+export const EVENTS_PERMISSION = 'ops:outbox:read' satisfies Permission
+
 /** The page size of the ops lists of orders and conversions. */
 export const OPS_PAGE_SIZE = 25
 

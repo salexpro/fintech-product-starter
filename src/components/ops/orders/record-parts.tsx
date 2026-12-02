@@ -98,8 +98,18 @@ export function Section({
 
 const muted = 'text-body-sm text-fg-muted'
 
-/** The journals of a record, each with its lines, debits first. */
-export function PostingsList({ postings }: { postings: readonly Posting[] }) {
+/**
+ * The journals of a record, each with its lines, debits first, or why
+ * the caller does not see them.
+ */
+export function PostingsList({
+  postings,
+}: {
+  postings: readonly Posting[] | null
+}) {
+  if (postings === null) {
+    return <p className={muted}>Your role does not read the ledger.</p>
+  }
   if (postings.length === 0) {
     return <p className={muted}>Nothing was posted for it yet.</p>
   }
@@ -146,8 +156,18 @@ const EVENT_PILLS = {
   { status: string; label: string }
 >
 
-/** The outbox events of a record, oldest first, with a way to the outbox. */
-export function EventsList({ events }: { events: readonly RecordEvent[] }) {
+/**
+ * The outbox events of a record, oldest first, with a way to the
+ * outbox, or why the caller does not see them.
+ */
+export function EventsList({
+  events,
+}: {
+  events: readonly RecordEvent[] | null
+}) {
+  if (events === null) {
+    return <p className={muted}>Your role does not read the outbox.</p>
+  }
   const dead = events.some((event) => event.status === 'dead')
   return (
     <div className="flex flex-col gap-3">

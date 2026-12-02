@@ -295,19 +295,3 @@ describe('the reasons and the notes', () => {
     }
   })
 })
-
-describe('what a reader of orders sees', () => {
-  // The detail of an order and of a conversion always carries its
-  // journals and its outbox events. That holds while every role that
-  // reads orders also reads the ledger and the outbox. The audit trail
-  // is different: a reviewer reads orders and not the audit log, so it
-  // is left out for them.
-  it('is a role that reads the ledger and the outbox too', () => {
-    for (const role of ROLES) {
-      const permissions = permissionsFor([role])
-      if (!permissions.includes('ops:orders:read')) continue
-      expect(permissions, role).toContain('ops:ledger:read')
-      expect(permissions, role).toContain('ops:outbox:read')
-    }
-  })
-})

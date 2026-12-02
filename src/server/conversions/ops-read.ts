@@ -37,6 +37,8 @@ import {
   decodeOpsCursor,
   encodeOpsCursor,
   eventFlagsOf,
+  EVENTS_PERMISSION,
+  POSTINGS_PERMISSION,
   recordEventsOf,
   type OpsCursor,
   type OpsViewer,
@@ -305,14 +307,19 @@ export async function opsConversionView(
     issuerReference: conversion.providerRef,
     customer: await customerViewOf(db, auth, customer),
     timeline: opsConversionTimeline(conversion, moves),
-    postings: await postingsFor(db, [conversion.id]),
+    // Each part is sent only to a role that reads its area
+    postings: viewer.permissions.includes(POSTINGS_PERMISSION)
+      ? await postingsFor(db, [conversion.id])
+      : null,
     auditTrail: await auditTrail(db, {
       targetType: 'conversion',
       targetId: conversion.id,
       auth,
       permissions: viewer.permissions,
     }),
-    events: await recordEventsOf(db, CONVERSION_AGGREGATE, conversion.id),
+    events: viewer.permissions.includes(EVENTS_PERMISSION)
+      ? await recordEventsOf(db, CONVERSION_AGGREGATE, conversion.id)
+      : null,
     actions: conversionOpsGate({
       conversion,
       events,

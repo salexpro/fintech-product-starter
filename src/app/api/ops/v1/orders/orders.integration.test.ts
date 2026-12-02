@@ -9,6 +9,7 @@ import {
   vi,
 } from 'vitest'
 
+import type { Permission } from '~domain/authz/permissions'
 import { ROLES, type Role } from '~domain/authz/roles'
 import { ORDER_POLLING_MAX_AGE_MS } from '~domain/orders/limits'
 import { IDEMPOTENCY_KEY_HEADER } from '~lib/api/idempotency'
@@ -29,7 +30,7 @@ import type { RouteContext } from '~server/http/define-route'
 import { setRouteRuntime } from '~server/http/runtime'
 import { customerBalances } from '~server/ledger/balances'
 import { health } from '~server/ledger/health'
-import { encodeOpsOrderCursor } from '~server/orders/ops-read'
+import { encodeOpsOrderCursor, opsOrderView } from '~server/orders/ops-read'
 import { placeOrder } from '~server/orders/place'
 import type { Order } from '~server/orders/store'
 import { orderSweeper } from '~server/orders/sweeper'
@@ -445,7 +446,7 @@ describe('POST /api/ops/v1/orders/{orderId}/cancel-at-broker', () => {
     expect(await health(t.db)).toMatchObject({ ok: true })
 
     // The fill's journals are among the order's postings
-    const kinds = body.postings.map((posting) => posting.kind)
+    const kinds = (body.postings ?? []).map((posting) => posting.kind)
     expect(kinds).toEqual(
       expect.arrayContaining([
         'trade.buy.locked',
@@ -454,8 +455,9 @@ describe('POST /api/ops/v1/orders/{orderId}/cancel-at-broker', () => {
       ])
     )
     expect(
-      body.postings.find((posting) => posting.kind === 'trade.buy.filled')
-        ?.reference
+      (body.postings ?? []).find(
+        (posting) => posting.kind === 'trade.buy.filled'
+      )?.reference
     ).toBe(body.fills[0].id)
   })
 
@@ -817,7 +819,7 @@ describe('GET /api/ops/v1/orders/{orderId}', () => {
       ['created', 'done'],
       ['submitted', 'current'],
     ])
-    expect(body.postings.map((posting) => posting.kind)).toEqual([
+    expect((body.postings ?? []).map((posting) => posting.kind)).toEqual([
       'trade.buy.locked',
     ])
     expect(body.auditTrail?.entries.map((entry) => entry.action)).toEqual([
@@ -841,6 +843,31 @@ describe('GET /api/ops/v1/orders/{orderId}', () => {
     const body = (await response.json()) as OpsOrder
     expect(body.auditTrail).toBeNull()
     expect(body.postings).not.toEqual([])
+  })
+
+  it('sends the journals and the events only to a role that reads the ledger and the outbox', async () => {
+    const order = await stuckOrder()
+    const view = (permissions: Permission[]) =>
+      opsOrderView(t.db, {
+        order,
+        auth: testAuth.adapter,
+        viewer: { id: 'user_reader', permissions },
+        now: clock,
+      })
+
+    const orders = await view(['ops:orders:read'])
+    expect(orders).toMatchObject({
+      postings: null,
+      events: null,
+      auditTrail: null,
+    })
+    const all = await view([
+      'ops:orders:read',
+      'ops:ledger:read',
+      'ops:outbox:read',
+    ])
+    expect(all.postings).toHaveLength(1)
+    expect(all.events).toHaveLength(1)
   })
 
   it('opens the action to an admin on a stuck order of someone else', async () => {
