@@ -29,6 +29,7 @@ import type {
 } from '~server/http/contracts/ops-orders'
 import { postingsFor } from '~server/ops'
 import { auditTrail } from '~server/ops/audit-trail'
+import { notOwnedBy } from '~server/ops/own-records'
 import { timelineOf, toTimeline } from '~server/transitions'
 
 import { ORDER_AGGREGATE } from './events'
@@ -41,7 +42,6 @@ import {
   encodeOpsCursor,
   eventFlagsOf,
   EVENTS_PERMISSION,
-  notOwnedBy,
   POSTINGS_PERMISSION,
   recordEventsOf,
   type OpsCursor,

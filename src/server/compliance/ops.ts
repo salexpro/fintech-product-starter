@@ -32,6 +32,7 @@ import { accessOf } from '~server/authz/roles'
 import type { Executor, Tx } from '~server/db/client'
 import { customers, screeningHolds } from '~server/db/schema'
 import { auditTrail } from '~server/ops/audit-trail'
+import { notOwnedBy } from '~server/ops/own-records'
 import type {
   HoldListFilter,
   holdSchema,
@@ -68,18 +69,6 @@ export interface HoldViewer {
 
 export const HOLD_PAGE_SIZE = 25
 
-/**
- * True for a hold about someone other than this user. The person a
- * hold is about never sees it in ops, whatever their role: not its
- * reason, what the provider found or its reference. To them it is a
- * hold that does not exist, in the list and by its id.
- */
-const aboutSomeoneElse = (viewerId: string) =>
-  sql`NOT EXISTS (
-    SELECT 1 FROM ${customers}
-     WHERE ${customers.id} = ${screeningHolds.customerId}
-       AND ${customers.userId} = ${viewerId})`
-
 /** A hold by its id, or null when there is none this user may see. */
 export async function findHoldFor(
   db: Executor,
@@ -89,7 +78,12 @@ export async function findHoldFor(
   const [hold] = await db
     .select()
     .from(screeningHolds)
-    .where(and(eq(screeningHolds.id, holdId), aboutSomeoneElse(viewerId)))
+    .where(
+      and(
+        eq(screeningHolds.id, holdId),
+        notOwnedBy(viewerId, screeningHolds.customerId)
+      )
+    )
   return hold ?? null
 }
 
@@ -195,7 +189,7 @@ export async function listHolds(
 
   const conditions: SQL[] = [
     open ? eq(t.state, 'open') : inArray(t.state, DECIDED_STATES[filter]),
-    aboutSomeoneElse(input.viewerId),
+    notOwnedBy(input.viewerId, screeningHolds.customerId),
   ]
   if (input.reason) conditions.push(eq(t.reason, input.reason))
   if (cursor) {
@@ -251,7 +245,12 @@ export async function countOpenHolds(
       oldestAt: min(screeningHolds.createdAt),
     })
     .from(screeningHolds)
-    .where(and(eq(screeningHolds.state, 'open'), aboutSomeoneElse(viewerId)))
+    .where(
+      and(
+        eq(screeningHolds.state, 'open'),
+        notOwnedBy(viewerId, screeningHolds.customerId)
+      )
+    )
   return { open: row.open, oldestAt: row.oldestAt ?? null }
 }
 
