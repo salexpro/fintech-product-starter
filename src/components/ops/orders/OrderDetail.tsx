@@ -45,7 +45,9 @@ type Fill = OpsOrder['fills'][number]
 const usd = { symbol: '$', minDecimals: 2 } as const
 const price = { symbol: '$', minDecimals: 4 } as const
 
+// The time names the fill, so it is the title of its card on a phone
 const FILL_COLUMNS: DataTableColumn<Fill>[] = [
+  { id: 'at', header: 'When', cell: (fill) => formatTime(fill.executedAt) },
   {
     id: 'quantity',
     header: 'Shares',
@@ -63,12 +65,6 @@ const FILL_COLUMNS: DataTableColumn<Fill>[] = [
     header: 'Dollars',
     numeric: true,
     cell: (fill) => <AmountDisplay value={fill.amount} {...usd} />,
-  },
-  {
-    id: 'at',
-    header: 'When',
-    numeric: true,
-    cell: (fill) => formatTime(fill.executedAt),
   },
 ]
 
@@ -244,6 +240,8 @@ function OrderView({ order }: { order: OpsOrder }) {
           rowKey={(fill) => fill.id}
           caption="The fills of the order, oldest first"
           empty={{ title: 'Nothing has filled' }}
+          // Loaded with the order, so there is no load to keep room for
+          minHeight={0}
         />
       </Section>
 

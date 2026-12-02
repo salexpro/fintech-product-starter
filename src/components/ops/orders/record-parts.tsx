@@ -108,7 +108,9 @@ export function PostingsList({ postings }: { postings: readonly Posting[] }) {
       {postings.map((posting) => (
         <li key={posting.id} className="flex flex-col gap-2">
           <div className="flex flex-wrap items-baseline justify-between gap-x-3">
-            <code className="text-body-sm font-medium">{posting.kind}</code>
+            <code className="text-body-sm font-medium break-all">
+              {posting.kind}
+            </code>
             <span className={muted}>{formatTime(posting.postedAt)}</span>
           </div>
           <ul className="flex flex-col gap-1">
@@ -156,7 +158,7 @@ export function EventsList({ events }: { events: readonly RecordEvent[] }) {
           {events.map((event) => (
             <li key={event.eventId} className="flex flex-col gap-1">
               <div className="flex flex-wrap items-center gap-2">
-                <code className="text-body-sm">{event.type}</code>
+                <code className="text-body-sm break-all">{event.type}</code>
                 <StatusPill
                   status={EVENT_PILLS[event.status].status}
                   label={EVENT_PILLS[event.status].label}
@@ -210,7 +212,9 @@ export function AuditTrailList({ trail }: { trail: AuditTrail | null }) {
         {trail.entries.map((entry) => (
           <li key={entry.id} className="flex flex-col gap-1">
             <div className="flex flex-wrap items-baseline justify-between gap-x-3">
-              <code className="text-body-sm font-medium">{entry.action}</code>
+              <code className="text-body-sm font-medium break-all">
+                {entry.action}
+              </code>
               <span className={muted}>{formatTime(entry.at)}</span>
             </div>
             <p className={muted}>
