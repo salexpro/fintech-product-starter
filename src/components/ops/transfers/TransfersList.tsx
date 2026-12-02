@@ -204,11 +204,6 @@ export function TransfersList() {
   return (
     <Tabs
       value={view}
-      // A tab that loads a list is chosen with a click, Enter or Space,
-      // not on focus. On focus it was chosen twice for one click, on the
-      // press and on the focus that follows, before the URL had moved,
-      // and Back then needed two presses
-      activationMode="manual"
       onValueChange={(value) => {
         if (isView(value)) views.set({ view: value })
       }}
