@@ -121,10 +121,6 @@ function OrderView({ order }: { order: OpsOrder }) {
         <Typography tone="muted">{pollingSentence(order)}</Typography>
       </div>
 
-      <Section title="End it at the broker">
-        <OrderActions order={order} headingId={headingId} />
-      </Section>
-
       <div className="grid grid-cols-1 gap-6 md:grid-cols-2">
         <Section title="The order">
           <InfoList>
@@ -246,7 +242,7 @@ function OrderView({ order }: { order: OpsOrder }) {
       </Section>
 
       <div className="grid grid-cols-1 gap-6 md:grid-cols-2">
-        <Section title="Ledger">
+        <Section title="Postings">
           <PostingsList postings={order.postings} />
         </Section>
         <Section title="Outbox events">
@@ -255,6 +251,10 @@ function OrderView({ order }: { order: OpsOrder }) {
       </div>
 
       <AuditTrail trail={order.auditTrail} />
+
+      <Section title="End it at the broker">
+        <OrderActions order={order} headingId={headingId} />
+      </Section>
     </div>
   )
 }

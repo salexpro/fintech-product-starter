@@ -156,22 +156,6 @@ function HoldView({ hold }: { hold: Hold }) {
         </Typography>
       </div>
 
-      <Section title="Decision">
-        {hold.decision ? (
-          <InfoList className="mb-4">
-            <InfoRow
-              label="Decided by"
-              value={hold.decision.by.name ?? hold.decision.by.id}
-            />
-            <InfoRow label="When" value={formatTime(hold.decision.at)} />
-            {hold.decision.noteLabel && (
-              <InfoRow label="Why" value={hold.decision.noteLabel} />
-            )}
-          </InfoList>
-        ) : null}
-        <HoldActions hold={hold} headingId={headingId} />
-      </Section>
-
       <div className="grid grid-cols-1 gap-6 md:grid-cols-2">
         <Section title="The movement">
           <InfoList>
@@ -260,18 +244,33 @@ function HoldView({ hold }: { hold: Hold }) {
         </Section>
       </div>
 
-      {/* Only for the roles that read the audit log */}
       <AuditTrail trail={hold.auditTrail} />
+
+      <Section title="Decision">
+        {hold.decision ? (
+          <InfoList className="mb-4">
+            <InfoRow
+              label="Decided by"
+              value={hold.decision.by.name ?? hold.decision.by.id}
+            />
+            <InfoRow label="When" value={formatTime(hold.decision.at)} />
+            {hold.decision.noteLabel && (
+              <InfoRow label="Why" value={hold.decision.noteLabel} />
+            )}
+          </InfoList>
+        ) : null}
+        <HoldActions hold={hold} headingId={headingId} />
+      </Section>
     </div>
   )
 }
 
 /**
  * One hold, with what ops needs to decide it: the movement as it was
- * screened, the customer, what the check found and the moves so far,
- * and its audit trail for the roles that read the audit log.
- * Release and Reject are under the decision, each closed with its
- * reason when the server would refuse it.
+ * screened, the customer, what the check found, the moves so far and
+ * its audit trail, then the decision. Release and Reject are under the
+ * decision, each closed with its reason when the server would refuse
+ * it.
  */
 export function HoldDetail({ holdId }: { holdId: string }) {
   const hold = useQuery(holdQueryOptions(holdId))

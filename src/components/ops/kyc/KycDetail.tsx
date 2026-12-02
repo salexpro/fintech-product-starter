@@ -196,13 +196,6 @@ function KycView({ detail }: { detail: KycApplicationDetail }) {
         </Typography>
       </div>
 
-      <Section title="Decision">
-        <div className="flex flex-col gap-4">
-          <DecisionWords detail={detail} />
-          <KycActions detail={detail} headingId={headingId} />
-        </div>
-      </Section>
-
       <div className="grid grid-cols-1 gap-6 md:grid-cols-2">
         <Section title="What the provider found">
           <InfoList>
@@ -317,6 +310,13 @@ function KycView({ detail }: { detail: KycApplicationDetail }) {
 
       {/* Only for the roles that read the audit log */}
       <AuditTrail trail={detail.auditTrail} />
+
+      <Section title="Decision">
+        <div className="flex flex-col gap-4">
+          <DecisionWords detail={detail} />
+          <KycActions detail={detail} headingId={headingId} />
+        </div>
+      </Section>
     </div>
   )
 }

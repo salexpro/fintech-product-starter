@@ -45,7 +45,7 @@ export function ConversionActions({
     // Loaded again before this is asked, so this is the fresh copy
     const fresh = queryClient.getQueryData<OpsConversion>(detail.queryKey)
     return fresh && fresh.state !== 'submitted'
-      ? `This conversion moved on while you were looking at it: it is ${CONVERSION_STATE_LABELS[fresh.state].toLowerCase()} now. There is nothing to poll.`
+      ? `This conversion moved on while you were looking at it, and is ${CONVERSION_STATE_LABELS[fresh.state].toLowerCase()} now. The latest version is shown now. There is nothing left to poll.`
       : undefined
   }
 

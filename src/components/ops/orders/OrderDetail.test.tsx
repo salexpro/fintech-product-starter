@@ -345,7 +345,7 @@ describe('OrderDetail: ending an order', () => {
 
     expect(
       await screen.findByText(
-        'This order ended while you were looking at it: it is filled now. There is nothing left to cancel.'
+        'This order was filled while you were looking at it. The latest version is shown now. There is nothing left to cancel.'
       )
     ).toBeVisible()
     expect(sent()).toEqual([
