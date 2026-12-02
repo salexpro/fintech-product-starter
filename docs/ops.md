@@ -73,27 +73,29 @@ pass is the answer. The shared helpers cover the usual three: the
 person holds the permission, the record is in a state the action
 accepts, and the person is not the customer the record belongs to.
 
+The examples below use an invented record, a voucher, which the
+product does not have, so they stay true whatever an area names its
+own. The permission `ops:vouchers:manage` and the operation
+`voidVoucher` are invented too.
+
 ```ts
-export function transferActionGate(input: TransferGateInput) {
-  return gateOf(TRANSFER_OPS_ACTIONS, () =>
-    firstRefusal<TransferGateReason>([
+export function voucherActionGate(input: VoucherGateInput) {
+  return gateOf(VOUCHER_ACTIONS, () =>
+    firstRefusal<VoucherGateReason>([
       needsState(
-        { state: input.transfer.state, accepted: ['parked'] },
-        'TRANSFER_NOT_PARKED',
-        'Only a parked transfer can be resolved.'
+        { state: input.voucher.state, accepted: ['issued'] },
+        'VOUCHER_NOT_ISSUED',
+        'Only an issued voucher can be voided.'
       ),
       needsPermission(
-        {
-          permissions: input.permissions,
-          permission: 'ops:transfers:resolve',
-        },
-        'TRANSFER_RESOLVE_NOT_PERMITTED',
-        'Your role can look at transfers but cannot resolve them.'
+        { permissions: input.permissions, permission: 'ops:vouchers:manage' },
+        'VOUCHER_VOID_NOT_PERMITTED',
+        'Your role can look at vouchers but cannot void them.'
       ),
       needsAnotherPerson(
         { actorId: input.actorId, ownerUserId: input.customerUserId },
-        'TRANSFER_OWN_CUSTOMER',
-        'This transfer is about your own account.'
+        'VOUCHER_OWN_CUSTOMER',
+        'This voucher is about your own account.'
       ),
     ])
   )
@@ -109,35 +111,35 @@ the answers into buttons:
 
 ```tsx
 <OpsActions
-  record={transfer}
+  record={voucher}
   refetch={refetch}
   focusOnClose={headingId}
-  permission="ops:transfers:resolve"
+  permission="ops:vouchers:manage"
   actions={[
     opsAction({
-      id: 'fail',
-      label: 'Fail',
-      gate: transfer.actions.fail,
-      operationId: 'resolveTransfer',
+      id: 'void',
+      label: 'Void',
+      gate: voucher.actions.void,
+      operationId: 'voidVoucher',
       confirm: {
-        title: 'Fail this transfer?',
+        title: 'Void this voucher?',
         tone: 'danger',
         note: {
           label: 'Why',
-          options: FAIL_NOTES,
+          options: VOID_NOTES,
           missing: 'Choose why.',
         },
       },
       send: async (body, header) => {
-        const { data } = await api.POST(RESOLVE, {
-          params: { path: { transferId: transfer.id }, header },
+        const { data } = await api.POST(VOID, {
+          params: { path: { voucherId: voucher.id }, header },
           body,
         })
         if (!data) throw new Error('No answer')
         return data
       },
       onDone: (next) => queryClient.setQueryData(detail.queryKey, next),
-      success: 'Failed. The money goes back to the customer.',
+      success: 'Voided. It can no longer be used.',
     }),
   ]}
 />
