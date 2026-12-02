@@ -261,16 +261,24 @@ a fixed list (`CONVERSION_POLL_NOTES`), and no code: it moves no money.
 It sets `polling_since` to now and queues the first poll itself, keyed
 by the next attempt, so the next run of background work asks the
 issuer, and the sweeper goes on for up to a day. `created_at`, the date
-the customer sees, is left alone. A conversion held back by a dead
-event needs that event requeued from the outbox: its poll waits behind
-it.
+the customer sees, is left alone.
 
-| Gate reason                        | Answer          | When                                              |
-| ---------------------------------- | --------------- | ------------------------------------------------- |
-| `CONVERSION_NOT_SUBMITTED`         | 409             | It is locked, confirmed or failed                 |
-| `CONVERSION_STILL_POLLED`          | 409             | The sweeper still asks. The message says how long |
-| `CONVERSION_RESOLVE_NOT_PERMITTED` | 403 `FORBIDDEN` | The role cannot act on conversions                |
-| `CONVERSION_OWN_CUSTOMER`          | 403             | The conversion is on the person's own account     |
+| Gate reason                        | Answer          | When                                                    |
+| ---------------------------------- | --------------- | ------------------------------------------------------- |
+| `CONVERSION_NOT_SUBMITTED`         | 409             | It is locked, confirmed or failed                       |
+| `CONVERSION_HELD_BACK`             | 409             | An event of it is dead: requeue it from the outbox      |
+| `CONVERSION_CHECK_RUNNING`         | 409             | An event of it is still being tried: wait for it to end |
+| `CONVERSION_STILL_POLLED`          | 409             | The sweeper still asks. The message says how long       |
+| `CONVERSION_RESOLVE_NOT_PERMITTED` | 403 `FORBIDDEN` | The role cannot act on conversions                      |
+| `CONVERSION_OWN_CUSTOMER`          | 403             | The conversion is on the person's own account           |
+
+The outbox handles the events of a conversion one at a time, so a
+poll queued behind a dead event would never run, and one queued behind
+an event still being tried would run right after it. The gate reads
+the conversion's events under its lock, with the sweeper's own
+condition (`noUnfinishedEvent`). A conversion held back by a dead
+event is shown as "Held back by an event", also once it is past its
+day of polling.
 
 Its audit row is `conversions.conversion.polling_restarted`, at high
 severity, with the note.

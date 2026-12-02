@@ -302,8 +302,9 @@ describe('POST /api/ops/v1/conversions/{conversionId}/poll-again', () => {
         clock.getTime() + conversionPollDelayMs(attempt + 1)
       ).toISOString(),
       stuck: null,
+      // The poll it queued is what runs next, so the gate waits for it
       actions: {
-        pollAgain: { allowed: false, reason: 'CONVERSION_STILL_POLLED' },
+        pollAgain: { allowed: false, reason: 'CONVERSION_CHECK_RUNNING' },
       },
     })
     expect(body.version).toBe(conversion.version + 1)
@@ -378,6 +379,70 @@ describe('POST /api/ops/v1/conversions/{conversionId}/poll-again', () => {
     ])
     expect(await opsRowsOf(conversion)).toEqual([])
   })
+
+  it.each([
+    [
+      'a dead poll',
+      'dead' as const,
+      true,
+      'CONVERSION_HELD_BACK',
+      'A dead event holds this conversion back. Requeue its event from the outbox first.',
+    ],
+    [
+      'a dead poll, before its age',
+      'dead' as const,
+      false,
+      'CONVERSION_HELD_BACK',
+      'A dead event holds this conversion back. Requeue its event from the outbox first.',
+    ],
+    [
+      'a poll still being tried',
+      'pending' as const,
+      true,
+      'CONVERSION_CHECK_RUNNING',
+      'A check of this conversion is still running. Wait for it to end.',
+    ],
+  ])(
+    'refuses a conversion with %s, and writes nothing',
+    async (_, status, stuck, code, detail) => {
+      const admin = await person(['ops_admin'])
+      const made = await submitTestConversion(t, { now: clock, stuck })
+      // The last poll of an issuer outage, dead or waiting for its next try
+      const { eventId } = await append(t.db, {
+        aggregateType: 'conversion',
+        aggregateId: made.id,
+        type: 'conversion.poll',
+        key: 'attempt:1',
+        payload: { conversionId: made.id, attempt: 1 },
+      })
+      await t.db
+        .update(outboxEvents)
+        .set({ status, attempts: status === 'dead' ? 33 : 2 })
+        .where(eq(outboxEvents.eventId, eventId))
+      const conversion = await findConversion(made.id)
+
+      const response = await pollAgain(admin, conversion)
+
+      expect(response.status).toBe(409)
+      expect(await problemOf(response)).toMatchObject({ code, detail })
+      expect(await findConversion(made.id)).toEqual(conversion)
+      expect((await eventsOf(made)).map((event) => event.type)).toEqual([
+        'conversion.created',
+        'conversion.poll',
+      ])
+      expect(await opsRowsOf(made)).toEqual([])
+
+      // The detail says the same, and why it is stuck
+      const read = (await (
+        await call('getOpsConversion', {
+          cookie: admin.cookie,
+          params: { conversionId: made.id },
+        })
+      ).json()) as OpsConversion
+      expect(read.actions.pollAgain).toMatchObject({ reason: code })
+      if (status === 'dead') expect(read.stuck).toBe('held_back')
+    }
+  )
 
   it('runs a repeated request once', async () => {
     const admin = await person(['ops_admin'])

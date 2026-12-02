@@ -1070,6 +1070,8 @@ export interface components {
         | 'ORDER_BROKER_UNAVAILABLE'
         | 'ORDER_BROKER_REFUSED'
         | 'CONVERSION_NOT_SUBMITTED'
+        | 'CONVERSION_HELD_BACK'
+        | 'CONVERSION_CHECK_RUNNING'
         | 'CONVERSION_STILL_POLLED'
         | 'CONVERSION_OWN_CUSTOMER'
       /** @description What went wrong, for a person to read. */
@@ -2010,11 +2012,13 @@ export interface components {
           /** @constant */
           allowed: false
           /**
-           * @description Why not, as a stable code: CONVERSION_NOT_SUBMITTED, CONVERSION_STILL_POLLED, CONVERSION_RESOLVE_NOT_PERMITTED or CONVERSION_OWN_CUSTOMER.
+           * @description Why not, as a stable code: CONVERSION_NOT_SUBMITTED, CONVERSION_HELD_BACK, CONVERSION_CHECK_RUNNING, CONVERSION_STILL_POLLED, CONVERSION_RESOLVE_NOT_PERMITTED or CONVERSION_OWN_CUSTOMER.
            * @enum {string}
            */
           reason:
             | 'CONVERSION_NOT_SUBMITTED'
+            | 'CONVERSION_HELD_BACK'
+            | 'CONVERSION_CHECK_RUNNING'
             | 'CONVERSION_STILL_POLLED'
             | 'CONVERSION_RESOLVE_NOT_PERMITTED'
             | 'CONVERSION_OWN_CUSTOMER'
@@ -6884,6 +6888,10 @@ export interface operations {
        *     `STALE_RECORD`: The record changed since it was loaded. Nothing was changed. Load it again and decide again.
        *
        *     `CONVERSION_NOT_SUBMITTED`: The conversion is not waiting for the issuer: it is still locked, or it ended.
+       *
+       *     `CONVERSION_HELD_BACK`: A dead outbox event holds the conversion back. A poll would wait behind it forever: requeue the event from the outbox first.
+       *
+       *     `CONVERSION_CHECK_RUNNING`: An outbox event of the conversion is still being tried. Wait for it to end.
        *
        *     `CONVERSION_STILL_POLLED`: The sweeper still asks the issuer about the conversion. The detail says how long that has left.
        */

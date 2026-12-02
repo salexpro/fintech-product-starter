@@ -33,8 +33,10 @@ import {
   afterCursor,
   customerRowOf,
   customerViewOf,
+  deadEventOf,
   decodeOpsCursor,
   encodeOpsCursor,
+  eventFlagsOf,
   recordEventsOf,
   type OpsCursor,
   type OpsViewer,
@@ -56,10 +58,18 @@ export type OpsConversionSummaryBody = z.input<
 >
 export type OpsConversionBody = z.input<typeof opsConversionSchema>
 
-/** Why a stuck conversion is stuck, or null for one that is not. */
-function stuckReason(conversion: Conversion, stuck: boolean, now: Date) {
-  if (!stuck) return null
-  return isPastConversionPolling(conversion, now)
+/**
+ * Why a stuck conversion is stuck, or null for one that is not. A dead
+ * event comes first: polling again does nothing for the conversion
+ * until the event is requeued.
+ */
+function stuckReason(
+  conversion: Conversion,
+  context: { stuck: boolean; dead: boolean; now: Date }
+) {
+  if (!context.stuck) return null
+  if (context.dead) return 'held_back'
+  return isPastConversionPolling(conversion, context.now)
     ? 'polling_ended'
     : 'held_back'
 }
@@ -67,7 +77,7 @@ function stuckReason(conversion: Conversion, stuck: boolean, now: Date) {
 /** A conversion as the ops list shows it. `stuck` is the sweeper's rule. */
 export function opsConversionSummaryOf(
   conversion: Conversion,
-  context: { stuck: boolean; now: Date }
+  context: { stuck: boolean; dead: boolean; now: Date }
 ): OpsConversionSummaryBody {
   return {
     id: conversion.id,
@@ -84,7 +94,7 @@ export function opsConversionSummaryOf(
     nextAttemptAt: conversion.nextAttemptAt?.toISOString() ?? null,
     pollingSince: conversion.pollingSince?.toISOString() ?? null,
     pollingEndsAt: conversionPollingEndsAt(conversion)?.toISOString() ?? null,
-    stuck: stuckReason(conversion, context.stuck, context.now),
+    stuck: stuckReason(conversion, context),
     createdAt: conversion.createdAt.toISOString(),
     updatedAt: conversion.updatedAt.toISOString(),
     version: conversion.version,
@@ -150,7 +160,11 @@ export async function listOpsConversions(
   ]
 
   const rows = await db
-    .select({ conversion: t, stuck: sql<boolean>`${stuck}` })
+    .select({
+      conversion: t,
+      stuck: sql<boolean>`${stuck}`,
+      dead: sql<boolean>`${deadEventOf(CONVERSION_AGGREGATE, t.id)}`,
+    })
     .from(t)
     .where(and(...conditions))
     .orderBy(
@@ -164,7 +178,11 @@ export async function listOpsConversions(
   const last = page.at(-1)
   return {
     conversions: page.map((row) =>
-      opsConversionSummaryOf(row.conversion, { stuck: row.stuck, now })
+      opsConversionSummaryOf(row.conversion, {
+        stuck: row.stuck,
+        dead: row.dead,
+        now,
+      })
     ),
     nextCursor:
       rows.length > limit && last
@@ -275,9 +293,15 @@ export async function opsConversionView(
   const customer = await customerRowOf(db, conversion.customerId)
   const moves = await timelineOf(db, CONVERSION_AGGREGATE, conversion.id)
   const stuck = await isStuck(db, conversion.id, now)
+  const events = await eventFlagsOf(db, {
+    table: conversions,
+    idColumn: conversions.id,
+    aggregateType: CONVERSION_AGGREGATE,
+    id: conversion.id,
+  })
 
   return {
-    ...opsConversionSummaryOf(conversion, { stuck, now }),
+    ...opsConversionSummaryOf(conversion, { stuck, dead: events.dead, now }),
     issuerReference: conversion.providerRef,
     customer: await customerViewOf(db, auth, customer),
     timeline: opsConversionTimeline(conversion, moves),
@@ -291,6 +315,7 @@ export async function opsConversionView(
     events: await recordEventsOf(db, CONVERSION_AGGREGATE, conversion.id),
     actions: conversionOpsGate({
       conversion,
+      events,
       now,
       permissions: viewer.permissions,
       actorId: viewer.id,

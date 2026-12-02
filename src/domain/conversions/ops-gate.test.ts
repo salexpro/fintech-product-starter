@@ -29,11 +29,27 @@ const NOW = new Date('2026-03-10T12:00:00.000Z')
 const pollingSince = (past: boolean) =>
   new Date(NOW.getTime() - CONVERSION_POLLING_MAX_AGE_MS + (past ? 0 : 60_000))
 
-/** Every case the gate can meet: state, role, whose it is, its age. */
+/** What the outbox holds for the conversion. */
+const EVENTS = {
+  none: { dead: false, unfinished: false },
+  running: { dead: false, unfinished: true },
+  dead: { dead: true, unfinished: true },
+} as const
+type Events = keyof typeof EVENTS
+const NONE = EVENTS.none
+
+/**
+ * Every case the gate can meet: state, role, whose it is, its age and
+ * its outbox events.
+ */
 const cases = CONVERSION_STATES.flatMap((state) =>
   [...ROLES, null].flatMap((role) =>
     [false, true].flatMap((own) =>
-      [false, true].map((past) => ({ state, role, own, past }) as const)
+      [false, true].flatMap((past) =>
+        (Object.keys(EVENTS) as Events[]).map(
+          (events) => ({ state, role, own, past, events }) as const
+        )
+      )
     )
   )
 )
@@ -43,9 +59,12 @@ function expected(
   state: ConversionState,
   permissions: readonly Permission[],
   own: boolean,
-  past: boolean
+  past: boolean,
+  events: Events
 ): ConversionGateReason | null {
   if (state !== 'submitted') return 'CONVERSION_NOT_SUBMITTED'
+  if (events === 'dead') return 'CONVERSION_HELD_BACK'
+  if (events === 'running') return 'CONVERSION_CHECK_RUNNING'
   if (!past) return 'CONVERSION_STILL_POLLED'
   if (!permissions.includes('ops:orders:resolve')) {
     return 'CONVERSION_RESOLVE_NOT_PERMITTED'
@@ -55,18 +74,19 @@ function expected(
 }
 
 describe('conversionOpsGate: the whole matrix', () => {
-  it('covers every state, role, both sides of the own rule and the age', () => {
+  it('covers every state, role, both sides of the own rule, the age and the events', () => {
     expect(cases).toHaveLength(
-      CONVERSION_STATES.length * (ROLES.length + 1) * 4
+      CONVERSION_STATES.length * (ROLES.length + 1) * 4 * 3
     )
   })
 
   it.each(cases)(
-    'a conversion that is $state, role $role, own: $own, past its age: $past',
-    ({ state, role, own, past }) => {
+    'a conversion that is $state, role $role, own: $own, past its age: $past, events: $events',
+    ({ state, role, own, past, events }) => {
       const permissions = role ? permissionsFor([role]) : []
       const input = {
         conversion: { state, pollingSince: pollingSince(past) },
+        events: EVENTS[events],
         now: NOW,
         permissions,
         actorId: ACTOR,
@@ -75,7 +95,7 @@ describe('conversionOpsGate: the whole matrix', () => {
       const gate = conversionOpsGate(input)
 
       expect(Object.keys(gate)).toEqual([...CONVERSION_OPS_ACTIONS])
-      const reason = expected(state, permissions, own, past)
+      const reason = expected(state, permissions, own, past, events)
       expect(gate.pollAgain).toEqual(
         reason === null
           ? { allowed: true }
@@ -93,6 +113,7 @@ describe('conversionOpsGate: the whole matrix', () => {
       (role) =>
         conversionOpsGate({
           conversion: { state: 'submitted', pollingSince: pollingSince(true) },
+          events: NONE,
           now: NOW,
           permissions: permissionsFor([role]),
           actorId: ACTOR,
@@ -122,6 +143,7 @@ describe('the polling age', () => {
     expect(
       conversionOpsGate({
         conversion: { state: 'submitted', pollingSince: null },
+        events: NONE,
         now: NOW,
         permissions: permissionsFor(['ops_admin']),
         actorId: ACTOR,
@@ -149,11 +171,54 @@ describe('the polling age', () => {
   })
 })
 
+describe('the outbox events of the conversion', () => {
+  // A poll waits behind every unfinished event of its conversion, so a
+  // poll queued now would never run behind a dead one, and would run
+  // right after one that is still being tried
+  it('refuses while an event is dead, and says to requeue it, before the age', () => {
+    for (const past of [false, true]) {
+      expect(
+        conversionOpsGate({
+          conversion: { state: 'submitted', pollingSince: pollingSince(past) },
+          events: EVENTS.dead,
+          now: NOW,
+          permissions: permissionsFor(['ops_admin']),
+          actorId: ACTOR,
+          customerUserId: CUSTOMER,
+        }).pollAgain
+      ).toEqual({
+        allowed: false,
+        reason: 'CONVERSION_HELD_BACK',
+        message:
+          'A dead event holds this conversion back. Requeue its event from the outbox first.',
+      })
+    }
+  })
+
+  it('refuses while an event is still being tried, and says to wait', () => {
+    expect(
+      conversionOpsGate({
+        conversion: { state: 'submitted', pollingSince: pollingSince(true) },
+        events: EVENTS.running,
+        now: NOW,
+        permissions: permissionsFor(['ops_admin']),
+        actorId: ACTOR,
+        customerUserId: CUSTOMER,
+      }).pollAgain
+    ).toMatchObject({
+      reason: 'CONVERSION_CHECK_RUNNING',
+      message:
+        'A check of this conversion is still running. Wait for it to end.',
+    })
+  })
+})
+
 describe('the order of the rules', () => {
   it('names a conversion that is not submitted first, whoever asks', () => {
     for (const state of ['locked', 'confirmed', 'failed'] as const) {
       const gate = conversionOpsGate({
         conversion: { state, pollingSince: pollingSince(true) },
+        events: NONE,
         now: NOW,
         permissions: [],
         actorId: CUSTOMER,
@@ -168,6 +233,7 @@ describe('the order of the rules', () => {
   it('names a missing permission before the own rule', () => {
     const gate = conversionOpsGate({
       conversion: { state: 'submitted', pollingSince: pollingSince(true) },
+      events: NONE,
       now: NOW,
       permissions: permissionsFor(['auditor']),
       actorId: CUSTOMER,
@@ -183,6 +249,8 @@ describe('the reasons and the notes', () => {
   it('are reason codes, and use the codes the API answers with', () => {
     expect(CONVERSION_GATE_REASONS).toEqual([
       'CONVERSION_NOT_SUBMITTED',
+      'CONVERSION_HELD_BACK',
+      'CONVERSION_CHECK_RUNNING',
       'CONVERSION_STILL_POLLED',
       'CONVERSION_RESOLVE_NOT_PERMITTED',
       'CONVERSION_OWN_CUSTOMER',
