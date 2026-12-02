@@ -14,6 +14,7 @@ import { permissionsFor } from '~domain/authz/permissions'
 import type { Role } from '~domain/authz/roles'
 import { kycGateMessage, type KycGateReason } from '~domain/onboarding/ops-gate'
 import { meQueryKey } from '~components/auth/use-me'
+import { opsOverviewQueryOptions } from '~components/ops/home/overview-query'
 import type { Me } from '~lib/api/types'
 
 import { KycDetail } from './KycDetail'
@@ -188,15 +189,24 @@ function renderDetail(
     kycApplicationQueryOptions(APPLICATION_ID).queryKey,
     detail
   )
+  // The home's counts, as if the person had opened it before
+  client.setQueryData(opsOverviewQueryOptions().queryKey, {
+    emergencyStop: { on: false, changedAt: null },
+  })
   // As in the app: one live region around the screen, always mounted
-  return render(
+  const rendered = render(
     <QueryClientProvider client={client}>
       <LiveRegion>
         <KycDetail applicationId={APPLICATION_ID} />
       </LiveRegion>
     </QueryClientProvider>
   )
+  return { ...rendered, client }
 }
+
+/** Whether the home's counts are marked to be asked for again. */
+const homeIsStale = (client: QueryClient) =>
+  client.getQueryState(opsOverviewQueryOptions().queryKey)?.isInvalidated
 
 const liveRegion = () =>
   document.querySelector<HTMLElement>('[data-slot="live-region"]')!
@@ -369,7 +379,8 @@ describe('KycDetail: actions the gate does not allow', () => {
 describe('KycDetail: a decision that goes through', () => {
   it('asks before approving, sends the version seen, and shows the answer', async () => {
     fetchMock.mockImplementation(async () => json(approved))
-    renderDetail(waiting)
+    const { client } = renderDetail(waiting)
+    expect(homeIsStale(client)).toBe(false)
 
     await approve()
 
@@ -389,11 +400,13 @@ describe('KycDetail: a decision that goes through', () => {
     await waitFor(() =>
       expect(screen.getByRole('heading', { level: 1 })).toHaveFocus()
     )
+    // The home counts it no more
+    expect(homeIsStale(client)).toBe(true)
   })
 
   it('rejects with a reason from the fixed list', async () => {
     fetchMock.mockImplementation(async () => json(rejectedElsewhere))
-    renderDetail(waiting)
+    const { client } = renderDetail(waiting)
 
     await rejectWith(/^Fraud is suspected/)
 
@@ -408,6 +421,7 @@ describe('KycDetail: a decision that goes through', () => {
       reason: 'SUSPECTED_FRAUD',
       expectedVersion: 5,
     })
+    expect(homeIsStale(client)).toBe(true)
   })
 
   it('asks for a reason before anything is sent', async () => {
