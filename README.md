@@ -228,6 +228,10 @@ With dollars in, the other flows open up:
 - **Decide a hold.** As Riley Chen, `/ops/holds` lists what is held.
   Release asks for a code first and the send goes out. Reject, with a
   reason from the list, and the money comes back to Jordan.
+- **Decide an identity review.** As Sam Patel, apply at
+  `/app/onboarding` and pick "Send to a reviewer" in the check. As Riley
+  Chen, `/ops` counts it, and `/ops/kyc` lists it. Approve, and Sam can
+  move money.
 
 ### Demo users
 
