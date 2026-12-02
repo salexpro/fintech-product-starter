@@ -170,12 +170,13 @@ Each area of the console adds its screens the same way.
    permissions and sends it as `auditTrail: auditTrailSchema.nullable()`:
    the trail is null for a role without `ops:audit:read`, such as a
    reviewer, since it shows what every member of staff did, and
-   `truncated` says older rows were left out. The screen leaves the
-   section out when it is null. See [api.md](api.md#adding-a-route).
+   `truncated` says older rows were left out. The screen shows it with
+   `AuditTrail` (`src/components/ops/AuditTrail.tsx`), which says in one
+   line that the role does not read the log when it is null. See
+   [api.md](api.md#adding-a-route).
 3. **Tests of the route.** Add a sample to the table in
    `src/app/api/api.integration.test.ts`, which calls every route as
-   every role, and remove the permissions your routes use from its
-   `AWAITING_A_ROUTE` list.
+   every role, and fails while a permission has no route.
 4. **Query hook.** Next to the screen, with the query options and the
    types from `~lib/api/schema.gen`, as in
    `src/components/ops/holds/holds-query.ts`.
@@ -194,9 +195,9 @@ Each area of the console adds its screens the same way.
    first cell. It turns each row into a card on a phone.
 7. **Actions.** A gate in `src/domain`, its answers in the record, and
    `OpsActions` on the screen.
-8. **Page and nav.** Replace the placeholder page under
-   `src/app/(ops)/ops`. The link is in `src/components/ops/ops-nav.ts`
-   already, behind the screen's read permission.
+8. **Page and nav.** Add the page under `src/app/(ops)/ops`, and its
+   link to `src/components/ops/ops-nav.ts`, behind the screen's read
+   permission.
 
 ## Transfers
 
