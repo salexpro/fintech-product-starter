@@ -53,12 +53,12 @@ These routes use step-up in this version:
 | `PUT /api/ops/v1/switches/{key}`                     | `ops:outbox:switch`    | Turns the emergency stop or the pause of one handler on or off |
 
 Removing an address and rejecting a hold need no code: neither lets
-money out. `api_key:create` and `api_key:rotate` belong to flows that
-arrive later. `ops:outbox:switch`, `ops:outbox:requeue`,
-`ops:transfer:resolve` and `ops:order:resolve` belong to the screens of
-the ops console that v0.5 adds (see [ops.md](ops.md)). `src/lib/api/step-up-routes.gen.ts`
-is generated from the contracts and is the list the browser uses, and a
-test keeps this table in step with it.
+money out. Deciding an identity review and polling a conversion again
+need none either: neither moves money (see [ops.md](ops.md)).
+`api_key:create` and `api_key:rotate` belong to flows that arrive
+later. `src/lib/api/step-up-routes.gen.ts` is generated from the
+contracts and is the list the browser uses, and a test keeps this
+table in step with it.
 
 ## The flow
 
