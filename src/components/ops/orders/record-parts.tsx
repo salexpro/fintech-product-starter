@@ -19,13 +19,13 @@ import type { components } from '~lib/api/schema.gen'
 
 /**
  * The parts the ops screens of orders and conversions share: times and
- * amounts in words, a section of a detail page, and the journals, the
- * outbox events and the audit trail of one record.
+ * amounts in words, a section of a detail page, and the journals and
+ * the outbox events of one record. The audit trail is the console's
+ * own (src/components/ops/AuditTrail.tsx).
  */
 
 type Posting = components['schemas']['LedgerPosting']
 type RecordEvent = components['schemas']['OpsRecordEvent']
-type AuditTrail = components['schemas']['AuditTrail']
 
 const dateTime = new Intl.DateTimeFormat('en-US', {
   dateStyle: 'medium',
@@ -211,62 +211,6 @@ export function EventsList({
         </Link>
         .
       </p>
-    </div>
-  )
-}
-
-/** The audit rows about a record, or why the caller does not see them. */
-export function AuditTrailList({ trail }: { trail: AuditTrail | null }) {
-  if (trail === null) {
-    return <p className={muted}>Your role does not read the audit log.</p>
-  }
-  if (trail.entries.length === 0) {
-    return <p className={muted}>Nothing about it is in the audit log.</p>
-  }
-  return (
-    <div className="flex flex-col gap-3">
-      {trail.truncated && (
-        <p className={muted}>Only the latest rows are shown.</p>
-      )}
-      <ol className="flex flex-col gap-4">
-        {trail.entries.map((entry) => (
-          <li key={entry.id} className="flex flex-col gap-1">
-            <div className="flex flex-wrap items-baseline justify-between gap-x-3">
-              <code className="text-body-sm font-medium break-all">
-                {entry.action}
-              </code>
-              <span className={muted}>{formatTime(entry.at)}</span>
-            </div>
-            <p className={muted}>
-              {entry.actor.type === 'system'
-                ? 'By the system'
-                : `By ${entry.actor.name ?? entry.actor.id ?? 'someone unknown'}`}
-              {entry.severity === 'high' || entry.severity === 'critical'
-                ? `, ${entry.severity} severity`
-                : ''}
-              .
-            </p>
-            {entry.changes.length > 0 && (
-              <InfoList>
-                {entry.changes.map((change) => (
-                  <InfoRow
-                    key={change.field}
-                    label={change.label}
-                    value={
-                      <span className="[overflow-wrap:anywhere]">
-                        {change.before !== null &&
-                        change.before !== change.after
-                          ? `${change.before} to ${change.after ?? 'None'}`
-                          : (change.after ?? 'None')}
-                      </span>
-                    }
-                  />
-                ))}
-              </InfoList>
-            )}
-          </li>
-        ))}
-      </ol>
     </div>
   )
 }

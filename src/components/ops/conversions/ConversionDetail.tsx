@@ -16,7 +16,6 @@ import {
 } from '@acme/ui'
 import {
   amountDisplayOf,
-  AuditTrailList,
   EventsList,
   formatTime,
   Id,
@@ -24,6 +23,7 @@ import {
   Section,
   STUCK_LABELS,
 } from '~components/ops/orders/record-parts'
+import { AuditTrail } from '~components/ops/AuditTrail'
 import { errorMessage, isApiError } from '~lib/api/errors'
 import { showsLoadError } from '~lib/api/polling'
 
@@ -211,9 +211,7 @@ function ConversionView({ conversion }: { conversion: OpsConversion }) {
         </Section>
       </div>
 
-      <Section title="Audit trail">
-        <AuditTrailList trail={conversion.auditTrail} />
-      </Section>
+      <AuditTrail trail={conversion.auditTrail} />
     </div>
   )
 }

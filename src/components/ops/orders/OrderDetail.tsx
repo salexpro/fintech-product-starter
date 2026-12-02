@@ -16,6 +16,7 @@ import {
   Typography,
   type DataTableColumn,
 } from '@acme/ui'
+import { AuditTrail } from '~components/ops/AuditTrail'
 import { errorMessage, isApiError } from '~lib/api/errors'
 import { showsLoadError } from '~lib/api/polling'
 
@@ -30,7 +31,6 @@ import {
   type OpsOrder,
 } from './orders-query'
 import {
-  AuditTrailList,
   EventsList,
   formatTime,
   Id,
@@ -254,9 +254,7 @@ function OrderView({ order }: { order: OpsOrder }) {
         </Section>
       </div>
 
-      <Section title="Audit trail">
-        <AuditTrailList trail={order.auditTrail} />
-      </Section>
+      <AuditTrail trail={order.auditTrail} />
     </div>
   )
 }

@@ -20,7 +20,7 @@ import {
   OUTBOX_REQUEUE_NOTE_LABELS,
   OUTBOX_REQUEUE_NOTES,
 } from '~domain/outbox/ops-gate'
-import { AuditTrailList } from '~components/ops/audit/AuditTrailList'
+import { AuditTrail } from '~components/ops/AuditTrail'
 import { formatTime } from '~components/ops/holds/holds-query'
 import { opsAction, OpsActions } from '~components/ops/OpsAction'
 import { api } from '~lib/api/client'
@@ -281,14 +281,7 @@ function EventView({ event }: { event: OutboxEvent }) {
           )}
         </Section>
 
-        {event.auditTrail && (
-          <Section title="Audit trail">
-            <AuditTrailList
-              entries={event.auditTrail.entries}
-              truncated={event.auditTrail.truncated}
-            />
-          </Section>
-        )}
+        <AuditTrail trail={event.auditTrail} />
       </div>
     </div>
   )
