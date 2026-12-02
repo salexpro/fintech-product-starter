@@ -407,9 +407,10 @@ switches. The events come dead first, then oldest first, in the order
 they were appended, with filters for status (every event that is not
 done by default), type and record. An event's page has its record,
 with a link to the record's page when it has one, its attempts, its
-last error as the drain wrote it (`describeError`: the cause first,
-never a query's parameters), the ids of its payload and nothing else
-of it, and the audit rows about it for a role that reads the log.
+last error in words (`lastErrorInWords`, as on a transfer: the cause
+first, never a stack or a query's parameters, and a failed provider
+call as a sentence with its code), the ids of its payload and nothing
+else of it, and the audit rows about it for a role that reads the log.
 
 **Requeue.** `POST /api/ops/v1/outbox/events/{eventId}/requeue` puts a
 dead event back through `requeueDead`, which also frees the events of

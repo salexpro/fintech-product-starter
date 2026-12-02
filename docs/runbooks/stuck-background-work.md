@@ -25,8 +25,9 @@ session:
   status, type and record. Paste a record's id into the field to see
   every unfinished event of it.
 - **An event's page:** its record, with a link to the record's page,
-  its attempts, its last error in the same words as the log line, the
-  ids of its payload, and who requeued it before.
+  its attempts, its last error in words (a failed provider call says
+  its code, never what the provider said), the ids of its payload, and
+  who requeued it before.
 
 The record's story is in the audit log screen, `/ops/audit`, for the
 roles that read it: open a row and follow "Everything about this
@@ -254,9 +255,9 @@ is between about one and two hours of retries (ADR 0006), or the number
 its handler was registered with. It will not run again on its own.
 
 1. **Find out why.** Open the event from the Events list on
-   `/ops/outbox`, dead ones first. Its page has the last error in the
-   words of the log (see "Read the failures"), and the log has a line
-   for every attempt.
+   `/ops/outbox`, dead ones first. Its page has the last error in
+   words, and the log has the whole error for every attempt (see "Read
+   the failures").
 2. **Fix the cause.** A bug needs a release. A provider outage needs to
    be over. Requeueing without a fix uses up another hour or two of
    attempts and ends in the same place. The event's page says so next

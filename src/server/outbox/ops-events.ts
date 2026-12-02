@@ -4,6 +4,7 @@ import { and, asc, eq, ne, sql, type SQL } from 'drizzle-orm'
 import type { z } from 'zod'
 
 import { retryWindowMs } from '~domain/outbox/backoff'
+import { lastErrorInWords } from '~domain/outbox/last-error'
 import {
   DEFAULT_MAX_ATTEMPTS,
   OUTBOX_STATUSES,
@@ -325,8 +326,10 @@ export function eventOr404<T>(event: T | null): T {
 
 /**
  * Everything the detail screen shows of an event, and whether this
- * viewer may requeue it now. The error is `last_error` as the drain
- * wrote it, through describeError: the same words as its log line.
+ * viewer may requeue it now. The error is `last_error` in the words a
+ * transfer's events use (lastErrorInWords): its first line, never a
+ * stack frame, and a failed provider call as a plain sentence with its
+ * code, never what the provider said. The log keeps the whole chain.
  */
 export async function eventView(
   db: Executor,
@@ -348,7 +351,7 @@ export async function eventView(
     requeues: event.requeues,
     claimedAt: event.claimedAt?.toISOString() ?? null,
     startedAt: event.startedAt?.toISOString() ?? null,
-    lastError: event.lastError,
+    lastError: lastErrorInWords(event.lastError),
     payloadIds: payloadIdsOf(event.payload),
     retryWindow: {
       shortestMinutes: Math.floor(window.shortestMs / 60_000),

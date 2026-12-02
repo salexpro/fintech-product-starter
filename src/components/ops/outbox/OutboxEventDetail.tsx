@@ -253,8 +253,9 @@ function EventView({ event }: { event: OutboxEvent }) {
                 {event.lastError}
               </code>
               <p className="text-caption text-fg-muted">
-                As the drain wrote it to its log: the cause first, with its
-                code, then what it came through. A query never shows its values.
+                The cause first, with its code. A failed call to a provider says
+                which code it had, never what the provider said. The log has the
+                whole error.
               </p>
             </>
           ) : (
