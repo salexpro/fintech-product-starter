@@ -252,6 +252,28 @@ export function describeAuthAdapter(
         expect(await adapter.users.find(db, 'no-such-user')).toBeNull()
       })
 
+      it('finds several users by id in one call, and leaves out the ids it does not know', async () => {
+        const { adapter, db, signIn } = await harness()
+        const one = await signIn({ secondFactor: false })
+        const two = await signIn({ secondFactor: true })
+
+        const found = await adapter.users.findMany(db, [
+          one.userId,
+          'no-such-user',
+          two.userId,
+          one.userId,
+        ])
+        expect(found.map((user) => user.id).sort()).toEqual(
+          [one.userId, two.userId].sort()
+        )
+        expect(found.find((user) => user.id === two.userId)).toMatchObject({
+          email: expect.stringMatching(/@/),
+          name: expect.any(String),
+          twoFactorEnabled: true,
+        })
+        expect(await adapter.users.findMany(db, [])).toEqual([])
+      })
+
       it('lists users, a page at a time', async () => {
         const { adapter, db, signIn } = await harness()
         const user = await signIn({ secondFactor: false })
@@ -309,6 +331,7 @@ export function describeUnwiredAuthAdapter(
         () => adapter.sessions.revokeOthers(db, session),
       ],
       ['users.find', () => adapter.users.find(db, 'user')],
+      ['users.findMany', () => adapter.users.findMany(db, ['user'])],
       ['users.list', () => adapter.users.list(db)],
     ])('%s throws AuthNotConfiguredError', async (operation, call) => {
       const error = await Promise.resolve()

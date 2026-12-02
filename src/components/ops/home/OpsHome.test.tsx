@@ -1,0 +1,191 @@
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
+import { act, render, screen, within } from '@testing-library/react'
+import userEvent from '@testing-library/user-event'
+import { beforeEach, describe, expect, it, vi } from 'vitest'
+
+import { ageOf, OpsHome } from './OpsHome'
+import { opsOverviewQueryOptions, type OpsOverview } from './overview-query'
+
+const fetchMock = vi.fn<typeof fetch>()
+vi.stubGlobal('fetch', fetchMock)
+
+const NOW = new Date('2026-03-02T12:00:00.000Z')
+
+const json = (body: unknown, status = 200) =>
+  new Response(JSON.stringify(body), {
+    status,
+    headers: {
+      'content-type':
+        status < 400 ? 'application/json' : 'application/problem+json',
+    },
+  })
+
+const everything: OpsOverview = {
+  identityReviews: { waiting: 3, oldestAt: '2026-03-02T09:00:00.000Z' },
+  holds: { open: 1, oldestAt: '2026-02-28T12:00:00.000Z' },
+  transfers: {
+    parked: 2,
+    oldestParkedAt: '2026-03-02T11:15:00.000Z',
+    // Three parked in all, one of them about the person looking
+    stuck: 6,
+    otherStuck: 3,
+  },
+  outbox: { dead: 0 },
+  orders: { stuck: 1 },
+  conversions: { stuck: 0 },
+  emergencyStop: { on: false, changedAt: null },
+}
+
+beforeEach(() => {
+  fetchMock.mockReset()
+  fetchMock.mockImplementation(async () => json(everything))
+})
+
+function renderHome(overview?: OpsOverview) {
+  const client = new QueryClient({
+    defaultOptions: { queries: { retry: false } },
+  })
+  if (overview)
+    client.setQueryData(opsOverviewQueryOptions().queryKey, overview)
+  const rendered = render(
+    <QueryClientProvider client={client}>
+      <OpsHome now={() => NOW} />
+    </QueryClientProvider>
+  )
+  return { ...rendered, client }
+}
+
+const card = (name: string) => screen.getByRole('region', { name })
+
+describe('OpsHome: one card per count', () => {
+  it('shows each count with what it is, the oldest age, and a link to its queue', async () => {
+    renderHome()
+
+    const reviews = await screen.findByRole('region', {
+      name: 'Identity reviews',
+    })
+    expect(reviews).toHaveTextContent('3applications wait for a reviewer')
+    expect(reviews).toHaveTextContent('The oldest has waited 3 hours.')
+    expect(
+      within(reviews).getByRole('link', { name: 'Open identity reviews' })
+    ).toHaveAttribute('href', '/ops/kyc')
+
+    expect(card('Holds')).toHaveTextContent('1hold waits for a decision')
+    expect(card('Holds')).toHaveTextContent('The oldest has waited 2 days.')
+    expect(card('Parked transfers')).toHaveTextContent(
+      'The oldest has been parked for 45 minutes.'
+    )
+    expect(card('Parked transfers')).toHaveTextContent(
+      '3 more need a person, behind a dead event or an answer that cannot be read.'
+    )
+    expect(card('Dead events')).toHaveTextContent(
+      '0events used their last attempt'
+    )
+    expect(card('Stuck orders')).toHaveTextContent('1order needs a person')
+    expect(within(card('Stuck conversions')).getByRole('link')).toHaveAttribute(
+      'href',
+      '/ops/conversions'
+    )
+  })
+
+  it('shows only the cards the API sent, and says so when there are none', () => {
+    const { unmount } = renderHome({
+      holds: { open: 0, oldestAt: null },
+      emergencyStop: { on: false, changedAt: null },
+    })
+    expect(screen.getAllByRole('region')).toHaveLength(1)
+    expect(screen.getByRole('region', { name: 'Holds' })).toBeVisible()
+    expect(
+      screen.queryByRole('region', { name: 'Identity reviews' })
+    ).toBeNull()
+    expect(screen.queryByText(/The oldest/)).toBeNull()
+    unmount()
+
+    renderHome({ emergencyStop: { on: false, changedAt: null } })
+    expect(screen.getByText(/Your role reads none of the queues/)).toBeVisible()
+  })
+})
+
+describe('OpsHome: the emergency stop', () => {
+  it('says plainly that it is off', () => {
+    renderHome(everything)
+    expect(
+      screen.getByText(
+        'The emergency stop is off. Background work runs as usual.'
+      )
+    ).toBeVisible()
+  })
+
+  it('warns while it is on, with a link to the outbox for those who read it', () => {
+    renderHome({
+      ...everything,
+      emergencyStop: { on: true, changedAt: '2026-03-02T11:00:00.000Z' },
+    })
+    expect(screen.getByText('The emergency stop is on')).toBeVisible()
+    expect(screen.getByText(/no sweeper runs/)).toBeVisible()
+    expect(
+      screen.getAllByRole('link', { name: 'Open the outbox' })
+    ).toHaveLength(2)
+  })
+
+  it('leaves the outbox link out for a role that does not read it', () => {
+    const withoutOutbox: OpsOverview = {
+      ...everything,
+      emergencyStop: { on: true, changedAt: null },
+    }
+    delete withoutOutbox.outbox
+    renderHome(withoutOutbox)
+    expect(screen.getByText('The emergency stop is on')).toBeVisible()
+    expect(screen.queryByRole('link', { name: 'Open the outbox' })).toBeNull()
+  })
+})
+
+describe('OpsHome: a load that fails', () => {
+  const failure = () =>
+    json(
+      {
+        type: 'about:blank',
+        title: 'Internal Server Error',
+        status: 500,
+        code: 'INTERNAL_ERROR',
+        detail: 'Something went wrong on our side.',
+      },
+      500
+    )
+
+  it('says the counts did not load, and tries again', async () => {
+    fetchMock.mockImplementationOnce(async () => failure())
+    renderHome()
+
+    expect(await screen.findByText('The counts did not load')).toBeVisible()
+    await userEvent.click(screen.getByRole('button', { name: /Try again/ }))
+    expect(
+      await screen.findByRole('region', { name: 'Identity reviews' })
+    ).toBeVisible()
+  })
+
+  it('keeps the counts on screen when loading them again fails', async () => {
+    const { client } = renderHome()
+    await screen.findByRole('region', { name: 'Identity reviews' })
+    fetchMock.mockImplementation(async () => failure())
+
+    await act(() => client.refetchQueries())
+
+    expect(
+      await screen.findByText(/The counts could not be loaded again/)
+    ).toBeVisible()
+    expect(card('Identity reviews')).toBeVisible()
+  })
+})
+
+describe('ageOf', () => {
+  it.each([
+    ['2026-03-02T11:59:30.000Z', 'less than a minute'],
+    ['2026-03-02T11:59:00.000Z', '1 minute'],
+    ['2026-03-02T10:00:00.000Z', '2 hours'],
+    ['2026-03-01T11:00:00.000Z', '1 day'],
+    ['not a time', 'less than a minute'],
+  ])('writes %s as %s', (iso, words) => {
+    expect(ageOf(iso, NOW)).toBe(words)
+  })
+})

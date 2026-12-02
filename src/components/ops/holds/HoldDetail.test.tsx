@@ -15,6 +15,7 @@ import { permissionsFor } from '~domain/authz/permissions'
 import type { Role } from '~domain/authz/roles'
 import { holdGateMessage } from '~domain/compliance/gate'
 import { meQueryKey } from '~components/auth/use-me'
+import { opsOverviewQueryOptions } from '~components/ops/home/overview-query'
 import type { Me } from '~lib/api/types'
 
 import { detailRows, HoldDetail } from './HoldDetail'
@@ -95,6 +96,8 @@ const openHold: Hold = {
     },
   ],
   actions: { release: allowed, reject: allowed },
+  // A reviewer does not read the audit log
+  auditTrail: null,
 }
 
 /** The same hold, decided by someone else while the screen was open. */
@@ -151,6 +154,10 @@ function renderDetail(hold: Hold, viewer: Me = me(['ops_reviewer'])) {
   })
   client.setQueryData(meQueryKey, viewer)
   client.setQueryData(holdQueryOptions(HOLD_ID).queryKey, hold)
+  // The home's counts, as if the person had opened it before
+  client.setQueryData(opsOverviewQueryOptions().queryKey, {
+    emergencyStop: { on: false, changedAt: null },
+  })
   // As in the app: one live region around the screen, always mounted
   const rendered = render(
     <QueryClientProvider client={client}>
@@ -229,6 +236,44 @@ describe('HoldDetail: the snapshot', () => {
       screen.getByText('None: the provider could not check it')
     ).toBeVisible()
     expect(screen.queryByText(/a rule of the app/)).toBeNull()
+  })
+})
+
+describe('HoldDetail: the audit trail', () => {
+  it('shows the trail to a role that reads the audit log', () => {
+    renderDetail(
+      {
+        ...openHold,
+        auditTrail: {
+          entries: [
+            {
+              id: '7',
+              at: '2026-03-02T09:00:00.000Z',
+              actor: { type: 'system', id: null, name: null },
+              action: 'compliance.hold.opened',
+              severity: 'medium',
+              trigger: 'system',
+              requestId: null,
+              changes: [
+                { field: 'state', label: 'State', before: null, after: 'open' },
+              ],
+            },
+          ],
+          truncated: true,
+        },
+      },
+      me(['auditor'])
+    )
+    const section = screen.getByRole('region', { name: 'Audit trail' })
+    expect(within(section).getByText('compliance.hold.opened')).toBeVisible()
+    expect(within(section).getByText('The system')).toBeVisible()
+    expect(within(section).getByText(/Severity: Medium/)).toBeVisible()
+    expect(within(section).getByText(/Older rows are left out/)).toBeVisible()
+  })
+
+  it('leaves the section out when the API sends none', () => {
+    renderDetail(openHold)
+    expect(screen.queryByRole('heading', { name: 'Audit trail' })).toBeNull()
   })
 })
 
@@ -530,6 +575,38 @@ describe('HoldDetail: a decision that goes through', () => {
       await within(dialog).findByText('Choose why it is rejected.')
     ).toBeVisible()
     expect(sent()).toEqual([])
+  })
+})
+
+describe('HoldDetail: the home after a decision', () => {
+  const homeIsStale = (client: QueryClient) =>
+    client.getQueryState(opsOverviewQueryOptions().queryKey)?.isInvalidated
+
+  it('marks the counts of the home to be asked for again after a release', async () => {
+    fetchMock.mockImplementation(async () => json(released))
+    const { client } = renderDetail(openHold, me(['ops_reviewer'], false))
+    expect(homeIsStale(client)).toBe(false)
+
+    await userEvent.click(releaseButton())
+
+    expect(
+      await screen.findByText(
+        'Released. The transfer goes on to its next step.'
+      )
+    ).toBeVisible()
+    expect(homeIsStale(client)).toBe(true)
+  })
+
+  it('does the same after a rejection', async () => {
+    fetchMock.mockImplementation(async () => json(decidedElsewhere))
+    const { client } = renderDetail(openHold)
+
+    await rejectWith('Suspected fraud')
+
+    expect(
+      await screen.findByText('Rejected. The money goes back to the customer.')
+    ).toBeVisible()
+    expect(homeIsStale(client)).toBe(true)
   })
 })
 

@@ -545,6 +545,26 @@ export interface paths {
     patch?: never
     trace?: never
   }
+  '/api/ops/v1/overview': {
+    parameters: {
+      query?: never
+      header?: never
+      path?: never
+      cookie?: never
+    }
+    /**
+     * What waits for a person, in each area of the console
+     * @description The counts of the console's home, and whether the emergency stop is on. Each count is there only when the caller's roles read its area, and each is counted as its own list or sweeper counts it.
+     */
+    get: operations['getOpsOverview']
+    put?: never
+    post?: never
+    delete?: never
+    options?: never
+    head?: never
+    patch?: never
+    trace?: never
+  }
   '/api/ops/v1/users': {
     parameters: {
       query?: never
@@ -590,8 +610,8 @@ export interface paths {
       cookie?: never
     }
     /**
-     * Identity applications waiting for a reviewer
-     * @description The applications the provider could not decide, the longest waiting first. At most 100.
+     * Identity applications, a page at a time
+     * @description By default the applications the provider could not decide, the longest waiting first. Narrowed to another state, or to `all`, the newest application comes first. Pass `nextCursor` back as `cursor` for the next page. Your own application is never listed.
      */
     get: operations['listKycReviewQueue']
     put?: never
@@ -609,7 +629,10 @@ export interface paths {
       path?: never
       cookie?: never
     }
-    /** One identity application, with every move it made */
+    /**
+     * One identity application, with every move it made
+     * @description The application, its moves and, for approve and reject, whether the caller may take them now. Your own application answers 404, as one that does not exist.
+     */
     get: operations['getKycApplication']
     put?: never
     post?: never
@@ -648,7 +671,7 @@ export interface paths {
     }
     /**
      * Screening holds, a page at a time
-     * @description Open holds come oldest first, so the one that has waited longest is on top. Decided holds come newest decision first. Pass `nextCursor` back as `cursor` for the next page. A hold about your own customer account is never listed.
+     * @description Open holds come oldest first, so the one that has waited longest is on top. Decided holds come newest decision first. A reason narrows the list to the holds opened for it. Pass `nextCursor` back as `cursor` for the next page. A hold about your own customer account is never listed.
      */
     get: operations['listHolds']
     put?: never
@@ -1856,6 +1879,55 @@ export interface components {
       /** Format: date-time */
       createdAt: string
     }
+    OpsOverview: {
+      /** @description With `ops:kyc:read`. */
+      identityReviews?: {
+        /** @description Identity applications in review, without your own: the length of the queue. */
+        waiting: number
+        /** @description Since when the one that has waited longest has been in review. Null when none waits. */
+        oldestAt: string | null
+      }
+      /** @description With `ops:holds:read`. */
+      holds?: {
+        /** @description Screening holds that wait for a decision, without those about your own account. */
+        open: number
+        /** @description When the oldest open hold was opened. Null when none is open. */
+        oldestAt: string | null
+      }
+      /** @description With `ops:transfers:read`. */
+      transfers?: {
+        /** @description Transfers parked for a person to resolve, without those about your own account. Background work leaves them alone. */
+        parked: number
+        /** @description Since when the oldest of those has waited. Null when none is parked. */
+        oldestParkedAt: string | null
+        /** @description Every transfer that needs a person, as the status sweeper counts its `stuck`, whoever it is about: every parked one, and those held back by a dead event or an answer that cannot be read. */
+        stuck: number
+        /** @description Of `stuck`, the transfers that are not parked: held back by a dead event, or with an answer that cannot be read. */
+        otherStuck: number
+      }
+      /** @description With `ops:outbox:read`. */
+      outbox?: {
+        /** @description Events that used their last attempt. Each holds back the later events of its record until it is requeued. */
+        dead: number
+      }
+      /** @description With `ops:orders:read`. */
+      orders?: {
+        /** @description Orders the sweeper leaves for a person, as it counts them on every run. */
+        stuck: number
+      }
+      /** @description With `ops:orders:read`. */
+      conversions?: {
+        /** @description Conversions the sweeper leaves for a person, as it counts them on every run. */
+        stuck: number
+      }
+      /** @description For everyone who opens the console. */
+      emergencyStop: {
+        /** @description While on, no outbox event is handled and no sweeper runs. */
+        on: boolean
+        /** @description When the switch was last turned on or off. Null when it never was. */
+        changedAt: string | null
+      }
+    }
     UserWithRoles: {
       id: string
       name: string
@@ -1870,6 +1942,11 @@ export interface components {
       /** Format: uuid */
       customerId: string
       userId: string
+      /** @description The person who applied, as they signed in. Null where the sign-in provider no longer knows them. */
+      applicant: {
+        name: string | null
+        email: string | null
+      }
       state: components['schemas']['KycApplicationState']
       /** @description Goes up by one every time the record changes. Send it back as `expectedVersion` when you act on the record. */
       version: number
@@ -1888,6 +1965,15 @@ export interface components {
       /** Format: date-time */
       updatedAt: string
     }
+    KycApplicationDetail: {
+      application: components['schemas']['KycApplication']
+      /** @description Every move, oldest first, with its reason code and who made it. */
+      timeline: components['schemas']['KycApplicationMove'][]
+      /** @description For approve and reject, whether the caller may take it now, and if not, why. */
+      actions: components['schemas']['KycApplicationActions']
+      /** @description The application's audit rows, oldest first. Null for a caller whose roles do not read the audit log. */
+      auditTrail: components['schemas']['AuditTrail'] | null
+    }
     KycApplicationMove: {
       id: string
       from: string | null
@@ -1898,9 +1984,93 @@ export interface components {
       actor: {
         type: string
         id: string | null
+        /** @description The name of the person who made the move, if known. */
+        name: string | null
       }
       /** Format: date-time */
       at: string
+    }
+    /** @description Whether the caller may take one action on the application now, and if not, why. The server asks the same rules when the action is sent. */
+    KycApplicationActionAnswer:
+      | {
+          /** @constant */
+          allowed: true
+        }
+      | {
+          /** @constant */
+          allowed: false
+          /**
+           * @description Why not, as a stable code: KYC_APPLICATION_NOT_IN_REVIEW, KYC_DECIDE_NOT_PERMITTED or KYC_OWN_APPLICATION.
+           * @enum {string}
+           */
+          reason:
+            | 'KYC_APPLICATION_NOT_IN_REVIEW'
+            | 'KYC_DECIDE_NOT_PERMITTED'
+            | 'KYC_OWN_APPLICATION'
+          /** @description The same, in a sentence. */
+          message: string
+        }
+    KycApplicationActions: {
+      approve: components['schemas']['KycApplicationActionAnswer']
+      reject: components['schemas']['KycApplicationActionAnswer']
+    }
+    AuditTrail: {
+      /** @description The rows about the record, oldest first. */
+      entries: components['schemas']['AuditTrailEntry'][]
+      /** @description True when the record has more rows than were sent. The latest ones are sent. */
+      truncated: boolean
+    }
+    AuditTrailEntry: {
+      id: string
+      /** Format: date-time */
+      at: string
+      actor: {
+        /** @enum {string} */
+        type: 'user' | 'operator' | 'api_key' | 'system'
+        /** @description A user id for a person, null for the system. */
+        id: string | null
+        name: string | null
+      }
+      /** @description What was done: area.thing.verb. */
+      action: string
+      /** @enum {string} */
+      severity: 'info' | 'low' | 'medium' | 'high' | 'critical'
+      /** @enum {string} */
+      trigger: 'api' | 'manual' | 'webhook' | 'schedule' | 'system'
+      requestId: string | null
+      /** @description A few plain fields, before and after. Provider answers, errors and anything nested are never here. */
+      changes: {
+        /** @enum {string} */
+        field:
+          | 'state'
+          | 'status'
+          | 'reason'
+          | 'note'
+          | 'outcome'
+          | 'value'
+          | 'roles'
+          | 'kind'
+          | 'rail'
+          | 'direction'
+          | 'side'
+          | 'symbol'
+          | 'type'
+          | 'asset'
+          | 'amount'
+          | 'scope'
+          | 'method'
+          | 'singleUse'
+          | 'retryAllowed'
+          | 'parkedFrom'
+          | 'aggregateType'
+          | 'aggregateId'
+          | 'attempts'
+          | 'revoked'
+          | 'customerId'
+        label: string
+        before: string | null
+        after: string | null
+      }[]
     }
     /** @description A hold, as a list shows it. */
     HoldSummary: {
@@ -2007,6 +2177,8 @@ export interface components {
       /** @description The moves of the hold, oldest first, in words for ops. */
       timeline: components['schemas']['TimelineEntry'][]
       actions: components['schemas']['HoldActions']
+      /** @description The hold's audit rows, oldest first. Null for a caller whose roles do not read the audit log. */
+      auditTrail: components['schemas']['AuditTrail'] | null
     }
     HoldActions: {
       release: components['schemas']['HoldActionAnswer']
@@ -2202,64 +2374,6 @@ export interface components {
         amount: components['schemas']['Amount']
         /** @enum {string} */
         side: 'debit' | 'credit'
-      }[]
-    }
-    AuditTrail: {
-      /** @description The rows about the record, oldest first. */
-      entries: components['schemas']['AuditTrailEntry'][]
-      /** @description True when the record has more rows than were sent. The latest ones are sent. */
-      truncated: boolean
-    }
-    AuditTrailEntry: {
-      id: string
-      /** Format: date-time */
-      at: string
-      actor: {
-        /** @enum {string} */
-        type: 'user' | 'operator' | 'api_key' | 'system'
-        /** @description A user id for a person, null for the system. */
-        id: string | null
-        name: string | null
-      }
-      /** @description What was done: area.thing.verb. */
-      action: string
-      /** @enum {string} */
-      severity: 'info' | 'low' | 'medium' | 'high' | 'critical'
-      /** @enum {string} */
-      trigger: 'api' | 'manual' | 'webhook' | 'schedule' | 'system'
-      requestId: string | null
-      /** @description A few plain fields, before and after. Provider answers, errors and anything nested are never here. */
-      changes: {
-        /** @enum {string} */
-        field:
-          | 'state'
-          | 'status'
-          | 'reason'
-          | 'note'
-          | 'outcome'
-          | 'value'
-          | 'roles'
-          | 'kind'
-          | 'rail'
-          | 'direction'
-          | 'side'
-          | 'symbol'
-          | 'type'
-          | 'asset'
-          | 'amount'
-          | 'scope'
-          | 'method'
-          | 'singleUse'
-          | 'retryAllowed'
-          | 'parkedFrom'
-          | 'aggregateType'
-          | 'aggregateId'
-          | 'attempts'
-          | 'revoked'
-          | 'customerId'
-        label: string
-        before: string | null
-        after: string | null
       }[]
     }
     /** @description One event of the transfer in the outbox. */
@@ -6039,6 +6153,77 @@ export interface operations {
       }
     }
   }
+  getOpsOverview: {
+    parameters: {
+      query?: never
+      header?: never
+      path?: never
+      cookie?: never
+    }
+    requestBody?: never
+    responses: {
+      /** @description The counts. */
+      200: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['OpsOverview']
+        }
+      }
+      /** @description `UNAUTHENTICATED`: There is no session, or it has ended. */
+      401: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/problem+json': components['schemas']['Problem']
+        }
+      }
+      /** @description `FORBIDDEN`: The caller's role does not hold the permission. */
+      403: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/problem+json': components['schemas']['Problem']
+        }
+      }
+      /** @description `RATE_LIMITED`: Too many requests. `Retry-After` says when to try again. */
+      429: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/problem+json': components['schemas']['Problem']
+        }
+      }
+      /** @description `INTERNAL_ERROR`: Something went wrong on the server. */
+      500: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/problem+json': components['schemas']['Problem']
+        }
+      }
+      /**
+       * @description `DATABASE_NOT_CONFIGURED`: This deployment has no database yet.
+       *
+       *     `SERVICE_UNAVAILABLE`: The database cannot be reached.
+       *
+       *     `AUTH_NOT_CONFIGURED`: The selected auth provider is not wired.
+       */
+      503: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/problem+json': components['schemas']['Problem']
+        }
+      }
+    }
+  }
   listUsers: {
     parameters: {
       query?: never
@@ -6275,14 +6460,33 @@ export interface operations {
   }
   listKycReviewQueue: {
     parameters: {
-      query?: never
+      query?: {
+        /** @description Which applications: `in_review` (the default), one other state, or `all`. */
+        state?:
+          | 'draft'
+          | 'submitted'
+          | 'hosted_check'
+          | 'checking'
+          | 'needs_info'
+          | 'in_review'
+          | 'approved'
+          | 'rejected'
+          | 'expired'
+          | 'all'
+        /** @description One application, by its exact id. The state filter still applies. */
+        id?: string
+        /** @description The `nextCursor` of the page before, for the same filters. */
+        cursor?: string
+        /** @description Applications per page, 100 by default. */
+        limit?: number
+      }
       header?: never
       path?: never
       cookie?: never
     }
     requestBody?: never
     responses: {
-      /** @description The queue. */
+      /** @description One page of applications. */
       200: {
         headers: {
           [name: string]: unknown
@@ -6290,6 +6494,8 @@ export interface operations {
         content: {
           'application/json': {
             applications: components['schemas']['KycApplication'][]
+            /** @description Null on the last page. */
+            nextCursor: string | null
           }
         }
       }
@@ -6304,6 +6510,15 @@ export interface operations {
       }
       /** @description `FORBIDDEN`: The caller's role does not hold the permission. */
       403: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/problem+json': components['schemas']['Problem']
+        }
+      }
+      /** @description `VALIDATION_FAILED`: A field is missing or wrong. `errors` says which. */
+      422: {
         headers: {
           [name: string]: unknown
         }
@@ -6363,11 +6578,7 @@ export interface operations {
           [name: string]: unknown
         }
         content: {
-          'application/json': {
-            application: components['schemas']['KycApplication']
-            /** @description Every move, oldest first, with its reason code and who made it. */
-            timeline: components['schemas']['KycApplicationMove'][]
-          }
+          'application/json': components['schemas']['KycApplicationDetail']
         }
       }
       /** @description `UNAUTHENTICATED`: There is no session, or it has ended. */
@@ -6478,11 +6689,7 @@ export interface operations {
           [name: string]: unknown
         }
         content: {
-          'application/json': {
-            application: components['schemas']['KycApplication']
-            /** @description Every move, oldest first, with its reason code and who made it. */
-            timeline: components['schemas']['KycApplicationMove'][]
-          }
+          'application/json': components['schemas']['KycApplicationDetail']
         }
       }
       /**
@@ -6615,7 +6822,13 @@ export interface operations {
       query?: {
         /** @description Which holds: `open` (the default), `released`, `rejected`, or `decided` for both. */
         state?: 'open' | 'released' | 'rejected' | 'decided'
-        /** @description The `nextCursor` of the page before, for the same state. */
+        /** @description Only the holds opened for this reason, such as SCREENING_AMOUNT_LIMIT. Every reason when left out. */
+        reason?:
+          | 'SCREENING_AMOUNT_LIMIT'
+          | 'SCREENING_COUNTERPARTY_WATCHED'
+          | 'SCREENING_PROVIDER_REVIEW'
+          | 'SCREENING_CHECK_FAILED'
+        /** @description The `nextCursor` of the page before, for the same state and reason. */
         cursor?: string
         /** @description Holds per page, 25 by default. */
         limit?: number

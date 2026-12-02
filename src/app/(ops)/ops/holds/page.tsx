@@ -1,4 +1,4 @@
-import { Card, Typography } from '@acme/ui'
+import { Typography } from '@acme/ui'
 import { AreaNotice } from '~components/app/AreaNotice'
 import { HoldsQueue } from '~components/ops/holds/HoldsQueue'
 import { getMeta } from '~lib/metadata'
@@ -31,9 +31,7 @@ export default async function HoldsPage() {
             : 'Movements of money that a check flagged, and what was decided. Your role can read them and cannot decide them.'}
         </Typography>
       </div>
-      <Card padding="none" className="overflow-hidden">
-        <HoldsQueue />
-      </Card>
+      <HoldsQueue />
     </div>
   )
 }

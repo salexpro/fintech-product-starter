@@ -53,7 +53,7 @@ export function stuckConversions(now: Date): SQL {
 }
 
 /** The conversions the sweeper leaves for a person, counted. */
-async function countStuck(db: Executor, now: Date): Promise<number> {
+export async function countStuck(db: Executor, now: Date): Promise<number> {
   const [{ stuck }] = await db
     .select({ stuck: sql<number>`count(*)::int` })
     .from(conversions)

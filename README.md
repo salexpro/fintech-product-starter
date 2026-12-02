@@ -238,6 +238,10 @@ With dollars in, the other flows open up:
   it says what stops, asks why and for a code, and every console page
   says it is on until it is off again. `/ops/ledger` says whether the
   ledger balances, and `/ops/audit` shows the change you just made.
+- **Decide an identity review.** As Sam Patel, apply at
+  `/app/onboarding` and pick "Send to a reviewer" in the check. As Riley
+  Chen, `/ops` counts it, and `/ops/kyc` lists it. Approve, and Sam can
+  move money.
 
 ### Demo users
 

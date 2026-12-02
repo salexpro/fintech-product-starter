@@ -34,6 +34,7 @@ import {
   submitOnboardingContract,
 } from './onboarding'
 import { assignRolesContract, listUsersContract } from './ops'
+import { getOpsOverviewContract } from './ops-overview'
 import {
   getOpsTransferContract,
   listOpsTransfersContract,
@@ -94,6 +95,7 @@ export * from './ops'
 export * from './ops-transfers'
 export * from './ops-orders'
 export * from './ops-system'
+export * from './ops-overview'
 export * from './orders'
 export * from './step-up'
 export * from './system'
@@ -135,6 +137,7 @@ export const contracts: readonly RouteContract[] = [
   listDestinationsContract,
   addDestinationContract,
   removeDestinationContract,
+  getOpsOverviewContract,
   listUsersContract,
   assignRolesContract,
   listKycReviewQueueContract,

@@ -22,6 +22,7 @@ import { houseRuleLabel } from '~domain/compliance/rules'
 import { errorMessage, isApiError } from '~lib/api/errors'
 import { showsLoadError } from '~lib/api/polling'
 
+import { AuditTrail } from './AuditTrail'
 import { HoldActions } from './HoldActions'
 import {
   amountDisplayOf,
@@ -258,13 +259,17 @@ function HoldView({ hold }: { hold: Hold }) {
           <Timeline steps={hold.timeline} />
         </Section>
       </div>
+
+      {/* Only for the roles that read the audit log */}
+      {hold.auditTrail && <AuditTrail trail={hold.auditTrail} />}
     </div>
   )
 }
 
 /**
  * One hold, with what ops needs to decide it: the movement as it was
- * screened, the customer, what the check found and the moves so far.
+ * screened, the customer, what the check found and the moves so far,
+ * and its audit trail for the roles that read the audit log.
  * Release and Reject are under the decision, each closed with its
  * reason when the server would refuse it.
  */

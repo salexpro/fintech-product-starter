@@ -6,6 +6,7 @@ import { HOLD_GATE_REASONS } from '~domain/compliance/gate'
 import {
   HOLD_ACTIONS,
   HOLD_ERROR_CODES,
+  HOLD_REASONS,
   HOLD_REJECT_NOTES,
   HOLD_STATES,
 } from '~domain/compliance/holds'
@@ -20,6 +21,7 @@ import { API_ERROR_CODES } from '~lib/api/problem'
 import { defineContract, type RouteProblem } from '../contract'
 import {
   actionGateSchemas,
+  auditTrailSchema,
   decimalAmountSchema,
   expectedVersionSchema,
   staleRecordProblem,
@@ -124,6 +126,10 @@ export const holdSchema = z
       description: 'The moves of the hold, oldest first, in words for ops.',
     }),
     actions: holdActionsSchema,
+    auditTrail: auditTrailSchema.nullable().meta({
+      description:
+        "The hold's audit rows, oldest first. Null for a caller whose roles do not read the audit log.",
+    }),
   })
   .meta({ id: 'Hold', description: 'A hold, with what ops needs to decide.' })
 
@@ -160,7 +166,7 @@ export const listHoldsContract = defineContract({
   path: '/api/ops/v1/holds',
   summary: 'Screening holds, a page at a time',
   description:
-    'Open holds come oldest first, so the one that has waited longest is on top. Decided holds come newest decision first. Pass `nextCursor` back as `cursor` for the next page. A hold about your own customer account is never listed.',
+    'Open holds come oldest first, so the one that has waited longest is on top. Decided holds come newest decision first. A reason narrows the list to the holds opened for it. Pass `nextCursor` back as `cursor` for the next page. A hold about your own customer account is never listed.',
   tag: 'Ops',
   auth: 'session',
   permission: 'ops:holds:read',
@@ -174,8 +180,13 @@ export const listHoldsContract = defineContract({
         description:
           'Which holds: `open` (the default), `released`, `rejected`, or `decided` for both.',
       }),
+      reason: z.enum(HOLD_REASONS).optional().meta({
+        description:
+          'Only the holds opened for this reason, such as SCREENING_AMOUNT_LIMIT. Every reason when left out.',
+      }),
       cursor: z.string().min(1).max(200).optional().meta({
-        description: 'The `nextCursor` of the page before, for the same state.',
+        description:
+          'The `nextCursor` of the page before, for the same state and reason.',
       }),
       limit: pageLimit({ max: 100 }).meta({
         description: 'Holds per page, 25 by default.',
