@@ -382,6 +382,51 @@ describe('TransferDetail: what it shows', () => {
     ).toHaveTextContent('pays the customer twice')
   })
 
+  it('says in each confirm what the page warns of, for the way out it is about', async () => {
+    renderDetail({
+      ...parked,
+      payout: { payable: false, because: 'customer is restricted' },
+      park: { ...parked.park!, providerMayHave: true },
+    })
+
+    await userEvent.click(button(/^Carry on/))
+    const resume = await screen.findByRole('dialog')
+    expect(resume).toHaveTextContent(
+      /cannot be paid right now \(customer is restricted\)/
+    )
+    expect(resume).not.toHaveTextContent(/may have taken this payout/)
+    await userEvent.click(
+      within(resume).getByRole('button', { name: 'Cancel' })
+    )
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull())
+
+    await userEvent.click(button(/^Mark failed/))
+    const fail = await screen.findByRole('dialog')
+    expect(fail).toHaveTextContent(/may have taken this payout/)
+    expect(fail).toHaveTextContent('pays the customer twice')
+    expect(fail).not.toHaveTextContent(/cannot be paid right now/)
+  })
+
+  it('shows the facts the park recorded', () => {
+    renderDetail({
+      ...parked,
+      park: {
+        ...parked.park!,
+        attempts: 33,
+        checks: 40,
+        returnReason: 'RETURNED_BY_BANK',
+      },
+    })
+    const facts = screen
+      .getByRole('heading', { name: 'Why it was parked' })
+      .closest('section, [class*="card"], div')!.parentElement!
+    expect(facts).toHaveTextContent(/Tries of the hand-over\s*33/)
+    expect(facts).toHaveTextContent(/Status checks made\s*40/)
+    expect(facts).toHaveTextContent(
+      /Reason the bank gave\s*Sent back by the bank/
+    )
+  })
+
   it('names the journal kinds in words', () => {
     expect(journalKindWords('deposit.settled.reverted')).toBe(
       'Deposit settled, undone'

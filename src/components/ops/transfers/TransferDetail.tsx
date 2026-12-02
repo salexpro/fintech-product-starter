@@ -18,6 +18,7 @@ import {
   Timeline,
   Typography,
 } from '@acme/ui'
+import { transferReasonLabel } from '~domain/transfers/ops-gate'
 import { amountDisplayOf, formatTime } from '~components/ops/holds/holds-query'
 import { errorMessage, isApiError } from '~lib/api/errors'
 import { showsLoadError } from '~lib/api/polling'
@@ -91,12 +92,6 @@ function Facts({ transfer }: { transfer: OpsTransfer }) {
         label="State"
         value={TRANSFER_STATE_PILLS[transfer.state].label}
       />
-      {transfer.parkedFrom && (
-        <InfoRow
-          label="Parked from"
-          value={TRANSFER_STATE_PILLS[transfer.parkedFrom].label}
-        />
-      )}
       <InfoRow
         label={
           counterparty ? COUNTERPARTY_LABELS[counterparty.kind] : 'Account'
@@ -117,6 +112,52 @@ function Facts({ transfer }: { transfer: OpsTransfer }) {
         <InfoRow label="Ended" value={formatTime(transfer.completedAt)} />
       )}
       <InfoRow label="Transfer id" value={<Code>{transfer.id}</Code>} />
+    </InfoList>
+  )
+}
+
+/** Why and since when it is parked, with the facts the park recorded. */
+function Park({ park }: { park: NonNullable<OpsTransfer['park']> }) {
+  return (
+    <InfoList>
+      <InfoRow
+        label="Parked from"
+        value={TRANSFER_STATE_PILLS[park.from].label}
+      />
+      {park.at && <InfoRow label="Since" value={formatTime(park.at)} />}
+      <InfoRow label="Why" value={park.label} />
+      {park.attempts !== null && (
+        <InfoRow
+          label="Tries of the hand-over"
+          numeric
+          value={String(park.attempts)}
+        />
+      )}
+      {park.checks !== null && (
+        <InfoRow
+          label="Status checks made"
+          numeric
+          value={String(park.checks)}
+        />
+      )}
+      {park.returnReason && (
+        <InfoRow
+          label="Reason the bank gave"
+          value={transferReasonLabel(park.returnReason) ?? park.returnReason}
+        />
+      )}
+      {park.because && (
+        <InfoRow
+          label="The payout check said"
+          value={<Wrapping>{park.because}</Wrapping>}
+        />
+      )}
+      {park.providerMayHave !== null && (
+        <InfoRow
+          label="The provider may have it"
+          value={park.providerMayHave ? 'Yes' : 'No'}
+        />
+      )}
     </InfoList>
   )
 }
@@ -251,11 +292,6 @@ function TransferView({ transfer }: { transfer: OpsTransfer }) {
             <Typography tone="muted">{transfer.reasonLabel}.</Typography>
           )
         )}
-        {park?.because && (
-          <Typography variant="body-sm" tone="muted">
-            The payout check said: {park.because}.
-          </Typography>
-        )}
       </div>
 
       <Section title="Resolve">
@@ -263,6 +299,11 @@ function TransferView({ transfer }: { transfer: OpsTransfer }) {
       </Section>
 
       <div className="grid grid-cols-1 gap-6 md:grid-cols-2">
+        {park && (
+          <Section title="Why it was parked">
+            <Park park={park} />
+          </Section>
+        )}
         <Section title="The transfer">
           <Facts transfer={transfer} />
         </Section>
