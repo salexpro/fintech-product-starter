@@ -18,9 +18,16 @@ vi.mock('next/link', () => ({
   ),
 }))
 
-import TransfersPage from '~app/(ops)/ops/transfers/page'
-
 import { OpsPlaceholder } from './OpsPlaceholder'
+
+/**
+ * A page of the nav as it stands until its area lands. Each area
+ * replaces its real page, so the case below reads this one: a test
+ * pinned to a real page would break once that page is built.
+ */
+function PlaceholderPage() {
+  return <OpsPlaceholder title="Transfers" permission="ops:transfers:read" />
+}
 
 beforeEach(() => {
   access.permissions = ['ops:console:access']
@@ -57,7 +64,7 @@ describe('OpsPlaceholder', () => {
   it('is what each new path of the nav shows until its screen lands', async () => {
     access.permissions = ['ops:console:access', 'ops:transfers:read']
     // The page renders the placeholder, which reads the access itself
-    const page = TransfersPage()
+    const page = PlaceholderPage()
     render((await page.type(page.props))!)
     expect(
       screen.getByRole('heading', { level: 1, name: 'Transfers' })
