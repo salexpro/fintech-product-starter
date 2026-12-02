@@ -190,14 +190,38 @@ describe('OutboxSwitches: the emergency stop', () => {
 })
 
 describe('OutboxSwitches: the pause of one type', () => {
-  it('lists each handler with its state', () => {
-    renderSwitches([stop, { ...pause, on: true }])
+  it('lists each handler with its state, and names the type in each button', () => {
+    renderSwitches([
+      stop,
+      { ...pause, on: true },
+      {
+        ...pause,
+        key: 'outbox_handler_paused:order.poll',
+        eventType: 'order.poll',
+        label: 'order.poll',
+      },
+    ])
     const table = screen.getByRole('table')
-    expect(within(table).getByText('order.created')).toBeVisible()
     expect(within(table).getByText('Paused')).toBeVisible()
+    // Seen as Run again and Pause, heard with the type of the row
     expect(
-      within(table).getByRole('button', { name: 'Run again' })
+      within(table).getByRole('button', { name: 'Run again order.created' })
     ).toBeEnabled()
+    expect(
+      within(table).getByRole('button', { name: 'Pause order.poll' })
+    ).toBeEnabled()
+  })
+})
+
+describe('OutboxSwitches: the headings', () => {
+  it('puts each card under the Switches heading of the page', () => {
+    renderSwitches([stop, pause])
+    expect(
+      screen.getByRole('heading', { level: 3, name: 'Emergency stop' })
+    ).toBeVisible()
+    expect(
+      screen.getByRole('heading', { level: 3, name: 'Pause one type of event' })
+    ).toBeVisible()
   })
 })
 
