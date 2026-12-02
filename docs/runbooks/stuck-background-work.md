@@ -255,38 +255,46 @@ deadline.
 
 An order is also counted under `stuck` once it is two days old and
 still open, with or without a dead event: the broker should have said
-something final long before, so the sweeper stops asking. No operator
-can cancel an order in v0.4, because there is no staff screen for it.
-An engineer ends it with a script. It first asks the broker to cancel
-the order, under the cancel's key `order-cancel:<orderId>`, as
-`cancelOrderAtBroker` does, so a cancel the broker already took is not
-sent twice. Then it takes in the broker's answer with `applyBrokerOrder`
-(`src/server/orders/progress.ts`), which posts the fills that came
-first, releases what is left and ends the order. Taking in a report
-that still says the order is open ends nothing, so never skip the
-cancel.
+something final long before, so the sweeper stops asking. An admin
+ends it from the console: open `/ops/orders`, where the Stuck view
+lists the very orders the sweeper counts, open the order, and press
+**Cancel at the broker** with a code and a reason
+([docs/ops.md](../ops.md#orders)). The console asks the broker to
+cancel the order under the cancel's key, `order-cancel:<orderId>`, as
+`cancelAtBroker` (`src/server/orders/progress.ts`) does for every
+cancel, so a cancel the broker already took is not sent twice. Then it
+takes in the broker's answer with `applyBrokerOrder`, which posts the
+fills that came first, releases what is left and ends the order, and
+it writes an audit row with who asked and why. The order's page shows
+where it ended. When the answer to the cancel still says the order is
+open, the console asks the broker where it stands and takes that in.
+An order still open after that stays open: look again later, and press
+again once the broker has acted. The same cancel is sent.
+
+The console refuses an order the sweeper still asks about, and says
+how long that has left. An order a dead event holds back can be ended
+at any age, since the sweeper leaves it alone: end it at the broker,
+or requeue the event once its cause is fixed (step 3). A dead event
+requeued after the order ended finds it ended and does nothing.
+
+Without the console, as when the app cannot be reached, an engineer
+does the same with a script. It calls the same function, so it sends
+the same cancel under the same key, and it never skips the cancel.
 
 ```ts
 // end-order.ts, next to the other scripts. Not committed.
 import './load-env'
 
 import { closeDb, getDb, withTx } from '~server/db/client'
-import { applyBrokerOrder } from '~server/orders/progress'
+import { cancelAtBroker } from '~server/orders/progress'
 import { lockOrder } from '~server/orders/store'
-import { brokerProvider } from '~server/providers/broker'
-import { providerKey } from '~server/providers/key'
 
 async function main() {
   try {
     await withTx(getDb(), async (tx) => {
       const order = await lockOrder(tx, '<order id>')
-      if (!order?.providerRef) throw new Error('No such order at the broker.')
-      const report = await brokerProvider.get().cancelOrder({
-        ref: order.providerRef,
-        key: providerKey('order-cancel', order.id),
-        now: new Date(),
-      })
-      await applyBrokerOrder(tx, order, report)
+      if (!order) throw new Error('There is no such order.')
+      await cancelAtBroker(tx, order)
     })
     console.log('Done. Read the order to see where it ended.')
   } finally {
@@ -304,6 +312,9 @@ main().catch((error) => {
 pnpm exec tsx --conditions=react-server scripts/end-order.ts
 ```
 
+The script writes no audit row of its own, so note in the incident
+who ran it and why.
+
 An order left `created` behind a dead `order.created` event is not
 counted: no sweeper looks at an order before the broker has it, and
 its money stays locked. The dead event shows in the counts of the run
@@ -315,10 +326,20 @@ not counted either, for the same reason. Requeue it as above, and the
 conversion goes on from where it stopped. A conversion that is
 `submitted` is counted under `stuck` when its poll is held back by a
 dead event, and once it has been polled for a day, when polling stops.
-Ask the issuer where it stands, then fix the cause and set the
-conversion's `polling_since` back to now so that polling takes it up
-again, or have an engineer end it. Leave `created_at` alone: it is the
-date the customer sees, and it orders their list.
+For a dead event, requeue it as above. For a day of polling that ran
+out, ask the issuer where it stands and fix the cause. Then an admin
+opens `/ops/conversions`, where the Stuck view lists the very
+conversions the sweeper counts, opens the conversion, and presses
+**Poll again** with a reason ([docs/ops.md](../ops.md#conversions)).
+That sets `polling_since` to now and queues the first poll, so the next
+run asks the issuer, and polling goes on for up to a day. It writes an
+audit row with who and why. It leaves `created_at` alone: that is the
+date the customer sees, and it orders their list. If the issuer will
+never answer, have an engineer end it.
+
+Without the console, the same by hand. The sweeper then queues the
+poll on its next run, so the issuer is asked on the run after that. No
+audit row is written, so note in the incident who did it and why.
 
 ```sql
 -- Poll a conversion again, from now, for up to a day

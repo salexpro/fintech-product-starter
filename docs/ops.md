@@ -280,3 +280,106 @@ goes to the provider. When the park says the provider may have taken the
 payout, the page says to ask the provider first. Each warning is said
 again in the confirm of the way out it is about. The runbook has the
 steps: [A parked transfer](runbooks/stuck-background-work.md#a-parked-transfer).
+
+## Orders
+
+`/ops/orders` lists the share orders of every customer, read with
+`ops:orders:read`. It has two views:
+
+- **Stuck**, the default, oldest first: the orders the sweeper leaves
+  for a person, by the very condition it counts them with
+  (`stuckOrders` in `src/server/orders/sweeper.ts`). That is an order
+  the broker holds two days after it was placed
+  (`ORDER_POLLING_MAX_AGE_MS`), shown as "Polling ended", and an order
+  past its end that an unfinished event holds back, shown as "Held back
+  by an event".
+- **All**, newest first.
+
+The filters, the view and the page are in the URL: state, side, share,
+and an exact order id or customer id. Each row opens the order, with
+its customer, fills and moves in words for ops. The journals of the
+order and of each fill go only to a role that reads the ledger, its
+outbox events only to one that reads the outbox, and its audit trail
+only to one that reads the audit log.
+
+A member of staff can be a customer too. Their own orders and
+conversions do not exist to them in the console: they are left out of
+every list, and the page and the actions of one answer 404, as for an
+id that names nothing, before anything else is said about it.
+
+**Cancel at the broker** is for an order the broker holds that the
+sweeper has stopped asking about: two days after it was placed, or at
+any age once a dead event holds it back, since the sweeper leaves such
+an order alone and the cancel needs no event. A dead event that is
+requeued later finds the order ended and does nothing. It needs `ops:orders:resolve`, a
+fresh code for `ops:order:resolve` (single use), and a note from a
+fixed list (`ORDER_CANCEL_NOTES`). The request asks the broker to
+cancel under `order-cancel:<orderId>` and takes in its answer, with
+`cancelAtBroker`, the function the customer's cancel and the end of a
+market order use. So a cancel the broker already took is the same
+cancel, a fill that came first stands and the order ends filled, and
+what is left of the lock goes back to the customer. The broker is asked
+in the request, under the order's lock: a dead event may hold the
+order's later events back, so an event appended now would never run.
+
+| Gate reason                   | Answer          | When                                               |
+| ----------------------------- | --------------- | -------------------------------------------------- |
+| `ORDER_NOT_OPEN`              | 409             | The order filled, was cancelled, rejected, expired |
+| `ORDER_NOT_AT_BROKER`         | 409             | It is still `created`: requeue its first event     |
+| `ORDER_STILL_POLLED`          | 409             | The sweeper still asks. The message says how long  |
+| `ORDER_RESOLVE_NOT_PERMITTED` | 403 `FORBIDDEN` | The role cannot end orders                         |
+| `ORDER_OWN_CUSTOMER`          | 404 first       | The order is on the person's own account           |
+
+An answer to the cancel that is not final can be what the broker said
+to an earlier cancel under the same key, so the request then asks the
+broker where the order stands, with `getOrder`, and takes that in too.
+An order the broker still holds stays open, and its page says to look
+again later.
+
+A call to the broker can fail: `ORDER_BROKER_UNAVAILABLE` (503) when it
+did not answer, its deadline included, and sending again is safe, and
+`ORDER_BROKER_REFUSED` (502) when it refused for good. Nothing is
+changed here in either case. A failure to take the answer in is not
+the broker's, and answers as any failure of the app does. The audit row of the action is
+`orders.order.broker_cancel_sent`, at high severity, with the note. The
+move and its own audit row are the ones any answer of the broker
+makes. The customer sees the order cancelled, with no reason and no
+word of who asked.
+
+## Conversions
+
+`/ops/conversions` lists the conversions of every customer, read with
+`ops:orders:read` as well. Its stuck view has the conversions the
+sweeper leaves for a person (`stuckConversions` in
+`src/server/conversions/sweeper.ts`): submitted and polled for a day
+from `polling_since` (`CONVERSION_POLLING_MAX_AGE_MS`), or held back by
+a dead event. The filters are state, direction, and an exact
+conversion id or customer id.
+
+**Poll again** is for a submitted conversion past its day of polling,
+once the cause is fixed. It needs `ops:orders:resolve` and a note from
+a fixed list (`CONVERSION_POLL_NOTES`), and no code: it moves no money.
+It sets `polling_since` to now and queues the first poll itself, keyed
+by the next attempt, so the next run of background work asks the
+issuer, and the sweeper goes on for up to a day. `created_at`, the date
+the customer sees, is left alone.
+
+| Gate reason                        | Answer          | When                                                    |
+| ---------------------------------- | --------------- | ------------------------------------------------------- |
+| `CONVERSION_NOT_SUBMITTED`         | 409             | It is locked, confirmed or failed                       |
+| `CONVERSION_HELD_BACK`             | 409             | An event of it is dead: requeue it from the outbox      |
+| `CONVERSION_CHECK_RUNNING`         | 409             | An event of it is still being tried: wait for it to end |
+| `CONVERSION_STILL_POLLED`          | 409             | The sweeper still asks. The message says how long       |
+| `CONVERSION_RESOLVE_NOT_PERMITTED` | 403 `FORBIDDEN` | The role cannot act on conversions                      |
+| `CONVERSION_OWN_CUSTOMER`          | 404 first       | The conversion is on the person's own account           |
+
+The outbox handles the events of a conversion one at a time, so a
+poll queued behind a dead event would never run, and one queued behind
+an event still being tried would run right after it. The gate reads
+the conversion's events under its lock, with the sweeper's own
+condition (`noUnfinishedEvent`). A conversion held back by a dead
+event is shown as "Held back by an event", also once it is past its
+day of polling.
+
+Its audit row is `conversions.conversion.polling_restarted`, at high
+severity, with the note.

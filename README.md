@@ -228,6 +228,11 @@ With dollars in, the other flows open up:
 - **Decide a hold.** As Riley Chen, `/ops/holds` lists what is held.
   Release asks for a code first and the send goes out. Reject, with a
   reason from the list, and the money comes back to Jordan.
+- **Read orders and conversions in ops.** `/ops/orders` and
+  `/ops/conversions` list Jordan's orders and conversions, with their
+  fills, journals and events. Their Stuck view is what the sweepers left
+  for a person, and is empty until a broker or issuer stays silent for
+  days. [docs/ops.md](docs/ops.md#orders)
 
 ### Demo users
 
