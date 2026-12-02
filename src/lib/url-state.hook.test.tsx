@@ -1,4 +1,4 @@
-import { act, renderHook } from '@testing-library/react'
+import { act, renderHook, waitFor } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { z } from 'zod'
 
@@ -69,6 +69,42 @@ describe('useUrlState', () => {
 
     act(() => fakeBrowser.forward())
     expect(result.current.values.state).toBe('failed')
+  })
+
+  it('adds one entry for the same change made twice before the screen moves on', async () => {
+    // Tabs choose on the press and again on the focus that follows. The
+    // router shows the URL a moment later, so the second call still
+    // sees the screen as it was before the first
+    fakeBrowser.reset('/ops/transfers', '', { defer: true })
+    const { result } = renderHook(() => useUrlState(filters))
+
+    act(() => {
+      result.current.set({ state: 'failed' })
+      result.current.set({ state: 'failed' })
+    })
+    await waitFor(() => expect(result.current.values.state).toBe('failed'))
+
+    expect(fakeBrowser.length).toBe(2)
+    act(() => fakeBrowser.back())
+    expect(result.current.values.state).toBe('parked')
+  })
+
+  it('keeps both of two changes made before the screen moves on', async () => {
+    fakeBrowser.reset('/ops/transfers', '', { defer: true })
+    const { result } = renderHook(() => useUrlState(filters))
+
+    act(() => {
+      result.current.set({ state: 'all' })
+      result.current.set({ reference: 'ref-4' })
+    })
+
+    await waitFor(() =>
+      expect(result.current.values).toEqual({
+        state: 'all',
+        reference: 'ref-4',
+      })
+    )
+    expect(fakeBrowser.search).toBe('state=all&reference=ref-4')
   })
 
   it('adds no entry for a change that changes nothing', () => {

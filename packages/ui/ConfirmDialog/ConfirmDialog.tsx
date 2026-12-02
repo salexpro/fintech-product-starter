@@ -31,6 +31,13 @@ export interface ConfirmDialogProps {
    */
   onConfirm: () => void | Promise<void>
   errorMessage?: ReactNode
+  /**
+   * Runs once the dialog has gone, before focus goes back to what had
+   * it when the dialog opened. A dialog that animates out goes a moment
+   * after it closes, so this is the point where its focus work is done.
+   * Call `event.preventDefault()` to send focus elsewhere yourself.
+   */
+  onCloseAutoFocus?: (event: Event) => void
 }
 
 /**
@@ -48,6 +55,7 @@ export function ConfirmDialog({
   tone = 'default',
   onConfirm,
   errorMessage = 'That did not go through. Try again.',
+  onCloseAutoFocus,
 }: ConfirmDialogProps) {
   const [pending, setPending] = useState(false)
   const [failed, setFailed] = useState(false)
@@ -77,6 +85,7 @@ export function ConfirmDialog({
         size="sm"
         showClose={!pending}
         onInteractOutside={(event) => pending && event.preventDefault()}
+        onCloseAutoFocus={onCloseAutoFocus}
       >
         <DialogHeader>
           <DialogTitle>{title}</DialogTitle>
