@@ -45,6 +45,7 @@ import type {
 import { decodeCursor, encodeCursor } from '~server/http/cursor'
 import { ApiProblem } from '~server/http/problem'
 import { auditTrail } from '~server/ops/audit-trail'
+import { notOwnedBy } from '~server/ops/own-records'
 import { postingsFor } from '~server/ops/postings'
 import { timelineOf, type StateTransition } from '~server/transitions/record'
 import { toTimeline } from '~server/transitions/timeline'
@@ -77,13 +78,6 @@ export const OPS_TRANSFER_PAGE_SIZE = 25
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
 
-/** True for a transfer of someone other than this user. */
-const aboutSomeoneElse = (viewerId: string) =>
-  sql`NOT EXISTS (
-    SELECT 1 FROM ${customers}
-     WHERE ${customers.id} = ${transfers.customerId}
-       AND ${customers.userId} = ${viewerId})`
-
 /** A transfer by its id, or null when there is none this user may see. */
 export async function findOpsTransfer(
   db: Executor,
@@ -93,7 +87,12 @@ export async function findOpsTransfer(
   const [row] = await db
     .select()
     .from(transfers)
-    .where(and(eq(transfers.id, transferId), aboutSomeoneElse(viewerId)))
+    .where(
+      and(
+        eq(transfers.id, transferId),
+        notOwnedBy(viewerId, transfers.customerId)
+      )
+    )
   return row ?? null
 }
 
@@ -199,7 +198,7 @@ export async function listOpsTransfers(
   // Every row of the parked queue has a park time (transfers_parked_at_check)
   const sortAt = parkedFirst ? t.parkedAt : t.createdAt
 
-  const conditions: SQL[] = [aboutSomeoneElse(input.viewerId)]
+  const conditions: SQL[] = [notOwnedBy(input.viewerId, transfers.customerId)]
   if (filters.state) conditions.push(eq(t.state, filters.state))
   if (filters.kind) conditions.push(eq(t.kind, filters.kind))
   if (filters.customerId) conditions.push(eq(t.customerId, filters.customerId))
