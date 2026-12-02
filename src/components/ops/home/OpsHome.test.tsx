@@ -116,13 +116,18 @@ describe('OpsHome: the emergency stop', () => {
     ).toBeVisible()
   })
 
-  it('warns while it is on, with a link to the outbox for those who read it', () => {
+  it('says it is on as a status, with a link to the outbox for those who read it', () => {
     renderHome({
       ...everything,
       emergencyStop: { on: true, changedAt: '2026-03-02T11:00:00.000Z' },
     })
-    expect(screen.getByText('The emergency stop is on')).toBeVisible()
-    expect(screen.getByText(/no sweeper runs/)).toBeVisible()
+    expect(
+      screen.getByText(
+        /^The emergency stop is on since .+\. Background work waits/
+      )
+    ).toBeVisible()
+    // The layout's banner is the warning: the home does not say it twice
+    expect(screen.queryByRole('alert')).toBeNull()
     expect(
       screen.getAllByRole('link', { name: 'Open the outbox' })
     ).toHaveLength(2)
@@ -135,7 +140,7 @@ describe('OpsHome: the emergency stop', () => {
     }
     delete withoutOutbox.outbox
     renderHome(withoutOutbox)
-    expect(screen.getByText('The emergency stop is on')).toBeVisible()
+    expect(screen.getByText(/^The emergency stop is on\./)).toBeVisible()
     expect(screen.queryByRole('link', { name: 'Open the outbox' })).toBeNull()
   })
 })
