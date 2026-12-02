@@ -7,6 +7,7 @@ import { MARKET_ERROR_CODES } from '~domain/market/quote'
 import { ONBOARDING_ERROR_CODES } from '~domain/onboarding/errors'
 import { ORDER_ERROR_CODES } from '~domain/orders/order'
 import { STEP_UP_ERROR_CODES } from '~domain/step-up/policy'
+import { TRANSFER_OPS_ERROR_CODES } from '~domain/transfers/ops-gate'
 import { TRANSFER_ERROR_CODES } from '~domain/transfers/transfer'
 
 /**
@@ -65,6 +66,7 @@ export const PROBLEM_CODES = [
   ...Object.values(MARKET_ERROR_CODES),
   ...Object.values(CONVERSION_ERROR_CODES),
   ...Object.values(TRANSFER_ERROR_CODES),
+  ...Object.values(TRANSFER_OPS_ERROR_CODES),
 ] as const
 export type ProblemCode = (typeof PROBLEM_CODES)[number]
 

@@ -5115,6 +5115,482 @@
         }
       }
     },
+    "/api/ops/v1/transfers": {
+      "get": {
+        "operationId": "listOpsTransfers",
+        "summary": "Deposits and withdrawals, a page at a time",
+        "description": "Parked transfers (`state=parked`) come by when each was last parked, so the one that has waited longest is on top. Every other list comes newest first. Pass `nextCursor` back as `cursor` for the next page, with the same filters. A transfer of your own customer account is never listed.",
+        "tags": ["Ops"],
+        "security": [
+          {
+            "session": []
+          }
+        ],
+        "x-permission": "ops:transfers:read",
+        "x-rate-limit": {
+          "limit": 120,
+          "windowSeconds": 60
+        },
+        "parameters": [
+          {
+            "in": "query",
+            "name": "state",
+            "schema": {
+              "description": "One state, such as `parked`. Every state when left out.",
+              "$ref": "#/components/schemas/OpsTransferState"
+            },
+            "description": "One state, such as `parked`. Every state when left out."
+          },
+          {
+            "in": "query",
+            "name": "kind",
+            "schema": {
+              "description": "`deposit` or `withdrawal`. Both when left out.",
+              "type": "string",
+              "enum": ["deposit", "withdrawal"]
+            },
+            "description": "`deposit` or `withdrawal`. Both when left out."
+          },
+          {
+            "in": "query",
+            "name": "customerId",
+            "schema": {
+              "description": "The transfers of one customer.",
+              "type": "string",
+              "format": "uuid",
+              "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+            },
+            "description": "The transfers of one customer."
+          },
+          {
+            "in": "query",
+            "name": "search",
+            "schema": {
+              "description": "An exact transfer id, or the provider's reference for a transfer.",
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 100,
+              "pattern": "^[A-Za-z0-9_:.-]+$"
+            },
+            "description": "An exact transfer id, or the provider's reference for a transfer."
+          },
+          {
+            "in": "query",
+            "name": "cursor",
+            "schema": {
+              "description": "The `nextCursor` of the page before.",
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 200
+            },
+            "description": "The `nextCursor` of the page before."
+          },
+          {
+            "in": "query",
+            "name": "limit",
+            "schema": {
+              "description": "Transfers per page, 25 by default.",
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 100
+            },
+            "description": "Transfers per page, 25 by default."
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "One page of transfers.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "transfers": {
+                      "type": "array",
+                      "items": {
+                        "$ref": "#/components/schemas/OpsTransferSummary"
+                      }
+                    },
+                    "nextCursor": {
+                      "description": "Null on the last page.",
+                      "type": ["string", "null"]
+                    }
+                  },
+                  "required": ["transfers", "nextCursor"],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "`UNAUTHENTICATED`: There is no session, or it has ended.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "`FORBIDDEN`: The caller's role does not hold the permission.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "`VALIDATION_FAILED`: A field is missing or wrong. `errors` says which.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "`RATE_LIMITED`: Too many requests. `Retry-After` says when to try again.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "`INTERNAL_ERROR`: Something went wrong on the server.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "`DATABASE_NOT_CONFIGURED`: This deployment has no database yet.\n\n`SERVICE_UNAVAILABLE`: The database cannot be reached.\n\n`AUTH_NOT_CONFIGURED`: The selected auth provider is not wired.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/ops/v1/transfers/{transferId}": {
+      "get": {
+        "operationId": "getOpsTransfer",
+        "summary": "One transfer, for ops",
+        "description": "The facts, the customer, why it was parked, the moves, the journals, the audit rows, the outbox events and, for each way out of `parked`, whether the caller may take it now. A transfer of your own customer account answers 404, as one that does not exist.",
+        "tags": ["Ops"],
+        "security": [
+          {
+            "session": []
+          }
+        ],
+        "x-permission": "ops:transfers:read",
+        "x-rate-limit": {
+          "limit": 120,
+          "windowSeconds": 60
+        },
+        "parameters": [
+          {
+            "in": "path",
+            "name": "transferId",
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$",
+              "description": "The id of the transfer."
+            },
+            "required": true,
+            "description": "The id of the transfer."
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The transfer.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OpsTransfer"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "`UNAUTHENTICATED`: There is no session, or it has ended.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "`FORBIDDEN`: The caller's role does not hold the permission.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "`NOT_FOUND`: There is no transfer with this id, or it is about your own customer account.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "`VALIDATION_FAILED`: A field is missing or wrong. `errors` says which.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "`RATE_LIMITED`: Too many requests. `Retry-After` says when to try again.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "`INTERNAL_ERROR`: Something went wrong on the server.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "`DATABASE_NOT_CONFIGURED`: This deployment has no database yet.\n\n`SERVICE_UNAVAILABLE`: The database cannot be reached.\n\n`AUTH_NOT_CONFIGURED`: The selected auth provider is not wired.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/ops/v1/transfers/{transferId}/resolve": {
+      "post": {
+        "operationId": "resolveTransfer",
+        "summary": "Resolve a parked transfer",
+        "description": "Sends a parked transfer back to the state it was parked from, to carry on, or on to an end: `settled` posts the settlement, `failed` and `returned` undo what was posted. Send one of its `exits` as `to`, why as a note from the fixed list, and the `version` you looked at as `expectedVersion`. Needs a fresh step-up for each one, and is refused for a transfer of your own customer account.",
+        "tags": ["Ops"],
+        "security": [
+          {
+            "session": []
+          }
+        ],
+        "x-permission": "ops:transfers:resolve",
+        "x-step-up": "ops:transfer:resolve",
+        "x-idempotent": true,
+        "x-rate-limit": {
+          "limit": 30,
+          "windowSeconds": 60
+        },
+        "parameters": [
+          {
+            "in": "path",
+            "name": "transferId",
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$",
+              "description": "The id of the transfer."
+            },
+            "required": true,
+            "description": "The id of the transfer."
+          },
+          {
+            "in": "header",
+            "name": "Idempotency-Key",
+            "schema": {
+              "type": "string",
+              "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[47][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$",
+              "description": "A version 4 or version 7 UUID made by the client for this request. Sending the same request again with the same key returns the first result instead of running the work twice."
+            },
+            "required": true,
+            "description": "A version 4 or version 7 UUID made by the client for this request. Sending the same request again with the same key returns the first result instead of running the work twice."
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "to": {
+                    "$ref": "#/components/schemas/TransferExit"
+                  },
+                  "note": {
+                    "$ref": "#/components/schemas/TransferResolveNote"
+                  },
+                  "expectedVersion": {
+                    "type": "integer",
+                    "minimum": 1,
+                    "maximum": 9007199254740991,
+                    "description": "The `version` the record had when it was loaded. If it has changed since, the request is refused with STALE_RECORD and nothing is changed."
+                  }
+                },
+                "required": ["to", "note", "expectedVersion"]
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "The transfer, resolved.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OpsTransfer"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "`INVALID_JSON`: The body is not valid JSON.\n\n`IDEMPOTENCY_KEY_REQUIRED`: The Idempotency-Key header is missing.\n\n`IDEMPOTENCY_KEY_INVALID`: The Idempotency-Key is not a version 4 or 7 UUID.\n\n`STEP_UP_NOT_SUPPORTED`: The credential cannot show a prompt, so it can never verify.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "`UNAUTHENTICATED`: There is no session, or it has ended.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "`CROSS_SITE_REQUEST`: A browser sent this write from another site.\n\n`FORBIDDEN`: The caller's role does not hold the permission.\n\n`STEP_UP_REQUIRED`: There is no usable step-up grant. Verify for `scope`, then send the request again with the same key.\n\n`TRANSFER_OWN_CUSTOMER`: The transfer is about the caller's own customer account. Someone else has to resolve it.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "`NOT_FOUND`: There is no transfer with this id, or it is about your own customer account.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "`IDEMPOTENCY_CONFLICT`: The key was used before: for a different request, or for one whose answer is no longer kept. Use a new key.\n\n`IDEMPOTENCY_IN_PROGRESS`: The first request with this key is still running.\n\n`STALE_RECORD`: The record changed since it was loaded. Nothing was changed. Load it again and decide again.\n\n`TRANSFER_NOT_PARKED`: The transfer is not parked. Background work moves it, or it has ended.\n\n`TRANSFER_EXIT_NOT_ALLOWED`: The transfer cannot go to that state from the one it was parked at. Its `exits` list the ones it can.\n\n`INSUFFICIENT_FUNDS`: Undoing the transfer would take back money the customer no longer has, as with a late return of a deposit they spent. Nothing was changed.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "413": {
+            "description": "`PAYLOAD_TOO_LARGE`: The body is larger than 64 KiB.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "415": {
+            "description": "`UNSUPPORTED_MEDIA_TYPE`: The body is not application/json.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "`VALIDATION_FAILED`: A field is missing or wrong. `errors` says which.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "`RATE_LIMITED`: Too many requests. `Retry-After` says when to try again.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "`INTERNAL_ERROR`: Something went wrong on the server.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "`STEP_UP_UNAVAILABLE`: The grant could not be checked. Nothing was changed.\n\n`DATABASE_NOT_CONFIGURED`: This deployment has no database yet.\n\n`SERVICE_UNAVAILABLE`: The database cannot be reached.\n\n`AUTH_NOT_CONFIGURED`: The selected auth provider is not wired.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/cron/tick": {
       "post": {
         "operationId": "runCronTick",
@@ -5582,6 +6058,47 @@
         ],
         "description": "Why a person rejected a hold, from a fixed list."
       },
+      "OpsTransferState": {
+        "type": "string",
+        "enum": [
+          "created",
+          "submitted",
+          "pending",
+          "settled",
+          "returned",
+          "failed",
+          "parked",
+          "held",
+          "submitting",
+          "rejected"
+        ],
+        "description": "The product's own state of a transfer, as staff read it. `parked` waits for a person. A customer is shown a shorter list."
+      },
+      "TransferExit": {
+        "type": "string",
+        "enum": [
+          "created",
+          "submitting",
+          "submitted",
+          "pending",
+          "settled",
+          "returned",
+          "failed"
+        ],
+        "description": "A state a parked transfer can be sent to: back to the one it was parked from, or on to an end. Which ones a transfer allows depends on its kind and that state."
+      },
+      "TransferResolveNote": {
+        "type": "string",
+        "enum": [
+          "CONFIRMED_WITH_BANK",
+          "CONFIRMED_WITH_PROVIDER",
+          "PROVIDER_WORKING_AGAIN",
+          "CUSTOMER_PAYABLE_AGAIN",
+          "CUSTOMER_REQUEST",
+          "DUPLICATE"
+        ],
+        "description": "Why a person resolved a parked transfer, from a fixed list."
+      },
       "Problem": {
         "type": "object",
         "properties": {
@@ -5650,7 +6167,10 @@
               "CONVERSION_INSUFFICIENT_FUNDS",
               "INSUFFICIENT_FUNDS",
               "DESTINATION_COOLING_OFF",
-              "DESTINATION_EXISTS"
+              "DESTINATION_EXISTS",
+              "TRANSFER_NOT_PARKED",
+              "TRANSFER_EXIT_NOT_ALLOWED",
+              "TRANSFER_OWN_CUSTOMER"
             ],
             "description": "Stable and machine readable. Branch on this."
           },
@@ -7296,6 +7816,916 @@
           }
         ],
         "description": "Whether the caller may take one action on the hold now, and if not, why. The server asks the same rules when the action is sent.",
+        "type": "object"
+      },
+      "OpsTransferSummary": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid",
+            "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+          },
+          "kind": {
+            "type": "string",
+            "enum": ["deposit", "withdrawal"]
+          },
+          "rail": {
+            "type": "string",
+            "enum": ["bank", "chain"]
+          },
+          "state": {
+            "$ref": "#/components/schemas/OpsTransferState"
+          },
+          "parkedFrom": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/OpsTransferState"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The state a parked transfer was parked from. Null while it is not parked."
+          },
+          "reason": {
+            "description": "Why it left the normal path, as a code such as PROVIDER_RETRIES_EXHAUSTED. Null on the normal path.",
+            "type": ["string", "null"]
+          },
+          "reasonLabel": {
+            "description": "The reason in a few words, when there are words for it.",
+            "type": ["string", "null"]
+          },
+          "customerId": {
+            "type": "string",
+            "format": "uuid",
+            "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+          },
+          "asset": {
+            "type": "string",
+            "description": "USD or ACUSD."
+          },
+          "amount": {
+            "$ref": "#/components/schemas/Amount"
+          },
+          "providerReference": {
+            "description": "The provider's own id for the transfer, once it has taken it.",
+            "type": ["string", "null"]
+          },
+          "createdAt": {
+            "type": "string",
+            "format": "date-time",
+            "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z))$"
+          },
+          "parkedAt": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time",
+                "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z))$"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "When a parked transfer was last parked: how long it has waited. Null otherwise."
+          },
+          "version": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 9007199254740991,
+            "description": "Goes up by one every time the record changes. Send it back as `expectedVersion` when you act on the record."
+          }
+        },
+        "required": [
+          "id",
+          "kind",
+          "rail",
+          "state",
+          "parkedFrom",
+          "reason",
+          "reasonLabel",
+          "customerId",
+          "asset",
+          "amount",
+          "providerReference",
+          "createdAt",
+          "parkedAt",
+          "version"
+        ],
+        "additionalProperties": false,
+        "description": "A transfer, as the list of the ops console shows it."
+      },
+      "OpsTransfer": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid",
+            "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+          },
+          "kind": {
+            "type": "string",
+            "enum": ["deposit", "withdrawal"]
+          },
+          "rail": {
+            "type": "string",
+            "enum": ["bank", "chain"]
+          },
+          "state": {
+            "$ref": "#/components/schemas/OpsTransferState"
+          },
+          "parkedFrom": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/OpsTransferState"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The state a parked transfer was parked from. Null while it is not parked."
+          },
+          "reason": {
+            "description": "Why it left the normal path, as a code such as PROVIDER_RETRIES_EXHAUSTED. Null on the normal path.",
+            "type": ["string", "null"]
+          },
+          "reasonLabel": {
+            "description": "The reason in a few words, when there are words for it.",
+            "type": ["string", "null"]
+          },
+          "customerId": {
+            "type": "string",
+            "format": "uuid",
+            "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+          },
+          "asset": {
+            "type": "string",
+            "description": "USD or ACUSD."
+          },
+          "amount": {
+            "$ref": "#/components/schemas/Amount"
+          },
+          "providerReference": {
+            "description": "The provider's own id for the transfer, once it has taken it.",
+            "type": ["string", "null"]
+          },
+          "createdAt": {
+            "type": "string",
+            "format": "date-time",
+            "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z))$"
+          },
+          "parkedAt": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time",
+                "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z))$"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "When a parked transfer was last parked: how long it has waited. Null otherwise."
+          },
+          "version": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 9007199254740991,
+            "description": "Goes up by one every time the record changes. Send it back as `expectedVersion` when you act on the record."
+          },
+          "providerKey": {
+            "type": "string",
+            "description": "The idempotency key the platform hands the transfer to its provider under, such as `payout:<id>`. Ask the provider by it."
+          },
+          "attempt": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 9007199254740991,
+            "description": "How often the provider was asked where it stands, since it was created or last resumed."
+          },
+          "resumes": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 9007199254740991,
+            "description": "How often a person sent it back from `parked`."
+          },
+          "nextAttemptAt": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time",
+                "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z))$"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "When the provider is asked next. Null while nothing waits."
+          },
+          "completedAt": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time",
+                "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z))$"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "settledAt": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time",
+                "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z))$"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "counterparty": {
+            "anyOf": [
+              {
+                "type": "object",
+                "properties": {
+                  "kind": {
+                    "type": "string",
+                    "enum": ["bank_account", "chain_address"]
+                  },
+                  "label": {
+                    "type": "string"
+                  },
+                  "reference": {
+                    "type": "string",
+                    "description": "Masked: enough to recognise it, never all of it."
+                  }
+                },
+                "required": ["kind", "label", "reference"],
+                "additionalProperties": false
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The bank account it comes from or goes to, or the address it goes to."
+          },
+          "customer": {
+            "type": "object",
+            "properties": {
+              "id": {
+                "type": "string",
+                "format": "uuid",
+                "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+              },
+              "userId": {
+                "type": "string"
+              },
+              "name": {
+                "type": ["string", "null"]
+              },
+              "email": {
+                "type": ["string", "null"]
+              },
+              "status": {
+                "type": "string",
+                "enum": ["active", "restricted", "closed"]
+              },
+              "verified": {
+                "type": "boolean"
+              }
+            },
+            "required": ["id", "userId", "name", "email", "status", "verified"],
+            "additionalProperties": false
+          },
+          "park": {
+            "anyOf": [
+              {
+                "type": "object",
+                "properties": {
+                  "from": {
+                    "$ref": "#/components/schemas/OpsTransferState"
+                  },
+                  "reason": {
+                    "type": ["string", "null"]
+                  },
+                  "label": {
+                    "type": "string"
+                  },
+                  "meaning": {
+                    "type": "string"
+                  },
+                  "at": {
+                    "anyOf": [
+                      {
+                        "type": "string",
+                        "format": "date-time",
+                        "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z))$"
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  },
+                  "providerMayHave": {
+                    "description": "True when the provider may have taken a payout before it was parked. Ask the provider under `providerKey` before ending it.",
+                    "type": ["boolean", "null"]
+                  },
+                  "attempts": {
+                    "anyOf": [
+                      {
+                        "type": "integer",
+                        "minimum": -9007199254740991,
+                        "maximum": 9007199254740991
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ],
+                    "description": "The tries of the hand-over, when that was the cause."
+                  },
+                  "checks": {
+                    "anyOf": [
+                      {
+                        "type": "integer",
+                        "minimum": -9007199254740991,
+                        "maximum": 9007199254740991
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ],
+                    "description": "The status checks made, when that was the cause."
+                  },
+                  "because": {
+                    "description": "Why the customer could not be paid, in words.",
+                    "type": ["string", "null"]
+                  },
+                  "returnReason": {
+                    "description": "The reason the bank gave for a late return.",
+                    "type": ["string", "null"]
+                  }
+                },
+                "required": [
+                  "from",
+                  "reason",
+                  "label",
+                  "meaning",
+                  "at",
+                  "providerMayHave",
+                  "attempts",
+                  "checks",
+                  "because",
+                  "returnReason"
+                ],
+                "additionalProperties": false
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Why and when a parked transfer was parked. Null while it is not parked."
+          },
+          "holdId": {
+            "description": "The screening hold that stopped a withdrawal, if any.",
+            "type": ["string", "null"]
+          },
+          "hold": {
+            "anyOf": [
+              {
+                "type": "object",
+                "properties": {
+                  "id": {
+                    "type": "string",
+                    "format": "uuid",
+                    "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+                  },
+                  "state": {
+                    "type": "string",
+                    "enum": ["open", "released", "rejected"]
+                  },
+                  "reason": {
+                    "type": "string"
+                  },
+                  "reasonLabel": {
+                    "type": "string"
+                  },
+                  "openedAt": {
+                    "type": "string",
+                    "format": "date-time",
+                    "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z))$"
+                  }
+                },
+                "required": [
+                  "id",
+                  "state",
+                  "reason",
+                  "reasonLabel",
+                  "openedAt"
+                ],
+                "additionalProperties": false
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "That hold, when it can be read."
+          },
+          "payout": {
+            "anyOf": [
+              {
+                "type": "object",
+                "properties": {
+                  "payable": {
+                    "type": "boolean"
+                  },
+                  "because": {
+                    "description": "Why not, in words. Null when the customer is payable.",
+                    "type": ["string", "null"]
+                  }
+                },
+                "required": ["payable", "because"],
+                "additionalProperties": false
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "For a parked withdrawal that can go back to `submitting`: whether the customer can be paid right now, by the check the payout makes. If not, the payout parks again and nothing is sent. Null otherwise."
+          },
+          "timeline": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/TimelineEntry"
+            },
+            "description": "The moves of the transfer, oldest first, in the product's own states and in words for ops."
+          },
+          "postings": {
+            "anyOf": [
+              {
+                "type": "array",
+                "items": {
+                  "$ref": "#/components/schemas/LedgerPosting"
+                }
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The journals of the transfer. Null for a role that does not read the ledger."
+          },
+          "auditTrail": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/AuditTrail"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The audit rows about the transfer. Null for a role that does not read the audit log."
+          },
+          "events": {
+            "anyOf": [
+              {
+                "type": "array",
+                "items": {
+                  "$ref": "#/components/schemas/TransferOutboxEvent"
+                }
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The outbox events of the transfer, in the order they were appended. Null for a role that does not read the outbox."
+          },
+          "exits": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "to": {
+                  "$ref": "#/components/schemas/TransferExit"
+                },
+                "effect": {
+                  "$ref": "#/components/schemas/TransferExitEffect"
+                }
+              },
+              "required": ["to", "effect"],
+              "additionalProperties": false
+            },
+            "description": "The ways out of `parked` the machine allows for this transfer, in order. Empty while it is not parked."
+          },
+          "actions": {
+            "$ref": "#/components/schemas/TransferActions"
+          }
+        },
+        "required": [
+          "id",
+          "kind",
+          "rail",
+          "state",
+          "parkedFrom",
+          "reason",
+          "reasonLabel",
+          "customerId",
+          "asset",
+          "amount",
+          "providerReference",
+          "createdAt",
+          "parkedAt",
+          "version",
+          "providerKey",
+          "attempt",
+          "resumes",
+          "nextAttemptAt",
+          "completedAt",
+          "settledAt",
+          "counterparty",
+          "customer",
+          "park",
+          "holdId",
+          "hold",
+          "payout",
+          "timeline",
+          "postings",
+          "auditTrail",
+          "events",
+          "exits",
+          "actions"
+        ],
+        "additionalProperties": false,
+        "description": "A transfer, with what ops needs to understand it and to resolve it when it is parked."
+      },
+      "LedgerPosting": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "kind": {
+            "type": "string",
+            "description": "Such as deposit.settled."
+          },
+          "reference": {
+            "type": "string",
+            "description": "The record it happened to: a transfer, an order, a fill."
+          },
+          "postedAt": {
+            "type": "string",
+            "format": "date-time",
+            "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z))$"
+          },
+          "memo": {
+            "type": ["string", "null"]
+          },
+          "reversesJournalId": {
+            "description": "The journal this one undoes, for a .reverted kind.",
+            "type": ["string", "null"]
+          },
+          "entries": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "account": {
+                  "type": "object",
+                  "properties": {
+                    "code": {
+                      "type": "string"
+                    },
+                    "name": {
+                      "type": "string"
+                    },
+                    "kind": {
+                      "type": "string",
+                      "enum": ["customer", "platform"]
+                    },
+                    "customerId": {
+                      "type": ["string", "null"]
+                    }
+                  },
+                  "required": ["code", "name", "kind", "customerId"],
+                  "additionalProperties": false
+                },
+                "bucket": {
+                  "type": "object",
+                  "properties": {
+                    "code": {
+                      "type": "string",
+                      "enum": [
+                        "available",
+                        "locked",
+                        "reserved",
+                        "due",
+                        "pending",
+                        "circulation"
+                      ]
+                    },
+                    "name": {
+                      "type": "string"
+                    }
+                  },
+                  "required": ["code", "name"],
+                  "additionalProperties": false
+                },
+                "asset": {
+                  "type": "string"
+                },
+                "amount": {
+                  "$ref": "#/components/schemas/Amount"
+                },
+                "side": {
+                  "type": "string",
+                  "enum": ["debit", "credit"]
+                }
+              },
+              "required": ["account", "bucket", "asset", "amount", "side"],
+              "additionalProperties": false
+            }
+          }
+        },
+        "required": [
+          "id",
+          "kind",
+          "reference",
+          "postedAt",
+          "memo",
+          "reversesJournalId",
+          "entries"
+        ],
+        "additionalProperties": false,
+        "description": "A journal, debits first, with every amount a decimal string."
+      },
+      "AuditTrail": {
+        "type": "object",
+        "properties": {
+          "entries": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/AuditTrailEntry"
+            },
+            "description": "The rows about the record, oldest first."
+          },
+          "truncated": {
+            "type": "boolean",
+            "description": "True when the record has more rows than were sent. The latest ones are sent."
+          }
+        },
+        "required": ["entries", "truncated"],
+        "additionalProperties": false
+      },
+      "AuditTrailEntry": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "at": {
+            "type": "string",
+            "format": "date-time",
+            "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z))$"
+          },
+          "actor": {
+            "type": "object",
+            "properties": {
+              "type": {
+                "type": "string",
+                "enum": ["user", "operator", "api_key", "system"]
+              },
+              "id": {
+                "description": "A user id for a person, null for the system.",
+                "type": ["string", "null"]
+              },
+              "name": {
+                "type": ["string", "null"]
+              }
+            },
+            "required": ["type", "id", "name"],
+            "additionalProperties": false
+          },
+          "action": {
+            "type": "string",
+            "description": "What was done: area.thing.verb."
+          },
+          "severity": {
+            "type": "string",
+            "enum": ["info", "low", "medium", "high", "critical"]
+          },
+          "trigger": {
+            "type": "string",
+            "enum": ["api", "manual", "webhook", "schedule", "system"]
+          },
+          "requestId": {
+            "type": ["string", "null"]
+          },
+          "changes": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "field": {
+                  "type": "string",
+                  "enum": [
+                    "state",
+                    "status",
+                    "reason",
+                    "note",
+                    "outcome",
+                    "value",
+                    "roles",
+                    "kind",
+                    "rail",
+                    "direction",
+                    "side",
+                    "symbol",
+                    "type",
+                    "asset",
+                    "amount",
+                    "scope",
+                    "method",
+                    "singleUse",
+                    "retryAllowed",
+                    "parkedFrom",
+                    "aggregateType",
+                    "aggregateId",
+                    "attempts",
+                    "revoked",
+                    "customerId"
+                  ]
+                },
+                "label": {
+                  "type": "string"
+                },
+                "before": {
+                  "type": ["string", "null"]
+                },
+                "after": {
+                  "type": ["string", "null"]
+                }
+              },
+              "required": ["field", "label", "before", "after"],
+              "additionalProperties": false
+            },
+            "description": "A few plain fields, before and after. Provider answers, errors and anything nested are never here."
+          }
+        },
+        "required": [
+          "id",
+          "at",
+          "actor",
+          "action",
+          "severity",
+          "trigger",
+          "requestId",
+          "changes"
+        ],
+        "additionalProperties": false
+      },
+      "TransferOutboxEvent": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "description": "The order it was appended in."
+          },
+          "type": {
+            "type": "string",
+            "description": "Such as transfer.status_due."
+          },
+          "status": {
+            "type": "string",
+            "enum": ["pending", "processing", "done", "dead"]
+          },
+          "attempts": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 9007199254740991
+          },
+          "lastError": {
+            "description": "What went wrong on the last failed attempt, in words. Never a stack trace.",
+            "type": ["string", "null"]
+          },
+          "createdAt": {
+            "type": "string",
+            "format": "date-time",
+            "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z))$"
+          },
+          "nextAttemptAt": {
+            "type": "string",
+            "format": "date-time",
+            "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z))$"
+          },
+          "processedAt": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time",
+                "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z))$"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "required": [
+          "id",
+          "type",
+          "status",
+          "attempts",
+          "lastError",
+          "createdAt",
+          "nextAttemptAt",
+          "processedAt"
+        ],
+        "additionalProperties": false,
+        "description": "One event of the transfer in the outbox."
+      },
+      "TransferExitEffect": {
+        "type": "string",
+        "enum": ["resume", "settle", "fail", "return"],
+        "description": "`resume` carries on from the step it stopped at. `settle` posts the settlement. `fail` undoes what was posted and gives locked money back. `return` undoes what was posted, as a return."
+      },
+      "TransferActions": {
+        "type": "object",
+        "properties": {
+          "created": {
+            "$ref": "#/components/schemas/TransferActionAnswer"
+          },
+          "submitting": {
+            "$ref": "#/components/schemas/TransferActionAnswer"
+          },
+          "submitted": {
+            "$ref": "#/components/schemas/TransferActionAnswer"
+          },
+          "pending": {
+            "$ref": "#/components/schemas/TransferActionAnswer"
+          },
+          "settled": {
+            "$ref": "#/components/schemas/TransferActionAnswer"
+          },
+          "returned": {
+            "$ref": "#/components/schemas/TransferActionAnswer"
+          },
+          "failed": {
+            "$ref": "#/components/schemas/TransferActionAnswer"
+          }
+        },
+        "required": [
+          "created",
+          "submitting",
+          "submitted",
+          "pending",
+          "settled",
+          "returned",
+          "failed"
+        ],
+        "additionalProperties": false
+      },
+      "TransferActionAnswer": {
+        "oneOf": [
+          {
+            "type": "object",
+            "properties": {
+              "allowed": {
+                "type": "boolean",
+                "const": true
+              }
+            },
+            "required": ["allowed"],
+            "additionalProperties": false
+          },
+          {
+            "type": "object",
+            "properties": {
+              "allowed": {
+                "type": "boolean",
+                "const": false
+              },
+              "reason": {
+                "type": "string",
+                "enum": [
+                  "TRANSFER_NOT_PARKED",
+                  "TRANSFER_EXIT_NOT_ALLOWED",
+                  "TRANSFER_RESOLVE_NOT_PERMITTED",
+                  "TRANSFER_OWN_CUSTOMER"
+                ],
+                "description": "Why not, as a stable code: TRANSFER_NOT_PARKED, TRANSFER_EXIT_NOT_ALLOWED, TRANSFER_RESOLVE_NOT_PERMITTED or TRANSFER_OWN_CUSTOMER."
+              },
+              "message": {
+                "type": "string",
+                "description": "The same, in a sentence."
+              }
+            },
+            "required": ["allowed", "reason", "message"],
+            "additionalProperties": false
+          }
+        ],
+        "description": "Whether the caller may take one action on the transfer now, and if not, why. The server asks the same rules when the action is sent.",
         "type": "object"
       },
       "BackgroundWork": {

@@ -197,3 +197,86 @@ Each area of the console adds its screens the same way.
 8. **Page and nav.** Replace the placeholder page under
    `src/app/(ops)/ops`. The link is in `src/components/ops/ops-nav.ts`
    already, behind the screen's read permission.
+
+## Transfers
+
+`/ops/transfers` lists every deposit and withdrawal. It opens on the
+**Parked** view: transfers that background work could not finish, by
+when each was last parked (`parked_at`), the one that has waited
+longest first. A late return parked today waits behind a payout parked
+yesterday, however old the deposit is. **All** lists every state,
+newest first, and filters by kind and state. Choosing the parked state
+there gives the queue's order. Both views find one transfer by
+its id or by its provider's reference, and the link "Every transfer of
+this customer" on a detail narrows the list to that customer. The view,
+the filters and the page are in the query string.
+
+`/ops/transfers/{id}` shows:
+
+- the facts: kind, state, amount, the bank account or address (masked),
+  the provider's reference and the key the platform asks it under, the
+  status checks and the next one,
+- why it was parked, from which state and since when, with the facts
+  the park recorded: the tries of the hand-over, the status checks, the
+  reason the bank gave for a late return, whether the provider may have
+  taken a payout, why a customer could not be paid,
+- the customer, and the screening hold that stopped it, if any,
+- the timeline in the product's own states, with who moved it and why,
+- the postings: every journal under the transfer's id, debits and
+  credits side by side,
+- the audit trail, for the roles that read the audit log. A reviewer
+  sees one line instead,
+- the outbox events, with the last error in words. A failed provider
+  call reads as "The call to the bank failed (timeout).", never as what
+  the provider said (`lastErrorInWords` in
+  `src/domain/outbox/last-error.ts`).
+
+A transfer of your own customer account is not listed, and its page
+answers as one that does not exist, as for holds.
+
+### Resolving a parked transfer
+
+A parked transfer has a few ways out, set by the state it was parked
+from (`parkedExits` in `src/domain/transfers/states.ts`). Each is a
+button on the detail page, with one line on what it does:
+
+| Button        | Goes to                    | The money                                       |
+| ------------- | -------------------------- | ----------------------------------------------- |
+| Carry on      | The state it was parked at | Stays where it is. Background work goes on      |
+| Mark settled  | `settled`                  | The settlement is posted                        |
+| Mark failed   | `failed`                   | What was posted is undone. A lock is given back |
+| Mark returned | `returned` (deposits only) | What was posted is undone                       |
+
+Each asks why, from a fixed list (`TRANSFER_RESOLVE_NOTES`), and a fresh
+code: `ops:transfer:resolve` lasts 300 seconds and covers one write. The
+note is the reason of the move and of the audit row.
+
+The gate (`transferActionGate` in `src/domain/transfers/ops-gate.ts`)
+answers for every state a parked transfer could go to, in this order:
+
+| Code                             | Status | When                                                   |
+| -------------------------------- | ------ | ------------------------------------------------------ |
+| `TRANSFER_NOT_PARKED`            | 409    | The transfer is not parked                             |
+| `TRANSFER_EXIT_NOT_ALLOWED`      | 409    | The machine does not allow that way out from its state |
+| `TRANSFER_RESOLVE_NOT_PERMITTED` | 403    | The role cannot resolve transfers (`FORBIDDEN`)        |
+
+The gate also refuses a transfer of the caller's own customer account
+(`TRANSFER_OWN_CUSTOMER`), as a last rule. The route never gets that far
+with one: it answers 404 first, as for a transfer that does not exist.
+
+`POST /api/ops/v1/transfers/{id}/resolve` locks the row, checks
+`expectedVersion`, asks the gate with the caller's roles read again, and
+moves the transfer with `unparkTransfer`, which writes the transition,
+the journals, the audit row at high severity and, for a way back to a
+hand-over, the event that runs it again. A note that does not fit the
+way out is 422. A journal the ledger refuses, such as the return of a
+deposit the customer has spent, is 409 `INSUFFICIENT_FUNDS`, and nothing
+is written.
+
+Before a withdrawal goes back to `submitting`, the page says whether the
+customer can be paid right now, by the same check the payout makes. If
+not, carrying on parks it again with `CUSTOMER_NOT_PAYABLE`, and nothing
+goes to the provider. When the park says the provider may have taken the
+payout, the page says to ask the provider first. Each warning is said
+again in the confirm of the way out it is about. The runbook has the
+steps: [A parked transfer](runbooks/stuck-background-work.md#a-parked-transfer).

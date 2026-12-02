@@ -35,6 +35,11 @@ import {
 } from './onboarding'
 import { assignRolesContract, listUsersContract } from './ops'
 import {
+  getOpsTransferContract,
+  listOpsTransfersContract,
+  resolveTransferContract,
+} from './ops-transfers'
+import {
   cancelOrderContract,
   getOrderContract,
   listOrdersContract,
@@ -65,6 +70,7 @@ export * from './market'
 export * from './me'
 export * from './onboarding'
 export * from './ops'
+export * from './ops-transfers'
 export * from './orders'
 export * from './step-up'
 export * from './system'
@@ -115,6 +121,9 @@ export const contracts: readonly RouteContract[] = [
   getHoldContract,
   releaseHoldContract,
   rejectHoldContract,
+  listOpsTransfersContract,
+  getOpsTransferContract,
+  resolveTransferContract,
   runCronTickContract,
   runCronDailyContract,
   runCronDailyGetContract,

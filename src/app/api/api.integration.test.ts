@@ -48,6 +48,7 @@ import {
 import { fundTestCustomer } from '~test/setup/test-customer'
 import { createTestDb, type TestDb } from '~test/setup/test-db'
 import { openTestHold } from '~test/setup/test-hold'
+import { parkedTestDeposit } from '~test/setup/test-transfer'
 
 import { GET as getHealth } from './health/route'
 import { GET as getOpenApi } from './openapi.json/route'
@@ -58,6 +59,9 @@ import { GET as listHolds } from './ops/v1/holds/route'
 import { POST as decideKycApplication } from './ops/v1/kyc/applications/[applicationId]/decision/route'
 import { GET as getKycApplication } from './ops/v1/kyc/applications/[applicationId]/route'
 import { GET as listKycReviewQueue } from './ops/v1/kyc/applications/route'
+import { POST as resolveTransfer } from './ops/v1/transfers/[transferId]/resolve/route'
+import { GET as getOpsTransfer } from './ops/v1/transfers/[transferId]/route'
+import { GET as listOpsTransfers } from './ops/v1/transfers/route'
 import { POST as assignRoles } from './ops/v1/users/[userId]/roles/route'
 import { GET as listUsers } from './ops/v1/users/route'
 import { GET as listBalances } from './v1/balances/route'
@@ -129,6 +133,9 @@ const handlers: Record<string, Handler> = {
   getHold,
   releaseHold,
   rejectHold,
+  listOpsTransfers,
+  getOpsTransfer,
+  resolveTransfer,
   listFundingSources,
   createDeposit,
   createWithdrawal,
@@ -173,6 +180,22 @@ const nextOpenHold = () => {
   const holdId = openHolds.shift()
   if (!holdId) throw new Error('Open more holds for the samples')
   return holdId
+}
+
+// Parked transfers for the samples of the route that resolves one, one
+// per call, as for the holds above
+const parkedTransfers: string[] = []
+let readTransferId = ''
+beforeAll(async () => {
+  readTransferId = (await parkedTestDeposit(t)).id
+  for (let i = 0; i < 16; i += 1) {
+    parkedTransfers.push((await parkedTestDeposit(t)).id)
+  }
+})
+const nextParkedTransfer = () => {
+  const transferId = parkedTransfers.shift()
+  if (!transferId) throw new Error('Park more transfers for the samples')
+  return transferId
 }
 
 /** Moves the clock to the next authenticator code. */
@@ -362,6 +385,13 @@ const samples: Record<string, (target: Person) => Sample> = {
     params: { holdId: nextOpenHold() },
     body: { expectedVersion: 1, note: 'OUTSIDE_POLICY' },
   }),
+  listOpsTransfers: () => ({}),
+  getOpsTransfer: () => ({ params: { transferId: readTransferId } }),
+  resolveTransfer: () => ({
+    params: { transferId: nextParkedTransfer() },
+    // Created and then parked: version 2
+    body: { to: 'failed', note: 'DUPLICATE', expectedVersion: 2 },
+  }),
   listFundingSources: () => ({}),
   createDeposit: () => ({
     body: { amount: '25.00', fundingSourceId: 'fs_demo_checking' },
@@ -525,10 +555,6 @@ describe('every route that needs a session', () => {
  * the blank lines between the areas.
  */
 const AWAITING_A_ROUTE: readonly Permission[] = [
-  // Transfers
-  'ops:transfers:read',
-  'ops:transfers:resolve',
-
   // Orders and conversions
   'ops:orders:read',
   'ops:orders:resolve',

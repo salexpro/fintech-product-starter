@@ -719,6 +719,66 @@ export interface paths {
     patch?: never
     trace?: never
   }
+  '/api/ops/v1/transfers': {
+    parameters: {
+      query?: never
+      header?: never
+      path?: never
+      cookie?: never
+    }
+    /**
+     * Deposits and withdrawals, a page at a time
+     * @description Parked transfers (`state=parked`) come by when each was last parked, so the one that has waited longest is on top. Every other list comes newest first. Pass `nextCursor` back as `cursor` for the next page, with the same filters. A transfer of your own customer account is never listed.
+     */
+    get: operations['listOpsTransfers']
+    put?: never
+    post?: never
+    delete?: never
+    options?: never
+    head?: never
+    patch?: never
+    trace?: never
+  }
+  '/api/ops/v1/transfers/{transferId}': {
+    parameters: {
+      query?: never
+      header?: never
+      path?: never
+      cookie?: never
+    }
+    /**
+     * One transfer, for ops
+     * @description The facts, the customer, why it was parked, the moves, the journals, the audit rows, the outbox events and, for each way out of `parked`, whether the caller may take it now. A transfer of your own customer account answers 404, as one that does not exist.
+     */
+    get: operations['getOpsTransfer']
+    put?: never
+    post?: never
+    delete?: never
+    options?: never
+    head?: never
+    patch?: never
+    trace?: never
+  }
+  '/api/ops/v1/transfers/{transferId}/resolve': {
+    parameters: {
+      query?: never
+      header?: never
+      path?: never
+      cookie?: never
+    }
+    get?: never
+    put?: never
+    /**
+     * Resolve a parked transfer
+     * @description Sends a parked transfer back to the state it was parked from, to carry on, or on to an end: `settled` posts the settlement, `failed` and `returned` undo what was posted. Send one of its `exits` as `to`, why as a note from the fixed list, and the `version` you looked at as `expectedVersion`. Needs a fresh step-up for each one, and is refused for a transfer of your own customer account.
+     */
+    post: operations['resolveTransfer']
+    delete?: never
+    options?: never
+    head?: never
+    patch?: never
+    trace?: never
+  }
   '/api/cron/tick': {
     parameters: {
       query?: never
@@ -868,6 +928,44 @@ export interface components {
       | 'COUNTERPARTY_NOT_VERIFIED'
       | 'CUSTOMER_REQUEST'
       | 'OUTSIDE_POLICY'
+    /**
+     * @description The product's own state of a transfer, as staff read it. `parked` waits for a person. A customer is shown a shorter list.
+     * @enum {string}
+     */
+    OpsTransferState:
+      | 'created'
+      | 'submitted'
+      | 'pending'
+      | 'settled'
+      | 'returned'
+      | 'failed'
+      | 'parked'
+      | 'held'
+      | 'submitting'
+      | 'rejected'
+    /**
+     * @description A state a parked transfer can be sent to: back to the one it was parked from, or on to an end. Which ones a transfer allows depends on its kind and that state.
+     * @enum {string}
+     */
+    TransferExit:
+      | 'created'
+      | 'submitting'
+      | 'submitted'
+      | 'pending'
+      | 'settled'
+      | 'returned'
+      | 'failed'
+    /**
+     * @description Why a person resolved a parked transfer, from a fixed list.
+     * @enum {string}
+     */
+    TransferResolveNote:
+      | 'CONFIRMED_WITH_BANK'
+      | 'CONFIRMED_WITH_PROVIDER'
+      | 'PROVIDER_WORKING_AGAIN'
+      | 'CUSTOMER_PAYABLE_AGAIN'
+      | 'CUSTOMER_REQUEST'
+      | 'DUPLICATE'
     /** @description A problem document (RFC 9457) with a stable code. */
     Problem: {
       /** @description Always about:blank. */
@@ -930,6 +1028,9 @@ export interface components {
         | 'INSUFFICIENT_FUNDS'
         | 'DESTINATION_COOLING_OFF'
         | 'DESTINATION_EXISTS'
+        | 'TRANSFER_NOT_PARKED'
+        | 'TRANSFER_EXIT_NOT_ALLOWED'
+        | 'TRANSFER_OWN_CUSTOMER'
       /** @description What went wrong, for a person to read. */
       detail?: string
       requestId?: string
@@ -1543,6 +1644,290 @@ export interface components {
            */
           reason:
             'HOLD_DECIDED' | 'HOLD_DECIDE_NOT_PERMITTED' | 'HOLD_OWN_CUSTOMER'
+          /** @description The same, in a sentence. */
+          message: string
+        }
+    /** @description A transfer, as the list of the ops console shows it. */
+    OpsTransferSummary: {
+      /** Format: uuid */
+      id: string
+      /** @enum {string} */
+      kind: 'deposit' | 'withdrawal'
+      /** @enum {string} */
+      rail: 'bank' | 'chain'
+      state: components['schemas']['OpsTransferState']
+      /** @description The state a parked transfer was parked from. Null while it is not parked. */
+      parkedFrom: components['schemas']['OpsTransferState'] | null
+      /** @description Why it left the normal path, as a code such as PROVIDER_RETRIES_EXHAUSTED. Null on the normal path. */
+      reason: string | null
+      /** @description The reason in a few words, when there are words for it. */
+      reasonLabel: string | null
+      /** Format: uuid */
+      customerId: string
+      /** @description USD or ACUSD. */
+      asset: string
+      amount: components['schemas']['Amount']
+      /** @description The provider's own id for the transfer, once it has taken it. */
+      providerReference: string | null
+      /** Format: date-time */
+      createdAt: string
+      /** @description When a parked transfer was last parked: how long it has waited. Null otherwise. */
+      parkedAt: string | null
+      /** @description Goes up by one every time the record changes. Send it back as `expectedVersion` when you act on the record. */
+      version: number
+    }
+    /** @description A transfer, with what ops needs to understand it and to resolve it when it is parked. */
+    OpsTransfer: {
+      /** Format: uuid */
+      id: string
+      /** @enum {string} */
+      kind: 'deposit' | 'withdrawal'
+      /** @enum {string} */
+      rail: 'bank' | 'chain'
+      state: components['schemas']['OpsTransferState']
+      /** @description The state a parked transfer was parked from. Null while it is not parked. */
+      parkedFrom: components['schemas']['OpsTransferState'] | null
+      /** @description Why it left the normal path, as a code such as PROVIDER_RETRIES_EXHAUSTED. Null on the normal path. */
+      reason: string | null
+      /** @description The reason in a few words, when there are words for it. */
+      reasonLabel: string | null
+      /** Format: uuid */
+      customerId: string
+      /** @description USD or ACUSD. */
+      asset: string
+      amount: components['schemas']['Amount']
+      /** @description The provider's own id for the transfer, once it has taken it. */
+      providerReference: string | null
+      /** Format: date-time */
+      createdAt: string
+      /** @description When a parked transfer was last parked: how long it has waited. Null otherwise. */
+      parkedAt: string | null
+      /** @description Goes up by one every time the record changes. Send it back as `expectedVersion` when you act on the record. */
+      version: number
+      /** @description The idempotency key the platform hands the transfer to its provider under, such as `payout:<id>`. Ask the provider by it. */
+      providerKey: string
+      /** @description How often the provider was asked where it stands, since it was created or last resumed. */
+      attempt: number
+      /** @description How often a person sent it back from `parked`. */
+      resumes: number
+      /** @description When the provider is asked next. Null while nothing waits. */
+      nextAttemptAt: string | null
+      completedAt: string | null
+      settledAt: string | null
+      /** @description The bank account it comes from or goes to, or the address it goes to. */
+      counterparty: {
+        /** @enum {string} */
+        kind: 'bank_account' | 'chain_address'
+        label: string
+        /** @description Masked: enough to recognise it, never all of it. */
+        reference: string
+      } | null
+      customer: {
+        /** Format: uuid */
+        id: string
+        userId: string
+        name: string | null
+        email: string | null
+        /** @enum {string} */
+        status: 'active' | 'restricted' | 'closed'
+        verified: boolean
+      }
+      /** @description Why and when a parked transfer was parked. Null while it is not parked. */
+      park: {
+        from: components['schemas']['OpsTransferState']
+        reason: string | null
+        label: string
+        meaning: string
+        at: string | null
+        /** @description True when the provider may have taken a payout before it was parked. Ask the provider under `providerKey` before ending it. */
+        providerMayHave: boolean | null
+        /** @description The tries of the hand-over, when that was the cause. */
+        attempts: number | null
+        /** @description The status checks made, when that was the cause. */
+        checks: number | null
+        /** @description Why the customer could not be paid, in words. */
+        because: string | null
+        /** @description The reason the bank gave for a late return. */
+        returnReason: string | null
+      } | null
+      /** @description The screening hold that stopped a withdrawal, if any. */
+      holdId: string | null
+      /** @description That hold, when it can be read. */
+      hold: {
+        /** Format: uuid */
+        id: string
+        /** @enum {string} */
+        state: 'open' | 'released' | 'rejected'
+        reason: string
+        reasonLabel: string
+        /** Format: date-time */
+        openedAt: string
+      } | null
+      /** @description For a parked withdrawal that can go back to `submitting`: whether the customer can be paid right now, by the check the payout makes. If not, the payout parks again and nothing is sent. Null otherwise. */
+      payout: {
+        payable: boolean
+        /** @description Why not, in words. Null when the customer is payable. */
+        because: string | null
+      } | null
+      /** @description The moves of the transfer, oldest first, in the product's own states and in words for ops. */
+      timeline: components['schemas']['TimelineEntry'][]
+      /** @description The journals of the transfer. Null for a role that does not read the ledger. */
+      postings: components['schemas']['LedgerPosting'][] | null
+      /** @description The audit rows about the transfer. Null for a role that does not read the audit log. */
+      auditTrail: components['schemas']['AuditTrail'] | null
+      /** @description The outbox events of the transfer, in the order they were appended. Null for a role that does not read the outbox. */
+      events: components['schemas']['TransferOutboxEvent'][] | null
+      /** @description The ways out of `parked` the machine allows for this transfer, in order. Empty while it is not parked. */
+      exits: {
+        to: components['schemas']['TransferExit']
+        effect: components['schemas']['TransferExitEffect']
+      }[]
+      actions: components['schemas']['TransferActions']
+    }
+    /** @description A journal, debits first, with every amount a decimal string. */
+    LedgerPosting: {
+      id: string
+      /** @description Such as deposit.settled. */
+      kind: string
+      /** @description The record it happened to: a transfer, an order, a fill. */
+      reference: string
+      /** Format: date-time */
+      postedAt: string
+      memo: string | null
+      /** @description The journal this one undoes, for a .reverted kind. */
+      reversesJournalId: string | null
+      entries: {
+        account: {
+          code: string
+          name: string
+          /** @enum {string} */
+          kind: 'customer' | 'platform'
+          customerId: string | null
+        }
+        bucket: {
+          /** @enum {string} */
+          code:
+            | 'available'
+            | 'locked'
+            | 'reserved'
+            | 'due'
+            | 'pending'
+            | 'circulation'
+          name: string
+        }
+        asset: string
+        amount: components['schemas']['Amount']
+        /** @enum {string} */
+        side: 'debit' | 'credit'
+      }[]
+    }
+    AuditTrail: {
+      /** @description The rows about the record, oldest first. */
+      entries: components['schemas']['AuditTrailEntry'][]
+      /** @description True when the record has more rows than were sent. The latest ones are sent. */
+      truncated: boolean
+    }
+    AuditTrailEntry: {
+      id: string
+      /** Format: date-time */
+      at: string
+      actor: {
+        /** @enum {string} */
+        type: 'user' | 'operator' | 'api_key' | 'system'
+        /** @description A user id for a person, null for the system. */
+        id: string | null
+        name: string | null
+      }
+      /** @description What was done: area.thing.verb. */
+      action: string
+      /** @enum {string} */
+      severity: 'info' | 'low' | 'medium' | 'high' | 'critical'
+      /** @enum {string} */
+      trigger: 'api' | 'manual' | 'webhook' | 'schedule' | 'system'
+      requestId: string | null
+      /** @description A few plain fields, before and after. Provider answers, errors and anything nested are never here. */
+      changes: {
+        /** @enum {string} */
+        field:
+          | 'state'
+          | 'status'
+          | 'reason'
+          | 'note'
+          | 'outcome'
+          | 'value'
+          | 'roles'
+          | 'kind'
+          | 'rail'
+          | 'direction'
+          | 'side'
+          | 'symbol'
+          | 'type'
+          | 'asset'
+          | 'amount'
+          | 'scope'
+          | 'method'
+          | 'singleUse'
+          | 'retryAllowed'
+          | 'parkedFrom'
+          | 'aggregateType'
+          | 'aggregateId'
+          | 'attempts'
+          | 'revoked'
+          | 'customerId'
+        label: string
+        before: string | null
+        after: string | null
+      }[]
+    }
+    /** @description One event of the transfer in the outbox. */
+    TransferOutboxEvent: {
+      /** @description The order it was appended in. */
+      id: string
+      /** @description Such as transfer.status_due. */
+      type: string
+      /** @enum {string} */
+      status: 'pending' | 'processing' | 'done' | 'dead'
+      attempts: number
+      /** @description What went wrong on the last failed attempt, in words. Never a stack trace. */
+      lastError: string | null
+      /** Format: date-time */
+      createdAt: string
+      /** Format: date-time */
+      nextAttemptAt: string
+      processedAt: string | null
+    }
+    /**
+     * @description `resume` carries on from the step it stopped at. `settle` posts the settlement. `fail` undoes what was posted and gives locked money back. `return` undoes what was posted, as a return.
+     * @enum {string}
+     */
+    TransferExitEffect: 'resume' | 'settle' | 'fail' | 'return'
+    TransferActions: {
+      created: components['schemas']['TransferActionAnswer']
+      submitting: components['schemas']['TransferActionAnswer']
+      submitted: components['schemas']['TransferActionAnswer']
+      pending: components['schemas']['TransferActionAnswer']
+      settled: components['schemas']['TransferActionAnswer']
+      returned: components['schemas']['TransferActionAnswer']
+      failed: components['schemas']['TransferActionAnswer']
+    }
+    /** @description Whether the caller may take one action on the transfer now, and if not, why. The server asks the same rules when the action is sent. */
+    TransferActionAnswer:
+      | {
+          /** @constant */
+          allowed: true
+        }
+      | {
+          /** @constant */
+          allowed: false
+          /**
+           * @description Why not, as a stable code: TRANSFER_NOT_PARKED, TRANSFER_EXIT_NOT_ALLOWED, TRANSFER_RESOLVE_NOT_PERMITTED or TRANSFER_OWN_CUSTOMER.
+           * @enum {string}
+           */
+          reason:
+            | 'TRANSFER_NOT_PARKED'
+            | 'TRANSFER_EXIT_NOT_ALLOWED'
+            | 'TRANSFER_RESOLVE_NOT_PERMITTED'
+            | 'TRANSFER_OWN_CUSTOMER'
           /** @description The same, in a sentence. */
           message: string
         }
@@ -5740,6 +6125,365 @@ export interface operations {
       }
       /**
        * @description `DATABASE_NOT_CONFIGURED`: This deployment has no database yet.
+       *
+       *     `SERVICE_UNAVAILABLE`: The database cannot be reached.
+       *
+       *     `AUTH_NOT_CONFIGURED`: The selected auth provider is not wired.
+       */
+      503: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/problem+json': components['schemas']['Problem']
+        }
+      }
+    }
+  }
+  listOpsTransfers: {
+    parameters: {
+      query?: {
+        /** @description One state, such as `parked`. Every state when left out. */
+        state?: components['schemas']['OpsTransferState']
+        /** @description `deposit` or `withdrawal`. Both when left out. */
+        kind?: 'deposit' | 'withdrawal'
+        /** @description The transfers of one customer. */
+        customerId?: string
+        /** @description An exact transfer id, or the provider's reference for a transfer. */
+        search?: string
+        /** @description The `nextCursor` of the page before. */
+        cursor?: string
+        /** @description Transfers per page, 25 by default. */
+        limit?: number
+      }
+      header?: never
+      path?: never
+      cookie?: never
+    }
+    requestBody?: never
+    responses: {
+      /** @description One page of transfers. */
+      200: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': {
+            transfers: components['schemas']['OpsTransferSummary'][]
+            /** @description Null on the last page. */
+            nextCursor: string | null
+          }
+        }
+      }
+      /** @description `UNAUTHENTICATED`: There is no session, or it has ended. */
+      401: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/problem+json': components['schemas']['Problem']
+        }
+      }
+      /** @description `FORBIDDEN`: The caller's role does not hold the permission. */
+      403: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/problem+json': components['schemas']['Problem']
+        }
+      }
+      /** @description `VALIDATION_FAILED`: A field is missing or wrong. `errors` says which. */
+      422: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/problem+json': components['schemas']['Problem']
+        }
+      }
+      /** @description `RATE_LIMITED`: Too many requests. `Retry-After` says when to try again. */
+      429: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/problem+json': components['schemas']['Problem']
+        }
+      }
+      /** @description `INTERNAL_ERROR`: Something went wrong on the server. */
+      500: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/problem+json': components['schemas']['Problem']
+        }
+      }
+      /**
+       * @description `DATABASE_NOT_CONFIGURED`: This deployment has no database yet.
+       *
+       *     `SERVICE_UNAVAILABLE`: The database cannot be reached.
+       *
+       *     `AUTH_NOT_CONFIGURED`: The selected auth provider is not wired.
+       */
+      503: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/problem+json': components['schemas']['Problem']
+        }
+      }
+    }
+  }
+  getOpsTransfer: {
+    parameters: {
+      query?: never
+      header?: never
+      path: {
+        /** @description The id of the transfer. */
+        transferId: string
+      }
+      cookie?: never
+    }
+    requestBody?: never
+    responses: {
+      /** @description The transfer. */
+      200: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['OpsTransfer']
+        }
+      }
+      /** @description `UNAUTHENTICATED`: There is no session, or it has ended. */
+      401: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/problem+json': components['schemas']['Problem']
+        }
+      }
+      /** @description `FORBIDDEN`: The caller's role does not hold the permission. */
+      403: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/problem+json': components['schemas']['Problem']
+        }
+      }
+      /** @description `NOT_FOUND`: There is no transfer with this id, or it is about your own customer account. */
+      404: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/problem+json': components['schemas']['Problem']
+        }
+      }
+      /** @description `VALIDATION_FAILED`: A field is missing or wrong. `errors` says which. */
+      422: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/problem+json': components['schemas']['Problem']
+        }
+      }
+      /** @description `RATE_LIMITED`: Too many requests. `Retry-After` says when to try again. */
+      429: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/problem+json': components['schemas']['Problem']
+        }
+      }
+      /** @description `INTERNAL_ERROR`: Something went wrong on the server. */
+      500: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/problem+json': components['schemas']['Problem']
+        }
+      }
+      /**
+       * @description `DATABASE_NOT_CONFIGURED`: This deployment has no database yet.
+       *
+       *     `SERVICE_UNAVAILABLE`: The database cannot be reached.
+       *
+       *     `AUTH_NOT_CONFIGURED`: The selected auth provider is not wired.
+       */
+      503: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/problem+json': components['schemas']['Problem']
+        }
+      }
+    }
+  }
+  resolveTransfer: {
+    parameters: {
+      query?: never
+      header: {
+        /** @description A version 4 or version 7 UUID made by the client for this request. Sending the same request again with the same key returns the first result instead of running the work twice. */
+        'Idempotency-Key': string
+      }
+      path: {
+        /** @description The id of the transfer. */
+        transferId: string
+      }
+      cookie?: never
+    }
+    requestBody: {
+      content: {
+        'application/json': {
+          to: components['schemas']['TransferExit']
+          note: components['schemas']['TransferResolveNote']
+          /** @description The `version` the record had when it was loaded. If it has changed since, the request is refused with STALE_RECORD and nothing is changed. */
+          expectedVersion: number
+        }
+      }
+    }
+    responses: {
+      /** @description The transfer, resolved. */
+      200: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['OpsTransfer']
+        }
+      }
+      /**
+       * @description `INVALID_JSON`: The body is not valid JSON.
+       *
+       *     `IDEMPOTENCY_KEY_REQUIRED`: The Idempotency-Key header is missing.
+       *
+       *     `IDEMPOTENCY_KEY_INVALID`: The Idempotency-Key is not a version 4 or 7 UUID.
+       *
+       *     `STEP_UP_NOT_SUPPORTED`: The credential cannot show a prompt, so it can never verify.
+       */
+      400: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/problem+json': components['schemas']['Problem']
+        }
+      }
+      /** @description `UNAUTHENTICATED`: There is no session, or it has ended. */
+      401: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/problem+json': components['schemas']['Problem']
+        }
+      }
+      /**
+       * @description `CROSS_SITE_REQUEST`: A browser sent this write from another site.
+       *
+       *     `FORBIDDEN`: The caller's role does not hold the permission.
+       *
+       *     `STEP_UP_REQUIRED`: There is no usable step-up grant. Verify for `scope`, then send the request again with the same key.
+       *
+       *     `TRANSFER_OWN_CUSTOMER`: The transfer is about the caller's own customer account. Someone else has to resolve it.
+       */
+      403: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/problem+json': components['schemas']['Problem']
+        }
+      }
+      /** @description `NOT_FOUND`: There is no transfer with this id, or it is about your own customer account. */
+      404: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/problem+json': components['schemas']['Problem']
+        }
+      }
+      /**
+       * @description `IDEMPOTENCY_CONFLICT`: The key was used before: for a different request, or for one whose answer is no longer kept. Use a new key.
+       *
+       *     `IDEMPOTENCY_IN_PROGRESS`: The first request with this key is still running.
+       *
+       *     `STALE_RECORD`: The record changed since it was loaded. Nothing was changed. Load it again and decide again.
+       *
+       *     `TRANSFER_NOT_PARKED`: The transfer is not parked. Background work moves it, or it has ended.
+       *
+       *     `TRANSFER_EXIT_NOT_ALLOWED`: The transfer cannot go to that state from the one it was parked at. Its `exits` list the ones it can.
+       *
+       *     `INSUFFICIENT_FUNDS`: Undoing the transfer would take back money the customer no longer has, as with a late return of a deposit they spent. Nothing was changed.
+       */
+      409: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/problem+json': components['schemas']['Problem']
+        }
+      }
+      /** @description `PAYLOAD_TOO_LARGE`: The body is larger than 64 KiB. */
+      413: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/problem+json': components['schemas']['Problem']
+        }
+      }
+      /** @description `UNSUPPORTED_MEDIA_TYPE`: The body is not application/json. */
+      415: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/problem+json': components['schemas']['Problem']
+        }
+      }
+      /** @description `VALIDATION_FAILED`: A field is missing or wrong. `errors` says which. */
+      422: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/problem+json': components['schemas']['Problem']
+        }
+      }
+      /** @description `RATE_LIMITED`: Too many requests. `Retry-After` says when to try again. */
+      429: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/problem+json': components['schemas']['Problem']
+        }
+      }
+      /** @description `INTERNAL_ERROR`: Something went wrong on the server. */
+      500: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/problem+json': components['schemas']['Problem']
+        }
+      }
+      /**
+       * @description `STEP_UP_UNAVAILABLE`: The grant could not be checked. Nothing was changed.
+       *
+       *     `DATABASE_NOT_CONFIGURED`: This deployment has no database yet.
        *
        *     `SERVICE_UNAVAILABLE`: The database cannot be reached.
        *
