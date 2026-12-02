@@ -69,7 +69,7 @@ export function TransferPostings({
   if (postings === null) {
     return (
       <Typography variant="body-sm" tone="muted">
-        Your role cannot read the ledger.
+        Your role does not read the ledger.
       </Typography>
     )
   }
@@ -157,7 +157,7 @@ export function TransferEvents({ events }: { events: OpsTransfer['events'] }) {
   if (events === null) {
     return (
       <Typography variant="body-sm" tone="muted">
-        Your role cannot read the outbox.
+        Your role does not read the outbox.
       </Typography>
     )
   }
