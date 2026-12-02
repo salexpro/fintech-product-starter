@@ -19,6 +19,7 @@ import type { AuthAdapter, AuthUser } from '~server/auth/adapter'
 import type { Customer } from '~server/customers/customers'
 import type { Db, Executor } from '~server/db/client'
 import { readSnapshot } from '~server/db/snapshot'
+import { auditTrail, type AuditTrail } from '~server/ops/audit-trail'
 import {
   timelineOf,
   toTimeline,
@@ -203,6 +204,8 @@ export interface StaffApplicationDetail {
   application: StaffApplicationView
   timeline: StaffTimelineEntry[]
   actions: KycActionGate
+  /** Null for a viewer whose roles do not read the audit log. */
+  auditTrail: AuditTrail | null
 }
 
 /** The person asking, as the gate needs them. */
@@ -286,8 +289,9 @@ export function staffTimeline(
 
 /**
  * Everything the detail screen shows of an application: the
- * application with who applied, every move with who made it, and for
- * approve and reject whether this viewer may take them now.
+ * application with who applied, every move with who made it, for
+ * approve and reject whether this viewer may take them now, and the
+ * audit trail for a viewer whose roles read the audit log.
  *
  * It reads the moves after the application. Pass a transaction that
  * sees one moment: readSnapshot for a read, or the transaction of a
@@ -315,6 +319,12 @@ export async function staffApplicationDetail(
       permissions: viewer.permissions,
       actorId: viewer.id,
       applicantUserId: found.userId,
+    }),
+    auditTrail: await auditTrail(db, {
+      targetType: 'kyc_application',
+      targetId: found.application.id,
+      permissions: viewer.permissions,
+      auth,
     }),
   }
 }

@@ -1485,6 +1485,8 @@ export interface components {
       timeline: components['schemas']['KycApplicationMove'][]
       /** @description For approve and reject, whether the caller may take it now, and if not, why. */
       actions: components['schemas']['KycApplicationActions']
+      /** @description The application's audit rows, oldest first. Null for a caller whose roles do not read the audit log. */
+      auditTrail: components['schemas']['AuditTrail'] | null
     }
     KycApplicationMove: {
       id: string
@@ -1525,6 +1527,64 @@ export interface components {
     KycApplicationActions: {
       approve: components['schemas']['KycApplicationActionAnswer']
       reject: components['schemas']['KycApplicationActionAnswer']
+    }
+    AuditTrail: {
+      /** @description The rows about the record, oldest first. */
+      entries: components['schemas']['AuditTrailEntry'][]
+      /** @description True when the record has more rows than were sent. The latest ones are sent. */
+      truncated: boolean
+    }
+    AuditTrailEntry: {
+      id: string
+      /** Format: date-time */
+      at: string
+      actor: {
+        /** @enum {string} */
+        type: 'user' | 'operator' | 'api_key' | 'system'
+        /** @description A user id for a person, null for the system. */
+        id: string | null
+        name: string | null
+      }
+      /** @description What was done: area.thing.verb. */
+      action: string
+      /** @enum {string} */
+      severity: 'info' | 'low' | 'medium' | 'high' | 'critical'
+      /** @enum {string} */
+      trigger: 'api' | 'manual' | 'webhook' | 'schedule' | 'system'
+      requestId: string | null
+      /** @description A few plain fields, before and after. Provider answers, errors and anything nested are never here. */
+      changes: {
+        /** @enum {string} */
+        field:
+          | 'state'
+          | 'status'
+          | 'reason'
+          | 'note'
+          | 'outcome'
+          | 'value'
+          | 'roles'
+          | 'kind'
+          | 'rail'
+          | 'direction'
+          | 'side'
+          | 'symbol'
+          | 'type'
+          | 'asset'
+          | 'amount'
+          | 'scope'
+          | 'method'
+          | 'singleUse'
+          | 'retryAllowed'
+          | 'parkedFrom'
+          | 'aggregateType'
+          | 'aggregateId'
+          | 'attempts'
+          | 'revoked'
+          | 'customerId'
+        label: string
+        before: string | null
+        after: string | null
+      }[]
     }
     /** @description A hold, as a list shows it. */
     HoldSummary: {
@@ -1656,64 +1716,6 @@ export interface components {
           /** @description The same, in a sentence. */
           message: string
         }
-    AuditTrail: {
-      /** @description The rows about the record, oldest first. */
-      entries: components['schemas']['AuditTrailEntry'][]
-      /** @description True when the record has more rows than were sent. The latest ones are sent. */
-      truncated: boolean
-    }
-    AuditTrailEntry: {
-      id: string
-      /** Format: date-time */
-      at: string
-      actor: {
-        /** @enum {string} */
-        type: 'user' | 'operator' | 'api_key' | 'system'
-        /** @description A user id for a person, null for the system. */
-        id: string | null
-        name: string | null
-      }
-      /** @description What was done: area.thing.verb. */
-      action: string
-      /** @enum {string} */
-      severity: 'info' | 'low' | 'medium' | 'high' | 'critical'
-      /** @enum {string} */
-      trigger: 'api' | 'manual' | 'webhook' | 'schedule' | 'system'
-      requestId: string | null
-      /** @description A few plain fields, before and after. Provider answers, errors and anything nested are never here. */
-      changes: {
-        /** @enum {string} */
-        field:
-          | 'state'
-          | 'status'
-          | 'reason'
-          | 'note'
-          | 'outcome'
-          | 'value'
-          | 'roles'
-          | 'kind'
-          | 'rail'
-          | 'direction'
-          | 'side'
-          | 'symbol'
-          | 'type'
-          | 'asset'
-          | 'amount'
-          | 'scope'
-          | 'method'
-          | 'singleUse'
-          | 'retryAllowed'
-          | 'parkedFrom'
-          | 'aggregateType'
-          | 'aggregateId'
-          | 'attempts'
-          | 'revoked'
-          | 'customerId'
-        label: string
-        before: string | null
-        after: string | null
-      }[]
-    }
     /** @description What one run of background work did, as counts. */
     BackgroundWork: {
       /** @description Whether the emergency stop was on. Nothing ran from that point, and nothing is lost: it runs once the switch is off. */

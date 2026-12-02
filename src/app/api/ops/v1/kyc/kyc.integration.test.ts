@@ -466,6 +466,51 @@ describe('GET /api/ops/v1/kyc/applications/{applicationId}', () => {
     }
   })
 
+  it('sends the audit trail only to the roles that read the audit log, with the decision once', async () => {
+    const { applicationId, version } = await h.inReview()
+    const trailOf = async (roles: Role[]) => {
+      const caller = await h.person(roles)
+      const response = await h.call('getKycApplication', caller, {
+        params: { applicationId },
+      })
+      expect(response.status).toBe(200)
+      return (await response.json()).auditTrail as {
+        entries: { action: string; actor: { id: string | null } }[]
+        truncated: boolean
+      } | null
+    }
+
+    expect(await trailOf(['ops_reviewer'])).toBeNull()
+    const before = await trailOf(['auditor'])
+    expect(before?.truncated).toBe(false)
+    expect(before?.entries.map((entry) => entry.action)).not.toContain(
+      'onboarding.application.decided'
+    )
+
+    const morgan = await h.person(['ops_admin'])
+    const decided = await decide(morgan, applicationId, {
+      decision: 'approve',
+      expectedVersion: version,
+    })
+    const { auditTrail } = await decided.json()
+    const decisions = auditTrail.entries.filter(
+      (entry: { action: string }) =>
+        entry.action === 'onboarding.application.decided'
+    )
+    expect(decisions).toEqual([
+      expect.objectContaining({
+        actor: {
+          type: 'operator',
+          id: morgan.userId,
+          name: `User ${morgan.userId}`,
+        },
+        severity: 'high',
+      }),
+    ])
+    // Nothing of the answers the person gave is in the summary
+    expect(JSON.stringify(auditTrail)).not.toMatch(/residenceCountry|PT\b/)
+  })
+
   it('answers 404 for an id it does not know, and 422 for one that is no id', async () => {
     const riley = await h.person(['ops_reviewer'])
     const missing = await h.call('getKycApplication', riley, {

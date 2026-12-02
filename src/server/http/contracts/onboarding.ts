@@ -25,6 +25,7 @@ import { API_ERROR_CODES } from '~lib/api/problem'
 import { defineContract, type RouteProblem } from '../contract'
 import {
   actionGateSchemas,
+  auditTrailSchema,
   customerRequiredProblem,
   expectedVersionSchema,
   pageLimit,
@@ -344,6 +345,10 @@ const applicationDetailSchema = z
     actions: kycActionsSchema.meta({
       description:
         'For approve and reject, whether the caller may take it now, and if not, why.',
+    }),
+    auditTrail: auditTrailSchema.nullable().meta({
+      description:
+        "The application's audit rows, oldest first. Null for a caller whose roles do not read the audit log.",
     }),
   })
   .meta({ id: 'KycApplicationDetail' })
