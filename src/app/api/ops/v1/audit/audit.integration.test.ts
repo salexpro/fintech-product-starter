@@ -1,4 +1,4 @@
-import { eq } from 'drizzle-orm'
+import { eq, like } from 'drizzle-orm'
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 
 import type { AuditEntry } from '~domain/audit/types'
@@ -9,8 +9,15 @@ import type { Problem } from '~lib/api/problem'
 import type { components } from '~lib/api/schema.gen'
 import { writeAudit } from '~server/audit/write'
 import { setRoles } from '~server/authz/roles'
+import { customerOfUser } from '~server/customers/customers'
 import { withTx } from '~server/db/client'
-import { auditLog, outboxEvents, systemSwitches } from '~server/db/schema'
+import {
+  auditLog,
+  kycApplications,
+  ledgerJournals,
+  outboxEvents,
+  systemSwitches,
+} from '~server/db/schema'
 import { contracts } from '~server/http/contracts'
 import type { RouteContext } from '~server/http/define-route'
 import { setRouteRuntime } from '~server/http/runtime'
@@ -532,5 +539,213 @@ describe('an auditor', () => {
       .from(systemSwitches)
       .where(eq(systemSwitches.key, OUTBOX_PAUSED_SWITCH))
     expect(stopRow).toMatchObject({ value: false, version: 1 })
+  })
+})
+
+describe('a member of staff who is also a customer', () => {
+  /** What one customer has: an application, an event, journals, rows. */
+  interface Records {
+    customerId: string
+    applicationId: string
+    eventId: string
+    reference: string
+    journalIds: string[]
+    rowIds: string[]
+  }
+
+  let staff: Person
+  let own: Records
+  let other: Records
+
+  /** Records of one customer, and audit rows about each of them. */
+  async function recordsOf(customerId: string): Promise<Records> {
+    const [application] = await t.db
+      .insert(kycApplications)
+      .values({
+        customerId,
+        state: 'rejected',
+        residenceCountry: 'PT',
+        employmentStatus: 'employed',
+        sourceOfFunds: 'salary',
+        politicallyExposed: false,
+        submissions: 1,
+        decidedAt: new Date(),
+        outcomeReason: 'SUSPECTED_FRAUD',
+      })
+      .returning()
+    const { eventId } = await append(t.db, {
+      aggregateType: 'kyc_application',
+      aggregateId: application.id,
+      type: 'kyc_application.check_due',
+      key: crypto.randomUUID(),
+      payload: { applicationId: application.id },
+    })
+    await t.db
+      .update(outboxEvents)
+      .set({ status: 'dead', attempts: 33 })
+      .where(eq(outboxEvents.eventId, eventId))
+    await fundTestCustomer(t, customerId, 10_00n)
+    const journals = await t.db
+      .select({ id: ledgerJournals.id, reference: ledgerJournals.reference })
+      .from(ledgerJournals)
+      .where(like(ledgerJournals.reference, `test_funding_%_${customerId}`))
+    const rows = [
+      await write({
+        action: 'onboarding.application.decided',
+        actor: { type: 'operator', id: admin.id },
+        entity: { type: 'kyc_application', id: application.id },
+        after: { state: 'rejected', outcomeReason: 'SUSPECTED_FRAUD' },
+      }),
+      await write({
+        action: 'customers.customer.status_changed',
+        entity: { type: 'customer', id: customerId },
+        after: { status: 'closed' },
+      }),
+      await write({
+        action: 'outbox.event.dead',
+        entity: { type: 'outbox_event', id: eventId },
+        after: { status: 'dead', attempts: 33 },
+      }),
+      // A row about something else that keeps the customer's id
+      await write({
+        action: 'auth.step_up.bypassed',
+        entity: { type: 'api_operation', id: 'createWithdrawal' },
+        after: { customerId },
+      }),
+    ]
+    return {
+      customerId,
+      applicationId: application.id,
+      eventId,
+      reference: journals[0].reference,
+      journalIds: journals.map((journal) => journal.id),
+      rowIds: rows.map((row) => row.id.toString()),
+    }
+  }
+
+  beforeAll(async () => {
+    staff = await person(['customer', 'ops_admin'])
+    const customer = await customerOfUser(t.db, staff.id)
+    if (!customer) throw new Error('The customer role opens a customer')
+    own = await recordsOf(customer.id)
+    other = await recordsOf((await createTestCustomer(t)).id)
+  })
+
+  const json = async <T>(response: Response) => {
+    expect(response.status).toBe(200)
+    return (await response.json()) as T
+  }
+
+  it('does not find the rows about their own records in the audit log', async () => {
+    const page = await list({ limit: '100' }, staff)
+    const ids = page.entries.map((entry) => entry.id)
+    for (const id of other.rowIds) expect(ids).toContain(id)
+    for (const id of own.rowIds) expect(ids).not.toContain(id)
+
+    // Not by filtering on the record either
+    expect(
+      (await list({ targetId: own.applicationId }, staff)).entries
+    ).toEqual([])
+    expect(
+      (await list({ targetId: other.applicationId }, staff)).entries
+    ).toHaveLength(1)
+    // Someone else sees them
+    expect(
+      (await list({ targetId: own.applicationId }, admin)).entries
+    ).toHaveLength(1)
+
+    for (const id of own.rowIds) {
+      const response = await call('getAuditEntry', {
+        cookie: staff.cookie,
+        params: { auditId: id },
+      })
+      expect(response.status).toBe(404)
+      expect((await problemOf(response)).code).toBe('NOT_FOUND')
+    }
+    const response = await call('getAuditEntry', {
+      cookie: staff.cookie,
+      params: { auditId: other.rowIds[0] },
+    })
+    expect(response.status).toBe(200)
+  })
+
+  it('does not find the outbox events of their own records', async () => {
+    type Events = { events: { eventId: string }[] }
+    const events = async (aggregateId: string) =>
+      (
+        await json<Events>(
+          await call('listOutboxEvents', {
+            cookie: staff.cookie,
+            query: { status: 'all', aggregateId },
+          })
+        )
+      ).events.map((event) => event.eventId)
+    expect(await events(own.applicationId)).toEqual([])
+    expect(await events(other.applicationId)).toEqual([other.eventId])
+
+    // The counts leave it out too
+    type Summary = components['schemas']['OutboxSummary']
+    const dead = async (who: Person) =>
+      (
+        await json<Summary>(
+          await call('getOutboxSummary', { cookie: who.cookie })
+        )
+      ).counts.dead
+    expect((await dead(admin)) - (await dead(staff))).toBe(1)
+
+    const detail = await call('getOutboxEvent', {
+      cookie: staff.cookie,
+      params: { eventId: own.eventId },
+    })
+    expect(detail.status).toBe(404)
+    expect((await problemOf(detail)).code).toBe('NOT_FOUND')
+
+    await verify(staff, 'ops:outbox:requeue')
+    const requeue = await call('requeueOutboxEvent', {
+      cookie: staff.cookie,
+      params: { eventId: own.eventId },
+      body: { note: 'FIX_RELEASED', expectedVersion: 33 * 4 + 3 + 1 },
+    })
+    expect(requeue.status).toBe(404)
+    expect((await problemOf(requeue)).code).toBe('NOT_FOUND')
+    const [event] = await t.db
+      .select()
+      .from(outboxEvents)
+      .where(eq(outboxEvents.eventId, own.eventId))
+    expect(event.status).toBe('dead')
+  })
+
+  it('does not find the journals of their own account', async () => {
+    type Journals = { journals: { id: string }[] }
+    const journals = async (query: Record<string, string>) =>
+      (
+        await json<Journals>(
+          await call('listJournals', { cookie: staff.cookie, query })
+        )
+      ).journals.map((journal) => journal.id)
+    expect(await journals({ reference: own.reference })).toEqual([])
+    expect((await journals({ reference: other.reference })).sort()).toEqual(
+      [...other.journalIds].sort()
+    )
+    expect(
+      await journals({ account: `cust:${own.customerId}`, limit: '100' })
+    ).toEqual([])
+    const all = await journals({ limit: '100' })
+    for (const id of own.journalIds) expect(all).not.toContain(id)
+    for (const id of other.journalIds) expect(all).toContain(id)
+
+    for (const journalId of own.journalIds) {
+      const response = await call('getJournal', {
+        cookie: staff.cookie,
+        params: { journalId },
+      })
+      expect(response.status).toBe(404)
+      expect((await problemOf(response)).code).toBe('NOT_FOUND')
+    }
+    const response = await call('getJournal', {
+      cookie: staff.cookie,
+      params: { journalId: other.journalIds[0] },
+    })
+    expect(response.status).toBe(200)
   })
 })

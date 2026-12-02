@@ -931,7 +931,7 @@ export interface paths {
     }
     /**
      * How the outbox stands
-     * @description Events by status and by type, how long the oldest pending one has waited, and the switches.
+     * @description Events by status and by type, how long the oldest pending one has waited, and the switches. Events of your own customer account are not counted.
      */
     get: operations['getOutboxSummary']
     put?: never
@@ -951,7 +951,7 @@ export interface paths {
     }
     /**
      * Outbox events, a page at a time
-     * @description Dead events first, then the others oldest first, in the order they were appended. Pass `nextCursor` back as `cursor` for the next page.
+     * @description Dead events first, then the others oldest first, in the order they were appended. Pass `nextCursor` back as `cursor` for the next page. An event of your own customer account is never listed.
      */
     get: operations['listOutboxEvents']
     put?: never
@@ -1071,7 +1071,7 @@ export interface paths {
     }
     /**
      * Ledger journals, a page at a time
-     * @description Newest first. Pass `nextCursor` back as `cursor` for the next page.
+     * @description Newest first. Pass `nextCursor` back as `cursor` for the next page. A journal with an entry on your own customer account is never listed.
      */
     get: operations['listJournals']
     put?: never
@@ -1111,7 +1111,7 @@ export interface paths {
     }
     /**
      * The audit log, a page at a time
-     * @description Newest first. Every filter narrows the list. Pass `nextCursor` back as `cursor` for the next page.
+     * @description Newest first. Every filter narrows the list. Pass `nextCursor` back as `cursor` for the next page. A row about your own customer account is never listed.
      */
     get: operations['listAuditEntries']
     put?: never
@@ -1907,7 +1907,7 @@ export interface components {
       }
       /** @description With `ops:outbox:read`. */
       outbox?: {
-        /** @description Events that used their last attempt. Each holds back the later events of its record until it is requeued. */
+        /** @description Events that used their last attempt, without those of your own records. Each holds back the later events of its record until it is requeued. */
         dead: number
       }
       /** @description With `ops:orders:read`. */
@@ -8623,7 +8623,7 @@ export interface operations {
           'application/problem+json': components['schemas']['Problem']
         }
       }
-      /** @description `NOT_FOUND`: There is no event with this id. */
+      /** @description `NOT_FOUND`: There is no event with this id, or it is about your own customer account. */
       404: {
         headers: {
           [name: string]: unknown
@@ -8749,7 +8749,7 @@ export interface operations {
           'application/problem+json': components['schemas']['Problem']
         }
       }
-      /** @description `NOT_FOUND`: There is no event with this id. */
+      /** @description `NOT_FOUND`: There is no event with this id, or it is about your own customer account. */
       404: {
         headers: {
           [name: string]: unknown
@@ -9282,7 +9282,7 @@ export interface operations {
           'application/problem+json': components['schemas']['Problem']
         }
       }
-      /** @description `NOT_FOUND`: There is no journal with this id. */
+      /** @description `NOT_FOUND`: There is no journal with this id, or it has an entry on your own customer account. */
       404: {
         headers: {
           [name: string]: unknown
@@ -9493,7 +9493,7 @@ export interface operations {
           'application/problem+json': components['schemas']['Problem']
         }
       }
-      /** @description `NOT_FOUND`: There is no audit row with this id. */
+      /** @description `NOT_FOUND`: There is no audit row with this id, or it is about your own customer account. */
       404: {
         headers: {
           [name: string]: unknown

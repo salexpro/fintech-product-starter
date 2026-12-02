@@ -11,6 +11,7 @@ export const GET = defineRoute(listAuditEntriesContract)(async ({
   auth,
   db,
   query,
+  session,
 }) => {
   const cursor = query.cursor ? decodeAuditCursor(query.cursor) : null
   if (query.cursor && cursor === null) throw invalidCursorProblem()
@@ -27,6 +28,7 @@ export const GET = defineRoute(listAuditEntriesContract)(async ({
     cursor,
     limit: query.limit ?? AUDIT_PAGE_SIZE,
     auth,
+    viewerId: session.user.id,
   })
   return { status: 200, body: page }
 })

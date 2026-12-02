@@ -7,7 +7,11 @@ import {
   listJournals,
 } from '~server/ledger/ops-ledger'
 
-export const GET = defineRoute(listJournalsContract)(async ({ db, query }) => {
+export const GET = defineRoute(listJournalsContract)(async ({
+  db,
+  query,
+  session,
+}) => {
   const cursor = query.cursor ? decodeJournalCursor(query.cursor) : null
   if (query.cursor && !cursor) throw invalidCursorProblem()
 
@@ -17,6 +21,7 @@ export const GET = defineRoute(listJournalsContract)(async ({ db, query }) => {
     account: query.account,
     cursor,
     limit: query.limit ?? JOURNAL_PAGE_SIZE,
+    viewerId: session.user.id,
   })
   return { status: 200, body: page }
 })

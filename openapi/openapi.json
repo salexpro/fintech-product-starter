@@ -6714,7 +6714,7 @@
       "get": {
         "operationId": "getOutboxSummary",
         "summary": "How the outbox stands",
-        "description": "Events by status and by type, how long the oldest pending one has waited, and the switches.",
+        "description": "Events by status and by type, how long the oldest pending one has waited, and the switches. Events of your own customer account are not counted.",
         "tags": ["Ops"],
         "security": [
           {
@@ -6795,7 +6795,7 @@
       "get": {
         "operationId": "listOutboxEvents",
         "summary": "Outbox events, a page at a time",
-        "description": "Dead events first, then the others oldest first, in the order they were appended. Pass `nextCursor` back as `cursor` for the next page.",
+        "description": "Dead events first, then the others oldest first, in the order they were appended. Pass `nextCursor` back as `cursor` for the next page. An event of your own customer account is never listed.",
         "tags": ["Ops"],
         "security": [
           {
@@ -7028,7 +7028,7 @@
             }
           },
           "404": {
-            "description": "`NOT_FOUND`: There is no event with this id.",
+            "description": "`NOT_FOUND`: There is no event with this id, or it is about your own customer account.",
             "content": {
               "application/problem+json": {
                 "schema": {
@@ -7187,7 +7187,7 @@
             }
           },
           "404": {
-            "description": "`NOT_FOUND`: There is no event with this id.",
+            "description": "`NOT_FOUND`: There is no event with this id, or it is about your own customer account.",
             "content": {
               "application/problem+json": {
                 "schema": {
@@ -7638,7 +7638,7 @@
       "get": {
         "operationId": "listJournals",
         "summary": "Ledger journals, a page at a time",
-        "description": "Newest first. Pass `nextCursor` back as `cursor` for the next page.",
+        "description": "Newest first. Pass `nextCursor` back as `cursor` for the next page. A journal with an entry on your own customer account is never listed.",
         "tags": ["Ops"],
         "security": [
           {
@@ -7855,7 +7855,7 @@
             }
           },
           "404": {
-            "description": "`NOT_FOUND`: There is no journal with this id.",
+            "description": "`NOT_FOUND`: There is no journal with this id, or it has an entry on your own customer account.",
             "content": {
               "application/problem+json": {
                 "schema": {
@@ -7911,7 +7911,7 @@
       "get": {
         "operationId": "listAuditEntries",
         "summary": "The audit log, a page at a time",
-        "description": "Newest first. Every filter narrows the list. Pass `nextCursor` back as `cursor` for the next page.",
+        "description": "Newest first. Every filter narrows the list. Pass `nextCursor` back as `cursor` for the next page. A row about your own customer account is never listed.",
         "tags": ["Ops"],
         "security": [
           {
@@ -8196,7 +8196,7 @@
             }
           },
           "404": {
-            "description": "`NOT_FOUND`: There is no audit row with this id.",
+            "description": "`NOT_FOUND`: There is no audit row with this id, or it is about your own customer account.",
             "content": {
               "application/problem+json": {
                 "schema": {
@@ -10058,7 +10058,7 @@
                 "type": "integer",
                 "minimum": 0,
                 "maximum": 9007199254740991,
-                "description": "Events that used their last attempt. Each holds back the later events of its record until it is requeued."
+                "description": "Events that used their last attempt, without those of your own records. Each holds back the later events of its record until it is requeued."
               }
             },
             "required": ["dead"],
