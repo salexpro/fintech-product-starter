@@ -1,0 +1,161 @@
+'use client'
+
+import { useQuery } from '@tanstack/react-query'
+import Link from 'next/link'
+
+import {
+  Button,
+  Card,
+  ContentState,
+  DataTable,
+  InfoCard,
+  Skeleton,
+  type DataTableColumn,
+} from '@acme/ui'
+import { errorMessage } from '~lib/api/errors'
+import { showsLoadError } from '~lib/api/polling'
+
+import {
+  amountText,
+  ledgerHealthQueryOptions,
+  type LedgerHealth,
+} from './ledger-query'
+
+type Mismatch = LedgerHealth['balanceMismatches'][number]
+
+const LINK =
+  'rounded-control text-brand-fg underline-offset-4 outline-none hover:underline focus-visible:ring-2 focus-visible:ring-ring'
+
+const mismatchColumns: DataTableColumn<Mismatch>[] = [
+  {
+    id: 'account',
+    header: 'Account',
+    cell: (row) => (
+      <Link
+        href={`/ops/ledger?account=${encodeURIComponent(row.account.code)}`}
+        className={`[overflow-wrap:anywhere] ${LINK}`}
+      >
+        {row.account.code}
+      </Link>
+    ),
+  },
+  {
+    id: 'bucket',
+    header: 'Bucket',
+    cell: (row) => `${row.asset}, ${row.bucket.name}`,
+  },
+  {
+    id: 'cached',
+    header: 'In the cache',
+    numeric: true,
+    cell: (row) => amountText(row.cached, row.asset),
+  },
+  {
+    id: 'entries',
+    header: 'In the entries',
+    numeric: true,
+    cell: (row) => amountText(row.entries, row.asset),
+  },
+]
+
+/**
+ * Whether the ledger agrees with itself, in words: every asset and
+ * journal balances, and every balance the cache holds equals its
+ * entries. Anything else means a write went around post(), and each
+ * list says where to look.
+ */
+export function LedgerHealthPanel() {
+  const health = useQuery(ledgerHealthQueryOptions())
+  const data = health.data
+
+  return (
+    <ContentState
+      status={
+        health.isPending
+          ? 'loading'
+          : showsLoadError(health)
+            ? 'error'
+            : 'ready'
+      }
+      minHeight="5rem"
+      loadingLabel="Checking the ledger"
+      loading={<Skeleton className="h-20 w-full" />}
+      error={{
+        title: 'The ledger could not be checked',
+        description: errorMessage(health.error, 'Try again in a moment.'),
+        onRetry: () => void health.refetch(),
+      }}
+    >
+      {data && (
+        <div className="flex flex-col gap-4">
+          <InfoCard
+            tone={data.balanced ? 'success' : 'danger'}
+            title={data.balanced ? 'Balanced' : 'Not balanced'}
+            action={
+              <Button
+                variant="outline"
+                size="sm"
+                loading={health.isFetching}
+                onClick={() => void health.refetch()}
+              >
+                Check again
+              </Button>
+            }
+          >
+            {data.summary}
+          </InfoCard>
+
+          {data.balanceMismatches.length > 0 && (
+            <Card padding="none" className="overflow-hidden">
+              <DataTable
+                columns={mismatchColumns}
+                rows={data.balanceMismatches}
+                rowKey={(row) =>
+                  `${row.account.code}:${row.asset}:${row.bucket.code}`
+                }
+                caption="Balances the cache holds that the entries disagree with"
+                showCaption
+                empty={{ title: 'None' }}
+              />
+            </Card>
+          )}
+
+          {data.assetImbalances.length > 0 && (
+            <Card padding="sm">
+              <h3 className="text-label text-fg">Assets that do not balance</h3>
+              <ul className="text-body-sm text-fg">
+                {data.assetImbalances.map((row) => (
+                  <li key={row.asset}>
+                    Every {row.asset} entry together comes to{' '}
+                    {amountText(row.net, row.asset)}, not zero.
+                  </li>
+                ))}
+              </ul>
+            </Card>
+          )}
+
+          {data.unbalancedJournals.length > 0 && (
+            <Card padding="sm">
+              <h3 className="text-label text-fg">
+                Journals that do not balance
+              </h3>
+              <ul className="text-body-sm text-fg">
+                {data.unbalancedJournals.map((row) => (
+                  <li key={`${row.journalId}:${row.asset}`}>
+                    <Link
+                      href={`/ops/ledger/${row.journalId}`}
+                      className={LINK}
+                    >
+                      {row.journalId}
+                    </Link>{' '}
+                    is off by {amountText(row.net, row.asset)}.
+                  </li>
+                ))}
+              </ul>
+            </Card>
+          )}
+        </div>
+      )}
+    </ContentState>
+  )
+}
