@@ -6,17 +6,14 @@ import type { Permission } from '~domain/authz/permissions'
 import { holdsPermission } from '~domain/ops/gate'
 import { OUTBOX_PAUSED_SWITCH } from '~domain/outbox/events'
 import { countOpenHolds } from '~server/compliance/ops'
-import { countStuck as countStuckConversions } from '~server/conversions/sweeper'
+import { countStuckConversions } from '~server/conversions/sweeper'
 import type { Executor } from '~server/db/client'
-import {
-  customers,
-  outboxEvents,
-  systemSwitches,
-  transfers,
-} from '~server/db/schema'
+import { outboxEvents, systemSwitches, transfers } from '~server/db/schema'
 import { countReviewQueue } from '~server/onboarding/review'
-import { countStuck as countStuckOrders } from '~server/orders/sweeper'
+import { countStuckOrders } from '~server/orders/sweeper'
 import { stuckTransfers } from '~server/transfers/sweepers'
+
+import { notOwnedBy } from './own-records'
 
 /**
  * What the home of the ops console shows: how much waits for a person
@@ -25,10 +22,12 @@ import { stuckTransfers } from '~server/transfers/sweepers'
  * Each count is the one its own area keeps, so the home never disagrees
  * with the place it links to:
  *
- * - identity reviews, holds and parked transfers are counted as their
- *   lists show them, without the viewer's own;
- * - transfers, orders and conversions are counted by their sweepers'
- *   own functions, the ones that give a run its `stuck`;
+ * - identity reviews, holds, parked transfers, stuck orders and stuck
+ *   conversions are counted as their lists show them, without the
+ *   viewer's own (notOwnedBy);
+ * - orders and conversions are counted by their sweepers' own
+ *   functions, the ones that give a run its `stuck`, and so is the
+ *   transfers' count of everything stuck, whoever's it is;
  * - dead events are every event with the status `dead`.
  *
  * A person sees only the counts their roles let them read. The
@@ -77,17 +76,13 @@ const iso = (at: Date | null) => (at ? at.toISOString() : null)
 
 /**
  * The parked transfers, as many as there are and the ones this viewer
- * may see, and since when the oldest of those has waited. The list
- * leaves out the viewer's own, and so does this count. Parking clears
- * the next check, and nothing moves a parked transfer but a person, so
- * its last change is when it was parked. Every parked transfer is also
- * in stuckTransfers, whoever's it is.
+ * may see, and since when the oldest of those has waited, by when each
+ * was last parked (`parked_at`), the order of the list's queue. The
+ * list leaves out the viewer's own, and so does this count. Every
+ * parked transfer is also in stuckTransfers, whoever's it is.
  */
 async function parkedTransfers(db: Executor, viewerId: string) {
-  const someoneElse = sql`not exists (
-    select 1 from ${customers}
-     where ${customers.id} = ${transfers.customerId}
-       and ${customers.userId} = ${viewerId})`
+  const someoneElse = notOwnedBy(viewerId, transfers.customerId)
   const [row] = await db
     .select({
       all: count(),
@@ -95,8 +90,8 @@ async function parkedTransfers(db: Executor, viewerId: string) {
         Number
       ),
       oldestAt:
-        sql<Date | null>`min(${transfers.updatedAt}) filter (where ${someoneElse})`.mapWith(
-          transfers.updatedAt
+        sql<Date | null>`min(${transfers.parkedAt}) filter (where ${someoneElse})`.mapWith(
+          transfers.parkedAt
         ),
     })
     .from(transfers)
@@ -141,8 +136,10 @@ export async function opsOverview(
       when('transfers', () => parkedTransfers(db, input.viewerId)),
       when('transfers', () => stuckTransfers(db)),
       when('outbox', () => deadEvents(db)),
-      when('orders', () => countStuckOrders(db, input.now)),
-      when('conversions', () => countStuckConversions(db, input.now)),
+      when('orders', () => countStuckOrders(db, input.now, input.viewerId)),
+      when('conversions', () =>
+        countStuckConversions(db, input.now, input.viewerId)
+      ),
     ])
 
   return {

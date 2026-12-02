@@ -12,7 +12,7 @@ import type { Problem } from '~lib/api/problem'
 import { setRoles } from '~server/authz/roles'
 import {
   conversionSweeper,
-  countStuck as countStuckConversions,
+  countStuckConversions,
 } from '~server/conversions/sweeper'
 import { customerOfUser } from '~server/customers/customers'
 import { withTx } from '~server/db/client'
@@ -29,10 +29,7 @@ import type { RouteContext } from '~server/http/define-route'
 import { setRouteRuntime } from '~server/http/runtime'
 import { opsOverview, type OpsOverview } from '~server/ops/overview'
 import { append } from '~server/outbox/append'
-import {
-  countStuck as countStuckOrders,
-  orderSweeper,
-} from '~server/orders/sweeper'
+import { countStuckOrders, orderSweeper } from '~server/orders/sweeper'
 import { setSwitch } from '~server/system/switches'
 import {
   stuckTransfers,
@@ -107,11 +104,14 @@ async function inReview(customerId: string, updatedAt: Date) {
   return row
 }
 
-/** A bank deposit in the given state, written straight to the table. */
+/**
+ * A bank deposit in the given state, written straight to the table. A
+ * parked one was parked at `at`, its last change.
+ */
 async function deposit(
   customerId: string,
   state: 'parked' | 'pending',
-  updatedAt: Date
+  at: Date
 ) {
   const [row] = await t.db
     .insert(transfers)
@@ -125,7 +125,8 @@ async function deposit(
       parkedFrom: state === 'parked' ? 'pending' : null,
       failureReason: state === 'parked' ? 'STATUS_UNKNOWN' : null,
       fundingSourceId: 'fs_overview_test',
-      updatedAt,
+      parkedAt: state === 'parked' ? at : null,
+      updatedAt: at,
     })
     .returning()
   return row
@@ -222,14 +223,19 @@ beforeAll(async () => {
   // One more dead event, of a record no sweeper counts
   await deadEvent('test_record', crypto.randomUUID())
 
-  // An order placed too long ago to be polled, and one that is fine
+  // An order placed too long ago to be polled, one that is fine, and
+  // one of the member of staff placed too long ago
   const symbol = Object.keys(INSTRUMENTS)[0] as InstrumentSymbol
-  for (const createdAt of [
-    new Date(clock.getTime() - ORDER_POLLING_MAX_AGE_MS - 60_000),
-    hoursAgo(0.01),
-  ]) {
+  const orderTooOld = new Date(
+    clock.getTime() - ORDER_POLLING_MAX_AGE_MS - 60_000
+  )
+  for (const [customerId, createdAt] of [
+    [payer.id, orderTooOld],
+    [payer.id, hoursAgo(0.01)],
+    [ownCustomer.id, orderTooOld],
+  ] as const) {
     await t.db.insert(orders).values({
-      customerId: payer.id,
+      customerId,
       symbol,
       side: 'sell',
       type: 'market',
@@ -243,13 +249,18 @@ beforeAll(async () => {
     })
   }
 
-  // A conversion polled for too long, and one that is fine
-  for (const pollingSince of [
-    new Date(clock.getTime() - CONVERSION_POLLING_MAX_AGE_MS - 60_000),
-    hoursAgo(0.01),
-  ]) {
+  // A conversion polled for too long, one that is fine, and one of the
+  // member of staff polled for too long
+  const conversionTooOld = new Date(
+    clock.getTime() - CONVERSION_POLLING_MAX_AGE_MS - 60_000
+  )
+  for (const [customerId, pollingSince] of [
+    [payer.id, conversionTooOld],
+    [payer.id, hoursAgo(0.01)],
+    [ownCustomer.id, conversionTooOld],
+  ] as const) {
     await t.db.insert(conversions).values({
-      customerId: payer.id,
+      customerId,
       direction: 'mint',
       usdAmount: 50_00n,
       state: 'submitted',
@@ -279,9 +290,12 @@ describe('GET /api/ops/v1/overview: what each count says', () => {
       stuck: 4,
       otherStuck: 1,
     })
+    expect(riley.orders).toEqual({ stuck: 2 })
+    expect(riley.conversions).toEqual({ stuck: 2 })
 
-    // The member of staff who applied, whose money is held, and whose
-    // deposit is parked: none of their own is in the counts or the ages
+    // The member of staff who applied, whose money is held, whose
+    // deposit is parked, and whose order and conversion are stuck: none
+    // of their own is in the counts or the ages
     const own = await overviewOf(staffCustomer)
     expect(own.identityReviews).toEqual({
       waiting: 2,
@@ -296,6 +310,15 @@ describe('GET /api/ops/v1/overview: what each count says', () => {
       stuck: 4,
       otherStuck: 1,
     })
+    // As the lists of stuck orders and conversions show them to them
+    expect(own.orders).toEqual({ stuck: 1 })
+    expect(own.orders?.stuck).toBe(
+      await countStuckOrders(t.db, clock, staffCustomer.userId)
+    )
+    expect(own.conversions).toEqual({ stuck: 1 })
+    expect(own.conversions?.stuck).toBe(
+      await countStuckConversions(t.db, clock, staffCustomer.userId)
+    )
   })
 
   it('counts what is stuck exactly as each sweeper counts it', async () => {
@@ -315,11 +338,11 @@ describe('GET /api/ops/v1/overview: what each count says', () => {
       (await run(transferStatusSweeper)).stuck
     )
 
-    expect(overview.orders).toEqual({ stuck: 1 })
+    expect(overview.orders).toEqual({ stuck: 2 })
     expect(overview.orders?.stuck).toBe(await countStuckOrders(t.db, clock))
     expect(overview.orders?.stuck).toBe((await run(orderSweeper)).stuck)
 
-    expect(overview.conversions).toEqual({ stuck: 1 })
+    expect(overview.conversions).toEqual({ stuck: 2 })
     expect(overview.conversions?.stuck).toBe(
       await countStuckConversions(t.db, clock)
     )

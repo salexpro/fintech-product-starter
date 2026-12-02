@@ -22,6 +22,7 @@ import { orderPollDelayMs } from '~domain/orders/polling'
 import type { Executor } from '~server/db/client'
 import { withTx } from '~server/db/client'
 import { orders } from '~server/db/schema'
+import { notOwnedBy } from '~server/ops/own-records'
 import { append } from '~server/outbox/append'
 import { deadlineAfter } from '~server/work/budget'
 import type { Sweeper } from '~server/work/sweepers'
@@ -46,7 +47,8 @@ const free = noUnfinishedEvent(ORDER_AGGREGATE, orders.id)
  *   requeues the event.
  *
  * The sweeper counts these under `stuck` on every run, and the ops list
- * of stuck orders shows the same rows.
+ * of stuck orders and the console's home show the same rows
+ * (countStuckOrders).
  */
 export function stuckOrders(now: Date): SQL {
   const marketEnded = new Date(now.getTime() - MARKET_ORDER_LIFETIME_MS)
@@ -66,12 +68,25 @@ export function stuckOrders(now: Date): SQL {
   )!
 }
 
-/** The orders the sweeper leaves for a person, counted (stuckOrders). */
-export async function countStuck(db: Executor, now: Date): Promise<number> {
+/**
+ * The orders the sweeper leaves for a person (stuckOrders), counted.
+ * The sweeper counts every one. The console's home passes the person
+ * looking, and their own orders are left out, as the ops list leaves
+ * them out, so the home never disagrees with the list it links to.
+ */
+export async function countStuckOrders(
+  db: Executor,
+  now: Date,
+  viewerId?: string
+): Promise<number> {
   const [{ stuck }] = await db
     .select({ stuck: sql<number>`count(*)::int` })
     .from(orders)
-    .where(stuckOrders(now))
+    .where(
+      viewerId === undefined
+        ? stuckOrders(now)
+        : and(stuckOrders(now), notOwnedBy(viewerId, orders.customerId))
+    )
   return stuck
 }
 
@@ -103,7 +118,7 @@ export async function countStuck(db: Executor, now: Date): Promise<number> {
  * - An order placed longer ago than ORDER_POLLING_MAX_AGE_MS is no
  *   longer polled.
  *
- * What it has to leave is counted under `stuck` (countStuck).
+ * What it has to leave is counted under `stuck` (countStuckOrders).
  */
 export const orderSweeper: Sweeper = {
   name: ORDER_SWEEPER,
@@ -111,7 +126,7 @@ export const orderSweeper: Sweeper = {
     const deadline = deadlineAfter(budgetMs)
     // Counted before this run appends anything, so an event it is about
     // to append does not count as one that holds an order back
-    const stuck = await countStuck(db, now)
+    const stuck = await countStuckOrders(db, now)
     const marketEnded = new Date(now.getTime() - MARKET_ORDER_LIFETIME_MS)
     const tooOld = new Date(now.getTime() - ORDER_POLLING_MAX_AGE_MS)
     let handled = 0
