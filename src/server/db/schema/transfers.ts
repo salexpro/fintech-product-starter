@@ -124,6 +124,12 @@ export const transfers = pgTable(
      */
     resumes: integer('resumes').notNull().default(0),
     /**
+     * When the transfer was last parked, on the app's clock. Set by
+     * parkTransfer each time it parks, and kept after a person moves it
+     * on. The parked queue of the ops console waits in this order.
+     */
+    parkedAt: timestamptz('parked_at'),
+    /**
      * When to ask the provider again. Null while nothing is waited
      * for. The status sweeper picks the rows whose time has come.
      */
@@ -220,6 +226,11 @@ export const transfers = pgTable(
       'transfers_parked_from_required_check',
       sql`(${table.state} = 'parked') = (${table.parkedFrom} is not null)`
     ),
+    // A parked transfer says since when
+    check(
+      'transfers_parked_at_check',
+      sql`${table.state} <> 'parked' or ${table.parkedAt} is not null`
+    ),
     check(
       'transfers_failure_reason_check',
       sql`${table.failureReason} is null or ${table.failureReason} ~ ${sql.raw(`'${REASON_CODE_SQL_PATTERN}'`)}`
@@ -249,6 +260,8 @@ export const transfers = pgTable(
       .where(sql`${table.nextAttemptAt} is not null`),
     // What the sweeper for stuck transfers scans
     index('transfers_state_idx').on(table.state),
+    // The parked queue of the ops console, the longest wait first
+    index('transfers_parked_idx').on(table.state, table.parkedAt, table.id),
     // The ops console's list of every transfer, newest first
     index('transfers_created_idx').on(table.createdAt.desc(), table.id.desc()),
     // The ops console finds a transfer by its provider's reference

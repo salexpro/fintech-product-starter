@@ -96,7 +96,8 @@ const opsTransferSummaryShape = {
   }),
   createdAt: z.iso.datetime(),
   parkedAt: z.iso.datetime().nullable().meta({
-    description: 'When a parked transfer was parked. Null otherwise.',
+    description:
+      'When a parked transfer was last parked: how long it has waited. Null otherwise.',
   }),
   version: versionSchema,
 }
@@ -271,7 +272,7 @@ export const listOpsTransfersContract = defineContract({
   path: '/api/ops/v1/transfers',
   summary: 'Deposits and withdrawals, a page at a time',
   description:
-    'Parked transfers (`state=parked`) come oldest first, so the one that has waited longest is on top. Every other list comes newest first. Pass `nextCursor` back as `cursor` for the next page, with the same filters. A transfer of your own customer account is never listed.',
+    'Parked transfers (`state=parked`) come by when each was last parked, so the one that has waited longest is on top. Every other list comes newest first. Pass `nextCursor` back as `cursor` for the next page, with the same filters. A transfer of your own customer account is never listed.',
   tag: 'Ops',
   auth: 'session',
   permission: 'ops:transfers:read',

@@ -419,11 +419,11 @@ again and says so. Nothing was changed.
 The same move from a script, as an engineer. Read the transfer first:
 
 ```sql
--- Parked transfers, with why and from where
-SELECT id, kind, rail, amount, parked_from, failure_reason, updated_at
+-- Parked transfers, with why, from where and since when
+SELECT id, kind, rail, amount, parked_from, failure_reason, parked_at
   FROM transfers
  WHERE state = 'parked'
- ORDER BY created_at;
+ ORDER BY parked_at;
 
 -- When and why each was parked
 SELECT at, entity_id, after

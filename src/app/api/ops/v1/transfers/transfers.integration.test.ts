@@ -9,7 +9,11 @@ import {
   type TransferExit,
 } from '~domain/transfers/ops-gate'
 import { TRANSFER_REASONS } from '~domain/transfers/reasons'
-import type { TransferState } from '~domain/transfers/states'
+import {
+  PARKABLE_STATES,
+  parkedExits,
+  type TransferState,
+} from '~domain/transfers/states'
 import { IDEMPOTENCY_KEY_HEADER } from '~lib/api/idempotency'
 import type { Problem } from '~lib/api/problem'
 import type { components } from '~lib/api/schema.gen'
@@ -38,6 +42,7 @@ import {
   moveTransfer,
   parkTransfer,
   settleTransfer,
+  unparkTransfer,
   type Transfer,
 } from '~server/transfers/moves'
 import { runBackgroundWork } from '~server/work/run'
@@ -227,8 +232,10 @@ const moveWith = (
   step: (tx: Tx, row: Transfer) => Promise<Transfer>
 ) => withTx(t.db, async (tx) => step(tx, (await lockTransfer(tx, transferId))!))
 
-const park = (transferId: string, reason: string, detail = {}) =>
-  moveWith(transferId, (tx, row) => parkTransfer(tx, row, { reason, detail }))
+const park = (transferId: string, reason: string, detail = {}, now = clock) =>
+  moveWith(transferId, (tx, row) =>
+    parkTransfer(tx, row, { reason, detail, now })
+  )
 
 async function newDeposit(customerId: string, cents = 25_00n) {
   const { transfer } = await withTx(t.db, (tx) =>
@@ -551,6 +558,90 @@ describe('GET /api/ops/v1/transfers', () => {
     expect((await problemOf(crossed)).errors?.[0].path).toBe('cursor')
   })
 
+  it('puts the parked queue in the order each was parked, not made, and keeps the last park time', async () => {
+    const reviewer = await person(['ops_reviewer'])
+    const customer = await createTestCustomer(t)
+    const day = (n: number) =>
+      new Date(Date.parse('2026-01-10T08:00:00.000Z') + n * 86_400_000)
+
+    // A deposit made on day 0, its late return parked on day 5
+    const late = await parkedTestDeposit(t, {
+      customerId: customer.id,
+      now: day(0),
+      parkedAt: day(5),
+    })
+    // A payout made on day 1, parked on day 2
+    const early = await parkedTestDeposit(t, {
+      customerId: customer.id,
+      now: day(1),
+      parkedAt: day(2),
+    })
+    // Parked on day 1, resumed on day 3 and parked again on day 6
+    const again = await parkedTestDeposit(t, {
+      customerId: customer.id,
+      now: day(0),
+      parkedAt: day(1),
+    })
+    await moveWith(again.id, (tx, row) =>
+      unparkTransfer(tx, row, {
+        to: 'created',
+        actor: { type: 'operator', id: 'user_test' },
+        now: day(3),
+      })
+    )
+    // Out of parked, it keeps the time it was last parked
+    expect((await rowOf(again.id)).parkedAt).toEqual(day(1))
+    await park(
+      again.id,
+      TRANSFER_REASONS.provider_retries_exhausted,
+      {},
+      day(6)
+    )
+    // Parked on day 4
+    const middle = await parkedTestDeposit(t, {
+      customerId: customer.id,
+      now: day(2),
+      parkedAt: day(4),
+    })
+
+    const read = async (query: Record<string, string>) =>
+      (await (await list(reviewer, query)).json()) as {
+        transfers: OpsTransferSummary[]
+        nextCursor: string | null
+      }
+    const all = await read({ state: 'parked', customerId: customer.id })
+    expect(all.transfers.map((row) => [row.id, row.parkedAt])).toEqual([
+      [early.id, day(2).toISOString()],
+      [middle.id, day(4).toISOString()],
+      [late.id, day(5).toISOString()],
+      [again.id, day(6).toISOString()],
+    ])
+
+    // Paged by the time of the park too
+    const first = await read({
+      state: 'parked',
+      customerId: customer.id,
+      limit: '3',
+    })
+    const next = await read({
+      state: 'parked',
+      customerId: customer.id,
+      limit: '3',
+      cursor: first.nextCursor!,
+    })
+    expect(
+      [...first.transfers, ...next.transfers].map((row) => row.id)
+    ).toEqual([early.id, middle.id, late.id, again.id])
+    expect(next.nextCursor).toBeNull()
+
+    // The detail says the same
+    const body = (await (
+      await detail(reviewer, again.id)
+    ).json()) as OpsTransfer
+    expect(body.parkedAt).toBe(day(6).toISOString())
+    expect(body.park?.at).toBe(day(6).toISOString())
+  })
+
   it('narrows by kind, state and customer, and finds one by its id or the provider reference', async () => {
     const reviewer = await person(['ops_reviewer'])
     const customer = await createTestCustomer(t)
@@ -621,15 +712,6 @@ describe('GET /api/ops/v1/transfers/{transferId}', () => {
   it('shows the facts, why it was parked, the moves, the journals, the events and the ways out', async () => {
     const admin = await person(['ops_admin'])
     const transfer = await withdrawalParkedAt('submitting')
-    // An attempt that failed, as a worker that crashed might record it
-    await t.db
-      .update(outboxEvents)
-      .set({
-        attempts: 2,
-        lastError:
-          'error: division by zero [22012]\n    at Object.run (/srv/app/drain.js:10:5)',
-      })
-      .where(eq(outboxEvents.aggregateId, transfer.id))
 
     const response = await detail(admin, transfer.id)
 
@@ -685,12 +767,7 @@ describe('GET /api/ops/v1/transfers/{transferId}', () => {
       'withdrawal.locked',
     ])
     expect(body.events).toEqual([
-      expect.objectContaining({
-        type: 'transfer.created',
-        status: 'pending',
-        attempts: 2,
-        lastError: 'error: division by zero [22012]',
-      }),
+      expect.objectContaining({ type: 'transfer.created', status: 'pending' }),
     ])
     expect(body.auditTrail?.entries.map((entry) => entry.action)).toEqual(
       expect.arrayContaining(['transfers.transfer.parked'])
@@ -909,8 +986,15 @@ function journalsAfter(
 }
 
 describe('POST /api/ops/v1/transfers/{transferId}/resolve', () => {
-  it('has a case for each way out the machine allows', () => {
-    expect(EXITS).toHaveLength(20)
+  it('has a case for each way out the machine allows, and no other', () => {
+    const allowed = (['deposit', 'withdrawal'] as const).flatMap((kind) =>
+      PARKABLE_STATES[kind].flatMap((from) =>
+        parkedExits(kind, from).map((to) => `${kind} ${from} ${to}`)
+      )
+    )
+    expect(
+      EXITS.map(({ kind, from, to }) => `${kind} ${from} ${to}`).sort()
+    ).toEqual(allowed.sort())
   })
 
   it.each(

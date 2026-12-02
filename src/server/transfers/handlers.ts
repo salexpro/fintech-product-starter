@@ -126,6 +126,7 @@ async function retryOrPark(
   if (!isLastAttempt(event, run)) throw error
   const failure = classifyProviderError(error)
   await parkTransfer(tx, transfer, {
+    now: clock(),
     reason: TRANSFER_REASONS.provider_retries_exhausted,
     detail: {
       code: failure.code,
@@ -305,6 +306,7 @@ async function clearForPayout(
       to: 'submitting',
     })
     await parkTransfer(tx, moved, {
+      now: clock(),
       reason: TRANSFER_REASONS.customer_not_payable,
       detail: { ...move.detail, because: blocked },
     })
@@ -345,6 +347,7 @@ export const onTransferCleared: TransferHandler = async (tx, event, run) => {
   const blocked = await whyNotPayable(tx, transfer.customerId)
   if (blocked !== null) {
     await parkTransfer(tx, transfer, {
+      now: clock(),
       reason: TRANSFER_REASONS.customer_not_payable,
       detail: {
         because: blocked,
@@ -474,6 +477,7 @@ export const onStatusDue: TransferHandler = async (tx, event, run) => {
       })
     } else {
       await parkTransfer(tx, transfer, {
+        now,
         reason: TRANSFER_REASONS.status_unreadable,
         detail: { code: failure.code, message: failure.message },
       })
@@ -486,6 +490,7 @@ export const onStatusDue: TransferHandler = async (tx, event, run) => {
       if (settled) return answerWasReadable(tx, transfer)
       if (attempt >= MAX_STATUS_CHECKS) {
         await parkTransfer(tx, transfer, {
+          now,
           reason: TRANSFER_REASONS.status_checks_exhausted,
           detail: { checks: attempt },
         })

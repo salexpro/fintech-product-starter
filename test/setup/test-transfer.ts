@@ -17,6 +17,8 @@ export interface ParkedTestDepositOptions {
   cents?: bigint
   /** When it was asked for. Now by default. */
   now?: Date
+  /** When it was parked. `now` by default. */
+  parkedAt?: Date
   /** Why it was parked. PROVIDER_RETRIES_EXHAUSTED by default. */
   reason?: string
 }
@@ -47,6 +49,7 @@ export async function parkedTestDeposit(
     })
     const locked = await lockTransfer(tx, transfer.id)
     return parkTransfer(tx, locked!, {
+      now: options.parkedAt ?? now,
       reason: options.reason ?? TRANSFER_REASONS.provider_retries_exhausted,
     })
   })

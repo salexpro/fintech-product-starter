@@ -199,9 +199,12 @@ Each area of the console adds its screens the same way.
 ## Transfers
 
 `/ops/transfers` lists every deposit and withdrawal. It opens on the
-**Parked** view: transfers that background work could not finish, the
-one that has waited longest first. **All** lists every state, newest
-first, and filters by kind and state. Both views find one transfer by
+**Parked** view: transfers that background work could not finish, by
+when each was last parked (`parked_at`), the one that has waited
+longest first. A late return parked today waits behind a payout parked
+yesterday, however old the deposit is. **All** lists every state,
+newest first, and filters by kind and state. Choosing the parked state
+there gives the queue's order. Both views find one transfer by
 its id or by its provider's reference, and the link "Every transfer of
 this customer" on a detail narrows the list to that customer. The view,
 the filters and the page are in the query string.
