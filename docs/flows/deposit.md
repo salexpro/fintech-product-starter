@@ -49,11 +49,12 @@ window has passed. See [the return window](#the-return-window).
 
 ### Leaving `parked`
 
-Only a person moves a transfer out of `parked`, through
-`unparkTransfer` in `src/server/transfers/moves.ts`. The screens for
-staff come next, and the row carries a `version` for them already. A
-parked transfer remembers the state it was parked from in
-`parked_from`, and may go only:
+Only a person moves a transfer out of `parked`, from the ops console
+at `/ops/transfers` ([docs/ops.md](../ops.md#transfers)). The console
+calls `unparkTransfer` in `src/server/transfers/moves.ts`, after its
+gate and a check of the row's `version`. A parked transfer remembers
+the state it was parked from in `parked_from`, and when, in
+`parked_at`, which it keeps after it moves on. It may go only:
 
 - **back to that state**, to carry on where it stopped. Never further
   on: a withdrawal parked before screening is never sent to the payout.
@@ -72,9 +73,13 @@ parked transfer remembers the state it was parked from in
 | `settled`   | `settled`, `returned` (a late return not yet booked) |
 
 Each such move is recorded with the person as its actor and writes an
-audit row, `transfers.transfer.unparked`, at high severity. A move back
-is recorded as `RESUMED`, and the timeline does not show the step a
-second time.
+audit row, `transfers.transfer.unparked`, at high severity. The person
+says why, from a fixed list (`TRANSFER_RESOLVE_NOTES`): the note is the
+reason of a move to an end, and of the audit row. A move back is
+recorded as `RESUMED`, with the note in its detail, and the timeline
+does not show the step a second time. The customer sees none of it: a
+parked deposit is "processing", or "in review" after a late return,
+and then whatever it became.
 
 A transfer sent back to a hand-over, `created`, gets that step's event
 anew, under a key of the new round, and the bank is asked again under
@@ -235,8 +240,9 @@ the transfer goes on from where it stopped
 ([runbook](../runbooks/stuck-background-work.md)).
 
 A parked transfer is counted as `stuck` too, in every run, until a
-person moves it out of `parked`. The runbook has the query that finds
-them and the script that moves one.
+person moves it out of `parked`. The console's Parked view lists them,
+the one that has waited longest first, and the runbook says how to
+choose a way out, with a script for when the console is down.
 
 Nothing is undone when a transfer is parked. The bank may still act on
 the instruction, and undoing on a guess could take money back that did

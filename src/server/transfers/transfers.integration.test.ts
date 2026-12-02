@@ -2099,7 +2099,10 @@ describe('a parked transfer', () => {
     const created = await withdraw(customer.id, 30_00n)
     await withTx(t.db, async (tx) => {
       const transfer = await lockTransfer(tx, created.id)
-      await parkTransfer(tx, transfer!, { reason: 'TEST_PARKED' })
+      await parkTransfer(tx, transfer!, {
+        reason: 'TEST_PARKED',
+        now: clock,
+      })
     })
     expect((await rowOf(created.id)).parkedFrom).toBe('created')
 
@@ -2187,7 +2190,10 @@ describe('a parked transfer', () => {
     await work()
     await withTx(t.db, async (tx) => {
       const transfer = await lockTransfer(tx, created.id)
-      await parkTransfer(tx, transfer!, { reason: 'TEST_PARKED' })
+      await parkTransfer(tx, transfer!, {
+        reason: 'TEST_PARKED',
+        now: clock,
+      })
     })
 
     for (const to of ['created', 'pending', 'parked'] as const) {

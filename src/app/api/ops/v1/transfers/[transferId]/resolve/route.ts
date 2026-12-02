@@ -1,0 +1,32 @@
+import type { Tx } from '~server/db/client'
+import { resolveTransferContract } from '~server/http/contracts'
+import { defineRoute } from '~server/http/define-route'
+import { resolveTransferRequest } from '~server/transfers/ops-resolve'
+import { kickBackgroundWork } from '~server/work/kick'
+
+export const POST = defineRoute(resolveTransferContract)(async ({
+  auth,
+  body,
+  db,
+  now,
+  params,
+  permissions,
+  requestId,
+  session,
+}) => {
+  // A write route always runs in a transaction
+  const transfer = await resolveTransferRequest(db as Tx, {
+    transferId: params.transferId,
+    to: body.to,
+    note: body.note,
+    expectedVersion: body.expectedVersion,
+    viewer: { id: session.user.id, permissions },
+    auth,
+    now,
+    requestId,
+  })
+  // A transfer sent back to a hand-over has a new event, and one sent
+  // back to its checks is due now: background work takes it from here
+  kickBackgroundWork()
+  return { status: 200, body: transfer }
+})

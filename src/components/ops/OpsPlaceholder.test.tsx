@@ -18,7 +18,7 @@ vi.mock('next/link', () => ({
   ),
 }))
 
-import TransfersPage from '~app/(ops)/ops/transfers/page'
+import LedgerPage from '~app/(ops)/ops/ledger/page'
 
 import { OpsPlaceholder } from './OpsPlaceholder'
 
@@ -55,12 +55,12 @@ describe('OpsPlaceholder', () => {
   })
 
   it('is what each new path of the nav shows until its screen lands', async () => {
-    access.permissions = ['ops:console:access', 'ops:transfers:read']
+    access.permissions = ['ops:console:access', 'ops:ledger:read']
     // The page renders the placeholder, which reads the access itself
-    const page = TransfersPage()
+    const page = LedgerPage()
     render((await page.type(page.props))!)
     expect(
-      screen.getByRole('heading', { level: 1, name: 'Transfers' })
+      screen.getByRole('heading', { level: 1, name: 'Ledger' })
     ).toBeVisible()
   })
 })

@@ -126,6 +126,7 @@ async function retryOrPark(
   if (!isLastAttempt(event, run)) throw error
   const failure = classifyProviderError(error)
   await parkTransfer(tx, transfer, {
+    now: clock(),
     reason: TRANSFER_REASONS.provider_retries_exhausted,
     detail: {
       code: failure.code,
@@ -245,9 +246,10 @@ async function screenWithdrawal(
 /**
  * Why a customer is not paid right now, or null when they may be: the
  * customer is not active, or the user no longer holds the customer
- * role.
+ * role. The ops console asks it too, to say before a person resumes a
+ * payout whether it would be parked again.
  */
-async function whyNotPayable(
+export async function whyNotPayable(
   tx: Tx,
   customerId: string
 ): Promise<string | null> {
@@ -304,6 +306,7 @@ async function clearForPayout(
       to: 'submitting',
     })
     await parkTransfer(tx, moved, {
+      now: clock(),
       reason: TRANSFER_REASONS.customer_not_payable,
       detail: { ...move.detail, because: blocked },
     })
@@ -344,6 +347,7 @@ export const onTransferCleared: TransferHandler = async (tx, event, run) => {
   const blocked = await whyNotPayable(tx, transfer.customerId)
   if (blocked !== null) {
     await parkTransfer(tx, transfer, {
+      now: clock(),
       reason: TRANSFER_REASONS.customer_not_payable,
       detail: {
         because: blocked,
@@ -473,6 +477,7 @@ export const onStatusDue: TransferHandler = async (tx, event, run) => {
       })
     } else {
       await parkTransfer(tx, transfer, {
+        now,
         reason: TRANSFER_REASONS.status_unreadable,
         detail: { code: failure.code, message: failure.message },
       })
@@ -485,6 +490,7 @@ export const onStatusDue: TransferHandler = async (tx, event, run) => {
       if (settled) return answerWasReadable(tx, transfer)
       if (attempt >= MAX_STATUS_CHECKS) {
         await parkTransfer(tx, transfer, {
+          now,
           reason: TRANSFER_REASONS.status_checks_exhausted,
           detail: { checks: attempt },
         })

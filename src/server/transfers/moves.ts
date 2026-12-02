@@ -93,6 +93,8 @@ export interface MoveChanges {
   attempt?: number
   /** How often a person sent it back from `parked`. */
   resumes?: number
+  /** When it parked, on the app's clock. Set by parkTransfer. */
+  parkedAt?: Date
 }
 
 export interface MoveInput {
@@ -151,6 +153,7 @@ export async function moveTransfer(
       }),
       ...(changes.attempt !== undefined && { attempt: changes.attempt }),
       ...(changes.resumes !== undefined && { resumes: changes.resumes }),
+      ...(changes.parkedAt !== undefined && { parkedAt: changes.parkedAt }),
       ...(parkedFrom !== undefined && { parkedFrom }),
     })
     .where(eq(transfers.id, transfer.id))
@@ -416,17 +419,24 @@ export async function failTransfer(
  * keeps what it had set aside, because nobody knows yet how it ends.
  * It writes an audit row as well, since a parked transfer is work for
  * someone.
+ *
+ * `now`, on the app's clock, is kept as `parked_at`: the parked queue
+ * waits in that order. A person who moves it on leaves it as it is.
  */
 export async function parkTransfer(
   tx: Tx,
   transfer: Transfer,
-  input: { reason: string; detail?: Record<string, unknown> }
+  input: { reason: string; detail?: Record<string, unknown>; now: Date }
 ): Promise<Transfer> {
   const parked = await moveTransfer(tx, transfer, {
     to: 'parked',
     reason: input.reason,
     detail: input.detail,
-    changes: { failureReason: input.reason, nextAttemptAt: null },
+    changes: {
+      failureReason: input.reason,
+      nextAttemptAt: null,
+      parkedAt: input.now,
+    },
   })
   await writeAudit(tx, {
     actor: SYSTEM_ACTOR,
@@ -469,6 +479,7 @@ export async function returnTransfer(
       transfer.kind === 'deposit' && transfer.state === 'settled'
     if (!(error instanceof InsufficientFundsError) || !lateDeposit) throw error
     return parkTransfer(tx, transfer, {
+      now: input.now,
       reason: TRANSFER_REASONS.late_return_uncovered,
       detail: {
         ...input.detail,
