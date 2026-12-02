@@ -89,6 +89,11 @@ export const ledgerJournals = pgTable(
       table.kind,
       table.reference
     ),
+    // Every journal of one object, whatever its kind: the postings of an
+    // ops detail page (postingsFor) and the reference filter of the
+    // journals list. The key above starts with the kind, so it cannot
+    // answer that alone.
+    index('ledger_journals_reference_idx').on(table.reference),
     check(
       'ledger_journals_uniq_hash_check',
       sql`${table.uniqHash} ~ '^[0-9a-f]{64}$'`
