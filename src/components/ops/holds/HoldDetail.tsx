@@ -18,11 +18,11 @@ import {
   Timeline,
   Typography,
 } from '@acme/ui'
+import { AuditTrail } from '~components/ops/AuditTrail'
 import { houseRuleLabel } from '~domain/compliance/rules'
 import { errorMessage, isApiError } from '~lib/api/errors'
 import { showsLoadError } from '~lib/api/polling'
 
-import { AuditTrail } from './AuditTrail'
 import { HoldActions } from './HoldActions'
 import {
   amountDisplayOf,
@@ -261,7 +261,7 @@ function HoldView({ hold }: { hold: Hold }) {
       </div>
 
       {/* Only for the roles that read the audit log */}
-      {hold.auditTrail && <AuditTrail trail={hold.auditTrail} />}
+      <AuditTrail trail={hold.auditTrail} />
     </div>
   )
 }

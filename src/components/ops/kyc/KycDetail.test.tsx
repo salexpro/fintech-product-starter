@@ -297,9 +297,13 @@ describe('KycDetail: what a reviewer reads', () => {
     expect(document.body).toHaveTextContent('The customer is not told why.')
   })
 
-  it('shows the audit trail to a role that reads the audit log, and none to others', () => {
+  it('shows the audit trail to a role that reads the audit log, and a line to others', () => {
     const { unmount } = renderDetail(waiting)
-    expect(screen.queryByRole('region', { name: 'Audit trail' })).toBeNull()
+    expect(
+      within(screen.getByRole('region', { name: 'Audit trail' })).getByText(
+        'Your role does not read the audit log.'
+      )
+    ).toBeVisible()
     unmount()
 
     renderDetail(
@@ -332,8 +336,11 @@ describe('KycDetail: what a reviewer reads', () => {
     )
     const trail = screen.getByRole('region', { name: 'Audit trail' })
     expect(
-      within(trail).getByText('onboarding.application.submitted')
+      within(trail).getByRole('link', {
+        name: 'Onboarding application submitted',
+      })
     ).toBeVisible()
+    expect(within(trail).getByText(/by Sam Patel/)).toBeVisible()
     expect(within(trail).getByText('draft to submitted')).toBeVisible()
   })
 })

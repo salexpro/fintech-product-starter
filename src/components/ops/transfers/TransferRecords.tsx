@@ -10,17 +10,16 @@ import {
 import { amountDisplayOf, formatTime } from '~components/ops/holds/holds-query'
 
 import type {
-  AuditTrailEntry,
   LedgerPosting,
   OpsTransfer,
   TransferOutboxEvent,
 } from './transfers-query'
 
 /**
- * The records behind a transfer, for the detail screen: its journals,
- * its audit rows and its outbox events. Each is a table that turns into
- * cards on a phone. A role that may not read one sees a line that says
- * so instead.
+ * The records behind a transfer, for the detail screen: its journals
+ * and its outbox events. Each is a table that turns into cards on a
+ * phone. A role that may not read one sees a line that says so instead.
+ * The audit trail is the console's own (src/components/ops/AuditTrail.tsx).
  */
 
 type Entry = LedgerPosting['entries'][number]
@@ -108,83 +107,6 @@ export function TransferPostings({
           </div>
         </section>
       ))}
-    </div>
-  )
-}
-
-const actorOf = (entry: AuditTrailEntry) =>
-  entry.actor.type === 'system'
-    ? 'The system'
-    : (entry.actor.name ?? entry.actor.id ?? 'Someone')
-
-const SEVERITY_TONES = {
-  info: 'neutral',
-  low: 'neutral',
-  medium: 'info',
-  high: 'warning',
-  critical: 'danger',
-} as const satisfies Record<AuditTrailEntry['severity'], string>
-
-const AUDIT_COLUMNS: DataTableColumn<AuditTrailEntry>[] = [
-  { id: 'at', header: 'When', cell: (entry) => formatTime(entry.at) },
-  { id: 'who', header: 'Who', cell: actorOf },
-  {
-    id: 'action',
-    header: 'What',
-    cell: (entry) => <code className="break-all">{entry.action}</code>,
-  },
-  {
-    id: 'severity',
-    header: 'Severity',
-    cell: (entry) => (
-      <Badge tone={SEVERITY_TONES[entry.severity]} size="sm">
-        {entry.severity}
-      </Badge>
-    ),
-  },
-  {
-    id: 'changes',
-    header: 'Changes',
-    cell: (entry) =>
-      entry.changes.length === 0
-        ? 'None shown'
-        : entry.changes
-            .map(
-              (change) =>
-                `${change.label}: ${change.before ?? 'none'} to ${change.after ?? 'none'}`
-            )
-            .join('. '),
-  },
-]
-
-/** Who did what to the transfer, for a role that reads the audit log. */
-export function TransferAuditTrail({
-  trail,
-}: {
-  trail: OpsTransfer['auditTrail']
-}) {
-  if (trail === null) {
-    return (
-      <Typography variant="body-sm" tone="muted">
-        Your role cannot read the audit log.
-      </Typography>
-    )
-  }
-  return (
-    <div className="flex flex-col gap-2">
-      {trail.truncated && (
-        <Typography variant="body-sm" tone="muted">
-          Only the latest rows are shown. The audit log holds the older ones.
-        </Typography>
-      )}
-      <DataTable
-        columns={AUDIT_COLUMNS}
-        rows={trail.entries}
-        rowKey={(entry) => entry.id}
-        caption="The audit rows about this transfer, the oldest first"
-        empty={{ title: 'No audit rows' }}
-        minHeight="auto"
-      />
     </div>
   )
 }

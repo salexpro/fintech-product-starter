@@ -32,7 +32,7 @@ import {
   DECLINE_REASONS,
   isDeclineReason,
 } from '~domain/onboarding/application'
-import { AuditTrail } from '~components/ops/holds/AuditTrail'
+import { AuditTrail } from '~components/ops/AuditTrail'
 import { formatTime } from '~components/ops/holds/holds-query'
 import { errorMessage, isApiError } from '~lib/api/errors'
 import { showsLoadError } from '~lib/api/polling'
@@ -316,7 +316,7 @@ function KycView({ detail }: { detail: KycApplicationDetail }) {
       </div>
 
       {/* Only for the roles that read the audit log */}
-      {detail.auditTrail && <AuditTrail trail={detail.auditTrail} />}
+      <AuditTrail trail={detail.auditTrail} />
     </div>
   )
 }

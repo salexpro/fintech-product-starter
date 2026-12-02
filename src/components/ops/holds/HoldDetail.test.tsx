@@ -265,15 +265,20 @@ describe('HoldDetail: the audit trail', () => {
       me(['auditor'])
     )
     const section = screen.getByRole('region', { name: 'Audit trail' })
-    expect(within(section).getByText('compliance.hold.opened')).toBeVisible()
-    expect(within(section).getByText('The system')).toBeVisible()
-    expect(within(section).getByText(/Severity: Medium/)).toBeVisible()
-    expect(within(section).getByText(/Older rows are left out/)).toBeVisible()
+    expect(
+      within(section).getByRole('link', { name: 'Compliance hold opened' })
+    ).toHaveAttribute('href', '/ops/audit/7')
+    expect(within(section).getByText(/by the system/)).toBeVisible()
+    expect(within(section).getByText('Medium')).toBeVisible()
+    expect(within(section).getByText(/Only the latest rows/)).toBeVisible()
   })
 
-  it('leaves the section out when the API sends none', () => {
+  it('says so when the role does not read the audit log', () => {
     renderDetail(openHold)
-    expect(screen.queryByRole('heading', { name: 'Audit trail' })).toBeNull()
+    const section = screen.getByRole('region', { name: 'Audit trail' })
+    expect(
+      within(section).getByText('Your role does not read the audit log.')
+    ).toBeVisible()
   })
 })
 

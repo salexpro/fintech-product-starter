@@ -332,15 +332,20 @@ describe('OutboxEventDetail: the audit trail', () => {
         truncated: false,
       },
     })
+    const trail = screen.getByRole('region', { name: 'Audit trail' })
     expect(
-      screen.getByRole('link', { name: 'Outbox event dead' })
+      within(trail).getByRole('link', { name: 'Outbox event dead' })
     ).toHaveAttribute('href', '/ops/audit/41')
-    expect(screen.getByText('Status: None to dead')).toBeVisible()
+    expect(within(trail).getByText('Status')).toBeVisible()
+    expect(within(trail).getByText('dead')).toBeVisible()
   })
 
-  it('has no section for a role that does not', () => {
+  it('says so to a role that does not', () => {
     renderDetail(dead, me(['ops_reviewer']))
-    expect(screen.queryByRole('heading', { name: 'Audit trail' })).toBeNull()
+    const trail = screen.getByRole('region', { name: 'Audit trail' })
+    expect(
+      within(trail).getByText('Your role does not read the audit log.')
+    ).toBeVisible()
   })
 })
 

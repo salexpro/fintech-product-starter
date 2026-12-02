@@ -18,17 +18,14 @@ import {
   Timeline,
   Typography,
 } from '@acme/ui'
+import { AuditTrail } from '~components/ops/AuditTrail'
 import { transferReasonLabel } from '~domain/transfers/ops-gate'
 import { amountDisplayOf, formatTime } from '~components/ops/holds/holds-query'
 import { errorMessage, isApiError } from '~lib/api/errors'
 import { showsLoadError } from '~lib/api/polling'
 
 import { TransferActions } from './TransferActions'
-import {
-  TransferAuditTrail,
-  TransferEvents,
-  TransferPostings,
-} from './TransferRecords'
+import { TransferEvents, TransferPostings } from './TransferRecords'
 import {
   CUSTOMER_STATUS_LABELS,
   KIND_LABELS,
@@ -326,9 +323,7 @@ function TransferView({ transfer }: { transfer: OpsTransfer }) {
       <Section title="Postings">
         <TransferPostings postings={transfer.postings} />
       </Section>
-      <Section title="Audit trail">
-        <TransferAuditTrail trail={transfer.auditTrail} />
-      </Section>
+      <AuditTrail trail={transfer.auditTrail} />
       <Section title="Events">
         <TransferEvents events={transfer.events} />
       </Section>

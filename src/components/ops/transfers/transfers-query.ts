@@ -12,7 +12,6 @@ export type TransferExit = components['schemas']['TransferExit']
 export type TransferResolveNote = components['schemas']['TransferResolveNote']
 export type TransferActionAnswer = components['schemas']['TransferActionAnswer']
 export type LedgerPosting = components['schemas']['LedgerPosting']
-export type AuditTrailEntry = components['schemas']['AuditTrailEntry']
 export type TransferOutboxEvent = components['schemas']['TransferOutboxEvent']
 
 /** The query of the list, as the API takes it. */
