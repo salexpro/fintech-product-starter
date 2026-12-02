@@ -1,17 +1,25 @@
 import 'server-only'
 
-import { and, asc, eq, ne } from 'drizzle-orm'
+import { and, asc, count, desc, eq, min, ne, sql, type SQL } from 'drizzle-orm'
 
 import {
   DECLINE_REASONS,
+  type ApplicationState,
   type DeclineReason,
 } from '~domain/onboarding/application'
 import { ONBOARDING_ERROR_CODES } from '~domain/onboarding/errors'
+import {
+  kycActionGate,
+  kycGateMessage,
+  type KycActionAnswer,
+} from '~domain/onboarding/ops-gate'
+import { isOwnRecord } from '~domain/ops/gate'
 import { API_ERROR_CODES } from '~lib/api/problem'
 import { accessOf } from '~server/authz/roles'
 import { verifyCustomer } from '~server/customers/changes'
 import type { Executor, Tx } from '~server/db/client'
 import { customers, kycApplications } from '~server/db/schema'
+import { decodeCursor, encodeCursor } from '~server/http/cursor'
 import type { RouteAuditEntry } from '~server/http/define-route'
 import { assertFresh } from '~server/http/fresh'
 import { ApiProblem } from '~server/http/problem'
@@ -22,8 +30,8 @@ import {
   type Application,
 } from './applications'
 
-/** How many applications the queue shows at most. */
-export const REVIEW_QUEUE_LIMIT = 100
+/** Applications per page, when the request does not say. */
+export const KYC_PAGE_SIZE = 100
 
 /** An application with the user it belongs to, for staff. */
 export interface ApplicationWithUser {
@@ -31,21 +39,128 @@ export interface ApplicationWithUser {
   userId: string
 }
 
+/** What a list of applications shows: one state, or every application. */
+export type ApplicationListFilter = ApplicationState | 'all'
+
+/** Where a page ends: the sort time and id of its last application. */
+export interface ApplicationCursor {
+  at: Date
+  id: string
+}
+
+/** The cursor of a page that ended on this application. */
+export function encodeApplicationCursor(
+  filter: ApplicationListFilter,
+  cursor: ApplicationCursor
+): string {
+  return encodeCursor(cursor, `kyc:${filter}`)
+}
+
+/** The cursor, or null for one this server did not write for this list. */
+export function decodeApplicationCursor(
+  text: string,
+  filter: ApplicationListFilter
+): ApplicationCursor | null {
+  return decodeCursor(text, `kyc:${filter}`)
+}
+
+export interface ApplicationPage {
+  applications: ApplicationWithUser[]
+  nextCursor: string | null
+}
+
 /**
- * The applications waiting for a reviewer, the longest waiting first.
- * Nothing else moves an application in review, so the time of its last
- * change is when it got there.
+ * One page of the applications this viewer may see.
  *
- * Without the viewer's own application, whatever their role: the person
- * an application is about never sees it in ops. See compliance/ops.ts,
+ * - In review, the default, is the queue: the longest waiting first.
+ *   Nothing else moves an application in review, so the time of its
+ *   last change is when it got there.
+ * - Any other state, and `all`, come newest application first.
+ *
+ * `id` narrows the list to one application. The viewer's own
+ * application is never in it, whatever their role: the person an
+ * application is about never sees it in ops. See compliance/ops.ts,
  * which does the same for holds.
+ *
+ * The cursor is the sort time and the id of the last application of
+ * the page. The columns keep microseconds and a cursor keeps
+ * milliseconds, so the list sorts and compares on the time cut to the
+ * millisecond, and the cursor names its row exactly.
  */
-export async function reviewQueue(
+export async function listApplications(
+  db: Executor,
+  input: {
+    filter: ApplicationListFilter
+    id: string | null
+    cursor: ApplicationCursor | null
+    limit: number
+    /** The user asking. */
+    viewerId: string
+  }
+): Promise<ApplicationPage> {
+  const { filter, cursor, limit } = input
+  const t = kycApplications
+  const queue = filter === 'in_review'
+  const column = queue ? t.updatedAt : t.createdAt
+  const sortAt = sql`date_trunc('milliseconds', ${column})`
+
+  const conditions: SQL[] = [ne(customers.userId, input.viewerId)]
+  if (filter !== 'all') conditions.push(eq(t.state, filter))
+  if (input.id) conditions.push(eq(t.id, input.id))
+  if (cursor) {
+    const after = sql`(${cursor.at.toISOString()}::timestamptz, ${cursor.id}::uuid)`
+    conditions.push(
+      queue
+        ? sql`(${sortAt}, ${t.id}) > ${after}`
+        : sql`(${sortAt}, ${t.id}) < ${after}`
+    )
+  }
+
+  const rows = await db
+    .select({ application: t, userId: customers.userId })
+    .from(t)
+    .innerJoin(customers, eq(customers.id, t.customerId))
+    .where(and(...conditions))
+    .orderBy(
+      ...(queue
+        ? [sql`${sortAt} asc`, asc(t.id)]
+        : [sql`${sortAt} desc`, desc(t.id)])
+    )
+    .limit(limit + 1)
+
+  const applications = rows.slice(0, limit)
+  const last = applications.at(-1)?.application
+  return {
+    applications,
+    nextCursor:
+      rows.length > limit && last
+        ? encodeApplicationCursor(filter, {
+            at: queue ? last.updatedAt : last.createdAt,
+            id: last.id,
+          })
+        : null,
+  }
+}
+
+/** How many applications wait for a reviewer, and since when the oldest. */
+export interface ReviewQueueCount {
+  waiting: number
+  oldestAt: Date | null
+}
+
+/**
+ * The applications in review this viewer may see, counted as the queue
+ * lists them: their own is left out. For the console's home.
+ */
+export async function countReviewQueue(
   db: Executor,
   viewerId: string
-): Promise<ApplicationWithUser[]> {
-  const rows = await db
-    .select({ application: kycApplications, userId: customers.userId })
+): Promise<ReviewQueueCount> {
+  const [row] = await db
+    .select({
+      waiting: count(),
+      oldestAt: min(kycApplications.updatedAt),
+    })
     .from(kycApplications)
     .innerJoin(customers, eq(customers.id, kycApplications.customerId))
     .where(
@@ -54,9 +169,7 @@ export async function reviewQueue(
         ne(customers.userId, viewerId)
       )
     )
-    .orderBy(asc(kycApplications.updatedAt))
-    .limit(REVIEW_QUEUE_LIMIT)
-  return rows
+  return { waiting: row.waiting, oldestAt: row.oldestAt ?? null }
 }
 
 /**
@@ -105,6 +218,41 @@ const notFound = () =>
   })
 
 /**
+ * The refusal the API sends for an action the gate does not allow. A
+ * refusal for the reviewer's own application is 404, as for an id that
+ * does not exist, with the code kept in an audit row only.
+ */
+async function refusalOf(
+  answer: Exclude<KycActionAnswer, { allowed: true }>,
+  input: DecideInput,
+  applicationId: string
+): Promise<ApiProblem> {
+  switch (answer.reason) {
+    case 'KYC_APPLICATION_NOT_IN_REVIEW':
+      return new ApiProblem({
+        status: 409,
+        code: ONBOARDING_ERROR_CODES.not_in_review,
+        detail: 'This application is not waiting for a reviewer.',
+      })
+    case 'KYC_DECIDE_NOT_PERMITTED':
+      return new ApiProblem({
+        status: 403,
+        code: API_ERROR_CODES.forbidden,
+        detail: 'Your role does not allow this.',
+      })
+    case 'KYC_OWN_APPLICATION':
+      // Staff may look at the audit row to see who tried
+      await input.auditNow({
+        action: 'onboarding.application.decision_refused',
+        entity: { type: 'kyc_application', id: applicationId },
+        severity: 'high',
+        after: { reason: ONBOARDING_ERROR_CODES.own_application },
+      })
+      return notFound()
+  }
+}
+
+/**
  * A reviewer approves or rejects an application the provider passed to
  * staff. The checks, in order:
  *
@@ -113,11 +261,12 @@ const notFound = () =>
  *    customer record is then 404, as for an id that does not exist and
  *    as reading it answers, before anything else is said about it. The
  *    code KYC_OWN_APPLICATION goes in an audit row, never in the answer.
- * 2. The reviewer's roles are read again: the permission was checked
- *    before the transaction began, and a role taken away while the
- *    request waited for the lock is seen here (403 FORBIDDEN).
- * 3. The reviewer saw the version the row has now (409 STALE_RECORD).
- * 4. The application waits for a reviewer (409, a code of its own).
+ * 2. The reviewer saw the version the row has now (409 STALE_RECORD).
+ * 3. The gate (kycActionGate), with the reviewer's roles read again:
+ *    the permission was checked before the transaction began, and a
+ *    role taken away while the request waited for the lock is seen
+ *    here (403 FORBIDDEN). An application that does not wait for a
+ *    reviewer is 409, with a code of its own.
  *
  * An approval verifies the customer in the same transaction, so what
  * they may do changes with the decision.
@@ -137,33 +286,29 @@ export async function decideApplication(
   if (!owner) throw notFound()
 
   // First of all: the reviewer's own application does not exist to
-  // them. Staff may look at the audit row to see who tried
-  if (owner.userId === input.reviewerId) {
-    await input.auditNow({
-      action: 'onboarding.application.decision_refused',
-      entity: { type: 'kyc_application', id: application.id },
-      severity: 'high',
-      after: { reason: ONBOARDING_ERROR_CODES.own_application },
-    })
-    throw notFound()
+  // them, whatever its state or version. The gate's last rule says the
+  // same, and this says it before anything else can
+  if (isOwnRecord(input.reviewerId, owner.userId)) {
+    throw await refusalOf(
+      {
+        allowed: false,
+        reason: 'KYC_OWN_APPLICATION',
+        message: kycGateMessage('KYC_OWN_APPLICATION', application.state),
+      },
+      input,
+      application.id
+    )
   }
 
-  const { permissions } = await accessOf(tx, input.reviewerId)
-  if (!permissions.includes('ops:kyc:decide')) {
-    throw new ApiProblem({
-      status: 403,
-      code: API_ERROR_CODES.forbidden,
-      detail: 'Your role does not allow this.',
-    })
-  }
   assertFresh(application.version, input.expectedVersion)
-  if (application.state !== 'in_review') {
-    throw new ApiProblem({
-      status: 409,
-      code: ONBOARDING_ERROR_CODES.not_in_review,
-      detail: 'This application is not waiting for a reviewer.',
-    })
-  }
+  const { permissions } = await accessOf(tx, input.reviewerId)
+  const answer = kycActionGate({
+    application,
+    permissions,
+    actorId: input.reviewerId,
+    applicantUserId: owner.userId,
+  })[input.decision.decision]
+  if (!answer.allowed) throw await refusalOf(answer, input, application.id)
 
   const reviewer = { type: 'operator', id: input.reviewerId } as const
   const { decision } = input

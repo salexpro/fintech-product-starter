@@ -19,14 +19,14 @@ must not leak into the money routes.
 The app talks to an interface, `AuthAdapter`
 (`src/server/auth/adapter.ts`):
 
-| Member                  | Answers                                             |
-| ----------------------- | --------------------------------------------------- |
-| `getSession(headers)`   | Who is asking, or nobody                            |
-| `credentialKind`        | A person in a browser, or a machine credential      |
-| `stepUp.methods`        | How this user can prove a second factor right now   |
-| `stepUp.verify`         | Whether a proof holds, as evidence: method and time |
-| `sessions.revokeOthers` | Ends the user's other sessions                      |
-| `users.find` and `list` | The user directory, for the ops console             |
+| Member                              | Answers                                                                                    |
+| ----------------------------------- | ------------------------------------------------------------------------------------------ |
+| `getSession(headers)`               | Who is asking, or nobody                                                                   |
+| `credentialKind`                    | A person in a browser, or a machine credential                                             |
+| `stepUp.methods`                    | How this user can prove a second factor right now                                          |
+| `stepUp.verify`                     | Whether a proof holds, as evidence: method and time                                        |
+| `sessions.revokeOthers`             | Ends the user's other sessions                                                             |
+| `users.find`, `findMany` and `list` | The user directory, for the ops console. `findMany` names the people on a page in one call |
 
 `AUTH_PROVIDER` selects the adapter: `better-auth` (the default),
 `auth0` or `clerk`.

@@ -576,6 +576,30 @@ describe('POST /api/ops/v1/holds/{holdId}/release', () => {
   })
 })
 
+describe('the audit trail of a decision', () => {
+  it('answers an admin with the decision in the trail, once, and a reviewer with none', async () => {
+    const admin = await person(['ops_admin'])
+    const hold = await openTestHold(t)
+    const response = await reject(admin, hold)
+    expect(response.status).toBe(200)
+    const { auditTrail } = (await response.json()) as Hold
+    expect(auditTrail?.entries.map((entry) => entry.action)).toEqual([
+      'compliance.hold.opened',
+      'compliance.hold.rejected',
+    ])
+    expect(auditTrail?.entries[1]).toMatchObject({
+      actor: { type: 'operator', id: admin.id, name: admin.name },
+      severity: 'high',
+    })
+
+    const reviewer = await person(['ops_reviewer'])
+    const other = await openTestHold(t)
+    const answer = await reject(reviewer, other)
+    expect(answer.status).toBe(200)
+    expect(((await answer.json()) as Hold).auditTrail).toBeNull()
+  })
+})
+
 describe('POST /api/ops/v1/holds/{holdId}/reject', () => {
   it('rejects: the note, the move, the audit row and one event on the subject', async () => {
     const reviewer = await person(['ops_reviewer'])
@@ -827,7 +851,66 @@ describe('GET /api/ops/v1/holds/{holdId}', () => {
           message: 'Your role can look at holds but cannot decide them.',
         },
       },
+      // An auditor reads the audit log: the one row of the opening
+      auditTrail: {
+        entries: [
+          {
+            id: expect.any(String),
+            at: expect.any(String),
+            actor: { type: 'system', id: null, name: null },
+            action: 'compliance.hold.opened',
+            severity: 'medium',
+            trigger: 'system',
+            requestId: null,
+            changes: expect.arrayContaining([
+              {
+                field: 'state',
+                label: 'State',
+                before: null,
+                after: 'open',
+              },
+            ]),
+          },
+        ],
+        truncated: false,
+      },
     })
+  })
+
+  it('sends the audit trail only to the roles that read the audit log', async () => {
+    const hold = await openTestHold(t)
+    const trailOf = async (roles: Role[]) => {
+      const caller = await person(roles)
+      const response = await call('getHold', {
+        cookie: caller.cookie,
+        params: { holdId: hold.id },
+      })
+      expect(response.status).toBe(200)
+      return ((await response.json()) as Hold).auditTrail
+    }
+
+    expect(await trailOf(['ops_reviewer'])).toBeNull()
+    expect((await trailOf(['ops_admin']))?.entries).toHaveLength(1)
+    expect((await trailOf(['auditor']))?.entries).toHaveLength(1)
+  })
+
+  it('names the customer and the people who acted in one call to the sign-in provider', async () => {
+    const reviewer = await person(['ops_reviewer'])
+    const hold = await openTestHold(t)
+    const find = vi.spyOn(testAuth.adapter.users, 'find')
+    const findMany = vi.spyOn(testAuth.adapter.users, 'findMany')
+    try {
+      const response = await call('getHold', {
+        cookie: reviewer.cookie,
+        params: { holdId: hold.id },
+      })
+      expect(response.status).toBe(200)
+      expect(find).not.toHaveBeenCalled()
+      expect(findMany).toHaveBeenCalledTimes(1)
+    } finally {
+      find.mockRestore()
+      findMany.mockRestore()
+    }
   })
 
   it('opens the actions to a reviewer who is a customer, on a hold about someone else', async () => {
@@ -1136,5 +1219,135 @@ describe('GET /api/ops/v1/holds', () => {
       query,
     })
     expect(response.status).toBe(422)
+  })
+})
+
+describe('GET /api/ops/v1/holds: by reason', () => {
+  // A database of its own, so the holds of each reason are known
+  let own: TestDb
+  let reviewer: Person
+  const byLimit: ScreeningHold[] = []
+  const byProvider: ScreeningHold[] = []
+
+  beforeAll(async () => {
+    own = await createTestDb({ poolMax: 10 })
+    const ownAuth = createTestAuth(own)
+    setRouteRuntime({
+      databaseConfigured: true,
+      db: own.db,
+      auth: ownAuth.adapter,
+      stepUpEnforcement: 'on',
+      now: () => clock,
+    })
+    const user = await createTestUser(ownAuth, own)
+    await withTx(own.db, (tx) =>
+      setRoles(tx, { userId: user.id, roles: ['ops_reviewer'], grantedBy: 'x' })
+    )
+    reviewer = {
+      id: user.id,
+      name: user.name,
+      totpSecret: '',
+      cookie: await signIn(ownAuth, user),
+    }
+    // Over the review limit, and under it with an amount the mock
+    // provider asks a person to look at
+    for (let i = 0; i < 2; i += 1) {
+      byLimit.push(await openTestHold(own))
+      byProvider.push(await openTestHold(own, { request: { amount: 250_66n } }))
+    }
+    byProvider.push(await openTestHold(own, { request: { amount: 300_66n } }))
+    await own.db
+      .update(screeningHolds)
+      .set({
+        state: 'rejected',
+        decidedBy: user.id,
+        decidedAt: new Date(),
+        note: 'OUTSIDE_POLICY',
+      })
+      .where(eq(screeningHolds.id, byProvider[2].id))
+  })
+
+  afterAll(async () => {
+    setRouteRuntime({
+      databaseConfigured: true,
+      db: t.db,
+      auth: testAuth.adapter,
+      stepUpEnforcement: 'on',
+      now: () => clock,
+    })
+    await own.close()
+  })
+
+  const page = async (query: Record<string, string> = {}) => {
+    const response = await call('listHolds', {
+      cookie: reviewer.cookie,
+      query,
+    })
+    expect(response.status, JSON.stringify(query)).toBe(200)
+    return (await response.json()) as {
+      holds: HoldSummary[]
+      nextCursor: string | null
+    }
+  }
+  const ids = (holds: { id: string }[]) => holds.map((hold) => hold.id)
+
+  it('opened the holds for the reasons the test needs', () => {
+    expect(byLimit.map((hold) => hold.reason)).toEqual([
+      'SCREENING_AMOUNT_LIMIT',
+      'SCREENING_AMOUNT_LIMIT',
+    ])
+    expect(byProvider.map((hold) => hold.reason)).toEqual([
+      'SCREENING_PROVIDER_REVIEW',
+      'SCREENING_PROVIDER_REVIEW',
+      'SCREENING_PROVIDER_REVIEW',
+    ])
+  })
+
+  it('narrows the list to one reason, with the state', async () => {
+    expect(ids((await page()).holds)).toHaveLength(4)
+    expect(
+      ids((await page({ reason: 'SCREENING_PROVIDER_REVIEW' })).holds)
+    ).toEqual(ids(byProvider.slice(0, 2)))
+    expect(
+      ids((await page({ reason: 'SCREENING_AMOUNT_LIMIT' })).holds)
+    ).toEqual(ids(byLimit))
+    expect(
+      ids(
+        (await page({ reason: 'SCREENING_PROVIDER_REVIEW', state: 'decided' }))
+          .holds
+      )
+    ).toEqual([byProvider[2].id])
+    expect(
+      (await page({ reason: 'SCREENING_AMOUNT_LIMIT', state: 'decided' })).holds
+    ).toEqual([])
+    expect((await page({ reason: 'SCREENING_CHECK_FAILED' })).holds).toEqual([])
+  })
+
+  it('walks one reason a page at a time, each once', async () => {
+    const reason = 'SCREENING_AMOUNT_LIMIT'
+    const first = await page({ reason, limit: '1' })
+    expect(ids(first.holds)).toEqual([byLimit[0].id])
+    const second = await page({
+      reason,
+      limit: '1',
+      cursor: first.nextCursor!,
+    })
+    expect(ids(second.holds)).toEqual([byLimit[1].id])
+    expect(second.nextCursor).toBeNull()
+  })
+
+  it('refuses a cursor of the same state without the reason, and a reason it does not know', async () => {
+    const withoutReason = await page({ limit: '1' })
+    const queries: Record<string, string>[] = [
+      { reason: 'SCREENING_AMOUNT_LIMIT', cursor: withoutReason.nextCursor! },
+      { reason: 'NOT_A_REASON' },
+    ]
+    for (const query of queries) {
+      const response = await call('listHolds', {
+        cookie: reviewer.cookie,
+        query,
+      })
+      expect(response.status, JSON.stringify(query)).toBe(422)
+    }
   })
 })

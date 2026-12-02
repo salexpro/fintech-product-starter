@@ -84,6 +84,7 @@ import { GET as listOutboxEvents } from './ops/v1/outbox/events/route'
 import { GET as getOutboxSummary } from './ops/v1/outbox/summary/route'
 import { PUT as setOutboxSwitch } from './ops/v1/switches/[key]/route'
 import { GET as listOutboxSwitches } from './ops/v1/switches/route'
+import { GET as getOpsOverview } from './ops/v1/overview/route'
 import { POST as assignRoles } from './ops/v1/users/[userId]/roles/route'
 import { GET as listUsers } from './ops/v1/users/route'
 import { GET as listBalances } from './v1/balances/route'
@@ -142,6 +143,7 @@ const handlers: Record<string, Handler> = {
   createConversion,
   listConversions,
   getConversion,
+  getOpsOverview,
   listUsers,
   assignRoles,
   getOnboarding,
@@ -438,6 +440,7 @@ const samples: Record<string, (target: Person) => Sample> = {
     params: { conversionId: crypto.randomUUID() },
     alsoAccept: [404],
   }),
+  getOpsOverview: () => ({}),
   listUsers: () => ({}),
   assignRoles: (target) => ({
     params: { userId: target.id },
@@ -713,9 +716,9 @@ describe('roles and routes: the whole matrix', () => {
     const used = new Set(
       sessionContracts.map((contract) => contract.permission)
     )
-    // Opening the console is a page, checked in src/server/pages
+    // Opening the console is a page, checked in src/server/pages, and
+    // the counts of its home are a route
     for (const permission of PERMISSIONS) {
-      if (permission === 'ops:console:access') continue
       if (AWAITING_A_ROUTE.includes(permission)) continue
       expect(used.has(permission), permission).toBe(true)
     }

@@ -15,7 +15,10 @@ export const GET = defineRoute(listHoldsContract)(async ({
   session,
 }) => {
   const filter = query.state ?? 'open'
-  const cursor = query.cursor ? decodeHoldCursor(query.cursor, filter) : null
+  const reason = query.reason ?? null
+  const cursor = query.cursor
+    ? decodeHoldCursor(query.cursor, filter, reason)
+    : null
   if (query.cursor && !cursor) {
     throw new ApiProblem({
       status: 422,
@@ -33,6 +36,7 @@ export const GET = defineRoute(listHoldsContract)(async ({
 
   const page = await listHolds(db, {
     filter,
+    reason,
     cursor,
     limit: query.limit ?? HOLD_PAGE_SIZE,
     viewerId: session.user.id,

@@ -1,14 +1,14 @@
-import { APPLICATION_AGGREGATE } from '~domain/onboarding/application'
 import type { Tx } from '~server/db/client'
 import { decideKycApplicationContract } from '~server/http/contracts'
 import { defineRoute } from '~server/http/define-route'
 import { decideApplication } from '~server/onboarding/review'
-import { staffApplicationView, staffTimeline } from '~server/onboarding/view'
-import { timelineOf } from '~server/transitions'
+import { staffApplicationDetail } from '~server/onboarding/view'
 
 export const POST = defineRoute(decideKycApplicationContract)(async ({
+  auth,
   session,
   params,
+  permissions,
   body,
   db,
   audit,
@@ -31,16 +31,14 @@ export const POST = defineRoute(decideKycApplicationContract)(async ({
     requestId,
     now,
   })
-  const transitions = await timelineOf(
-    tx,
-    APPLICATION_AGGREGATE,
-    decided.application.id
-  )
+  // Nothing is appended to the outbox: an approval verifies the
+  // customer in this transaction, so there is no background work to kick
   return {
     status: 200,
-    body: {
-      application: staffApplicationView(decided),
-      timeline: staffTimeline(transitions),
-    },
+    body: await staffApplicationDetail(tx, {
+      found: decided,
+      auth,
+      viewer: { id: session.user.id, permissions },
+    }),
   }
 })

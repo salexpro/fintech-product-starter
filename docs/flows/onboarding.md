@@ -201,8 +201,10 @@ read, so a test that moves the clock moves the whole flow.
 
 ## Staff
 
-An application the provider cannot decide waits for a reviewer. The
-screens arrive in v0.5. The API is here:
+An application the provider cannot decide waits for a reviewer, at
+`/ops/kyc` and `/ops/kyc/[applicationId]`. The screens, the gate and
+why a decision asks for no fresh code are in
+[ops.md](../ops.md#identity-reviews). The API:
 
 | Route                                                        | Permission       | Who holds it             |
 | ------------------------------------------------------------ | ---------------- | ------------------------ |
@@ -210,8 +212,10 @@ screens arrive in v0.5. The API is here:
 | `GET /api/ops/v1/kyc/applications/{applicationId}`           | `ops:kyc:read`   | reviewer, admin, auditor |
 | `POST /api/ops/v1/kyc/applications/{applicationId}/decision` | `ops:kyc:decide` | reviewer, admin          |
 
-- The list is the queue: applications in review, the longest waiting
-  first.
+- The list is the queue by default: applications in review, the
+  longest waiting first. It also shows one other state, or all of them,
+  the newest first, and finds one application by its exact id, a page
+  at a time.
 - One application comes with every move, its reason code and who made
   it, and the provider's own words as `providerReason` when they were
   not a code the product knows. The card and its moves are read at one
@@ -258,7 +262,7 @@ Sign in as Sam Patel (`sam.patel@example.org`), the persona who has not
 been verified. The overview shows a card to finish setting up. On
 `/app/onboarding`, answer the questions and send, open the check, pick
 an outcome, and watch the page move on by itself. Pick "Send to a
-reviewer" and then decide it as Riley Chen through the ops API.
+reviewer" and then decide it as Riley Chen at `/ops/kyc`.
 
 A verification Sam earns survives a re-seed, so on one database the
 walk happens once. A fresh database (`docker compose down -v`, then

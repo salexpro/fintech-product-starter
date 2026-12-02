@@ -1,6 +1,16 @@
 import 'server-only'
 
-import { and, asc, desc, eq, inArray, sql, type SQL } from 'drizzle-orm'
+import {
+  and,
+  asc,
+  count,
+  desc,
+  eq,
+  inArray,
+  min,
+  sql,
+  type SQL,
+} from 'drizzle-orm'
 import type { z } from 'zod'
 
 import type { Permission } from '~domain/authz/permissions'
@@ -11,6 +21,7 @@ import {
   HOLD_ERROR_CODES,
   HOLD_REJECT_NOTE_LABELS,
   type HoldAction,
+  type HoldReason,
   type HoldRejectNote,
   type HoldState,
 } from '~domain/compliance/holds'
@@ -20,6 +31,7 @@ import type { AuthAdapter, AuthUser } from '~server/auth/adapter'
 import { accessOf } from '~server/authz/roles'
 import type { Executor, Tx } from '~server/db/client'
 import { customers, screeningHolds } from '~server/db/schema'
+import { auditTrail } from '~server/ops/audit-trail'
 import type {
   HoldListFilter,
   holdSchema,
@@ -107,22 +119,37 @@ export function holdSummaryOf(hold: ScreeningHold): HoldSummaryBody {
 /** Where a page ends: the sort time and id of its last hold. */
 interface HoldCursor {
   filter: HoldListFilter
+  /** The reason the list is narrowed to, if any. */
+  reason?: HoldReason | null
   at: string
   id: string
 }
 
-/** The filter is the list. See src/server/http/cursor.ts. */
+/**
+ * The filters are the list: the state, and the reason when there is
+ * one. A cursor of a list without a reason reads as before. See
+ * src/server/http/cursor.ts.
+ */
+const listOf = (filter: HoldListFilter, reason?: HoldReason | null) =>
+  reason ? `${filter}:${reason}` : filter
+
 export function encodeHoldCursor(cursor: HoldCursor): string {
-  return encodeCursor({ at: new Date(cursor.at), id: cursor.id }, cursor.filter)
+  return encodeCursor(
+    { at: new Date(cursor.at), id: cursor.id },
+    listOf(cursor.filter, cursor.reason)
+  )
 }
 
 /** The cursor, or null for one this server did not write for this list. */
 export function decodeHoldCursor(
   text: string,
-  filter: HoldListFilter
+  filter: HoldListFilter,
+  reason: HoldReason | null = null
 ): HoldCursor | null {
-  const cursor = decodeCursor(text, filter)
-  return cursor && { filter, at: cursor.at.toISOString(), id: cursor.id }
+  const cursor = decodeCursor(text, listOf(filter, reason))
+  return (
+    cursor && { filter, reason, at: cursor.at.toISOString(), id: cursor.id }
+  )
 }
 
 const DECIDED_STATES: Record<
@@ -142,7 +169,8 @@ export interface HoldPage {
 /**
  * One page of the holds this user may see. Open holds come oldest
  * first, so the one that has waited longest is on top. Decided holds
- * come newest decision first. Holds about the user are left out.
+ * come newest decision first. A reason narrows the list to the holds
+ * opened for it. Holds about the user are left out.
  *
  * The cursor is the sort time and the id of the last hold of the page,
  * and the next page starts after it. Times are kept to the millisecond,
@@ -152,6 +180,8 @@ export async function listHolds(
   db: Executor,
   input: {
     filter: HoldListFilter
+    /** Only the holds opened for this reason. Every reason when null. */
+    reason?: HoldReason | null
     cursor: HoldCursor | null
     limit: number
     /** The user asking. */
@@ -167,6 +197,7 @@ export async function listHolds(
     open ? eq(t.state, 'open') : inArray(t.state, DECIDED_STATES[filter]),
     aboutSomeoneElse(input.viewerId),
   ]
+  if (input.reason) conditions.push(eq(t.reason, input.reason))
   if (cursor) {
     const after = sql`(${cursor.at}::timestamptz, ${cursor.id}::uuid)`
     conditions.push(
@@ -190,9 +221,38 @@ export async function listHolds(
     holds,
     nextCursor:
       rows.length > limit && last && lastAt
-        ? encodeHoldCursor({ filter, at: lastAt.toISOString(), id: last.id })
+        ? encodeHoldCursor({
+            filter,
+            reason: input.reason,
+            at: lastAt.toISOString(),
+            id: last.id,
+          })
         : null,
   }
+}
+
+/** How many open holds wait, and since when the oldest one has. */
+export interface OpenHoldCount {
+  open: number
+  oldestAt: Date | null
+}
+
+/**
+ * The open holds this user may see, counted as the list counts them:
+ * holds about the user are left out. For the console's home.
+ */
+export async function countOpenHolds(
+  db: Executor,
+  viewerId: string
+): Promise<OpenHoldCount> {
+  const [row] = await db
+    .select({
+      open: count(),
+      oldestAt: min(screeningHolds.createdAt),
+    })
+    .from(screeningHolds)
+    .where(and(eq(screeningHolds.state, 'open'), aboutSomeoneElse(viewerId)))
+  return { open: row.open, oldestAt: row.oldestAt ?? null }
 }
 
 // One hold
@@ -203,15 +263,18 @@ async function usersOf(
   auth: AuthAdapter,
   ids: readonly string[]
 ): Promise<Map<string, AuthUser | null>> {
-  const unique = [...new Set(ids)]
-  const users = await Promise.all(unique.map((id) => auth.users.find(db, id)))
-  return new Map(unique.map((id, index) => [id, users[index]]))
+  // One call for every person, never one per id: a page of 100 would
+  // be 100 queries on one connection, or 100 requests to a provider
+  const users = await auth.users.findMany(db, ids)
+  const byId = new Map(users.map((user) => [user.id, user]))
+  return new Map(ids.map((id) => [id, byId.get(id) ?? null]))
 }
 
 /**
  * Everything the detail screen shows of a hold: the movement as it was
- * screened, the customer, the moves in words for ops, and for each
- * action whether this viewer may take it now.
+ * screened, the customer, the moves in words for ops, for each action
+ * whether this viewer may take it now, and the audit trail for a viewer
+ * whose roles read the audit log.
  *
  * It reads the customer and the moves after the hold. Pass a
  * transaction that sees one moment: readSnapshot for a read, or the
@@ -306,6 +369,12 @@ export async function holdView(
       permissions: viewer.permissions,
       actorId: viewer.id,
       customerUserId: customer.userId,
+    }),
+    auditTrail: await auditTrail(db, {
+      targetType: 'screening_hold',
+      targetId: hold.id,
+      permissions: viewer.permissions,
+      auth,
     }),
   }
 }

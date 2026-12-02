@@ -493,3 +493,109 @@ asks, and the person who acted comes from the link on a row's page.
 The outbox and the audit log order rows by a bigint id. The shared
 cursor names a row by a time and a UUID, so their cursors write the id
 as the hex digits of one (`src/server/audit/ops-cursor.ts`).
+
+## Home
+
+`/ops` is where a shift starts: one card for each count the person's
+roles read, with how much waits for a person, how long the oldest has
+waited where that helps, and a link to the queue. Above the cards it
+says whether the emergency stop is on.
+
+`GET /api/ops/v1/overview` (`getOpsOverview`) needs
+`ops:console:access`. Each count needs its area's read permission as
+well, and is left out of the answer without it. Each is counted by the
+area's own function, so the home never disagrees with the list it
+links to, or with the `stuck` a run of background work reports:
+
+| Card              | Counted by                                                                       | Needs                |
+| ----------------- | -------------------------------------------------------------------------------- | -------------------- |
+| Identity reviews  | `countReviewQueue`, as the queue lists them                                      | `ops:kyc:read`       |
+| Holds             | `countOpenHolds`, as the holds list shows them                                   | `ops:holds:read`     |
+| Parked transfers  | Transfers in `parked`, as the list shows them, and `stuckTransfers` for the rest | `ops:transfers:read` |
+| Dead events       | Outbox events with the status `dead`                                             | `ops:outbox:read`    |
+| Stuck orders      | `countStuck` of the order sweeper                                                | `ops:orders:read`    |
+| Stuck conversions | `countStuck` of the conversion sweeper                                           | `ops:orders:read`    |
+| Emergency stop    | The `outbox_paused` switch, and when it last changed                             | The console          |
+
+- The queues and the parked transfers leave out what is about the
+  person asking, as their lists do, oldest age included, so a member of
+  staff who is also a customer sees fewer.
+- The parked card also says how many more transfers the sweeper counts
+  as stuck: those behind a dead event, or with an answer that cannot be
+  read. That is the sweeper's `stuck` less every parked transfer,
+  whoever it is about, so it never disagrees with a run of background
+  work.
+- The emergency stop is for everyone who opens the console, since it
+  changes what every area does.
+- The screen asks again every 30 seconds while it is open.
+
+## Identity reviews
+
+An application the provider could not decide waits for a reviewer. The
+flow is in [flows/onboarding.md](flows/onboarding.md).
+
+| Route                                                        | Operation              | Permission       | Step-up |
+| ------------------------------------------------------------ | ---------------------- | ---------------- | ------- |
+| `GET /api/ops/v1/kyc/applications`                           | `listKycReviewQueue`   | `ops:kyc:read`   | None    |
+| `GET /api/ops/v1/kyc/applications/{applicationId}`           | `getKycApplication`    | `ops:kyc:read`   | None    |
+| `POST /api/ops/v1/kyc/applications/{applicationId}/decision` | `decideKycApplication` | `ops:kyc:decide` | None    |
+
+**The list**, `/ops/kyc`, is the queue by default: the applications in
+review, the longest waiting first. The filter bar shows one other
+state, or All, the newest application first, and finds one application
+by its exact id within the state chosen. The cursor pager moves through
+the pages, and the filters and the cursor are in the query string. The
+API sends 100 a page when it is not asked for fewer, as it did before
+it had pages, and the screen asks for 25. An application about the
+person asking is never listed, whatever their role.
+
+**One application**, `/ops/kyc/[applicationId]`, shows:
+
+- who applied, as they signed in;
+- the answers they gave, each in words;
+- what the provider found, in words: why it came to a reviewer, and
+  the provider's own words when they were not a code the product knows.
+  Never the provider's raw answer, which the API does not carry;
+- every move, with why and who made it;
+- the audit trail, for the roles that read the audit log;
+- Approve and Reject, through `OpsActions`. Approve asks to confirm,
+  since it verifies the customer at once. Reject asks for a reason from
+  `DECLINE_REASONS`, and each option says whether the person may apply
+  again.
+
+**The gate** is `kycActionGate` in `src/domain/onboarding/ops-gate.ts`:
+
+| Code                            | When                                  | The API answers |
+| ------------------------------- | ------------------------------------- | --------------- |
+| `KYC_APPLICATION_NOT_IN_REVIEW` | The application does not wait for one | 409             |
+| `KYC_DECIDE_NOT_PERMITTED`      | The role cannot decide applications   | 403 `FORBIDDEN` |
+| `KYC_OWN_APPLICATION`           | The application is the person's own   | 404 `NOT_FOUND` |
+
+A decision locks the row first. An application of the person's own is
+then 404, as for an id that does not exist, before anything else is
+said, and the code goes in an audit row only. Then the version is
+compared (409 `STALE_RECORD`), and then the gate is asked with the
+roles read again under the lock.
+
+**No step-up.** Deciding an identity check moves no money. An approval
+lets the customer start to move money, and each of those movements has
+its own checks: a withdrawal asks the customer for a fresh code, and
+screening can hold it. A reject is final for the application, and the
+customer can apply again when its reason allows. So the decision asks
+for the reviewer's permission and the gate, and not for a code. A
+decision appends no outbox event, so there is no background work to
+kick.
+
+## Holds
+
+The flow is in [flows/screening-holds.md](flows/screening-holds.md),
+with the gate and who may do what.
+
+- `/ops/holds` lists the holds with `DataTable`, the filter bar and the
+  cursor pager. The filters are the state (open, the default, decided,
+  released or rejected) and the reason. Open holds come oldest first,
+  decided ones newest decision first. `GET /api/ops/v1/holds` takes
+  `reason` next to `state`, and its cursor names both.
+- `/ops/holds/[holdId]` decides the hold through `OpsActions`, and
+  shows its audit trail to the roles that read the audit log. The
+  release and reject answers carry the trail too.
