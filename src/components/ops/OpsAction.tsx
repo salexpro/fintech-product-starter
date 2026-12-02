@@ -106,6 +106,11 @@ export interface OpsActionSpec<Note extends string = string, Result = unknown> {
   id: string
   /** What the button says, such as "Release". */
   label: string
+  /**
+   * Words added to the button's name for a screen reader, and not shown,
+   * such as the row a button of a list belongs to: Pause, order.created.
+   */
+  hiddenLabel?: string
   /** The answer of the record's gate for this action, from the API. */
   gate: GateAnswer
   /**
@@ -491,6 +496,9 @@ function OpsActionControl({
       onClick={onClick}
     >
       {action.label}
+      {action.hiddenLabel && (
+        <span className="sr-only"> {action.hiddenLabel}</span>
+      )}
     </StepUpButton>
   ) : (
     <Button
@@ -501,6 +509,9 @@ function OpsActionControl({
       onClick={onClick}
     >
       {action.label}
+      {action.hiddenLabel && (
+        <span className="sr-only"> {action.hiddenLabel}</span>
+      )}
     </Button>
   )
 

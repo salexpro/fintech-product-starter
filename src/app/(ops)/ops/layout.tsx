@@ -6,10 +6,12 @@ import { Button } from '@acme/ui'
 import { AreaNotice } from '~components/app/AreaNotice'
 import { Shell } from '~components/app/Shell'
 import { opsNavFor } from '~components/ops/ops-nav'
+import { EmergencyStopBanner } from '~components/ops/outbox/EmergencyStopBanner'
 import { OpsNav } from '~components/ops/OpsNav'
 import { AppProviders } from '~components/providers/AppProviders'
 import { getMeta } from '~lib/metadata'
 import { serverEnv } from '~server/env'
+import { emergencyStopOn } from '~server/outbox/ops-stop'
 import { getPageAccess, meOf, redirectToSignIn } from '~server/pages/access'
 
 export const metadata = getMeta({ path: '/ops', noIndex: true })
@@ -60,6 +62,9 @@ export default async function OpsLayout({ children }: { children: ReactNode }) {
               to the audit log as critical.
             </span>
           </p>
+        )}
+        {access.permissions.includes('ops:outbox:read') && (
+          <EmergencyStopBanner initiallyOn={await emergencyStopOn()} />
         )}
         {children}
       </Shell>

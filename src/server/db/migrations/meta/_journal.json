@@ -309,6 +309,27 @@
       "when": 1796172546755,
       "tag": "0043_ops_transfers_parked_at_required",
       "breakpoints": true
+    },
+    {
+      "idx": 44,
+      "version": "7",
+      "when": 1796238323580,
+      "tag": "0044_ops_system_switch_version",
+      "breakpoints": true
+    },
+    {
+      "idx": 45,
+      "version": "7",
+      "when": 1796238324163,
+      "tag": "0045_ops_system_switch_version_trigger",
+      "breakpoints": true
+    },
+    {
+      "idx": 46,
+      "version": "7",
+      "when": 1796238324767,
+      "tag": "0046_ops_outbox_requeues",
+      "breakpoints": true
     }
   ]
 }

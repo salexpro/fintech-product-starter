@@ -17,6 +17,7 @@ import {
   withdrawalLocked,
   withdrawalSettled,
 } from '~domain/ledger/templates'
+import { handlerPausedSwitch } from '~domain/outbox/events'
 import { IDEMPOTENCY_KEY_HEADER } from '~lib/api/idempotency'
 import type { Problem } from '~lib/api/problem'
 import { EnvError } from '~lib/env'
@@ -29,6 +30,7 @@ import {
   auditLog,
   authSession,
   customers,
+  outboxEvents,
   stepUpGrants,
   userRoles,
 } from '~server/db/schema'
@@ -37,6 +39,8 @@ import { contracts } from '~server/http/contracts'
 import type { RouteContext } from '~server/http/define-route'
 import { setRouteRuntime } from '~server/http/runtime'
 import { post } from '~server/ledger/post'
+import { append } from '~server/outbox/append'
+import { outboxHandlers } from '~server/outbox/handlers'
 import {
   createTestAuth,
   createTestUser,
@@ -56,6 +60,8 @@ import { GET as getOpenApi } from './openapi.json/route'
 import { POST as pollConversionAgain } from './ops/v1/conversions/[conversionId]/poll-again/route'
 import { GET as getOpsConversion } from './ops/v1/conversions/[conversionId]/route'
 import { GET as listOpsConversions } from './ops/v1/conversions/route'
+import { GET as getAuditEntry } from './ops/v1/audit/[auditId]/route'
+import { GET as listAuditEntries } from './ops/v1/audit/route'
 import { POST as rejectHold } from './ops/v1/holds/[holdId]/reject/route'
 import { POST as releaseHold } from './ops/v1/holds/[holdId]/release/route'
 import { GET as getHold } from './ops/v1/holds/[holdId]/route'
@@ -69,6 +75,15 @@ import { GET as listKycReviewQueue } from './ops/v1/kyc/applications/route'
 import { POST as resolveTransfer } from './ops/v1/transfers/[transferId]/resolve/route'
 import { GET as getOpsTransfer } from './ops/v1/transfers/[transferId]/route'
 import { GET as listOpsTransfers } from './ops/v1/transfers/route'
+import { GET as getLedgerHealth } from './ops/v1/ledger/health/route'
+import { GET as getJournal } from './ops/v1/ledger/journals/[journalId]/route'
+import { GET as listJournals } from './ops/v1/ledger/journals/route'
+import { POST as requeueOutboxEvent } from './ops/v1/outbox/events/[eventId]/requeue/route'
+import { GET as getOutboxEvent } from './ops/v1/outbox/events/[eventId]/route'
+import { GET as listOutboxEvents } from './ops/v1/outbox/events/route'
+import { GET as getOutboxSummary } from './ops/v1/outbox/summary/route'
+import { PUT as setOutboxSwitch } from './ops/v1/switches/[key]/route'
+import { GET as listOutboxSwitches } from './ops/v1/switches/route'
 import { POST as assignRoles } from './ops/v1/users/[userId]/roles/route'
 import { GET as listUsers } from './ops/v1/users/route'
 import { GET as listBalances } from './v1/balances/route'
@@ -149,6 +164,17 @@ const handlers: Record<string, Handler> = {
   listOpsConversions,
   getOpsConversion,
   pollConversionAgain,
+  getOutboxSummary,
+  listOutboxEvents,
+  getOutboxEvent,
+  requeueOutboxEvent,
+  listOutboxSwitches,
+  setOutboxSwitch,
+  getLedgerHealth,
+  listJournals,
+  getJournal,
+  listAuditEntries,
+  getAuditEntry,
   listFundingSources,
   createDeposit,
   createWithdrawal,
@@ -225,6 +251,37 @@ const nextOf = <T>(pool: T[], what: string) => {
   const next = pool.shift()
   if (!next) throw new Error(`Make more stuck ${what} for the samples`)
   return next
+}
+
+// Dead events for the samples of the requeue route, one per call, and
+// switches nobody has set for the samples of the switch route. The
+// sample turns a switch off, so nothing in this file stops running.
+const deadEvents: string[] = []
+beforeAll(async () => {
+  for (let i = 0; i < 12; i += 1) {
+    const { eventId } = await append(t.db, {
+      aggregateType: 'transfer',
+      aggregateId: crypto.randomUUID(),
+      type: 'example.noop',
+      key: 'sample',
+    })
+    await t.db
+      .update(outboxEvents)
+      .set({ status: 'dead', attempts: 33 })
+      .where(eq(outboxEvents.eventId, eventId))
+    deadEvents.push(eventId)
+  }
+})
+const nextDeadEvent = () => {
+  const eventId = deadEvents.shift()
+  if (!eventId) throw new Error('Kill more events for the samples')
+  return eventId
+}
+const unsetSwitches = outboxHandlers.types().map(handlerPausedSwitch)
+const nextUnsetSwitch = () => {
+  const key = unsetSwitches.shift()
+  if (!key) throw new Error('No switch is left that nobody has set')
+  return key
 }
 
 /** Moves the clock to the next authenticator code. */
@@ -448,6 +505,33 @@ const samples: Record<string, (target: Person) => Sample> = {
       },
     }
   },
+  getOutboxSummary: () => ({}),
+  listOutboxEvents: () => ({}),
+  getOutboxEvent: () => ({
+    params: { eventId: crypto.randomUUID() },
+    alsoAccept: [404],
+  }),
+  requeueOutboxEvent: () => ({
+    params: { eventId: nextDeadEvent() },
+    // A dead event with every attempt used: 33 * 4 + 3 + 1
+    body: { note: 'FIX_RELEASED', expectedVersion: 136 },
+  }),
+  listOutboxSwitches: () => ({}),
+  setOutboxSwitch: () => ({
+    params: { key: nextUnsetSwitch() },
+    body: { value: false, note: 'CAUSE_FIXED', expectedVersion: 0 },
+  }),
+  getLedgerHealth: () => ({}),
+  listJournals: () => ({}),
+  getJournal: () => ({
+    params: { journalId: crypto.randomUUID() },
+    alsoAccept: [404],
+  }),
+  listAuditEntries: () => ({}),
+  getAuditEntry: () => ({
+    params: { auditId: '999999999' },
+    alsoAccept: [404],
+  }),
   listFundingSources: () => ({}),
   createDeposit: () => ({
     body: { amount: '25.00', fundingSourceId: 'fs_demo_checking' },
@@ -612,14 +696,10 @@ describe('every route that needs a session', () => {
  */
 const AWAITING_A_ROUTE: readonly Permission[] = [
   // Outbox
-  'ops:outbox:read',
-  'ops:outbox:manage',
 
   // Ledger
-  'ops:ledger:read',
 
   // Audit log
-  'ops:audit:read',
 ]
 
 describe('roles and routes: the whole matrix', () => {
