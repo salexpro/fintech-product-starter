@@ -284,7 +284,7 @@ describe('OutboxEventDetail: a requeue', () => {
 
     expect(
       await screen.findByText(
-        'This event moved while you were looking at it, and is pending now. There is nothing to requeue.'
+        'This event moved on while you were looking at it, and is pending now. The latest version is shown now. There is nothing left to requeue.'
       )
     ).toBeVisible()
     expect(sent()).toEqual([

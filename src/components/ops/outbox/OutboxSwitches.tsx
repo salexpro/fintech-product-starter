@@ -117,7 +117,7 @@ function SwitchAction({ item }: { item: OutboxSwitch }) {
       permission="ops:outbox:manage"
       readOnlyMessage="Your role can look at the switches but cannot change them."
       staleMessage={() =>
-        'Someone changed this switch while you were looking at it. It is shown as it is now. Check it, then decide again.'
+        'This switch changed while you were looking at it. The latest version is shown now. Check it, then decide again.'
       }
       actions={[
         opsAction({
@@ -138,7 +138,7 @@ function SwitchAction({ item }: { item: OutboxSwitch }) {
               label: 'Why',
               placeholder: 'Choose a reason',
               options: notesFor(turningOn),
-              missing: 'Choose why.',
+              missing: 'Choose why it is set.',
             },
           },
           send: async (body, header) => {

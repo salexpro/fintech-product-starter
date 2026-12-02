@@ -94,10 +94,6 @@ function ConversionView({ conversion }: { conversion: OpsConversion }) {
         <Typography tone="muted">{pollingSentence(conversion)}</Typography>
       </div>
 
-      <Section title="Poll it again">
-        <ConversionActions conversion={conversion} headingId={headingId} />
-      </Section>
-
       <div className="grid grid-cols-1 gap-6 md:grid-cols-2">
         <Section title="The conversion">
           <InfoList>
@@ -202,7 +198,7 @@ function ConversionView({ conversion }: { conversion: OpsConversion }) {
           <Timeline steps={conversion.timeline} />
         </Section>
 
-        <Section title="Ledger">
+        <Section title="Postings">
           <PostingsList postings={conversion.postings} />
         </Section>
 
@@ -212,6 +208,10 @@ function ConversionView({ conversion }: { conversion: OpsConversion }) {
       </div>
 
       <AuditTrail trail={conversion.auditTrail} />
+
+      <Section title="Poll it again">
+        <ConversionActions conversion={conversion} headingId={headingId} />
+      </Section>
     </div>
   )
 }

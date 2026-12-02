@@ -291,10 +291,6 @@ function TransferView({ transfer }: { transfer: OpsTransfer }) {
         )}
       </div>
 
-      <Section title="Resolve">
-        <TransferActions transfer={transfer} headingId={headingId} />
-      </Section>
-
       <div className="grid grid-cols-1 gap-6 md:grid-cols-2">
         {park && (
           <Section title="Why it was parked">
@@ -323,9 +319,13 @@ function TransferView({ transfer }: { transfer: OpsTransfer }) {
       <Section title="Postings">
         <TransferPostings postings={transfer.postings} />
       </Section>
-      <AuditTrail trail={transfer.auditTrail} />
-      <Section title="Events">
+      <Section title="Outbox events">
         <TransferEvents events={transfer.events} />
+      </Section>
+      <AuditTrail trail={transfer.auditTrail} />
+
+      <Section title="Resolve">
+        <TransferActions transfer={transfer} headingId={headingId} />
       </Section>
     </div>
   )

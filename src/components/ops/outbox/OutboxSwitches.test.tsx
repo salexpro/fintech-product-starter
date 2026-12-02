@@ -124,7 +124,9 @@ describe('OutboxSwitches: the emergency stop', () => {
     await userEvent.click(
       within(dialog).getByRole('button', { name: 'Turn on the emergency stop' })
     )
-    expect(await within(dialog).findByText('Choose why.')).toBeVisible()
+    expect(
+      await within(dialog).findByText('Choose why it is set.')
+    ).toBeVisible()
     expect(fetchMock).not.toHaveBeenCalled()
   })
 
@@ -267,7 +269,7 @@ describe('OutboxSwitches: a change on an old copy', () => {
 
     expect(
       await screen.findByText(
-        'Someone changed this switch while you were looking at it. It is shown as it is now. Check it, then decide again.'
+        'This switch changed while you were looking at it. The latest version is shown now. Check it, then decide again.'
       )
     ).toBeVisible()
     // The fresh copy is on screen: on, with the button that turns it off

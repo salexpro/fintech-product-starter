@@ -751,7 +751,7 @@ export interface paths {
     }
     /**
      * Deposits and withdrawals, a page at a time
-     * @description Parked transfers (`state=parked`) come by when each was last parked, so the one that has waited longest is on top. Every other list comes newest first. Pass `nextCursor` back as `cursor` for the next page, with the same filters. A transfer of your own customer account is never listed.
+     * @description Parked transfers (`state=parked`) come by when each was last parked, so the one that has waited longest is on top. Every other list comes newest first. Pass `nextCursor` back as `cursor` for the next page, with the same filters. A transfer about your own customer account is never listed.
      */
     get: operations['listOpsTransfers']
     put?: never
@@ -811,7 +811,7 @@ export interface paths {
     }
     /**
      * Orders of every customer, a page at a time
-     * @description All orders come newest first. The stuck view has the orders the sweeper leaves for a person, by the rule it counts them with, oldest first. Every filter narrows the list. Pass `nextCursor` back as `cursor` for the next page. An order on your own customer account is never listed.
+     * @description All orders come newest first. The stuck view has the orders the sweeper leaves for a person, by the rule it counts them with, oldest first. Every filter narrows the list. Pass `nextCursor` back as `cursor` for the next page. An order about your own customer account is never listed.
      */
     get: operations['listOpsOrders']
     put?: never
@@ -831,7 +831,7 @@ export interface paths {
     }
     /**
      * One order, for ops
-     * @description The order, its customer and fills, its moves, the journals of the order and its fills, its audit trail, the outbox events of its aggregate, and whether the caller may end it at the broker now. An order on your own customer account answers 404, as one that does not exist.
+     * @description The order, its customer and fills, its moves, the journals of the order and its fills, its audit trail, the outbox events of its aggregate, and whether the caller may end it at the broker now. An order about your own customer account answers 404, as one that does not exist.
      */
     get: operations['getOpsOrder']
     put?: never
@@ -871,7 +871,7 @@ export interface paths {
     }
     /**
      * Conversions of every customer, a page at a time
-     * @description All conversions come newest first. The stuck view has the conversions the sweeper leaves for a person, by the rule it counts them with, oldest first. Every filter narrows the list. Pass `nextCursor` back as `cursor` for the next page. A conversion on your own customer account is never listed.
+     * @description All conversions come newest first. The stuck view has the conversions the sweeper leaves for a person, by the rule it counts them with, oldest first. Every filter narrows the list. Pass `nextCursor` back as `cursor` for the next page. A conversion about your own customer account is never listed.
      */
     get: operations['listOpsConversions']
     put?: never
@@ -891,7 +891,7 @@ export interface paths {
     }
     /**
      * One conversion, for ops
-     * @description The conversion, its customer, its moves, its journals, its audit trail, the outbox events of its aggregate, and whether the caller may have it polled again now. A conversion on your own customer account answers 404, as one that does not exist.
+     * @description The conversion, its customer, its moves, its journals, its audit trail, the outbox events of its aggregate, and whether the caller may have it polled again now. A conversion about your own customer account answers 404, as one that does not exist.
      */
     get: operations['getOpsConversion']
     put?: never
@@ -7832,7 +7832,7 @@ export interface operations {
           'application/problem+json': components['schemas']['Problem']
         }
       }
-      /** @description `NOT_FOUND`: There is no order with this id, or it is on your own customer account. */
+      /** @description `NOT_FOUND`: There is no order with this id, or it is about your own customer account. */
       404: {
         headers: {
           [name: string]: unknown
@@ -7958,7 +7958,7 @@ export interface operations {
           'application/problem+json': components['schemas']['Problem']
         }
       }
-      /** @description `NOT_FOUND`: There is no order with this id, or it is on your own customer account. */
+      /** @description `NOT_FOUND`: There is no order with this id, or it is about your own customer account. */
       404: {
         headers: {
           [name: string]: unknown
@@ -8199,7 +8199,7 @@ export interface operations {
           'application/problem+json': components['schemas']['Problem']
         }
       }
-      /** @description `NOT_FOUND`: There is no conversion with this id, or it is on your own customer account. */
+      /** @description `NOT_FOUND`: There is no conversion with this id, or it is about your own customer account. */
       404: {
         headers: {
           [name: string]: unknown
@@ -8321,7 +8321,7 @@ export interface operations {
           'application/problem+json': components['schemas']['Problem']
         }
       }
-      /** @description `NOT_FOUND`: There is no conversion with this id, or it is on your own customer account. */
+      /** @description `NOT_FOUND`: There is no conversion with this id, or it is about your own customer account. */
       404: {
         headers: {
           [name: string]: unknown

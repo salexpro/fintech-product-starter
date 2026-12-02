@@ -59,7 +59,7 @@ export function OrderActions({
     // Loaded again before this is asked, so this is the fresh copy
     const fresh = queryClient.getQueryData<OpsOrder>(detail.queryKey)
     return fresh && isEnded(fresh.state)
-      ? `This order ended while you were looking at it: it is ${ORDER_STATE_LABELS[fresh.state].toLowerCase()} now. There is nothing left to cancel.`
+      ? `This order was ${ORDER_STATE_LABELS[fresh.state].toLowerCase()} while you were looking at it. The latest version is shown now. There is nothing left to cancel.`
       : undefined
   }
 
@@ -89,7 +89,7 @@ export function OrderActions({
                 label: 'Why',
                 placeholder: 'Choose a reason',
                 options: NOTES,
-                missing: 'Choose why the order is ended.',
+                missing: 'Choose why it is ended.',
               },
             },
             send: async (body, header) => {

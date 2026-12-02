@@ -195,7 +195,7 @@ export function orderGateMessage(
     case 'ORDER_RESOLVE_NOT_PERMITTED':
       return 'Your role can look at orders but cannot end them at the broker.'
     case 'ORDER_OWN_CUSTOMER':
-      return 'This order is on your own account. Someone else in ops has to end it.'
+      return 'This order is about your own account. Someone else in ops has to end it.'
   }
 }
 

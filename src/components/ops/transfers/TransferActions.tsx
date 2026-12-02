@@ -205,7 +205,7 @@ export function TransferActions({
                 label: 'Why',
                 placeholder: 'Choose a reason',
                 options: notesFor(effect),
-                missing: 'Choose why.',
+                missing: 'Choose why it is resolved.',
               },
             },
             send: async (body, header) => {

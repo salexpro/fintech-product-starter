@@ -569,7 +569,9 @@ describe('TransferDetail: a resolve that goes through', () => {
     await userEvent.click(
       within(dialog).getByRole('button', { name: /Mark failed/ })
     )
-    expect(await within(dialog).findByText('Choose why.')).toBeVisible()
+    expect(
+      await within(dialog).findByText('Choose why it is resolved.')
+    ).toBeVisible()
     expect(sent()).toEqual([])
 
     await userEvent.click(within(dialog).getByRole('combobox', { name: /Why/ }))

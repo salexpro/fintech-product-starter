@@ -92,7 +92,7 @@ function RequeueAction({
     // Loaded again before this is asked, so this is the fresh copy
     const fresh = queryClient.getQueryData<OutboxEvent>(detail.queryKey)
     return fresh && fresh.status !== 'dead'
-      ? `This event moved while you were looking at it, and is ${OUTBOX_STATUS_PILLS[fresh.status].label.toLowerCase()} now. There is nothing to requeue.`
+      ? `This event moved on while you were looking at it, and is ${OUTBOX_STATUS_PILLS[fresh.status].label.toLowerCase()} now. The latest version is shown now. There is nothing left to requeue.`
       : undefined
   }
 
@@ -178,10 +178,6 @@ function EventView({ event }: { event: OutboxEvent }) {
               : 'This event runs again by itself. Nothing needs doing.'}
         </Typography>
       </div>
-
-      <Section title="Requeue">
-        <RequeueAction event={event} headingId={headingId} />
-      </Section>
 
       <div className="grid grid-cols-1 gap-6 md:grid-cols-2">
         <Section title="The event">
@@ -280,9 +276,13 @@ function EventView({ event }: { event: OutboxEvent }) {
             </p>
           )}
         </Section>
-
-        <AuditTrail trail={event.auditTrail} />
       </div>
+
+      <AuditTrail trail={event.auditTrail} />
+
+      <Section title="Requeue">
+        <RequeueAction event={event} headingId={headingId} />
+      </Section>
     </div>
   )
 }

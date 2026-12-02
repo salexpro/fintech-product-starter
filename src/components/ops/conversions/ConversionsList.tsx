@@ -146,9 +146,6 @@ export function ConversionsList() {
   return (
     <Tabs
       value={view}
-      // Each view is a history entry, so a tab changes on a press, not
-      // on focus: an arrow key moves focus and adds no entry
-      activationMode="manual"
       onValueChange={(value) => {
         if (isView(value)) tab.set({ view: value })
       }}

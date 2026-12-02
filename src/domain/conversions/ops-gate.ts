@@ -176,7 +176,7 @@ export function conversionGateMessage(
     case 'CONVERSION_RESOLVE_NOT_PERMITTED':
       return 'Your role can look at conversions but cannot have them polled again.'
     case 'CONVERSION_OWN_CUSTOMER':
-      return 'This conversion is on your own account. Someone else in ops has to act on it.'
+      return 'This conversion is about your own account. Someone else in ops has to poll it again.'
   }
 }
 

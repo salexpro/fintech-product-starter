@@ -48,7 +48,7 @@ These routes use step-up in this version:
 | `POST /api/ops/v1/users/{userId}/roles`              | `ops:role:assign`      | Changes a member of staff's roles                              |
 | `POST /api/ops/v1/holds/{holdId}/release`            | `ops:hold:release`     | Releases a screening hold                                      |
 | `POST /api/ops/v1/transfers/{transferId}/resolve`    | `ops:transfer:resolve` | Resolves a parked transfer, one code per write                 |
-| `POST /api/ops/v1/orders/{orderId}/cancel-at-broker` | `ops:order:resolve`    | Ends a stuck order at the broker                               |
+| `POST /api/ops/v1/orders/{orderId}/cancel-at-broker` | `ops:order:resolve`    | Ends a stuck order at the broker, one code per write           |
 | `POST /api/ops/v1/outbox/events/{eventId}/requeue`   | `ops:outbox:requeue`   | Puts a dead outbox event back in the queue                     |
 | `PUT /api/ops/v1/switches/{key}`                     | `ops:outbox:switch`    | Turns the emergency stop or the pause of one handler on or off |
 
