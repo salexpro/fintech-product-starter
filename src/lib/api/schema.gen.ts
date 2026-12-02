@@ -1774,10 +1774,7 @@ export interface components {
       /** @description The journals of the transfer. Null for a role that does not read the ledger. */
       postings: components['schemas']['LedgerPosting'][] | null
       /** @description The audit rows about the transfer. Null for a role that does not read the audit log. */
-      auditTrail: {
-        entries: components['schemas']['AuditTrailEntry'][]
-        truncated: boolean
-      } | null
+      auditTrail: components['schemas']['AuditTrail'] | null
       /** @description The outbox events of the transfer, in the order they were appended. Null for a role that does not read the outbox. */
       events: components['schemas']['TransferOutboxEvent'][] | null
       /** @description The ways out of `parked` the machine allows for this transfer, in order. Empty while it is not parked. */
@@ -1823,6 +1820,12 @@ export interface components {
         /** @enum {string} */
         side: 'debit' | 'credit'
       }[]
+    }
+    AuditTrail: {
+      /** @description The rows about the record, oldest first. */
+      entries: components['schemas']['AuditTrailEntry'][]
+      /** @description True when the record has more rows than were sent. The latest ones are sent. */
+      truncated: boolean
     }
     AuditTrailEntry: {
       id: string

@@ -350,9 +350,8 @@ function TransfersPanel({
       />
       <CursorPager
         state={filters}
-        nextCursor={
-          query.isPlaceholderData ? undefined : query.data?.nextCursor
-        }
+        nextCursor={query.data?.nextCursor}
+        loading={query.isPending || query.isPlaceholderData}
         focusTarget={tableId}
         label="Pages of transfers"
         className="border-t border-border p-4 empty:hidden"

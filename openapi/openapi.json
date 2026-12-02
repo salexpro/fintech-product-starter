@@ -8280,20 +8280,7 @@
           "auditTrail": {
             "anyOf": [
               {
-                "type": "object",
-                "properties": {
-                  "entries": {
-                    "type": "array",
-                    "items": {
-                      "$ref": "#/components/schemas/AuditTrailEntry"
-                    }
-                  },
-                  "truncated": {
-                    "type": "boolean"
-                  }
-                },
-                "required": ["entries", "truncated"],
-                "additionalProperties": false
+                "$ref": "#/components/schemas/AuditTrail"
               },
               {
                 "type": "null"
@@ -8472,6 +8459,24 @@
         ],
         "additionalProperties": false,
         "description": "A journal, debits first, with every amount a decimal string."
+      },
+      "AuditTrail": {
+        "type": "object",
+        "properties": {
+          "entries": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/AuditTrailEntry"
+            },
+            "description": "The rows about the record, oldest first."
+          },
+          "truncated": {
+            "type": "boolean",
+            "description": "True when the record has more rows than were sent. The latest ones are sent."
+          }
+        },
+        "required": ["entries", "truncated"],
+        "additionalProperties": false
       },
       "AuditTrailEntry": {
         "type": "object",
