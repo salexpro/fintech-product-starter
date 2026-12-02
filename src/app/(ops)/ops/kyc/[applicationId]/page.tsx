@@ -1,4 +1,5 @@
 import { notFound } from 'next/navigation'
+import { z } from 'zod'
 
 import { AreaNotice } from '~components/app/AreaNotice'
 import { KycDetail } from '~components/ops/kyc/KycDetail'
@@ -11,15 +12,15 @@ export const metadata = getMeta({
   noIndex: true,
 })
 
-const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
-
 export default async function IdentityReviewPage({
   params,
 }: {
   params: Promise<{ applicationId: string }>
 }) {
-  const { applicationId } = await params
-  if (!UUID.test(applicationId)) notFound()
+  // Checked as the API checks it, so an id it would refuse is a page
+  // that does not exist, not a load error
+  const applicationId = (await params).applicationId.trim().toLowerCase()
+  if (!z.uuid().safeParse(applicationId).success) notFound()
   const access = await getPageAccess()
   if (access.status !== 'ready') return null
   if (!access.permissions.includes('ops:kyc:read')) {
