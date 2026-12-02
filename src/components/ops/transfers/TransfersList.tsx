@@ -8,6 +8,7 @@ import { z } from 'zod'
 
 import {
   AmountDisplay,
+  Button,
   DataTable,
   IconButton,
   StatusPill,
@@ -18,6 +19,7 @@ import {
   type DataTableColumn,
   type DataTableLinkProps,
 } from '@acme/ui'
+import { opsListOrderOf, type OpsListOrder } from '~domain/transfers/ops-list'
 import { TRANSFER_STATES, type TransferState } from '~domain/transfers/states'
 import { CursorPager } from '~components/data/CursorPager'
 import { FilterBar } from '~components/data/FilterBar'
@@ -96,25 +98,16 @@ export function listQueryOf(
   }
 }
 
-const VIEW_COPY = {
-  parked: {
-    label: 'Parked',
-    caption: 'Parked transfers, the one that has waited longest first',
-    empty: {
-      title: 'Nothing is parked',
-      description:
-        'A transfer that background work could not finish waits here for a person.',
-    },
-  },
-  all: {
-    label: 'All',
-    caption: 'Transfers, the newest first',
-    empty: {
-      title: 'No transfers match',
-      description: 'Try other filters, or clear them.',
-    },
-  },
-} as const satisfies Record<View, unknown>
+const VIEW_LABELS = { parked: 'Parked', all: 'All' } as const satisfies Record<
+  View,
+  string
+>
+
+/** What the table holds, in the order the server sorts it in. */
+const CAPTIONS: Record<OpsListOrder, string> = {
+  parked_first: 'Parked transfers, the one that has waited longest first',
+  newest: 'Transfers, the newest first',
+}
 
 const KIND_OPTIONS = [
   { value: 'any', label: 'Any kind' },
@@ -139,7 +132,9 @@ function RowLink({ href, children, ...props }: DataTableLinkProps) {
   )
 }
 
-const columnsFor = (view: View): DataTableColumn<OpsTransferSummary>[] => [
+const columnsFor = (
+  order: OpsListOrder
+): DataTableColumn<OpsTransferSummary>[] => [
   {
     id: 'amount',
     header: 'Amount',
@@ -166,16 +161,16 @@ const columnsFor = (view: View): DataTableColumn<OpsTransferSummary>[] => [
   },
   {
     id: 'reason',
-    header: view === 'parked' ? 'Why' : 'Reason',
+    header: order === 'parked_first' ? 'Why' : 'Reason',
     cell: (transfer) => transfer.reasonLabel ?? transfer.reason ?? 'None',
   },
   {
     id: 'at',
-    header: view === 'parked' ? 'Waiting since' : 'Created',
+    header: order === 'parked_first' ? 'Waiting since' : 'Created',
     numeric: true,
     cell: (transfer) =>
       formatTime(
-        view === 'parked'
+        order === 'parked_first'
           ? (transfer.parkedAt ?? transfer.createdAt)
           : transfer.createdAt
       ),
@@ -222,14 +217,18 @@ export function TransfersList() {
         <TabsList aria-label="Which transfers">
           {VIEWS.map((value) => (
             <TabsTrigger key={value} value={value}>
-              {VIEW_COPY[value].label}
+              {VIEW_LABELS[value]}
             </TabsTrigger>
           ))}
         </TabsList>
       </div>
       {VIEWS.map((value) => (
         <TabsContent key={value} value={value} className="mt-2">
-          <TransfersPanel view={value} filters={filters} />
+          <TransfersPanel
+            view={value}
+            filters={filters}
+            onShowAll={() => views.set({ view: 'all' })}
+          />
         </TabsContent>
       ))}
     </Tabs>
@@ -250,21 +249,51 @@ function filtersOf(view: View, filters: UrlState<Shape>): UrlState<Shape> {
 function TransfersPanel({
   view,
   filters: all,
+  onShowAll,
 }: {
   view: View
   filters: UrlState<Shape>
+  /** Moves to the full list, with the filters as they are. */
+  onShowAll: () => void
 }) {
   const filters = filtersOf(view, all)
+  const listQuery = listQueryOf(view, filters.values, filters.cursor)
   const query = useQuery({
-    ...transferListQueryOptions(
-      listQueryOf(view, filters.values, filters.cursor)
-    ),
+    ...transferListQueryOptions(listQuery),
     // The rows of the page before stay while the next one loads
     placeholderData: keepPreviousData,
   })
   const tableId = useId()
-  const { caption, empty } = VIEW_COPY[view]
+  // The order the server sorts in, so the caption and columns say it
+  const order = opsListOrderOf(listQuery.state)
   const rows = query.data?.transfers
+  const empty =
+    view === 'parked'
+      ? filters.filtered
+        ? {
+            title: 'No parked transfer matches',
+            description:
+              'Try other filters, or look for it among all transfers.',
+            action: (
+              <Button variant="outline" size="sm" onClick={onShowAll}>
+                Look in all transfers
+              </Button>
+            ),
+          }
+        : {
+            title: 'Nothing is parked',
+            description:
+              'A transfer that background work could not finish waits here for a person.',
+          }
+      : filters.filtered
+        ? {
+            title: 'No transfers match',
+            description: 'Try other filters, or clear them.',
+          }
+        : {
+            title: 'No transfers yet',
+            description: 'Deposits and withdrawals show up here.',
+          }
 
   return (
     <div className="flex flex-col">
@@ -320,12 +349,12 @@ function TransfersPanel({
       )}
       <DataTable
         id={tableId}
-        columns={columnsFor(view)}
+        columns={columnsFor(order)}
         rows={rows}
         rowKey={(transfer) => transfer.id}
         rowHref={(transfer) => `/ops/transfers/${transfer.id}`}
         linkAs={RowLink}
-        caption={caption}
+        caption={CAPTIONS[order]}
         loading={query.isPending}
         error={
           showsLoadError(query)
@@ -339,14 +368,7 @@ function TransfersPanel({
               }
             : null
         }
-        empty={
-          view === 'all' && !filters.filtered
-            ? {
-                title: 'No transfers yet',
-                description: 'Deposits and withdrawals show up here.',
-              }
-            : empty
-        }
+        empty={empty}
       />
       <CursorPager
         state={filters}

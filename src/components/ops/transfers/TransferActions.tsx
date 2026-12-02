@@ -124,6 +124,29 @@ export function TransferActions({
   const goesBackToPayout = transfer.exits.some(
     (exit) => exit.to === 'submitting'
   )
+  // The warnings of the page, each for the way out it is about. The
+  // confirm repeats the one that applies, so it never says less.
+  const notPayable =
+    goesBackToPayout && transfer.payout && !transfer.payout.payable
+      ? `The customer cannot be paid right now (${transfer.payout.because ?? 'not payable'}). If you carry on, the payout parks again and nothing is sent.`
+      : null
+  const providerMayHave =
+    parked && transfer.park?.providerMayHave
+      ? 'The provider may have taken this payout. Ask it first, and settle it if there is one. Failing a payout the provider took pays the customer twice.'
+      : null
+  const warningFor = (to: OpsTransfer['exits'][number]['to']) =>
+    to === 'submitting' ? notPayable : to === 'failed' ? providerMayHave : null
+  const confirmLine = (to: OpsTransfer['exits'][number]['to']) => {
+    const warning = warningFor(to)
+    return warning ? (
+      <>
+        {lineOf(to)}
+        <span className="mt-2 block text-warning-100">{warning}</span>
+      </>
+    ) : (
+      lineOf(to)
+    )
+  }
 
   return (
     <div className="flex flex-col gap-4">
@@ -148,9 +171,7 @@ export function TransferActions({
       )}
       {goesBackToPayout && transfer.payout && (
         <Notice tone={transfer.payout.payable ? 'info' : 'warning'}>
-          {transfer.payout.payable
-            ? 'The customer can be paid right now.'
-            : `The customer cannot be paid right now (${transfer.payout.because ?? 'not payable'}). If you carry on, the payout parks again and nothing is sent.`}
+          {notPayable ?? 'The customer can be paid right now.'}
         </Notice>
       )}
       {parked && transfer.park?.providerMayHave && (
@@ -177,7 +198,7 @@ export function TransferActions({
             variant: effect === 'resume' ? 'primary' : 'outline',
             confirm: {
               title: CONFIRM_TITLES[effect],
-              description: lineOf(to),
+              description: confirmLine(to),
               tone:
                 effect === 'fail' || effect === 'return' ? 'danger' : 'default',
               note: {

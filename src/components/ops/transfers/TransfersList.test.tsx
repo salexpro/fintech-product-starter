@@ -150,6 +150,18 @@ describe('TransfersList: the parked view', () => {
     expect(await screen.findByRole('link', { name: /41\.17/ })).toBeVisible()
   })
 
+  it('says no parked transfer matches a search, and points to the full list', async () => {
+    fakeBrowser.reset('/ops/transfers', 'search=mock_rails_9')
+    renderList()
+
+    expect(await screen.findByText('No parked transfer matches')).toBeVisible()
+    expect(screen.queryByText('Nothing is parked')).toBeNull()
+    await userEvent.click(
+      screen.getByRole('button', { name: 'Look in all transfers' })
+    )
+    expect(fakeBrowser.search).toBe('search=mock_rails_9&view=all')
+  })
+
   it('says when nothing is parked', async () => {
     pages['state=parked'] = { transfers: [], nextCursor: null }
     renderList()
@@ -224,6 +236,22 @@ describe('TransfersList: the full list and its filters', () => {
     expect(fakeBrowser.search).toBe(
       'view=all&state=failed&kind=deposit&search=mock_rails_4'
     )
+  })
+
+  it('names the order of the full list by the state chosen', async () => {
+    fakeBrowser.reset('/ops/transfers', 'view=all&state=parked')
+    pages['state=parked'] = { transfers: [summary(1)], nextCursor: null }
+    renderList()
+    expect(
+      await screen.findByRole('table', {
+        name: 'Parked transfers, the one that has waited longest first',
+      })
+    ).toBeVisible()
+
+    act(() => fakeBrowser.push('/ops/transfers?view=all'))
+    expect(
+      await screen.findByRole('table', { name: 'Transfers, the newest first' })
+    ).toBeVisible()
   })
 
   it('narrows to one customer from a link, and widens again', async () => {

@@ -214,9 +214,10 @@ the filters and the page are in the query string.
 - the facts: kind, state, amount, the bank account or address (masked),
   the provider's reference and the key the platform asks it under, the
   status checks and the next one,
-- why it was parked and from which state, with the facts the park
-  recorded: the tries of the hand-over, the status checks, whether the
-  provider may have taken a payout, why a customer could not be paid,
+- why it was parked, from which state and since when, with the facts
+  the park recorded: the tries of the hand-over, the status checks, the
+  reason the bank gave for a late return, whether the provider may have
+  taken a payout, why a customer could not be paid,
 - the customer, and the screening hold that stopped it, if any,
 - the timeline in the product's own states, with who moved it and why,
 - the postings: every journal under the transfer's id, debits and
@@ -271,5 +272,6 @@ Before a withdrawal goes back to `submitting`, the page says whether the
 customer can be paid right now, by the same check the payout makes. If
 not, carrying on parks it again with `CUSTOMER_NOT_PAYABLE`, and nothing
 goes to the provider. When the park says the provider may have taken the
-payout, the page says to ask the provider first. The runbook has the
+payout, the page says to ask the provider first. Each warning is said
+again in the confirm of the way out it is about. The runbook has the
 steps: [A parked transfer](runbooks/stuck-background-work.md#a-parked-transfer).
