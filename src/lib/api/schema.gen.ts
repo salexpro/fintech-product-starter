@@ -1776,12 +1776,12 @@ export interface components {
       fills: components['schemas']['OrderFill'][]
       /** @description The moves of the order, oldest first, in words for ops. */
       timeline: components['schemas']['TimelineEntry'][]
-      /** @description The journals of the order and of its fills. */
-      postings: components['schemas']['LedgerPosting'][]
+      /** @description The journals of the order and of its fills. Null for a caller whose roles do not read the ledger. */
+      postings: components['schemas']['LedgerPosting'][] | null
       /** @description Null for a caller whose roles do not read the audit log. */
       auditTrail: components['schemas']['AuditTrail'] | null
-      /** @description The outbox events of the order's aggregate, oldest first. */
-      events: components['schemas']['OpsRecordEvent'][]
+      /** @description The outbox events of the order's aggregate, oldest first. Null for a caller whose roles do not read the outbox. */
+      events: components['schemas']['OpsRecordEvent'][] | null
       actions: components['schemas']['OrderOpsActions']
     }
     /** @description The customer a record belongs to. */
@@ -1991,12 +1991,12 @@ export interface components {
       customer: components['schemas']['OpsRecordCustomer']
       /** @description The moves of the conversion, oldest first, in words for ops. */
       timeline: components['schemas']['TimelineEntry'][]
-      /** @description The journals of the conversion. */
-      postings: components['schemas']['LedgerPosting'][]
+      /** @description The journals of the conversion. Null for a caller whose roles do not read the ledger. */
+      postings: components['schemas']['LedgerPosting'][] | null
       /** @description Null for a caller whose roles do not read the audit log. */
       auditTrail: components['schemas']['AuditTrail'] | null
-      /** @description The outbox events of the conversion's aggregate, oldest first. */
-      events: components['schemas']['OpsRecordEvent'][]
+      /** @description The outbox events of the conversion's aggregate, oldest first. Null for a caller whose roles do not read the outbox. */
+      events: components['schemas']['OpsRecordEvent'][] | null
       actions: components['schemas']['ConversionOpsActions']
     }
     ConversionOpsActions: {

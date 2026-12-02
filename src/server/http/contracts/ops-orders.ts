@@ -165,14 +165,16 @@ export const opsOrderSchema = z
     timeline: z.array(timelineEntrySchema).meta({
       description: 'The moves of the order, oldest first, in words for ops.',
     }),
-    postings: z.array(ledgerPostingSchema).meta({
-      description: 'The journals of the order and of its fills.',
+    postings: z.array(ledgerPostingSchema).nullable().meta({
+      description:
+        'The journals of the order and of its fills. Null for a caller whose roles do not read the ledger.',
     }),
     auditTrail: auditTrailSchema.nullable().meta({
       description: 'Null for a caller whose roles do not read the audit log.',
     }),
-    events: z.array(opsRecordEventSchema).meta({
-      description: "The outbox events of the order's aggregate, oldest first.",
+    events: z.array(opsRecordEventSchema).nullable().meta({
+      description:
+        "The outbox events of the order's aggregate, oldest first. Null for a caller whose roles do not read the outbox.",
     }),
     actions: orderOpsActionsSchema,
   })
@@ -388,15 +390,16 @@ export const opsConversionSchema = z
       description:
         'The moves of the conversion, oldest first, in words for ops.',
     }),
-    postings: z.array(ledgerPostingSchema).meta({
-      description: 'The journals of the conversion.',
+    postings: z.array(ledgerPostingSchema).nullable().meta({
+      description:
+        'The journals of the conversion. Null for a caller whose roles do not read the ledger.',
     }),
     auditTrail: auditTrailSchema.nullable().meta({
       description: 'Null for a caller whose roles do not read the audit log.',
     }),
-    events: z.array(opsRecordEventSchema).meta({
+    events: z.array(opsRecordEventSchema).nullable().meta({
       description:
-        "The outbox events of the conversion's aggregate, oldest first.",
+        "The outbox events of the conversion's aggregate, oldest first. Null for a caller whose roles do not read the outbox.",
     }),
     actions: conversionOpsActionsSchema,
   })
