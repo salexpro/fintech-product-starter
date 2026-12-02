@@ -247,10 +247,17 @@ order's later events back, so an event appended now would never run.
 | `ORDER_RESOLVE_NOT_PERMITTED` | 403 `FORBIDDEN` | The role cannot end orders                         |
 | `ORDER_OWN_CUSTOMER`          | 404 first       | The order is on the person's own account           |
 
-The broker can fail the request too: `ORDER_BROKER_UNAVAILABLE` (503)
-when it did not answer, and sending again is safe, and
+An answer to the cancel that is not final can be what the broker said
+to an earlier cancel under the same key, so the request then asks the
+broker where the order stands, with `getOrder`, and takes that in too.
+An order the broker still holds stays open, and its page says to look
+again later.
+
+A call to the broker can fail: `ORDER_BROKER_UNAVAILABLE` (503) when it
+did not answer, its deadline included, and sending again is safe, and
 `ORDER_BROKER_REFUSED` (502) when it refused for good. Nothing is
-changed here in either case. The audit row of the action is
+changed here in either case. A failure to take the answer in is not
+the broker's, and answers as any failure of the app does. The audit row of the action is
 `orders.order.broker_cancel_sent`, at high severity, with the note. The
 move and its own audit row are the ones any answer of the broker
 makes. The customer sees the order cancelled, with no reason and no

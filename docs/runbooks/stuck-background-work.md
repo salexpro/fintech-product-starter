@@ -266,8 +266,10 @@ cancel, so a cancel the broker already took is not sent twice. Then it
 takes in the broker's answer with `applyBrokerOrder`, which posts the
 fills that came first, releases what is left and ends the order, and
 it writes an audit row with who asked and why. The order's page shows
-where it ended. An answer that still says the order is open ends
-nothing: press again once the broker has acted.
+where it ended. When the answer to the cancel still says the order is
+open, the console asks the broker where it stands and takes that in.
+An order still open after that stays open: look again later, and press
+again once the broker has acted. The same cancel is sent.
 
 The console refuses an order the sweeper still asks about, and says
 how long that has left. An order a dead event holds back can be ended

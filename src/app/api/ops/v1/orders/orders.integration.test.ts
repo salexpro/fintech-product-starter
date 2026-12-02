@@ -36,9 +36,12 @@ import type { Order } from '~server/orders/store'
 import { orderSweeper } from '~server/orders/sweeper'
 import { append } from '~server/outbox/append'
 import { requeueDead } from '~server/outbox/requeue'
+import { requestOrderCancel } from '~server/orders/cancel'
 import {
   brokerProvider,
   createMockBroker,
+  type BrokerOrder,
+  type BrokerOrderStatus,
   type BrokerPort,
 } from '~server/providers/broker'
 import { PROVIDER_ERROR_CODES, ProviderError } from '~server/providers/errors'
@@ -60,6 +63,25 @@ import { POST as verifyStepUp } from '../../../v1/step-up/verify/route'
 import { POST as cancelOrderAtBroker } from './[orderId]/cancel-at-broker/route'
 import { GET as getOpsOrder } from './[orderId]/route'
 import { GET as listOpsOrders } from './route'
+
+// The answer of the broker is taken in as it is, unless a test makes
+// taking it in fail, once
+const applying = vi.hoisted(() => ({ fail: null as Error | null }))
+vi.mock('~server/orders/progress', async (importOriginal) => {
+  const actual =
+    await importOriginal<typeof import('~server/orders/progress')>()
+  return {
+    ...actual,
+    applyBrokerOrder: async (
+      ...args: Parameters<typeof actual.applyBrokerOrder>
+    ) => {
+      const failure = applying.fail
+      applying.fail = null
+      if (failure) throw failure
+      return actual.applyBrokerOrder(...args)
+    },
+  }
+})
 
 // The order routes of the ops console, called the way Next.js calls
 // them, on a real database, with real sessions and real step-up, and
@@ -98,6 +120,36 @@ function countingBroker(inner: BrokerPort = mockBroker()): BrokerPort {
 }
 
 const mockBroker = () => createMockBroker({ delaySeconds: () => DELAY_SECONDS })
+
+/**
+ * A broker that answers every cancel and every question with a status
+ * of the test's, and no fills, and counts what it was asked.
+ */
+function answeringBroker(status: {
+  cancel: BrokerOrderStatus
+  get: BrokerOrderStatus
+}): BrokerPort & { asked: { cancel: number; get: number } } {
+  const asked = { cancel: 0, get: 0 }
+  const report = (ref: string, of: BrokerOrderStatus): BrokerOrder => ({
+    ref,
+    status: of,
+    fills: [],
+    reason: null,
+  })
+  return {
+    asked,
+    placeOrder: (input) => mockBroker().placeOrder(input),
+    getOrder: async (ref) => {
+      asked.get += 1
+      return report(ref, status.get)
+    },
+    cancelOrder: async ({ ref, key }) => {
+      asked.cancel += 1
+      cancels.push(key)
+      return report(ref, status.cancel)
+    },
+  }
+}
 
 function useRuntime(db: TestDb, auth: TestAuth) {
   setRouteRuntime({
@@ -483,12 +535,29 @@ describe('POST /api/ops/v1/orders/{orderId}/cancel-at-broker', () => {
     expect(await opsRowsOf(order)).toHaveLength(1)
   })
 
-  it('takes a cancel the broker already has as the same cancel', async () => {
+  it('takes a cancel the broker already has as the same cancel, by its key', async () => {
     const admin = await verifiedAdmin()
     const order = await stuckOrder()
+    // A broker that answers a key it has seen with its first answer, as
+    // a real one does, and sends a new key on to the mock
+    const inner = mockBroker()
+    const answers = new Map<string, BrokerOrder>()
+    let sentOn = 0
+    brokerProvider.override({
+      ...inner,
+      cancelOrder: async (input) => {
+        cancels.push(input.key)
+        const known = answers.get(input.key)
+        if (known) return known
+        sentOn += 1
+        const answer = await inner.cancelOrder(input)
+        answers.set(input.key, answer)
+        return answer
+      },
+    })
     // An earlier cancel reached the broker, and its answer was never
     // taken in here: the handler died after the call
-    await mockBroker().cancelOrder({
+    await brokerProvider.get().cancelOrder({
       ref: order.providerRef!,
       key: `order-cancel:${order.id}`,
       now: clock,
@@ -500,8 +569,147 @@ describe('POST /api/ops/v1/orders/{orderId}/cancel-at-broker', () => {
 
     expect(response.status).toBe(200)
     expect(((await response.json()) as OpsOrder).state).toBe('cancelled')
+    // Under the same key, so the broker answered from what it had
+    expect(cancels).toEqual([
+      `order-cancel:${order.id}`,
+      `order-cancel:${order.id}`,
+    ])
+    expect(sentOn).toBe(1)
     expect((await brokerRecordOf(order)).data.cancelledAt).toBe(taken)
   })
+
+  it('keeps the reason of a customer who asked to cancel first', async () => {
+    const admin = await verifiedAdmin()
+    const order = await stuckOrder()
+    // The customer asked, and the event that tells the broker died
+    await withTx(t.db, (tx) =>
+      requestOrderCancel(tx, {
+        customerId: order.customerId,
+        orderId: order.id,
+        now: clock,
+        actor: { type: 'user', id: 'someone' },
+        trigger: 'api',
+      })
+    )
+    await t.db
+      .update(outboxEvents)
+      .set({ status: 'dead', attempts: 33 })
+      .where(
+        and(
+          eq(outboxEvents.aggregateId, order.id),
+          eq(outboxEvents.type, 'order.cancel_requested')
+        )
+      )
+
+    const response = await cancel(admin, await findOrder(order.id))
+
+    expect(response.status).toBe(200)
+    expect(await response.json()).toMatchObject({
+      state: 'cancelled',
+      reasonCode: 'CANCELLED_BY_CUSTOMER',
+      cancelRequested: true,
+    })
+    expect(cancels).toEqual([`order-cancel:${order.id}`])
+  })
+
+  it('asks where the order stands when the broker answers the cancel as still open', async () => {
+    const admin = await verifiedAdmin()
+    const order = await stuckOrder()
+    const broker = answeringBroker({ cancel: 'accepted', get: 'accepted' })
+    brokerProvider.override(broker)
+
+    const response = await cancel(admin, order)
+
+    // Nothing ended, and the person can press again later
+    expect(response.status).toBe(200)
+    const body = (await response.json()) as OpsOrder
+    expect(body).toMatchObject({
+      state: 'submitted',
+      actions: { cancelAtBroker: { allowed: true } },
+    })
+    expect(broker.asked).toEqual({ cancel: 1, get: 1 })
+    expect(await opsRowsOf(order)).toHaveLength(1)
+    expect((await balancesOf(order.customerId)).USD.locked).toBe(
+      order.lockedAmount
+    )
+  })
+
+  it('takes in where the order stands when the answer to the cancel is an old one', async () => {
+    const admin = await verifiedAdmin()
+    const order = await stuckOrder()
+    const broker = answeringBroker({ cancel: 'accepted', get: 'cancelled' })
+    brokerProvider.override(broker)
+
+    const response = await cancel(admin, order)
+
+    expect(response.status).toBe(200)
+    expect(((await response.json()) as OpsOrder).state).toBe('cancelled')
+    expect(broker.asked).toEqual({ cancel: 1, get: 1 })
+    expect((await balancesOf(order.customerId)).USD.locked).toBe(0n)
+    expect(await health(t.db)).toMatchObject({ ok: true })
+  })
+
+  it('does not ask again when the answer to the cancel is final', async () => {
+    const admin = await verifiedAdmin()
+    const order = await stuckOrder()
+    const broker = answeringBroker({ cancel: 'cancelled', get: 'accepted' })
+    brokerProvider.override(broker)
+
+    expect((await cancel(admin, order)).status).toBe(200)
+    expect(broker.asked).toEqual({ cancel: 1, get: 0 })
+  })
+
+  it('answers 503 for a broker call cut off by its deadline, and changes nothing', async () => {
+    vi.spyOn(console, 'error').mockImplementation(() => {})
+    const admin = await verifiedAdmin()
+    const order = await stuckOrder()
+    brokerProvider.override({
+      ...mockBroker(),
+      // A broker that never answers
+      cancelOrder: () => new Promise<BrokerOrder>(() => {}),
+    })
+
+    const response = await cancel(admin, order)
+
+    expect(response.status).toBe(503)
+    expect((await problemOf(response)).code).toBe('ORDER_BROKER_UNAVAILABLE')
+    expect(await findOrder(order.id)).toMatchObject({
+      state: 'submitted',
+      version: order.version,
+    })
+    expect(await opsRowsOf(order)).toEqual([])
+    vi.restoreAllMocks()
+  }, 20_000)
+
+  it.each([
+    [
+      'a lost database connection',
+      Object.assign(new Error('Connection lost'), { code: 'ECONNRESET' }),
+      503,
+      'SERVICE_UNAVAILABLE',
+    ],
+    [
+      'a bug',
+      new Error('The broker filled more than asked for'),
+      500,
+      'INTERNAL_ERROR',
+    ],
+  ])(
+    'answers %s while taking in the answer as ours, not as the broker',
+    async (_, failure, status, code) => {
+      vi.spyOn(console, 'error').mockImplementation(() => {})
+      const admin = await verifiedAdmin()
+      const order = await stuckOrder()
+      applying.fail = failure
+
+      const response = await cancel(admin, order)
+
+      expect(response.status).toBe(status)
+      expect((await problemOf(response)).code).toBe(code)
+      expect((await findOrder(order.id)).state).toBe('submitted')
+      vi.restoreAllMocks()
+    }
+  )
 
   it('ends an order a dead event holds back before its age, and the event finds it ended', async () => {
     vi.spyOn(console, 'error').mockImplementation(() => {})

@@ -300,9 +300,10 @@ describe('OrderDetail: ending an order', () => {
 
     expect(
       await screen.findByText(
-        'The broker answered. The order below shows how it ended.'
+        'The broker answered. The order below shows where it stands.'
       )
     ).toBeVisible()
+    expect(screen.queryByText(/has not ended this order yet/)).toBeNull()
     const [post] = fetchMock.mock.calls[0] as [Request]
     expect(await post.clone().json()).toEqual({
       expectedVersion: 1902,
@@ -311,6 +312,25 @@ describe('OrderDetail: ending an order', () => {
     expect(post.headers.get('idempotency-key')).toMatch(/^[0-9a-f-]{36}$/)
     await waitFor(() => expect(cancelButton()).toBeDisabled())
     expect(screen.getByText('Filled')).toBeVisible()
+  })
+
+  it('says so when the broker has not ended the order yet', async () => {
+    fetchMock.mockResolvedValueOnce(json({ ...stuck, version: 1903 }))
+    renderDetail(stuck, me(['ops_admin'], false))
+
+    await cancelWith('The broker gave no final answer')
+
+    expect(
+      await screen.findByText(
+        'The broker answered. The order below shows where it stands.'
+      )
+    ).toBeVisible()
+    expect(
+      screen.getByText(
+        'The broker has not ended this order yet. Look again later, and press again if it is still open: the broker gets the same cancel.'
+      )
+    ).toBeVisible()
+    expect(cancelButton()).toBeEnabled()
   })
 
   it('loads the order again on an old copy, and says it ended meanwhile', async () => {
