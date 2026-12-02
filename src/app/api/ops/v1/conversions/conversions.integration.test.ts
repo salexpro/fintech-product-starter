@@ -479,7 +479,7 @@ describe('POST /api/ops/v1/conversions/{conversionId}/poll-again', () => {
     expect(await opsRowsOf(conversion)).toEqual([])
   })
 
-  it('refuses a conversion that ended, and the customer it belongs to', async () => {
+  it('refuses a conversion that ended', async () => {
     const admin = await person(['ops_admin'])
     const conversion = await stuckConversion()
     await t.db
@@ -492,14 +492,37 @@ describe('POST /api/ops/v1/conversions/{conversionId}/poll-again', () => {
       code: 'CONVERSION_NOT_SUBMITTED',
       detail: 'This conversion failed. There is nothing to poll.',
     })
+  })
 
+  it('answers 404 to the customer the conversion belongs to, and lists it for nobody else', async () => {
     const both = await person(['ops_admin', 'customer'])
     const customer = (await customerOfUser(t.db, both.id))!
     const own = await stuckConversion({ customerId: customer.id })
-    const refused = await pollAgain(both, own)
-    expect(refused.status).toBe(403)
-    expect((await problemOf(refused)).code).toBe('CONVERSION_OWN_CUSTOMER')
+
+    for (const response of [
+      await call('getOpsConversion', {
+        cookie: both.cookie,
+        params: { conversionId: own.id },
+      }),
+      await pollAgain(both, own),
+      await pollAgain(both, { ...own, version: own.version + 7 }),
+    ]) {
+      expect(response.status).toBe(404)
+      expect((await problemOf(response)).code).toBe('NOT_FOUND')
+    }
     expect(await opsRowsOf(own)).toEqual([])
+    for (const view of ['all', 'stuck']) {
+      const list = (await (
+        await call('listOpsConversions', {
+          cookie: both.cookie,
+          query: { view, customerId: customer.id },
+        })
+      ).json()) as { conversions: OpsConversionSummary[] }
+      expect(list.conversions).toEqual([])
+    }
+
+    const other = await person(['ops_admin'])
+    expect((await pollAgain(other, own)).status).toBe(200)
   })
 
   it('needs a note from the list, and no code', async () => {

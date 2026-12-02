@@ -5119,7 +5119,7 @@
       "get": {
         "operationId": "listOpsOrders",
         "summary": "Orders of every customer, a page at a time",
-        "description": "All orders come newest first. The stuck view has the orders the sweeper leaves for a person, by the rule it counts them with, oldest first. Every filter narrows the list. Pass `nextCursor` back as `cursor` for the next page.",
+        "description": "All orders come newest first. The stuck view has the orders the sweeper leaves for a person, by the rule it counts them with, oldest first. Every filter narrows the list. Pass `nextCursor` back as `cursor` for the next page. An order on your own customer account is never listed.",
         "tags": ["Ops"],
         "security": [
           {
@@ -5310,7 +5310,7 @@
       "get": {
         "operationId": "getOpsOrder",
         "summary": "One order, for ops",
-        "description": "The order, its customer and fills, its moves, the journals of the order and its fills, its audit trail, the outbox events of its aggregate, and whether the caller may end it at the broker now.",
+        "description": "The order, its customer and fills, its moves, the journals of the order and its fills, its audit trail, the outbox events of its aggregate, and whether the caller may end it at the broker now. An order on your own customer account answers 404, as one that does not exist.",
         "tags": ["Ops"],
         "security": [
           {
@@ -5368,7 +5368,7 @@
             }
           },
           "404": {
-            "description": "`NOT_FOUND`: There is no order with this id.",
+            "description": "`NOT_FOUND`: There is no order with this id, or it is on your own customer account.",
             "content": {
               "application/problem+json": {
                 "schema": {
@@ -5517,7 +5517,7 @@
             }
           },
           "403": {
-            "description": "`CROSS_SITE_REQUEST`: A browser sent this write from another site.\n\n`FORBIDDEN`: The caller's role does not hold the permission.\n\n`STEP_UP_REQUIRED`: There is no usable step-up grant. Verify for `scope`, then send the request again with the same key.\n\n`ORDER_OWN_CUSTOMER`: The order is on the caller's own customer account.",
+            "description": "`CROSS_SITE_REQUEST`: A browser sent this write from another site.\n\n`FORBIDDEN`: The caller's role does not hold the permission.\n\n`STEP_UP_REQUIRED`: There is no usable step-up grant. Verify for `scope`, then send the request again with the same key.",
             "content": {
               "application/problem+json": {
                 "schema": {
@@ -5527,7 +5527,7 @@
             }
           },
           "404": {
-            "description": "`NOT_FOUND`: There is no order with this id.",
+            "description": "`NOT_FOUND`: There is no order with this id, or it is on your own customer account.",
             "content": {
               "application/problem+json": {
                 "schema": {
@@ -5623,7 +5623,7 @@
       "get": {
         "operationId": "listOpsConversions",
         "summary": "Conversions of every customer, a page at a time",
-        "description": "All conversions come newest first. The stuck view has the conversions the sweeper leaves for a person, by the rule it counts them with, oldest first. Every filter narrows the list. Pass `nextCursor` back as `cursor` for the next page.",
+        "description": "All conversions come newest first. The stuck view has the conversions the sweeper leaves for a person, by the rule it counts them with, oldest first. Every filter narrows the list. Pass `nextCursor` back as `cursor` for the next page. A conversion on your own customer account is never listed.",
         "tags": ["Ops"],
         "security": [
           {
@@ -5798,7 +5798,7 @@
       "get": {
         "operationId": "getOpsConversion",
         "summary": "One conversion, for ops",
-        "description": "The conversion, its customer, its moves, its journals, its audit trail, the outbox events of its aggregate, and whether the caller may have it polled again now.",
+        "description": "The conversion, its customer, its moves, its journals, its audit trail, the outbox events of its aggregate, and whether the caller may have it polled again now. A conversion on your own customer account answers 404, as one that does not exist.",
         "tags": ["Ops"],
         "security": [
           {
@@ -5856,7 +5856,7 @@
             }
           },
           "404": {
-            "description": "`NOT_FOUND`: There is no conversion with this id.",
+            "description": "`NOT_FOUND`: There is no conversion with this id, or it is on your own customer account.",
             "content": {
               "application/problem+json": {
                 "schema": {
@@ -6004,7 +6004,7 @@
             }
           },
           "403": {
-            "description": "`CROSS_SITE_REQUEST`: A browser sent this write from another site.\n\n`FORBIDDEN`: The caller's role does not hold the permission.\n\n`CONVERSION_OWN_CUSTOMER`: The conversion is on the caller's own customer account.",
+            "description": "`CROSS_SITE_REQUEST`: A browser sent this write from another site.\n\n`FORBIDDEN`: The caller's role does not hold the permission.",
             "content": {
               "application/problem+json": {
                 "schema": {
@@ -6014,7 +6014,7 @@
             }
           },
           "404": {
-            "description": "`NOT_FOUND`: There is no conversion with this id.",
+            "description": "`NOT_FOUND`: There is no conversion with this id, or it is on your own customer account.",
             "content": {
               "application/problem+json": {
                 "schema": {

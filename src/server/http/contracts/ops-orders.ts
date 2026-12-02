@@ -190,7 +190,8 @@ const orderIdParams = z.object({
 const orderNotFound: RouteProblem = {
   status: 404,
   code: API_ERROR_CODES.not_found,
-  description: 'There is no order with this id.',
+  description:
+    'There is no order with this id, or it is on your own customer account.',
 }
 
 export const listOpsOrdersContract = defineContract({
@@ -199,7 +200,7 @@ export const listOpsOrdersContract = defineContract({
   path: '/api/ops/v1/orders',
   summary: 'Orders of every customer, a page at a time',
   description:
-    'All orders come newest first. The stuck view has the orders the sweeper leaves for a person, by the rule it counts them with, oldest first. Every filter narrows the list. Pass `nextCursor` back as `cursor` for the next page.',
+    'All orders come newest first. The stuck view has the orders the sweeper leaves for a person, by the rule it counts them with, oldest first. Every filter narrows the list. Pass `nextCursor` back as `cursor` for the next page. An order on your own customer account is never listed.',
   tag: 'Ops',
   auth: 'session',
   permission: 'ops:orders:read',
@@ -244,7 +245,7 @@ export const getOpsOrderContract = defineContract({
   path: '/api/ops/v1/orders/{orderId}',
   summary: 'One order, for ops',
   description:
-    'The order, its customer and fills, its moves, the journals of the order and its fills, its audit trail, the outbox events of its aggregate, and whether the caller may end it at the broker now.',
+    'The order, its customer and fills, its moves, the journals of the order and its fills, its audit trail, the outbox events of its aggregate, and whether the caller may end it at the broker now. An order on your own customer account answers 404, as one that does not exist.',
   tag: 'Ops',
   auth: 'session',
   permission: 'ops:orders:read',
@@ -306,11 +307,6 @@ export const cancelOrderAtBrokerContract = defineContract({
       code: ORDER_OPS_ERROR_CODES.still_polled,
       description:
         'The sweeper still asks the broker about the order. The detail says how long that has left.',
-    },
-    {
-      status: 403,
-      code: ORDER_OPS_ERROR_CODES.own_customer,
-      description: "The order is on the caller's own customer account.",
     },
     {
       status: 502,
@@ -415,7 +411,8 @@ const conversionIdParams = z.object({
 const conversionNotFound: RouteProblem = {
   status: 404,
   code: API_ERROR_CODES.not_found,
-  description: 'There is no conversion with this id.',
+  description:
+    'There is no conversion with this id, or it is on your own customer account.',
 }
 
 export const listOpsConversionsContract = defineContract({
@@ -424,7 +421,7 @@ export const listOpsConversionsContract = defineContract({
   path: '/api/ops/v1/conversions',
   summary: 'Conversions of every customer, a page at a time',
   description:
-    'All conversions come newest first. The stuck view has the conversions the sweeper leaves for a person, by the rule it counts them with, oldest first. Every filter narrows the list. Pass `nextCursor` back as `cursor` for the next page.',
+    'All conversions come newest first. The stuck view has the conversions the sweeper leaves for a person, by the rule it counts them with, oldest first. Every filter narrows the list. Pass `nextCursor` back as `cursor` for the next page. A conversion on your own customer account is never listed.',
   tag: 'Ops',
   auth: 'session',
   permission: 'ops:orders:read',
@@ -468,7 +465,7 @@ export const getOpsConversionContract = defineContract({
   path: '/api/ops/v1/conversions/{conversionId}',
   summary: 'One conversion, for ops',
   description:
-    'The conversion, its customer, its moves, its journals, its audit trail, the outbox events of its aggregate, and whether the caller may have it polled again now.',
+    'The conversion, its customer, its moves, its journals, its audit trail, the outbox events of its aggregate, and whether the caller may have it polled again now. A conversion on your own customer account answers 404, as one that does not exist.',
   tag: 'Ops',
   auth: 'session',
   permission: 'ops:orders:read',
@@ -536,11 +533,6 @@ export const pollConversionAgainContract = defineContract({
       code: CONVERSION_OPS_ERROR_CODES.still_polled,
       description:
         'The sweeper still asks the issuer about the conversion. The detail says how long that has left.',
-    },
-    {
-      status: 403,
-      code: CONVERSION_OPS_ERROR_CODES.own_customer,
-      description: "The conversion is on the caller's own customer account.",
     },
   ],
 })

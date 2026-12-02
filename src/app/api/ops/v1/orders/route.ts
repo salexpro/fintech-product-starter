@@ -7,6 +7,7 @@ export const GET = defineRoute(listOpsOrdersContract)(async ({
   db,
   now,
   query,
+  session,
 }) => {
   const view = query.view ?? 'all'
   const cursor = query.cursor ? decodeOpsOrderCursor(query.cursor, view) : null
@@ -25,6 +26,7 @@ export const GET = defineRoute(listOpsOrdersContract)(async ({
     limit: query.limit ?? OPS_PAGE_SIZE,
     // The app's clock: the one the sweeper counts stuck orders with
     now,
+    viewerId: session.user.id,
   })
   return { status: 200, body: page }
 })

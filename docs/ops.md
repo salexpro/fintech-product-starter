@@ -214,9 +214,15 @@ Each area of the console adds its screens the same way.
 
 The filters, the view and the page are in the URL: state, side, share,
 and an exact order id or customer id. Each row opens the order, with
-its customer, fills, moves in words for ops, the journals of the order
-and of each fill, its outbox events, and its audit trail for a role
-that reads the audit log.
+its customer, fills and moves in words for ops. The journals of the
+order and of each fill go only to a role that reads the ledger, its
+outbox events only to one that reads the outbox, and its audit trail
+only to one that reads the audit log.
+
+A member of staff can be a customer too. Their own orders and
+conversions do not exist to them in the console: they are left out of
+every list, and the page and the actions of one answer 404, as for an
+id that names nothing, before anything else is said about it.
 
 **Cancel at the broker** is for an order the broker holds that the
 sweeper has stopped asking about: two days after it was placed, or at
@@ -239,7 +245,7 @@ order's later events back, so an event appended now would never run.
 | `ORDER_NOT_AT_BROKER`         | 409             | It is still `created`: requeue its first event     |
 | `ORDER_STILL_POLLED`          | 409             | The sweeper still asks. The message says how long  |
 | `ORDER_RESOLVE_NOT_PERMITTED` | 403 `FORBIDDEN` | The role cannot end orders                         |
-| `ORDER_OWN_CUSTOMER`          | 403             | The order is on the person's own account           |
+| `ORDER_OWN_CUSTOMER`          | 404 first       | The order is on the person's own account           |
 
 The broker can fail the request too: `ORDER_BROKER_UNAVAILABLE` (503)
 when it did not answer, and sending again is safe, and
@@ -275,7 +281,7 @@ the customer sees, is left alone.
 | `CONVERSION_CHECK_RUNNING`         | 409             | An event of it is still being tried: wait for it to end |
 | `CONVERSION_STILL_POLLED`          | 409             | The sweeper still asks. The message says how long       |
 | `CONVERSION_RESOLVE_NOT_PERMITTED` | 403 `FORBIDDEN` | The role cannot act on conversions                      |
-| `CONVERSION_OWN_CUSTOMER`          | 403             | The conversion is on the person's own account           |
+| `CONVERSION_OWN_CUSTOMER`          | 404 first       | The conversion is on the person's own account           |
 
 The outbox handles the events of a conversion one at a time, so a
 poll queued behind a dead event would never run, and one queued behind

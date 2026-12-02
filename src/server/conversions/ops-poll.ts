@@ -92,8 +92,9 @@ export interface PollAgainRequest {
 /**
  * Has polling take a conversion up again, in the route's transaction:
  *
- * 1. Lock the row, and compare the version the person looked at. An old
- *    copy is 409 STALE_RECORD.
+ * 1. Lock the row. A conversion on the person's own account is then 404,
+ *    as one that does not exist. Compare the version the person looked
+ *    at: an old copy is 409 STALE_RECORD.
  * 2. Ask the gate, with the person's roles read again here, and with
  *    the conversion's outbox events: a poll queued behind a dead event
  *    would never run, and one behind an event still being tried would
@@ -121,11 +122,14 @@ export async function pollConversionAgainRequest(
     await lockConversion(tx, input.conversionId),
     'conversion'
   )
+  // Before anything else: a conversion on the person's own account does
+  // not exist to them
+  const customer = await customerRowOf(tx, conversion.customerId)
+  if (customer.userId === input.viewer.id) recordOr404(null, 'conversion')
   assertFresh(conversion.version, input.expectedVersion)
 
   const { permissions } = await accessOf(tx, input.viewer.id)
   const viewer = { id: input.viewer.id, permissions }
-  const customer = await customerRowOf(tx, conversion.customerId)
   // Under the row's lock, so no sweeper appends a poll meanwhile
   const events = await eventFlagsOf(tx, {
     table: conversions,
