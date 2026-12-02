@@ -20,6 +20,7 @@ import type { Customer } from '~server/customers/customers'
 import type { Db, Executor } from '~server/db/client'
 import { readSnapshot } from '~server/db/snapshot'
 import { auditTrail, type AuditTrail } from '~server/ops/audit-trail'
+import { usersById } from '~server/ops/people'
 import {
   timelineOf,
   toTimeline,
@@ -214,19 +215,6 @@ export interface StaffViewer {
   permissions: readonly Permission[]
 }
 
-/** The users with these ids, by id. One the provider no longer has is null. */
-async function usersOf(
-  db: Executor,
-  auth: AuthAdapter,
-  ids: readonly string[]
-): Promise<Map<string, AuthUser | null>> {
-  // One call for every person, never one per id: a page of 100 would
-  // be 100 queries on one connection, or 100 requests to a provider
-  const users = await auth.users.findMany(db, ids)
-  const byId = new Map(users.map((user) => [user.id, user]))
-  return new Map(ids.map((id) => [id, byId.get(id) ?? null]))
-}
-
 export function staffApplicationView(
   { application, userId }: ApplicationWithUser,
   user: AuthUser | null
@@ -257,7 +245,7 @@ export async function staffApplicationViews(
   auth: AuthAdapter,
   rows: readonly ApplicationWithUser[]
 ): Promise<StaffApplicationView[]> {
-  const users = await usersOf(
+  const users = await usersById(
     db,
     auth,
     rows.map((row) => row.userId)
@@ -309,7 +297,7 @@ export async function staffApplicationDetail(
     APPLICATION_AGGREGATE,
     found.application.id
   )
-  const users = await usersOf(db, auth, [
+  const users = await usersById(db, auth, [
     found.userId,
     ...transitions.flatMap((move) => (move.actorId ? [move.actorId] : [])),
   ])

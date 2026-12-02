@@ -9,6 +9,7 @@ import { API_ERROR_CODES } from '~lib/api/problem'
 import type { AuthAdapter } from '~server/auth/adapter'
 import type { Executor } from '~server/db/client'
 import { ApiProblem } from '~server/http/problem'
+import { usersById } from '~server/ops/people'
 
 /** The person asking, as the gates need them. */
 export interface OpsViewer {
@@ -53,15 +54,16 @@ export function outboxRefusal(answer: {
 }
 
 /**
- * The names of the people with these ids. An id the provider does not
- * know, such as `system`, has no name.
+ * The names of the people with these ids, in one call (usersById). An
+ * id the provider does not know, such as `system`, has no name.
  */
 export async function namesOf(
   db: Executor,
   auth: AuthAdapter,
   ids: readonly (string | null)[]
 ): Promise<Map<string, string | null>> {
-  const unique = [...new Set(ids.filter((id): id is string => Boolean(id)))]
-  const users = await Promise.all(unique.map((id) => auth.users.find(db, id)))
-  return new Map(unique.map((id, index) => [id, users[index]?.name ?? null]))
+  const users = await usersById(db, auth, ids)
+  return new Map(
+    [...users].map(([id, user]) => [id, user?.name ?? null] as const)
+  )
 }
