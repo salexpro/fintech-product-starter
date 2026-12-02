@@ -1,6 +1,6 @@
 import 'server-only'
 
-import { count, eq, min } from 'drizzle-orm'
+import { count, eq, sql } from 'drizzle-orm'
 
 import type { Permission } from '~domain/authz/permissions'
 import { holdsPermission } from '~domain/ops/gate'
@@ -8,7 +8,12 @@ import { OUTBOX_PAUSED_SWITCH } from '~domain/outbox/events'
 import { countOpenHolds } from '~server/compliance/ops'
 import { countStuck as countStuckConversions } from '~server/conversions/sweeper'
 import type { Executor } from '~server/db/client'
-import { outboxEvents, systemSwitches, transfers } from '~server/db/schema'
+import {
+  customers,
+  outboxEvents,
+  systemSwitches,
+  transfers,
+} from '~server/db/schema'
 import { countReviewQueue } from '~server/onboarding/review'
 import { countStuck as countStuckOrders } from '~server/orders/sweeper'
 import { stuckTransfers } from '~server/transfers/sweepers'
@@ -20,8 +25,8 @@ import { stuckTransfers } from '~server/transfers/sweepers'
  * Each count is the one its own area keeps, so the home never disagrees
  * with the place it links to:
  *
- * - identity reviews and holds are counted as their queues list them,
- *   without the viewer's own;
+ * - identity reviews, holds and parked transfers are counted as their
+ *   lists show them, without the viewer's own;
  * - transfers, orders and conversions are counted by their sweepers'
  *   own functions, the ones that give a run its `stuck`;
  * - dead events are every event with the status `dead`.
@@ -47,7 +52,12 @@ export type OverviewArea = keyof typeof OVERVIEW_PERMISSIONS
 export interface OpsOverview {
   identityReviews?: { waiting: number; oldestAt: string | null }
   holds?: { open: number; oldestAt: string | null }
-  transfers?: { parked: number; oldestParkedAt: string | null; stuck: number }
+  transfers?: {
+    parked: number
+    oldestParkedAt: string | null
+    stuck: number
+    otherStuck: number
+  }
   outbox?: { dead: number }
   orders?: { stuck: number }
   conversions?: { stuck: number }
@@ -66,14 +76,29 @@ export function overviewAreasFor(
 const iso = (at: Date | null) => (at ? at.toISOString() : null)
 
 /**
- * The parked transfers and since when the oldest has waited. Parking
- * clears the next check, and nothing moves a parked transfer but a
- * person, so its last change is when it was parked. Every parked
- * transfer is also in stuckTransfers.
+ * The parked transfers, as many as there are and the ones this viewer
+ * may see, and since when the oldest of those has waited. The list
+ * leaves out the viewer's own, and so does this count. Parking clears
+ * the next check, and nothing moves a parked transfer but a person, so
+ * its last change is when it was parked. Every parked transfer is also
+ * in stuckTransfers, whoever's it is.
  */
-async function parkedTransfers(db: Executor) {
+async function parkedTransfers(db: Executor, viewerId: string) {
+  const someoneElse = sql`not exists (
+    select 1 from ${customers}
+     where ${customers.id} = ${transfers.customerId}
+       and ${customers.userId} = ${viewerId})`
   const [row] = await db
-    .select({ parked: count(), oldestAt: min(transfers.updatedAt) })
+    .select({
+      all: count(),
+      parked: sql<number>`count(*) filter (where ${someoneElse})`.mapWith(
+        Number
+      ),
+      oldestAt:
+        sql<Date | null>`min(${transfers.updatedAt}) filter (where ${someoneElse})`.mapWith(
+          transfers.updatedAt
+        ),
+    })
     .from(transfers)
     .where(eq(transfers.state, 'parked'))
   return row
@@ -113,7 +138,7 @@ export async function opsOverview(
       emergencyStop(db),
       when('identityReviews', () => countReviewQueue(db, input.viewerId)),
       when('holds', () => countOpenHolds(db, input.viewerId)),
-      when('transfers', () => parkedTransfers(db)),
+      when('transfers', () => parkedTransfers(db, input.viewerId)),
       when('transfers', () => stuckTransfers(db)),
       when('outbox', () => deadEvents(db)),
       when('orders', () => countStuckOrders(db, input.now)),
@@ -134,8 +159,11 @@ export async function opsOverview(
       stuck !== undefined && {
         transfers: {
           parked: parked.parked,
-          oldestParkedAt: iso(parked.oldestAt),
+          oldestParkedAt: iso(parked.oldestAt ?? null),
           stuck,
+          // Parked transfers are in stuck whoever's they are, so the
+          // others are what is left once every parked one is taken out
+          otherStuck: stuck - parked.all,
         },
       }),
     ...(dead !== undefined && { outbox: { dead } }),

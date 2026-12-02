@@ -211,21 +211,24 @@ well, and is left out of the answer without it. Each is counted by the
 area's own function, so the home never disagrees with the list it
 links to, or with the `stuck` a run of background work reports:
 
-| Card              | Counted by                                               | Needs                |
-| ----------------- | -------------------------------------------------------- | -------------------- |
-| Identity reviews  | `countReviewQueue`, as the queue lists them              | `ops:kyc:read`       |
-| Holds             | `countOpenHolds`, as the holds list shows them           | `ops:holds:read`     |
-| Parked transfers  | Transfers in `parked`, and `stuckTransfers` for the rest | `ops:transfers:read` |
-| Dead events       | Outbox events with the status `dead`                     | `ops:outbox:read`    |
-| Stuck orders      | `countStuck` of the order sweeper                        | `ops:orders:read`    |
-| Stuck conversions | `countStuck` of the conversion sweeper                   | `ops:orders:read`    |
-| Emergency stop    | The `outbox_paused` switch, and when it last changed     | The console          |
+| Card              | Counted by                                                                       | Needs                |
+| ----------------- | -------------------------------------------------------------------------------- | -------------------- |
+| Identity reviews  | `countReviewQueue`, as the queue lists them                                      | `ops:kyc:read`       |
+| Holds             | `countOpenHolds`, as the holds list shows them                                   | `ops:holds:read`     |
+| Parked transfers  | Transfers in `parked`, as the list shows them, and `stuckTransfers` for the rest | `ops:transfers:read` |
+| Dead events       | Outbox events with the status `dead`                                             | `ops:outbox:read`    |
+| Stuck orders      | `countStuck` of the order sweeper                                                | `ops:orders:read`    |
+| Stuck conversions | `countStuck` of the conversion sweeper                                           | `ops:orders:read`    |
+| Emergency stop    | The `outbox_paused` switch, and when it last changed                             | The console          |
 
-- The two queues leave out what is about the person asking, as their
-  lists do, so a member of staff who is also a customer sees one fewer.
+- The queues and the parked transfers leave out what is about the
+  person asking, as their lists do, oldest age included, so a member of
+  staff who is also a customer sees fewer.
 - The parked card also says how many more transfers the sweeper counts
   as stuck: those behind a dead event, or with an answer that cannot be
-  read.
+  read. That is the sweeper's `stuck` less every parked transfer,
+  whoever it is about, so it never disagrees with a run of background
+  work.
 - The emergency stop is for everyone who opens the console, since it
   changes what every area does.
 - The screen asks again every 30 seconds while it is open.

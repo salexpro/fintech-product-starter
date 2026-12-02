@@ -1412,12 +1412,14 @@ export interface components {
       }
       /** @description With `ops:transfers:read`. */
       transfers?: {
-        /** @description Transfers parked for a person to resolve. Background work leaves them alone. */
+        /** @description Transfers parked for a person to resolve, without those about your own account. Background work leaves them alone. */
         parked: number
-        /** @description Since when the oldest parked transfer has waited. Null when none is parked. */
+        /** @description Since when the oldest of those has waited. Null when none is parked. */
         oldestParkedAt: string | null
-        /** @description Every transfer that needs a person, as the status sweeper counts its `stuck`: the parked ones, and those held back by a dead event or an answer that cannot be read. */
+        /** @description Every transfer that needs a person, as the status sweeper counts its `stuck`, whoever it is about: every parked one, and those held back by a dead event or an answer that cannot be read. */
         stuck: number
+        /** @description Of `stuck`, the transfers that are not parked: held back by a dead event, or with an answer that cannot be read. */
+        otherStuck: number
       }
       /** @description With `ops:outbox:read`. */
       outbox?: {

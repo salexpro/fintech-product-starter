@@ -99,8 +99,7 @@ function cardsOf(overview: OpsOverview, now: Date): CountCard[] {
     })
   }
   if (overview.transfers) {
-    const { parked, stuck, oldestParkedAt } = overview.transfers
-    const others = stuck - parked
+    const { parked, otherStuck: others, oldestParkedAt } = overview.transfers
     cards.push({
       id: 'transfers',
       title: 'Parked transfers',
