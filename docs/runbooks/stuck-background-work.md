@@ -311,14 +311,21 @@ pnpm exec tsx --conditions=react-server scripts/requeue.ts
 Then call the tick, and read the counts. The event should show up
 under `done`.
 
+Handlers are written to be run again: database effects commit with the
+event, and a provider call carries a key made from the record and the
+step (`payout:<transferId>`), the same under any event. Requeueing an
+event that had in fact gone through at the provider is therefore safe.
+
 A record past its deadline behind a dead event waits for the requeue.
 Its sweeper leaves it alone while an event of it is unfinished, and
 counts it under `stuck` instead of giving up on it or polling again.
 Once the event is requeued and handled, the next run applies the
 deadline.
 
-An order is also counted under `stuck` once it is two days old and
-still open, with or without a dead event: the broker should have said
+### A stuck order
+
+An order is counted under `stuck` once it is two days old and still
+open, with or without a dead event: the broker should have said
 something final long before, so the sweeper stops asking. An admin
 ends it from the console: open `/ops/orders`, where the Stuck view
 lists the very orders the sweeper counts, open the order, and press
@@ -385,16 +392,16 @@ its money stays locked. The dead event shows in the counts of the run
 it died in and in the queue. Requeue it as above, and the order goes on
 from where it stopped.
 
-A conversion left `locked` behind a dead `conversion.created` event is
-not counted either, for the same reason. Requeue it as above, and the
-conversion goes on from where it stopped. A conversion that is
-`submitted` is counted under `stuck` when its poll is held back by a
-dead event, and once it has been polled for a day, when polling stops.
-For a dead event, requeue it as above. For a day of polling that ran
-out, ask the issuer where it stands and fix the cause. Then an admin
-opens `/ops/conversions`, where the Stuck view lists the very
-conversions the sweeper counts, opens the conversion, and presses
-**Poll again** with a reason ([docs/ops.md](../ops.md#conversions)).
+### A stuck conversion
+
+A conversion that is `submitted` is counted under `stuck` when its poll
+is held back by a dead event, and once it has been polled for a day,
+when polling stops. Open `/ops/conversions`, where the Stuck view lists
+the very conversions the sweeper counts, and open the conversion. For
+a dead event, requeue it as above. For a day of polling that ran out,
+ask the issuer where it stands and fix the cause. Then an admin
+presses **Poll again** with a reason
+([docs/ops.md](../ops.md#conversions)).
 That sets `polling_since` to now and queues the first poll, so the next
 run asks the issuer, and polling goes on for up to a day. It writes an
 audit row with who and why. It leaves `created_at` alone: that is the
@@ -412,8 +419,14 @@ UPDATE conversions
  WHERE id = '<conversion id>' AND state = 'submitted';
 ```
 
-For transfers, `transfers.status_checks` counts as stuck every transfer
-with a dead event that background work would otherwise move:
+A conversion left `locked` behind a dead `conversion.created` event is
+not counted, as for an order left `created`: requeue the event, and the
+conversion goes on from where it stopped.
+
+### A transfer behind a dead event
+
+`transfers.status_checks` counts as stuck every transfer with a dead
+event that background work would otherwise move:
 
 - one still under way (`created`, `submitted`, `pending`, `submitting`),
 - a held withdrawal whose decision event died. The customer sees it in
@@ -431,6 +444,12 @@ with a dead event that background work would otherwise move:
   setting, an adapter bug) and the next readable answer clears it. A
   return the bank sent in the meantime is booked then.
 - every parked transfer, see below.
+
+In the console, the Parked transfers card of the home says how many
+more transfers need a person besides the parked ones. The outbox
+screen lists their dead events, and each event's page links to its
+transfer. Requeue the event once its cause is fixed, as above. Without
+the console:
 
 ```sql
 -- The transfers a dead event holds back
@@ -564,13 +583,12 @@ pnpm exec tsx --conditions=react-server scripts/unpark.ts
 
 A move that the table does not allow throws and writes nothing.
 
-Handlers are written to be run again: database effects commit with the
-event, and a provider call carries a key made from the record and the
-step (`payout:<transferId>`), the same under any event. Requeueing an
-event that had in fact gone through at the provider is therefore safe.
-
 ## 4. Nothing is dead and nothing moves
 
+- **Is the queue moving?** `/ops/outbox` says how long the oldest
+  pending event has waited, and whether the emergency stop or the pause
+  of a type is on. A wait of more than a few minutes with no stop means
+  nothing runs the work.
 - **Is anything calling the tick?** Check the last runs of the `Tick`
   workflow, and that its `SITE_URL` variable and `CRON_SECRET` secret
   are set. Without them the job passes and calls nothing. The
