@@ -56,6 +56,46 @@ The console's actions that ask for a fresh code (see
 A permission says who may try. A gate says whether this person may
 do it to this record now.
 
+## Every route of the console
+
+In the order of the nav. Each needs the permission shown. A write
+takes an `Idempotency-Key` and the `expectedVersion` of the record, and
+one with a step-up scope asks for a fresh code first
+([step-up.md](step-up.md)).
+
+| Route                                                        | Operation              | Permission              | Step-up                |
+| ------------------------------------------------------------ | ---------------------- | ----------------------- | ---------------------- |
+| `GET /api/ops/v1/overview`                                   | `getOpsOverview`       | `ops:console:access`    | None                   |
+| `GET /api/ops/v1/kyc/applications`                           | `listKycReviewQueue`   | `ops:kyc:read`          | None                   |
+| `GET /api/ops/v1/kyc/applications/{applicationId}`           | `getKycApplication`    | `ops:kyc:read`          | None                   |
+| `POST /api/ops/v1/kyc/applications/{applicationId}/decision` | `decideKycApplication` | `ops:kyc:decide`        | None                   |
+| `GET /api/ops/v1/holds`                                      | `listHolds`            | `ops:holds:read`        | None                   |
+| `GET /api/ops/v1/holds/{holdId}`                             | `getHold`              | `ops:holds:read`        | None                   |
+| `POST /api/ops/v1/holds/{holdId}/release`                    | `releaseHold`          | `ops:holds:decide`      | `ops:hold:release`     |
+| `POST /api/ops/v1/holds/{holdId}/reject`                     | `rejectHold`           | `ops:holds:decide`      | None                   |
+| `GET /api/ops/v1/transfers`                                  | `listOpsTransfers`     | `ops:transfers:read`    | None                   |
+| `GET /api/ops/v1/transfers/{transferId}`                     | `getOpsTransfer`       | `ops:transfers:read`    | None                   |
+| `POST /api/ops/v1/transfers/{transferId}/resolve`            | `resolveTransfer`      | `ops:transfers:resolve` | `ops:transfer:resolve` |
+| `GET /api/ops/v1/orders`                                     | `listOpsOrders`        | `ops:orders:read`       | None                   |
+| `GET /api/ops/v1/orders/{orderId}`                           | `getOpsOrder`          | `ops:orders:read`       | None                   |
+| `POST /api/ops/v1/orders/{orderId}/cancel-at-broker`         | `cancelOrderAtBroker`  | `ops:orders:resolve`    | `ops:order:resolve`    |
+| `GET /api/ops/v1/conversions`                                | `listOpsConversions`   | `ops:orders:read`       | None                   |
+| `GET /api/ops/v1/conversions/{conversionId}`                 | `getOpsConversion`     | `ops:orders:read`       | None                   |
+| `POST /api/ops/v1/conversions/{conversionId}/poll-again`     | `pollConversionAgain`  | `ops:orders:resolve`    | None                   |
+| `GET /api/ops/v1/outbox/summary`                             | `getOutboxSummary`     | `ops:outbox:read`       | None                   |
+| `GET /api/ops/v1/outbox/events`                              | `listOutboxEvents`     | `ops:outbox:read`       | None                   |
+| `GET /api/ops/v1/outbox/events/{eventId}`                    | `getOutboxEvent`       | `ops:outbox:read`       | None                   |
+| `POST /api/ops/v1/outbox/events/{eventId}/requeue`           | `requeueOutboxEvent`   | `ops:outbox:manage`     | `ops:outbox:requeue`   |
+| `GET /api/ops/v1/switches`                                   | `listOutboxSwitches`   | `ops:outbox:read`       | None                   |
+| `PUT /api/ops/v1/switches/{key}`                             | `setOutboxSwitch`      | `ops:outbox:manage`     | `ops:outbox:switch`    |
+| `GET /api/ops/v1/ledger/health`                              | `getLedgerHealth`      | `ops:ledger:read`       | None                   |
+| `GET /api/ops/v1/ledger/journals`                            | `listJournals`         | `ops:ledger:read`       | None                   |
+| `GET /api/ops/v1/ledger/journals/{journalId}`                | `getJournal`           | `ops:ledger:read`       | None                   |
+| `GET /api/ops/v1/audit`                                      | `listAuditEntries`     | `ops:audit:read`        | None                   |
+| `GET /api/ops/v1/audit/{auditId}`                            | `getAuditEntry`        | `ops:audit:read`        | None                   |
+| `GET /api/ops/v1/users`                                      | `listUsers`            | `ops:users:read`        | None                   |
+| `POST /api/ops/v1/users/{userId}/roles`                      | `assignRoles`          | `ops:roles:assign`      | `ops:role:assign`      |
+
 ## Gates and actions
 
 Every action on a record has a **gate**: a pure function from the
@@ -155,6 +195,37 @@ the answers into buttons:
 
 `src/components/ops/holds/HoldActions.tsx` is the worked example.
 
+## What every screen shares
+
+- **Lists.** Each is a `DataTable` in a fixed order the server
+  chooses, with the filter bar and the cursor pager. The view, the
+  filters and the page are in the query string, so Back and Forward
+  step through them and a link opens the same page. While the next page
+  loads, the one before stays on screen and the pager says it is
+  loading.
+- **A person's own records.** A member of staff can be a customer too.
+  Their own identity application, holds, transfers, orders and
+  conversions do not exist to them in the console. They are left out of
+  every list and of the home's counts (`notOwnedBy` in
+  `src/server/ops/own-records.ts`), and the page and the actions of one
+  answer 404, as for an id that names nothing, before anything else is
+  said about it. Each gate keeps an own-record rule as its last, which
+  a route never reaches.
+- **A detail page** reads in one order: the facts, the timeline, the
+  postings, the outbox events, the audit trail, then the actions, each
+  part it has. The postings go only to a role that reads the ledger,
+  the events only to one that reads the outbox, and the audit trail
+  only to one that reads the audit log. The others see one line that
+  says so. The audit trail is the same card on every page
+  (`src/components/ops/AuditTrail.tsx`). An event's last error is in
+  words, and a failed provider call reads as a sentence with its code,
+  such as "The call to the bank failed (timeout).", never as what the
+  provider said (`lastErrorInWords` in `src/domain/outbox/last-error.ts`).
+- **An action** is a button of `OpsActions`, disabled with the gate's
+  sentence when the server would refuse it. A note comes from a fixed
+  list. A stale copy loads the record again and says what changed, that
+  the latest version is shown, and what is left to do.
+
 ## Adding a screen
 
 Each area of the console adds its screens the same way.
@@ -199,6 +270,108 @@ Each area of the console adds its screens the same way.
    link to `src/components/ops/ops-nav.ts`, behind the screen's read
    permission.
 
+## Home
+
+`/ops` is where a shift starts: one card for each count the person's
+roles read, with how much waits for a person, how long the oldest has
+waited where that helps, and a link to the queue. Above the cards it
+says whether the emergency stop is on, as a plain status: the warning
+is the banner every page of the console shows while it is on.
+
+`GET /api/ops/v1/overview` (`getOpsOverview`) needs
+`ops:console:access`. Each count needs its area's read permission as
+well, and is left out of the answer without it. Each is counted by the
+area's own function, so the home never disagrees with the list it
+links to, or with the `stuck` a run of background work reports:
+
+| Card              | Counted by                                                                       | Needs                |
+| ----------------- | -------------------------------------------------------------------------------- | -------------------- |
+| Identity reviews  | `countReviewQueue`, as the queue lists them                                      | `ops:kyc:read`       |
+| Holds             | `countOpenHolds`, as the holds list shows them                                   | `ops:holds:read`     |
+| Parked transfers  | Transfers in `parked`, as the list shows them, and `stuckTransfers` for the rest | `ops:transfers:read` |
+| Dead events       | Outbox events with the status `dead`                                             | `ops:outbox:read`    |
+| Stuck orders      | `countStuckOrders`, the order sweeper's count, as the Stuck list shows them      | `ops:orders:read`    |
+| Stuck conversions | `countStuckConversions`, the conversion sweeper's count, as the list shows them  | `ops:orders:read`    |
+| Emergency stop    | The `outbox_paused` switch, and when it last changed                             | The console          |
+
+- The queues, the parked transfers and the stuck orders and
+  conversions leave out what is about the person asking, as their lists
+  do (`notOwnedBy`), oldest age included, so a member of staff who is
+  also a customer sees fewer. The sweepers count every record.
+- The oldest parked transfer is the one parked first (`parked_at`),
+  the order of the Parked view.
+- The parked card also says how many more transfers the sweeper counts
+  as stuck: those behind a dead event, or with an answer that cannot be
+  read. That is the sweeper's `stuck` less every parked transfer,
+  whoever it is about, so it never disagrees with a run of background
+  work.
+- The emergency stop is for everyone who opens the console, since it
+  changes what every area does.
+- The screen asks again every 30 seconds while it is open.
+
+## Identity reviews
+
+An application the provider could not decide waits for a reviewer. The
+flow is in [flows/onboarding.md](flows/onboarding.md).
+
+**The list**, `/ops/kyc`, is the queue by default: the applications in
+review, the longest waiting first. The filter bar shows one other
+state, or All, the newest application first, and finds one application
+by its exact id within the state chosen. The cursor pager moves through
+the pages. The API sends 100 a page when it is not asked for fewer, as
+it did before it had pages, and the screen asks for 25.
+
+**One application**, `/ops/kyc/[applicationId]`, shows:
+
+- who applied, as they signed in;
+- the answers they gave, each in words;
+- what the provider found, in words: why it came to a reviewer, and
+  the provider's own words when they were not a code the product knows.
+  Never the provider's raw answer, which the API does not carry;
+- every move, with why and who made it;
+- the audit trail;
+- Approve and Reject, through `OpsActions`. Approve asks to confirm,
+  since it verifies the customer at once. Reject asks for a reason from
+  `DECLINE_REASONS`, and each option says whether the person may apply
+  again.
+
+**The gate** is `kycActionGate` in `src/domain/onboarding/ops-gate.ts`:
+
+| Code                            | When                                  | The API answers |
+| ------------------------------- | ------------------------------------- | --------------- |
+| `KYC_APPLICATION_NOT_IN_REVIEW` | The application does not wait for one | 409             |
+| `KYC_DECIDE_NOT_PERMITTED`      | The role cannot decide applications   | 403 `FORBIDDEN` |
+| `KYC_OWN_APPLICATION`           | The application is the person's own   | 404 `NOT_FOUND` |
+
+A decision locks the row first. An application of the person's own is
+then 404, as for an id that does not exist, before anything else is
+said, and the code goes in an audit row only. Then the version is
+compared (409 `STALE_RECORD`), and then the gate is asked with the
+roles read again under the lock.
+
+**No step-up.** Deciding an identity check moves no money. An approval
+lets the customer start to move money, and each of those movements has
+its own checks: a withdrawal asks the customer for a fresh code, and
+screening can hold it. A reject is final for the application, and the
+customer can apply again when its reason allows. So the decision asks
+for the reviewer's permission and the gate, and not for a code. A
+decision appends no outbox event, so there is no background work to
+kick.
+
+## Holds
+
+The flow is in [flows/screening-holds.md](flows/screening-holds.md),
+with the gate and who may do what.
+
+- `/ops/holds` lists the holds with `DataTable`, the filter bar and the
+  cursor pager. The filters are the state (open, the default, decided,
+  released or rejected) and the reason. Open holds come oldest first,
+  decided ones newest decision first. `GET /api/ops/v1/holds` takes
+  `reason` next to `state`, and its cursor names both.
+- `/ops/holds/[holdId]` shows the hold, its moves and its audit
+  trail, then decides it through `OpsActions`. The release and reject
+  answers carry the trail too.
+
 ## Transfers
 
 `/ops/transfers` lists every deposit and withdrawal. It opens on the
@@ -225,15 +398,9 @@ the filters and the page are in the query string.
 - the timeline in the product's own states, with who moved it and why,
 - the postings: every journal under the transfer's id, debits and
   credits side by side,
-- the audit trail, for the roles that read the audit log. A reviewer
-  sees one line instead,
-- the outbox events, with the last error in words. A failed provider
-  call reads as "The call to the bank failed (timeout).", never as what
-  the provider said (`lastErrorInWords` in
-  `src/domain/outbox/last-error.ts`).
-
-A transfer of your own customer account is not listed, and its page
-answers as one that does not exist, as for holds.
+- the outbox events, with the last error in words,
+- the audit trail,
+- the ways out of `parked`, below.
 
 ### Resolving a parked transfer
 
@@ -299,22 +466,16 @@ steps: [A parked transfer](runbooks/stuck-background-work.md#a-parked-transfer).
 The filters, the view and the page are in the URL: state, side, share,
 and an exact order id or customer id. Each row opens the order, with
 its customer, fills and moves in words for ops. The journals of the
-order and of each fill go only to a role that reads the ledger, its
-outbox events only to one that reads the outbox, and its audit trail
-only to one that reads the audit log.
-
-A member of staff can be a customer too. Their own orders and
-conversions do not exist to them in the console: they are left out of
-every list, and the page and the actions of one answer 404, as for an
-id that names nothing, before anything else is said about it.
+order and of each fill go only to a role that reads the ledger, as
+on every detail page.
 
 **Cancel at the broker** is for an order the broker holds that the
 sweeper has stopped asking about: two days after it was placed, or at
 any age once a dead event holds it back, since the sweeper leaves such
 an order alone and the cancel needs no event. A dead event that is
-requeued later finds the order ended and does nothing. It needs `ops:orders:resolve`, a
-fresh code for `ops:order:resolve` (single use), and a note from a
-fixed list (`ORDER_CANCEL_NOTES`). The request asks the broker to
+requeued later finds the order ended and does nothing. It needs
+`ops:orders:resolve`, a fresh code for `ops:order:resolve` (single
+use), and a note from a fixed list (`ORDER_CANCEL_NOTES`). The request asks the broker to
 cancel under `order-cancel:<orderId>` and takes in its answer, with
 `cancelAtBroker`, the function the customer's cancel and the end of a
 market order use. So a cancel the broker already took is the same
@@ -329,7 +490,7 @@ order's later events back, so an event appended now would never run.
 | `ORDER_NOT_AT_BROKER`         | 409             | It is still `created`: requeue its first event     |
 | `ORDER_STILL_POLLED`          | 409             | The sweeper still asks. The message says how long  |
 | `ORDER_RESOLVE_NOT_PERMITTED` | 403 `FORBIDDEN` | The role cannot end orders                         |
-| `ORDER_OWN_CUSTOMER`          | 404 first       | The order is on the person's own account           |
+| `ORDER_OWN_CUSTOMER`          | 404 first       | The order is about the person's own account        |
 
 An answer to the cancel that is not final can be what the broker said
 to an earlier cancel under the same key, so the request then asks the
@@ -341,8 +502,9 @@ A call to the broker can fail: `ORDER_BROKER_UNAVAILABLE` (503) when it
 did not answer, its deadline included, and sending again is safe, and
 `ORDER_BROKER_REFUSED` (502) when it refused for good. Nothing is
 changed here in either case. A failure to take the answer in is not
-the broker's, and answers as any failure of the app does. The audit row of the action is
-`orders.order.broker_cancel_sent`, at high severity, with the note. The
+the broker's, and answers as any failure of the app does. The audit
+row of the action is `orders.order.broker_cancel_sent`, at high
+severity, with the note. The
 move and its own audit row are the ones any answer of the broker
 makes. The customer sees the order cancelled, with no reason and no
 word of who asked.
@@ -372,7 +534,7 @@ the customer sees, is left alone.
 | `CONVERSION_CHECK_RUNNING`         | 409             | An event of it is still being tried: wait for it to end |
 | `CONVERSION_STILL_POLLED`          | 409             | The sweeper still asks. The message says how long       |
 | `CONVERSION_RESOLVE_NOT_PERMITTED` | 403 `FORBIDDEN` | The role cannot act on conversions                      |
-| `CONVERSION_OWN_CUSTOMER`          | 404 first       | The conversion is on the person's own account           |
+| `CONVERSION_OWN_CUSTOMER`          | 404 first       | The conversion is about the person's own account        |
 
 The outbox handles the events of a conversion one at a time, so a
 poll queued behind a dead event would never run, and one queued behind
@@ -385,22 +547,12 @@ day of polling.
 Its audit row is `conversions.conversion.polling_restarted`, at high
 severity, with the note.
 
-## Background work, the ledger and the audit log
+## Outbox
 
-The System group of the nav: three screens that explain what happened
-to a record when its own screen does not.
-
-| Screen        | What it shows                                              | Reads with        | Changes                                              |
-| ------------- | ---------------------------------------------------------- | ----------------- | ---------------------------------------------------- |
-| `/ops/outbox` | How the outbox stands, the switches, the events, one event | `ops:outbox:read` | A requeue and the switches, with `ops:outbox:manage` |
-| `/ops/ledger` | Whether the ledger balances, the journals, one journal     | `ops:ledger:read` | Nothing                                              |
-| `/ops/audit`  | The audit log, a row and the plain fields it changed       | `ops:audit:read`  | Nothing                                              |
-
-The routes are in `src/server/http/contracts/ops-system.ts`, and what
-they read is in `src/server/outbox/ops-*.ts`,
-`src/server/ledger/ops-ledger.ts` and `src/server/audit/ops-*.ts`.
-
-### The outbox
+`/ops/outbox` is how background work stands: a summary, the switches,
+the events and one event's page. It reads with `ops:outbox:read`, and
+a requeue and the switches need `ops:outbox:manage`. What it reads is
+in `src/server/outbox/ops-*.ts`.
 
 `GET /api/ops/v1/outbox/summary` counts the events by status and by
 type, says how long the oldest pending event has waited, and lists the
@@ -411,7 +563,7 @@ with a link to the record's page when it has one, its attempts, its
 last error in words (`lastErrorInWords`, as on a transfer: the cause
 first, never a stack or a query's parameters, and a failed provider
 call as a sentence with its code), the ids of its payload and nothing
-else of it, and the audit rows about it for a role that reads the log.
+else of it, and its audit trail.
 
 **Requeue.** `POST /api/ops/v1/outbox/events/{eventId}/requeue` puts a
 dead event back through `requeueDead`, which also frees the events of
@@ -465,7 +617,11 @@ an event without one, so a requeue would leave it pending for ever:
 409 `OUTBOX_EVENT_NOT_HANDLED`), the key is known, and the person holds
 `ops:outbox:manage`. The notes are fixed lists there too.
 
-### The ledger
+## Ledger
+
+`/ops/ledger` says whether the ledger balances, lists the journals and
+shows one journal. It reads with `ops:ledger:read` and changes
+nothing (`src/server/ledger/ops-ledger.ts`).
 
 `GET /api/ops/v1/ledger/health` is `health()` in words: balanced or
 not, each asset or journal that does not balance, and each balance the
@@ -481,7 +637,11 @@ its reverts, or the first words of a kind, such as `deposit` or
 has its entries in words, the journal it undoes and the one that
 undid it.
 
-### The audit log
+## Audit log
+
+`/ops/audit` is the audit log, a row's page and the plain fields it
+changed. It reads with `ops:audit:read` and changes nothing
+(`src/server/audit/ops-*.ts`).
 
 `GET /api/ops/v1/audit` lists the log newest first, in the order rows
 were written. Each filter narrows it: who acted (a kind of actor, or
@@ -496,112 +656,10 @@ The outbox and the audit log order rows by a bigint id. The shared
 cursor names a row by a time and a UUID, so their cursors write the id
 as the hex digits of one (`src/server/audit/ops-cursor.ts`).
 
-## Home
+## Users
 
-`/ops` is where a shift starts: one card for each count the person's
-roles read, with how much waits for a person, how long the oldest has
-waited where that helps, and a link to the queue. Above the cards it
-says whether the emergency stop is on, as a plain status: the warning
-is the banner every page of the console shows while it is on.
-
-`GET /api/ops/v1/overview` (`getOpsOverview`) needs
-`ops:console:access`. Each count needs its area's read permission as
-well, and is left out of the answer without it. Each is counted by the
-area's own function, so the home never disagrees with the list it
-links to, or with the `stuck` a run of background work reports:
-
-| Card              | Counted by                                                                       | Needs                |
-| ----------------- | -------------------------------------------------------------------------------- | -------------------- |
-| Identity reviews  | `countReviewQueue`, as the queue lists them                                      | `ops:kyc:read`       |
-| Holds             | `countOpenHolds`, as the holds list shows them                                   | `ops:holds:read`     |
-| Parked transfers  | Transfers in `parked`, as the list shows them, and `stuckTransfers` for the rest | `ops:transfers:read` |
-| Dead events       | Outbox events with the status `dead`                                             | `ops:outbox:read`    |
-| Stuck orders      | `countStuckOrders`, the order sweeper's count, as the Stuck list shows them      | `ops:orders:read`    |
-| Stuck conversions | `countStuckConversions`, the conversion sweeper's count, as the list shows them  | `ops:orders:read`    |
-| Emergency stop    | The `outbox_paused` switch, and when it last changed                             | The console          |
-
-- The queues, the parked transfers and the stuck orders and
-  conversions leave out what is about the person asking, as their lists
-  do (`notOwnedBy`), oldest age included, so a member of staff who is
-  also a customer sees fewer. The sweepers count every record.
-- The oldest parked transfer is the one parked first (`parked_at`),
-  the order of the Parked view.
-- The parked card also says how many more transfers the sweeper counts
-  as stuck: those behind a dead event, or with an answer that cannot be
-  read. That is the sweeper's `stuck` less every parked transfer,
-  whoever it is about, so it never disagrees with a run of background
-  work.
-- The emergency stop is for everyone who opens the console, since it
-  changes what every area does.
-- The screen asks again every 30 seconds while it is open.
-
-## Identity reviews
-
-An application the provider could not decide waits for a reviewer. The
-flow is in [flows/onboarding.md](flows/onboarding.md).
-
-| Route                                                        | Operation              | Permission       | Step-up |
-| ------------------------------------------------------------ | ---------------------- | ---------------- | ------- |
-| `GET /api/ops/v1/kyc/applications`                           | `listKycReviewQueue`   | `ops:kyc:read`   | None    |
-| `GET /api/ops/v1/kyc/applications/{applicationId}`           | `getKycApplication`    | `ops:kyc:read`   | None    |
-| `POST /api/ops/v1/kyc/applications/{applicationId}/decision` | `decideKycApplication` | `ops:kyc:decide` | None    |
-
-**The list**, `/ops/kyc`, is the queue by default: the applications in
-review, the longest waiting first. The filter bar shows one other
-state, or All, the newest application first, and finds one application
-by its exact id within the state chosen. The cursor pager moves through
-the pages, and the filters and the cursor are in the query string. The
-API sends 100 a page when it is not asked for fewer, as it did before
-it had pages, and the screen asks for 25. An application about the
-person asking is never listed, whatever their role.
-
-**One application**, `/ops/kyc/[applicationId]`, shows:
-
-- who applied, as they signed in;
-- the answers they gave, each in words;
-- what the provider found, in words: why it came to a reviewer, and
-  the provider's own words when they were not a code the product knows.
-  Never the provider's raw answer, which the API does not carry;
-- every move, with why and who made it;
-- the audit trail, for the roles that read the audit log;
-- Approve and Reject, through `OpsActions`. Approve asks to confirm,
-  since it verifies the customer at once. Reject asks for a reason from
-  `DECLINE_REASONS`, and each option says whether the person may apply
-  again.
-
-**The gate** is `kycActionGate` in `src/domain/onboarding/ops-gate.ts`:
-
-| Code                            | When                                  | The API answers |
-| ------------------------------- | ------------------------------------- | --------------- |
-| `KYC_APPLICATION_NOT_IN_REVIEW` | The application does not wait for one | 409             |
-| `KYC_DECIDE_NOT_PERMITTED`      | The role cannot decide applications   | 403 `FORBIDDEN` |
-| `KYC_OWN_APPLICATION`           | The application is the person's own   | 404 `NOT_FOUND` |
-
-A decision locks the row first. An application of the person's own is
-then 404, as for an id that does not exist, before anything else is
-said, and the code goes in an audit row only. Then the version is
-compared (409 `STALE_RECORD`), and then the gate is asked with the
-roles read again under the lock.
-
-**No step-up.** Deciding an identity check moves no money. An approval
-lets the customer start to move money, and each of those movements has
-its own checks: a withdrawal asks the customer for a fresh code, and
-screening can hold it. A reject is final for the application, and the
-customer can apply again when its reason allows. So the decision asks
-for the reviewer's permission and the gate, and not for a code. A
-decision appends no outbox event, so there is no background work to
-kick.
-
-## Holds
-
-The flow is in [flows/screening-holds.md](flows/screening-holds.md),
-with the gate and who may do what.
-
-- `/ops/holds` lists the holds with `DataTable`, the filter bar and the
-  cursor pager. The filters are the state (open, the default, decided,
-  released or rejected) and the reason. Open holds come oldest first,
-  decided ones newest decision first. `GET /api/ops/v1/holds` takes
-  `reason` next to `state`, and its cursor names both.
-- `/ops/holds/[holdId]` decides the hold through `OpsActions`, and
-  shows its audit trail to the roles that read the audit log. The
-  release and reject answers carry the trail too.
+`/ops/users` lists everyone who can sign in and the roles each one
+holds, for `ops:users:read`. An admin changes a person's roles there,
+with `ops:roles:assign` and a fresh code for `ops:role:assign`, and
+each change is written to the audit log. Taking the customer role away
+ends the person's access to their account, not their money.
