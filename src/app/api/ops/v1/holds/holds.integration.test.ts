@@ -894,6 +894,25 @@ describe('GET /api/ops/v1/holds/{holdId}', () => {
     expect((await trailOf(['auditor']))?.entries).toHaveLength(1)
   })
 
+  it('names the customer and the people who acted in one call to the sign-in provider', async () => {
+    const reviewer = await person(['ops_reviewer'])
+    const hold = await openTestHold(t)
+    const find = vi.spyOn(testAuth.adapter.users, 'find')
+    const findMany = vi.spyOn(testAuth.adapter.users, 'findMany')
+    try {
+      const response = await call('getHold', {
+        cookie: reviewer.cookie,
+        params: { holdId: hold.id },
+      })
+      expect(response.status).toBe(200)
+      expect(find).not.toHaveBeenCalled()
+      expect(findMany).toHaveBeenCalledTimes(1)
+    } finally {
+      find.mockRestore()
+      findMany.mockRestore()
+    }
+  })
+
   it('opens the actions to a reviewer who is a customer, on a hold about someone else', async () => {
     const both = await person(['ops_reviewer', 'customer'])
     const other = await openTestHold(t)
