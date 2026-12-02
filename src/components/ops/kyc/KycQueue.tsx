@@ -41,16 +41,24 @@ const STATES = [
   { value: 'all', label: 'All' },
 ] as const satisfies readonly { value: KycListFilter; label: string }[]
 
-/** An application id as it is pasted: any case, spaces around it. */
-const ID_PATTERN =
-  /^([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})?$/
+/**
+ * An application id as it is pasted, with any case and spaces around
+ * it, checked as the API checks it, or nothing. An id the API would
+ * refuse is refused here, so it never comes back as a load error.
+ */
+const applicationIdField = z
+  .string()
+  .trim()
+  .toLowerCase()
+  .refine((value) => value === '' || z.uuid().safeParse(value).success)
+  .default('')
 
 /** The filters of the identity reviews, kept in the query string. */
 export const kycFilters = defineUrlState({
   state: z
     .enum(STATES.map(({ value }) => value) as [KycListFilter])
     .default('in_review'),
-  id: z.string().trim().toLowerCase().regex(ID_PATTERN).default(''),
+  id: applicationIdField,
 })
 
 /** A row link that moves on the client, as the app's other links do. */

@@ -208,6 +208,38 @@ describe('KycQueue: the filters in the URL', () => {
   })
 })
 
+describe('KycQueue: an id the API would refuse', () => {
+  // The shape of a UUID, with a version and a variant no UUID has
+  const NOT_A_UUID = '5e1c7a90-2b44-0c1d-0e6f-000000000004'
+
+  it('says so when it is typed, and asks for nothing', async () => {
+    renderQueue()
+    await screen.findByRole('link', { name: 'Applicant 1' })
+    const before = asked().length
+
+    await userEvent.type(
+      screen.getByRole('textbox', { name: 'Application id' }),
+      `${NOT_A_UUID}{Enter}`
+    )
+
+    expect(
+      await screen.findByText('That is not an application id. Paste all of it.')
+    ).toBeVisible()
+    expect(fakeBrowser.search).toBe('')
+    expect(asked()).toHaveLength(before)
+  })
+
+  it('reads it from a link as no id, rather than ask and show an error', async () => {
+    fakeBrowser.reset('/ops/kyc', `id=${NOT_A_UUID}`)
+    renderQueue()
+    expect(
+      await screen.findByRole('link', { name: 'Applicant 1' })
+    ).toBeVisible()
+    expect(asked()).toEqual(['in_review::'])
+    expect(screen.queryByText('The applications did not load')).toBeNull()
+  })
+})
+
 describe('KycQueue: the pager', () => {
   it('moves to the next page with its cursor in the URL', async () => {
     renderQueue()
