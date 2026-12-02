@@ -370,6 +370,9 @@ describe('GET /api/ops/v1/audit', () => {
       { minSeverity: 'severe' },
       { targetType: 'spaceship' },
       { from: 'yesterday' },
+      // Postgres takes no year 0, and the API never sends one
+      { from: '0000-01-01T00:00:00Z' },
+      { to: '0000-12-31T23:59:59Z' },
       { action: 'Outbox Event Dead' },
     ]) {
       const response = await call('listAuditEntries', {
@@ -378,6 +381,12 @@ describe('GET /api/ops/v1/audit', () => {
       })
       expect(response.status, JSON.stringify(query)).toBe(422)
     }
+    // The earliest time a row can have is still a time to ask from
+    const earliest = await call('listAuditEntries', {
+      cookie: admin.cookie,
+      query: { from: '1970-01-01T00:00:00.000Z', to: '9999-12-31T23:59:59Z' },
+    })
+    expect(earliest.status).toBe(200)
   })
 })
 

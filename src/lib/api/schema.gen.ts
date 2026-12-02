@@ -2026,12 +2026,13 @@ export interface components {
         asset: string
         net: components['schemas']['SignedAmount']
       }[]
+      /** @description Journals whose entries do not balance for an asset, at most 100. With 100, there may be more, and the summary says at least 100. */
       unbalancedJournals: {
         journalId: string
         asset: string
         net: components['schemas']['SignedAmount']
       }[]
-      /** @description Balances the cache holds that the entries disagree with, at most 100. */
+      /** @description Balances the cache holds that the entries disagree with, at most 100. With 100, there may be more, and the summary says at least 100. */
       balanceMismatches: {
         account: {
           /** @description cust:<customer id> or plat:<name>. */
