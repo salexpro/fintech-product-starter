@@ -6,6 +6,7 @@ import {
   HOLD_REJECT_NOTE_LABELS,
   HOLD_REJECT_NOTES,
 } from '~domain/compliance/holds'
+import { opsOverviewQueryOptions } from '~components/ops/home/overview-query'
 import { opsAction, OpsActions } from '~components/ops/OpsAction'
 import { api } from '~lib/api/client'
 
@@ -56,7 +57,13 @@ export function HoldActions({
     queryClient.refetchQueries({ queryKey: detail.queryKey })
   const afterDecision = async (decided: Hold) => {
     queryClient.setQueryData(detail.queryKey, decided)
-    await queryClient.invalidateQueries({ queryKey: holdListsKey })
+    // The lists, and the home that counts what waits
+    await Promise.all([
+      queryClient.invalidateQueries({ queryKey: holdListsKey }),
+      queryClient.invalidateQueries({
+        queryKey: opsOverviewQueryOptions().queryKey,
+      }),
+    ])
   }
   const staleMessage = () => {
     // Loaded again before this is asked, so this is the fresh copy

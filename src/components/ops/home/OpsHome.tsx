@@ -16,25 +16,10 @@ import {
   Typography,
 } from '@acme/ui'
 import { formatTime } from '~components/ops/holds/holds-query'
-import { $api } from '~lib/api/client'
 import { errorMessage } from '~lib/api/errors'
 import { showsLoadError } from '~lib/api/polling'
-import { readPolicy } from '~lib/api/query-policy'
-import type { components } from '~lib/api/schema.gen'
 
-export type OpsOverview = components['schemas']['OpsOverview']
-
-/** How often the counts are asked for again while the home is open. */
-const REFRESH_MS = 30_000
-
-/** The query of the home's counts, with its cache key. */
-export const opsOverviewQueryOptions = () =>
-  $api.queryOptions(
-    'get',
-    '/api/ops/v1/overview',
-    {},
-    { ...readPolicy('getOpsOverview'), refetchInterval: REFRESH_MS }
-  )
+import { opsOverviewQueryOptions, type OpsOverview } from './overview-query'
 
 const MINUTE = 60_000
 const HOUR = 60 * MINUTE

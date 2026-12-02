@@ -15,6 +15,7 @@ import { permissionsFor } from '~domain/authz/permissions'
 import type { Role } from '~domain/authz/roles'
 import { holdGateMessage } from '~domain/compliance/gate'
 import { meQueryKey } from '~components/auth/use-me'
+import { opsOverviewQueryOptions } from '~components/ops/home/overview-query'
 import type { Me } from '~lib/api/types'
 
 import { detailRows, HoldDetail } from './HoldDetail'
@@ -153,6 +154,10 @@ function renderDetail(hold: Hold, viewer: Me = me(['ops_reviewer'])) {
   })
   client.setQueryData(meQueryKey, viewer)
   client.setQueryData(holdQueryOptions(HOLD_ID).queryKey, hold)
+  // The home's counts, as if the person had opened it before
+  client.setQueryData(opsOverviewQueryOptions().queryKey, {
+    emergencyStop: { on: false, changedAt: null },
+  })
   // As in the app: one live region around the screen, always mounted
   const rendered = render(
     <QueryClientProvider client={client}>
@@ -570,6 +575,38 @@ describe('HoldDetail: a decision that goes through', () => {
       await within(dialog).findByText('Choose why it is rejected.')
     ).toBeVisible()
     expect(sent()).toEqual([])
+  })
+})
+
+describe('HoldDetail: the home after a decision', () => {
+  const homeIsStale = (client: QueryClient) =>
+    client.getQueryState(opsOverviewQueryOptions().queryKey)?.isInvalidated
+
+  it('marks the counts of the home to be asked for again after a release', async () => {
+    fetchMock.mockImplementation(async () => json(released))
+    const { client } = renderDetail(openHold, me(['ops_reviewer'], false))
+    expect(homeIsStale(client)).toBe(false)
+
+    await userEvent.click(releaseButton())
+
+    expect(
+      await screen.findByText(
+        'Released. The transfer goes on to its next step.'
+      )
+    ).toBeVisible()
+    expect(homeIsStale(client)).toBe(true)
+  })
+
+  it('does the same after a rejection', async () => {
+    fetchMock.mockImplementation(async () => json(decidedElsewhere))
+    const { client } = renderDetail(openHold)
+
+    await rejectWith('Suspected fraud')
+
+    expect(
+      await screen.findByText('Rejected. The money goes back to the customer.')
+    ).toBeVisible()
+    expect(homeIsStale(client)).toBe(true)
   })
 })
 

@@ -6,6 +6,7 @@ import {
   DECLINE_REASON_CODES,
   DECLINE_REASONS,
 } from '~domain/onboarding/application'
+import { opsOverviewQueryOptions } from '~components/ops/home/overview-query'
 import { opsAction, OpsActions } from '~components/ops/OpsAction'
 import { api } from '~lib/api/client'
 
@@ -66,7 +67,13 @@ export function KycActions({
   const refetch = () => queryClient.refetchQueries({ queryKey: query.queryKey })
   const afterDecision = async (decided: KycApplicationDetail) => {
     queryClient.setQueryData(query.queryKey, decided)
-    await queryClient.invalidateQueries({ queryKey: kycListsKey })
+    // The lists, and the home that counts what waits
+    await Promise.all([
+      queryClient.invalidateQueries({ queryKey: kycListsKey }),
+      queryClient.invalidateQueries({
+        queryKey: opsOverviewQueryOptions().queryKey,
+      }),
+    ])
   }
   const staleMessage = () => {
     // Loaded again before this is asked, so this is the fresh copy

@@ -3,12 +3,8 @@ import { act, render, screen, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 
-import {
-  ageOf,
-  OpsHome,
-  opsOverviewQueryOptions,
-  type OpsOverview,
-} from './OpsHome'
+import { ageOf, OpsHome } from './OpsHome'
+import { opsOverviewQueryOptions, type OpsOverview } from './overview-query'
 
 const fetchMock = vi.fn<typeof fetch>()
 vi.stubGlobal('fetch', fetchMock)
