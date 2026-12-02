@@ -8,10 +8,10 @@ import {
   within,
 } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest'
 
-import { LiveRegion } from '@acme/ui'
+import { Dialog, DialogContent, DialogTitle, LiveRegion } from '@acme/ui'
 import { permissionsFor } from '~domain/authz/permissions'
 import type { Role } from '~domain/authz/roles'
 import type { GateAnswer } from '~domain/ops/gate'
@@ -659,6 +659,203 @@ describe('OpsAction: step-up enforced', () => {
     expect(await screen.findByText('Released.')).toBeVisible()
     expect(ui.prompt).not.toHaveBeenCalled()
     expect(send).toHaveBeenCalledOnce()
+  })
+
+  it('moves focus to the heading after a confirm, then a code, close the action', async () => {
+    const { verify } = prompt()
+    const client = new QueryClient()
+    client.setQueryData(meQueryKey, me(['ops_admin'], true))
+
+    function Screen() {
+      const [record, setRecord] = useState(RECORD)
+      return (
+        <>
+          <h1 id="heading" tabIndex={-1}>
+            Transfer
+          </h1>
+          <OpsActions
+            record={record}
+            refetch={async () => undefined}
+            focusOnClose="heading"
+            permission="ops:holds:decide"
+            actions={[
+              opsAction({
+                id: 'release',
+                label: 'Release',
+                gate: record.state === 'parked' ? allowed : NOT_PARKED,
+                operationId: 'releaseHold',
+                confirm: { title: 'Release this hold?' },
+                send: async (body) => ({
+                  ...RECORD,
+                  version: body.expectedVersion + 1,
+                  state: 'settled' as const,
+                }),
+                onDone: (next) => setRecord(next),
+                success: 'Released.',
+              }),
+            ]}
+          />
+        </>
+      )
+    }
+    render(
+      <QueryClientProvider client={client}>
+        <Screen />
+      </QueryClientProvider>
+    )
+
+    await userEvent.click(screen.getByRole('button', { name: 'Release' }))
+    const dialog = await screen.findByRole('dialog')
+    await userEvent.click(
+      within(dialog).getByRole('button', { name: 'Release' })
+    )
+    // The code is asked for once the person has confirmed
+    await verify()
+
+    expect(await screen.findByText('Released.')).toBeVisible()
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull())
+    await waitFor(() =>
+      expect(screen.getByRole('heading', { name: 'Transfer' })).toHaveFocus()
+    )
+    expect(screen.getByRole('button', { name: 'Release' })).toBeDisabled()
+  })
+
+  it('keeps focus on the heading when both dialogs end their exit animations after the answer', async () => {
+    // As in a browser: a dialog that closes stays on screen until its
+    // exit animation ends, and then gives focus back to what had it
+    // when it opened. The code dialog opened from the confirm dialog's
+    // button, so it gives focus back there, into a dialog that is
+    // closing too.
+    const leave = document.createElement('style')
+    leave.textContent =
+      '[role="dialog"][data-state="closed"] { animation-name: leave; animation-duration: 200ms; }'
+    document.head.append(leave)
+    const endAnimation = (dialog: Element) =>
+      act(async () => {
+        const event = new Event('animationend', { bubbles: true })
+        Object.defineProperty(event, 'animationName', { value: 'leave' })
+        dialog.dispatchEvent(event)
+        await new Promise((resolve) => setTimeout(resolve, 10))
+      })
+    const dialogTitled = (title: string) =>
+      [...document.querySelectorAll('[role="dialog"]')].find((dialog) =>
+        dialog.textContent?.includes(title)
+      )
+
+    // The code prompt as the app shows it: a dialog of the kit
+    let answer: (outcome: StepUpOutcome) => void = () => {}
+    function CodePrompt() {
+      const [open, setOpen] = useState(false)
+      useEffect(
+        () =>
+          registerStepUpUi({
+            prompt: () =>
+              new Promise<StepUpOutcome>((resolve) => {
+                setOpen(true)
+                answer = (outcome) => {
+                  setOpen(false)
+                  resolve(outcome)
+                }
+              }),
+          }),
+        []
+      )
+      return (
+        <Dialog open={open} onOpenChange={setOpen}>
+          <DialogContent>
+            <DialogTitle>Verify it is you</DialogTitle>
+            <input aria-label="Authenticator code" />
+          </DialogContent>
+        </Dialog>
+      )
+    }
+
+    const client = new QueryClient()
+    client.setQueryData(meQueryKey, me(['ops_admin'], true))
+    function Screen() {
+      const [record, setRecord] = useState(RECORD)
+      return (
+        <>
+          <h1 id="heading" tabIndex={-1}>
+            Transfer
+          </h1>
+          <OpsActions
+            record={record}
+            refetch={async () => undefined}
+            focusOnClose="heading"
+            permission="ops:holds:decide"
+            actions={[
+              opsAction({
+                id: 'release',
+                label: 'Release',
+                gate: record.state === 'parked' ? allowed : NOT_PARKED,
+                operationId: 'releaseHold',
+                confirm: { title: 'Release this hold?' },
+                send: async (body) => ({
+                  ...RECORD,
+                  version: body.expectedVersion + 1,
+                  state: 'settled' as const,
+                }),
+                onDone: (next) => setRecord(next),
+                success: 'Released.',
+              }),
+            ]}
+          />
+          <CodePrompt />
+        </>
+      )
+    }
+
+    try {
+      render(
+        <QueryClientProvider client={client}>
+          <Screen />
+        </QueryClientProvider>
+      )
+
+      await userEvent.click(screen.getByRole('button', { name: 'Release' }))
+      const confirm = await screen.findByRole('dialog')
+      await userEvent.click(
+        within(confirm).getByRole('button', { name: 'Release' })
+      )
+      await waitFor(() =>
+        expect(dialogTitled('Verify it is you')).toBeDefined()
+      )
+      const code = dialogTitled('Verify it is you')!
+
+      // The code is right: the code dialog closes, the server answers
+      // at once, and the confirm dialog closes. Both are still leaving.
+      await act(async () =>
+        answer({
+          status: 'verified',
+          grant: {
+            scope: 'ops:hold:release',
+            expiresAt: new Date(Date.now() + 600_000),
+            singleUse: false,
+          },
+        })
+      )
+      expect(await screen.findByText('Released.')).toBeVisible()
+      await waitFor(() =>
+        expect(dialogTitled('Release this hold?')).toHaveAttribute(
+          'data-state',
+          'closed'
+        )
+      )
+
+      // The code dialog closed first, so its animation ends first
+      await endAnimation(code)
+      await endAnimation(dialogTitled('Release this hold?')!)
+
+      await waitFor(() =>
+        expect(document.querySelectorAll('[role="dialog"]')).toHaveLength(0)
+      )
+      await waitFor(() =>
+        expect(screen.getByRole('heading', { name: 'Transfer' })).toHaveFocus()
+      )
+    } finally {
+      leave.remove()
+    }
   })
 
   it('keeps the dialog open, with nothing sent, when the prompt is closed after a confirm', async () => {

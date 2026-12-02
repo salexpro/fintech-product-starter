@@ -8,9 +8,9 @@ import { vi } from 'vitest'
  *
  * It keeps entries of search strings and a position. pushState adds an
  * entry after the one shown, as the browser does, and back and forward
- * move between them. useSearchParams and usePathname read the entry
- * shown, and follow every move, as Next.js does with pushState and
- * popstate.
+ * move between them. window.location follows at once, as in a browser.
+ * useSearchParams and usePathname read the entry shown, and follow
+ * every move, as Next.js does with pushState and popstate.
  *
  *     vi.mock('next/navigation', async () =>
  *       (await import('~test/support/fake-navigation')).navigationModule()
@@ -31,6 +31,16 @@ function createFakeBrowser() {
     for (const listener of listeners) listener()
   }
 
+  // The browser moves the address bar at once, whatever the router does
+  const address = () => {
+    const { pathname, search } = entries[index]
+    window.history.replaceState(
+      null,
+      '',
+      search ? `${pathname}?${search}` : pathname
+    )
+  }
+
   const browser = {
     /**
      * A fresh history with one entry, and pushState routed here. With
@@ -41,6 +51,7 @@ function createFakeBrowser() {
       entries = [{ pathname: path, search: search.replace(/^\?/, '') }]
       index = 0
       deferred = options.defer ?? false
+      address()
       spy?.mockRestore()
       spy = vi
         .spyOn(window.history, 'pushState')
@@ -61,15 +72,18 @@ function createFakeBrowser() {
         { pathname: parsed.pathname, search: parsed.search.replace(/^\?/, '') },
       ]
       index += 1
+      address()
       if (deferred) setTimeout(show, 0)
       else show()
     },
     back() {
       index = Math.max(0, index - 1)
+      address()
       show()
     },
     forward() {
       index = Math.min(entries.length - 1, index + 1)
+      address()
       show()
     },
     /** The search string of the entry shown, without the `?`. */

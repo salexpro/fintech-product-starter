@@ -28,7 +28,8 @@ import type { z } from 'zod'
  * - The page cursor lives under `cursor`. Changing a filter drops it,
  *   since a cursor belongs to one list.
  * - Every change is a new history entry, and the values are read from
- *   the URL, so Back and Forward work.
+ *   the URL, so Back and Forward work. A change that leaves the URL as
+ *   it is adds no entry, however often it is made.
  *
  * Parameters the definition does not name are left as they are.
  */
@@ -186,10 +187,25 @@ export function useUrlState<Shape extends UrlShape>(
     [definition, params]
   )
 
+  /**
+   * The query string as the address bar has it now. A write starts from
+   * this, not from the params of the last render: the router shows a
+   * pushState a moment later, and two calls before it does, such as a
+   * tab chosen on the press and again on the focus that follows, would
+   * otherwise both start from the old URL.
+   */
+  const current = useCallback(
+    (): SearchParamsLike =>
+      typeof window === 'undefined'
+        ? (params ?? new URLSearchParams())
+        : new URLSearchParams(window.location.search),
+    [params]
+  )
+
   const go = useCallback(
     (search: string) => {
-      const now = params?.toString() ?? ''
-      if (search === now) return
+      // The same URL again is no change, and no entry
+      if (search === current().toString()) return
       const path = pathname ?? window.location.pathname
       // A new entry, so Back returns to the filters before. Next.js
       // follows a pushState of its own accord and updates
@@ -200,28 +216,28 @@ export function useUrlState<Shape extends UrlShape>(
         `${path}${search ? `?${search}` : ''}${window.location.hash}`
       )
     },
-    [params, pathname]
+    [current, pathname]
   )
 
   const set = useCallback(
     (values: Partial<UrlValues<Shape>>) =>
-      go(writeUrlState(definition, params, { values })),
-    [definition, go, params]
+      go(writeUrlState(definition, current(), { values })),
+    [current, definition, go]
   )
   const setCursor = useCallback(
     (cursor: string | null) =>
-      go(writeUrlState(definition, params, { cursor })),
-    [definition, go, params]
+      go(writeUrlState(definition, current(), { cursor })),
+    [current, definition, go]
   )
   const reset = useCallback(
     () =>
       go(
-        writeUrlState(definition, params, {
+        writeUrlState(definition, current(), {
           values: definition.defaults,
           cursor: null,
         })
       ),
-    [definition, go, params]
+    [current, definition, go]
   )
 
   const filtered = Object.keys(definition.shape).some(
