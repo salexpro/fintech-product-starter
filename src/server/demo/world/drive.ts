@@ -76,29 +76,83 @@ export function worldStepMs(settleSeconds: number = mockSettleSeconds()) {
   return Math.max(settleSeconds + 5, 35) * 1000
 }
 
+/** Something used the world's transaction after the world was built. */
+export class WorldClosedError extends Error {
+  override name = 'WorldClosedError'
+  constructor() {
+    super('The demo world is built: nothing may use its transaction any more.')
+  }
+}
+
+/** The methods of a Drizzle database or transaction that reach Postgres. */
+const QUERY_METHODS = new Set<PropertyKey>([
+  'select',
+  'selectDistinct',
+  'selectDistinctOn',
+  'insert',
+  'update',
+  'delete',
+  'execute',
+  'transaction',
+  'with',
+  '$with',
+  '$count',
+  'refreshMaterializedView',
+])
+
+/**
+ * `tx`, refusing every query once `open` says false. A provider call
+ * that misses its deadline is let go, not stopped, and a mock's late
+ * statement would otherwise run on the connection of a transaction
+ * that has ended, which the pool may by then have handed to another
+ * request.
+ */
+export function closableTx(tx: Tx, open: () => boolean): Tx {
+  return new Proxy(tx, {
+    get(target, property) {
+      const value: unknown = Reflect.get(target, property, target)
+      if (typeof value !== 'function' || !QUERY_METHODS.has(property)) {
+        return value
+      }
+      return (...args: unknown[]) => {
+        if (!open()) throw new WorldClosedError()
+        return (value as (...rest: unknown[]) => unknown).apply(target, args)
+      }
+    },
+  })
+}
+
 /**
  * Runs `story` as part of the world in `tx`, on a clock that starts at
- * `start`. The clock and the mocks' database are seen only by the
- * story and what it awaits, never by another request.
+ * `start`. The clock, and the database the routes' code and the mocks
+ * reach, are seen only by the story and what it awaits, never by
+ * another request. Once the story has settled, that database refuses
+ * every query (closableTx).
  */
-export function inWorld<T>(
+export async function inWorld<T>(
   tx: Tx,
   start: Date,
   story: (world: World) => Promise<T>
 ): Promise<T> {
+  let open = true
+  const guarded = closableTx(tx, () => open)
   // A transaction runs the same queries as the pool, and its own
   // `transaction` opens a savepoint, which is what nested work needs
-  const db = tx as unknown as Db
+  const db = guarded as unknown as Db
   const world: World = {
-    tx,
+    tx: guarded,
     db,
     clock: new WorldClock(start),
     stepMs: worldStepMs(),
   }
-  return withRouteRuntime(
-    { now: () => world.clock.now, mockProviderDb: db },
-    () => story(world)
-  )
+  try {
+    return await withRouteRuntime(
+      { now: () => world.clock.now, db, mockProviderDb: db },
+      () => story(world)
+    )
+  } finally {
+    open = false
+  }
 }
 
 /** Rounds of background work after which it should have settled. */
