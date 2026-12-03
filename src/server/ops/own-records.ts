@@ -64,12 +64,16 @@ const UUID_PATTERN =
  * first, for the same 404. The identity review queue and its
  * application by id do the same through their join on the customer, and
  * its decision under the lock (src/server/onboarding/review.ts).
+ *
+ * A row is left out only when its customer id equals the person's, so
+ * a row with no customer id is kept for everyone, as every condition
+ * here keeps a row it cannot tie to them.
  */
 export function notOwnedBy(
   viewerId: string,
   customerIdColumn: AnyPgColumn
 ): SQL {
-  return sql`${customerIdColumn} is distinct from ${customerIdOf(viewerId)}`
+  return keepUnless(sql`${customerIdColumn} = ${customerIdOf(viewerId)}`)
 }
 
 /**
