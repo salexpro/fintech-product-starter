@@ -13,9 +13,14 @@ import type { components } from '~lib/api/schema.gen'
 export type AuditTrailData = components['schemas']['AuditTrail']
 type Entry = AuditTrailData['entries'][number]
 
-/** One field before and after, in words. A first value is shown alone. */
+/**
+ * One field before and after, in words. A first value, or one that did
+ * not change, is shown alone.
+ */
 function changeOf(change: Entry['changes'][number]): string {
-  if (change.before === null) return change.after ?? 'None'
+  if (change.before === null || change.before === change.after) {
+    return change.after ?? 'None'
+  }
   return `${change.before} to ${change.after ?? 'None'}`
 }
 
