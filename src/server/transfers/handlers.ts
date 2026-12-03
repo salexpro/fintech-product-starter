@@ -378,8 +378,10 @@ export const onTransferCreated: TransferHandler = async (tx, event, run) => {
  * paid: the payout is parked again and nothing goes to the provider. It
  * is never failed. This may be a retry, and the provider may have taken
  * the payout on an earlier try, so only a person can end it. The park
- * says so in `providerMayHave`: true when this is a retry, or when an
- * earlier park of the payout said the provider may have it. A payout
+ * says so in `providerMayHave`: true when this is a retry, when the
+ * event was requeued after it died (its tries before then may have
+ * reached the provider, and a requeue starts the count again), or when
+ * an earlier park of the payout said the provider may have it. A payout
  * resumed after a park that came before any try (the customer was
  * already not payable) is still one the provider never had. A person
  * who sees it true asks the provider under the payout's key before
@@ -397,6 +399,7 @@ export const onTransferCleared: TransferHandler = async (tx, event, run) => {
         because: blocked,
         providerMayHave:
           event.attempt > 1 ||
+          event.requeues > 0 ||
           (transfer.resumes > 0 &&
             (await anEarlierParkSaysProviderMayHave(tx, transfer))),
       },

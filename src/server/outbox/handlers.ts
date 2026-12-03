@@ -16,8 +16,14 @@ export interface OutboxEvent {
   aggregateId: string
   type: string
   payload: Record<string, unknown>
-  /** 1 on the first try. */
+  /** 1 on the first try. A requeue starts the count again. */
   attempt: number
+  /**
+   * How often a person put the event back after it died (requeueDead).
+   * Above zero, tries before the last requeue ran too, so a provider
+   * call may have gone out before this one.
+   */
+  requeues: number
   createdAt: Date
 }
 

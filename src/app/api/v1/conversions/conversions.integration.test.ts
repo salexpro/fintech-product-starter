@@ -608,6 +608,7 @@ describe('reading one conversion', () => {
           type: 'conversion.created',
           payload: { conversionId: conversion.id },
           attempt: 1,
+          requeues: 0,
           createdAt: clock,
         })
       )
@@ -656,6 +657,7 @@ describe('a step run again under another event', () => {
         type: 'conversion.created',
         payload: { conversionId: conversion.id },
         attempt: 1,
+        requeues: 0,
         createdAt: clock,
       })
 

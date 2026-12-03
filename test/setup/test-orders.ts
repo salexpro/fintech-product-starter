@@ -53,6 +53,7 @@ async function firstEvent(
     type: row.type,
     payload: row.payload,
     attempt: 1,
+    requeues: 0,
     createdAt: row.createdAt,
   }
 }

@@ -24,7 +24,10 @@ import {
   mintConfirmed,
   mintLocked,
 } from '~domain/ledger/templates'
-import { DEFAULT_MAX_ATTEMPTS } from '~domain/outbox/events'
+import {
+  DEFAULT_MAX_ATTEMPTS,
+  handlerPausedSwitch,
+} from '~domain/outbox/events'
 import { InvalidTransitionError } from '~domain/shared/state-machine'
 import { failureCodeOf } from '~domain/transfers/failure'
 import { TRANSFER_REASONS } from '~domain/transfers/reasons'
@@ -55,6 +58,7 @@ import {
 import { requeueDead } from '~server/outbox/requeue'
 import { ProviderError } from '~server/providers/errors'
 import { railsProvider } from '~server/providers/rails'
+import { setSwitch } from '~server/system/switches'
 import { timelineOf } from '~server/transitions/record'
 import { runBackgroundWork } from '~server/work/run'
 import { createTestCustomer, fundTestCustomer } from '~test/setup/test-customer'
@@ -1377,6 +1381,7 @@ describe('a withdrawal', () => {
           type: stray.type,
           payload: stray.payload ?? {},
           attempt: 1,
+          requeues: 0,
           createdAt: clock,
         })
       )
@@ -1586,6 +1591,7 @@ describe('a decision on a hold', () => {
           type: bad.type,
           payload: bad.payload,
           attempt: 1,
+          requeues: 0,
           createdAt: clock,
         })
       )
@@ -2287,6 +2293,7 @@ describe('the provider key of a hand-over', () => {
     type,
     payload: {},
     attempt: 1,
+    requeues: 0,
     createdAt: clock,
   })
 
@@ -2393,6 +2400,57 @@ describe('the provider key of a hand-over', () => {
       available: 34_00n,
       pending: 0n,
       locked: 0n,
+    })
+  })
+
+  it('parks a payout whose dead hand-over was requeued as one the provider may have', async () => {
+    const customer = await createTestCustomer(t)
+    await fundTestCustomer(t, customer.id, 100_00n)
+    const created = await withdraw(customer.id, 45_00n)
+    // Payouts wait while it is screened and cleared
+    const paused = handlerPausedSwitch('transfer.cleared')
+    await setSwitch(t.db, { key: paused, value: true, actor: morgan })
+    await workOnce()
+    await setSwitch(t.db, { key: paused, value: false, actor: morgan })
+    expect((await rowOf(created.id)).state).toBe('submitting')
+
+    // The bank took the payout, and the event died without parking the
+    // transfer, as after a worker lost on the last attempt
+    await withTx(t.db, async (tx) => {
+      const transfer = (await lockTransfer(tx, created.id))!
+      await (
+        await providerOf(tx, transfer)
+      ).submit({ key: `payout:${created.id}`, now: clock })
+    })
+    expect(await bankRecordsOf(created.id)).toHaveLength(1)
+    const [cleared] = (await eventsOf(created.id)).filter(
+      (event) => event.type === 'transfer.cleared'
+    )
+    await t.db
+      .update(outboxEvents)
+      .set({ status: 'dead', attempts: DEFAULT_MAX_ATTEMPTS })
+      .where(eq(outboxEvents.eventId, cleared.eventId))
+
+    // The customer can no longer be paid, and a person requeues it
+    await t.db
+      .update(customers)
+      .set({ status: 'restricted' })
+      .where(eq(customers.id, customer.id))
+    await requeueDead(t.db, { eventId: cleared.eventId, actor: morgan })
+    await work()
+
+    expect(await rowOf(created.id)).toMatchObject({
+      state: 'parked',
+      parkedFrom: 'submitting',
+      failureReason: TRANSFER_REASONS.customer_not_payable,
+    })
+    // Its first run after the requeue is attempt 1, yet earlier tries
+    // may have reached the provider: the park says so
+    expect(
+      (await timelineOf(t.db, 'transfer', created.id)).at(-1)
+    ).toMatchObject({
+      toState: 'parked',
+      detail: expect.objectContaining({ providerMayHave: true }),
     })
   })
 
