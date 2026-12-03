@@ -6211,7 +6211,7 @@
             }
           },
           "502": {
-            "description": "`ORDER_BROKER_REFUSED`: The broker refused the cancel, and asking again will not help. Nothing was changed here. When the broker took the cancel and refused only the read of the order after it, the detail says the cancel was sent.",
+            "description": "`ORDER_BROKER_REFUSED`: The broker refused the cancel, and asking again will not help. Nothing was changed here. When the broker took the cancel and refused only the read of the order after it, the detail says the cancel was sent, and that the order is read again later or by an engineer.",
             "content": {
               "application/problem+json": {
                 "schema": {

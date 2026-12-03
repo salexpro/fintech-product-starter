@@ -312,7 +312,7 @@ export const cancelOrderAtBrokerContract = defineContract({
       status: 502,
       code: ORDER_BROKER_ERROR_CODES.refused,
       description:
-        'The broker refused the cancel, and asking again will not help. Nothing was changed here. When the broker took the cancel and refused only the read of the order after it, the detail says the cancel was sent.',
+        'The broker refused the cancel, and asking again will not help. Nothing was changed here. When the broker took the cancel and refused only the read of the order after it, the detail says the cancel was sent, and that the order is read again later or by an engineer.',
     },
     {
       status: 503,
