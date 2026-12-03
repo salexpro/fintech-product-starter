@@ -37,7 +37,7 @@ describe('pages that fill the screen', () => {
     )
   })
 
-  it('include the sign-in layout, the shell and the full-page notices', () => {
+  it('include the sign-in and demo layouts, the shell and the full-page notices', () => {
     const framed = sourceFiles(src)
       .filter((file) =>
         /className="[^"]*\bmin-h-frame\b/.test(readFileSync(file, 'utf8'))
@@ -46,6 +46,7 @@ describe('pages that fill the screen', () => {
       .sort()
     expect(framed).toEqual([
       'app/(auth)/layout.tsx',
+      'app/(demo)/layout.tsx',
       'app/error.tsx',
       'app/not-found.tsx',
       'components/app/AreaNotice.tsx',

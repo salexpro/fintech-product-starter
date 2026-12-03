@@ -1,0 +1,264 @@
+import Link from 'next/link'
+import { notFound } from 'next/navigation'
+import { UserRoundPlus } from 'lucide-react'
+import type { ReactNode } from 'react'
+
+import {
+  Button,
+  Card,
+  CardDescription,
+  CardHeader,
+  CardTitle,
+  Typography,
+} from '@acme/ui'
+import { EnterButton } from '~components/demo/EnterButton'
+import {
+  firstNameOf,
+  landingFor,
+  SIGNED_OUT_LINE,
+} from '~components/demo/landing'
+import { TOUR } from '~components/demo/tour'
+import { TourLink } from '~components/demo/TourLink'
+import type { Role } from '~domain/authz/roles'
+import {
+  PERSONAS,
+  personaByKey,
+  type Persona,
+  type PersonaKey,
+} from '~domain/demo/personas'
+import { safeNextPath } from '~lib/auth/paths'
+import { getMeta } from '~lib/metadata'
+import { demoMode } from '~server/demo/mode'
+import { getPageAccess } from '~server/pages/access'
+
+export const metadata = getMeta({
+  title: 'Try the demo',
+  description:
+    'Pick a person and use the app as them: a customer who moves money, a new customer, or staff in the ops console.',
+  path: '/demo',
+  noIndex: true,
+})
+
+interface Viewer {
+  name: string
+  roles: Role[]
+  persona: Persona | null
+}
+
+const isCustomer = (persona: Persona) => persona.roles.includes('customer')
+
+/**
+ * The way into the public demo: pick a person and be inside the app as
+ * them, start as a new customer, or follow a one-minute tour. Demo mode
+ * only: anywhere else it is not there at all.
+ */
+export default async function DemoPage({
+  searchParams,
+}: {
+  searchParams: Promise<{ next?: string | string[] }>
+}) {
+  if (!demoMode()) notFound()
+
+  const { next } = await searchParams
+  const given = Array.isArray(next) ? next[0] : next
+  // Where a page that needed a session was going, checked like sign-in
+  // checks it
+  const goingTo = given === undefined ? null : safeNextPath(given)
+
+  const access = await getPageAccess()
+  const viewer: Viewer | null =
+    access.status === 'ready'
+      ? {
+          name: access.session.user.name,
+          roles: access.roles,
+          persona:
+            PERSONAS.find((persona) => persona.id === access.session.user.id) ??
+            null,
+        }
+      : null
+  const signedInAs = viewer?.persona?.key ?? null
+
+  return (
+    <div className="flex flex-col gap-12">
+      <header className="flex max-w-2xl flex-col gap-3">
+        <Typography variant="h1">Try the demo</Typography>
+        <Typography variant="body-lg" tone="muted">
+          Pick a person and you are in the app as them, with one click. The
+          money, the market and the people are made up, and nothing you do
+          reaches anyone.
+        </Typography>
+        {!viewer && goingTo && (
+          <p className="rounded-control bg-info-10 px-3 py-2 text-body-sm text-info-100">
+            {SIGNED_OUT_LINE}
+          </p>
+        )}
+        {access.status === 'unavailable' && (
+          <p
+            role="alert"
+            className="rounded-control bg-danger-10 px-3 py-2 text-body-sm text-danger-100"
+          >
+            The demo cannot be reached right now. Try again in a moment.
+          </p>
+        )}
+      </header>
+
+      {viewer && (
+        <Card
+          variant="muted"
+          padding="md"
+          className="sm:flex-row sm:items-center sm:justify-between"
+        >
+          <p className="text-body">
+            You are signed in as{' '}
+            <strong className="font-semibold">{viewer.name}</strong>. Carry on,
+            or pick someone else below to switch.
+          </p>
+          <Button asChild variant="outline" className="shrink-0">
+            <Link href={landingFor(viewer.roles, goingTo)}>
+              Carry on as {firstNameOf(viewer.name)}
+            </Link>
+          </Button>
+        </Card>
+      )}
+
+      <PersonaGroup
+        id="customers"
+        title="Customers"
+        personas={PERSONAS.filter(isCustomer)}
+        signedInAs={signedInAs}
+        goingTo={goingTo}
+      >
+        <li>
+          <Card padding="md" className="h-full">
+            <CardHeader>
+              <span
+                aria-hidden
+                className="mb-1 grid size-10 place-items-center rounded-control bg-brand-subtle text-brand-fg [&_svg]:size-5"
+              >
+                <UserRoundPlus />
+              </span>
+              <CardTitle as="h3">Start as a new customer</CardTitle>
+              <CardDescription>
+                A customer of your own, with a made-up name.
+              </CardDescription>
+            </CardHeader>
+            <p className="text-body-sm">
+              Starts at onboarding, with no identity checked and no
+              authenticator yet. Gone at the nightly reset.
+            </p>
+            <div className="mt-auto">
+              <EnterButton entry="new_customer">
+                Start as a new customer
+              </EnterButton>
+            </div>
+          </Card>
+        </li>
+      </PersonaGroup>
+
+      <PersonaGroup
+        id="staff"
+        title="Staff"
+        personas={PERSONAS.filter((persona) => !isCustomer(persona))}
+        signedInAs={signedInAs}
+        goingTo={goingTo}
+      />
+
+      <section aria-labelledby="tour-title" className="flex flex-col gap-4">
+        <div className="flex max-w-2xl flex-col gap-2">
+          <Typography id="tour-title" variant="h2" as="h2">
+            A one-minute tour
+          </Typography>
+          <Typography tone="muted">
+            A withdrawal that screening holds for review, from the deposit
+            before it to the postings after it is released.
+          </Typography>
+        </div>
+        <ol className="flex flex-col gap-3">
+          {TOUR.map((step, index) => {
+            const persona = personaByKey(step.persona)!
+            const firstName = firstNameOf(persona.name)
+            return (
+              <li
+                key={step.href}
+                className="flex gap-3 rounded-card border border-border bg-surface p-4"
+              >
+                <span
+                  aria-hidden
+                  className="grid size-7 shrink-0 place-items-center rounded-pill bg-brand-subtle text-label text-brand-fg tabular-nums"
+                >
+                  {index + 1}
+                </span>
+                <div className="flex min-w-0 flex-col gap-1">
+                  <p className="text-body-sm">
+                    <span className="font-semibold">{firstName}:</span>{' '}
+                    {step.what}
+                  </p>
+                  <TourLink
+                    href={step.href}
+                    screen={step.screen}
+                    persona={step.persona}
+                    firstName={firstName}
+                    signedInAs={signedInAs}
+                  />
+                </div>
+              </li>
+            )
+          })}
+        </ol>
+      </section>
+    </div>
+  )
+}
+
+function PersonaGroup({
+  id,
+  title,
+  personas,
+  signedInAs,
+  goingTo,
+  children,
+}: {
+  id: string
+  title: string
+  personas: readonly Persona[]
+  signedInAs: PersonaKey | null
+  goingTo: string | null
+  children?: ReactNode
+}) {
+  return (
+    <section aria-labelledby={`${id}-title`} className="flex flex-col gap-4">
+      <Typography id={`${id}-title`} variant="h2" as="h2">
+        {title}
+      </Typography>
+      <ul className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
+        {personas.map((persona) => {
+          const firstName = firstNameOf(persona.name)
+          const to = landingFor(persona.roles, goingTo)
+          return (
+            <li key={persona.key}>
+              <Card padding="md" className="h-full">
+                <CardHeader>
+                  <CardTitle as="h3">{persona.name}</CardTitle>
+                  <CardDescription>{persona.about}.</CardDescription>
+                </CardHeader>
+                <p className="text-body-sm">{persona.startsWith}</p>
+                <div className="mt-auto">
+                  {signedInAs === persona.key ? (
+                    <Button asChild variant="outline" fullWidth>
+                      <Link href={to}>Carry on as {firstName}</Link>
+                    </Button>
+                  ) : (
+                    <EnterButton entry={{ persona: persona.key }} to={to}>
+                      Continue as {firstName}
+                    </EnterButton>
+                  )}
+                </div>
+              </Card>
+            </li>
+          )
+        })}
+        {children}
+      </ul>
+    </section>
+  )
+}
