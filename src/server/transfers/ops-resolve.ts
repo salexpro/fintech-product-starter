@@ -28,7 +28,7 @@ import { lockTransfer, unparkTransfer } from './moves'
 import {
   opsTransferOr404,
   opsTransferView,
-  providerMayHaveOf,
+  parkProviderMayHave,
   type OpsTransferBody,
   type OpsTransferViewer,
 } from './ops-read'
@@ -128,7 +128,7 @@ export async function resolveTransferRequest(
   assertFresh(transfer.version, input.expectedVersion)
   const { permissions } = await accessOf(tx, input.viewer.id)
   const viewer = { id: input.viewer.id, permissions }
-  const providerMayHave = await providerMayHaveOf(tx, transfer)
+  const providerMayHave = await parkProviderMayHave(tx, transfer)
   const answer = transferExitAnswer(
     {
       transfer,

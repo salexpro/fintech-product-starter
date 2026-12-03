@@ -115,6 +115,11 @@ const isLastAttempt = (event: OutboxEvent, run: HandlerRun) =>
  * transfer stays where it is. On the last attempt, park the transfer
  * for a person instead. The customer keeps seeing "processing", and
  * nothing is undone, because the provider may still act on the call.
+ *
+ * A payout parked here may be with the provider: any try of the payout
+ * may have reached it (`submitting`), and a status check is about one
+ * it took (`submitted`). The park says so in `providerMayHave`, so a
+ * person asks the provider before failing it.
  */
 async function retryOrPark(
   tx: Tx,
@@ -125,6 +130,9 @@ async function retryOrPark(
 ): Promise<void> {
   if (!isLastAttempt(event, run)) throw error
   const failure = classifyProviderError(error)
+  const payoutAtProvider =
+    transfer.kind === 'withdrawal' &&
+    (transfer.state === 'submitting' || transfer.state === 'submitted')
   await parkTransfer(tx, transfer, {
     now: clock(),
     reason: TRANSFER_REASONS.provider_retries_exhausted,
@@ -132,6 +140,7 @@ async function retryOrPark(
       code: failure.code,
       message: failure.message,
       attempts: event.attempt,
+      ...(payoutAtProvider ? { providerMayHave: true } : {}),
     },
   })
 }

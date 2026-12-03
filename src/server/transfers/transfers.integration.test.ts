@@ -1247,6 +1247,15 @@ describe('a withdrawal', () => {
     expect(parked.failureReason).toBe(
       TRANSFER_REASONS.provider_retries_exhausted
     )
+    // Any try may have reached the provider: the park says so, and a
+    // person asks the provider before failing it
+    expect(parked.parkedFrom).toBe('submitting')
+    expect(
+      (await timelineOf(t.db, 'transfer', created.id)).at(-1)
+    ).toMatchObject({
+      toState: 'parked',
+      detail: expect.objectContaining({ providerMayHave: true }),
+    })
     expect(await usdOf(customer.id)).toEqual({
       available: 59_83n,
       pending: 0n,
@@ -1850,6 +1859,50 @@ describe('a withdrawal to an address', () => {
     const back = await again()
     expect(back.id).not.toBe(first.id)
     expect(back.usableAfter.getTime()).toBeGreaterThan(clock.getTime())
+  })
+
+  it('is parked as one the provider has when its status checks find the bank down every time', async () => {
+    const customer = await createTestCustomer(t)
+    await fundTestCustomer(t, customer.id, 100_00n)
+    const created = await withdraw(customer.id, 30_00n)
+    const submitted = await driveUntil(created.id, inState('submitted'))
+    const bank = railsProvider.get()
+    railsProvider.override({
+      submitDeposit: (input) => bank.submitDeposit(input),
+      submitPayout: (input) => bank.submitPayout(input),
+      getTransfer: () =>
+        Promise.reject(
+          new ProviderError({
+            code: 'PROVIDER_UNAVAILABLE',
+            retryable: true,
+            provider: 'rails',
+          })
+        ),
+    })
+    const handlers = registerTransferHandlers(createHandlerRegistry(), {
+      maxAttempts: 1,
+    })
+    await makeDue(submitted.id)
+    // The sweeper queues the check, and the next run finds the bank down
+    for (let run = 0; run < 2; run += 1) {
+      await runBackgroundWork(t.db, {
+        budgetMs: 20_000,
+        workerId: `test:${crypto.randomUUID()}`,
+        handlers,
+      })
+    }
+
+    expect(await rowOf(created.id)).toMatchObject({
+      state: 'parked',
+      parkedFrom: 'submitted',
+      failureReason: TRANSFER_REASONS.provider_retries_exhausted,
+    })
+    expect(
+      (await timelineOf(t.db, 'transfer', created.id)).at(-1)
+    ).toMatchObject({
+      toState: 'parked',
+      detail: expect.objectContaining({ providerMayHave: true }),
+    })
   })
 
   it('is parked with the tokens still locked when the custodian stays down', async () => {
