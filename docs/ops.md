@@ -637,8 +637,10 @@ and a fresh code for `ops:outbox:switch`. `system_switches` has a real
 row version. A switch nobody has set has no row, and its version is 0
 until the first change. A key the code does not know is 404
 `OUTBOX_SWITCH_UNKNOWN`: a switch nothing reads would seem to do
-something and do nothing. Turning the emergency stop on asks for a
-confirm that says what stops.
+something and do nothing. The note comes from the list for turning a
+switch on, or the one for turning it off (`OUTBOX_SWITCH_NOTES_FOR`),
+and one from the other list is 422. Turning the emergency stop on asks
+for a confirm that says what stops.
 
 While the emergency stop is on, every page of the console shows a
 banner at the top. The layout reads the switch for the first paint,

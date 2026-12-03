@@ -21,6 +21,7 @@ import {
   OUTBOX_SWITCH_NOTE_LABELS,
   OUTBOX_SWITCH_NOTES,
   OUTBOX_SWITCH_NOTES_FOR,
+  switchNoteFits,
   outboxEventGate,
   outboxGateMessage,
   outboxSwitchGate,
@@ -255,5 +256,16 @@ describe('the notes', () => {
     expect(
       on.filter((note) => (off as readonly string[]).includes(note))
     ).toEqual([])
+  })
+
+  it('fit turning a switch on or off, and not the other way', () => {
+    for (const note of OUTBOX_SWITCH_NOTES_FOR.on) {
+      expect(switchNoteFits(note, true), note).toBe(true)
+      expect(switchNoteFits(note, false), note).toBe(false)
+    }
+    for (const note of OUTBOX_SWITCH_NOTES_FOR.off) {
+      expect(switchNoteFits(note, false), note).toBe(true)
+      expect(switchNoteFits(note, true), note).toBe(false)
+    }
   })
 })
