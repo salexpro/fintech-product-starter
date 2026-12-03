@@ -1346,6 +1346,39 @@ describe('POST /api/ops/v1/transfers/{transferId}/resolve', () => {
     await expectLedgerHealthy()
   })
 
+  it('fails a payout parked after the provider took it only with its word, whatever the park says', async () => {
+    const admin = await person(['ops_admin'])
+    // Taken by the bank, then parked when the status checks ran out
+    const transfer = await withdrawalParkedAt('submitted')
+    const body = (await (
+      await detail(admin, transfer.id)
+    ).json()) as OpsTransfer
+    expect(body.park).toMatchObject({
+      from: 'submitted',
+      reason: 'STATUS_CHECKS_EXHAUSTED',
+      providerMayHave: true,
+    })
+
+    const before = await footprintOf(transfer.id)
+    for (const note of ['CONFIRMED_WITH_BANK', 'DUPLICATE']) {
+      await verify(admin)
+      const refused = await resolve(admin, transfer, { to: 'failed', note })
+      expect(refused.status, note).toBe(409)
+      expect((await problemOf(refused)).code).toBe(
+        'TRANSFER_PROVIDER_NOT_CONFIRMED'
+      )
+      expect(await footprintOf(transfer.id)).toEqual(before)
+    }
+
+    await verify(admin)
+    const failed = await resolve(admin, transfer, {
+      to: 'failed',
+      note: 'CONFIRMED_WITH_PROVIDER',
+    })
+    expect(failed.status).toBe(200)
+    await expectLedgerHealthy()
+  })
+
   it('refuses a note that does not fit the way out, and a body that is not valid', async () => {
     const admin = await person(['ops_admin'])
     const transfer = await withdrawalParkedAt('submitting')

@@ -125,14 +125,30 @@ export interface TransferGateInput {
 }
 
 /**
- * Whether the provider may have a parked transfer: what its park
- * recorded (`providerMayHave`), and for a park that did not say, what
- * its facts show. A payout parked because its tries ran out, at the
- * payout (`submitting`) or at a status check of one the provider took
- * (`submitted`), may be with the provider: the retry lane records it
- * now, and parks written before it did say nothing. Null when neither
- * the park nor its facts say. The detail page, the gate on the screen
- * and the resolve request all read it through here.
+ * The states a payout can be parked from once the provider took it
+ * (PARKED_EXITS in states.ts): it is `submitted` when the provider
+ * answered the hand-over with its reference. A payout parked there has
+ * reached the provider, whatever its park says.
+ */
+export const WITHDRAWAL_PARKS_AT_PROVIDER = [
+  'submitted',
+] as const satisfies readonly TransferState[]
+
+/**
+ * Whether the provider may have a parked transfer.
+ *
+ * - A payout parked after the hand-over (WITHDRAWAL_PARKS_AT_PROVIDER)
+ *   has reached the provider: true, whatever its park recorded, since
+ *   no park there can say otherwise.
+ * - Otherwise what the park recorded (`providerMayHave`) wins.
+ * - A park that did not say is read from its facts: a payout parked on
+ *   its way to the provider (`submitting`) because its tries ran out may
+ *   be with it. The retry lane records that now, and parks written
+ *   before it did say nothing.
+ * - Null when neither the park nor its facts say.
+ *
+ * The detail page, the gate on the screen and the resolve request all
+ * read it through here.
  */
 export function providerMayHaveOf(
   transfer: {
@@ -142,10 +158,16 @@ export function providerMayHaveOf(
   },
   recorded: boolean | null
 ): boolean | null {
+  if (transfer.kind !== 'withdrawal') return recorded
+  if (
+    (
+      WITHDRAWAL_PARKS_AT_PROVIDER as readonly (TransferState | null)[]
+    ).includes(transfer.parkedFrom)
+  ) {
+    return true
+  }
   if (recorded !== null) return recorded
-  return transfer.kind === 'withdrawal' &&
-    (transfer.parkedFrom === 'submitting' ||
-      transfer.parkedFrom === 'submitted') &&
+  return transfer.parkedFrom === 'submitting' &&
     transfer.failureReason === TRANSFER_REASONS.provider_retries_exhausted
     ? true
     : null
