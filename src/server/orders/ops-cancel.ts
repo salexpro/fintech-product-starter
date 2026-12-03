@@ -94,7 +94,7 @@ function refusalOf(answer: Exclude<OrderOpsAnswer, { allowed: true }>) {
 export const CANCEL_SENT_READ_FAILED =
   'The broker took the cancel, and reading the order back failed. Send it again: the same cancel goes under the same key, and its answer is read.'
 export const CANCEL_SENT_READ_REFUSED =
-  "The broker took the cancel, and refused to say where the order stands. Nothing changed here yet. The order is read again later, or by an engineer, and the log has the broker's answer."
+  "The broker took the cancel, and refused to say where the order stands. Nothing changed here, and nothing reads the order again on its own: requeue its dead event if it has one, or ask an engineer. The log has the broker's answer."
 
 /**
  * A failed call to the broker, as the API answers it. Only the call
@@ -107,8 +107,10 @@ export const CANCEL_SENT_READ_REFUSED =
  * order back failed, the cancel was sent, and the answer says so. A
  * failure worth another try says that sending again sends the same
  * cancel under the same key and reads its answer. One for good does not
- * ask the person to send again: the order is read later, or by an
- * engineer.
+ * ask the person to send again, and says nothing reads the order again
+ * on its own: the sweeper leaves an order past its age alone, and a
+ * dead event holds its polls back. Its dead event is requeued, if it has
+ * one, or an engineer reads the order at the broker.
  */
 function brokerFailureOf(
   error: unknown,

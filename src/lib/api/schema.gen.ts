@@ -8091,7 +8091,7 @@ export interface operations {
           'application/problem+json': components['schemas']['Problem']
         }
       }
-      /** @description `ORDER_BROKER_REFUSED`: The broker refused the cancel, and asking again will not help. Nothing was changed here. When the broker took the cancel and refused only the read of the order after it, the detail says the cancel was sent, and that the order is read again later or by an engineer. */
+      /** @description `ORDER_BROKER_REFUSED`: The broker refused the cancel, and asking again will not help. Nothing was changed here. When the broker took the cancel and refused only the read of the order after it, the detail says the cancel was sent, and that nothing reads the order again on its own: requeue its dead event if it has one, or ask an engineer. */
       502: {
         headers: {
           [name: string]: unknown
