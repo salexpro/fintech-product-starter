@@ -5,9 +5,11 @@ import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 
+import { LOCAL_AUTH_SECRET } from '~server/env'
+
 // The refusals of `pnpm demo:reset`, which come before it looks for a
-// database. src/server/demo/demo-seed.integration.test.ts runs it on
-// a real one.
+// database. src/server/demo/demo-world-scripts.integration.test.ts runs
+// it on a real one.
 
 const repo = fileURLToPath(new URL('../..', import.meta.url))
 const SCRIPT = join(repo, 'scripts/demo/reset.ts')
@@ -66,6 +68,30 @@ describe('pnpm demo:reset', () => {
     },
     60_000
   )
+
+  it("refuses without the deployment's AUTH_SECRET, and never connects", () => {
+    for (const [AUTH_SECRET, problem] of [
+      [undefined, 'AUTH_SECRET is not set.'],
+      [LOCAL_AUTH_SECRET, 'AUTH_SECRET is the public development value.'],
+    ] as const) {
+      const { status, output } = demoReset({
+        DEMO_MODE: 'on',
+        DATABASE_URL: NO_DATABASE,
+        CRON_SECRET,
+        ...(AUTH_SECRET === undefined ? {} : { AUTH_SECRET }),
+      })
+      expect(status).toBe(1)
+      expect(output.trim()).toBe(
+        `Refusing to start in demo mode: ${
+          AUTH_SECRET === undefined
+            ? "AUTH_SECRET is not set. Set the deployment's own: it encrypts the demo people's authenticators."
+            : "AUTH_SECRET is the public development value. Set the deployment's own."
+        }`
+      )
+      expect(output).toContain(problem)
+      expect(output).not.toMatch(/ECONNREFUSED|local-development-only/)
+    }
+  }, 120_000)
 
   it('refuses the settings the app would not start on in demo mode', () => {
     const { status, output } = demoReset({ DEMO_MODE: 'on' })

@@ -289,6 +289,18 @@ export function demoModeProblems(env: ServerEnv): string[] {
       'CRON_SECRET is not set. Set one: background work and the nightly reset need it.'
     )
   }
+  // The demo people's authenticator secrets are encrypted with it. A
+  // script that ran with the local fallback would write them in a form
+  // the deployment cannot read, in any NODE_ENV
+  if (!env.AUTH_SECRET) {
+    problems.push(
+      "AUTH_SECRET is not set. Set the deployment's own: it encrypts the demo people's authenticators."
+    )
+  } else if (env.AUTH_SECRET === LOCAL_AUTH_SECRET) {
+    problems.push(
+      "AUTH_SECRET is the public development value. Set the deployment's own."
+    )
+  }
   return problems
 }
 

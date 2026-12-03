@@ -23,6 +23,7 @@ const demo = {
   DEMO_MODE: 'on',
   DATABASE_URL: 'postgres://app:s3cret@db.internal:5432/demo',
   CRON_SECRET: 'test-only-cron-secret-0001',
+  AUTH_SECRET: 'test-only-test-only-test-only-test-only',
 }
 
 describe('validateEnv with a real provider adapter', () => {

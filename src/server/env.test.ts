@@ -432,6 +432,7 @@ describe('validateEnv in demo mode', () => {
     DEMO_MODE: 'on',
     DATABASE_URL: demoDatabase,
     CRON_SECRET: cronSecret,
+    AUTH_SECRET: configured,
   }
 
   it('starts with mock providers, Better Auth, no sign-up, a database and a cron secret', () => {
@@ -504,6 +505,28 @@ describe('validateEnv in demo mode', () => {
     )
   })
 
+  it('refuses to start without an AUTH_SECRET of its own, in every environment', () => {
+    // A script run without the deployment's secret would write the demo
+    // people's authenticators with the local one, which the deployment
+    // cannot read
+    for (const NODE_ENV of ['development', 'test', 'production']) {
+      for (const AUTH_SECRET of [undefined, '']) {
+        expect(() => validateEnv({ ...demo, NODE_ENV, AUTH_SECRET })).toThrow(
+          /^Refusing to start in demo mode: AUTH_SECRET is not set\. Set the deployment's own/
+        )
+      }
+    }
+  })
+
+  it('refuses the public development secret, and never prints it', () => {
+    const attempt = () =>
+      validateEnv({ ...demo, AUTH_SECRET: LOCAL_AUTH_SECRET })
+    expect(attempt).toThrow(
+      "Refusing to start in demo mode: AUTH_SECRET is the public development value. Set the deployment's own."
+    )
+    expect(thrownMessage(attempt)).not.toContain(LOCAL_AUTH_SECRET)
+  })
+
   it('names every setting to change at once, and none of their values', () => {
     const attempt = () =>
       validateEnv({
@@ -513,7 +536,7 @@ describe('validateEnv in demo mode', () => {
       })
     expect(attempt).toThrow(EnvError)
     expect(attempt).toThrow(
-      'Refusing to start in demo mode: AUTH_PROVIDER is not better-auth. Set it to better-auth: the demo signs people in through it. AUTH_SIGN_UP_ENABLED is on. Turn it off: visitors use the demo people. DATABASE_URL is not set. Set it to the database of the demo. CRON_SECRET is not set. Set one: background work and the nightly reset need it.'
+      "Refusing to start in demo mode: AUTH_PROVIDER is not better-auth. Set it to better-auth: the demo signs people in through it. AUTH_SIGN_UP_ENABLED is on. Turn it off: visitors use the demo people. DATABASE_URL is not set. Set it to the database of the demo. CRON_SECRET is not set. Set one: background work and the nightly reset need it. AUTH_SECRET is not set. Set the deployment's own: it encrypts the demo people's authenticators."
     )
     const withValues = () => validateEnv({ ...demo, AUTH_PROVIDER: 'auth0' })
     expect(thrownMessage(withValues)).not.toMatch(
@@ -539,6 +562,7 @@ describe('demoModeProblems', () => {
     DEMO_MODE: 'on',
     DATABASE_URL: 'postgres://app:s3cret@db.internal:5432/demo',
     CRON_SECRET: 'test-only-cron-secret-0001',
+    AUTH_SECRET: configured,
   })
 
   // Every kind has only its mock today, so the schema itself refuses
@@ -582,6 +606,17 @@ describe('demoModeProblems', () => {
         `${name} is not the mock. Set it to mock.`,
       ])
     }
+  })
+
+  it('asks for an AUTH_SECRET that is not the public development value', () => {
+    expect(demoModeProblems({ ...demo, AUTH_SECRET: undefined })).toEqual([
+      "AUTH_SECRET is not set. Set the deployment's own: it encrypts the demo people's authenticators.",
+    ])
+    expect(
+      demoModeProblems({ ...demo, AUTH_SECRET: LOCAL_AUTH_SECRET })
+    ).toEqual([
+      "AUTH_SECRET is the public development value. Set the deployment's own.",
+    ])
   })
 
   it('finds nothing with demo mode off, whatever the rest says', () => {
