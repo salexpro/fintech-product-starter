@@ -60,6 +60,8 @@ export const API_ERROR_CODES = {
   auth_not_configured: 'AUTH_NOT_CONFIGURED',
   /** This deployment has no CRON_SECRET, so its scheduled routes are off. */
   cron_not_configured: 'CRON_NOT_CONFIGURED',
+  /** Demo mode is on, and the database is not marked as the demo's. */
+  demo_database_not_marked: 'DEMO_DATABASE_NOT_MARKED',
   /** Something the request needs is down. Try again later. */
   service_unavailable: 'SERVICE_UNAVAILABLE',
   internal_error: 'INTERNAL_ERROR',

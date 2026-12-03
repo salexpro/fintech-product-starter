@@ -8531,6 +8531,205 @@
           }
         }
       }
+    },
+    "/api/cron/demo-reset": {
+      "post": {
+        "operationId": "runCronDemoReset",
+        "summary": "Reset the demo",
+        "description": "Empties the demo database and builds the demo world again, in one transaction. It skips, and says so, when the world was built less than 20 hours ago, unless `force=true`. Two calls at once run one after the other.",
+        "tags": ["Cron"],
+        "security": [
+          {
+            "cron": []
+          }
+        ],
+        "x-rate-limit": {
+          "limit": 6,
+          "windowSeconds": 3600
+        },
+        "parameters": [
+          {
+            "in": "query",
+            "name": "force",
+            "schema": {
+              "description": "`true` resets even when the world is less than 20 hours old.",
+              "type": "string",
+              "enum": ["true", "false"]
+            },
+            "description": "`true` resets even when the world is less than 20 hours old."
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "What the call did: a reset, or a skip.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DemoReset"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "`UNAUTHENTICATED`: The bearer token is missing or is not the CRON_SECRET.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "`NOT_FOUND`: Demo mode is off. Outside the demo this route does not exist, whoever asks.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "`DEMO_DATABASE_NOT_MARKED`: The database is not marked as the demo database, so the reset empties nothing. Run `pnpm demo:seed` on it first.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "`VALIDATION_FAILED`: A field is missing or wrong. `errors` says which.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "`RATE_LIMITED`: Too many requests. `Retry-After` says when to try again.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "`INTERNAL_ERROR`: Something went wrong on the server.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "`CRON_NOT_CONFIGURED`: This deployment has no CRON_SECRET, so its scheduled routes are off.\n\n`DATABASE_NOT_CONFIGURED`: This deployment has no database yet.\n\n`SERVICE_UNAVAILABLE`: The database cannot be reached.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      },
+      "get": {
+        "operationId": "runCronDemoResetGet",
+        "summary": "Reset the demo, for a scheduler that sends GET",
+        "description": "The same as the POST without `force`: it skips when the world was built less than 20 hours ago. It exists because the hosting platform calls its cron jobs with GET. It empties the database all the same, so nothing but a scheduler should call it.",
+        "tags": ["Cron"],
+        "security": [
+          {
+            "cron": []
+          }
+        ],
+        "x-rate-limit": {
+          "limit": 6,
+          "windowSeconds": 3600
+        },
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": "What the call did: a reset, or a skip.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DemoReset"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "`UNAUTHENTICATED`: The bearer token is missing or is not the CRON_SECRET.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "`NOT_FOUND`: Demo mode is off. Outside the demo this route does not exist, whoever asks.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "`DEMO_DATABASE_NOT_MARKED`: The database is not marked as the demo database, so the reset empties nothing. Run `pnpm demo:seed` on it first.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "`RATE_LIMITED`: Too many requests. `Retry-After` says when to try again.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "`INTERNAL_ERROR`: Something went wrong on the server.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "`CRON_NOT_CONFIGURED`: This deployment has no CRON_SECRET, so its scheduled routes are off.\n\n`DATABASE_NOT_CONFIGURED`: This deployment has no database yet.\n\n`SERVICE_UNAVAILABLE`: The database cannot be reached.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      }
     }
   },
   "components": {
@@ -8830,6 +9029,7 @@
               "DATABASE_NOT_CONFIGURED",
               "AUTH_NOT_CONFIGURED",
               "CRON_NOT_CONFIGURED",
+              "DEMO_DATABASE_NOT_MARKED",
               "SERVICE_UNAVAILABLE",
               "INTERNAL_ERROR",
               "IDEMPOTENCY_CONFLICT",
@@ -13757,6 +13957,47 @@
           "stopped",
           "outOfTime"
         ],
+        "additionalProperties": false
+      },
+      "DemoReset": {
+        "type": "object",
+        "properties": {
+          "status": {
+            "type": "string",
+            "enum": ["reset", "skipped"],
+            "description": "`reset`: the database was emptied and the demo world built again. `skipped`: the world was built less than 20 hours ago, so nothing changed."
+          },
+          "epoch": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 9007199254740991,
+            "description": "The number of the world now: 1 after `pnpm demo:seed`, and one more after each reset."
+          },
+          "builtAt": {
+            "type": "string",
+            "format": "date-time",
+            "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z))$",
+            "description": "When the world now in place was built: by this reset, or by the one before a skip."
+          },
+          "durationMs": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 9007199254740991
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "How long the reset took. Null when it skipped."
+          },
+          "detail": {
+            "type": "string",
+            "description": "What happened, in a sentence."
+          }
+        },
+        "required": ["status", "epoch", "builtAt", "durationMs", "detail"],
         "additionalProperties": false
       }
     },
