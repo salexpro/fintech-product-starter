@@ -63,6 +63,7 @@
     "prepare": "husky"
   },
   "devDependencies": {
+    "@axe-core/playwright": "catalog:",
     "@commitlint/cli": "^21.2.4",
     "@commitlint/config-conventional": "^21.2.4",
     "@eslint/compat": "^2.1.1",
@@ -70,6 +71,7 @@
     "@next/eslint-plugin-next": "^16.4.6",
     "@percy/cli": "1.33.1",
     "@percy/storybook": "10.0.4",
+    "@playwright/test": "catalog:",
     "@svgr/webpack": "^8.1.0",
     "@tailwindcss/postcss": "catalog:",
     "@testcontainers/postgresql": "^12.2.2",
