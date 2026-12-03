@@ -35,8 +35,8 @@ import {
 // The system screens of the ops console: the outbox and its switches,
 // the ledger and the audit log. Everything here is for staff. Nothing
 // sends a secret or a raw provider answer: an event's payload is sent
-// as its ids, its error as the drain described it, and an audit row as
-// the same safe summary a record's audit trail shows.
+// as its ids, its last error in words (lastErrorInWords), and an audit
+// row as the same safe summary a record's audit trail shows.
 
 const READ_LIMIT = { limit: 120, windowSeconds: 60 }
 const WRITE_LIMIT = { limit: 30, windowSeconds: 60 }

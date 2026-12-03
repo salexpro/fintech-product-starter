@@ -59,8 +59,9 @@ and security worked out from the first commit.
   parked transfer, cancelling an order at the broker, polling a
   conversion again and requeueing a dead event each go through one pure
   function, on the server to refuse and on the screen to show the
-  button disabled with its reason. Each asks why from a fixed list, and
-  the ones that move money ask for a fresh code.
+  button disabled with its reason. Each asks to confirm, most ask why
+  from a fixed list, and the riskier ones ask for a fresh code. A hold
+  is released on its code alone.
 - **Background work, the ledger and the audit log.** The outbox screen
   shows how background work stands, with the emergency stop and the
   pause of each type. The ledger screen says whether the ledger
