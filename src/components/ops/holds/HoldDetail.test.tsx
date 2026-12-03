@@ -240,6 +240,20 @@ describe('HoldDetail: the snapshot', () => {
 })
 
 describe('HoldDetail: the audit trail', () => {
+  it('puts the actions right after the facts, and the records after them', () => {
+    renderDetail(openHold)
+    expect(
+      screen.getAllByRole('heading', { level: 2 }).map((h) => h.textContent)
+    ).toEqual([
+      'The movement',
+      'Customer',
+      'What the check found',
+      'Decision',
+      'Timeline',
+      'Audit trail',
+    ])
+  })
+
   it('shows the trail to a role that reads the audit log', () => {
     renderDetail(
       {
@@ -659,9 +673,10 @@ describe('HoldDetail: two clicks in one frame', () => {
 })
 
 describe('HoldDetail: what a person hears, and where focus goes', () => {
-  const heading = () => screen.getByRole('heading', { level: 1 })
+  // The heading of the decision, next to the buttons and their answer
+  const heading = () => screen.getByRole('heading', { name: 'Decision' })
 
-  it('says a release through the live region, and moves focus to the heading', async () => {
+  it('says a release through the live region, and moves focus to the decision', async () => {
     fetchMock.mockImplementation(async () => json(released))
     renderDetail(openHold, me(['ops_reviewer'], false))
 
@@ -697,7 +712,7 @@ describe('HoldDetail: what a person hears, and where focus goes', () => {
     expect(screen.queryByRole('dialog')).toBeNull()
   })
 
-  it('moves focus to the heading when the hold was decided meanwhile', async () => {
+  it('moves focus to the decision when the hold was decided meanwhile', async () => {
     fetchMock
       .mockResolvedValueOnce(
         problem(409, 'STALE_RECORD', 'This changed since you loaded it.')

@@ -298,6 +298,23 @@ async function failWith(note: string) {
 }
 
 describe('TransferDetail: what it shows', () => {
+  it('puts the actions right after the facts, and the records after them', () => {
+    renderDetail(parked)
+    expect(
+      screen.getAllByRole('heading', { level: 2 }).map((h) => h.textContent)
+    ).toEqual([
+      'Why it was parked',
+      'The transfer',
+      'Customer',
+      'The provider',
+      'Resolve',
+      'Timeline',
+      'Postings',
+      'Outbox events',
+      'Audit trail',
+    ])
+  })
+
   it('shows the transfer, why it was parked, the ways out, the moves and the records', () => {
     renderDetail(parked)
 
@@ -555,9 +572,10 @@ describe('TransferDetail: a resolve that goes through', () => {
     for (const name of [/^Carry on/, /^Mark settled/, /^Mark failed/]) {
       expect(button(name)).toBeDisabled()
     }
-    // The answer closed the button that had focus: the heading takes it
+    // The answer closed the button that had focus: the heading of the
+    // actions takes it, so the answer next to the buttons is on screen
     await waitFor(() =>
-      expect(screen.getByRole('heading', { level: 1 })).toHaveFocus()
+      expect(screen.getByRole('heading', { name: 'Resolve' })).toHaveFocus()
     )
   })
 

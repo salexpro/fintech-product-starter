@@ -41,7 +41,8 @@ function decidedMeanwhileMessage(
  * that someone decided it while they were looking when the fresh copy
  * is decided, or that it changed and to decide again when it is still
  * open. When an answer closes the button that had focus, focus moves to
- * the hold's heading (`headingId`, with tabIndex={-1}).
+ * the heading of the decision (`headingId`, ActionsSection), so the
+ * answer said next to the buttons is on screen.
  */
 export function HoldActions({
   hold,

@@ -16,6 +16,7 @@ import {
   Typography,
   type DataTableColumn,
 } from '@acme/ui'
+import { ActionsSection } from '~components/ops/ActionsSection'
 import { AuditTrail } from '~components/ops/AuditTrail'
 import { errorMessage, isApiError } from '~lib/api/errors'
 import { showsLoadError } from '~lib/api/polling'
@@ -100,14 +101,7 @@ function OrderView({ order }: { order: OpsOrder }) {
     <div className="flex flex-col gap-6">
       <div className="flex flex-col gap-2">
         <div className="flex flex-wrap items-center gap-3">
-          {/* Takes focus when an answer closes the action */}
-          <Typography
-            variant="h2"
-            as="h1"
-            id={headingId}
-            tabIndex={-1}
-            className="rounded-control outline-none focus-visible:ring-2 focus-visible:ring-ring"
-          >
+          <Typography variant="h2" as="h1">
             {orderTitle(order)}
           </Typography>
           <StatusPill
@@ -223,10 +217,6 @@ function OrderView({ order }: { order: OpsOrder }) {
             Their orders
           </Link>
         </Section>
-
-        <Section title="Timeline">
-          <Timeline steps={order.timeline} />
-        </Section>
       </div>
 
       <Section title="Fills">
@@ -241,6 +231,14 @@ function OrderView({ order }: { order: OpsOrder }) {
         />
       </Section>
 
+      <ActionsSection title="End it at the broker" headingId={headingId}>
+        <OrderActions order={order} headingId={headingId} />
+      </ActionsSection>
+
+      <Section title="Timeline">
+        <Timeline steps={order.timeline} />
+      </Section>
+
       <div className="grid grid-cols-1 gap-6 md:grid-cols-2">
         <Section title="Postings">
           <PostingsList postings={order.postings} />
@@ -251,10 +249,6 @@ function OrderView({ order }: { order: OpsOrder }) {
       </div>
 
       <AuditTrail trail={order.auditTrail} />
-
-      <Section title="End it at the broker">
-        <OrderActions order={order} headingId={headingId} />
-      </Section>
     </div>
   )
 }

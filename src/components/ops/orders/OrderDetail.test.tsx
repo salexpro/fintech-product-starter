@@ -312,6 +312,29 @@ describe('OrderDetail: ending an order', () => {
     expect(post.headers.get('idempotency-key')).toMatch(/^[0-9a-f-]{36}$/)
     await waitFor(() => expect(cancelButton()).toBeDisabled())
     expect(screen.getByText('Filled')).toBeVisible()
+    // Next to the answer, on screen at any width
+    await waitFor(() =>
+      expect(
+        screen.getByRole('heading', { name: 'End it at the broker' })
+      ).toHaveFocus()
+    )
+  })
+
+  it('puts the actions right after the facts, and the records after them', () => {
+    renderDetail(stuck)
+    expect(
+      screen.getAllByRole('heading', { level: 2 }).map((h) => h.textContent)
+    ).toEqual([
+      'The order',
+      'The broker',
+      'Customer',
+      'Fills',
+      'End it at the broker',
+      'Timeline',
+      'Postings',
+      'Outbox events',
+      'Audit trail',
+    ])
   })
 
   it('says so when the broker has not ended the order yet', async () => {

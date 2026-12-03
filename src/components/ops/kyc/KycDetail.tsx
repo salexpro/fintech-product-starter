@@ -32,6 +32,7 @@ import {
   DECLINE_REASONS,
   isDeclineReason,
 } from '~domain/onboarding/application'
+import { ActionsSection } from '~components/ops/ActionsSection'
 import { AuditTrail } from '~components/ops/AuditTrail'
 import { formatTime } from '~components/ops/holds/holds-query'
 import { errorMessage, isApiError } from '~lib/api/errors'
@@ -177,14 +178,7 @@ function KycView({ detail }: { detail: KycApplicationDetail }) {
     <div className="flex flex-col gap-6">
       <div className="flex flex-col gap-2">
         <div className="flex flex-wrap items-center gap-3">
-          {/* Takes focus after a decision closes both buttons */}
-          <Typography
-            variant="h2"
-            as="h1"
-            id={headingId}
-            tabIndex={-1}
-            className="rounded-control [overflow-wrap:anywhere] outline-none focus-visible:ring-2 focus-visible:ring-ring"
-          >
+          <Typography variant="h2" as="h1" className="[overflow-wrap:anywhere]">
             {applicantName(application)}
           </Typography>
           <StatusPill status={pill.status} label={pill.label} />
@@ -302,29 +296,28 @@ function KycView({ detail }: { detail: KycApplicationDetail }) {
             />
           </InfoList>
         </Section>
-
-        <Section title="Timeline">
-          <Timeline steps={stepsOf(timeline)} />
-        </Section>
       </div>
 
-      {/* Only for the roles that read the audit log */}
-      <AuditTrail trail={detail.auditTrail} />
-
-      <Section title="Decision">
+      <ActionsSection title="Decision" headingId={headingId}>
         <div className="flex flex-col gap-4">
           <DecisionWords detail={detail} />
           <KycActions detail={detail} headingId={headingId} />
         </div>
+      </ActionsSection>
+
+      <Section title="Timeline">
+        <Timeline steps={stepsOf(timeline)} />
       </Section>
+
+      <AuditTrail trail={detail.auditTrail} />
     </div>
   )
 }
 
 /**
  * One identity application, with what a reviewer needs to decide it:
- * the answers the person gave, what the provider found in words, every
- * move, and the audit trail for the roles that read the audit log.
+ * what the provider found in words, the answers the person gave and
+ * who applied, then the decision, every move and the audit trail.
  * Approve and Reject are under the decision, each closed with its
  * reason when the server would refuse it.
  */

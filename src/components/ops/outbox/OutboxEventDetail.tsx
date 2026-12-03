@@ -20,6 +20,7 @@ import {
   OUTBOX_REQUEUE_NOTE_LABELS,
   OUTBOX_REQUEUE_NOTES,
 } from '~domain/outbox/ops-gate'
+import { ActionsSection } from '~components/ops/ActionsSection'
 import { AuditTrail } from '~components/ops/AuditTrail'
 import { formatTime } from '~components/ops/holds/holds-query'
 import { opsAction, OpsActions } from '~components/ops/OpsAction'
@@ -158,14 +159,7 @@ function EventView({ event }: { event: OutboxEvent }) {
     <div className="flex flex-col gap-6">
       <div className="flex flex-col gap-2">
         <div className="flex flex-wrap items-center gap-3">
-          {/* Takes focus after a requeue closes the button */}
-          <Typography
-            variant="h2"
-            as="h1"
-            id={headingId}
-            tabIndex={-1}
-            className="rounded-control break-all outline-none focus-visible:ring-2 focus-visible:ring-ring"
-          >
+          <Typography variant="h2" as="h1" className="break-all">
             {event.type}
           </Typography>
           <StatusPill status={pill.status} label={pill.label} />
@@ -278,11 +272,11 @@ function EventView({ event }: { event: OutboxEvent }) {
         </Section>
       </div>
 
-      <AuditTrail trail={event.auditTrail} />
-
-      <Section title="Requeue">
+      <ActionsSection title="Requeue" headingId={headingId}>
         <RequeueAction event={event} headingId={headingId} />
-      </Section>
+      </ActionsSection>
+
+      <AuditTrail trail={event.auditTrail} />
     </div>
   )
 }

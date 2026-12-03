@@ -94,7 +94,8 @@ function Notice({
  *
  * Once the transfer leaves `parked`, here or elsewhere, its buttons
  * stay, closed with the gate's reason, as a decided hold's do. The
- * answer is said next to them, and focus moves to the heading.
+ * answer is said next to them, and focus moves to the heading of the
+ * actions (`headingId`, ActionsSection), so the answer is on screen.
  */
 export function TransferActions({
   transfer,

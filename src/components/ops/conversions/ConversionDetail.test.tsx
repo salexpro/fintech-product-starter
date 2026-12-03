@@ -193,6 +193,27 @@ describe('ConversionDetail', () => {
       note: 'ISSUER_OUTAGE_OVER',
     })
     await waitFor(() => expect(pollButton()).toBeDisabled())
+    await waitFor(() =>
+      expect(
+        screen.getByRole('heading', { name: 'Poll it again' })
+      ).toHaveFocus()
+    )
+  })
+
+  it('puts the actions right after the facts, and the records after them', () => {
+    renderDetail(stuck)
+    expect(
+      screen.getAllByRole('heading', { level: 2 }).map((h) => h.textContent)
+    ).toEqual([
+      'The conversion',
+      'The issuer',
+      'Customer',
+      'Poll it again',
+      'Timeline',
+      'Postings',
+      'Outbox events',
+      'Audit trail',
+    ])
   })
 
   it('asks the person to look again when their copy was old and it is still stuck', async () => {

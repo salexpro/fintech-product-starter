@@ -346,6 +346,20 @@ describe('KycDetail: what a reviewer reads', () => {
 })
 
 describe('KycDetail: actions the gate does not allow', () => {
+  it('puts the actions right after the facts, and the records after them', () => {
+    renderDetail(waiting)
+    expect(
+      screen.getAllByRole('heading', { level: 2 }).map((h) => h.textContent)
+    ).toEqual([
+      'What the provider found',
+      'The answers',
+      'Applicant',
+      'Decision',
+      'Timeline',
+      'Audit trail',
+    ])
+  })
+
   it('offers both to a reviewer on an application in review', () => {
     renderDetail(waiting)
     expect(approveButton()).toBeEnabled()
@@ -405,7 +419,7 @@ describe('KycDetail: a decision that goes through', () => {
     expect(sent()).toEqual([DECISION])
     await waitFor(() => expect(approveButton()).toBeDisabled())
     await waitFor(() =>
-      expect(screen.getByRole('heading', { level: 1 })).toHaveFocus()
+      expect(screen.getByRole('heading', { name: 'Decision' })).toHaveFocus()
     )
     // The home counts it no more
     expect(homeIsStale(client)).toBe(true)

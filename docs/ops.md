@@ -228,8 +228,8 @@ the answers into buttons:
   customer's record keeps an own-record rule as its last, which a route
   never reaches.
 
-- **A detail page** reads in one order: the facts, the timeline, the
-  postings, the outbox events, the audit trail, then the actions, each
+- **A detail page** reads in one order: the facts, the actions, the
+  timeline, the postings, the outbox events, then the audit trail, each
   part it has. The postings go only to a role that reads the ledger,
   the events only to one that reads the outbox, and the audit trail
   only to one that reads the audit log. The others see one line that
@@ -241,7 +241,11 @@ the answers into buttons:
 - **An action** is a button of `OpsActions`, disabled with the gate's
   sentence when the server would refuse it. A note comes from a fixed
   list. A stale copy loads the record again and says what changed, that
-  the latest version is shown, and what is left to do.
+  the latest version is shown, and what is left to do. The actions sit
+  in an `ActionsSection` (`src/components/ops/ActionsSection.tsx`):
+  when an answer closes the button that had focus, focus moves to its
+  heading, so the answer said next to the buttons is on screen, on a
+  phone too.
 
 ## Adding a screen
 
@@ -282,7 +286,8 @@ Each area of the console adds its screens the same way.
 6. **List.** `DataTable` from the UI kit, with the row's link in its
    first cell. It turns each row into a card on a phone.
 7. **Actions.** A gate in `src/domain`, its answers in the record, and
-   `OpsActions` on the screen.
+   `OpsActions` on the screen, in an `ActionsSection` right after the
+   facts, with its heading as `focusOnClose`.
 8. **Page and nav.** Add the page under `src/app/(ops)/ops`, and its
    link to `src/components/ops/ops-nav.ts`, behind the screen's read
    permission.

@@ -18,6 +18,7 @@ import {
   Timeline,
   Typography,
 } from '@acme/ui'
+import { ActionsSection } from '~components/ops/ActionsSection'
 import { AuditTrail } from '~components/ops/AuditTrail'
 import { transferReasonLabel } from '~domain/transfers/ops-gate'
 import { amountDisplayOf, formatTime } from '~components/ops/holds/holds-query'
@@ -266,14 +267,7 @@ function TransferView({ transfer }: { transfer: OpsTransfer }) {
     <div className="flex flex-col gap-6">
       <div className="flex flex-col gap-2">
         <div className="flex flex-wrap items-center gap-3">
-          {/* Takes focus after a resolve closes the buttons */}
-          <Typography
-            variant="h2"
-            as="h1"
-            id={headingId}
-            tabIndex={-1}
-            className="rounded-control outline-none focus-visible:ring-2 focus-visible:ring-ring"
-          >
+          <Typography variant="h2" as="h1">
             {KIND_LABELS[transfer.kind]} of {amountOf(transfer)}
           </Typography>
           <StatusPill status={pill.status} label={pill.label} />
@@ -306,9 +300,6 @@ function TransferView({ transfer }: { transfer: OpsTransfer }) {
         <Section title="The provider">
           <Provider transfer={transfer} />
         </Section>
-        <Section title="Timeline">
-          <Timeline steps={transfer.timeline} />
-        </Section>
         {transfer.holdId && (
           <Section title="Screening hold">
             <Hold transfer={transfer} />
@@ -316,6 +307,13 @@ function TransferView({ transfer }: { transfer: OpsTransfer }) {
         )}
       </div>
 
+      <ActionsSection title="Resolve" headingId={headingId}>
+        <TransferActions transfer={transfer} headingId={headingId} />
+      </ActionsSection>
+
+      <Section title="Timeline">
+        <Timeline steps={transfer.timeline} />
+      </Section>
       <Section title="Postings">
         <TransferPostings postings={transfer.postings} />
       </Section>
@@ -323,10 +321,6 @@ function TransferView({ transfer }: { transfer: OpsTransfer }) {
         <TransferEvents events={transfer.events} />
       </Section>
       <AuditTrail trail={transfer.auditTrail} />
-
-      <Section title="Resolve">
-        <TransferActions transfer={transfer} headingId={headingId} />
-      </Section>
     </div>
   )
 }

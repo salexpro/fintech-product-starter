@@ -23,6 +23,7 @@ import {
   Section,
   STUCK_LABELS,
 } from '~components/ops/orders/record-parts'
+import { ActionsSection } from '~components/ops/ActionsSection'
 import { AuditTrail } from '~components/ops/AuditTrail'
 import { errorMessage, isApiError } from '~lib/api/errors'
 import { showsLoadError } from '~lib/api/polling'
@@ -69,14 +70,7 @@ function ConversionView({ conversion }: { conversion: OpsConversion }) {
     <div className="flex flex-col gap-6">
       <div className="flex flex-col gap-2">
         <div className="flex flex-wrap items-center gap-3">
-          {/* Takes focus when an answer closes the action */}
-          <Typography
-            variant="h2"
-            as="h1"
-            id={headingId}
-            tabIndex={-1}
-            className="rounded-control outline-none focus-visible:ring-2 focus-visible:ring-ring"
-          >
+          <Typography variant="h2" as="h1">
             {DIRECTION_LABELS[conversion.direction]},{' '}
             <AmountDisplay
               value={conversion.usdAmount}
@@ -193,11 +187,17 @@ function ConversionView({ conversion }: { conversion: OpsConversion }) {
             Their conversions
           </Link>
         </Section>
+      </div>
 
-        <Section title="Timeline">
-          <Timeline steps={conversion.timeline} />
-        </Section>
+      <ActionsSection title="Poll it again" headingId={headingId}>
+        <ConversionActions conversion={conversion} headingId={headingId} />
+      </ActionsSection>
 
+      <Section title="Timeline">
+        <Timeline steps={conversion.timeline} />
+      </Section>
+
+      <div className="grid grid-cols-1 gap-6 md:grid-cols-2">
         <Section title="Postings">
           <PostingsList postings={conversion.postings} />
         </Section>
@@ -208,10 +208,6 @@ function ConversionView({ conversion }: { conversion: OpsConversion }) {
       </div>
 
       <AuditTrail trail={conversion.auditTrail} />
-
-      <Section title="Poll it again">
-        <ConversionActions conversion={conversion} headingId={headingId} />
-      </Section>
     </div>
   )
 }

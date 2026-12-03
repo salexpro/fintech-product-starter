@@ -50,8 +50,9 @@ function movedOnMessage(state: KycApplicationDetail['application']['state']) {
  * person is told, is OpsActions.
  *
  * Deciding moves no money, so neither asks for a fresh code. When an
- * answer closes the button that had focus, focus moves to the
- * application's heading (`headingId`, with tabIndex={-1}).
+ * answer closes the button that had focus, focus moves to the heading
+ * of the decision (`headingId`, ActionsSection), so the answer said
+ * next to the buttons is on screen.
  */
 export function KycActions({
   detail,
