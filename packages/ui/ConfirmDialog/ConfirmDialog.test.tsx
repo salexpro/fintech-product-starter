@@ -130,3 +130,28 @@ describe('ConfirmDialog: a second press', () => {
     expect(onConfirm).toHaveBeenCalledTimes(2)
   })
 })
+
+describe('ConfirmDialog: the message of a failure', () => {
+  it('stops showing a failure once its message is null, and falls back to its own words for none', async () => {
+    const user = userEvent.setup()
+    const onConfirm = async () => {
+      throw new Error('No')
+    }
+    const { rerender } = render(
+      <Page onConfirm={onConfirm} errorMessage="Choose why." />
+    )
+    await user.click(opener())
+    await user.click(await screen.findByRole('button', { name: 'Remove' }))
+    expect(await screen.findByRole('alert')).toHaveTextContent('Choose why.')
+
+    // The caller's message no longer applies: nothing is said
+    rerender(<Page onConfirm={onConfirm} errorMessage={null} />)
+    expect(screen.queryByRole('alert')).toBeNull()
+
+    // No message from the caller at all: the dialog's own words
+    rerender(<Page onConfirm={onConfirm} />)
+    expect(screen.getByRole('alert')).toHaveTextContent(
+      'That did not go through. Try again.'
+    )
+  })
+})

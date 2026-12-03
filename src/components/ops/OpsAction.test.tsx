@@ -336,6 +336,48 @@ describe('OpsAction: the note', () => {
     expect(fail).not.toHaveBeenCalled()
   })
 
+  it('takes the message away once a note is chosen, and says nothing went wrong', async () => {
+    const { fail } = setup()
+    const dialog = await failWith(null)
+    await within(dialog).findByText('Choose what the bank said.')
+
+    await userEvent.click(
+      within(dialog).getByRole('combobox', { name: /What the bank said/ })
+    )
+    await userEvent.click(
+      await screen.findByRole('option', { name: 'The bank sent it back' })
+    )
+
+    // Nothing was sent, so nothing "did not go through"
+    expect(within(dialog).queryByRole('alert')).toBeNull()
+    expect(
+      within(dialog).queryByText('That did not go through. Try again.')
+    ).toBeNull()
+    expect(fail).not.toHaveBeenCalled()
+  })
+
+  it('shows what the server said for a write that fails after a message was taken away', async () => {
+    const fail = vi.fn(async () => {
+      throw problem(500, 'INTERNAL_ERROR', 'Something went wrong on our side.')
+    })
+    setup({ fail })
+    const dialog = await failWith(null)
+    await within(dialog).findByText('Choose what the bank said.')
+    await userEvent.click(
+      within(dialog).getByRole('combobox', { name: /What the bank said/ })
+    )
+    await userEvent.click(
+      await screen.findByRole('option', { name: 'The bank sent it back' })
+    )
+
+    await userEvent.click(within(dialog).getByRole('button', { name: 'Fail' }))
+
+    expect(
+      await within(dialog).findByText('Something went wrong on our side.')
+    ).toBeVisible()
+    expect(fail).toHaveBeenCalledTimes(1)
+  })
+
   it('sends the note chosen from the list, with the version', async () => {
     const { fail } = setup()
     await failWith('The bank sent it back')

@@ -364,7 +364,10 @@ function OpsActionControl({
   const [verifying, setVerifying] = useState(false)
   const [confirming, setConfirming] = useState(false)
   const [chosen, setChosen] = useState('')
-  const [dialogError, setDialogError] = useState<string | undefined>()
+  // What the dialog says about its last failed press. Undefined leaves
+  // it to the dialog's own words; null says nothing, once the message
+  // no longer applies.
+  const [dialogError, setDialogError] = useState<string | null | undefined>()
   // The confirm in flight, so a second click waits for its answer and
   // the dialog closes only once the server has answered
   const confirmInFlight = useRef<Promise<void> | undefined>(undefined)
@@ -456,6 +459,8 @@ function OpsActionControl({
     if (!confirming) return confirmInFlight.current ?? Promise.resolve()
     confirmInFlight.current ??= group
       .guard(async () => {
+        // A new press: whatever it fails with is said, not kept quiet
+        setDialogError(undefined)
         if (note && !note.options.some(({ value }) => value === chosen)) {
           setDialogError(note.missing)
           throw new Error('No note')
@@ -540,7 +545,10 @@ function OpsActionControl({
               <Select
                 value={chosen}
                 onValueChange={(value) => {
-                  setDialogError(undefined)
+                  // The message was about the last press. Null takes it
+                  // away; undefined would show the dialog's own "did
+                  // not go through", though nothing was sent.
+                  setDialogError(null)
                   setChosen(value)
                 }}
               >
