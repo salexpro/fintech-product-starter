@@ -80,7 +80,9 @@ known and not closed. To report a problem, see
 - **In the demo, anyone is anyone.** A visitor becomes a demo person
   with one click, on purpose. The route takes a person's key and never a
   credential, gives a real session, is limited per address, and answers
-  404 outside demo mode. [The demo page](demo.md#the-demo-page)
+  404 outside demo mode. A visitor can also start as a new customer of
+  their own, within a cap per address and a cap per day.
+  [The demo page](demo.md#the-demo-page)
 
 ## Tampering
 
@@ -245,8 +247,9 @@ known and not closed. To report a problem, see
 
 - **A flood of requests.** Every route that needs a session has a rate
   limit per caller and operation, counted in Postgres so every instance
-  shares it, and a public one counts per address. In demo mode a budget
-  of writes per address and per user sits on top.
+  shares it, and a public one counts per address. In demo mode the
+  amounts of deposits, withdrawals, orders and conversions are capped,
+  and a budget of writes per address and per user sits on top.
   [`rate-limit.ts`](../src/server/http/rate-limit.ts),
   [guard rails](demo.md#guard-rails)
 - **A large body.** A request body over 64 KiB is refused before it is

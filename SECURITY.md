@@ -43,8 +43,8 @@ The demo runs in demo mode on purpose:
 - The five demo people sign in with public credentials, and their
   authenticator codes are shown on the page. Anyone can act as a
   customer, as a reviewer or as an admin. That is what the demo is for.
-- Every visitor shares the same data, and the whole database is emptied
-  and built again every night.
+- Every visitor shares the same data. Every night the demo's data is
+  emptied and built again, and everyone is signed out.
 
 So signing in as a demo person, acting as staff in the demo, or seeing
 another visitor's actions there is not a vulnerability. A way out of
