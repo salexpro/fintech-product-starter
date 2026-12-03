@@ -1,6 +1,16 @@
 import 'server-only'
 
-import { and, asc, count, eq, inArray, lte, or, sql } from 'drizzle-orm'
+import {
+  and,
+  asc,
+  count,
+  eq,
+  inArray,
+  lte,
+  or,
+  sql,
+  type SQL,
+} from 'drizzle-orm'
 
 import { TRANSFER_REASONS } from '~domain/transfers/reasons'
 import { statusDueEvent } from '~domain/transfers/events'
@@ -141,32 +151,34 @@ export const transferStatusSweeper: Sweeper = {
  *   (`STATUS_UNREADABLE`): the watch goes on, and a person looks at why.
  * - every parked transfer. Background work stopped on purpose, and a
  *   person decides (the runbook has the query and the script).
+ *
+ * As a condition for the WHERE of a query on `transfers`, which the
+ * console's home counts with too (src/server/ops/overview.ts).
  */
-export async function stuckTransfers(db: Executor): Promise<number> {
+export function stuckTransfer(): SQL {
   const deadEvent = sql`exists (
     select 1 from ${outboxEvents}
      where ${outboxEvents.aggregateType} = ${TRANSFER_AGGREGATE}
        and ${outboxEvents.aggregateId} = ${transfers.id}::text
        and ${outboxEvents.status} = 'dead'
   )`
+  return or(
+    and(inArray(transfers.state, [...IN_FLIGHT_STATES, 'held']), deadEvent),
+    and(eq(transfers.state, 'settled'), eq(transfers.rail, 'bank'), deadEvent),
+    and(
+      eq(transfers.state, 'settled'),
+      eq(transfers.failureReason, TRANSFER_REASONS.status_unreadable)
+    ),
+    eq(transfers.state, 'parked')
+  )!
+}
+
+/** The transfers a person has to look at (stuckTransfer), counted. */
+export async function stuckTransfers(db: Executor): Promise<number> {
   const [row] = await db
     .select({ stuck: count() })
     .from(transfers)
-    .where(
-      or(
-        and(inArray(transfers.state, [...IN_FLIGHT_STATES, 'held']), deadEvent),
-        and(
-          eq(transfers.state, 'settled'),
-          eq(transfers.rail, 'bank'),
-          deadEvent
-        ),
-        and(
-          eq(transfers.state, 'settled'),
-          eq(transfers.failureReason, TRANSFER_REASONS.status_unreadable)
-        ),
-        eq(transfers.state, 'parked')
-      )
-    )
+    .where(stuckTransfer())
   return row.stuck
 }
 

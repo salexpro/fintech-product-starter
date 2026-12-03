@@ -212,13 +212,15 @@ beforeAll(async () => {
     .where(eq(screeningHolds.id, decided.id))
 
   // Transfers: one parked deposit of the member of staff, two of
-  // someone else, and one under way behind a dead event
+  // someone else, and one of each under way behind a dead event
   await deposit(ownCustomer.id, 'parked', ownParked)
   const payer = await createTestCustomer(t)
   await deposit(payer.id, 'parked', oldestParked)
   await deposit(payer.id, 'parked', hoursAgo(3))
   const behind = await deposit(payer.id, 'pending', hoursAgo(4))
   await deadEvent(TRANSFER_AGGREGATE, behind.id)
+  const ownBehind = await deposit(ownCustomer.id, 'pending', hoursAgo(5))
+  await deadEvent(TRANSFER_AGGREGATE, ownBehind.id)
 
   // One more dead event, of a record no sweeper counts
   await deadEvent('test_record', crypto.randomUUID())
@@ -287,9 +289,9 @@ describe('GET /api/ops/v1/overview: what each count says', () => {
     expect(riley.transfers).toEqual({
       parked: 3,
       oldestParkedAt: ownParked.toISOString(),
-      stuck: 4,
-      otherStuck: 1,
+      otherStuck: 2,
     })
+    expect(riley.outbox).toEqual({ dead: 3 })
     expect(riley.orders).toEqual({ stuck: 2 })
     expect(riley.conversions).toEqual({ stuck: 2 })
 
@@ -302,14 +304,15 @@ describe('GET /api/ops/v1/overview: what each count says', () => {
       oldestAt: oldestReview.toISOString(),
     })
     expect(own.holds).toEqual({ open: 2, oldestAt: oldestHoldAt })
-    // What the sweeper counts stays the sweeper's: every parked transfer
-    // and the one behind a dead event, whoever's money it is
+    // Neither their parked deposit nor the one behind a dead event, and
+    // no number from which their own could be worked out
     expect(own.transfers).toEqual({
       parked: 2,
       oldestParkedAt: oldestParked.toISOString(),
-      stuck: 4,
       otherStuck: 1,
     })
+    // Nor the dead event of their own deposit
+    expect(own.outbox).toEqual({ dead: 2 })
     // As the lists of stuck orders and conversions show them to them
     expect(own.orders).toEqual({ stuck: 1 })
     expect(own.orders?.stuck).toBe(
@@ -326,17 +329,17 @@ describe('GET /api/ops/v1/overview: what each count says', () => {
     const run = (sweeper: typeof orderSweeper) =>
       sweeper.run(t.db, { now: clock, budgetMs: 5_000 })
 
-    // Parked, and every transfer the status sweeper calls stuck
+    // Parked, and the other transfers the status sweeper calls stuck:
+    // together, every one it counts
     expect(overview.transfers).toEqual({
       parked: 3,
       oldestParkedAt: ownParked.toISOString(),
-      stuck: 4,
-      otherStuck: 1,
+      otherStuck: 2,
     })
-    expect(overview.transfers?.stuck).toBe(await stuckTransfers(t.db))
-    expect(overview.transfers?.stuck).toBe(
-      (await run(transferStatusSweeper)).stuck
-    )
+    const transfersStuck =
+      overview.transfers!.parked + overview.transfers!.otherStuck
+    expect(transfersStuck).toBe(await stuckTransfers(t.db))
+    expect(transfersStuck).toBe((await run(transferStatusSweeper)).stuck)
 
     expect(overview.orders).toEqual({ stuck: 2 })
     expect(overview.orders?.stuck).toBe(await countStuckOrders(t.db, clock))
@@ -350,7 +353,7 @@ describe('GET /api/ops/v1/overview: what each count says', () => {
       (await run(conversionSweeper)).stuck
     )
 
-    expect(overview.outbox).toEqual({ dead: 2 })
+    expect(overview.outbox).toEqual({ dead: 3 })
   })
 
   it('says whether the emergency stop is on', async () => {
