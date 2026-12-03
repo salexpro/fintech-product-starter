@@ -451,6 +451,9 @@ function OpsActionControl({
   }
 
   const onConfirm = () => {
+    // A press on a dialog that is closing, after its confirm went
+    // through: the decision was made and sent once
+    if (!confirming) return confirmInFlight.current ?? Promise.resolve()
     confirmInFlight.current ??= group
       .guard(async () => {
         if (note && !note.options.some(({ value }) => value === chosen)) {

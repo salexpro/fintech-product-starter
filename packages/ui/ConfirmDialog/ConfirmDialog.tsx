@@ -27,7 +27,9 @@ export interface ConfirmDialogProps {
   /**
    * Runs on confirm. While its promise is pending the button shows a
    * spinner and the dialog cannot close. It closes once the promise
-   * resolves; if it rejects, the dialog stays open with an error.
+   * resolves; if it rejects, the dialog stays open with an error. Once
+   * it has resolved, the button stays disabled until the dialog opens
+   * again, so a press while it closes runs nothing a second time.
    */
   onConfirm: () => void | Promise<void>
   errorMessage?: ReactNode
@@ -59,6 +61,15 @@ export function ConfirmDialog({
 }: ConfirmDialogProps) {
   const [pending, setPending] = useState(false)
   const [failed, setFailed] = useState(false)
+  // A confirm that went through. The dialog takes a moment to go, and
+  // its button must not run the action again meanwhile.
+  const [done, setDone] = useState(false)
+  const [wasOpen, setWasOpen] = useState(open)
+  if (open !== wasOpen) {
+    setWasOpen(open)
+    // Opened again: a new decision
+    if (open) setDone(false)
+  }
 
   const changeOpen = (next: boolean) => {
     if (pending) return
@@ -67,11 +78,13 @@ export function ConfirmDialog({
   }
 
   const confirm = async () => {
+    if (pending || done) return
     setPending(true)
     setFailed(false)
     try {
       await onConfirm()
       setPending(false)
+      setDone(true)
       onOpenChange(false)
     } catch {
       setPending(false)
@@ -112,6 +125,7 @@ export function ConfirmDialog({
           <Button
             variant={tone === 'danger' ? 'danger' : 'primary'}
             loading={pending}
+            disabled={done}
             onClick={confirm}
           >
             {confirmLabel}
