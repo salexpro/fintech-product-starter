@@ -1,5 +1,11 @@
 import { spawnSync } from 'node:child_process'
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
+import {
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  rmSync,
+  writeFileSync,
+} from 'node:fs'
 import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
@@ -9,6 +15,7 @@ import {
   anchorsOf,
   checkProse,
   githubSlug,
+  HYPE_WORDS,
   maskCode,
   proseFiles,
 } from './check-prose.mjs'
@@ -17,6 +24,7 @@ import {
 // planted on known lines, and against clean ones.
 
 const SCRIPT = fileURLToPath(new URL('./check-prose.mjs', import.meta.url))
+const REPO = fileURLToPath(new URL('..', import.meta.url))
 
 // Written out, so this file holds no dash that the check would read as
 // prose if it were ever pointed at it
@@ -337,5 +345,18 @@ describe('the script', () => {
     const result = run()
     expect(result.status).toBe(0)
     expect(result.stdout).toContain('1 file(s) read, nothing to fix')
+  })
+})
+
+describe('CONTRIBUTING.md', () => {
+  it('lists the same hype words the check uses', () => {
+    const text = readFileSync(join(REPO, 'CONTRIBUTING.md'), 'utf8')
+    const section = text.slice(text.indexOf('<!-- hype-words -->'))
+    const listed = [
+      ...section
+        .slice(0, section.indexOf('<!-- /hype-words -->'))
+        .matchAll(/`([^`]+)`/g),
+    ].map((match) => match[1])
+    expect(listed).toEqual(HYPE_WORDS)
   })
 })
