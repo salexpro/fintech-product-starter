@@ -1288,6 +1288,7 @@ describe('reading one order', () => {
           type: 'order.poll',
           payload: { orderId: order.id },
           attempt: 1,
+          requeues: 0,
           createdAt: clock,
         })
       )
@@ -1314,6 +1315,7 @@ describe('a step run again under another event', () => {
     type,
     payload: { orderId },
     attempt: 1,
+    requeues: 0,
     createdAt: clock,
   })
 

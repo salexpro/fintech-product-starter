@@ -437,6 +437,7 @@ const toEvent = (row: ClaimedRow): OutboxEvent => ({
   type: row.type,
   payload: row.payload,
   attempt: row.attempts,
+  requeues: row.requeues,
   createdAt: row.createdAt,
 })
 
