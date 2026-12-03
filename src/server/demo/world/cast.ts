@@ -1,11 +1,13 @@
 import 'server-only'
 
+import { priceBand } from '~domain/market/walk'
+import type { InstrumentSymbol } from '~domain/money/assets'
 import type { OnboardingAnswers } from '~domain/onboarding/answers'
 
 /**
  * Who and what the demo world holds, as data: the made-up customers
  * that give every ops queue its work, and the amounts of Jordan Lee's
- * history. The stories that use them are in jordan.ts and queues.ts.
+ * history. The stories that use them are in build.ts.
  *
  * Everyone here is made up. The customers below are not personas:
  * they have no password and no authenticator, so nobody can sign in
@@ -118,11 +120,19 @@ export const JORDAN_STORY = {
   settledDeposits: [1_200_00n, 800_00n],
   /** A deposit the bank sent back before it settled. */
   returnedDeposit: 250_13n,
-  /** Bought at the market, filled. */
-  marketBuy: { symbol: 'ACME', quantity: 2n * SHARE },
-  /** Bought with a limit at the top of the price band, filled. */
-  limitBuy: { symbol: 'ORBT', quantity: 10n * SHARE },
-  /** A limit below every price the market reaches: open until it expires. */
+  /**
+   * Bought with a limit at the top of the price band (fillingLimit),
+   * filled. A market order could be rejected when a long mock delay
+   * lets the price leave its buffer; a limit at the top never is.
+   */
+  filledBuys: [
+    { symbol: 'ACME', quantity: 2n * SHARE },
+    { symbol: 'ORBT', quantity: 10n * SHARE },
+  ],
+  /**
+   * A limit below the price band (neverFillingLimit): open until it
+   * expires, a day after it was placed.
+   */
   openBuy: { symbol: 'NOVA', quantity: 4n * SHARE },
   /** Dollars converted to ACUSD, confirmed. */
   mint: 200_00n,
@@ -144,3 +154,18 @@ export const QUEUE_STORIES = {
   },
   ines: { deposit: 700_00n, withdrawal: 320_00n },
 } as const
+
+/**
+ * A buy limit at the top of the price band. Every price the simulated
+ * market reaches is at or below it, so the mock broker fills it in the
+ * first moment it acts, whatever the delay.
+ */
+export const fillingLimit = (symbol: InstrumentSymbol): bigint =>
+  priceBand(symbol).high
+
+/**
+ * A buy limit just below the price band. No price the simulated market
+ * reaches meets it, so the order stays open until it expires.
+ */
+export const neverFillingLimit = (symbol: InstrumentSymbol): bigint =>
+  priceBand(symbol).low - 1n

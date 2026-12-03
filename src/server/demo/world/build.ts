@@ -2,7 +2,6 @@ import 'server-only'
 
 import { CONVERSION_POLLING_MAX_AGE_MS } from '~domain/conversions/conversion'
 import { personaByKey } from '~domain/demo/personas'
-import { priceBand } from '~domain/market/walk'
 import { ORDER_POLLING_MAX_AGE_MS } from '~domain/orders/limits'
 import { TRANSFER_EVENTS } from '~domain/transfers/events'
 import { TRANSFER_AGGREGATE } from '~domain/transfers/transfer'
@@ -29,8 +28,10 @@ import {
   withdraw,
 } from './acts'
 import {
+  fillingLimit,
   JORDAN_STORY,
   KOFI_WALLET,
+  neverFillingLimit,
   NOOR_ANSWERS,
   QUEUE_STORIES,
   WORLD_CUSTOMERS,
@@ -212,7 +213,7 @@ async function longAgo(world: World, people: People) {
   await buy(world, people.elena, {
     symbol: elena.stuckBuy.symbol,
     quantity: elena.stuckBuy.quantity,
-    limitPrice: priceBand(elena.stuckBuy.symbol).low - 1n,
+    limitPrice: neverFillingLimit(elena.stuckBuy.symbol),
   })
   const held = await withdraw(world, people.ines, ines.withdrawal, SAVINGS)
   await markEventDead(world, TRANSFER_AGGREGATE, held.id, screeningDown())
@@ -262,14 +263,15 @@ async function recent(world: World, people: People, kofiWallet: string) {
   // back, and the check has sent Noor Haddad to a reviewer. Jordan
   // spends; the others move money for the queues.
   await nextRound(world)
-  await buy(world, jordan, story.marketBuy)
-  await buy(world, jordan, {
-    ...story.limitBuy,
-    limitPrice: priceBand(story.limitBuy.symbol).high,
-  })
+  for (const order of story.filledBuys) {
+    await buy(world, jordan, {
+      ...order,
+      limitPrice: fillingLimit(order.symbol),
+    })
+  }
   await buy(world, jordan, {
     ...story.openBuy,
-    limitPrice: priceBand(story.openBuy.symbol).low - 1n,
+    limitPrice: neverFillingLimit(story.openBuy.symbol),
   })
   await mint(world, jordan, story.mint)
   await withdraw(world, jordan, story.settledWithdrawal, SAVINGS)

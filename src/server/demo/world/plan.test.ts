@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest'
 
 import { CONVERSION_POLLING_MAX_AGE_MS } from '~domain/conversions/conversion'
 import { PERSONAS } from '~domain/demo/personas'
+import { simulatedPrice } from '~domain/market/walk'
 import { ORDER_POLLING_MAX_AGE_MS } from '~domain/orders/limits'
 import { checkAddress } from '~domain/transfers/destinations'
 import { brokerOutcomes } from '~server/providers/broker/outcomes'
@@ -15,8 +16,10 @@ import {
 
 import { worldTimeline } from './build'
 import {
+  fillingLimit,
   JORDAN_STORY,
   KOFI_WALLET,
+  neverFillingLimit,
   QUEUE_STORIES,
   WORLD_CUSTOMERS,
 } from './cast'
@@ -24,8 +27,9 @@ import { EXPECTED_STATES, WORLD_CUSTOMER_USER_IDS } from './check'
 import { WorldClock, worldStepMs } from './drive'
 
 // The plan of the demo world, without a database: when its stretches
-// happen, and which of its amounts take a rare path at a mock provider.
-// src/server/demo/reset.integration.test.ts builds it.
+// happen, which of its amounts end in a mock provider's magic digits,
+// and which limit prices fill. src/server/demo/reset.integration.test.ts
+// builds it and checks what comes out.
 
 const now = new Date('2026-12-03T04:00:00.000Z')
 
@@ -37,7 +41,7 @@ describe('the world clock', () => {
     expect(() => clock.moveTo(now)).toThrow('only moves forward')
   })
 
-  it('waits long enough per round for every mock and for a late return', () => {
+  it('waits a round of the mock delay and 5 seconds, and never less than 35 seconds', () => {
     expect(worldStepMs(20)).toBe(35_000)
     expect(worldStepMs(0)).toBe(35_000)
     expect(worldStepMs(60)).toBe(65_000)
@@ -46,7 +50,7 @@ describe('the world clock', () => {
 
 describe('worldTimeline', () => {
   it.each([0, 20, 600, 3600])(
-    'puts every stretch in its place, with a mock delay of %i seconds',
+    'ends before now, keeps the stretches in order, and leaves the stuck records past their polling age, with a mock delay of %i seconds',
     (settle) => {
       const step = worldStepMs(settle)
       const { longAgo, dayAgo, recent } = worldTimeline(now, step)
@@ -71,7 +75,7 @@ describe('the amounts of the world', () => {
   const review = (amount: bigint, scale: number) =>
     screeningMagicAmountsFor(scale).outcomeOf(amount)
 
-  it('take the rare paths the stories need at the mock providers', () => {
+  it('end in the magic digits the stories need at the mock providers', () => {
     expect(rails(JORDAN_STORY.returnedDeposit)).toBe('returned')
     expect(rails(JORDAN_STORY.parkedWithdrawal)).toBe('down')
     expect(rails(QUEUE_STORIES.priya.lateReturnedDeposit)).toBe('returned_late')
@@ -79,7 +83,7 @@ describe('the amounts of the world', () => {
     expect(custodyOutcomes.outcomeOf(QUEUE_STORIES.kofi.send)).toBe('down')
   })
 
-  it('take the normal path everywhere else', () => {
+  it('end in no magic digits anywhere else', () => {
     const dollars = [
       ...JORDAN_STORY.settledDeposits,
       JORDAN_STORY.settledWithdrawal,
@@ -102,14 +106,13 @@ describe('the amounts of the world', () => {
       expect(issuerOutcomes.outcomeOf(cents)).toBeNull()
     }
     for (const { quantity } of [
-      JORDAN_STORY.marketBuy,
-      JORDAN_STORY.limitBuy,
+      ...JORDAN_STORY.filledBuys,
       JORDAN_STORY.openBuy,
       QUEUE_STORIES.elena.stuckBuy,
     ]) {
       expect(brokerOutcomes.outcomeOf(quantity)).toBeNull()
     }
-    // Screening clears the payouts that are meant to reach the bank
+    // Nor do the payouts the provider is down for, at screening
     expect(review(JORDAN_STORY.parkedWithdrawal, 2)).toBeNull()
     expect(review(QUEUE_STORIES.kofi.send, 6)).toBeNull()
   })
@@ -122,6 +125,34 @@ describe('the amounts of the world', () => {
         reference: KOFI_WALLET.address,
       })
     ).toBeNull()
+  })
+})
+
+describe('the limit prices of the world', () => {
+  // Prices are a function of the symbol and a bucket of five seconds.
+  // Every one of a long stretch of buckets is checked
+  const buckets = Array.from({ length: 50_000 }, (_, index) => index * 37)
+
+  it.each(['ACME', 'ORBT', 'NOVA'] as const)(
+    'fill a buy at the top of the band at every price %s reaches, and never one below it',
+    (symbol) => {
+      const top = fillingLimit(symbol)
+      const below = neverFillingLimit(symbol)
+      for (const bucket of buckets) {
+        const price = simulatedPrice(symbol, bucket)
+        expect(price <= top).toBe(true)
+        expect(price > below).toBe(true)
+      }
+    }
+  )
+
+  it('are what the stories use', () => {
+    expect(JORDAN_STORY.filledBuys.map((order) => order.symbol)).toEqual([
+      'ACME',
+      'ORBT',
+    ])
+    expect(JORDAN_STORY.openBuy.symbol).toBe('NOVA')
+    expect(QUEUE_STORIES.elena.stuckBuy.symbol).toBe('NOVA')
   })
 })
 
