@@ -27,11 +27,14 @@ export const metadata = getMeta({ path: '/ops', noIndex: true })
 export default async function OpsLayout({ children }: { children: ReactNode }) {
   const access = await getPageAccess()
   if (access.status === 'signed_out') redirectToSignIn('/ops')
-  if (access.status !== 'ready') return <AreaNotice kind={access.status} />
+  if (access.status !== 'ready') {
+    return <AreaNotice kind={access.status} standalone />
+  }
   if (!access.permissions.includes('ops:console:access')) {
     return (
       <AreaNotice
         kind="forbidden"
+        standalone
         action={
           <Button asChild variant="outline">
             <Link href="/app">Go to your account</Link>

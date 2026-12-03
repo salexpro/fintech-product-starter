@@ -31,23 +31,39 @@ const notices = {
 /**
  * A calm page for an area that cannot be shown: not set up, not
  * reachable, or not for this person. It replaces the area, so nothing
- * behind it renders.
+ * behind it renders, and its title is the page's heading.
  */
 export function AreaNotice({
   kind,
   action,
+  standalone = false,
 }: {
   kind: keyof typeof notices
   /** Replaces the link back to the home page. */
   action?: ReactNode
+  /**
+   * True where the notice stands in for a whole area's layout. It is
+   * then the page's main landmark. A page inside a layout leaves it
+   * out, because the layout has a main landmark already, and a page
+   * has only one.
+   */
+  standalone?: boolean
 }) {
   const notice = notices[kind]
+  const Container = standalone ? 'main' : 'div'
   return (
-    <main id="main" className="grid min-h-dvh place-items-center px-4">
+    <Container
+      id={standalone ? 'main' : undefined}
+      className="grid min-h-dvh place-items-center px-4"
+    >
       <EmptyState
         role={kind === 'unavailable' ? 'alert' : undefined}
         icon={notice.icon}
-        title={notice.title}
+        title={
+          <span role="heading" aria-level={1}>
+            {notice.title}
+          </span>
+        }
         description={notice.description}
         action={
           action ?? (
@@ -57,6 +73,6 @@ export function AreaNotice({
           )
         }
       />
-    </main>
+    </Container>
   )
 }
