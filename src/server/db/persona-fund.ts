@@ -1,5 +1,6 @@
 import 'server-only'
 
+import { PERSONAS, type Persona } from '~domain/demo/personas'
 import type { Journal } from '~domain/ledger/journal'
 import {
   acusdFor,
@@ -15,7 +16,6 @@ import { customerOfUser, type Customer } from '~server/customers/customers'
 import { post } from '~server/ledger/post'
 
 import { withTx, type Db } from './client'
-import { PERSONAS, type Persona } from './seed'
 
 /**
  * Gives a demo persona a settled balance, so a flow can be tried by

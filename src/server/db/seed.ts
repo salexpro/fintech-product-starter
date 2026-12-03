@@ -2,13 +2,14 @@ import 'server-only'
 
 import { and, eq, sql } from 'drizzle-orm'
 
-import type { Role } from '~domain/authz/roles'
+import { PERSONAS, type Persona } from '~domain/demo/personas'
 import { ASSETS, INSTRUMENTS } from '~domain/money/assets'
 import { OUTBOX_PAUSED_SWITCH } from '~domain/outbox/events'
 import type { UserProvisioner } from '~server/auth/adapter'
 import { setRoles } from '~server/authz/roles'
 import { verifyCustomer } from '~server/customers/changes'
 import { customerOfUser } from '~server/customers/customers'
+import { PERSONA_PASSWORD, personaTotpSecret } from '~server/demo/credentials'
 import { ensurePlatformAccounts } from '~server/ledger/accounts'
 import { WATCHED_COUNTERPARTIES } from '~server/providers/screening/mock'
 import { addDestination } from '~server/transfers/destinations'
@@ -79,96 +80,11 @@ export async function seedReferenceData(db: Executor) {
 }
 
 /**
- * The people of the demo. All five are made up, and so are their
- * credentials: one public password, and authenticator secrets anyone
- * can work out from this file. They exist so that every role can be
- * tried on a laptop. Never seed them into a database that holds real
- * accounts.
- */
-export interface Persona {
-  /** Short name, for `pnpm persona:code <key>`. */
-  key: string
-  id: string
-  name: string
-  email: string
-  roles: readonly Role[]
-  /** Whether the persona starts with an authenticator app set up. */
-  authenticator: boolean
-  /**
-   * Whether the persona starts with their identity verified. Only a
-   * customer can be: staff have no customer record to verify.
-   */
-  verified: boolean
-  about: string
-}
-
-export const PERSONAS: readonly Persona[] = [
-  {
-    key: 'jordan',
-    id: 'persona_jordan_lee',
-    name: 'Jordan Lee',
-    email: 'jordan.lee@example.org',
-    roles: ['customer'],
-    authenticator: true,
-    verified: true,
-    about:
-      'A customer with a verified identity and an authenticator app, who can move money',
-  },
-  {
-    key: 'sam',
-    id: 'persona_sam_patel',
-    name: 'Sam Patel',
-    email: 'sam.patel@example.org',
-    roles: ['customer'],
-    authenticator: false,
-    verified: false,
-    about:
-      'A new customer who has not verified their identity or set up a second factor',
-  },
-  {
-    key: 'riley',
-    id: 'persona_riley_chen',
-    name: 'Riley Chen',
-    email: 'riley.chen@example.org',
-    roles: ['ops_reviewer'],
-    authenticator: true,
-    verified: false,
-    about: 'Ops staff who review',
-  },
-  {
-    key: 'morgan',
-    id: 'persona_morgan_diaz',
-    name: 'Morgan Diaz',
-    email: 'morgan.diaz@example.org',
-    roles: ['ops_admin'],
-    authenticator: true,
-    verified: false,
-    about: 'Ops staff who can also change roles',
-  },
-  {
-    key: 'avery',
-    id: 'persona_avery_kim',
-    name: 'Avery Kim',
-    email: 'avery.kim@example.org',
-    roles: ['auditor'],
-    authenticator: true,
-    verified: false,
-    about: 'An auditor with read-only access',
-  },
-]
-
-/** The password of every persona. Public on purpose. */
-export const PERSONA_PASSWORD = 'demo-demo-demo-demo'
-
-/** The authenticator secret of a persona. Public on purpose. */
-export function personaTotpSecret(persona: Pick<Persona, 'key'>): string {
-  return `demo-authenticator-${persona.key}`
-}
-
-/**
- * Creates the personas with their roles, or puts existing ones back in
- * line. Safe to run again: the same input gives the same users, and a
- * run that finds everything in place writes nothing new.
+ * Creates the demo personas (src/domain/demo/personas.ts) with their
+ * roles and their public credentials (src/server/demo/credentials.ts),
+ * or puts existing ones back in line. Safe to run again: the same
+ * input gives the same users, and a run that finds everything in place
+ * writes nothing new.
  *
  * A persona that starts without an authenticator keeps whatever second
  * factor it has, so trying the enrolment by hand survives a re-seed.

@@ -8,16 +8,16 @@
 // for a demo deployment and nothing else.
 import '../load-env'
 
+import { PERSONAS } from '~domain/demo/personas'
 import { getUserProvisioner } from '~server/auth'
 import { closeDb, getDb } from '~server/db/client'
 import {
-  PERSONA_PASSWORD,
   PERSONA_ADDRESSES,
-  PERSONAS,
   seedPersonaAddresses,
   seedPersonas,
   seedReferenceData,
 } from '~server/db/seed'
+import { PERSONA_PASSWORD } from '~server/demo/credentials'
 import { serverEnv } from '~server/env'
 
 async function main() {

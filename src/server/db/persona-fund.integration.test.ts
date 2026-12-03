@@ -1,6 +1,7 @@
 import { eq, like } from 'drizzle-orm'
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 
+import { PERSONAS } from '~domain/demo/personas'
 import { customerAccountCode } from '~domain/ledger/accounts'
 import { provisionUser } from '~server/auth/better-auth/provision'
 import { customerOfUser } from '~server/customers/customers'
@@ -16,7 +17,7 @@ import {
   type FundPersonaInput,
 } from './persona-fund'
 import { ledgerJournals } from './schema'
-import { PERSONAS, seedPersonas } from './seed'
+import { seedPersonas } from './seed'
 
 let t: TestDb
 /** A database with the reference data and no personas. */
