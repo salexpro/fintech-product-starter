@@ -15,6 +15,7 @@ import { findFundingSource } from '~domain/transfers/funding-sources'
 import {
   exitOptionsOf,
   parkReasonCopy,
+  providerMayHaveOf,
   TRANSFER_RESOLVE_NOTE_LABELS,
   transferActionGate,
   transferReasonLabel,
@@ -315,7 +316,7 @@ const shortText = (value: unknown, length = 120) =>
  * (`providerMayHave`), or null when the park did not say. The resolve
  * request asks it as the detail page does, under the transfer's lock.
  */
-export async function providerMayHaveOf(
+export async function parkProviderMayHave(
   tx: Tx,
   transfer: Transfer
 ): Promise<boolean | null> {
@@ -345,10 +346,13 @@ function parkOf(
     label: copy.label,
     meaning: copy.meaning,
     at: transfer.parkedAt?.toISOString() ?? null,
-    providerMayHave:
+    // What the park recorded, or what its facts show (providerMayHaveOf)
+    providerMayHave: providerMayHaveOf(
+      transfer,
       typeof detail.providerMayHave === 'boolean'
         ? detail.providerMayHave
-        : null,
+        : null
+    ),
     attempts: numberOrNull(detail.attempts),
     checks: numberOrNull(detail.checks),
     because: shortText(detail.because),

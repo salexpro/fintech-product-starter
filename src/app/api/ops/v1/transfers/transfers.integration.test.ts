@@ -1301,6 +1301,51 @@ describe('POST /api/ops/v1/transfers/{transferId}/resolve', () => {
     await expectLedgerHealthy()
   })
 
+  it('treats a payout parked when its tries ran out, before parks said so, as one the provider may have', async () => {
+    const admin = await person(['ops_admin'])
+    const owner = (await createTestCustomer(t)).id
+    await fundTestCustomer(t, owner, 100_00n)
+    const created = await newWithdrawal(owner)
+    await moveWith(created.id, (tx, row) =>
+      moveTransfer(tx, row, { to: 'submitting' })
+    )
+    // As the retry lane wrote it before it recorded providerMayHave
+    const transfer = await park(
+      created.id,
+      TRANSFER_REASONS.provider_retries_exhausted,
+      {
+        code: 'PROVIDER_UNAVAILABLE',
+        message: 'Upstream said no',
+        attempts: 33,
+      }
+    )
+    const body = (await (
+      await detail(admin, transfer.id)
+    ).json()) as OpsTransfer
+    expect(body.park?.providerMayHave).toBe(true)
+    expect(body.actions.settled).toEqual({ allowed: true })
+
+    await verify(admin)
+    const before = await footprintOf(transfer.id)
+    const refused = await resolve(admin, transfer, {
+      to: 'failed',
+      note: 'DUPLICATE',
+    })
+    expect(refused.status).toBe(409)
+    expect((await problemOf(refused)).code).toBe(
+      'TRANSFER_PROVIDER_NOT_CONFIRMED'
+    )
+    expect(await footprintOf(transfer.id)).toEqual(before)
+
+    await verify(admin)
+    const failed = await resolve(admin, transfer, {
+      to: 'failed',
+      note: 'CONFIRMED_WITH_PROVIDER',
+    })
+    expect(failed.status).toBe(200)
+    await expectLedgerHealthy()
+  })
+
   it('refuses a note that does not fit the way out, and a body that is not valid', async () => {
     const admin = await person(['ops_admin'])
     const transfer = await withdrawalParkedAt('submitting')

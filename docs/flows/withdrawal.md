@@ -249,8 +249,10 @@ The ops console helps with both. On a withdrawal that can go back to
 by the same check the payout makes, and warns that carrying on parks it
 again if not. When the park says the provider may have the payout, the
 page says so, with the key to ask under, before anyone fails it. The
-server adds no rule of its own for either: the payout handler asks again
-before it calls the provider.
+payout handler asks again whether the customer can be paid before it
+calls the provider. The server fails a payout the provider may have
+only with the note "Confirmed with the provider", and never settles one
+that did not reach it ([ops.md](../ops.md#resolving-a-parked-transfer)).
 
 ## Trying it
 

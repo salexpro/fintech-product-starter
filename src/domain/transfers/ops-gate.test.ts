@@ -12,6 +12,7 @@ import {
   noteFitsEffect,
   parkReasonCopy,
   noteFitsPark,
+  providerMayHaveOf,
   RESOLVE_NOTES_BY_EFFECT,
   resolveNotesFor,
   TRANSFER_EXITS,
@@ -414,7 +415,7 @@ describe('a payout the provider never received', () => {
     [TRANSFER_REASONS.customer_not_payable, false],
     [TRANSFER_REASONS.provider_retries_exhausted, false],
   ] as const)(
-    'cannot be marked settled when parked with %s and the provider may have it: %s',
+    'cannot be marked settled when parked with %s and providerMayHave %s',
     (reason, providerMayHave) => {
       const gate = transferActionGate(payout(reason, providerMayHave))
       expect(gate.settled).toEqual({
@@ -433,7 +434,7 @@ describe('a payout the provider never received', () => {
     [TRANSFER_REASONS.provider_retries_exhausted, true],
     [TRANSFER_REASONS.provider_retries_exhausted, null],
   ] as const)(
-    'can be marked settled when parked with %s and the provider may have it: %s',
+    'can be marked settled when parked with %s and providerMayHave %s',
     (reason, providerMayHave) => {
       expect(
         transferActionGate(payout(reason, providerMayHave)).settled
@@ -496,7 +497,7 @@ describe('failing a payout the provider may have taken', () => {
     }
   })
 
-  it('changes nothing when the provider cannot have it, or for another way out', () => {
+  it('changes nothing when the park says the provider cannot have it or says nothing, or for another way out', () => {
     for (const providerMayHave of [false, null]) {
       expect(resolveNotesFor('fail', { providerMayHave })).toEqual(
         RESOLVE_NOTES_BY_EFFECT.fail
@@ -508,5 +509,89 @@ describe('failing a payout the provider may have taken', () => {
         RESOLVE_NOTES_BY_EFFECT[effect]
       )
     }
+  })
+})
+
+describe('whether the provider may have a parked transfer', () => {
+  const parked = (
+    kind: TransferKind,
+    parkedFrom: TransferState,
+    failureReason: string
+  ) => ({ kind, parkedFrom, failureReason })
+
+  it('is what the park recorded, when it recorded it', () => {
+    for (const recorded of [true, false]) {
+      expect(
+        providerMayHaveOf(
+          parked(
+            'withdrawal',
+            'submitting',
+            TRANSFER_REASONS.provider_retries_exhausted
+          ),
+          recorded
+        )
+      ).toBe(recorded)
+      expect(
+        providerMayHaveOf(
+          parked(
+            'withdrawal',
+            'submitting',
+            TRANSFER_REASONS.customer_not_payable
+          ),
+          recorded
+        )
+      ).toBe(recorded)
+    }
+  })
+
+  it('is true for a payout parked after its tries ran out, also from a park that did not say', () => {
+    // The payout's own tries, or the status checks of one the provider has
+    for (const parkedFrom of ['submitting', 'submitted'] as const) {
+      expect(
+        providerMayHaveOf(
+          parked(
+            'withdrawal',
+            parkedFrom,
+            TRANSFER_REASONS.provider_retries_exhausted
+          ),
+          null
+        ),
+        parkedFrom
+      ).toBe(true)
+    }
+  })
+
+  it('is unknown for any other park that did not say', () => {
+    for (const [kind, parkedFrom, reason] of [
+      ['withdrawal', 'submitting', TRANSFER_REASONS.customer_not_payable],
+      ['withdrawal', 'created', TRANSFER_REASONS.provider_retries_exhausted],
+      ['deposit', 'created', TRANSFER_REASONS.provider_retries_exhausted],
+      ['deposit', 'submitted', TRANSFER_REASONS.provider_retries_exhausted],
+    ] as const) {
+      expect(
+        providerMayHaveOf(parked(kind, parkedFrom, reason), null),
+        `${kind} ${parkedFrom} ${reason}`
+      ).toBeNull()
+    }
+  })
+
+  it('makes the gate and the notes treat an old park of a payout as one the provider may have', () => {
+    const input: TransferGateInput = {
+      transfer: {
+        kind: 'withdrawal',
+        state: 'parked',
+        parkedFrom: 'submitting',
+        failureReason: TRANSFER_REASONS.provider_retries_exhausted,
+      },
+      providerMayHave: null,
+      permissions: permissionsFor(['ops_admin']),
+      actorId: ACTOR,
+      customerUserId: CUSTOMER,
+    }
+    expect(transferActionGate(input).settled).toEqual({ allowed: true })
+    const providerMayHave = providerMayHaveOf(input.transfer, null)
+    expect(resolveNotesFor('fail', { providerMayHave })).toEqual([
+      'CONFIRMED_WITH_PROVIDER',
+    ])
   })
 })

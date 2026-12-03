@@ -125,6 +125,33 @@ export interface TransferGateInput {
 }
 
 /**
+ * Whether the provider may have a parked transfer: what its park
+ * recorded (`providerMayHave`), and for a park that did not say, what
+ * its facts show. A payout parked because its tries ran out, at the
+ * payout (`submitting`) or at a status check of one the provider took
+ * (`submitted`), may be with the provider: the retry lane records it
+ * now, and parks written before it did say nothing. Null when neither
+ * the park nor its facts say. The detail page, the gate on the screen
+ * and the resolve request all read it through here.
+ */
+export function providerMayHaveOf(
+  transfer: {
+    kind: TransferKind
+    parkedFrom: TransferState | null
+    failureReason?: string | null
+  },
+  recorded: boolean | null
+): boolean | null {
+  if (recorded !== null) return recorded
+  return transfer.kind === 'withdrawal' &&
+    (transfer.parkedFrom === 'submitting' ||
+      transfer.parkedFrom === 'submitted') &&
+    transfer.failureReason === TRANSFER_REASONS.provider_retries_exhausted
+    ? true
+    : null
+}
+
+/**
  * Whether a parked payout never reached the provider: parked on its way
  * there (`submitting`), with a park that says the provider cannot have
  * it, or parked because the customer could not be paid before any try
@@ -138,9 +165,13 @@ export function neverHandedOver(
   if (transfer.kind !== 'withdrawal' || transfer.parkedFrom !== 'submitting') {
     return false
   }
-  if (input.providerMayHave === false) return true
+  const providerMayHave = providerMayHaveOf(
+    transfer,
+    input.providerMayHave ?? null
+  )
+  if (providerMayHave === false) return true
   return (
-    (input.providerMayHave ?? null) === null &&
+    providerMayHave === null &&
     transfer.failureReason === TRANSFER_REASONS.customer_not_payable
   )
 }
