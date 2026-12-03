@@ -1,5 +1,6 @@
 import { Card } from '@acme/ui'
 import { DestinationsCard } from '~components/transfers/DestinationsCard'
+import { DEMO_DESTINATION_LABELS } from '~domain/demo/limits'
 import {
   DemoMoneyNote,
   NoCustomerAccount,
@@ -7,6 +8,7 @@ import {
 } from '~components/transfers/TransferPageParts'
 import { WithdrawForm } from '~components/transfers/WithdrawForm'
 import { getMeta } from '~lib/metadata'
+import { demoMode } from '~server/demo/mode'
 import { getPageAccess } from '~server/pages/access'
 import { getPageCustomer } from '~server/pages/customer'
 
@@ -33,7 +35,10 @@ export default async function WithdrawPage() {
             <WithdrawForm />
             <DemoMoneyNote sendsToAddresses />
           </Card>
-          <DestinationsCard />
+          {/* The demo's people are shared: a name is chosen, not typed */}
+          <DestinationsCard
+            labelChoices={demoMode() ? DEMO_DESTINATION_LABELS : null}
+          />
         </>
       ) : (
         <NoCustomerAccount />

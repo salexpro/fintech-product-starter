@@ -15,6 +15,11 @@ import {
   Field,
   Input,
   firstInvalidField,
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
   Skeleton,
   StepUpButton,
   useAnnounce,
@@ -130,8 +135,16 @@ function DestinationRow({
  * same capability as a withdrawal, since an address is only of use for
  * one: a customer who may not withdraw sees the reason, and is not sent
  * into the prompt for a request the server would refuse.
+ *
+ * With `labelChoices`, the name is picked from that list instead of
+ * typed. The demo does this: its people are shared by every visitor,
+ * and a name one of them typed would be shown to the next.
  */
-function AddDestination() {
+function AddDestination({
+  labelChoices,
+}: {
+  labelChoices: readonly string[] | null
+}) {
   const queryClient = useQueryClient()
   const me = useMe()
   const [keys] = useState(() =>
@@ -166,7 +179,9 @@ function AddDestination() {
       setAddress('')
       announce(`${destination.label} was added to your addresses.`)
       // Ready for another, from the first field
-      focusAfter(() => formRef.current?.querySelector<HTMLElement>('input'))
+      focusAfter(() =>
+        formRef.current?.querySelector<HTMLElement>('input, [role="combobox"]')
+      )
       await queryClient.invalidateQueries({
         queryKey: destinationsQueryOptions.queryKey,
       })
@@ -206,16 +221,38 @@ function AddDestination() {
                 ) : undefined
               }
             >
-              <Input
-                value={label}
-                onChange={(event) => {
-                  setLabel(event.target.value)
-                  if (form.status === 'idle') form.reset()
-                }}
-                placeholder="My wallet"
-                maxLength={40}
-                disabled={busy}
-              />
+              {labelChoices ? (
+                <Select
+                  value={label}
+                  onValueChange={(value) => {
+                    setLabel(value)
+                    if (form.status === 'idle') form.reset()
+                  }}
+                  disabled={busy}
+                >
+                  <SelectTrigger>
+                    <SelectValue placeholder="Choose a name" />
+                  </SelectTrigger>
+                  <SelectContent>
+                    {labelChoices.map((choice) => (
+                      <SelectItem key={choice} value={choice}>
+                        {choice}
+                      </SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
+              ) : (
+                <Input
+                  value={label}
+                  onChange={(event) => {
+                    setLabel(event.target.value)
+                    if (form.status === 'idle') form.reset()
+                  }}
+                  placeholder="My wallet"
+                  maxLength={40}
+                  disabled={busy}
+                />
+              )}
             </Field>
             <Field
               label="Address"
@@ -264,8 +301,15 @@ function AddDestination() {
  * The addresses a customer can send ACUSD to, on the withdraw page.
  * Adding one asks for a code first. A new one waits out its cool-off
  * before money can go to it, and the list says until when.
+ *
+ * `labelChoices` makes the name of a new address a choice from a list
+ * (see AddDestination). Leave it out to let the customer type one.
  */
-export function DestinationsCard() {
+export function DestinationsCard({
+  labelChoices = null,
+}: {
+  labelChoices?: readonly string[] | null
+} = {}) {
   const destinations = useQuery(destinationsQueryOptions)
   const list = destinations.data?.destinations ?? []
   const headingId = useId()
@@ -338,7 +382,7 @@ export function DestinationsCard() {
           ))}
         </ul>
       </ContentState>
-      <AddDestination />
+      <AddDestination labelChoices={labelChoices} />
     </Card>
   )
 }
