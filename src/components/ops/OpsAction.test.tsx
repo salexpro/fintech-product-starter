@@ -356,11 +356,16 @@ describe('OpsAction: the note', () => {
     expect(fail).not.toHaveBeenCalled()
   })
 
-  it('shows what the server said for a write that fails after a message was taken away', async () => {
+  it('says a press did not go through when it fails with no message of its own, after one was taken away', async () => {
+    // A stale copy whose reload fails too: the press ends with nothing
+    // to say for itself
     const fail = vi.fn(async () => {
-      throw problem(500, 'INTERNAL_ERROR', 'Something went wrong on our side.')
+      throw problem(409, 'STALE_RECORD', 'This changed since you loaded it.')
     })
-    setup({ fail })
+    const refetch = vi.fn(async () => {
+      throw new Error('The reload failed')
+    })
+    setup({ fail, refetch })
     const dialog = await failWith(null)
     await within(dialog).findByText('Choose what the bank said.')
     await userEvent.click(
@@ -372,9 +377,10 @@ describe('OpsAction: the note', () => {
 
     await userEvent.click(within(dialog).getByRole('button', { name: 'Fail' }))
 
-    expect(
-      await within(dialog).findByText('Something went wrong on our side.')
-    ).toBeVisible()
+    // Not kept quiet because the last message was taken away
+    expect(await within(dialog).findByRole('alert')).toHaveTextContent(
+      'That did not go through. Try again.'
+    )
     expect(fail).toHaveBeenCalledTimes(1)
   })
 
