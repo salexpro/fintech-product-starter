@@ -26,6 +26,10 @@ request that fails a step is answered there and goes no further.
 | 5. Step-up     | A grant for the route's scope must exist. A single-use one is spent       | 403 `STEP_UP_REQUIRED`  |
 | 6. The handler | Runs. Its answer is checked against the contract too                      | What the handler throws |
 
+A route of the ops console (under `/api/ops/`) also refuses, in step 1,
+a credential that is not a person's session, such as an API key from a
+later adapter: 403 `OPS_SESSION_REQUIRED`, whatever its roles.
+
 A route for a scheduler has another first step. It reads no session and
 checks the caller's bearer token against `CRON_SECRET`, in constant
 time. A deployment without the secret answers 503 `CRON_NOT_CONFIGURED`
