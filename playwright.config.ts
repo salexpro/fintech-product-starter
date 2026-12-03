@@ -63,12 +63,13 @@ export default defineConfig({
   webServer: remoteBaseUrl
     ? undefined
     : {
-        // E2E_BUILD=skip starts the last build again, for a quicker
-        // second run. It must have been made by this config.
+        // E2E_BUILD=skip starts the last build again: a quicker second
+        // run, or a CI shard handed the build of its own job. It must
+        // have been made by support/build.ts.
         command:
           process.env.E2E_BUILD === 'skip'
             ? `pnpm start --port ${port}`
-            : `pnpm build && pnpm start --port ${port}`,
+            : `pnpm exec tsx test/e2e/support/build.ts && pnpm start --port ${port}`,
         // A route that answers without the database, which the global
         // setup may still be building
         url: `${baseURL}/api/version`,
