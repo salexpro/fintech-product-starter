@@ -11,7 +11,9 @@
 //   the production database, and its code may never ship.
 //
 // It connects with DATABASE_URL_UNPOOLED, the direct connection string,
-// when one is given, and with DATABASE_URL otherwise. It never seeds.
+// when one is given, and with DATABASE_URL otherwise. Then it checks,
+// through DATABASE_URL, that the app's database has every migration. It
+// never seeds.
 //
 // Every migration has to work with the code before it and the code
 // after it (expand, then contract), because the new schema is in place
@@ -19,7 +21,8 @@
 // in place if this build fails after it. See docs/deploy.md.
 import { migrate } from 'drizzle-orm/node-postgres/migrator'
 import { drizzle } from 'drizzle-orm/node-postgres'
-import { realpathSync } from 'node:fs'
+import { readFileSync, realpathSync } from 'node:fs'
+import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { Client } from 'pg'
 
@@ -29,7 +32,14 @@ export type Connection = 'direct' | 'pooled'
 
 export type MigrationPlan =
   | { run: false; reason: string }
-  | { run: true; url: string; connection: Connection }
+  | {
+      run: true
+      /** Where the migrations go. */
+      url: string
+      connection: Connection
+      /** Where the app connects, checked once the migrations are in. */
+      appUrl: string
+    }
 
 export class DeployMigrationError extends Error {
   override name = 'DeployMigrationError'
@@ -52,6 +62,13 @@ export function planDeployMigration(
   }
   if (setting === 'off') {
     return { run: false, reason: 'MIGRATE_ON_DEPLOY is not on' }
+  }
+  // On the platform's own build the environment is always named. When
+  // it is not, something is wrong, and skipping would hide it.
+  if (env.VERCEL && !env.VERCEL_ENV) {
+    throw new DeployMigrationError(
+      'MIGRATE_ON_DEPLOY is on and this is a Vercel build, but VERCEL_ENV is not set. Turn on access to the system environment variables in the project settings.'
+    )
   }
   if (env.VERCEL_ENV !== 'production') {
     return {
@@ -77,14 +94,87 @@ export function planDeployMigration(
       `${name} must be a postgres:// connection string.`
     )
   }
-  return { run: true, url, connection }
+  if (!pooled) {
+    throw new DeployMigrationError(
+      'MIGRATE_ON_DEPLOY is on and DATABASE_URL is not set, so the app would reach no database. Set it as well.'
+    )
+  }
+  return { run: true, url, connection, appUrl: pooled }
 }
 
 /**
  * Any number that two builds agree on. Two production builds that run
  * at once take turns: the second finds nothing left to apply.
  */
-const MIGRATION_LOCK = 20_261_203
+export const MIGRATION_LOCK = 20_261_203
+
+interface Journal {
+  entries: { when: number; tag: string }[]
+}
+
+/** The newest migration in the repository, as drizzle-kit wrote it. */
+export function newestMigration(): { when: number; tag: string } {
+  const journal = JSON.parse(
+    readFileSync(join(migrationsFolder, 'meta', '_journal.json'), 'utf8')
+  ) as Journal
+  const newest = journal.entries.at(-1)
+  if (!newest) throw new DeployMigrationError('There are no migrations.')
+  return newest
+}
+
+/**
+ * Checks that the database the app connects to has every migration:
+ * that its newest applied one is the newest in the repository. Fails
+ * when DATABASE_URL_UNPOOLED and DATABASE_URL name two databases, which
+ * would leave the app on a schema the migrations never reached. A plain
+ * read, so it works through a pooler.
+ */
+export async function verifyAppDatabase(appUrl: string): Promise<void> {
+  const expected = newestMigration()
+  const client = new Client({
+    connectionString: appUrl,
+    application_name: 'acme-deploy-migrate',
+  })
+  await client.connect()
+  let newest: string | null = null
+  try {
+    const { rows } = await client.query<{ created_at: string }>(
+      'SELECT created_at::text AS created_at FROM drizzle.__drizzle_migrations ORDER BY created_at DESC LIMIT 1'
+    )
+    newest = rows[0]?.created_at ?? null
+  } catch (error) {
+    // No table: nothing was ever migrated there
+    if ((error as { code?: string }).code !== '42P01') throw error
+  } finally {
+    await client.end()
+  }
+  if (newest !== String(expected.when)) {
+    throw new DeployMigrationError(
+      `DATABASE_URL does not reach the database the migrations went to: its newest migration is not ${expected.tag}. Point DATABASE_URL and DATABASE_URL_UNPOOLED at the same database.`
+    )
+  }
+}
+
+/** Anything that looks like a connection string, in a message. */
+const CONNECTION_STRING = /postgres(?:ql)?:\/\/\S+/gi
+
+/**
+ * A failure as one line for the build log. The ORM wraps the database's
+ * error in `cause` and says only which query failed, so the cause's
+ * message and code are added. A connection string is never printed.
+ */
+export function describeFailure(error: unknown): string {
+  const scrub = (text: string) =>
+    text.replace(CONNECTION_STRING, '[connection string]')
+  if (!(error instanceof Error)) return scrub(String(error))
+  const first = scrub(error.message.split('\n')[0].trim())
+  const cause = error.cause
+  if (!(cause instanceof Error)) return first
+  const code = (cause as { code?: unknown }).code
+  return `${first}. The database said: ${scrub(cause.message)}${
+    typeof code === 'string' ? ` (${code})` : ''
+  }.`
+}
 
 /**
  * Applies every pending migration in one transaction, on one client.
@@ -114,10 +204,15 @@ export async function runDeployMigration(
   env: Record<string, string | undefined>,
   options: {
     apply?: (url: string, connection: Connection) => Promise<void>
+    verify?: (appUrl: string) => Promise<void>
     log?: (line: string) => void
   } = {}
 ): Promise<MigrationPlan> {
-  const { apply = applyMigrations, log = console.log } = options
+  const {
+    apply = applyMigrations,
+    verify = verifyAppDatabase,
+    log = console.log,
+  } = options
   const plan = planDeployMigration(env)
   if (!plan.run) {
     log(`deploy:migrate: nothing to do, ${plan.reason}.`)
@@ -130,6 +225,7 @@ export async function runDeployMigration(
   }
   log(`deploy:migrate: applying pending migrations (${plan.connection}).`)
   await apply(plan.url, plan.connection)
+  await verify(plan.appUrl)
   log('deploy:migrate: migrations are up to date.')
   return plan
 }
@@ -140,10 +236,8 @@ const runDirectly =
 
 if (runDirectly) {
   runDeployMigration(process.env).catch((error: unknown) => {
-    // The message names settings, never their values
-    console.error(
-      `deploy:migrate: ${error instanceof Error ? error.message : String(error)}`
-    )
+    // It names settings, never their values
+    console.error(`deploy:migrate: ${describeFailure(error)}`)
     process.exitCode = 1
   })
 }
