@@ -1,5 +1,6 @@
 import type { BrowserContext, Page } from '@playwright/test'
 
+import { fillSignIn } from '../support/personas'
 import { baseURL } from '../support/settings'
 import { expect, test } from '../support/test'
 
@@ -74,6 +75,97 @@ test('the landing page loads analytics, so the check below would see them', asyn
   const seen = recordRequests(page.context())
   await visit(page, ['/'])
   expect(seen.filter(isAnalytics).length).toBeGreaterThan(0)
+})
+
+/**
+ * A stand-in for the analytics script, which only the hosting platform
+ * serves. It does with a page what the real one does: sends a view for
+ * each one the app reports through window.va, those queued before it
+ * loaded included, and, unless its tag says not to, one more for every
+ * change of address.
+ */
+const ANALYTICS_STAND_IN = `(() => {
+  const script = document.currentScript
+  const view = (props) =>
+    fetch('/_vercel/insights/view', {
+      method: 'POST',
+      body: JSON.stringify({ ...props, href: location.href }),
+      keepalive: true,
+    })
+  const queued = window.vaq || []
+  window.va = (event, props) => {
+    if (event === 'pageview') view(props)
+  }
+  for (const [event, props] of queued) window.va(event, props)
+  if (script && script.dataset.disableAutoTrack === '1') return
+  for (const method of ['pushState', 'replaceState']) {
+    const original = history[method]
+    history[method] = function (...args) {
+      const result = original.apply(this, args)
+      view({ path: location.pathname })
+      return result
+    }
+  }
+  view({ path: location.pathname })
+})()`
+
+test('going from the landing page into the app within one page load takes no analytics along', async ({
+  page,
+}) => {
+  // Each request, with the address the window showed when it went out
+  const sent: { url: URL; on: string }[] = []
+  let fullLoads = 0
+  page.on('request', (request) => {
+    if (request.isNavigationRequest()) fullLoads += 1
+    sent.push({ url: new URL(request.url()), on: new URL(page.url()).pathname })
+  })
+  await page.route('**/_vercel/insights/script.js', (route) =>
+    route.fulfill({ contentType: 'text/javascript', body: ANALYTICS_STAND_IN })
+  )
+  await page.route('**/_vercel/insights/view', (route) =>
+    route.fulfill({ status: 204 })
+  )
+
+  await test.step('the landing page counts a view', async () => {
+    await page.goto('/')
+    await expect(page.getByRole('heading', { level: 1 })).toBeVisible()
+    await expect
+      .poll(() =>
+        sent.some(
+          ({ url, on }) =>
+            url.pathname === '/_vercel/insights/view' && on === '/'
+        )
+      )
+      .toBe(true)
+  })
+  const loadsOfTheLanding = fullLoads
+
+  await test.step('Jordan goes on to sign in and into the app, with no full load', async () => {
+    // The landing page has no link to sign-in yet, so the app's router
+    // takes the step a link would
+    await page.evaluate(() =>
+      (
+        window as unknown as { next: { router: { push(href: string): void } } }
+      ).next.router.push('/sign-in')
+    )
+    await expect(page).toHaveURL(/\/sign-in$/)
+    await fillSignIn(page, 'jordan')
+    await expect(page).toHaveURL(/\/app$/)
+    await page
+      .getByRole('navigation', { name: 'Main' })
+      .getByRole('link', { name: 'Transfers' })
+      .click()
+    await expect(page).toHaveURL(/\/app\/transfers$/)
+    await page.waitForLoadState('networkidle')
+    expect(fullLoads).toBe(loadsOfTheLanding)
+  })
+
+  await test.step('no analytics went out once the address left the landing page', async () => {
+    const leaked = sent
+      .filter(({ url, on }) => on !== '/' && isAnalytics(url))
+      .map(({ url, on }) => `${url.pathname} on ${on}`)
+    expect(leaked).toEqual([])
+  })
 })
 
 test('the customer pages ask no other host for anything, and load no analytics', async ({
