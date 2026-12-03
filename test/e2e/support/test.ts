@@ -26,7 +26,7 @@ interface Fixtures {
    * secret, as the scheduled workflow runs it in production.
    */
   tick: () => Promise<void>
-  /** Starts each spec file from the seeded demo database. */
+  /** Starts each spec file from the seeded database. */
   freshDatabase: void
 }
 

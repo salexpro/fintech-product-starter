@@ -18,8 +18,8 @@ import {
  *   pnpm test:smoke   the smoke tests, which change nothing
  *
  * The app under test is `next build` and `next start`, with a database
- * of its own (test/e2e/support/database.ts) and the settings of the
- * public demo (test/e2e/support/settings.ts). With E2E_BASE_URL set,
+ * of its own (test/e2e/support/database.ts), the mock providers and
+ * demo mode off (test/e2e/support/settings.ts). With E2E_BASE_URL set,
  * nothing is built or started, and the tests go to that address.
  *
  * One worker: every spec file starts by putting the one database back

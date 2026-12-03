@@ -132,7 +132,7 @@ jobs:
   e2e:
     name: End-to-end tests (${{ matrix.shard }}/3)
     # A browser walks through the journeys against a production build,
-    # with a Postgres of its own and the settings of the public demo
+    # with a Postgres of its own and the mock providers
     # (playwright.config.ts). The spec files are split into shards, each
     # with its own database and server.
     needs: build

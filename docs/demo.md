@@ -110,8 +110,11 @@ Lane C fills this in.
 ## End-to-end tests
 
 A browser walks through the app as the personas, against a production
-build that runs as the demo does: demo mode on, every provider a mock,
-sign-up off. The tests are in `test/e2e`, run by Playwright in
+build that runs as a product would: every provider a mock, sign-up
+off, and demo mode off. The demo's caps and write budgets belong to
+the demo, and the journeys test the product. Every amount they move
+stays under those caps all the same. The smoke tests are the ones that
+know about the demo. The tests are in `test/e2e`, run by Playwright in
 Chromium, and set up in `playwright.config.ts`.
 
 ```bash
@@ -182,14 +185,16 @@ production.
 ### How they stay independent and steady
 
 - **A fresh database for each spec file.** The global setup builds a
-  template once per run, the way the demo database is built:
-  `pnpm db:migrate`, then `pnpm demo:seed`, about two seconds. Before
-  the first test of each file, the app's database is dropped and copied
+  template once per run, the way a local database is built:
+  `pnpm db:migrate`, then `pnpm db:seed` outside production, which adds
+  the reference data and the five personas with no balances, about two
+  seconds. It is not the demo world of `pnpm demo:seed`. Before the
+  first test of each file, the app's database is dropped and copied
   from the template, which takes about a tenth of a second. The app
   keeps running and reconnects. So the files share one database and
-  one server, and run one at a time (one worker). The demo world that
-  `pnpm demo:seed` writes is in every copy, and the journeys compare
-  balances before and after rather than assume a starting amount.
+  one server, and run one at a time (one worker). A journey that needs
+  money deposits it first, and compares balances before and after
+  rather than assume a starting amount.
 - **Signing in** goes through the real form, with the persona's public
   password and the code its authenticator app would show, worked out
   as `pnpm persona:code` does. A persona signs in once per file and

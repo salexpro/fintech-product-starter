@@ -7,12 +7,13 @@ import { appEnv, databaseUrl } from './settings'
  * The database of the app under test, and the template each spec file
  * starts from.
  *
- * The global setup builds the template once per run, the way the demo
- * database is built: `pnpm db:migrate`, then `pnpm demo:seed`. Before
- * the first test of each spec file, the app's database is dropped and
- * made again as a copy of the template (resetDatabase). Postgres copies
- * a database file by file, so a reset takes a fraction of a second,
- * where migrating and seeding again would take several.
+ * The global setup builds the template once per run, the way a local
+ * database is built: `pnpm db:migrate`, then `pnpm db:seed`, which adds
+ * the reference data and the five personas with no balances. Before the
+ * first test of each spec file, the app's database is dropped and made
+ * again as a copy of the template (resetDatabase). Postgres copies a
+ * database file by file, so a reset takes a fraction of a second, where
+ * migrating and seeding again would take several.
  */
 
 function urlFor(database: string): string {
@@ -42,26 +43,32 @@ async function withAdmin(work: (client: Client) => Promise<void>) {
   }
 }
 
+/**
+ * Runs a database script as a developer would, outside production: that
+ * is where `pnpm db:seed` adds the personas. What it prints stays here,
+ * since the seed prints the personas' password, and a failure shows
+ * the error alone.
+ */
 function run(script: string, database: string) {
   try {
     execFileSync('pnpm', ['--silent', script], {
-      env: { ...process.env, ...appEnv, DATABASE_URL: urlFor(database) },
+      env: {
+        ...process.env,
+        ...appEnv,
+        NODE_ENV: 'development',
+        DATABASE_URL: urlFor(database),
+      },
       stdio: 'pipe',
     })
   } catch (error) {
-    const { stdout = '', stderr = '' } = error as {
-      stdout?: Buffer
-      stderr?: Buffer
-    }
-    throw new Error(`pnpm ${script} failed:\n${stdout}${stderr}`, {
-      cause: error,
-    })
+    const { stderr = '' } = error as { stderr?: Buffer }
+    throw new Error(`pnpm ${script} failed:\n${stderr}`, { cause: error })
   }
 }
 
 /**
- * Builds the template, a migrated and seeded demo database, and gives
- * the app a copy of it.
+ * Builds the template, a migrated and seeded database, and gives the
+ * app a copy of it.
  */
 export async function prepareDatabase() {
   await withAdmin(async (admin) => {
@@ -69,7 +76,7 @@ export async function prepareDatabase() {
     await admin.query(`CREATE DATABASE "${template}"`)
   })
   run('db:migrate', template)
-  run('demo:seed', template)
+  run('db:seed', template)
   await resetDatabase()
 }
 

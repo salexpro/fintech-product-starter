@@ -7,7 +7,10 @@
  * touch the database that `pnpm dev` uses.
  */
 
-/** Set it to run the smoke tests against a deployment, such as the demo. */
+/**
+ * Set it to run the smoke tests against a deployment, such as the
+ * public demo.
+ */
 export const remoteBaseUrl = process.env.E2E_BASE_URL?.replace(/\/$/, '')
 
 /** The port of the production build the tests start. */
@@ -45,9 +48,12 @@ export const mockSettleSeconds = 3
  * value counts as unset (src/server/env.ts), and still keeps a .env
  * file from setting it.
  *
- * The app runs as the public demo does: demo mode, mock providers, no
- * sign-up. Analytics are on, so the tests can show that they load on
- * the marketing pages and nowhere else.
+ * The app runs as a product would, on the mock providers and with
+ * sign-up off, and with demo mode off: the demo's caps and write
+ * budgets are its own, and the journeys test the product. Every amount
+ * they move stays under those caps all the same. Analytics are on, so
+ * the tests can show that they load on the marketing pages and nowhere
+ * else.
  */
 export const appEnv: Record<string, string> = {
   DATABASE_URL: databaseUrl,
@@ -55,7 +61,7 @@ export const appEnv: Record<string, string> = {
   AUTH_SECRET: authSecret,
   CRON_SECRET: cronSecret,
   NEXT_PUBLIC_SITE_URL: baseURL,
-  DEMO_MODE: 'on',
+  DEMO_MODE: 'off',
   ANALYTICS_ENABLED: 'true',
   AUTH_PROVIDER: 'better-auth',
   AUTH_SIGN_UP_ENABLED: 'false',
