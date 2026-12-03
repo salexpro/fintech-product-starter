@@ -65,9 +65,10 @@ import { getRouteRuntime } from './runtime'
  *
  *   1. auth          a session, the caller's roles, the permission. Or,
  *                    for a cron route, the scheduler's secret
- *   2. rate limit    per caller and operation. In demo mode a write
- *                    also spends the demo's budget per address and
- *                    per person (src/server/demo/limits.ts)
+ *   2. rate limit    per caller and operation: per person, or per
+ *                    session in demo mode. In demo mode a write also
+ *                    spends the demo's budgets per address, session
+ *                    and person (src/server/demo/limits.ts)
  *   3. the request   path, query and body against the contract, and in
  *                    demo mode against the demo's caps
  *   4. replay        a finished request under the same key is answered
@@ -506,8 +507,13 @@ function buildRoute<Contract extends RouteContract>(
     if (contract.rateLimit) {
       // Every scheduler shares one count per operation. It comes after
       // the secret was checked, so a stranger cannot use it up.
+      // In the demo many visitors sign in as one persona, each with a
+      // session of their own: counted by session, one of them cannot
+      // use up a route for the others
       const caller = session
-        ? `user:${session.user.id}`
+        ? demo
+          ? `session:${session.id}`
+          : `user:${session.user.id}`
         : isCron
           ? 'cron'
           : `ip:${clientAddress(request.headers)}`
@@ -530,7 +536,7 @@ function buildRoute<Contract extends RouteContract>(
     if (demo && demoWrite) {
       await spendDemoWriteBudget(runtime.db, {
         headers: request.headers,
-        userId: session?.user.id ?? null,
+        session,
         now,
       })
     }

@@ -103,6 +103,20 @@ const publicWrite = defineRoute(
   })
 )(async () => ({ status: 200, body: { ok: true } }))
 
+// A write with a tight limit of its own
+const tight = defineRoute(
+  defineContract({
+    ...settings,
+    operationId: 'testDemoTight',
+    method: 'POST',
+    path: '/api/test/demo-tight',
+    summary: 'A write with a tight limit',
+    auth: 'session',
+    rateLimit: { limit: 3, windowSeconds: 60 },
+    request: { body: z.object({ note: z.string() }) },
+  })
+)(async () => ({ status: 200, body: { ok: true } }))
+
 const noParams: RouteContext = { params: Promise.resolve({}) }
 
 function signedIn() {
@@ -111,7 +125,7 @@ function signedIn() {
 }
 
 async function send(
-  route: typeof write | typeof read | typeof publicWrite,
+  route: typeof write | typeof read | typeof publicWrite | typeof tight,
   options: { headers?: Headers; address?: string | null; method?: string }
 ) {
   const headers = new Headers(options.headers)
@@ -205,31 +219,91 @@ describe('the write budget per address', () => {
   })
 })
 
-describe('the write budget per person', () => {
-  const { limit } = DEMO_WRITE_BUDGET.perUser
+describe('the write budget per visitor', () => {
+  const { limit } = DEMO_WRITE_BUDGET.perSession
 
-  it('takes the budget of writes from one person, from any address, and refuses the next', async () => {
+  it('is per session: two visitors as the same persona have budgets of their own', async () => {
     // One address each, and there are 256 in the block used below
-    expect(limit).toBeLessThan(256)
-    const { headers } = signedIn()
+    expect(limit).toBeLessThan(200)
+    const persona = memory.addUser()
+    const first = memory.signIn(persona.id).headers
+    const second = memory.signIn(persona.id).headers
     for (let i = 0; i < limit; i += 1) {
-      // A new address each time: only the person is the same
-      const sent = await send(write, { headers, address: `192.0.2.${i}` })
+      // A new address each time: only the session is the same
+      const sent = await send(write, {
+        headers: first,
+        address: `192.0.2.${i}`,
+      })
       expect(sent.status, `write ${i + 1}`).toBe(200)
     }
-    const refused = await send(write, { headers, address: '203.0.113.200' })
+    const refused = await send(write, {
+      headers: first,
+      address: '203.0.113.200',
+    })
+    expect(refused.status).toBe(429)
+    expect(refused.code).toBe(DEMO_LIMIT_CODES.session_rate_limited)
+
+    // The other visitor, signed in as the same persona, is not held back
+    expect(
+      (await send(write, { headers: second, address: '203.0.113.201' })).status
+    ).toBe(200)
+  })
+
+  it('keeps a far higher ceiling per persona, across every session, as a backstop', async () => {
+    const { limit: ceiling } = DEMO_WRITE_BUDGET.perPerson
+    expect(ceiling).toBeGreaterThanOrEqual(limit * 10)
+    const persona = memory.addUser()
+    // Spent by other sessions already: one short of the ceiling
+    await t.db.insert(rateLimitBuckets).values({
+      key: `demo:user:${persona.id}`,
+      count: ceiling - 1,
+      windowStart: clock,
+      expiresAt: new Date(clock.getTime() + 600_000),
+    })
+    const fresh = memory.signIn(persona.id).headers
+    expect(
+      (await send(write, { headers: fresh, address: '198.51.100.20' })).status
+    ).toBe(200)
+    const refused = await send(write, {
+      headers: fresh,
+      address: '198.51.100.21',
+    })
     expect(refused.status).toBe(429)
     expect(refused.code).toBe(DEMO_LIMIT_CODES.user_rate_limited)
+  })
+})
 
-    // Someone else, from the same address, is not held back
+describe("a route's own limit in demo mode", () => {
+  it('counts each session apart, so one visitor cannot use up a persona for the others', async () => {
+    const persona = memory.addUser()
+    const first = memory.signIn(persona.id).headers
+    const second = memory.signIn(persona.id).headers
+    for (let i = 0; i < 3; i += 1) {
+      expect(
+        (await send(tight, { headers: first, address: '203.0.113.30' })).status
+      ).toBe(200)
+    }
+    const refused = await send(tight, {
+      headers: first,
+      address: '203.0.113.30',
+    })
+    expect(refused.code).toBe('RATE_LIMITED')
     expect(
-      (
-        await send(write, {
-          headers: signedIn().headers,
-          address: '203.0.113.200',
-        })
-      ).status
+      (await send(tight, { headers: second, address: '203.0.113.31' })).status
     ).toBe(200)
+  })
+
+  it('counts by person, as before, with demo mode off', async () => {
+    demo.on = false
+    const persona = memory.addUser()
+    const first = memory.signIn(persona.id).headers
+    const second = memory.signIn(persona.id).headers
+    for (let i = 0; i < 3; i += 1) {
+      await send(tight, { headers: first, address: '203.0.113.32' })
+    }
+    expect(
+      (await send(tight, { headers: second, address: '203.0.113.33' })).code
+    ).toBe('RATE_LIMITED')
   })
 })
 
@@ -246,14 +320,16 @@ describe('what the budget counts', () => {
     expect(await demoBuckets()).toEqual([])
   })
 
-  it('counts each write once per address and once per person', async () => {
-    const { user, headers } = signedIn()
+  it('counts each write once per address, once per session and once per person', async () => {
+    const user = memory.addUser()
+    const { headers, session } = memory.signIn(user.id)
     await send(write, { headers, address: '203.0.113.10' })
     await send(write, { headers, address: '203.0.113.10' })
     expect(
       (await demoBuckets()).map((bucket) => [bucket.key, bucket.count])
     ).toEqual([
       ['demo:address:203.0.113.10', 2],
+      [`demo:session:${session.id}`, 2],
       [`demo:user:${user.id}`, 2],
     ])
   })

@@ -1446,6 +1446,7 @@ export interface components {
         | 'DEMO_CONVERSION_TOO_LARGE'
         | 'DEMO_LABEL_NOT_OFFERED'
         | 'DEMO_ADDRESS_RATE_LIMITED'
+        | 'DEMO_SESSION_RATE_LIMITED'
         | 'DEMO_USER_RATE_LIMITED'
       /** @description What went wrong, for a person to read. */
       detail?: string
@@ -3421,7 +3422,9 @@ export interface operations {
        *
        *     `DEMO_ADDRESS_RATE_LIMITED`: Demo mode only: this address has used the write budget of its window. `Retry-After` says when to try again.
        *
-       *     `DEMO_USER_RATE_LIMITED`: Demo mode only: this person has used the write budget of its window. `Retry-After` says when to try again.
+       *     `DEMO_SESSION_RATE_LIMITED`: Demo mode only: this session has used the write budget of its window. `Retry-After` says when to try again.
+       *
+       *     `DEMO_USER_RATE_LIMITED`: Demo mode only: everyone signed in as this person together has used the write budget of its window. `Retry-After` says when to try again.
        */
       429: {
         headers: {
@@ -3643,7 +3646,9 @@ export interface operations {
        *
        *     `DEMO_ADDRESS_RATE_LIMITED`: Demo mode only: this address has used the write budget of its window. `Retry-After` says when to try again.
        *
-       *     `DEMO_USER_RATE_LIMITED`: Demo mode only: this person has used the write budget of its window. `Retry-After` says when to try again.
+       *     `DEMO_SESSION_RATE_LIMITED`: Demo mode only: this session has used the write budget of its window. `Retry-After` says when to try again.
+       *
+       *     `DEMO_USER_RATE_LIMITED`: Demo mode only: everyone signed in as this person together has used the write budget of its window. `Retry-After` says when to try again.
        */
       429: {
         headers: {
@@ -3936,7 +3941,9 @@ export interface operations {
        *
        *     `DEMO_ADDRESS_RATE_LIMITED`: Demo mode only: this address has used the write budget of its window. `Retry-After` says when to try again.
        *
-       *     `DEMO_USER_RATE_LIMITED`: Demo mode only: this person has used the write budget of its window. `Retry-After` says when to try again.
+       *     `DEMO_SESSION_RATE_LIMITED`: Demo mode only: this session has used the write budget of its window. `Retry-After` says when to try again.
+       *
+       *     `DEMO_USER_RATE_LIMITED`: Demo mode only: everyone signed in as this person together has used the write budget of its window. `Retry-After` says when to try again.
        */
       429: {
         headers: {
@@ -4091,7 +4098,9 @@ export interface operations {
        *
        *     `DEMO_ADDRESS_RATE_LIMITED`: Demo mode only: this address has used the write budget of its window. `Retry-After` says when to try again.
        *
-       *     `DEMO_USER_RATE_LIMITED`: Demo mode only: this person has used the write budget of its window. `Retry-After` says when to try again.
+       *     `DEMO_SESSION_RATE_LIMITED`: Demo mode only: this session has used the write budget of its window. `Retry-After` says when to try again.
+       *
+       *     `DEMO_USER_RATE_LIMITED`: Demo mode only: everyone signed in as this person together has used the write budget of its window. `Retry-After` says when to try again.
        */
       429: {
         headers: {
@@ -4256,7 +4265,9 @@ export interface operations {
        *
        *     `DEMO_ADDRESS_RATE_LIMITED`: Demo mode only: this address has used the write budget of its window. `Retry-After` says when to try again.
        *
-       *     `DEMO_USER_RATE_LIMITED`: Demo mode only: this person has used the write budget of its window. `Retry-After` says when to try again.
+       *     `DEMO_SESSION_RATE_LIMITED`: Demo mode only: this session has used the write budget of its window. `Retry-After` says when to try again.
+       *
+       *     `DEMO_USER_RATE_LIMITED`: Demo mode only: everyone signed in as this person together has used the write budget of its window. `Retry-After` says when to try again.
        */
       429: {
         headers: {
@@ -4661,7 +4672,9 @@ export interface operations {
        *
        *     `DEMO_ADDRESS_RATE_LIMITED`: Demo mode only: this address has used the write budget of its window. `Retry-After` says when to try again.
        *
-       *     `DEMO_USER_RATE_LIMITED`: Demo mode only: this person has used the write budget of its window. `Retry-After` says when to try again.
+       *     `DEMO_SESSION_RATE_LIMITED`: Demo mode only: this session has used the write budget of its window. `Retry-After` says when to try again.
+       *
+       *     `DEMO_USER_RATE_LIMITED`: Demo mode only: everyone signed in as this person together has used the write budget of its window. `Retry-After` says when to try again.
        */
       429: {
         headers: {
@@ -4892,7 +4905,9 @@ export interface operations {
        *
        *     `DEMO_ADDRESS_RATE_LIMITED`: Demo mode only: this address has used the write budget of its window. `Retry-After` says when to try again.
        *
-       *     `DEMO_USER_RATE_LIMITED`: Demo mode only: this person has used the write budget of its window. `Retry-After` says when to try again.
+       *     `DEMO_SESSION_RATE_LIMITED`: Demo mode only: this session has used the write budget of its window. `Retry-After` says when to try again.
+       *
+       *     `DEMO_USER_RATE_LIMITED`: Demo mode only: everyone signed in as this person together has used the write budget of its window. `Retry-After` says when to try again.
        */
       429: {
         headers: {
@@ -5149,7 +5164,9 @@ export interface operations {
        *
        *     `DEMO_ADDRESS_RATE_LIMITED`: Demo mode only: this address has used the write budget of its window. `Retry-After` says when to try again.
        *
-       *     `DEMO_USER_RATE_LIMITED`: Demo mode only: this person has used the write budget of its window. `Retry-After` says when to try again.
+       *     `DEMO_SESSION_RATE_LIMITED`: Demo mode only: this session has used the write budget of its window. `Retry-After` says when to try again.
+       *
+       *     `DEMO_USER_RATE_LIMITED`: Demo mode only: everyone signed in as this person together has used the write budget of its window. `Retry-After` says when to try again.
        */
       429: {
         headers: {
@@ -5478,7 +5495,9 @@ export interface operations {
        *
        *     `DEMO_ADDRESS_RATE_LIMITED`: Demo mode only: this address has used the write budget of its window. `Retry-After` says when to try again.
        *
-       *     `DEMO_USER_RATE_LIMITED`: Demo mode only: this person has used the write budget of its window. `Retry-After` says when to try again.
+       *     `DEMO_SESSION_RATE_LIMITED`: Demo mode only: this session has used the write budget of its window. `Retry-After` says when to try again.
+       *
+       *     `DEMO_USER_RATE_LIMITED`: Demo mode only: everyone signed in as this person together has used the write budget of its window. `Retry-After` says when to try again.
        */
       429: {
         headers: {
@@ -5658,7 +5677,9 @@ export interface operations {
        *
        *     `DEMO_ADDRESS_RATE_LIMITED`: Demo mode only: this address has used the write budget of its window. `Retry-After` says when to try again.
        *
-       *     `DEMO_USER_RATE_LIMITED`: Demo mode only: this person has used the write budget of its window. `Retry-After` says when to try again.
+       *     `DEMO_SESSION_RATE_LIMITED`: Demo mode only: this session has used the write budget of its window. `Retry-After` says when to try again.
+       *
+       *     `DEMO_USER_RATE_LIMITED`: Demo mode only: everyone signed in as this person together has used the write budget of its window. `Retry-After` says when to try again.
        */
       429: {
         headers: {
@@ -6086,7 +6107,9 @@ export interface operations {
        *
        *     `DEMO_ADDRESS_RATE_LIMITED`: Demo mode only: this address has used the write budget of its window. `Retry-After` says when to try again.
        *
-       *     `DEMO_USER_RATE_LIMITED`: Demo mode only: this person has used the write budget of its window. `Retry-After` says when to try again.
+       *     `DEMO_SESSION_RATE_LIMITED`: Demo mode only: this session has used the write budget of its window. `Retry-After` says when to try again.
+       *
+       *     `DEMO_USER_RATE_LIMITED`: Demo mode only: everyone signed in as this person together has used the write budget of its window. `Retry-After` says when to try again.
        */
       429: {
         headers: {
@@ -6220,7 +6243,9 @@ export interface operations {
        *
        *     `DEMO_ADDRESS_RATE_LIMITED`: Demo mode only: this address has used the write budget of its window. `Retry-After` says when to try again.
        *
-       *     `DEMO_USER_RATE_LIMITED`: Demo mode only: this person has used the write budget of its window. `Retry-After` says when to try again.
+       *     `DEMO_SESSION_RATE_LIMITED`: Demo mode only: this session has used the write budget of its window. `Retry-After` says when to try again.
+       *
+       *     `DEMO_USER_RATE_LIMITED`: Demo mode only: everyone signed in as this person together has used the write budget of its window. `Retry-After` says when to try again.
        */
       429: {
         headers: {
@@ -6539,7 +6564,9 @@ export interface operations {
        *
        *     `DEMO_ADDRESS_RATE_LIMITED`: Demo mode only: this address has used the write budget of its window. `Retry-After` says when to try again.
        *
-       *     `DEMO_USER_RATE_LIMITED`: Demo mode only: this person has used the write budget of its window. `Retry-After` says when to try again.
+       *     `DEMO_SESSION_RATE_LIMITED`: Demo mode only: this session has used the write budget of its window. `Retry-After` says when to try again.
+       *
+       *     `DEMO_USER_RATE_LIMITED`: Demo mode only: everyone signed in as this person together has used the write budget of its window. `Retry-After` says when to try again.
        */
       429: {
         headers: {
@@ -6916,7 +6943,9 @@ export interface operations {
        *
        *     `DEMO_ADDRESS_RATE_LIMITED`: Demo mode only: this address has used the write budget of its window. `Retry-After` says when to try again.
        *
-       *     `DEMO_USER_RATE_LIMITED`: Demo mode only: this person has used the write budget of its window. `Retry-After` says when to try again.
+       *     `DEMO_SESSION_RATE_LIMITED`: Demo mode only: this session has used the write budget of its window. `Retry-After` says when to try again.
+       *
+       *     `DEMO_USER_RATE_LIMITED`: Demo mode only: everyone signed in as this person together has used the write budget of its window. `Retry-After` says when to try again.
        */
       429: {
         headers: {
@@ -7283,7 +7312,9 @@ export interface operations {
        *
        *     `DEMO_ADDRESS_RATE_LIMITED`: Demo mode only: this address has used the write budget of its window. `Retry-After` says when to try again.
        *
-       *     `DEMO_USER_RATE_LIMITED`: Demo mode only: this person has used the write budget of its window. `Retry-After` says when to try again.
+       *     `DEMO_SESSION_RATE_LIMITED`: Demo mode only: this session has used the write budget of its window. `Retry-After` says when to try again.
+       *
+       *     `DEMO_USER_RATE_LIMITED`: Demo mode only: everyone signed in as this person together has used the write budget of its window. `Retry-After` says when to try again.
        */
       429: {
         headers: {
@@ -7452,7 +7483,9 @@ export interface operations {
        *
        *     `DEMO_ADDRESS_RATE_LIMITED`: Demo mode only: this address has used the write budget of its window. `Retry-After` says when to try again.
        *
-       *     `DEMO_USER_RATE_LIMITED`: Demo mode only: this person has used the write budget of its window. `Retry-After` says when to try again.
+       *     `DEMO_SESSION_RATE_LIMITED`: Demo mode only: this session has used the write budget of its window. `Retry-After` says when to try again.
+       *
+       *     `DEMO_USER_RATE_LIMITED`: Demo mode only: everyone signed in as this person together has used the write budget of its window. `Retry-After` says when to try again.
        */
       429: {
         headers: {
@@ -7829,7 +7862,9 @@ export interface operations {
        *
        *     `DEMO_ADDRESS_RATE_LIMITED`: Demo mode only: this address has used the write budget of its window. `Retry-After` says when to try again.
        *
-       *     `DEMO_USER_RATE_LIMITED`: Demo mode only: this person has used the write budget of its window. `Retry-After` says when to try again.
+       *     `DEMO_SESSION_RATE_LIMITED`: Demo mode only: this session has used the write budget of its window. `Retry-After` says when to try again.
+       *
+       *     `DEMO_USER_RATE_LIMITED`: Demo mode only: everyone signed in as this person together has used the write budget of its window. `Retry-After` says when to try again.
        */
       429: {
         headers: {
@@ -8209,7 +8244,9 @@ export interface operations {
        *
        *     `DEMO_ADDRESS_RATE_LIMITED`: Demo mode only: this address has used the write budget of its window. `Retry-After` says when to try again.
        *
-       *     `DEMO_USER_RATE_LIMITED`: Demo mode only: this person has used the write budget of its window. `Retry-After` says when to try again.
+       *     `DEMO_SESSION_RATE_LIMITED`: Demo mode only: this session has used the write budget of its window. `Retry-After` says when to try again.
+       *
+       *     `DEMO_USER_RATE_LIMITED`: Demo mode only: everyone signed in as this person together has used the write budget of its window. `Retry-After` says when to try again.
        */
       429: {
         headers: {
@@ -8590,7 +8627,9 @@ export interface operations {
        *
        *     `DEMO_ADDRESS_RATE_LIMITED`: Demo mode only: this address has used the write budget of its window. `Retry-After` says when to try again.
        *
-       *     `DEMO_USER_RATE_LIMITED`: Demo mode only: this person has used the write budget of its window. `Retry-After` says when to try again.
+       *     `DEMO_SESSION_RATE_LIMITED`: Demo mode only: this session has used the write budget of its window. `Retry-After` says when to try again.
+       *
+       *     `DEMO_USER_RATE_LIMITED`: Demo mode only: everyone signed in as this person together has used the write budget of its window. `Retry-After` says when to try again.
        */
       429: {
         headers: {
@@ -9034,7 +9073,9 @@ export interface operations {
        *
        *     `DEMO_ADDRESS_RATE_LIMITED`: Demo mode only: this address has used the write budget of its window. `Retry-After` says when to try again.
        *
-       *     `DEMO_USER_RATE_LIMITED`: Demo mode only: this person has used the write budget of its window. `Retry-After` says when to try again.
+       *     `DEMO_SESSION_RATE_LIMITED`: Demo mode only: this session has used the write budget of its window. `Retry-After` says when to try again.
+       *
+       *     `DEMO_USER_RATE_LIMITED`: Demo mode only: everyone signed in as this person together has used the write budget of its window. `Retry-After` says when to try again.
        */
       429: {
         headers: {
@@ -9282,7 +9323,9 @@ export interface operations {
        *
        *     `DEMO_ADDRESS_RATE_LIMITED`: Demo mode only: this address has used the write budget of its window. `Retry-After` says when to try again.
        *
-       *     `DEMO_USER_RATE_LIMITED`: Demo mode only: this person has used the write budget of its window. `Retry-After` says when to try again.
+       *     `DEMO_SESSION_RATE_LIMITED`: Demo mode only: this session has used the write budget of its window. `Retry-After` says when to try again.
+       *
+       *     `DEMO_USER_RATE_LIMITED`: Demo mode only: everyone signed in as this person together has used the write budget of its window. `Retry-After` says when to try again.
        */
       429: {
         headers: {

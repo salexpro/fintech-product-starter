@@ -123,9 +123,9 @@ export function countsAsDemoWrite(
 
 /**
  * Counts one write against the demo's budgets: the caller's address,
- * and the person signed in, if any. Refuses with 429 and the seconds
- * until the window ends once either is spent. The route's own limit
- * has been counted already, and is not given back.
+ * the visitor's session and the person signed in, if any. Refuses with
+ * 429 and the seconds until the window ends once one is spent. The
+ * route's own limit has been counted already, and is not given back.
  *
  * The address is the one the platform's proxy reports
  * (clientAddressKey). A request whose address cannot be read counts
@@ -133,35 +133,47 @@ export function countsAsDemoWrite(
  */
 export async function spendDemoWriteBudget(
   db: Executor,
-  input: { headers: Headers; userId: string | null; now: Date }
+  input: {
+    headers: Headers
+    session: { id: string; user: { id: string } } | null
+    now: Date
+  }
 ): Promise<void> {
-  const address = await hitRateLimit(db, {
-    key: `demo:address:${clientAddressKey(input.headers)}`,
-    rule: DEMO_WRITE_BUDGET.perAddress,
-    now: input.now,
-  })
-  if (!address.allowed) {
-    throw new ApiProblem({
-      status: 429,
-      code: DEMO_LIMIT_CODES.address_rate_limited,
-      detail: DEMO_BUDGET_COPY.address,
-      retryAfterSeconds: address.retryAfterSeconds,
-    })
+  const spend = async (
+    key: string,
+    rule: { limit: number; windowSeconds: number },
+    code: DemoLimitCode,
+    detail: string
+  ) => {
+    const result = await hitRateLimit(db, { key, rule, now: input.now })
+    if (!result.allowed) {
+      throw new ApiProblem({
+        status: 429,
+        code,
+        detail,
+        retryAfterSeconds: result.retryAfterSeconds,
+      })
+    }
   }
-  if (input.userId === null) return
-  const user = await hitRateLimit(db, {
-    key: `demo:user:${input.userId}`,
-    rule: DEMO_WRITE_BUDGET.perUser,
-    now: input.now,
-  })
-  if (!user.allowed) {
-    throw new ApiProblem({
-      status: 429,
-      code: DEMO_LIMIT_CODES.user_rate_limited,
-      detail: DEMO_BUDGET_COPY.user,
-      retryAfterSeconds: user.retryAfterSeconds,
-    })
-  }
+  await spend(
+    `demo:address:${clientAddressKey(input.headers)}`,
+    DEMO_WRITE_BUDGET.perAddress,
+    DEMO_LIMIT_CODES.address_rate_limited,
+    DEMO_BUDGET_COPY.address
+  )
+  if (input.session === null) return
+  await spend(
+    `demo:session:${input.session.id}`,
+    DEMO_WRITE_BUDGET.perSession,
+    DEMO_LIMIT_CODES.session_rate_limited,
+    DEMO_BUDGET_COPY.session
+  )
+  await spend(
+    `demo:user:${input.session.user.id}`,
+    DEMO_WRITE_BUDGET.perPerson,
+    DEMO_LIMIT_CODES.user_rate_limited,
+    DEMO_BUDGET_COPY.user
+  )
 }
 
 /**
@@ -181,12 +193,20 @@ export function demoProblemsOf(
     },
   ]
   if (contract.auth === 'session') {
-    problems.push({
-      status: 429,
-      code: DEMO_LIMIT_CODES.user_rate_limited,
-      description:
-        'Demo mode only: this person has used the write budget of its window. `Retry-After` says when to try again.',
-    })
+    problems.push(
+      {
+        status: 429,
+        code: DEMO_LIMIT_CODES.session_rate_limited,
+        description:
+          'Demo mode only: this session has used the write budget of its window. `Retry-After` says when to try again.',
+      },
+      {
+        status: 429,
+        code: DEMO_LIMIT_CODES.user_rate_limited,
+        description:
+          'Demo mode only: everyone signed in as this person together has used the write budget of its window. `Retry-After` says when to try again.',
+      }
+    )
   }
   if (isChecked(contract.operationId)) {
     problems.push({

@@ -42,7 +42,7 @@ vi.mock('~server/authz/roles', async (importOriginal) => ({
 /** Every bucket counted, and the budgets the test has spent. */
 const buckets = vi.hoisted(() => ({
   keys: [] as string[],
-  spent: new Set<'address' | 'user'>(),
+  spent: new Set<'address' | 'session' | 'user'>(),
 }))
 vi.mock('~server/http/rate-limit', async (importOriginal) => {
   const actual =
@@ -54,6 +54,8 @@ vi.mock('~server/http/rate-limit', async (importOriginal) => {
       const spent =
         (input.key.startsWith('demo:address:') &&
           buckets.spent.has('address')) ||
+        (input.key.startsWith('demo:session:') &&
+          buckets.spent.has('session')) ||
         (input.key.startsWith('demo:user:') && buckets.spent.has('user'))
       return {
         allowed: !spent,
@@ -130,7 +132,7 @@ const AT_THE_LIMIT: Record<string, unknown> = {
 
 const memory = createMemoryAuth()
 const user = memory.addUser()
-const { headers: sessionHeaders } = memory.signIn(user.id)
+const { headers: sessionHeaders, session } = memory.signIn(user.id)
 
 /** A request the route's own checks let as far as the demo's. */
 function requestFor(contract: RouteContract, body?: unknown) {
@@ -255,11 +257,18 @@ describe('with demo mode off', () => {
       // The budgets are spent and the body goes past every cap: none of
       // it matters with demo mode off
       buckets.spent.add('address')
+      buckets.spent.add('session')
       buckets.spent.add('user')
       const { response, code } = await call(contract)
       expect(DEMO_CODES).not.toContain(code)
       expect(demoKeys()).toEqual([])
       expect(response.headers.get('x-request-id')).toBe(SENT_REQUEST_ID)
+      // The route's own limit counts the person, as it always has
+      if (contract.rateLimit && contract.auth === 'session') {
+        expect(buckets.keys).toEqual([
+          `${contract.operationId}:user:${user.id}`,
+        ])
+      }
     }
   )
 })
@@ -293,14 +302,26 @@ describe('with demo mode on', () => {
       .filter((contract) => isWrite(contract) && contract.auth === 'session')
       .map((contract) => [contract.operationId, contract])
   )(
-    '%s: counts the person signed in as well as the address',
+    '%s: counts the session and the person as well as the address, and its own limit by session',
     async (_name, contract) => {
+      buckets.spent.add('session')
+      let answer = await call(contract)
+      expect(answer.response.status).toBe(429)
+      expect(answer.code).toBe(DEMO_LIMIT_CODES.session_rate_limited)
+      expect(buckets.keys).toEqual([
+        `${contract.operationId}:session:${session.id}`,
+        'demo:address:203.0.113.7',
+        `demo:session:${session.id}`,
+      ])
+
+      buckets.keys = []
+      buckets.spent.clear()
       buckets.spent.add('user')
-      const { response, code } = await call(contract)
-      expect(response.status).toBe(429)
-      expect(code).toBe(DEMO_LIMIT_CODES.user_rate_limited)
+      answer = await call(contract)
+      expect(answer.code).toBe(DEMO_LIMIT_CODES.user_rate_limited)
       expect(demoKeys()).toEqual([
         'demo:address:203.0.113.7',
+        `demo:session:${session.id}`,
         `demo:user:${user.id}`,
       ])
     }

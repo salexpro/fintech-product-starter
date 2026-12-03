@@ -111,13 +111,17 @@ describe('the names of a withdrawal address in the demo', () => {
 })
 
 describe('the write budget', () => {
-  it('is short, and larger for a demo person than for one address', () => {
+  it('is short, and far larger for a demo person than for one visitor', () => {
     for (const budget of Object.values(DEMO_WRITE_BUDGET)) {
       expect(budget.windowSeconds).toBeLessThanOrEqual(15 * 60)
       expect(budget.limit).toBeGreaterThanOrEqual(12)
     }
-    expect(DEMO_WRITE_BUDGET.perUser.limit).toBeGreaterThan(
-      DEMO_WRITE_BUDGET.perAddress.limit
+    // A backstop, not a limit a visitor meets
+    expect(DEMO_WRITE_BUDGET.perPerson.limit).toBeGreaterThanOrEqual(
+      DEMO_WRITE_BUDGET.perSession.limit * 10
+    )
+    expect(DEMO_WRITE_BUDGET.perAddress.limit).toBeGreaterThanOrEqual(
+      DEMO_WRITE_BUDGET.perSession.limit
     )
   })
 
