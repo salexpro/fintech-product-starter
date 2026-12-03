@@ -62,6 +62,12 @@ export const signInAsPersonaContract = defineContract({
     fromAnotherSite,
     notTheDemo,
     {
+      status: 409,
+      code: DEMO_ERROR_CODES.persona_unavailable,
+      description:
+        'The person is not as the demo set them up, so the demo cannot sign in as them until it starts fresh.',
+    },
+    {
       status: 503,
       code: API_ERROR_CODES.service_unavailable,
       description:

@@ -60,6 +60,13 @@ describe('the one-minute tour', () => {
     }
   })
 
+  it('never asks anyone to set up an authenticator, which the personas keep as they are', () => {
+    for (const step of TOUR) {
+      expect(step.what, step.href).not.toMatch(/set up|settings\/security/i)
+      expect(step.persona, step.href).not.toBe('sam')
+    }
+  })
+
   it('says where the withdrawal step finds its code', () => {
     const withdraw = TOUR.find((step) => step.href === '/app/withdraw')!
     expect(withdraw.what).toMatch(/asks for a code/)

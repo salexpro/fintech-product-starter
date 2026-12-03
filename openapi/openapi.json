@@ -8619,6 +8619,16 @@
               }
             }
           },
+          "409": {
+            "description": "`DEMO_PERSONA_UNAVAILABLE`: The person is not as the demo set them up, so the demo cannot sign in as them until it starts fresh.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
           "413": {
             "description": "`PAYLOAD_TOO_LARGE`: The body is larger than 64 KiB.",
             "content": {
@@ -9224,7 +9234,8 @@
               "DEMO_ADDRESS_RATE_LIMITED",
               "DEMO_USER_RATE_LIMITED",
               "DEMO_VISITOR_LIMIT",
-              "DEMO_VISITORS_FULL"
+              "DEMO_VISITORS_FULL",
+              "DEMO_PERSONA_UNAVAILABLE"
             ],
             "description": "Stable and machine readable. Branch on this."
           },

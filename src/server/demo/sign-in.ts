@@ -74,6 +74,38 @@ function sessionCookieOf(response: Headers): string {
   return cookie
 }
 
+/**
+ * Better Auth said no to a step that should have worked: the user is not
+ * in the state the caller expected, such as a persona with a second
+ * factor the demo did not give them. A state of the data, not a bug of
+ * the request, so the route answers with a plain refusal.
+ */
+export class SignInRefusedError extends Error {
+  override name = 'SignInRefusedError'
+
+  constructor(public readonly reason: string) {
+    super(`Signing in was refused: ${reason}`)
+  }
+}
+
+/**
+ * Runs one step through Better Auth's server API. A refusal it answers
+ * with a status of 4xx, such as a wrong code or a locked factor, becomes
+ * a SignInRefusedError. Anything else, a database that is down for
+ * one, is left as it is.
+ */
+async function step<T>(name: string, run: () => Promise<T>): Promise<T> {
+  try {
+    return await run()
+  } catch (error) {
+    const status = (error as { statusCode?: unknown } | null)?.statusCode
+    if (typeof status === 'number' && status >= 400 && status < 500) {
+      throw new SignInRefusedError(`${name} answered ${status}`)
+    }
+    throw error
+  }
+}
+
 export interface SignInInput {
   email: string
   password: string
@@ -84,8 +116,10 @@ export interface SignInInput {
 /**
  * Signs in with a password, and with a code when the user has an
  * authenticator app, and returns the Set-Cookie value of the new
- * session. Signing in fails loudly: the caller asks for a user that it
- * knows is there, with the credentials it knows are right.
+ * session. Each call makes a session of its own, so two visitors who
+ * pick the same persona are signed in twice, apart. When Better Auth
+ * refuses a step, or asks for a code and there is no secret to make one
+ * from, it throws SignInRefusedError.
  */
 export async function signInWithPassword(
   auth: BetterAuth,
@@ -93,16 +127,20 @@ export async function signInWithPassword(
   requestHeaders: Headers
 ): Promise<{ sessionCookie: string }> {
   const headers = forwardedHeaders(requestHeaders)
-  const first = await auth.api.signInEmail({
-    body: { email: input.email, password: input.password, rememberMe: true },
-    headers,
-    returnHeaders: true,
-  })
+  const first = await step('the password', () =>
+    auth.api.signInEmail({
+      body: { email: input.email, password: input.password, rememberMe: true },
+      headers,
+      returnHeaders: true,
+    })
+  )
   if (!('twoFactorRedirect' in first.response)) {
     return { sessionCookie: sessionCookieOf(first.headers) }
   }
   if (input.totpSecret === undefined) {
-    throw new Error('The user has an authenticator app and no secret was given')
+    throw new SignInRefusedError(
+      'a second factor was asked for, and none was given'
+    )
   }
 
   // The code of this moment, by the clock Better Auth checks it with.
@@ -111,11 +149,13 @@ export async function signInWithPassword(
   const code = await totpCode(input.totpSecret, totpStep(new Date()))
   const secondHeaders = new Headers(headers)
   secondHeaders.set('cookie', cookieHeaderOf(first.headers))
-  const second = await auth.api.verifyTOTP({
-    body: { code },
-    headers: secondHeaders,
-    returnHeaders: true,
-  })
+  const second = await step('the code', () =>
+    auth.api.verifyTOTP({
+      body: { code },
+      headers: secondHeaders,
+      returnHeaders: true,
+    })
+  )
   return { sessionCookie: sessionCookieOf(second.headers) }
 }
 

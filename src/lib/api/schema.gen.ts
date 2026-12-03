@@ -1509,6 +1509,7 @@ export interface components {
         | 'DEMO_USER_RATE_LIMITED'
         | 'DEMO_VISITOR_LIMIT'
         | 'DEMO_VISITORS_FULL'
+        | 'DEMO_PERSONA_UNAVAILABLE'
       /** @description What went wrong, for a person to read. */
       detail?: string
       requestId?: string
@@ -10132,6 +10133,15 @@ export interface operations {
       }
       /** @description `NOT_FOUND`: This deployment is not the demo. */
       404: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/problem+json': components['schemas']['Problem']
+        }
+      }
+      /** @description `DEMO_PERSONA_UNAVAILABLE`: The person is not as the demo set them up, so the demo cannot sign in as them until it starts fresh. */
+      409: {
         headers: {
           [name: string]: unknown
         }

@@ -1,6 +1,7 @@
 import { and, count, eq, like } from 'drizzle-orm'
 import {
   afterAll,
+  afterEach,
   beforeAll,
   beforeEach,
   describe,
@@ -34,6 +35,7 @@ import { contracts } from '~server/http/contracts'
 import type { RouteContext } from '~server/http/define-route'
 import { setRouteRuntime, type RouteRuntime } from '~server/http/runtime'
 import {
+  callAuth,
   cookiesOf,
   createTestAuth,
   createTestUser,
@@ -396,6 +398,125 @@ describe('signing in as a persona', () => {
       setDemoAuth(testAuth.auth)
       await empty.close()
     }
+  })
+
+  it('gives every visitor who picks the same persona a session of their own', async () => {
+    const first = cookieOf(await signIn('jordan'))
+    const second = cookieOf(await signIn('jordan'))
+    const one = await testAuth.adapter.getSession(
+      new Headers({ cookie: first })
+    )
+    const two = await testAuth.adapter.getSession(
+      new Headers({ cookie: second })
+    )
+    expect(one?.user.id).toBe(byKey('jordan').id)
+    expect(two?.user.id).toBe(byKey('jordan').id)
+    expect(one!.id).not.toBe(two!.id)
+
+    // One of them signs out, and the other is still signed in
+    const out = await callAuth(testAuth, '/sign-out', {
+      cookie: first,
+      body: {},
+    })
+    expect(out.status).toBe(200)
+    expect(
+      await testAuth.adapter.getSession(new Headers({ cookie: first }))
+    ).toBeNull()
+    expect(
+      (await testAuth.adapter.getSession(new Headers({ cookie: second })))?.id
+    ).toBe(two!.id)
+  })
+
+  describe('a persona who is not as the demo set them up', () => {
+    const logged = () =>
+      vi
+        .mocked(console.error)
+        .mock.calls.map(([line]) => JSON.parse(String(line)))
+        .filter((entry) => entry.event === 'demo.persona.unavailable')
+
+    beforeEach(() => {
+      vi.spyOn(console, 'error').mockImplementation(() => {})
+    })
+    afterEach(() => vi.mocked(console.error).mockRestore())
+
+    it('is refused in plain words, and the visitor stays who they were', async () => {
+      const sam = byKey('sam')
+      // As if Sam had set up an authenticator app of their own
+      await provisionUser(testAuth.auth, t.db, {
+        id: sam.id,
+        email: sam.email,
+        name: sam.name,
+        password: PERSONA_PASSWORD,
+        totpSecret: 'a-secret-the-demo-does-not-know',
+      })
+      try {
+        const before = cookieOf(await signIn('avery'))
+        const samSessions = (await sessionsOf(sam.id)).length
+        const response = await signIn('sam', { cookie: before })
+        expect(response.status).toBe(409)
+        const problem = await problemOf(response)
+        expect(problem.code).toBe('DEMO_PERSONA_UNAVAILABLE')
+        expect(problem.detail).toBe(
+          'Sam Patel is not available until the demo starts fresh. Pick someone else.'
+        )
+        expect(response.headers.get('set-cookie')).toBeNull()
+        expect(await sessionsOf(sam.id)).toHaveLength(samSessions)
+        // Refused before the visitor's own session was touched
+        expect(
+          (await testAuth.adapter.getSession(new Headers({ cookie: before })))
+            ?.user.id
+        ).toBe(byKey('avery').id)
+        expect(logged()).toEqual([
+          expect.objectContaining({
+            persona: 'sam',
+            reason: 'their second factor changed',
+          }),
+        ])
+      } finally {
+        await t.db.delete(authTwoFactor).where(eq(authTwoFactor.userId, sam.id))
+        await t.db
+          .update(authUser)
+          .set({ twoFactorEnabled: false })
+          .where(eq(authUser.id, sam.id))
+      }
+      expect((await signIn('sam')).status).toBe(200)
+    })
+
+    it('is refused when the provider turns the sign-in down, never with a 500', async () => {
+      const jordan = byKey('jordan')
+      // An authenticator the demo's secret no longer matches
+      await provisionUser(testAuth.auth, t.db, {
+        id: jordan.id,
+        email: jordan.email,
+        name: jordan.name,
+        password: PERSONA_PASSWORD,
+        totpSecret: 'another-secret-the-demo-does-not-know',
+      })
+      try {
+        const response = await signIn('jordan')
+        expect(response.status).toBe(409)
+        await rawText(response)
+        expect((await problemOf(response)).code).toBe(
+          'DEMO_PERSONA_UNAVAILABLE'
+        )
+        expect(response.headers.get('set-cookie')).toBeNull()
+        expect(logged()).toEqual([
+          expect.objectContaining({
+            persona: 'jordan',
+            reason: 'the code answered 401',
+          }),
+        ])
+      } finally {
+        await provisionUser(testAuth.auth, t.db, {
+          id: jordan.id,
+          email: jordan.email,
+          name: jordan.name,
+          password: PERSONA_PASSWORD,
+          totpSecret: personaTotpSecret(jordan),
+        })
+      }
+      expect((await signIn('jordan')).status).toBe(200)
+    })
   })
 
   it('limits the rate per address', async () => {

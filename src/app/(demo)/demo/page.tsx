@@ -15,6 +15,8 @@ import { EnterButton } from '~components/demo/EnterButton'
 import {
   firstNameOf,
   landingFor,
+  NEW_CUSTOMER_LINE,
+  NO_AUTHENTICATOR_LINE,
   SIGNED_OUT_LINE,
 } from '~components/demo/landing'
 import { TOUR } from '~components/demo/tour'
@@ -142,10 +144,7 @@ export default async function DemoPage({
                 A customer of your own, with a made-up name.
               </CardDescription>
             </CardHeader>
-            <p className="text-body-sm">
-              Starts at onboarding, with no identity checked and no
-              authenticator yet. Gone at the nightly reset.
-            </p>
+            <p className="text-body-sm">{NEW_CUSTOMER_LINE}</p>
             <div className="mt-auto">
               <EnterButton entry="new_customer">
                 Start as a new customer
@@ -242,6 +241,11 @@ function PersonaGroup({
                   <CardDescription>{persona.about}.</CardDescription>
                 </CardHeader>
                 <p className="text-body-sm">{persona.startsWith}</p>
+                {isCustomer(persona) && !persona.authenticator && (
+                  <p className="text-body-sm text-fg-muted">
+                    {NO_AUTHENTICATOR_LINE}
+                  </p>
+                )}
                 <div className="mt-auto">
                   {signedInAs === persona.key ? (
                     <Button asChild variant="outline" fullWidth>

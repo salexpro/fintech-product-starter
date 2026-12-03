@@ -15,10 +15,11 @@ describe('the caps on new customers', () => {
     expect(VISITORS_PER_DAY).toBeGreaterThan(VISITORS_PER_ADDRESS_PER_DAY * 10)
   })
 
-  it('each have a code of their own', () => {
+  it('each have a code of their own, as does a persona the demo cannot sign in as', () => {
     expect(Object.values(DEMO_ERROR_CODES)).toEqual([
       'DEMO_VISITOR_LIMIT',
       'DEMO_VISITORS_FULL',
+      'DEMO_PERSONA_UNAVAILABLE',
     ])
   })
 })

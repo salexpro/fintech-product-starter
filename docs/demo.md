@@ -135,6 +135,16 @@ in the app can tell. A session the visitor already had ends first. The
 credentials are read on the server from `credentials.ts` and never
 leave it.
 
+Every sign-in makes a session of its own. Two visitors who pick Jordan
+are two sessions, and one signing out leaves the other signed in.
+
+A persona who is not as the demo set them up, such as one with a second
+factor the demo did not give them, is refused with a 409 and the code
+`DEMO_PERSONA_UNAVAILABLE`: "Sam Patel is not available until the demo
+starts fresh". The check runs before the visitor's own session ends.
+Each refusal is logged as the event `demo.persona.unavailable`, with
+the reason.
+
 ### The demo authenticator
 
 A demo person with an authenticator app finds its code in a panel at
@@ -156,6 +166,11 @@ copies it first and pastes it. The copy button steps aside while the
 dialog is open, since the dialog does not let anything else be pressed.
 
 ### Starting as a new customer
+
+The demo keeps the personas as it set them up, so a visitor cannot set
+up an authenticator app as Sam. Sam's card says to start as a new
+customer for that, and the new customer's card says it is the place to
+try it.
 
 `POST /api/demo/visitors` (`startDemoVisitor`) makes a customer with a
 made-up name, such as "Visitor 4821", an address under `example.org`,
@@ -204,13 +219,17 @@ is the height of the screen, as before.
 
 ### Shared personas
 
-Every visitor who picks Jordan is the same Jordan. Two things follow:
+Every visitor who picks Jordan is the same Jordan. So:
 
 - A code works once (see [step-up.md](step-up.md)). If another visitor
   used Jordan's code first, the dialog says it is not right: wait for
   the next one, which the panel shows.
-- What one visitor does as Jordan, every visitor as Jordan sees. Signing
-  out Jordan's other sessions signs out every other visitor who is Jordan.
+- What one visitor does as Jordan, every visitor as Jordan sees. What
+  makes Jordan who they are, their roles, their sign-in and the
+  addresses the demo gave them, the demo keeps as it is (see the guard
+  rails below).
+- Each visitor still has a session of their own, and the limits count
+  per session.
 
 ### Where it lives
 

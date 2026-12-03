@@ -16,12 +16,17 @@ export const VISITOR_CAP_WINDOW_SECONDS = 24 * 60 * 60
 /** Where a new customer lands: the first step of onboarding. */
 export const VISITOR_START_PATH = '/app/onboarding'
 
-/** Why a new customer was not started. */
+/** Why the demo did not let a visitor in. */
 export const DEMO_ERROR_CODES = {
   /** This address started as many new customers as it may today. */
   visitor_limit: 'DEMO_VISITOR_LIMIT',
   /** The demo took as many new customers as it takes today. */
   visitors_full: 'DEMO_VISITORS_FULL',
+  /**
+   * The persona is not as the demo set them up, so the demo cannot sign
+   * in as them, until the nightly reset puts them back.
+   */
+  persona_unavailable: 'DEMO_PERSONA_UNAVAILABLE',
 } as const
 
 /** "Visitor 4821": a name that is plainly made up, from a number. */

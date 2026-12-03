@@ -24,7 +24,11 @@ vi.mock('next/navigation', () => ({
 vi.mock('~lib/api/client', () => ({ api: { POST: post } }))
 vi.mock('~components/demo/navigate', () => ({ goTo }))
 
-import { SIGNED_OUT_LINE } from '~components/demo/landing'
+import {
+  NEW_CUSTOMER_LINE,
+  NO_AUTHENTICATOR_LINE,
+  SIGNED_OUT_LINE,
+} from '~components/demo/landing'
 
 import DemoPage, { metadata } from './page'
 
@@ -110,6 +114,21 @@ describe('the demo page', () => {
         name: 'Start as a new customer',
       })
     ).toBeNull()
+  })
+
+  it('sends someone who wants to set up an authenticator to a new customer, not to Sam', async () => {
+    await renderPage()
+    const customers = section('Customers')
+    const card = (name: string) =>
+      within(customers).getByRole('heading', { name }).closest('li')!
+    expect(card('Sam Patel')).toHaveTextContent(NO_AUTHENTICATOR_LINE)
+    expect(card('Jordan Lee')).not.toHaveTextContent(NO_AUTHENTICATOR_LINE)
+    expect(card('Start as a new customer')).toHaveTextContent(NEW_CUSTOMER_LINE)
+    expect(NEW_CUSTOMER_LINE).toMatch(/where to try setting one up/)
+    // And no step of the tour asks for it
+    expect(section('A one-minute tour')).not.toHaveTextContent(
+      /authenticator app|set up/i
+    )
   })
 
   it('has a one-minute tour, each step naming who does it and linking to the screen', async () => {

@@ -40,3 +40,15 @@ export const firstNameOf = (name: string) => name.split(' ')[0]
  */
 export const SIGNED_OUT_LINE =
   'You are signed out. The demo starts fresh every night, so pick someone to carry on.'
+
+/**
+ * On the card of a persona customer who has no authenticator app, Sam.
+ * The demo keeps the personas as it set them up, so a second factor is
+ * set up, and tried, as a customer of one's own.
+ */
+export const NO_AUTHENTICATOR_LINE =
+  'To try setting up an authenticator app, start as a new customer.'
+
+/** On the card that starts a new customer. */
+export const NEW_CUSTOMER_LINE =
+  'Starts at onboarding, with no identity checked and no authenticator app. This is where to try setting one up, under Security. Gone at the nightly reset.'
