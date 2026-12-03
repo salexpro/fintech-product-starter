@@ -3,6 +3,7 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 
 import type { AuditEntry } from '~domain/audit/types'
 import { ROLES, type Role } from '~domain/authz/roles'
+import { customerAccountCode } from '~domain/ledger/accounts'
 import { OUTBOX_PAUSED_SWITCH } from '~domain/outbox/events'
 import { IDEMPOTENCY_KEY_HEADER } from '~lib/api/idempotency'
 import type { Problem } from '~lib/api/problem'
@@ -15,6 +16,7 @@ import {
   auditLog,
   conversions,
   kycApplications,
+  ledgerAccounts,
   ledgerJournals,
   orders,
   outboxEvents,
@@ -635,8 +637,8 @@ describe('a member of staff who is also a customer', () => {
   }
 
   /**
-   * A transfer, an order, a conversion, a hold, an address and a
-   * journal of one customer, each with an audit row and an outbox event
+   * A transfer, an order, a conversion, a hold, an address, the ledger
+   * account and a journal of one customer, each with an audit row and an outbox event
    * about it, so a wrong table in any branch of the rule shows.
    */
   async function otherRecordsOf(customerId: string, journalId: string) {
@@ -701,6 +703,10 @@ describe('a member of staff who is also a customer', () => {
         usableAfter: new Date(),
       })
       .returning({ id: withdrawalDestinations.id })
+    const [account] = await t.db
+      .select({ id: ledgerAccounts.id })
+      .from(ledgerAccounts)
+      .where(eq(ledgerAccounts.code, customerAccountCode(customerId)))
 
     const records = [
       ['transfer', transfer.id],
@@ -708,6 +714,7 @@ describe('a member of staff who is also a customer', () => {
       ['conversion', conversion.id],
       ['screening_hold', hold.id],
       ['withdrawal_destination', destination.id],
+      ['ledger_account', account.id],
       ['ledger_journal', journalId],
     ] as const
     const made = []
