@@ -18,19 +18,20 @@
 // already is left as it is, and `pnpm demo:reset` builds it again.
 import '../load-env'
 
-import { notInArray } from 'drizzle-orm'
-
-import { PERSONAS } from '~domain/demo/personas'
 import { EnvError } from '~lib/env'
 import { getUserProvisioner } from '~server/auth'
 import { closeDb, getDb, withTx } from '~server/db/client'
-import { authUser } from '~server/db/schema'
 import {
   seedPersonaAddresses,
   seedPersonas,
   seedReferenceData,
 } from '~server/db/seed'
-import { demoMeta, markDemoDatabase } from '~server/demo/meta'
+import {
+  demoMeta,
+  markDemoDatabase,
+  OtherPeopleInDatabaseError,
+  othersInDatabase,
+} from '~server/demo/meta'
 import { demoMode } from '~server/demo/mode'
 import { buildMissingWorld } from '~server/demo/reset'
 import { worldTimeline } from '~server/demo/world'
@@ -54,22 +55,11 @@ async function main() {
   try {
     const db = getDb()
 
+    // Before anything is written. markDemoDatabase checks again, under
+    // a lock, before it marks
     if (!(await demoMeta(db))) {
-      const [stranger] = await db
-        .select({ id: authUser.id })
-        .from(authUser)
-        .where(
-          notInArray(
-            authUser.id,
-            PERSONAS.map((persona) => persona.id)
-          )
-        )
-        .limit(1)
-      if (stranger) {
-        throw new Refusal(
-          'This database holds people who are not demo personas. pnpm demo:seed marks a database as the demo, and the nightly reset empties it. Use a new, empty database for the demo.'
-        )
-      }
+      const others = await othersInDatabase(db)
+      if (others.length > 0) throw new OtherPeopleInDatabaseError(others)
     }
 
     // The world is built as of now. The personas are verified, and
@@ -104,7 +94,9 @@ main().catch((error) => {
   // A refusal is a sentence for a person. Anything else is a bug or a
   // database that is not there, and shows as it is.
   console.error(
-    error instanceof Refusal || error instanceof EnvError
+    error instanceof Refusal ||
+      error instanceof EnvError ||
+      error instanceof OtherPeopleInDatabaseError
       ? error.message
       : error
   )

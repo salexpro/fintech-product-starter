@@ -7,7 +7,7 @@ import { fileURLToPath } from 'node:url'
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 
 import { PERSONAS } from '~domain/demo/personas'
-import { authUser } from '~server/db/schema'
+import { authUser, customers } from '~server/db/schema'
 import { createTestDb, type TestDb } from '~test/setup/test-db'
 
 import { PERSONA_PASSWORD } from './credentials'
@@ -111,16 +111,14 @@ describe('pnpm demo:seed', () => {
     expect(await personasIn(demo)).toBe(PERSONAS.length)
   }, 120_000)
 
-  it('refuses a database that holds people who are not demo personas, and marks nothing', async () => {
-    await taken.db.insert(authUser).values({
-      id: 'user_someone',
-      name: 'Someone Else',
-      email: 'someone.else@example.org',
-    })
+  it('refuses a database that holds people who are not demo personas, before it writes anything', async () => {
+    // A customer whose user lives with a hosted identity provider: there
+    // is no auth_user row about them, only the customer
+    await taken.db.insert(customers).values({ userId: 'user_hosted_customer' })
     const { status, output } = run('scripts/demo/seed.ts', taken)
     expect(status).toBe(1)
     expect(output.trim()).toBe(
-      'This database holds people who are not demo personas. pnpm demo:seed marks a database as the demo, and the nightly reset empties it. Use a new, empty database for the demo.'
+      "This database holds people who are not demo personas, in customers. Only a database with nobody but the demo personas can become the demo's, because the nightly reset empties it. Use a new, empty database for the demo."
     )
     expect(await demoMeta(taken.db)).toBeNull()
     expect(await personasIn(taken)).toBe(0)
