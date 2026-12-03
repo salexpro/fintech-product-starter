@@ -10,7 +10,7 @@ import { siteConfig } from '~lib/site'
  */
 export default function AuthLayout({ children }: { children: ReactNode }) {
   return (
-    <div className="flex min-h-dvh flex-col items-center justify-center gap-8 px-4 py-12">
+    <div className="flex min-h-frame flex-col items-center justify-center gap-8 px-4 py-12">
       <header>
         <Link
           href="/"

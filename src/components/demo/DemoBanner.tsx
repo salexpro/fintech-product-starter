@@ -12,6 +12,11 @@ export const DEMO_BANNER_TEXT =
  * past it and sticks as before. It is not an alert and cannot be
  * dismissed.
  *
+ * Being in the flow, it would make a page that fills the screen taller
+ * than the screen by its height. `data-demo-banner` is what the
+ * min-h-frame utility in globals.css looks for, to give such a page
+ * the height the banner leaves instead.
+ *
  * Outside demo mode it renders nothing, and the pages of a normal
  * deployment are the same as without it.
  */
@@ -19,6 +24,7 @@ export function DemoBanner() {
   if (!demoMode()) return null
   return (
     <aside
+      data-demo-banner
       aria-label="Demo"
       className="bg-surface-inverse px-3 py-1.5 text-center text-caption text-fg-inverse"
     >

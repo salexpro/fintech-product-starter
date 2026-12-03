@@ -43,7 +43,7 @@ export function AreaNotice({
 }) {
   const notice = notices[kind]
   return (
-    <main id="main" className="grid min-h-dvh place-items-center px-4">
+    <main id="main" className="grid min-h-frame place-items-center px-4">
       <EmptyState
         role={kind === 'unavailable' ? 'alert' : undefined}
         icon={notice.icon}
