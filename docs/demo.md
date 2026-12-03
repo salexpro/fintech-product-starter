@@ -38,10 +38,14 @@ demo people only. With demo mode on:
 - `DATABASE_URL` is set, to the demo's own database. Demo mode never
   falls back to the local database, in development either.
 - `CRON_SECRET` is set: background work and the nightly reset need it.
+- `AUTH_SECRET` is set, to the deployment's own value and not the
+  public development one, in every environment. It encrypts the demo
+  people's authenticator secrets: a script that wrote them with another
+  would lock them out of the deployment.
 
 In production the demo also needs what any deployment with a database
-needs: `AUTH_SECRET`, which the boot asks for, and
-`NEXT_PUBLIC_SITE_URL`, the one address sign-in accepts requests from.
+needs: `NEXT_PUBLIC_SITE_URL`, the one address sign-in accepts requests
+from.
 
 ## When it refuses to start
 
@@ -54,7 +58,8 @@ once and never with their values:
 Refusing to start in demo mode: AUTH_SIGN_UP_ENABLED is on. Turn it off: visitors use the demo people. CRON_SECRET is not set. Set one: background work and the nightly reset need it.
 ```
 
-`pnpm demo:seed` makes the same check before it touches the database.
+`pnpm demo:seed` and `pnpm demo:reset` make the same check before they
+touch the database.
 
 ## The personas
 
@@ -119,9 +124,12 @@ what to do when a reset fails in
   - deposits of $1,200.00 and $800.00, completed;
   - a deposit of $250.13 the bank sent back before it arrived. It never
     showed as completed, and never counted in his balance;
-  - a market buy of 2 ACME and a limit buy of 10 ORBT, both filled;
+  - limit buys of 2 ACME and 10 ORBT at the top of their price band,
+    which every price the market reaches meets, both filled;
   - a limit buy of 4 NOVA below any price the market reaches, open
-    until it expires a day later. He can cancel it;
+    until it expires a day after it was placed. The platform starts the
+    reset at any point in its hour, so in the last hour or so before a
+    reset this order may already show as expired;
   - $200.00 converted to 200 ACUSD, confirmed;
   - a withdrawal of $150.00 to savings, completed;
   - a withdrawal of $90.17 to checking, which the bank was down for on
@@ -158,7 +166,10 @@ past the mock providers' delay and background work runs, as the tick
 would. So the ledger balances, every record has its timeline and its
 audit rows, and the mock providers hold the records the app handed
 them. The mocks write into the reset's transaction, and only the build
-sees its clock (`withRouteRuntime`).
+sees its clock and that transaction (`withRouteRuntime`). Once the
+build is over, the transaction refuses every query from it, so a mock
+call that missed its deadline cannot write later through a connection
+the pool has handed to someone else.
 
 Most of the world happens in the few minutes before the reset. The
 stuck order and the stuck conversion are placed two days and one day
@@ -181,30 +192,47 @@ world that comes out differently is not kept.
 `resetDemo(db, now)` does all of this in one transaction, under a lock
 that makes two resets run one after the other:
 
-1. It refuses, and changes nothing, unless demo mode is on and the
-   database has its `demo_meta` row.
-2. It empties every table of the schema but three, which it keeps:
+1. It refuses, and changes nothing, unless demo mode is on.
+2. On a database that is not marked as the demo's yet, it does the
+   first build: it refuses, and changes nothing, when the database
+   holds anyone who is not a persona (`othersInDatabase`), and
+   otherwise marks it with `markDemoDatabase` and goes on. So a new
+   deployment sets up its own database, and no secret has to leave it.
+3. It refuses, and changes nothing, when the personas'
+   authenticators in the database were written with another
+   `AUTH_SECRET` than the one it runs with. The route is the exception:
+   it runs with the deployment's own secret, the one sign-in reads, so
+   it writes them again and repairs what such a script broke.
+4. It empties every table of the schema but three, which it keeps:
    `demo_meta`, and the counters of what callers may still do,
    `rate_limit_buckets` and `auth_rate_limit`, so a reset hands nobody
    a fresh allowance. A table added later is emptied unless it is named
    in `KEPT_TABLES`, and a test fails for one that is in the database
    and in neither list. Sessions and temporary visitors go with the
    rest.
-3. It writes the reference data, the personas and the world again.
-4. It moves the epoch on by one and sets `reset_at`.
+5. It writes the reference data, the personas and the world again.
+6. After a reset, it moves the epoch on by one and sets `reset_at`. A
+   first build leaves the epoch at 1.
 
-A failure at any step rolls all of it back, and the old world stays. A
-reset takes under a second next to its database, whatever the database
-held, and makes about 2,400 round trips to it: a few seconds behind a
-pooler in the same region.
+A failure at any step rolls all of it back, and the old world stays.
+The transaction holds every table while it runs, so it is bounded, for
+itself alone: 15 seconds of waiting for a lock (another reset's
+included: the later one then gives up and says another reset is
+running), 45 seconds for one statement, 30 seconds of silence from the
+client, as from a function that was frozen, and 50 seconds in all where
+Postgres has `transaction_timeout`. A reset takes under a second next
+to its database, whatever the database held, and makes about 2,400
+round trips to it: a few seconds behind a pooler in the same region.
 
 `POST /api/cron/demo-reset` (`runCronDemoReset`) runs it, called like
 the other cron routes with `CRON_SECRET`, and `GET` does the same for
 the platform's scheduler. Outside demo mode both answer 404 before
 anything else. A call skips, and says so, when the world was built
-less than 20 hours ago, so a second call on the same night changes
-nothing; `?force=true` on the `POST` resets anyway. It answers with the
-status, `reset` or `skipped`, the epoch and when the world was built.
+less than 6 hours ago: long enough that the second call of one night
+skips, and short enough that a world reset by hand during the day is
+reset again the next night. `?force=true` on the `POST` resets anyway.
+It answers with the status, `reset`, `built` or `skipped`, the epoch
+and when the world was built.
 
 ### The schedule
 
@@ -214,25 +242,39 @@ at most once a day, started at any point within the hour it names: so
 between 04:00 and 04:59 UTC. A run that fails is not retried. The reset
 is a second entry there, next to the daily job, rather than a step of
 the daily job: each has its own function, time limit and log, and a
-failed reset does not stop the clean-up.
+failed reset does not stop the clean-up. On a deployment that is not
+the demo the route answers that nightly call with 404: such a
+deployment should remove the entry from `vercel.json`.
 
 `.github/workflows/demo-reset.yml` is the fallback, at 05:30 UTC: it
 calls the route, which skips when the platform's run worked. It runs
 only where the repository variables `SITE_URL` and `DEMO_MODE` (`on`)
 are set, which a fork does not have, and passes without calling when
 the secret `CRON_SECRET` is missing. Run it by hand with "force" to
-reset at once. It fails on any answer but a reset or a skip.
+reset at once. It fails on any answer but a reset, a first build or a
+skip.
 
-### By hand
+### Setting up and by hand
+
+A new demo sets itself up: deploy it with demo mode on and its own
+database, migrated, then make one call to the route with `force`, or
+run the fallback workflow by hand with "force". That first call marks
+the database and builds the world. The runbook has the steps.
+
+The scripts are for a local database, and a fallback:
 
 - `pnpm demo:seed` sets up a new demo database: reference data and
   personas, the mark, then the world. On a database that has the world
   already it changes nothing and says to use `pnpm demo:reset`.
 - `pnpm demo:reset` runs the same reset as the route, whatever the age
-  of the world.
+  of the world, and does a first build on a database that is not
+  marked yet.
 
 Both run in demo mode only, with the demo's settings, `AUTH_SECRET`
-among them, and refuse with a sentence otherwise.
+among them, and refuse with a sentence otherwise: when a setting is
+missing or wrong, and when their `AUTH_SECRET` cannot read the
+authenticators the database holds. Give them their settings on the
+command line, for that one command, and never in `.env.local`.
 
 ## Guard rails
 
