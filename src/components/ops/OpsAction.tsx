@@ -70,8 +70,9 @@ import { ensureStepUp, stepUpScopeOfOperation } from '~lib/auth/with-step-up'
  *
  * One action of a record is sent at a time. Every notice is said
  * through the screen's live region. When an answer closes the action
- * whose button had focus, focus moves to `focusOnClose`, such as the
- * record's heading with tabIndex={-1}.
+ * whose button had focus, focus moves to `focusOnClose`: the heading
+ * of the record's actions (ActionsSection), so the answer said next to
+ * the buttons is on screen.
  */
 
 /** The note an action asks for in its dialog, from a fixed list. */

@@ -270,6 +270,22 @@ describe('OutboxEventDetail: a requeue', () => {
     })
     await waitFor(() => expect(requeueButton()).toBeDisabled())
     expect(screen.getByText('Pending')).toBeVisible()
+    await waitFor(() =>
+      expect(screen.getByRole('heading', { name: 'Requeue' })).toHaveFocus()
+    )
+  })
+
+  it('puts the actions right after the facts, and the records after them', () => {
+    renderDetail(dead)
+    expect(
+      screen.getAllByRole('heading', { level: 2 }).map((h) => h.textContent)
+    ).toEqual([
+      'The event',
+      'Last error',
+      'Ids in the payload',
+      'Requeue',
+      'Audit trail',
+    ])
   })
 
   it('loads the event again on an old copy, and says it moved meanwhile', async () => {

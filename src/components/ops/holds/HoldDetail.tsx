@@ -18,6 +18,7 @@ import {
   Timeline,
   Typography,
 } from '@acme/ui'
+import { ActionsSection } from '~components/ops/ActionsSection'
 import { AuditTrail } from '~components/ops/AuditTrail'
 import { houseRuleLabel } from '~domain/compliance/rules'
 import { errorMessage, isApiError } from '~lib/api/errors'
@@ -135,14 +136,7 @@ function HoldView({ hold }: { hold: Hold }) {
     <div className="flex flex-col gap-6">
       <div className="flex flex-col gap-2">
         <div className="flex flex-wrap items-center gap-3">
-          {/* Takes focus after a decision closes both buttons */}
-          <Typography
-            variant="h2"
-            as="h1"
-            id={headingId}
-            tabIndex={-1}
-            className="rounded-control outline-none focus-visible:ring-2 focus-visible:ring-ring"
-          >
+          <Typography variant="h2" as="h1">
             {MOVEMENT_TITLES[hold.direction]}{' '}
             <AmountDisplay
               value={hold.amount}
@@ -238,15 +232,9 @@ function HoldView({ hold }: { hold: Hold }) {
             ))}
           </InfoList>
         </Section>
-
-        <Section title="Timeline">
-          <Timeline steps={hold.timeline} />
-        </Section>
       </div>
 
-      <AuditTrail trail={hold.auditTrail} />
-
-      <Section title="Decision">
+      <ActionsSection title="Decision" headingId={headingId}>
         {hold.decision ? (
           <InfoList className="mb-4">
             <InfoRow
@@ -260,17 +248,23 @@ function HoldView({ hold }: { hold: Hold }) {
           </InfoList>
         ) : null}
         <HoldActions hold={hold} headingId={headingId} />
+      </ActionsSection>
+
+      <Section title="Timeline">
+        <Timeline steps={hold.timeline} />
       </Section>
+
+      <AuditTrail trail={hold.auditTrail} />
     </div>
   )
 }
 
 /**
  * One hold, with what ops needs to decide it: the movement as it was
- * screened, the customer, what the check found, the moves so far and
- * its audit trail, then the decision. Release and Reject are under the
- * decision, each closed with its reason when the server would refuse
- * it.
+ * screened, the customer and what the check found, then the decision,
+ * the moves so far and its audit trail. Release and Reject are under
+ * the decision, each closed with its reason when the server would
+ * refuse it.
  */
 export function HoldDetail({ holdId }: { holdId: string }) {
   const hold = useQuery(holdQueryOptions(holdId))
