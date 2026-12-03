@@ -32,6 +32,11 @@ export const API_ERROR_CODES = {
   unauthenticated: 'UNAUTHENTICATED',
   /** Signed in, but the role does not allow this. */
   forbidden: 'FORBIDDEN',
+  /**
+   * An ops route called with a credential that is not a person's
+   * session, such as an API key. The console is for people.
+   */
+  ops_session_required: 'OPS_SESSION_REQUIRED',
   /** A write that came from another site. Browsers only. */
   cross_site_request: 'CROSS_SITE_REQUEST',
   not_found: 'NOT_FOUND',

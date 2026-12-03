@@ -1373,6 +1373,7 @@ export interface components {
       code:
         | 'UNAUTHENTICATED'
         | 'FORBIDDEN'
+        | 'OPS_SESSION_REQUIRED'
         | 'CROSS_SITE_REQUEST'
         | 'NOT_FOUND'
         | 'STALE_RECORD'
@@ -6181,7 +6182,11 @@ export interface operations {
           'application/problem+json': components['schemas']['Problem']
         }
       }
-      /** @description `FORBIDDEN`: The caller's role does not hold the permission. */
+      /**
+       * @description `OPS_SESSION_REQUIRED`: The credential is not a person's session, such as an API key. The ops console is for people.
+       *
+       *     `FORBIDDEN`: The caller's role does not hold the permission.
+       */
       403: {
         headers: {
           [name: string]: unknown
@@ -6254,7 +6259,11 @@ export interface operations {
           'application/problem+json': components['schemas']['Problem']
         }
       }
-      /** @description `FORBIDDEN`: The caller's role does not hold the permission. */
+      /**
+       * @description `OPS_SESSION_REQUIRED`: The credential is not a person's session, such as an API key. The ops console is for people.
+       *
+       *     `FORBIDDEN`: The caller's role does not hold the permission.
+       */
       403: {
         headers: {
           [name: string]: unknown
@@ -6358,6 +6367,8 @@ export interface operations {
       }
       /**
        * @description `CROSS_SITE_REQUEST`: A browser sent this write from another site.
+       *
+       *     `OPS_SESSION_REQUIRED`: The credential is not a person's session, such as an API key. The ops console is for people.
        *
        *     `FORBIDDEN`: The caller's role does not hold the permission.
        *
@@ -6509,7 +6520,11 @@ export interface operations {
           'application/problem+json': components['schemas']['Problem']
         }
       }
-      /** @description `FORBIDDEN`: The caller's role does not hold the permission. */
+      /**
+       * @description `OPS_SESSION_REQUIRED`: The credential is not a person's session, such as an API key. The ops console is for people.
+       *
+       *     `FORBIDDEN`: The caller's role does not hold the permission.
+       */
       403: {
         headers: {
           [name: string]: unknown
@@ -6591,7 +6606,11 @@ export interface operations {
           'application/problem+json': components['schemas']['Problem']
         }
       }
-      /** @description `FORBIDDEN`: The caller's role does not hold the permission. */
+      /**
+       * @description `OPS_SESSION_REQUIRED`: The credential is not a person's session, such as an API key. The ops console is for people.
+       *
+       *     `FORBIDDEN`: The caller's role does not hold the permission.
+       */
       403: {
         headers: {
           [name: string]: unknown
@@ -6719,6 +6738,8 @@ export interface operations {
       }
       /**
        * @description `CROSS_SITE_REQUEST`: A browser sent this write from another site.
+       *
+       *     `OPS_SESSION_REQUIRED`: The credential is not a person's session, such as an API key. The ops console is for people.
        *
        *     `FORBIDDEN`: The caller's role does not hold the permission.
        */
@@ -6862,7 +6883,11 @@ export interface operations {
           'application/problem+json': components['schemas']['Problem']
         }
       }
-      /** @description `FORBIDDEN`: The caller's role does not hold the permission. */
+      /**
+       * @description `OPS_SESSION_REQUIRED`: The credential is not a person's session, such as an API key. The ops console is for people.
+       *
+       *     `FORBIDDEN`: The caller's role does not hold the permission.
+       */
       403: {
         headers: {
           [name: string]: unknown
@@ -6945,7 +6970,11 @@ export interface operations {
           'application/problem+json': components['schemas']['Problem']
         }
       }
-      /** @description `FORBIDDEN`: The caller's role does not hold the permission. */
+      /**
+       * @description `OPS_SESSION_REQUIRED`: The credential is not a person's session, such as an API key. The ops console is for people.
+       *
+       *     `FORBIDDEN`: The caller's role does not hold the permission.
+       */
       403: {
         headers: {
           [name: string]: unknown
@@ -7066,6 +7095,8 @@ export interface operations {
       }
       /**
        * @description `CROSS_SITE_REQUEST`: A browser sent this write from another site.
+       *
+       *     `OPS_SESSION_REQUIRED`: The credential is not a person's session, such as an API key. The ops console is for people.
        *
        *     `FORBIDDEN`: The caller's role does not hold the permission.
        *
@@ -7230,6 +7261,8 @@ export interface operations {
       /**
        * @description `CROSS_SITE_REQUEST`: A browser sent this write from another site.
        *
+       *     `OPS_SESSION_REQUIRED`: The credential is not a person's session, such as an API key. The ops console is for people.
+       *
        *     `FORBIDDEN`: The caller's role does not hold the permission.
        *
        *     `HOLD_OWN_CUSTOMER`: The hold is about the caller's own customer account. Someone else has to decide it.
@@ -7374,7 +7407,11 @@ export interface operations {
           'application/problem+json': components['schemas']['Problem']
         }
       }
-      /** @description `FORBIDDEN`: The caller's role does not hold the permission. */
+      /**
+       * @description `OPS_SESSION_REQUIRED`: The credential is not a person's session, such as an API key. The ops console is for people.
+       *
+       *     `FORBIDDEN`: The caller's role does not hold the permission.
+       */
       403: {
         headers: {
           [name: string]: unknown
@@ -7457,7 +7494,11 @@ export interface operations {
           'application/problem+json': components['schemas']['Problem']
         }
       }
-      /** @description `FORBIDDEN`: The caller's role does not hold the permission. */
+      /**
+       * @description `OPS_SESSION_REQUIRED`: The credential is not a person's session, such as an API key. The ops console is for people.
+       *
+       *     `FORBIDDEN`: The caller's role does not hold the permission.
+       */
       403: {
         headers: {
           [name: string]: unknown
@@ -7580,6 +7621,8 @@ export interface operations {
       }
       /**
        * @description `CROSS_SITE_REQUEST`: A browser sent this write from another site.
+       *
+       *     `OPS_SESSION_REQUIRED`: The credential is not a person's session, such as an API key. The ops console is for people.
        *
        *     `FORBIDDEN`: The caller's role does not hold the permission.
        *
@@ -7745,7 +7788,11 @@ export interface operations {
           'application/problem+json': components['schemas']['Problem']
         }
       }
-      /** @description `FORBIDDEN`: The caller's role does not hold the permission. */
+      /**
+       * @description `OPS_SESSION_REQUIRED`: The credential is not a person's session, such as an API key. The ops console is for people.
+       *
+       *     `FORBIDDEN`: The caller's role does not hold the permission.
+       */
       403: {
         headers: {
           [name: string]: unknown
@@ -7828,7 +7875,11 @@ export interface operations {
           'application/problem+json': components['schemas']['Problem']
         }
       }
-      /** @description `FORBIDDEN`: The caller's role does not hold the permission. */
+      /**
+       * @description `OPS_SESSION_REQUIRED`: The credential is not a person's session, such as an API key. The ops console is for people.
+       *
+       *     `FORBIDDEN`: The caller's role does not hold the permission.
+       */
       403: {
         headers: {
           [name: string]: unknown
@@ -7950,6 +8001,8 @@ export interface operations {
       }
       /**
        * @description `CROSS_SITE_REQUEST`: A browser sent this write from another site.
+       *
+       *     `OPS_SESSION_REQUIRED`: The credential is not a person's session, such as an API key. The ops console is for people.
        *
        *     `FORBIDDEN`: The caller's role does not hold the permission.
        *
@@ -8112,7 +8165,11 @@ export interface operations {
           'application/problem+json': components['schemas']['Problem']
         }
       }
-      /** @description `FORBIDDEN`: The caller's role does not hold the permission. */
+      /**
+       * @description `OPS_SESSION_REQUIRED`: The credential is not a person's session, such as an API key. The ops console is for people.
+       *
+       *     `FORBIDDEN`: The caller's role does not hold the permission.
+       */
       403: {
         headers: {
           [name: string]: unknown
@@ -8195,7 +8252,11 @@ export interface operations {
           'application/problem+json': components['schemas']['Problem']
         }
       }
-      /** @description `FORBIDDEN`: The caller's role does not hold the permission. */
+      /**
+       * @description `OPS_SESSION_REQUIRED`: The credential is not a person's session, such as an API key. The ops console is for people.
+       *
+       *     `FORBIDDEN`: The caller's role does not hold the permission.
+       */
       403: {
         headers: {
           [name: string]: unknown
@@ -8315,6 +8376,8 @@ export interface operations {
       }
       /**
        * @description `CROSS_SITE_REQUEST`: A browser sent this write from another site.
+       *
+       *     `OPS_SESSION_REQUIRED`: The credential is not a person's session, such as an API key. The ops console is for people.
        *
        *     `FORBIDDEN`: The caller's role does not hold the permission.
        */
@@ -8447,7 +8510,11 @@ export interface operations {
           'application/problem+json': components['schemas']['Problem']
         }
       }
-      /** @description `FORBIDDEN`: The caller's role does not hold the permission. */
+      /**
+       * @description `OPS_SESSION_REQUIRED`: The credential is not a person's session, such as an API key. The ops console is for people.
+       *
+       *     `FORBIDDEN`: The caller's role does not hold the permission.
+       */
       403: {
         headers: {
           [name: string]: unknown
@@ -8536,7 +8603,11 @@ export interface operations {
           'application/problem+json': components['schemas']['Problem']
         }
       }
-      /** @description `FORBIDDEN`: The caller's role does not hold the permission. */
+      /**
+       * @description `OPS_SESSION_REQUIRED`: The credential is not a person's session, such as an API key. The ops console is for people.
+       *
+       *     `FORBIDDEN`: The caller's role does not hold the permission.
+       */
       403: {
         headers: {
           [name: string]: unknown
@@ -8619,7 +8690,11 @@ export interface operations {
           'application/problem+json': components['schemas']['Problem']
         }
       }
-      /** @description `FORBIDDEN`: The caller's role does not hold the permission. */
+      /**
+       * @description `OPS_SESSION_REQUIRED`: The credential is not a person's session, such as an API key. The ops console is for people.
+       *
+       *     `FORBIDDEN`: The caller's role does not hold the permission.
+       */
       403: {
         headers: {
           [name: string]: unknown
@@ -8741,6 +8816,8 @@ export interface operations {
       }
       /**
        * @description `CROSS_SITE_REQUEST`: A browser sent this write from another site.
+       *
+       *     `OPS_SESSION_REQUIRED`: The credential is not a person's session, such as an API key. The ops console is for people.
        *
        *     `FORBIDDEN`: The caller's role does not hold the permission.
        *
@@ -8875,7 +8952,11 @@ export interface operations {
           'application/problem+json': components['schemas']['Problem']
         }
       }
-      /** @description `FORBIDDEN`: The caller's role does not hold the permission. */
+      /**
+       * @description `OPS_SESSION_REQUIRED`: The credential is not a person's session, such as an API key. The ops console is for people.
+       *
+       *     `FORBIDDEN`: The caller's role does not hold the permission.
+       */
       403: {
         headers: {
           [name: string]: unknown
@@ -8981,6 +9062,8 @@ export interface operations {
       }
       /**
        * @description `CROSS_SITE_REQUEST`: A browser sent this write from another site.
+       *
+       *     `OPS_SESSION_REQUIRED`: The credential is not a person's session, such as an API key. The ops console is for people.
        *
        *     `FORBIDDEN`: The caller's role does not hold the permission.
        *
@@ -9109,7 +9192,11 @@ export interface operations {
           'application/problem+json': components['schemas']['Problem']
         }
       }
-      /** @description `FORBIDDEN`: The caller's role does not hold the permission. */
+      /**
+       * @description `OPS_SESSION_REQUIRED`: The credential is not a person's session, such as an API key. The ops console is for people.
+       *
+       *     `FORBIDDEN`: The caller's role does not hold the permission.
+       */
       403: {
         headers: {
           [name: string]: unknown
@@ -9195,7 +9282,11 @@ export interface operations {
           'application/problem+json': components['schemas']['Problem']
         }
       }
-      /** @description `FORBIDDEN`: The caller's role does not hold the permission. */
+      /**
+       * @description `OPS_SESSION_REQUIRED`: The credential is not a person's session, such as an API key. The ops console is for people.
+       *
+       *     `FORBIDDEN`: The caller's role does not hold the permission.
+       */
       403: {
         headers: {
           [name: string]: unknown
@@ -9278,7 +9369,11 @@ export interface operations {
           'application/problem+json': components['schemas']['Problem']
         }
       }
-      /** @description `FORBIDDEN`: The caller's role does not hold the permission. */
+      /**
+       * @description `OPS_SESSION_REQUIRED`: The credential is not a person's session, such as an API key. The ops console is for people.
+       *
+       *     `FORBIDDEN`: The caller's role does not hold the permission.
+       */
       403: {
         headers: {
           [name: string]: unknown
@@ -9406,7 +9501,11 @@ export interface operations {
           'application/problem+json': components['schemas']['Problem']
         }
       }
-      /** @description `FORBIDDEN`: The caller's role does not hold the permission. */
+      /**
+       * @description `OPS_SESSION_REQUIRED`: The credential is not a person's session, such as an API key. The ops console is for people.
+       *
+       *     `FORBIDDEN`: The caller's role does not hold the permission.
+       */
       403: {
         headers: {
           [name: string]: unknown
@@ -9489,7 +9588,11 @@ export interface operations {
           'application/problem+json': components['schemas']['Problem']
         }
       }
-      /** @description `FORBIDDEN`: The caller's role does not hold the permission. */
+      /**
+       * @description `OPS_SESSION_REQUIRED`: The credential is not a person's session, such as an API key. The ops console is for people.
+       *
+       *     `FORBIDDEN`: The caller's role does not hold the permission.
+       */
       403: {
         headers: {
           [name: string]: unknown

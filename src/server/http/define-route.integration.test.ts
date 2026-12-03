@@ -26,7 +26,7 @@ import {
 import { createTestDb, type TestDb } from '~test/setup/test-db'
 import { createMemoryAuth, type MemoryAuth } from '~test/support/memory-auth'
 
-import { ContractError, defineContract } from './contract'
+import { ContractError, defineContract, problemsOf } from './contract'
 import { defineRoute, type RouteContext } from './define-route'
 import { ApiProblem } from './problem'
 import { setRouteRuntime, type RouteRuntime } from './runtime'
@@ -69,7 +69,14 @@ afterEach(() => setRouteRuntime(undefined))
 const noParams: RouteContext = { params: Promise.resolve({}) }
 
 /** How often each test route's handler ran. */
-const calls = { write: 0, read: 0, publicRead: 0, parcel: 0, cron: 0 }
+const calls = {
+  write: 0,
+  read: 0,
+  publicRead: 0,
+  parcel: 0,
+  cron: 0,
+  ops: 0,
+}
 
 const noteBody = z.object({
   note: z.string().min(1).max(80),
@@ -144,6 +151,30 @@ const limitedContract = defineContract({
 const limitedRoute = defineRoute(limitedContract)(async ({ query }) => {
   calls.read += 1
   return { status: 200, body: { page: query.page } }
+})
+
+// A read of the ops console: a person's session only
+const opsReadContract = defineContract({
+  operationId: 'testOpsRead',
+  method: 'GET',
+  path: '/api/ops/v1/test',
+  summary: 'A read of the ops console',
+  tag: 'Test',
+  auth: 'session',
+  permission: 'ops:outbox:read',
+  stepUp: null,
+  idempotent: false,
+  resource: null,
+  rateLimit: null,
+  request: {},
+  responses: {
+    200: { description: 'Read.', body: z.object({ ok: z.boolean() }) },
+  },
+})
+
+const opsReadRoute = defineRoute(opsReadContract)(async () => {
+  calls.ops += 1
+  return { status: 200, body: { ok: true } }
 })
 
 const publicContract = defineContract({
@@ -263,6 +294,7 @@ beforeEach(() => {
   calls.publicRead = 0
   calls.parcel = 0
   calls.cron = 0
+  calls.ops = 0
   cronSaw.db = undefined
   cronSaw.session = undefined
 })
@@ -627,6 +659,34 @@ describe('the order of checks', () => {
       note: 'after-verify',
       by: caller.session.user.id,
     })
+  })
+})
+
+describe('an ops route', () => {
+  const read = (caller: Caller) =>
+    opsReadRoute(
+      new Request(`${ORIGIN}/api/ops/v1/test`, { headers: caller.headers }),
+      noParams
+    )
+
+  it("takes a person's session", async () => {
+    const response = await read(await admin())
+    expect(response.status).toBe(200)
+    expect(calls.ops).toBe(1)
+  })
+
+  it('refuses a machine credential with a code of its own, and runs nothing', async () => {
+    const response = await read(await admin({ credentialKind: 'api_key' }))
+    expect(response.status).toBe(403)
+    expect((await problemOf(response)).code).toBe('OPS_SESSION_REQUIRED')
+    expect(calls.ops).toBe(0)
+  })
+
+  it('lists the refusal in its problems, and a customer route does not', () => {
+    const codes = (contract: Parameters<typeof problemsOf>[0]) =>
+      problemsOf(contract).map((problem) => problem.code)
+    expect(codes(opsReadContract)).toContain('OPS_SESSION_REQUIRED')
+    expect(codes(writeContract)).not.toContain('OPS_SESSION_REQUIRED')
   })
 })
 

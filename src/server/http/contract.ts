@@ -198,6 +198,8 @@ const describe = {
   cronNotConfigured:
     'This deployment has no CRON_SECRET, so its scheduled routes are off.',
   forbidden: "The caller's role does not hold the permission.",
+  opsSession:
+    "The credential is not a person's session, such as an API key. The ops console is for people.",
   crossSite: 'A browser sent this write from another site.',
   stepUpRequired:
     'There is no usable step-up grant. Verify for `scope`, then send the request again with the same key.',
@@ -221,6 +223,9 @@ const describe = {
   unavailable: 'The database cannot be reached.',
   internal: 'Something went wrong on the server.',
 } as const
+
+/** Whether a path is one of the ops console's routes. */
+export const isOpsPath = (path: string) => path.startsWith('/api/ops/')
 
 /**
  * Every problem a route can answer with: the ones its settings imply
@@ -255,6 +260,12 @@ export function problemsOf(contract: RouteContract): RouteProblem[] {
         status: 403,
         code: 'CROSS_SITE_REQUEST',
         description: describe.crossSite,
+      },
+    session &&
+      isOpsPath(contract.path) && {
+        status: 403,
+        code: 'OPS_SESSION_REQUIRED',
+        description: describe.opsSession,
       },
     contract.permission !== null && {
       status: 403,

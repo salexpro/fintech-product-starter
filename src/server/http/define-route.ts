@@ -39,7 +39,7 @@ import {
 } from '~server/idempotency/store'
 import { describeError, stackFrames } from '~server/outbox/drain'
 
-import { ContractError, type RouteContract } from './contract'
+import { ContractError, isOpsPath, type RouteContract } from './contract'
 import { assertCronCaller } from './cron-auth'
 import { ApiProblem, problemResponse } from './problem'
 import { readBodyText } from './read-body'
@@ -433,7 +433,8 @@ function buildRoute<Contract extends RouteContract>(
     isCron ||
     contract.rateLimit !== null ||
     contract.idempotent
-  const actorType = contract.path.startsWith('/api/ops/') ? 'operator' : 'user'
+  const opsRoute = isOpsPath(contract.path)
+  const actorType = opsRoute ? 'operator' : 'user'
 
   async function run(
     request: Request,
@@ -467,6 +468,15 @@ function buildRoute<Contract extends RouteContract>(
         })
       }
       credentialKind = runtime.auth.credentialKind(session)
+      // The ops console is for people. A machine credential, such as an
+      // API key from a later adapter, is refused whatever its roles.
+      if (opsRoute && credentialKind !== 'session') {
+        throw new ApiProblem({
+          status: 403,
+          code: API_ERROR_CODES.ops_session_required,
+          detail: 'The ops console takes a person signed in, not an API key.',
+        })
+      }
       ;({ roles, permissions } = await accessOf(runtime.db, session.user.id))
       if (contract.permission && !permissions.includes(contract.permission)) {
         throw new ApiProblem({
