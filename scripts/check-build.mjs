@@ -24,7 +24,8 @@
 //
 //   node scripts/check-build.mjs [--dir <build folder>]
 //
-// --dir checks another folder than .next. The tests use it.
+// --dir checks another folder than .next, and --secrets takes the
+// values from another helper. The tests use them.
 import { execFileSync } from 'node:child_process'
 import { existsSync, readdirSync, readFileSync } from 'node:fs'
 import { join, relative, resolve, sep } from 'node:path'
@@ -99,22 +100,46 @@ if (!clientFiles.some((file) => file.endsWith('.js'))) {
   )
 }
 
-/** @type {{ label: string, value: string }[]} */
-const secrets = JSON.parse(
-  execFileSync(
-    process.execPath,
-    [
-      '--conditions=react-server',
-      '--import',
-      'tsx',
-      join(root, 'scripts', 'check-build-secrets.ts'),
-    ],
-    { cwd: root, encoding: 'utf8', stdio: ['ignore', 'pipe', 'inherit'] }
+/**
+ * The values to look for, from scripts/check-build-secrets.ts. Anything
+ * that goes wrong while reading them stops the check with a fixed
+ * message: an error, or the helper's output, could hold a value.
+ *
+ * @returns {{ label: string, value: string }[]}
+ */
+function readSecrets() {
+  const secretsFlag = process.argv.indexOf('--secrets')
+  const helper =
+    secretsFlag === -1
+      ? join(root, 'scripts', 'check-build-secrets.ts')
+      : resolve(process.argv[secretsFlag + 1])
+  try {
+    const output = execFileSync(
+      process.execPath,
+      ['--conditions=react-server', '--import', 'tsx', helper],
+      { cwd: root, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] }
+    )
+    const list = JSON.parse(output)
+    const fine =
+      Array.isArray(list) &&
+      list.length > 0 &&
+      list.every(
+        (entry) =>
+          typeof entry?.label === 'string' &&
+          typeof entry?.value === 'string' &&
+          entry.value.length > 0
+      )
+    if (fine) return list
+  } catch {
+    // Said below, without the error: it may hold a value
+  }
+  console.error(
+    'check-build: the list of secrets to look for could not be read. Run node --conditions=react-server --import tsx scripts/check-build-secrets.ts > /dev/null to see why.'
   )
-)
-if (secrets.length === 0 || secrets.some((secret) => !secret.value)) {
-  problems.push('The list of secrets to look for came back empty.')
+  process.exit(1)
 }
+
+const secrets = readSecrets()
 
 for (const file of [...clientFiles, ...prerenderedFiles]) {
   // Every value is ASCII, so reading the bytes as Latin-1 finds it in

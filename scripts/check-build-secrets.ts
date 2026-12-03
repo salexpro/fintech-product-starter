@@ -37,9 +37,38 @@ export function base32(text: string): string {
   return out
 }
 
+/**
+ * The start every authenticator secret shares. The secrets are made
+ * from a fixed recipe and the persona's key, so the recipe alone in the
+ * browser gives every one of them away.
+ */
+export function secretRecipePrefix(): string {
+  const secrets = PERSONAS.map((persona) => personaTotpSecret(persona))
+  let prefix = secrets[0]
+  for (const secret of secrets) {
+    while (!secret.startsWith(prefix)) prefix = prefix.slice(0, -1)
+  }
+  return prefix
+}
+
 export function demoSecrets(): Secret[] {
+  const prefix = secretRecipePrefix()
+  // Only whole base32 characters: the last one also holds bits of what
+  // follows the prefix
+  const prefixInBase32 = base32(prefix).slice(
+    0,
+    Math.floor((prefix.length * 8) / 5)
+  )
   return [
     { label: 'the password of the demo personas', value: PERSONA_PASSWORD },
+    {
+      label: 'the start every authenticator secret shares',
+      value: prefix,
+    },
+    {
+      label: 'the start every authenticator secret shares, in base32',
+      value: prefixInBase32,
+    },
     ...PERSONAS.flatMap((persona) => {
       const secret = personaTotpSecret(persona)
       return [

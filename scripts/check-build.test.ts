@@ -8,7 +8,7 @@ import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import { PERSONAS } from '~domain/demo/personas'
 import { PERSONA_PASSWORD, personaTotpSecret } from '~server/demo/credentials'
 
-import { base32, demoSecrets } from './check-build-secrets'
+import { base32, demoSecrets, secretRecipePrefix } from './check-build-secrets'
 
 // The build check, run on a made-up build folder: a clean one passes,
 // and each thing it looks for, planted once, fails it.
@@ -27,8 +27,8 @@ function put(path: string, content: string) {
   writeFileSync(file, content)
 }
 
-function check() {
-  const result = spawnSync(process.execPath, [script, '--dir', dir], {
+function check(extra: string[] = []) {
+  const result = spawnSync(process.execPath, [script, '--dir', dir, ...extra], {
     cwd: root,
     encoding: 'utf8',
   })
@@ -143,6 +143,48 @@ describe('check-build', () => {
     expect(output).toContain('pending Suspense boundary')
   })
 
+  it('fails on the start every authenticator secret shares, with no persona after it', () => {
+    const prefix = secretRecipePrefix()
+    put('static/chunks/recipe.js', `const make = (key) => "${prefix}" + key`)
+    const { passed, output } = check()
+    expect(passed).toBe(false)
+    expect(output).toContain(
+      'static/chunks/recipe.js holds the start every authenticator secret shares'
+    )
+    expect(output).not.toContain(prefix)
+  })
+
+  it('prints a fixed message, and no value, when the list of secrets cannot be read', () => {
+    const helpers = mkdtempSync(join(tmpdir(), 'check-build-helper-'))
+    try {
+      const garbage = join(helpers, 'garbage.mjs')
+      writeFileSync(
+        garbage,
+        `process.stdout.write('not json ' + ${JSON.stringify(PERSONA_PASSWORD)})`
+      )
+      const failing = join(helpers, 'failing.mjs')
+      writeFileSync(
+        failing,
+        `console.error(${JSON.stringify(PERSONA_PASSWORD)}); process.exit(3)`
+      )
+      const wrongShape = join(helpers, 'shape.mjs')
+      writeFileSync(
+        wrongShape,
+        `process.stdout.write(JSON.stringify([{ label: 1, value: ${JSON.stringify(PERSONA_PASSWORD)} }]))`
+      )
+      for (const helper of [garbage, failing, wrongShape]) {
+        const { passed, output } = check(['--secrets', helper])
+        expect(passed, helper).toBe(false)
+        expect(output).toContain(
+          'check-build: the list of secrets to look for could not be read'
+        )
+        expect(output).not.toContain(PERSONA_PASSWORD)
+      }
+    } finally {
+      rmSync(helpers, { recursive: true, force: true })
+    }
+  })
+
   it('fails a folder that is not a build', () => {
     rmSync(join(dir, 'static'), { recursive: true })
     const { passed, output } = check()
@@ -152,9 +194,14 @@ describe('check-build', () => {
 })
 
 describe('the secrets it looks for', () => {
-  it('are the password, and the secret, its base32 form and the address of every persona', () => {
+  it('are the password, the recipe of the secrets, and the secret, its base32 form and the address of every persona', () => {
     const secrets = demoSecrets()
-    expect(secrets).toHaveLength(1 + PERSONAS.length * 3)
+    expect(secrets).toHaveLength(3 + PERSONAS.length * 3)
+    const prefix = secretRecipePrefix()
+    expect(prefix.length).toBeGreaterThanOrEqual(8)
+    for (const persona of PERSONAS) {
+      expect(personaTotpSecret(persona).startsWith(prefix)).toBe(true)
+    }
     const values = secrets.map((secret) => secret.value)
     expect(values).toContain(PERSONA_PASSWORD)
     for (const persona of PERSONAS) {
