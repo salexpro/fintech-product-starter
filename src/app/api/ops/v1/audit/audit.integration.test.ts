@@ -13,10 +13,15 @@ import { customerOfUser } from '~server/customers/customers'
 import { withTx } from '~server/db/client'
 import {
   auditLog,
+  conversions,
   kycApplications,
   ledgerJournals,
+  orders,
   outboxEvents,
+  screeningHolds,
   systemSwitches,
+  transfers,
+  withdrawalDestinations,
 } from '~server/db/schema'
 import { contracts } from '~server/http/contracts'
 import type { RouteContext } from '~server/http/define-route'
@@ -551,6 +556,11 @@ describe('a member of staff who is also a customer', () => {
     reference: string
     journalIds: string[]
     rowIds: string[]
+    /**
+     * One record of every other kind that belongs to a customer, each
+     * with an audit row and an outbox event about it.
+     */
+    others: { type: string; id: string; eventId: string; rowId: string }[]
   }
 
   let staff: Person
@@ -620,7 +630,102 @@ describe('a member of staff who is also a customer', () => {
       reference: journals[0].reference,
       journalIds: journals.map((journal) => journal.id),
       rowIds: rows.map((row) => row.id.toString()),
+      others: await otherRecordsOf(customerId, journals[0].id),
     }
+  }
+
+  /**
+   * A transfer, an order, a conversion, a hold, an address and a
+   * journal of one customer, each with an audit row and an outbox event
+   * about it, so a wrong table in any branch of the rule shows.
+   */
+  async function otherRecordsOf(customerId: string, journalId: string) {
+    const [transfer] = await t.db
+      .insert(transfers)
+      .values({
+        customerId,
+        kind: 'deposit',
+        rail: 'bank',
+        asset: 'USD',
+        amount: 25_00n,
+        state: 'pending',
+        fundingSourceId: 'fs_demo_checking',
+      })
+      .returning({ id: transfers.id })
+    const [order] = await t.db
+      .insert(orders)
+      .values({
+        customerId,
+        symbol: 'NOVA',
+        side: 'sell',
+        type: 'market',
+        quantity: 1n,
+        quotePrice: 100n,
+        worstPrice: 95n,
+        state: 'submitted',
+        providerRef: `broker_${crypto.randomUUID()}`,
+        nextAttemptAt: new Date(),
+      })
+      .returning({ id: orders.id })
+    const [conversion] = await t.db
+      .insert(conversions)
+      .values({
+        customerId,
+        direction: 'mint',
+        usdAmount: 50_00n,
+        state: 'submitted',
+        providerRef: `issuer_${crypto.randomUUID()}`,
+        pollingSince: new Date(),
+        nextAttemptAt: new Date(),
+      })
+      .returning({ id: conversions.id })
+    const [hold] = await t.db
+      .insert(screeningHolds)
+      .values({
+        subjectType: 'transfer',
+        subjectId: crypto.randomUUID(),
+        customerId,
+        reason: 'SCREENING_AMOUNT_LIMIT',
+        direction: 'out',
+        asset: 'USD',
+        amount: 12_500_00n,
+      })
+      .returning({ id: screeningHolds.id })
+    const [destination] = await t.db
+      .insert(withdrawalDestinations)
+      .values({
+        customerId,
+        kind: 'chain_address',
+        label: 'Test wallet',
+        address: `0x${crypto.randomUUID().replaceAll('-', '')}00000000`,
+        usableAfter: new Date(),
+      })
+      .returning({ id: withdrawalDestinations.id })
+
+    const records = [
+      ['transfer', transfer.id],
+      ['order', order.id],
+      ['conversion', conversion.id],
+      ['screening_hold', hold.id],
+      ['withdrawal_destination', destination.id],
+      ['ledger_journal', journalId],
+    ] as const
+    const made = []
+    for (const [type, id] of records) {
+      const { eventId } = await append(t.db, {
+        aggregateType: type,
+        aggregateId: id,
+        type: `${type}.test_event`,
+        key: crypto.randomUUID(),
+        payload: {},
+      })
+      const row = await write({
+        action: 'transfers.transfer.created',
+        entity: { type, id },
+      })
+      made.push({ type, id, eventId, rowId: row.id.toString() })
+    }
+    return made
   }
 
   beforeAll(async () => {
@@ -641,6 +746,21 @@ describe('a member of staff who is also a customer', () => {
     const ids = page.entries.map((entry) => entry.id)
     for (const id of other.rowIds) expect(ids).toContain(id)
     for (const id of own.rowIds) expect(ids).not.toContain(id)
+    // A row about each other kind of record, filtered on it as well
+    for (const record of other.others) {
+      expect(ids, record.type).toContain(record.rowId)
+      expect(
+        (await list({ targetId: record.id }, staff)).entries.map((e) => e.id),
+        record.type
+      ).toEqual([record.rowId])
+    }
+    for (const record of own.others) {
+      expect(ids, record.type).not.toContain(record.rowId)
+      expect(
+        (await list({ targetId: record.id }, staff)).entries,
+        record.type
+      ).toEqual([])
+    }
 
     // Not by filtering on the record either
     expect(
@@ -682,6 +802,12 @@ describe('a member of staff who is also a customer', () => {
       ).events.map((event) => event.eventId)
     expect(await events(own.applicationId)).toEqual([])
     expect(await events(other.applicationId)).toEqual([other.eventId])
+    for (const record of own.others) {
+      expect(await events(record.id), record.type).toEqual([])
+    }
+    for (const record of other.others) {
+      expect(await events(record.id), record.type).toEqual([record.eventId])
+    }
 
     // The counts leave it out too
     type Summary = components['schemas']['OutboxSummary']
