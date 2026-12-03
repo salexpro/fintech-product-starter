@@ -1,6 +1,8 @@
+import Link from 'next/link'
 import type { ReactNode } from 'react'
 import {
   ArrowLeftRight,
+  ArrowRight,
   ArrowUpRight,
   BookCheck,
   Boxes,
@@ -40,8 +42,10 @@ import {
   StatusPill,
   Typography,
 } from '@acme/ui'
+import { DEMO_PATH } from '~lib/auth/paths'
 import { getMeta } from '~lib/metadata'
 import { siteConfig } from '~lib/site'
+import { demoMode } from '~server/demo/mode'
 
 export const metadata = getMeta({ path: '/' })
 
@@ -284,6 +288,9 @@ function ActivityPreview() {
 }
 
 export default function HomePage() {
+  // The public demo leads with a way in. Prerendered, so the setting is
+  // read at build time, as for the banner.
+  const demo = demoMode()
   return (
     <>
       <section className="mx-auto grid max-w-6xl items-center gap-12 px-4 py-16 sm:px-6 sm:py-24 lg:grid-cols-[1.2fr_1fr]">
@@ -301,7 +308,15 @@ export default function HomePage() {
             next.
           </Typography>
           <div className="flex flex-wrap gap-3">
-            <Button asChild size="lg">
+            {demo && (
+              <Button asChild size="lg">
+                <Link href={DEMO_PATH}>
+                  Try the demo
+                  <ArrowRight aria-hidden />
+                </Link>
+              </Button>
+            )}
+            <Button asChild size="lg" variant={demo ? 'outline' : undefined}>
               <a href={siteConfig.repoUrl} target="_blank" rel="noreferrer">
                 View on GitHub
                 <ArrowUpRight aria-hidden />
