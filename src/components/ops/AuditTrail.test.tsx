@@ -36,6 +36,30 @@ describe('AuditTrail', () => {
     expect(within(trail).getByText('DUPLICATE')).toBeVisible()
   })
 
+  it('shows a field that did not change once, never "x to x"', () => {
+    render(
+      <AuditTrail
+        trail={{
+          entries: [
+            entry({
+              changes: [
+                {
+                  field: 'state',
+                  label: 'State',
+                  before: 'open',
+                  after: 'open',
+                },
+              ],
+            }),
+          ],
+          truncated: false,
+        }}
+      />
+    )
+    expect(within(region()).getByText('open')).toBeVisible()
+    expect(within(region()).queryByText('open to open')).toBeNull()
+  })
+
   it('names the system and keeps the id of a person it cannot name', () => {
     render(
       <AuditTrail
