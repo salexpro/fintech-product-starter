@@ -35,6 +35,9 @@
     },
     {
       "name": "Cron"
+    },
+    {
+      "name": "Demo"
     }
   ],
   "paths": {
@@ -8521,6 +8524,153 @@
           },
           "503": {
             "description": "`CRON_NOT_CONFIGURED`: This deployment has no CRON_SECRET, so its scheduled routes are off.\n\n`DATABASE_NOT_CONFIGURED`: This deployment has no database yet.\n\n`SERVICE_UNAVAILABLE`: The database cannot be reached.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/demo/sign-in": {
+      "post": {
+        "operationId": "signInAsPersona",
+        "summary": "Sign in as one of the demo people",
+        "description": "Demo mode only. Signs the caller in as the person named, with a session like the one the sign-in form and the second factor give. A session the caller already has ends first. It takes the short name and nothing else: the credentials stay on the server.",
+        "tags": ["Demo"],
+        "security": [],
+        "x-rate-limit": {
+          "limit": 10,
+          "windowSeconds": 60
+        },
+        "parameters": [],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "persona": {
+                    "type": "string",
+                    "enum": ["jordan", "sam", "riley", "morgan", "avery"],
+                    "description": "The short name of a demo person."
+                  }
+                },
+                "required": ["persona"],
+                "additionalProperties": false
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Signed in. The response sets the session cookie.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "persona": {
+                      "type": "string",
+                      "enum": ["jordan", "sam", "riley", "morgan", "avery"],
+                      "description": "The short name of a demo person."
+                    },
+                    "name": {
+                      "type": "string"
+                    }
+                  },
+                  "required": ["persona", "name"],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "`INVALID_JSON`: The body is not valid JSON.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "`CROSS_SITE_REQUEST`: A browser sent this from another site.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "`NOT_FOUND`: This deployment is not the demo.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "413": {
+            "description": "`PAYLOAD_TOO_LARGE`: The body is larger than 64 KiB.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "415": {
+            "description": "`UNSUPPORTED_MEDIA_TYPE`: The body is not application/json.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "`VALIDATION_FAILED`: A field is missing or wrong. `errors` says which.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "`RATE_LIMITED`: Too many requests. `Retry-After` says when to try again.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "`INTERNAL_ERROR`: Something went wrong on the server.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "`SERVICE_UNAVAILABLE`: The demo people are not there, as for a moment during the nightly reset.\n\n`DATABASE_NOT_CONFIGURED`: This deployment has no database yet.",
             "content": {
               "application/problem+json": {
                 "schema": {

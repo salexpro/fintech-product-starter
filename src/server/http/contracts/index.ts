@@ -12,6 +12,7 @@ import {
   runCronDailyGetContract,
   runCronTickContract,
 } from './cron'
+import { signInAsPersonaContract } from './demo'
 import {
   getHoldContract,
   listHoldsContract,
@@ -87,6 +88,7 @@ import {
 export * from './balances'
 export * from './conversions'
 export * from './cron'
+export * from './demo'
 export * from './holds'
 export * from './market'
 export * from './me'
@@ -170,4 +172,5 @@ export const contracts: readonly RouteContract[] = [
   runCronTickContract,
   runCronDailyContract,
   runCronDailyGetContract,
+  signInAsPersonaContract,
 ]
