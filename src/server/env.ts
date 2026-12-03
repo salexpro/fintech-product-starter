@@ -16,6 +16,9 @@ import { AUTH_PROVIDERS } from '~server/auth/provider'
 import {
   MOCK_ADAPTER,
   PROVIDER_ADAPTERS,
+  PROVIDER_ENV,
+  PROVIDER_KINDS,
+  type ProviderEnvName,
   type ProviderKind,
 } from '~server/providers/kinds'
 
@@ -140,6 +143,15 @@ export const serverEnvSchema = z.object({
     fallback: 1440,
     unit: 'hours',
   }).optional(),
+  /**
+   * The public demo. `on` puts a banner on every page and turns on the
+   * demo's own routes and scripts. Off unless turned on. Read it
+   * through demoMode() in src/server/demo/mode.ts. validateEnv refuses
+   * to start in demo mode without the settings it needs (see
+   * demoModeProblems). It is read when pages are prerendered, so set
+   * it for the build too. See docs/demo.md.
+   */
+  DEMO_MODE: z.enum(['on', 'off']).default('off'),
   /** The commit this build was made from. Vercel sets it. */
   VERCEL_GIT_COMMIT_SHA: z
     .string()
@@ -169,8 +181,9 @@ export function parseServerEnv(
 /**
  * Checks every setting the app reads. In production it also refuses
  * values that still look like placeholders, so a half-configured deploy
- * fails at boot instead of at the first request. Errors name the
- * variables and never print their values.
+ * fails at boot instead of at the first request. In demo mode it
+ * refuses what the demo cannot run on (demoModeProblems). Errors name
+ * the variables and never print their values.
  */
 export function validateEnv(
   source: Record<string, string | undefined> = process.env
@@ -187,6 +200,13 @@ export function validateEnv(
   if (isDatabaseConfigured(server) && server.DATABASE_POOL_MAX < 2) {
     throw new EnvError(
       'DATABASE_POOL_MAX is 1, and the app needs at least 2: a route records a refusal through a second connection while its transaction holds the first. Raise it.'
+    )
+  }
+
+  const demoProblems = demoModeProblems(server)
+  if (demoProblems.length > 0) {
+    throw new EnvError(
+      `Refusing to start in demo mode: ${demoProblems.join(' ')}`
     )
   }
 
@@ -219,6 +239,57 @@ export function validateEnv(
   }
 
   return { ...server, ...pub }
+}
+
+/**
+ * Why the demo cannot start on these settings: one sentence for each
+ * setting to change. Empty when it can, and always empty with demo
+ * mode off.
+ *
+ * The demo is open to anyone, so it runs on simulated providers and
+ * the demo people only: no real adapter, no other identity provider
+ * and no sign-up. It needs a database of its own, never the local
+ * fallback, and CRON_SECRET for the background work and the nightly
+ * reset.
+ */
+export function demoModeProblems(env: ServerEnv): string[] {
+  if (env.DEMO_MODE !== 'on') return []
+  const problems: string[] = []
+
+  // Read as a plain string: today every kind has only its mock, and a
+  // real adapter added later must be refused here all the same
+  const adapterOf = (name: ProviderEnvName): string => env[name]
+  const real = PROVIDER_KINDS.map((kind) => PROVIDER_ENV[kind]).filter(
+    (name) => adapterOf(name) !== MOCK_ADAPTER
+  )
+  if (real.length > 0) {
+    problems.push(
+      real.length === 1
+        ? `${real[0]} is not the mock. Set it to mock.`
+        : `${real.join(', ')} are not the mock. Set each to mock.`
+    )
+  }
+  if (env.AUTH_PROVIDER !== 'better-auth') {
+    problems.push(
+      'AUTH_PROVIDER is not better-auth. Set it to better-auth: the demo signs people in through it.'
+    )
+  }
+  if (env.AUTH_SIGN_UP_ENABLED) {
+    problems.push(
+      'AUTH_SIGN_UP_ENABLED is on. Turn it off: visitors use the demo people.'
+    )
+  }
+  if (!env.DATABASE_URL) {
+    problems.push(
+      'DATABASE_URL is not set. Set it to the database of the demo.'
+    )
+  }
+  if (!env.CRON_SECRET) {
+    problems.push(
+      'CRON_SECRET is not set. Set one: background work and the nightly reset need it.'
+    )
+  }
+  return problems
 }
 
 let cached: ServerEnv | undefined

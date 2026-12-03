@@ -5,6 +5,7 @@ import { EnvError, isPlaceholder } from '~lib/env'
 import {
   authSecret,
   databaseUrl,
+  demoModeProblems,
   isDatabaseConfigured,
   LOCAL_AUTH_SECRET,
   LOCAL_DATABASE_URL,
@@ -12,6 +13,7 @@ import {
   STEP_UP_OFF_WARNING,
   validateEnv,
   validateEnvOrExit,
+  type ServerEnv,
 } from './env'
 
 // Long enough to pass, and plainly not a real one
@@ -34,6 +36,7 @@ const defaults = {
   MARKET_DATA_PROVIDER: 'mock',
   MOCK_SETTLE_SECONDS: 20,
   DESTINATION_COOL_OFF_HOURS: 24,
+  DEMO_MODE: 'off',
 }
 
 describe('parseServerEnv', () => {
@@ -106,6 +109,16 @@ describe('parseServerEnv', () => {
       expect(() => parseServerEnv({ STEP_UP_ENFORCEMENT: value })).toThrow(
         /STEP_UP_ENFORCEMENT/
       )
+    }
+  })
+
+  it('keeps demo mode off unless it is turned on', () => {
+    expect(parseServerEnv({}).DEMO_MODE).toBe('off')
+    expect(parseServerEnv({ DEMO_MODE: 'on' }).DEMO_MODE).toBe('on')
+    expect(parseServerEnv({ DEMO_MODE: 'off' }).DEMO_MODE).toBe('off')
+    // Anything unclear is an error, not a guess either way
+    for (const value of ['true', '1', 'yes', 'ON', 'demo']) {
+      expect(() => parseServerEnv({ DEMO_MODE: value })).toThrow(/DEMO_MODE/)
     }
   })
 
@@ -391,6 +404,179 @@ describe('validateEnv', () => {
     expect(() => validateEnv({ NEXT_PUBLIC_SITE_URL: 'starter' })).toThrow(
       /NEXT_PUBLIC_SITE_URL/
     )
+  })
+})
+
+describe('validateEnv in demo mode', () => {
+  const cronSecret = 'test-only-cron-secret-0001'
+  const demoDatabase = 'postgres://app:s3cret@db.internal:5432/demo'
+
+  // Everything the demo needs, and nothing more
+  const demo = {
+    DEMO_MODE: 'on',
+    DATABASE_URL: demoDatabase,
+    CRON_SECRET: cronSecret,
+  }
+
+  it('starts with mock providers, Better Auth, no sign-up, a database and a cron secret', () => {
+    expect(validateEnv(demo)).toMatchObject({
+      DEMO_MODE: 'on',
+      AUTH_PROVIDER: 'better-auth',
+      AUTH_SIGN_UP_ENABLED: false,
+    })
+    // In production too, with the secret production asks for anyway
+    expect(() =>
+      validateEnv({
+        ...demo,
+        NODE_ENV: 'production',
+        AUTH_SECRET: configured,
+      })
+    ).not.toThrow()
+    // Each provider named as the mock, as a deployment may spell it out
+    expect(() =>
+      validateEnv({
+        ...demo,
+        KYC_PROVIDER: 'mock',
+        SCREENING_PROVIDER: 'mock',
+        RAILS_PROVIDER: 'mock',
+        CUSTODY_PROVIDER: 'mock',
+        ISSUER_PROVIDER: 'mock',
+        BROKER_PROVIDER: 'mock',
+        MARKET_DATA_PROVIDER: 'mock',
+      })
+    ).not.toThrow()
+  })
+
+  it('refuses another identity provider, and says which setting to change', () => {
+    for (const provider of ['auth0', 'clerk']) {
+      expect(() => validateEnv({ ...demo, AUTH_PROVIDER: provider })).toThrow(
+        /^Refusing to start in demo mode: AUTH_PROVIDER is not better-auth\. Set it to better-auth/
+      )
+    }
+  })
+
+  it('refuses sign-up, and says to turn it off', () => {
+    expect(() =>
+      validateEnv({ ...demo, AUTH_SIGN_UP_ENABLED: 'true' })
+    ).toThrow(
+      /^Refusing to start in demo mode: AUTH_SIGN_UP_ENABLED is on\. Turn it off/
+    )
+  })
+
+  it('refuses to start without a database of its own, even where the local one would do', () => {
+    for (const NODE_ENV of ['development', 'test', 'production']) {
+      expect(() =>
+        validateEnv({
+          ...demo,
+          NODE_ENV,
+          AUTH_SECRET: configured,
+          DATABASE_URL: undefined,
+        })
+      ).toThrow(
+        /^Refusing to start in demo mode: DATABASE_URL is not set\. Set it to the database of the demo\.$/
+      )
+    }
+  })
+
+  it('refuses to start without a cron secret, and says to set one', () => {
+    expect(() => validateEnv({ ...demo, CRON_SECRET: undefined })).toThrow(
+      /^Refusing to start in demo mode: CRON_SECRET is not set\. Set one/
+    )
+    // Empty is unset
+    expect(() => validateEnv({ ...demo, CRON_SECRET: '' })).toThrow(
+      /CRON_SECRET is not set/
+    )
+  })
+
+  it('names every setting to change at once, and none of their values', () => {
+    const attempt = () =>
+      validateEnv({
+        DEMO_MODE: 'on',
+        AUTH_PROVIDER: 'clerk',
+        AUTH_SIGN_UP_ENABLED: 'true',
+      })
+    expect(attempt).toThrow(EnvError)
+    expect(attempt).toThrow(
+      'Refusing to start in demo mode: AUTH_PROVIDER is not better-auth. Set it to better-auth: the demo signs people in through it. AUTH_SIGN_UP_ENABLED is on. Turn it off: visitors use the demo people. DATABASE_URL is not set. Set it to the database of the demo. CRON_SECRET is not set. Set one: background work and the nightly reset need it.'
+    )
+    const withValues = () => validateEnv({ ...demo, AUTH_PROVIDER: 'auth0' })
+    expect(withValues).not.toThrow(/s3cret|db\.internal|cron-secret|auth0/)
+  })
+
+  it('lets each of those settings be with demo mode off', () => {
+    for (const DEMO_MODE of [undefined, 'off']) {
+      expect(() =>
+        validateEnv({
+          DEMO_MODE,
+          AUTH_PROVIDER: 'auth0',
+          AUTH_SIGN_UP_ENABLED: 'true',
+        })
+      ).not.toThrow()
+    }
+  })
+})
+
+describe('demoModeProblems', () => {
+  const demo = parseServerEnv({
+    DEMO_MODE: 'on',
+    DATABASE_URL: 'postgres://app:s3cret@db.internal:5432/demo',
+    CRON_SECRET: 'test-only-cron-secret-0001',
+  })
+
+  // Every kind has only its mock today, so the schema itself refuses
+  // any other name. A real adapter added to PROVIDER_ADAPTERS later
+  // must still be refused in demo mode: these stand in for one. See
+  // env.demo-providers.test.ts for the same through validateEnv.
+  const withAdapter = (adapters: Record<string, string>) =>
+    ({ ...demo, ...adapters }) as unknown as ServerEnv
+
+  it('finds nothing wrong with the settings the demo needs', () => {
+    expect(demoModeProblems(demo)).toEqual([])
+  })
+
+  it('refuses a provider that is not the mock, and names it', () => {
+    expect(demoModeProblems(withAdapter({ RAILS_PROVIDER: 'bank' }))).toEqual([
+      'RAILS_PROVIDER is not the mock. Set it to mock.',
+    ])
+  })
+
+  it('names every provider that is not the mock', () => {
+    expect(
+      demoModeProblems(
+        withAdapter({ KYC_PROVIDER: 'checks', MARKET_DATA_PROVIDER: 'feed' })
+      )
+    ).toEqual([
+      'KYC_PROVIDER, MARKET_DATA_PROVIDER are not the mock. Set each to mock.',
+    ])
+  })
+
+  it('checks every provider setting', () => {
+    for (const name of [
+      'KYC_PROVIDER',
+      'SCREENING_PROVIDER',
+      'RAILS_PROVIDER',
+      'CUSTODY_PROVIDER',
+      'ISSUER_PROVIDER',
+      'BROKER_PROVIDER',
+      'MARKET_DATA_PROVIDER',
+    ]) {
+      expect(demoModeProblems(withAdapter({ [name]: 'real' }))).toEqual([
+        `${name} is not the mock. Set it to mock.`,
+      ])
+    }
+  })
+
+  it('finds nothing with demo mode off, whatever the rest says', () => {
+    expect(
+      demoModeProblems(
+        withAdapter({
+          DEMO_MODE: 'off',
+          RAILS_PROVIDER: 'bank',
+          AUTH_PROVIDER: 'auth0',
+        })
+      )
+    ).toEqual([])
+    expect(demoModeProblems(parseServerEnv({}))).toEqual([])
   })
 })
 
