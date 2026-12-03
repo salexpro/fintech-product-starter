@@ -9,7 +9,8 @@ import type { ProviderKind } from '../providers/kinds'
  * provider said. A provider's own words can hold an account number or
  * a reason it gave about a person, so a failed provider call becomes a
  * plain sentence that names the provider and, when the chain has one,
- * the code of what went wrong.
+ * the code of what went wrong. A chain is a provider's when any of its
+ * lines names a provider error, not only the first.
  */
 
 /** The longest text a screen shows of one error. */
@@ -73,15 +74,18 @@ export function lastErrorInWords(
   context: { provider?: ProviderKind } = {}
 ): string | null {
   if (text === null) return null
+  // A provider error anywhere in the chain, on any line, before or after
+  // a stack frame, makes the whole of it a failed provider call: what
+  // the provider said is never shown, however long the chain is
+  if (/\bProviderError\b/.test(text)) {
+    const named = DEADLINE.exec(text)?.[1]
+    const provider =
+      context.provider ?? (named && isProviderKind(named) ? named : undefined)
+    const who = provider ? PROVIDER_WORDS[provider] : 'the provider'
+    const code = codeIn(text)
+    return `The call to ${who} failed${code ? ` (${code})` : ''}.`
+  }
   const [first] = text.split(/\r?\n/)
   const line = first.replace(STACK_FRAME, '').trim()
-  if (line === '') return null
-  if (!/\bProviderError\b/.test(line)) return cap(line)
-
-  const named = DEADLINE.exec(line)?.[1]
-  const provider =
-    context.provider ?? (named && isProviderKind(named) ? named : undefined)
-  const who = provider ? PROVIDER_WORDS[provider] : 'the provider'
-  const code = codeIn(line)
-  return `The call to ${who} failed${code ? ` (${code})` : ''}.`
+  return line === '' ? null : cap(line)
 }
