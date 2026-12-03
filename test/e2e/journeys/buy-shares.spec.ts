@@ -1,4 +1,9 @@
-import { BACKGROUND, depositAndWait, statusOf } from '../support/flows'
+import {
+  BACKGROUND,
+  buyAtMarket,
+  depositAndWait,
+  statusOf,
+} from '../support/flows'
 import { balanceOf, balancesOnScreen, units } from '../support/money'
 import { expect, test } from '../support/test'
 
@@ -11,10 +16,7 @@ test('buying shares: the order fills, and the shares and the dollars move by exa
   const before = await balancesOnScreen(page)
 
   await test.step('Jordan buys 2 shares of ACME at the market price', async () => {
-    await page.goto('/app/trade/ACME')
-    await page.getByRole('textbox', { name: 'Shares' }).fill('2')
-    await page.getByRole('button', { name: 'Buy ACME' }).click()
-    await expect(page).toHaveURL(/\/app\/orders\/[\w-]+$/)
+    await buyAtMarket(page, 'ACME', '2')
     await expect(statusOf(page)).toHaveText('Open')
     await expect(page.getByText('Open. Nothing has filled yet.')).toBeVisible()
   })
@@ -38,14 +40,34 @@ test('buying shares: the order fills, and the shares and the dollars move by exa
       )
     expect(rows.length).toBeGreaterThan(0)
     // When, Shares, Price, Amount
-    return rows.map(([, shares, , amount]) => ({
+    return rows.map(([, shares, price, amount]) => ({
       shares: units(shares),
+      price: units(price),
       amount: units(amount),
     }))
   })
   const shares = fills.reduce((sum, fill) => sum + fill.shares, 0n)
   const cost = fills.reduce((sum, fill) => sum + fill.amount, 0n)
   expect(shares).toBe(units('2'))
+
+  await test.step('each fill costs its shares times its price, in whole cents', async () => {
+    // A buy rounds up to the cent, once for the fills so far, and each
+    // fill moves what that adds (fillAmountFor in src/domain/orders).
+    // The screen writes the whole price and shares, so the product is
+    // exact: millionths times millionths.
+    const toCentsUp = (exact: bigint) => {
+      const perCent = 10n ** 10n
+      return (exact + perCent - 1n) / perCent
+    }
+    let exact = 0n
+    let recorded = 0n
+    for (const fill of fills) {
+      exact += fill.shares * fill.price
+      const expected = toCentsUp(exact) - recorded
+      expect(fill.amount / 10_000n).toBe(expected)
+      recorded += expected
+    }
+  })
 
   await test.step('the order costs what its fills add up to', async () => {
     const costRow = page.getByRole('term').filter({ hasText: /^Cost$/ })
