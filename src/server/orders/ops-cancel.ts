@@ -86,11 +86,21 @@ function refusalOf(answer: Exclude<OrderOpsAnswer, { allowed: true }>) {
   }
 }
 
+/** What the person is told when only reading the order back failed. */
+export const CANCEL_SENT_READ_FAILED =
+  'The broker took the cancel, and reading the order back failed. Send it again: the same cancel goes under the same key, and its answer is read.'
+
 /**
  * A failed call to the broker, as the API answers it. Only the call
  * goes through here: a failure to take its answer in, such as a lost
  * database connection or a report that breaks the rules of an order,
  * is ours, and leaves as a 500 with its log line.
+ *
+ * The step says which call failed. When the cancel itself failed,
+ * nothing changed. When the broker took the cancel and reading the
+ * order back failed, the cancel was sent, and the answer says so:
+ * sending it again sends the same cancel under the same key, and reads
+ * its answer.
  */
 function brokerFailureOf(
   error: unknown,
@@ -108,19 +118,22 @@ function brokerFailureOf(
       error: failure.message,
     })
   )
+  const readFailed = step === 'read'
   return failure.retryable
     ? new ApiProblem({
         status: 503,
         code: ORDER_BROKER_ERROR_CODES.unavailable,
-        detail:
-          'The broker did not answer. Nothing changed here, and trying again is safe.',
+        detail: readFailed
+          ? CANCEL_SENT_READ_FAILED
+          : 'The broker did not answer. Nothing changed here, and trying again is safe.',
         retryAfterSeconds: 5,
       })
     : new ApiProblem({
         status: 502,
         code: ORDER_BROKER_ERROR_CODES.refused,
-        detail:
-          'The broker refused the cancel. Nothing changed here. The log has its answer.',
+        detail: readFailed
+          ? CANCEL_SENT_READ_FAILED
+          : 'The broker refused the cancel. Nothing changed here. The log has its answer.',
       })
 }
 
