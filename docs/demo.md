@@ -71,9 +71,18 @@ browser reaches `src/server` at all.
 
 `pnpm demo:seed` sets up the demo's database: the reference data, the
 five personas, and the row in `demo_meta` that makes it the demo's. It
-runs in demo mode only. It refuses a database that holds people who are
-not demo personas, because a demo database is emptied every night. It
-is safe to run again.
+runs in demo mode only, and is safe to run again.
+
+A database becomes the demo's only while it holds nobody but the
+personas, because a demo database is emptied every night.
+`markDemoDatabase` checks `auth_user`, `customers` and `user_roles`
+(`othersInDatabase`), since with a hosted identity provider the users
+live elsewhere and only the last two know them. It locks the three
+tables against writes from the check to the end of its transaction, and
+refuses with `OtherPeopleInDatabaseError`, naming the tables.
+`pnpm demo:seed` makes the same check before it writes anything. Once
+marked, a database keeps its row whoever it holds: the demo world adds
+its own people after the mark.
 
 `demo_meta` holds one row at most: the `epoch`, 1 when the database is
 set up and one more after each reset, `seeded_at`, and `reset_at`,

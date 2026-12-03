@@ -4,8 +4,8 @@
 // customer. It adds no balances. Run it with: pnpm db:seed
 //
 // The personas have a public password and public authenticator secrets.
-// In production they are left out unless you pass --personas, which is
-// for a demo deployment and nothing else.
+// In production they are left out. --personas adds them there only in
+// demo mode, and a demo deployment is set up with pnpm demo:seed.
 import '../load-env'
 
 import { PERSONAS } from '~domain/demo/personas'
@@ -18,11 +18,26 @@ import {
   seedReferenceData,
 } from '~server/db/seed'
 import { PERSONA_PASSWORD } from '~server/demo/credentials'
+import { demoMode } from '~server/demo/mode'
 import { serverEnv } from '~server/env'
 
+/** The script will not go on. The message says why, for a person. */
+class Refusal extends Error {
+  override name = 'Refusal'
+}
+
 async function main() {
-  const production = serverEnv().NODE_ENV === 'production'
-  const withPersonas = !production || process.argv.includes('--personas')
+  const env = serverEnv()
+  const production = env.NODE_ENV === 'production'
+  const askedForPersonas = process.argv.includes('--personas')
+  // Before the database is touched: the personas include an ops admin
+  // whose credentials anyone can read
+  if (production && askedForPersonas && !demoMode(env)) {
+    throw new Refusal(
+      'pnpm db:seed --personas adds the demo personas, whose password and authenticator secrets are public, and in production it runs only in demo mode. Set up a demo deployment with pnpm demo:seed.'
+    )
+  }
+  const withPersonas = !production || askedForPersonas
 
   try {
     const db = getDb()
@@ -31,7 +46,7 @@ async function main() {
 
     if (!withPersonas) {
       console.log(
-        'Skipped the demo personas: this is production. Pass --personas to add them to a demo deployment.'
+        'Skipped the demo personas: this is production. A demo deployment sets them up with pnpm demo:seed.'
       )
       return
     }
@@ -70,6 +85,6 @@ async function main() {
 }
 
 main().catch((error) => {
-  console.error(error)
+  console.error(error instanceof Refusal ? error.message : error)
   process.exitCode = 1
 })
