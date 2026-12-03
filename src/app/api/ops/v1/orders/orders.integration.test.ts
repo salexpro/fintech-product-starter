@@ -1007,7 +1007,7 @@ describe('POST /api/ops/v1/orders/{orderId}/cancel-at-broker', () => {
       false,
       502,
       'ORDER_BROKER_REFUSED',
-      "The broker took the cancel, and refused to say where the order stands. Nothing changed here yet. The order is read again later, or by an engineer, and the log has the broker's answer.",
+      "The broker took the cancel, and refused to say where the order stands. Nothing changed here, and nothing reads the order again on its own: requeue its dead event if it has one, or ask an engineer. The log has the broker's answer.",
     ],
   ] as const)(
     'says the cancel was sent when only reading the order back fails (retryable: %s)',
