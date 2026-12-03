@@ -585,4 +585,17 @@ describe('TransferDetail: a resolve that goes through', () => {
       'A duplicate of another transfer',
     ])
   })
+
+  it("offers only the provider's word to fail a payout the provider may have taken", async () => {
+    renderDetail(
+      { ...parked, park: { ...parked.park!, providerMayHave: true } },
+      me(['ops_admin'], false)
+    )
+    await userEvent.click(button(/^Mark failed/))
+    const dialog = await screen.findByRole('dialog')
+    await userEvent.click(within(dialog).getByRole('combobox', { name: /Why/ }))
+    expect(
+      (await screen.findAllByRole('option')).map((option) => option.textContent)
+    ).toEqual(['Confirmed with the provider'])
+  })
 })

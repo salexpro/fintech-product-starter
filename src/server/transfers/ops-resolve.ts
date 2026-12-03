@@ -5,7 +5,10 @@ import { eq } from 'drizzle-orm'
 import {
   exitEffectOf,
   noteFitsEffect,
+  noteFitsPark,
   TRANSFER_OPS_ERROR_CODES,
+  TRANSFER_PROVIDER_NOT_CONFIRMED_MESSAGE,
+  TRANSFER_RESOLVE_ERROR_CODES,
   transferExitAnswer,
   type TransferActionAnswer,
   type TransferExit,
@@ -25,6 +28,7 @@ import { lockTransfer, unparkTransfer } from './moves'
 import {
   opsTransferOr404,
   opsTransferView,
+  providerMayHaveOf,
   type OpsTransferBody,
   type OpsTransferViewer,
 } from './ops-read'
@@ -61,6 +65,12 @@ function refusalOf(answer: Exclude<TransferActionAnswer, { allowed: true }>) {
         code: TRANSFER_OPS_ERROR_CODES.exit_not_allowed,
         detail: answer.message,
       })
+    case 'TRANSFER_NOT_HANDED_OVER':
+      return new ApiProblem({
+        status: 409,
+        code: TRANSFER_OPS_ERROR_CODES.not_handed_over,
+        detail: answer.message,
+      })
     case 'TRANSFER_OWN_CUSTOMER':
       return new ApiProblem({
         status: 403,
@@ -87,9 +97,12 @@ function refusalOf(answer: Exclude<TransferActionAnswer, { allowed: true }>) {
  *    STALE_RECORD: reloading shows them what changed.
  * 3. Ask the gate, with the person's roles read again in this
  *    transaction: the permission was checked before it began, and a
- *    role taken away since is seen here.
+ *    role taken away since is seen here. It reads what the latest park
+ *    recorded, so a payout the provider never received is not settled.
  * 4. Check that the note fits the way out. A note that does not is a
- *    request that is not valid, 422.
+ *    request that is not valid, 422. Failing a payout the provider may
+ *    have taken takes the provider's word that it did not: any other
+ *    note is 409 TRANSFER_PROVIDER_NOT_CONFIRMED.
  * 5. Move it with unparkTransfer: the state, the transitions log, the
  *    journals, the audit row at high severity and, for a way back to a
  *    hand-over, the event that runs it again, all in this transaction.
@@ -115,9 +128,11 @@ export async function resolveTransferRequest(
   assertFresh(transfer.version, input.expectedVersion)
   const { permissions } = await accessOf(tx, input.viewer.id)
   const viewer = { id: input.viewer.id, permissions }
+  const providerMayHave = await providerMayHaveOf(tx, transfer)
   const answer = transferExitAnswer(
     {
       transfer,
+      providerMayHave,
       permissions,
       actorId: viewer.id,
       customerUserId: customer.userId,
@@ -136,6 +151,13 @@ export async function resolveTransferRequest(
       errors: [
         { path: 'note', message: 'This note does not fit this way out.' },
       ],
+    })
+  }
+  if (!noteFitsPark(input.note, effect, { providerMayHave })) {
+    throw new ApiProblem({
+      status: 409,
+      code: TRANSFER_RESOLVE_ERROR_CODES.provider_not_confirmed,
+      detail: TRANSFER_PROVIDER_NOT_CONFIRMED_MESSAGE,
     })
   }
 

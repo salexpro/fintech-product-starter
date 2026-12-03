@@ -64,6 +64,8 @@ export const TRANSFER_OPS_ERROR_CODES = {
   not_parked: 'TRANSFER_NOT_PARKED',
   /** The transfer cannot go there from the step it was parked at. */
   exit_not_allowed: 'TRANSFER_EXIT_NOT_ALLOWED',
+  /** The provider never received the payout, so it cannot be settled. */
+  not_handed_over: 'TRANSFER_NOT_HANDED_OVER',
   /** The transfer is about the caller's own customer account. */
   own_customer: 'TRANSFER_OWN_CUSTOMER',
 } as const
@@ -75,6 +77,7 @@ export const TRANSFER_OPS_ERROR_CODES = {
 export const TRANSFER_GATE_REASONS = [
   TRANSFER_OPS_ERROR_CODES.not_parked,
   TRANSFER_OPS_ERROR_CODES.exit_not_allowed,
+  TRANSFER_OPS_ERROR_CODES.not_handed_over,
   /** The person's role does not let them resolve transfers. */
   'TRANSFER_RESOLVE_NOT_PERMITTED',
   TRANSFER_OPS_ERROR_CODES.own_customer,
@@ -90,6 +93,8 @@ export const TRANSFER_GATE_MESSAGES: Record<TransferGateReason, string> = {
   TRANSFER_NOT_PARKED: 'Only a parked transfer can be resolved.',
   TRANSFER_EXIT_NOT_ALLOWED:
     'This transfer cannot go there from the step it was parked at.',
+  TRANSFER_NOT_HANDED_OVER:
+    'The provider never received this payout, so it cannot be settled.',
   TRANSFER_RESOLVE_NOT_PERMITTED:
     'Your role can look at transfers but cannot resolve them.',
   TRANSFER_OWN_CUSTOMER:
@@ -103,13 +108,41 @@ export interface TransferGateInput {
     state: TransferState
     /** The state it was parked from, or null while it is not parked. */
     parkedFrom: TransferState | null
+    /** Why it was parked, for a parked one (TRANSFER_REASONS). */
+    failureReason?: string | null
   }
+  /**
+   * Whether the provider may have the transfer, as its latest park
+   * recorded it (`providerMayHave`). Null when the park did not say.
+   */
+  providerMayHave?: boolean | null
   /** What the person's roles allow. */
   permissions: readonly Permission[]
   /** The user id of the person who would act. */
   actorId: string
   /** The user id of the customer the transfer belongs to. */
   customerUserId: string | null
+}
+
+/**
+ * Whether a parked payout never reached the provider: parked on its way
+ * there (`submitting`), with a park that says the provider cannot have
+ * it, or parked because the customer could not be paid before any try
+ * to hand it over (the park then says nothing of the provider).
+ * Settling it would post a payout that never went out.
+ */
+export function neverHandedOver(
+  input: Pick<TransferGateInput, 'transfer' | 'providerMayHave'>
+): boolean {
+  const { transfer } = input
+  if (transfer.kind !== 'withdrawal' || transfer.parkedFrom !== 'submitting') {
+    return false
+  }
+  if (input.providerMayHave === false) return true
+  return (
+    (input.providerMayHave ?? null) === null &&
+    transfer.failureReason === TRANSFER_REASONS.customer_not_payable
+  )
 }
 
 /** Whether the machine lets this transfer go there out of `parked`. */
@@ -132,9 +165,14 @@ function exitAllowed(
  *    work, or has ended.
  * 2. The way out is one parkedExits allows from the state it was
  *    parked at: back to it, or on to an end. Never further along.
- * 3. The person holds the permission to resolve transfers.
- * 4. The person is not the customer the transfer belongs to. Staff can
+ * 3. A payout the provider never received is not settled
+ *    (neverHandedOver).
+ * 4. The person holds the permission to resolve transfers.
+ * 5. The person is not the customer the transfer belongs to. Staff can
  *    be customers too, and nobody resolves their own money.
+ *
+ * Failing a payout the provider may have taken needs a note of its
+ * own as well (noteFitsPark), which the request checks.
  */
 export function transferExitAnswer(
   input: TransferGateInput,
@@ -151,6 +189,11 @@ export function transferExitAnswer(
       passes: exitAllowed(input.transfer, to),
       reason: 'TRANSFER_EXIT_NOT_ALLOWED',
       message: message('TRANSFER_EXIT_NOT_ALLOWED'),
+    },
+    {
+      passes: !(to === 'settled' && neverHandedOver(input)),
+      reason: 'TRANSFER_NOT_HANDED_OVER',
+      message: message('TRANSFER_NOT_HANDED_OVER'),
     },
     needsPermission(
       {
@@ -348,6 +391,43 @@ export function noteFitsEffect(
   effect: ExitEffect
 ): boolean {
   return RESOLVE_NOTES_BY_EFFECT[effect].includes(note)
+}
+
+/**
+ * The codes the API answers with when a note does not fit what the park
+ * recorded. A note that fits no way out at all is a request that is not
+ * valid instead (422).
+ */
+export const TRANSFER_RESOLVE_ERROR_CODES = {
+  /** Failing a payout the provider may have taken, without its word. */
+  provider_not_confirmed: 'TRANSFER_PROVIDER_NOT_CONFIRMED',
+} as const
+
+export const TRANSFER_PROVIDER_NOT_CONFIRMED_MESSAGE =
+  'The provider may have taken this payout. Mark it failed only once the provider confirms it did not, with that note.'
+
+/**
+ * The notes that fit a way out of this park. When the provider may have
+ * taken a payout, failing it pays the customer twice if it did, so only
+ * the provider's word that it did not fits.
+ */
+export function resolveNotesFor(
+  effect: ExitEffect,
+  park: { providerMayHave: boolean | null }
+): readonly TransferResolveNote[] {
+  if (effect === 'fail' && park.providerMayHave === true) {
+    return ['CONFIRMED_WITH_PROVIDER']
+  }
+  return RESOLVE_NOTES_BY_EFFECT[effect]
+}
+
+/** Whether a note fits a way out of this park (resolveNotesFor). */
+export function noteFitsPark(
+  note: TransferResolveNote,
+  effect: ExitEffect,
+  park: { providerMayHave: boolean | null }
+): boolean {
+  return resolveNotesFor(effect, park).includes(note)
 }
 
 /** Why a transfer was parked, in words for ops. */

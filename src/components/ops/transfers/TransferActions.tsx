@@ -6,7 +6,7 @@ import { useState, type ReactNode } from 'react'
 import {
   EXIT_EFFECT_LABELS,
   exitLineOf,
-  RESOLVE_NOTES_BY_EFFECT,
+  resolveNotesFor,
   TRANSFER_RESOLVE_NOTE_LABELS,
   type ExitEffect,
 } from '~domain/transfers/ops-gate'
@@ -44,11 +44,21 @@ function successOf(transfer: OpsTransfer, effect: ExitEffect): string {
   }
 }
 
-const notesFor = (effect: ExitEffect) =>
-  RESOLVE_NOTES_BY_EFFECT[effect].map((value) => ({
-    value,
-    label: TRANSFER_RESOLVE_NOTE_LABELS[value],
-  }))
+/**
+ * The notes a way out offers. Failing a payout the provider may have
+ * taken offers only the provider's word that it did not, as the server
+ * accepts (resolveNotesFor).
+ */
+const notesFor = (
+  effect: ExitEffect,
+  providerMayHave: boolean | null | undefined
+) =>
+  resolveNotesFor(effect, { providerMayHave: providerMayHave ?? null }).map(
+    (value) => ({
+      value,
+      label: TRANSFER_RESOLVE_NOTE_LABELS[value],
+    })
+  )
 
 /** One notice above the actions, in the tone of what it warns of. */
 function Notice({
@@ -204,7 +214,7 @@ export function TransferActions({
               note: {
                 label: 'Why',
                 placeholder: 'Choose a reason',
-                options: notesFor(effect),
+                options: notesFor(effect, transfer.park?.providerMayHave),
                 missing: 'Choose why it is resolved.',
               },
             },

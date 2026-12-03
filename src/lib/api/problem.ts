@@ -13,7 +13,10 @@ import {
 import { ORDER_ERROR_CODES } from '~domain/orders/order'
 import { OUTBOX_OPS_ERROR_CODES } from '~domain/outbox/ops-gate'
 import { STEP_UP_ERROR_CODES } from '~domain/step-up/policy'
-import { TRANSFER_OPS_ERROR_CODES } from '~domain/transfers/ops-gate'
+import {
+  TRANSFER_OPS_ERROR_CODES,
+  TRANSFER_RESOLVE_ERROR_CODES,
+} from '~domain/transfers/ops-gate'
 import { TRANSFER_ERROR_CODES } from '~domain/transfers/transfer'
 
 /**
@@ -73,6 +76,7 @@ export const PROBLEM_CODES = [
   ...Object.values(CONVERSION_ERROR_CODES),
   ...Object.values(TRANSFER_ERROR_CODES),
   ...Object.values(TRANSFER_OPS_ERROR_CODES),
+  ...Object.values(TRANSFER_RESOLVE_ERROR_CODES),
   ...Object.values(ORDER_OPS_ERROR_CODES),
   ...Object.values(ORDER_BROKER_ERROR_CODES),
   ...Object.values(CONVERSION_OPS_ERROR_CODES),

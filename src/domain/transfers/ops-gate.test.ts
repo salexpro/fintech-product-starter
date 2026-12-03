@@ -11,7 +11,9 @@ import {
   exitOptionsOf,
   noteFitsEffect,
   parkReasonCopy,
+  noteFitsPark,
   RESOLVE_NOTES_BY_EFFECT,
+  resolveNotesFor,
   TRANSFER_EXITS,
   TRANSFER_GATE_MESSAGES,
   TRANSFER_GATE_REASONS,
@@ -258,6 +260,7 @@ describe('the reasons', () => {
     expect(TRANSFER_GATE_REASONS).toEqual([
       'TRANSFER_NOT_PARKED',
       'TRANSFER_EXIT_NOT_ALLOWED',
+      'TRANSFER_NOT_HANDED_OVER',
       'TRANSFER_RESOLVE_NOT_PERMITTED',
       'TRANSFER_OWN_CUSTOMER',
     ])
@@ -385,5 +388,125 @@ describe('the words for a reason', () => {
     }
     expect(transferReasonLabel('SOMETHING_NEW')).toBeNull()
     expect(transferReasonLabel(null)).toBeNull()
+  })
+})
+
+describe('a payout the provider never received', () => {
+  const payout = (
+    failureReason: string,
+    providerMayHave: boolean | null,
+    role: (typeof ROLES)[number] = 'ops_admin'
+  ): TransferGateInput => ({
+    transfer: {
+      kind: 'withdrawal',
+      state: 'parked',
+      parkedFrom: 'submitting',
+      failureReason,
+    },
+    providerMayHave,
+    permissions: permissionsFor([role]),
+    actorId: ACTOR,
+    customerUserId: CUSTOMER,
+  })
+
+  it.each([
+    [TRANSFER_REASONS.customer_not_payable, null],
+    [TRANSFER_REASONS.customer_not_payable, false],
+    [TRANSFER_REASONS.provider_retries_exhausted, false],
+  ] as const)(
+    'cannot be marked settled when parked with %s and the provider may have it: %s',
+    (reason, providerMayHave) => {
+      const gate = transferActionGate(payout(reason, providerMayHave))
+      expect(gate.settled).toEqual({
+        allowed: false,
+        reason: 'TRANSFER_NOT_HANDED_OVER',
+        message: TRANSFER_GATE_MESSAGES.TRANSFER_NOT_HANDED_OVER,
+      })
+      // The other ways out stay open
+      expect(gate.submitting).toEqual({ allowed: true })
+      expect(gate.failed).toEqual({ allowed: true })
+    }
+  )
+
+  it.each([
+    [TRANSFER_REASONS.customer_not_payable, true],
+    [TRANSFER_REASONS.provider_retries_exhausted, true],
+    [TRANSFER_REASONS.provider_retries_exhausted, null],
+  ] as const)(
+    'can be marked settled when parked with %s and the provider may have it: %s',
+    (reason, providerMayHave) => {
+      expect(
+        transferActionGate(payout(reason, providerMayHave)).settled
+      ).toEqual({ allowed: true })
+    }
+  )
+
+  it('is named before the role, and after a way out the machine refuses', () => {
+    expect(
+      transferActionGate(
+        payout(TRANSFER_REASONS.customer_not_payable, null, 'ops_reviewer')
+      ).settled
+    ).toMatchObject({ reason: 'TRANSFER_NOT_HANDED_OVER' })
+    expect(
+      transferActionGate({
+        ...payout(TRANSFER_REASONS.customer_not_payable, null),
+        transfer: {
+          kind: 'withdrawal',
+          state: 'parked',
+          parkedFrom: 'created',
+          failureReason: TRANSFER_REASONS.customer_not_payable,
+        },
+      }).settled
+    ).toMatchObject({ reason: 'TRANSFER_EXIT_NOT_ALLOWED' })
+  })
+
+  it('leaves deposits and payouts already with the provider alone', () => {
+    for (const parkedFrom of ['submitted'] as const) {
+      expect(
+        transferActionGate({
+          ...payout(TRANSFER_REASONS.customer_not_payable, null),
+          transfer: {
+            kind: 'withdrawal',
+            state: 'parked',
+            parkedFrom,
+            failureReason: TRANSFER_REASONS.status_checks_exhausted,
+          },
+        }).settled
+      ).toEqual({ allowed: true })
+    }
+  })
+})
+
+describe('failing a payout the provider may have taken', () => {
+  it("takes only the provider's word that it did not", () => {
+    expect(resolveNotesFor('fail', { providerMayHave: true })).toEqual([
+      'CONFIRMED_WITH_PROVIDER',
+    ])
+    expect(
+      noteFitsPark('CONFIRMED_WITH_PROVIDER', 'fail', { providerMayHave: true })
+    ).toBe(true)
+    for (const note of [
+      'CONFIRMED_WITH_BANK',
+      'CUSTOMER_REQUEST',
+      'DUPLICATE',
+    ] as const) {
+      expect(noteFitsPark(note, 'fail', { providerMayHave: true }), note).toBe(
+        false
+      )
+    }
+  })
+
+  it('changes nothing when the provider cannot have it, or for another way out', () => {
+    for (const providerMayHave of [false, null]) {
+      expect(resolveNotesFor('fail', { providerMayHave })).toEqual(
+        RESOLVE_NOTES_BY_EFFECT.fail
+      )
+      expect(noteFitsPark('DUPLICATE', 'fail', { providerMayHave })).toBe(true)
+    }
+    for (const effect of ['resume', 'settle', 'return'] as const) {
+      expect(resolveNotesFor(effect, { providerMayHave: true })).toEqual(
+        RESOLVE_NOTES_BY_EFFECT[effect]
+      )
+    }
   })
 })
