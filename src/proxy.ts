@@ -1,11 +1,13 @@
 import { NextResponse, type NextRequest } from 'next/server'
 
-import { safeNextPath, SIGN_IN_PATH } from '~lib/auth/paths'
+import { DEMO_PATH, safeNextPath, SIGN_IN_PATH } from '~lib/auth/paths'
 import { hasSessionCookie } from '~lib/auth/session-cookie'
+import { demoMode } from '~server/demo/mode'
 
 /**
  * Sends a visitor without a session cookie from the product or the ops
- * console to sign-in, and remembers where they were going.
+ * console to sign-in, and remembers where they were going. In demo mode
+ * it sends them to the demo page instead, to pick who to be.
  *
  * This is a shortcut, not the access check. It looks at whether a
  * cookie is present and nothing else: it cannot tell a live session
@@ -20,7 +22,7 @@ export function proxy(request: NextRequest) {
   if (hasSessionCookie(request.cookies)) return NextResponse.next()
 
   const signIn = request.nextUrl.clone()
-  signIn.pathname = SIGN_IN_PATH
+  signIn.pathname = demoMode() ? DEMO_PATH : SIGN_IN_PATH
   signIn.search = ''
   signIn.searchParams.set('next', safeNextPath(request.nextUrl.pathname))
   return NextResponse.redirect(signIn)

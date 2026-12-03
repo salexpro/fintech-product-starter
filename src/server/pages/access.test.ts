@@ -1,14 +1,21 @@
-import { describe, expect, it, vi } from 'vitest'
+import { redirect } from 'next/navigation'
+import { beforeEach, describe, expect, it, vi } from 'vitest'
 
 import { EnvError } from '~lib/env'
 import { AuthNotConfiguredError } from '~server/auth/adapter'
 import type { Db } from '~server/db/client'
 import { createMemoryAuth } from '~test/support/memory-auth'
 
-import { resolvePageAccess, type PageAccessDeps } from './access'
+import {
+  redirectToSignIn,
+  resolvePageAccess,
+  type PageAccessDeps,
+} from './access'
 
 vi.mock('next/headers', () => ({ headers: async () => new Headers() }))
 vi.mock('next/navigation', () => ({ redirect: vi.fn() }))
+const demo = vi.hoisted(() => ({ on: false }))
+vi.mock('~server/demo/mode', () => ({ demoMode: () => demo.on }))
 // The roles come from the database. Here they come from a table.
 const roles = new Map<string, string[]>()
 vi.mock('~server/authz/roles', () => ({
@@ -112,5 +119,23 @@ describe('resolvePageAccess', () => {
     await expect(resolvePageAccess(new Headers(), given)).rejects.toThrow(
       TypeError
     )
+  })
+})
+
+describe('redirectToSignIn', () => {
+  beforeEach(() => {
+    demo.on = false
+    vi.mocked(redirect).mockClear()
+  })
+
+  it('sends a signed-out visitor to sign in, with the way back', () => {
+    redirectToSignIn('/ops')
+    expect(redirect).toHaveBeenCalledWith('/sign-in?next=%2Fops')
+  })
+
+  it('sends them to the demo page in demo mode, still with the way back', () => {
+    demo.on = true
+    redirectToSignIn('/app')
+    expect(redirect).toHaveBeenCalledWith('/demo?next=%2Fapp')
   })
 })

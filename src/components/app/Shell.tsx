@@ -4,7 +4,9 @@ import type { ReactNode } from 'react'
 import { Avatar, Badge, cn } from '@acme/ui'
 import { DemoAuthenticator } from '~components/demo/DemoAuthenticator'
 import AcmeMark from '~icons/acme-mark.svg'
+import { DEMO_PATH } from '~lib/auth/paths'
 import { siteConfig } from '~lib/site'
+import { demoMode } from '~server/demo/mode'
 
 import { ShellNav, type ShellLink } from './ShellNav'
 import { SignOutButton } from './SignOutButton'
@@ -78,7 +80,7 @@ export function Shell({
                 {user.name}
               </span>
             </span>
-            <SignOutButton />
+            <SignOutButton to={demoMode() ? DEMO_PATH : undefined} />
           </div>
         </div>
       </header>
