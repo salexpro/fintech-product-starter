@@ -1531,13 +1531,14 @@ describe('a decision on a hold', () => {
       expect((await usdOf(customer.id)).locked).toBe(20_00n)
       expect(await journalsOf(created.id)).toEqual(['withdrawal.locked'])
 
-      // A resumed payout may follow one the provider took: the park says
-      // so, and a person checks with the provider before ending it
+      // No try reached the provider, before or since: the earlier park
+      // was before the payout, so the new one says the provider cannot
+      // have it, and the payout cannot be marked settled
       const moves = await timelineOf(t.db, 'transfer', created.id)
       expect(moves.at(-1)).toMatchObject({
         toState: 'parked',
         reason: TRANSFER_REASONS.customer_not_payable,
-        detail: { providerMayHave: true },
+        detail: { providerMayHave: false },
       })
     })
   })
