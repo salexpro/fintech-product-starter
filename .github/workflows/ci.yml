@@ -128,3 +128,31 @@ jobs:
         run: pnpm check:build
       - name: Build Storybook
         run: pnpm build-storybook
+
+  build-demo:
+    name: Build in demo mode
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    env:
+      # Prerendered pages are written with the demo banner in this mode,
+      # and the build check has to pass both ways (scripts/check-build.mjs)
+      DEMO_MODE: 'on'
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version-file: .nvmrc
+          cache: pnpm
+      - name: Cache the Next.js build
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: .next/cache
+          key: nextjs-demo-${{ runner.os }}-${{ hashFiles('pnpm-lock.yaml') }}-${{ hashFiles('src/**', 'packages/**') }}
+          restore-keys: |
+            nextjs-demo-${{ runner.os }}-${{ hashFiles('pnpm-lock.yaml') }}-
+      - run: pnpm install --frozen-lockfile
+      - name: Build the app in demo mode
+        run: pnpm build
+      - name: Check the build output in demo mode
+        run: pnpm check:build
