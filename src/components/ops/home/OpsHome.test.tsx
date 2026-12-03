@@ -26,8 +26,6 @@ const everything: OpsOverview = {
   transfers: {
     parked: 2,
     oldestParkedAt: '2026-03-02T11:15:00.000Z',
-    // Three parked in all, one of them about the person looking
-    stuck: 6,
     otherStuck: 3,
   },
   outbox: { dead: 0 },

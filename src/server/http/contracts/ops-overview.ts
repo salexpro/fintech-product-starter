@@ -50,13 +50,9 @@ const opsOverviewSchema = z
           description:
             'Since when the oldest of those has waited. Null when none is parked.',
         }),
-        stuck: countSchema.meta({
-          description:
-            'Every transfer that needs a person, as the status sweeper counts its `stuck`, whoever it is about: every parked one, and those held back by a dead event or an answer that cannot be read.',
-        }),
         otherStuck: countSchema.meta({
           description:
-            'Of `stuck`, the transfers that are not parked: held back by a dead event, or with an answer that cannot be read.',
+            'The other transfers the status sweeper counts as stuck, without those about your own account: held back by a dead event, or with an answer that cannot be read.',
         }),
       })
       .optional()

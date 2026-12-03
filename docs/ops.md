@@ -299,29 +299,31 @@ is the banner every page of the console shows while it is on.
 `ops:console:access`. Each count needs its area's read permission as
 well, and is left out of the answer without it. Each is counted by the
 area's own function, so the home never disagrees with the list it
-links to, or with the `stuck` a run of background work reports:
+links to, or with the `stuck` a run of background work reports for the
+records the person may see. Every count is read in one snapshot
+(`readSnapshot`), so the counts agree with each other:
 
-| Card              | Counted by                                                                       | Needs                |
-| ----------------- | -------------------------------------------------------------------------------- | -------------------- |
-| Identity reviews  | `countReviewQueue`, as the queue lists them                                      | `ops:kyc:read`       |
-| Holds             | `countOpenHolds`, as the holds list shows them                                   | `ops:holds:read`     |
-| Parked transfers  | Transfers in `parked`, as the list shows them, and `stuckTransfers` for the rest | `ops:transfers:read` |
-| Dead events       | Outbox events with the status `dead`, as the outbox list shows them              | `ops:outbox:read`    |
-| Stuck orders      | `countStuckOrders`, the order sweeper's count, as the Stuck list shows them      | `ops:orders:read`    |
-| Stuck conversions | `countStuckConversions`, the conversion sweeper's count, as the list shows them  | `ops:orders:read`    |
-| Emergency stop    | The `outbox_paused` switch, and when it last changed                             | The console          |
+| Card              | Counted by                                                                      | Needs                |
+| ----------------- | ------------------------------------------------------------------------------- | -------------------- |
+| Identity reviews  | `countReviewQueue`, as the queue lists them                                     | `ops:kyc:read`       |
+| Holds             | `countOpenHolds`, as the holds list shows them                                  | `ops:holds:read`     |
+| Parked transfers  | Transfers in `parked`, as the list shows them, and `stuckTransfer` for the rest | `ops:transfers:read` |
+| Dead events       | Outbox events with the status `dead`, as the outbox list shows them             | `ops:outbox:read`    |
+| Stuck orders      | `countStuckOrders`, the order sweeper's count, as the Stuck list shows them     | `ops:orders:read`    |
+| Stuck conversions | `countStuckConversions`, the conversion sweeper's count, as the list shows them | `ops:orders:read`    |
+| Emergency stop    | The `outbox_paused` switch, and when it last changed                            | The console          |
 
-- The queues, the parked transfers and the stuck orders and
-  conversions leave out what is about the person asking, as their lists
-  do (`notOwnedBy`), oldest age included, so a member of staff who is
-  also a customer sees fewer. The sweepers count every record.
+- Every count leaves out what is about the person asking, as their
+  lists do, oldest age included, so a member of staff who is also a
+  customer sees fewer. No count can be taken from another to work out
+  how many of their own there are. The sweepers count every record.
 - The oldest parked transfer is the one parked first (`parked_at`),
   the order of the Parked view.
 - The parked card also says how many more transfers the sweeper counts
-  as stuck: those behind a dead event, or with an answer that cannot be
-  read. That is the sweeper's `stuck` less every parked transfer,
-  whoever it is about, so it never disagrees with a run of background
-  work.
+  as stuck (`stuckTransfer` in `src/server/transfers/sweepers.ts`):
+  those behind a dead event, or with an answer that cannot be read,
+  without the person's own. For someone with no customer record, the
+  parked and the others add up to the sweeper's `stuck`.
 - The emergency stop is for everyone who opens the console, since it
   changes what every area does.
 - The screen asks again every 30 seconds while it is open.

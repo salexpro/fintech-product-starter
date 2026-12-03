@@ -1,6 +1,6 @@
 import 'server-only'
 
-import { and, count, eq, sql } from 'drizzle-orm'
+import { and, count, eq, ne, sql } from 'drizzle-orm'
 
 import type { Permission } from '~domain/authz/permissions'
 import { holdsPermission } from '~domain/ops/gate'
@@ -11,7 +11,7 @@ import type { Executor } from '~server/db/client'
 import { outboxEvents, systemSwitches, transfers } from '~server/db/schema'
 import { countReviewQueue } from '~server/onboarding/review'
 import { countStuckOrders } from '~server/orders/sweeper'
-import { stuckTransfers } from '~server/transfers/sweepers'
+import { stuckTransfer } from '~server/transfers/sweepers'
 
 import { eventNotAboutViewer, notOwnedBy } from './own-records'
 
@@ -26,10 +26,15 @@ import { eventNotAboutViewer, notOwnedBy } from './own-records'
  *   conversions are counted as their lists show them, without the
  *   viewer's own (notOwnedBy);
  * - orders and conversions are counted by their sweepers' own
- *   functions, the ones that give a run its `stuck`, and so is the
- *   transfers' count of everything stuck, whoever's it is;
+ *   functions, the ones that give a run its `stuck`, and the other
+ *   stuck transfers by the transfer sweeper's condition (stuckTransfer),
+ *   each without the viewer's own;
  * - dead events are the events with the status `dead`, without those of
  *   the viewer's own records, as the outbox list shows them.
+ *
+ * No count includes the viewer's own records, and none can be taken
+ * from another to work out how many of theirs there are. The counts
+ * are read in one snapshot, so they agree with each other.
  *
  * A person sees only the counts their roles let them read. The
  * emergency stop is for everyone who opens the console: it changes
@@ -55,7 +60,6 @@ export interface OpsOverview {
   transfers?: {
     parked: number
     oldestParkedAt: string | null
-    stuck: number
     otherStuck: number
   }
   outbox?: { dead: number }
@@ -76,27 +80,28 @@ export function overviewAreasFor(
 const iso = (at: Date | null) => (at ? at.toISOString() : null)
 
 /**
- * The parked transfers, as many as there are and the ones this viewer
- * may see, and since when the oldest of those has waited, by when each
- * was last parked (`parked_at`), the order of the list's queue. The
- * list leaves out the viewer's own, and so does this count. Every
- * parked transfer is also in stuckTransfers, whoever's it is.
+ * The transfers that need a person, as this viewer may see them: the
+ * parked ones, since when the oldest has waited, by when each was last
+ * parked (`parked_at`), the order of the list's queue, and how many
+ * more the transfer sweeper counts as stuck (stuckTransfer). The list
+ * leaves out the viewer's own, and so do these counts.
  */
-async function parkedTransfers(db: Executor, viewerId: string) {
-  const someoneElse = notOwnedBy(viewerId, transfers.customerId)
+async function transfersNeedingAPerson(db: Executor, viewerId: string) {
+  const parked = eq(transfers.state, 'parked')
   const [row] = await db
     .select({
-      all: count(),
-      parked: sql<number>`count(*) filter (where ${someoneElse})`.mapWith(
-        Number
-      ),
+      parked: sql<number>`count(*) filter (where ${parked})`.mapWith(Number),
       oldestAt:
-        sql<Date | null>`min(${transfers.parkedAt}) filter (where ${someoneElse})`.mapWith(
+        sql<Date | null>`min(${transfers.parkedAt}) filter (where ${parked})`.mapWith(
           transfers.parkedAt
+        ),
+      otherStuck:
+        sql<number>`count(*) filter (where ${ne(transfers.state, 'parked')})`.mapWith(
+          Number
         ),
     })
     .from(transfers)
-    .where(eq(transfers.state, 'parked'))
+    .where(and(stuckTransfer(), notOwnedBy(viewerId, transfers.customerId)))
   return row
 }
 
@@ -119,8 +124,10 @@ async function emergencyStop(db: Executor) {
 }
 
 /**
- * The counts this viewer may read, asked side by side. `now` is the
- * app's clock, the one the sweepers decide by.
+ * The counts this viewer may read. `now` is the app's clock, the one
+ * the sweepers decide by. Give it a snapshot (readSnapshot), so every
+ * count is read at one moment. The reads go one after the other: one
+ * transaction is one connection.
  */
 export async function opsOverview(
   db: Executor,
@@ -130,19 +137,21 @@ export async function opsOverview(
   const when = <T>(area: OverviewArea, read: () => Promise<T>) =>
     areas.has(area) ? read() : Promise.resolve(undefined)
 
-  const [stop, reviews, holds, parked, stuck, dead, orders, conversions] =
-    await Promise.all([
-      emergencyStop(db),
-      when('identityReviews', () => countReviewQueue(db, input.viewerId)),
-      when('holds', () => countOpenHolds(db, input.viewerId)),
-      when('transfers', () => parkedTransfers(db, input.viewerId)),
-      when('transfers', () => stuckTransfers(db)),
-      when('outbox', () => deadEvents(db, input.viewerId)),
-      when('orders', () => countStuckOrders(db, input.now, input.viewerId)),
-      when('conversions', () =>
-        countStuckConversions(db, input.now, input.viewerId)
-      ),
-    ])
+  const stop = await emergencyStop(db)
+  const reviews = await when('identityReviews', () =>
+    countReviewQueue(db, input.viewerId)
+  )
+  const holds = await when('holds', () => countOpenHolds(db, input.viewerId))
+  const needing = await when('transfers', () =>
+    transfersNeedingAPerson(db, input.viewerId)
+  )
+  const dead = await when('outbox', () => deadEvents(db, input.viewerId))
+  const orders = await when('orders', () =>
+    countStuckOrders(db, input.now, input.viewerId)
+  )
+  const conversions = await when('conversions', () =>
+    countStuckConversions(db, input.now, input.viewerId)
+  )
 
   return {
     ...(reviews && {
@@ -154,17 +163,13 @@ export async function opsOverview(
     ...(holds && {
       holds: { open: holds.open, oldestAt: iso(holds.oldestAt) },
     }),
-    ...(parked &&
-      stuck !== undefined && {
-        transfers: {
-          parked: parked.parked,
-          oldestParkedAt: iso(parked.oldestAt ?? null),
-          stuck,
-          // Parked transfers are in stuck whoever's they are, so the
-          // others are what is left once every parked one is taken out
-          otherStuck: stuck - parked.all,
-        },
-      }),
+    ...(needing && {
+      transfers: {
+        parked: needing.parked,
+        oldestParkedAt: iso(needing.oldestAt ?? null),
+        otherStuck: needing.otherStuck,
+      },
+    }),
     ...(dead !== undefined && { outbox: { dead } }),
     ...(orders !== undefined && { orders: { stuck: orders } }),
     ...(conversions !== undefined && { conversions: { stuck: conversions } }),
