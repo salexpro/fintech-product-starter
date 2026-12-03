@@ -24,8 +24,8 @@ export function DemoBanner() {
   if (!demoMode()) return null
   return (
     <aside
-      data-demo-banner
       aria-label="Demo"
+      data-demo-banner
       className="bg-surface-inverse px-3 py-1.5 text-center text-caption text-fg-inverse"
     >
       <p>{DEMO_BANNER_TEXT}</p>
