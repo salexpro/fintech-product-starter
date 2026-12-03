@@ -1,4 +1,4 @@
-import { eq, like } from 'drizzle-orm'
+import { and, count, eq, like } from 'drizzle-orm'
 import {
   afterAll,
   beforeAll,
@@ -10,13 +10,26 @@ import {
 } from 'vitest'
 
 import { PERSONAS, type Persona } from '~domain/demo/personas'
+import {
+  VISITORS_PER_ADDRESS_PER_DAY,
+  VISITORS_PER_DAY,
+} from '~domain/demo/visitors'
+import { IDEMPOTENCY_KEY_HEADER } from '~lib/api/idempotency'
 import { EnvError } from '~lib/env'
 import type { Problem } from '~lib/api/problem'
 import { provisionUser } from '~server/auth/better-auth/provision'
+import { customerOfUser } from '~server/customers'
 import { seedPersonas } from '~server/db/seed'
-import { authSession, rateLimitBuckets } from '~server/db/schema'
+import {
+  authSession,
+  authTwoFactor,
+  authUser,
+  rateLimitBuckets,
+} from '~server/db/schema'
 import { PERSONA_PASSWORD, personaTotpSecret } from '~server/demo/credentials'
 import { setDemoAuth } from '~server/demo/sign-in'
+import { visitorCapKeys } from '~server/demo/visitor'
+import { windowStart } from '~server/http/rate-limit'
 import { contracts } from '~server/http/contracts'
 import type { RouteContext } from '~server/http/define-route'
 import { setRouteRuntime, type RouteRuntime } from '~server/http/runtime'
@@ -31,9 +44,13 @@ import {
 import { createTestDb, type TestDb } from '~test/setup/test-db'
 
 import { GET as getMe } from '../v1/me/route'
+import { PUT as saveOnboardingDraft } from '../v1/onboarding/draft/route'
+import { GET as getOnboarding } from '../v1/onboarding/route'
+import { GET as listStepUpMethods } from '../v1/step-up/methods/route'
 import { POST as verifyStepUp } from '../v1/step-up/verify/route'
 import { GET as getDemoAuthenticator } from './authenticator/route'
 import { POST as signInAsPersona } from './sign-in/route'
+import { POST as startDemoVisitor } from './visitors/route'
 
 // The demo's routes, called the way Next.js calls them, on a real
 // database with the demo people seeded and real Better Auth sessions.
@@ -163,6 +180,11 @@ const routes: Record<
     handler: getDemoAuthenticator,
     method: 'GET',
     path: '/api/demo/authenticator',
+  },
+  startDemoVisitor: {
+    handler: startDemoVisitor,
+    method: 'POST',
+    path: '/api/demo/visitors',
   },
 }
 
@@ -501,5 +523,184 @@ describe('the demo authenticator', () => {
     const response = await read()
     expect(response.status).toBe(401)
     expect((await problemOf(response)).code).toBe('UNAUTHENTICATED')
+  })
+})
+
+describe('starting as a new customer', () => {
+  const start = (options: CallOptions = {}) =>
+    callRoute('startDemoVisitor', options)
+
+  const usersNamedVisitor = async () =>
+    (
+      await t.db
+        .select({ n: count() })
+        .from(authUser)
+        .where(like(authUser.id, 'visitor_%'))
+    )[0].n
+
+  /** Day caps start again: a clock in a day nobody has used yet. */
+  const nextDay = () => {
+    clock = new Date(
+      windowStart(clock, 86_400).getTime() + 86_400_000 + 3_600_000
+    )
+  }
+
+  beforeEach(nextDay)
+
+  it('makes a made-up customer, signed in, with no identity and no authenticator', async () => {
+    const response = await start()
+    expect(response.status).toBe(201)
+    const text = await rawText(response)
+    const body = JSON.parse(text) as { name: string }
+    expect(Object.keys(body)).toEqual(['name'])
+    expect(body.name).toMatch(/^Visitor \d{4}$/)
+
+    const cookie = cookieOf(response)
+    const session = await testAuth.adapter.getSession(new Headers({ cookie }))
+    expect(session?.user).toMatchObject({
+      name: body.name,
+      twoFactorEnabled: false,
+    })
+    expect(session!.user.id).toMatch(/^visitor_[0-9a-f]{16}$/)
+    expect(session!.user.email).toMatch(/^visitor-[0-9a-f]{16}@example\.org$/)
+
+    const me = await call(getMe as Handler, 'GET', '/api/v1/me', { cookie })
+    expect(await me.json()).toMatchObject({ roles: ['customer'] })
+    const customer = await customerOfUser(t.db, session!.user.id)
+    expect(customer).toMatchObject({ status: 'active', verifiedAt: null })
+    expect(
+      await t.db
+        .select()
+        .from(authTwoFactor)
+        .where(eq(authTwoFactor.userId, session!.user.id))
+    ).toEqual([])
+    const methods = await call(
+      listStepUpMethods as Handler,
+      'GET',
+      '/api/v1/step-up/methods',
+      { cookie }
+    )
+    expect(await methods.json()).toMatchObject({ methods: [] })
+    // And no demo authenticator to lean on
+    expect((await callRoute('getDemoAuthenticator', { cookie })).status).toBe(
+      404
+    )
+  })
+
+  it('can start onboarding', async () => {
+    const cookie = cookieOf(await start())
+    const before = await call(
+      getOnboarding as Handler,
+      'GET',
+      '/api/v1/onboarding',
+      { cookie }
+    )
+    expect(before.status).toBe(200)
+    expect(await before.json()).toMatchObject({ status: 'not_started' })
+
+    const saved = await call(
+      saveOnboardingDraft as Handler,
+      'PUT',
+      '/api/v1/onboarding/draft',
+      {
+        cookie,
+        headers: { [IDEMPOTENCY_KEY_HEADER]: crypto.randomUUID() },
+        body: {
+          residenceCountry: 'PT',
+          employmentStatus: 'employed',
+          sourceOfFunds: 'salary',
+          politicallyExposed: false,
+        },
+      }
+    )
+    expect(saved.status).toBe(200)
+  })
+
+  it('replaces the session the visitor had', async () => {
+    const before = cookieOf(await signIn('jordan'))
+    const response = await start({ cookie: before })
+    expect(response.status).toBe(201)
+    expect(
+      await testAuth.adapter.getSession(new Headers({ cookie: before }))
+    ).toBeNull()
+    const after = await testAuth.adapter.getSession(
+      new Headers({ cookie: cookiesOf(response, before) })
+    )
+    expect(after?.user.id).toMatch(/^visitor_/)
+  })
+
+  it(`lets one address start ${VISITORS_PER_ADDRESS_PER_DAY} a day, and says why the next is refused`, async () => {
+    const from = '192.0.2.80'
+    for (let i = 0; i < VISITORS_PER_ADDRESS_PER_DAY; i += 1) {
+      expect((await start({ from })).status).toBe(201)
+    }
+    const users = await usersNamedVisitor()
+
+    const refused = await start({ from })
+    expect(refused.status).toBe(429)
+    expect(refused.headers.get('set-cookie')).toBeNull()
+    const problem = await problemOf(refused)
+    expect(problem.code).toBe('DEMO_VISITOR_LIMIT')
+    expect(problem.detail).toBe(
+      `You have started ${VISITORS_PER_ADDRESS_PER_DAY} new customers today, which is as many as one address can. Continue as one of the demo people, or start another tomorrow.`
+    )
+    expect(problem.retryAfterSeconds).toBeGreaterThan(0)
+    expect(Number(refused.headers.get('retry-after'))).toBeGreaterThan(0)
+    expect(await usersNamedVisitor()).toBe(users)
+
+    // Another address may, and so may this one the next day
+    expect((await start({ from: '192.0.2.81' })).status).toBe(201)
+    nextDay()
+    expect((await start({ from })).status).toBe(201)
+  })
+
+  it(`takes ${VISITORS_PER_DAY} a day in all, and says so when that is reached`, async () => {
+    // As if that many had started today
+    const today = windowStart(clock, 86_400)
+    await t.db
+      .insert(rateLimitBuckets)
+      .values({
+        key: visitorCapKeys.all,
+        windowStart: today,
+        count: VISITORS_PER_DAY,
+        expiresAt: new Date(today.getTime() + 86_400_000),
+      })
+      .onConflictDoUpdate({
+        target: rateLimitBuckets.key,
+        set: {
+          windowStart: today,
+          count: VISITORS_PER_DAY,
+          expiresAt: new Date(today.getTime() + 86_400_000),
+        },
+      })
+    const users = await usersNamedVisitor()
+    const from = '192.0.2.90'
+
+    const refused = await start({ from })
+    expect(refused.status).toBe(429)
+    const problem = await problemOf(refused)
+    expect(problem.code).toBe('DEMO_VISITORS_FULL')
+    expect(problem.detail).toBe(
+      'The demo has taken as many new customers as it can today. Continue as one of the demo people, or start one tomorrow.'
+    )
+    expect(refused.headers.get('set-cookie')).toBeNull()
+    expect(await usersNamedVisitor()).toBe(users)
+
+    // The refusal counted for nothing, for the address or in all
+    const counts = await t.db
+      .select({ key: rateLimitBuckets.key, count: rateLimitBuckets.count })
+      .from(rateLimitBuckets)
+      .where(
+        and(
+          like(rateLimitBuckets.key, 'demo.visitors:%'),
+          eq(rateLimitBuckets.windowStart, today)
+        )
+      )
+    expect(counts).toEqual([
+      { key: visitorCapKeys.all, count: VISITORS_PER_DAY },
+    ])
+
+    // The persona sign-in still works
+    expect((await signIn('jordan', { from })).status).toBe(200)
   })
 })

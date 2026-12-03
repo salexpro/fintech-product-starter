@@ -8682,6 +8682,89 @@
         }
       }
     },
+    "/api/demo/visitors": {
+      "post": {
+        "operationId": "startDemoVisitor",
+        "summary": "Start the demo as a new customer",
+        "description": "Demo mode only. Makes a new customer with a made-up name and no verified identity, and signs the caller in as them, ready for onboarding at /app/onboarding. A session the caller already has ends first. It takes no body. An address can start 5 a day, and the demo takes 500 a day. They are gone at the nightly reset.",
+        "tags": ["Demo"],
+        "security": [],
+        "x-rate-limit": {
+          "limit": 10,
+          "windowSeconds": 60
+        },
+        "parameters": [],
+        "responses": {
+          "201": {
+            "description": "Started and signed in. The response sets the session cookie.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "name": {
+                      "type": "string"
+                    }
+                  },
+                  "required": ["name"],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "`CROSS_SITE_REQUEST`: A browser sent this from another site.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "`NOT_FOUND`: This deployment is not the demo.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "`RATE_LIMITED`: Too many requests. `Retry-After` says when to try again.\n\n`DEMO_VISITOR_LIMIT`: This address started as many new customers as it can today.\n\n`DEMO_VISITORS_FULL`: The demo took as many new customers as it can today.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "`INTERNAL_ERROR`: Something went wrong on the server.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "`DATABASE_NOT_CONFIGURED`: This deployment has no database yet.\n\n`SERVICE_UNAVAILABLE`: The database cannot be reached.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/demo/authenticator": {
       "get": {
         "operationId": "getDemoAuthenticator",
@@ -9132,7 +9215,9 @@
               "CONVERSION_OWN_CUSTOMER",
               "OUTBOX_EVENT_NOT_DEAD",
               "OUTBOX_EVENT_NOT_HANDLED",
-              "OUTBOX_SWITCH_UNKNOWN"
+              "OUTBOX_SWITCH_UNKNOWN",
+              "DEMO_VISITOR_LIMIT",
+              "DEMO_VISITORS_FULL"
             ],
             "description": "Stable and machine readable. Branch on this."
           },

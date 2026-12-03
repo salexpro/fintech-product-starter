@@ -1206,6 +1206,26 @@ export interface paths {
     patch?: never
     trace?: never
   }
+  '/api/demo/visitors': {
+    parameters: {
+      query?: never
+      header?: never
+      path?: never
+      cookie?: never
+    }
+    get?: never
+    put?: never
+    /**
+     * Start the demo as a new customer
+     * @description Demo mode only. Makes a new customer with a made-up name and no verified identity, and signs the caller in as them, ready for onboarding at /app/onboarding. A session the caller already has ends first. It takes no body. An address can start 5 a day, and the demo takes 500 a day. They are gone at the nightly reset.
+     */
+    post: operations['startDemoVisitor']
+    delete?: never
+    options?: never
+    head?: never
+    patch?: never
+    trace?: never
+  }
   '/api/demo/authenticator': {
     parameters: {
       query?: never
@@ -1480,6 +1500,8 @@ export interface components {
         | 'OUTBOX_EVENT_NOT_DEAD'
         | 'OUTBOX_EVENT_NOT_HANDLED'
         | 'OUTBOX_SWITCH_UNKNOWN'
+        | 'DEMO_VISITOR_LIMIT'
+        | 'DEMO_VISITORS_FULL'
       /** @description What went wrong, for a person to read. */
       detail?: string
       requestId?: string
@@ -10013,6 +10035,83 @@ export interface operations {
        * @description `SERVICE_UNAVAILABLE`: The demo people are not there, as for a moment during the nightly reset.
        *
        *     `DATABASE_NOT_CONFIGURED`: This deployment has no database yet.
+       */
+      503: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/problem+json': components['schemas']['Problem']
+        }
+      }
+    }
+  }
+  startDemoVisitor: {
+    parameters: {
+      query?: never
+      header?: never
+      path?: never
+      cookie?: never
+    }
+    requestBody?: never
+    responses: {
+      /** @description Started and signed in. The response sets the session cookie. */
+      201: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': {
+            name: string
+          }
+        }
+      }
+      /** @description `CROSS_SITE_REQUEST`: A browser sent this from another site. */
+      403: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/problem+json': components['schemas']['Problem']
+        }
+      }
+      /** @description `NOT_FOUND`: This deployment is not the demo. */
+      404: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/problem+json': components['schemas']['Problem']
+        }
+      }
+      /**
+       * @description `RATE_LIMITED`: Too many requests. `Retry-After` says when to try again.
+       *
+       *     `DEMO_VISITOR_LIMIT`: This address started as many new customers as it can today.
+       *
+       *     `DEMO_VISITORS_FULL`: The demo took as many new customers as it can today.
+       */
+      429: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/problem+json': components['schemas']['Problem']
+        }
+      }
+      /** @description `INTERNAL_ERROR`: Something went wrong on the server. */
+      500: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/problem+json': components['schemas']['Problem']
+        }
+      }
+      /**
+       * @description `DATABASE_NOT_CONFIGURED`: This deployment has no database yet.
+       *
+       *     `SERVICE_UNAVAILABLE`: The database cannot be reached.
        */
       503: {
         headers: {

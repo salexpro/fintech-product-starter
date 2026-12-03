@@ -3,6 +3,12 @@ import 'server-only'
 import { z } from 'zod'
 
 import { PERSONA_KEYS } from '~domain/demo/personas'
+import {
+  DEMO_ERROR_CODES,
+  VISITOR_START_PATH,
+  VISITORS_PER_ADDRESS_PER_DAY,
+  VISITORS_PER_DAY,
+} from '~domain/demo/visitors'
 import { API_ERROR_CODES } from '~lib/api/problem'
 
 import { defineContract, type RouteProblem } from '../contract'
@@ -99,6 +105,44 @@ export const getDemoAuthenticatorContract = defineContract({
       ...notTheDemo,
       description:
         'This deployment is not the demo, or the caller is not a demo person with an authenticator app.',
+    },
+  ],
+})
+
+export const startDemoVisitorContract = defineContract({
+  operationId: 'startDemoVisitor',
+  method: 'POST',
+  path: '/api/demo/visitors',
+  summary: 'Start the demo as a new customer',
+  description: `Demo mode only. Makes a new customer with a made-up name and no verified identity, and signs the caller in as them, ready for onboarding at ${VISITOR_START_PATH}. A session the caller already has ends first. It takes no body. An address can start ${VISITORS_PER_ADDRESS_PER_DAY} a day, and the demo takes ${VISITORS_PER_DAY} a day. They are gone at the nightly reset.`,
+  tag: 'Demo',
+  auth: 'public',
+  permission: null,
+  stepUp: null,
+  idempotent: false,
+  resource: null,
+  rateLimit: { limit: 10, windowSeconds: 60 },
+  request: {},
+  responses: {
+    201: {
+      description:
+        'Started and signed in. The response sets the session cookie.',
+      body: z.object({ name: z.string() }),
+    },
+  },
+  problems: [
+    fromAnotherSite,
+    notTheDemo,
+    {
+      status: 429,
+      code: DEMO_ERROR_CODES.visitor_limit,
+      description:
+        'This address started as many new customers as it can today.',
+    },
+    {
+      status: 429,
+      code: DEMO_ERROR_CODES.visitors_full,
+      description: 'The demo took as many new customers as it can today.',
     },
   ],
 })

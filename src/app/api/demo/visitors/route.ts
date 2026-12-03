@@ -1,0 +1,34 @@
+import { demoOnly } from '~server/demo/route-guard'
+import {
+  demoAuth,
+  endSessionOf,
+  signInWithPassword,
+} from '~server/demo/sign-in'
+import { createVisitor } from '~server/demo/visitor'
+import { startDemoVisitorContract } from '~server/http/contracts'
+import { defineRoute } from '~server/http/define-route'
+import { clientAddress } from '~server/http/rate-limit'
+import { getRouteRuntime } from '~server/http/runtime'
+
+export const POST = demoOnly(
+  defineRoute(startDemoVisitorContract)(async ({ request, now }) => {
+    const betterAuth = demoAuth()
+    // On a transaction of its own, which commits before the sign-in
+    // below can find the new user (see createVisitor)
+    const visitor = await createVisitor(getRouteRuntime().db, betterAuth, {
+      address: clientAddress(request.headers),
+      now,
+    })
+    await endSessionOf(betterAuth, request.headers)
+    const { sessionCookie } = await signInWithPassword(
+      betterAuth,
+      { email: visitor.email, password: visitor.password },
+      request.headers
+    )
+    return {
+      status: 201,
+      body: { name: visitor.name },
+      headers: { 'set-cookie': sessionCookie },
+    }
+  })
+)

@@ -1,0 +1,44 @@
+/**
+ * Visitors who start the demo as a new customer of their own, instead
+ * of as one of the personas. Each one is a real user of the demo's
+ * database, made up on the spot, and gone at the nightly reset.
+ */
+
+/** How many new customers one address may start in a day. */
+export const VISITORS_PER_ADDRESS_PER_DAY = 5
+
+/** How many new customers the whole demo takes in a day. */
+export const VISITORS_PER_DAY = 500
+
+/** The days the caps count in: whole UTC days. */
+export const VISITOR_CAP_WINDOW_SECONDS = 24 * 60 * 60
+
+/** Where a new customer lands: the first step of onboarding. */
+export const VISITOR_START_PATH = '/app/onboarding'
+
+/** Why a new customer was not started. */
+export const DEMO_ERROR_CODES = {
+  /** This address started as many new customers as it may today. */
+  visitor_limit: 'DEMO_VISITOR_LIMIT',
+  /** The demo took as many new customers as it takes today. */
+  visitors_full: 'DEMO_VISITORS_FULL',
+} as const
+
+/** "Visitor 4821": a name that is plainly made up, from a number. */
+export function visitorName(number: number): string {
+  if (!Number.isInteger(number) || number < 1000 || number > 9999) {
+    throw new RangeError('A visitor number has four digits')
+  }
+  return `Visitor ${number}`
+}
+
+/**
+ * The address of a visitor, under example.org, which can never belong
+ * to anyone. `tag` keeps it unique: lowercase letters and digits.
+ */
+export function visitorEmail(tag: string): string {
+  if (!/^[a-z0-9]{8,32}$/.test(tag)) {
+    throw new RangeError('A visitor tag is 8 to 32 lowercase letters or digits')
+  }
+  return `visitor-${tag}@example.org`
+}
