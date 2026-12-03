@@ -128,9 +128,9 @@ describe('the script', () => {
     for (const specifier of imports) expect(specifier).not.toMatch(/seed/)
   })
 
-  it('passes with nothing to do, as pnpm deploy:migrate runs it, without a database', () => {
-    const env: NodeJS.ProcessEnv = { PATH: process.env.PATH }
-    const result = spawnSync(
+  /** Runs the script as pnpm deploy:migrate does, with only these settings. */
+  function deployMigrate(settings: Record<string, string>) {
+    return spawnSync(
       process.execPath,
       [
         join(repo, 'node_modules/tsx/dist/cli.mjs'),
@@ -139,29 +139,24 @@ describe('the script', () => {
       ],
       {
         cwd: repo,
-        env: { ...env, VERCEL_ENV: 'preview', MIGRATE_ON_DEPLOY: 'on' },
+        env: { PATH: process.env.PATH, NODE_ENV: 'production', ...settings },
         encoding: 'utf8',
       }
     )
+  }
+
+  it('passes with nothing to do, as pnpm deploy:migrate runs it, without a database', () => {
+    const result = deployMigrate({
+      VERCEL_ENV: 'preview',
+      MIGRATE_ON_DEPLOY: 'on',
+    })
     expect(result.stderr).toBe('')
     expect(result.stdout).toContain('this is not the production deployment')
     expect(result.status).toBe(0)
   })
 
   it('fails with the reason, and an exit code, on a bad setting', () => {
-    const result = spawnSync(
-      process.execPath,
-      [
-        join(repo, 'node_modules/tsx/dist/cli.mjs'),
-        '--conditions=react-server',
-        script,
-      ],
-      {
-        cwd: repo,
-        env: { PATH: process.env.PATH, MIGRATE_ON_DEPLOY: 'yes' },
-        encoding: 'utf8',
-      }
-    )
+    const result = deployMigrate({ MIGRATE_ON_DEPLOY: 'yes' })
     expect(result.status).toBe(1)
     expect(result.stderr).toContain('MIGRATE_ON_DEPLOY must be on or off.')
   })
