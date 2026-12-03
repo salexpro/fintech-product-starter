@@ -172,3 +172,18 @@ export const DEMO_BUDGET_COPY = {
     'This visit has made a lot of changes in the last few minutes. Wait a few minutes and try again.',
   user: 'This demo person has made a great many changes in the last few minutes, across every visitor. Wait a few minutes, or continue as someone else.',
 } as const
+
+/**
+ * How long a switch of the ops console stays on in the demo: the
+ * emergency stop, or the pause of a type of event. A visitor as an ops
+ * admin can turn one on and leave, and nothing would settle for anyone
+ * until the nightly reset. So the next background run after this long
+ * turns it back off, as the system.
+ */
+export const DEMO_SWITCH_LIFETIME_MS = 10 * 60 * 1000
+
+/** The note on the audit row of a switch the demo turned back off. */
+export const DEMO_SWITCH_NOTE = 'DEMO_TIME_LIMIT'
+
+/** What the outbox screen says about the switches in the demo. */
+export const DEMO_SWITCH_COPY = `In the demo, a switch turns itself back off after ${DEMO_SWITCH_LIFETIME_MS / 60_000} minutes, so a visitor cannot stop the work for everyone.`
