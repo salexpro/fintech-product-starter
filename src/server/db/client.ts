@@ -41,6 +41,11 @@ export function createPool(
   // listener that error would stop the process; the pool already drops
   // the client, so there is nothing else to do.
   pool.on('error', () => {})
+  // The same for a client in use. When the server ends its connection,
+  // as a timeout of the demo reset's transaction does, the queries on
+  // it fail and the pool drops it on release; its own error event
+  // would otherwise stop the process.
+  pool.on('connect', (client) => client.on('error', () => {}))
   return pool
 }
 
