@@ -7,14 +7,17 @@ import { pausedHandlerOf } from '~domain/outbox/events'
 import {
   knownSwitchKeys,
   outboxSwitchGate,
+  switchNoteFits,
   type OutboxSwitchNote,
 } from '~domain/outbox/ops-gate'
+import { API_ERROR_CODES } from '~lib/api/problem'
 import type { AuthAdapter } from '~server/auth/adapter'
 import { accessOf } from '~server/authz/roles'
 import type { Executor, Tx } from '~server/db/client'
 import { systemSwitches } from '~server/db/schema'
 import type { outboxSwitchSchema } from '~server/http/contracts/ops-system'
 import { assertFresh } from '~server/http/fresh'
+import { ApiProblem } from '~server/http/problem'
 import { setSwitch } from '~server/system/switches'
 
 import { outboxHandlers, type HandlerRegistry } from './handlers'
@@ -125,7 +128,10 @@ export interface SetSwitchRequest {
  *    has set. An old copy is 409 STALE_RECORD.
  * 4. Ask the gate, with the person's roles read again in this
  *    transaction.
- * 5. setSwitch writes the switch and an audit row at high severity,
+ * 5. Check that the note fits turning the switch on or off
+ *    (OUTBOX_SWITCH_NOTES_FOR). A note that does not is a request that
+ *    is not valid, 422, as for a transfer.
+ * 6. setSwitch writes the switch and an audit row at high severity,
  *    with the note, in this transaction.
  */
 export async function setSwitchRequest(
@@ -154,6 +160,19 @@ export async function setSwitchRequest(
   }
   assertFresh(row?.version ?? 0, input.expectedVersion)
   if (!answer.allowed) throw outboxRefusal(answer)
+  if (!switchNoteFits(input.note, input.value)) {
+    throw new ApiProblem({
+      status: 422,
+      code: API_ERROR_CODES.validation_failed,
+      detail: 'The request is not valid.',
+      errors: [
+        {
+          path: 'note',
+          message: `This note does not fit turning the switch ${input.value ? 'on' : 'off'}.`,
+        },
+      ],
+    })
+  }
 
   await setSwitch(tx, {
     key: input.key,

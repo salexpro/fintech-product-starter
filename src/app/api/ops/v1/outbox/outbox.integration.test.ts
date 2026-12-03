@@ -892,6 +892,34 @@ describe('PUT /api/ops/v1/switches/{key}', () => {
     }
   })
 
+  it('refuses a note that does not fit turning the switch on or off, and writes nothing', async () => {
+    const admin = await verifiedAdmin()
+    const key = handlerPausedSwitch('conversion.poll')
+    for (const [value, note] of [
+      [true, 'CAUSE_FIXED'],
+      [true, 'PLANNED_WORK_DONE'],
+      [false, 'PLANNED_WORK'],
+      [false, 'HANDLERS_DOING_HARM'],
+    ] as const) {
+      const response = await call('setOutboxSwitch', {
+        cookie: admin.cookie,
+        params: { key },
+        body: { value, note, expectedVersion: 0 },
+      })
+      expect(response.status, note).toBe(422)
+      const problem = await problemOf(response)
+      expect(problem.code).toBe('VALIDATION_FAILED')
+      expect(problem.errors).toEqual([
+        {
+          path: 'note',
+          message: expect.stringMatching(/^This note does not fit/),
+        },
+      ])
+      expect(await switchRow(key)).toBeUndefined()
+      expect(await auditOf(key)).toEqual([])
+    }
+  })
+
   it('refuses an old copy with STALE_RECORD, also of a switch nobody had set', async () => {
     const admin = await verifiedAdmin()
     const key = handlerPausedSwitch('order.created')

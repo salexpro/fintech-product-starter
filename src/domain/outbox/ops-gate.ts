@@ -242,3 +242,13 @@ export const OUTBOX_SWITCH_NOTES_FOR = {
   on: ['HANDLERS_DOING_HARM', 'PROVIDER_FAILING', 'PLANNED_WORK'],
   off: ['CAUSE_FIXED', 'PLANNED_WORK_DONE'],
 } as const satisfies Record<'on' | 'off', readonly OutboxSwitchNote[]>
+
+/** Whether a note fits setting a switch to this value. */
+export function switchNoteFits(
+  note: OutboxSwitchNote,
+  value: boolean
+): boolean {
+  return (
+    OUTBOX_SWITCH_NOTES_FOR[value ? 'on' : 'off'] as readonly OutboxSwitchNote[]
+  ).includes(note)
+}
