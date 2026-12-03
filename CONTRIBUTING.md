@@ -20,23 +20,25 @@ not npm or npx.
   either give it your own list ([`scripts/leak-scan.mjs`](scripts/leak-scan.mjs)
   says where it looks) or remove `.husky/pre-push`.
 
-Do not skip them with `--no-verify`.
+Do not skip them with `--no-verify`. In CI the leak scan job fails on a
+pull request from a fork, since a fork cannot read the list. A
+maintainer runs the scan on the branch before it merges.
 
 ## Where things go
 
-| Folder                            | Holds                                                                                       |
-| --------------------------------- | ------------------------------------------------------------------------------------------- |
-| `src/domain`                      | The rules, as pure TypeScript: no framework, no database, no clock                          |
-| `src/lib`                         | Code that may run in the browser: the typed client, idempotency keys, the step-up flow      |
-| `src/server`                      | Everything that touches the database, auth or a provider                                    |
-| `src/app`                         | Pages and route handlers, by area: `(marketing)`, `(auth)`, `(customer)`, `(ops)` and `api` |
-| `src/components`                  | The app's own components, built from the UI kit                                             |
-| `packages/ui`                     | The UI kit, one folder per component with its stories ([its README](packages/ui/README.md)) |
-| `packages/design-tokens`          | Colour, type, radius, shadow and motion tokens                                              |
-| `openapi`, `src/lib/api/*.gen.ts` | Generated from the contracts by `pnpm api:generate`. Never edited by hand                   |
-| `docs`                            | The guides, the runbooks and the decision records                                           |
-| `scripts`                         | What runs behind `pnpm <script>`                                                            |
-| `test`                            | Shared setup for the tests. A test sits next to the code it tests                           |
+| Folder                            | Holds                                                                                                                         |
+| --------------------------------- | ----------------------------------------------------------------------------------------------------------------------------- |
+| `src/domain`                      | The rules, as pure TypeScript: no framework, no database, no clock                                                            |
+| `src/lib`                         | Code that may run in the browser: the typed client, idempotency keys, the step-up flow                                        |
+| `src/server`                      | Everything that touches the database, auth or a provider                                                                      |
+| `src/app`                         | Pages and route handlers, by area: `(marketing)`, `(auth)`, `(customer)`, `(ops)` and `api`                                   |
+| `src/components`                  | The app's own components, built from the UI kit                                                                               |
+| `packages/ui`                     | The UI kit, one folder per component with its stories ([its README](packages/ui/README.md))                                   |
+| `packages/design-tokens`          | Colour, type, radius, shadow and motion tokens                                                                                |
+| `openapi`, `src/lib/api/*.gen.ts` | Generated from the contracts by `pnpm api:generate`. Never edited by hand                                                     |
+| `docs`                            | The guides, the runbooks and the decision records                                                                             |
+| `scripts`                         | What runs behind `pnpm <script>`                                                                                              |
+| `test`                            | Shared setup for the tests, and the end-to-end specs in `test/e2e`. Unit and integration tests sit next to the code they test |
 
 Imports go one way. `src/domain` imports itself and zod, `src/lib` may
 import `src/domain`, and `src/server` may import both. Code that runs in
@@ -51,13 +53,18 @@ A few rules hold across the layers:
   every boundary. Never a float
   ([ADR 0003](docs/adr/0003-money-as-bigint.md)).
 - **Money writes go through route handlers**, never server actions.
-  Calls to providers go through the outbox, never from a handler.
+- **A call that makes a provider act runs from background work**, an
+  outbox handler or a sweeper. A route handler reads market data for a
+  price and calls no other provider, with one exception: ending a stuck
+  order at the broker from the ops console asks the broker in the
+  request ([ops.md](docs/ops.md#orders)).
 - **A success is shown only after the server answers**
   ([ADR 0012](docs/adr/0012-no-optimistic-ui-for-money.md)).
-- **Only `src/server/auth` imports the identity provider**, and one
-  browser file next to it ([ADR 0008](docs/adr/0008-auth-behind-an-adapter.md)).
-- **Demo-only code asks `demoMode()`** and does nothing when it is off
-  ([docs/demo.md](docs/demo.md)).
+- **Only `src/server/auth` imports the identity provider**, and in the
+  browser only `src/lib/auth/better-auth-client.ts`
+  ([ADR 0008](docs/adr/0008-auth-behind-an-adapter.md)).
+- **Demo-only code that acts asks `demoMode()` first** and does nothing
+  when it is off ([docs/demo.md](docs/demo.md)).
 - **Names in code, fixtures and docs are made up**: Acme, the ACUSD
   stablecoin, the made-up symbols and `example.org` addresses.
 
@@ -158,7 +165,9 @@ The rules for docs, comments and interface copy:
 `pnpm check:prose` checks README.md, the other `.md` files at the root
 and everything under `docs/`, and fails on:
 
-- an em dash, an en dash, or two hyphens with a space on each side;
+- an em dash or an en dash, typed or as an HTML entity such as
+  `&mdash;`, or two hyphens standing in for one: with a space on each
+  side, or after a word at the end of a line;
 - one of these words, in any case and with or without its hyphens:
   <!-- hype-words -->
   `battle-tested`, `best-in-class`, `blazing`, `blazingly`,
