@@ -12,12 +12,13 @@ import {
   TRANSFER_EVENTS,
   transferClearedEvent,
 } from '~domain/transfers/events'
+import { providerMayHaveOf } from '~domain/transfers/ops-gate'
 import { reasonFromProvider, TRANSFER_REASONS } from '~domain/transfers/reasons'
 import {
   MAX_STATUS_CHECKS,
   statusCheckDelaySeconds,
 } from '~domain/transfers/schedule'
-import { isWatchedState } from '~domain/transfers/states'
+import { isWatchedState, type TransferState } from '~domain/transfers/states'
 import { TRANSFER_AGGREGATE } from '~domain/transfers/transfer'
 import { rolesOf } from '~server/authz/roles'
 import { screen } from '~server/compliance/screening'
@@ -34,6 +35,7 @@ import type {
 } from '~server/outbox/handlers'
 import { classifyProviderError } from '~server/providers/errors'
 import { providerKey } from '~server/providers/key'
+import { timelineOf } from '~server/transitions/record'
 
 import {
   answerWasReadable,
@@ -142,6 +144,36 @@ async function retryOrPark(
       attempts: event.attempt,
       ...(payoutAtProvider ? { providerMayHave: true } : {}),
     },
+  })
+}
+
+/**
+ * Whether an earlier park of this payout said the provider may have it,
+ * as the detail page reads a park (providerMayHaveOf): it recorded so,
+ * or it was parked because the tries of the payout ran out.
+ */
+async function anEarlierParkSaysProviderMayHave(
+  tx: Tx,
+  transfer: Transfer
+): Promise<boolean> {
+  const moves = await timelineOf(tx, TRANSFER_AGGREGATE, transfer.id)
+  return moves.some((move) => {
+    if (move.toState !== 'parked') return false
+    const detail = move.detail as { providerMayHave?: unknown } | null
+    const recorded =
+      typeof detail?.providerMayHave === 'boolean'
+        ? detail.providerMayHave
+        : null
+    return (
+      providerMayHaveOf(
+        {
+          kind: transfer.kind,
+          parkedFrom: move.fromState as TransferState | null,
+          failureReason: move.reason,
+        },
+        recorded
+      ) === true
+    )
   })
 }
 
@@ -346,9 +378,12 @@ export const onTransferCreated: TransferHandler = async (tx, event, run) => {
  * paid: the payout is parked again and nothing goes to the provider. It
  * is never failed. This may be a retry, and the provider may have taken
  * the payout on an earlier try, so only a person can end it. The park
- * says so in `providerMayHave`: true when this is a retry or a resumed
- * payout. A person who sees it true asks the provider under the
- * payout's key before choosing between settling and failing.
+ * says so in `providerMayHave`: true when this is a retry, or when an
+ * earlier park of the payout said the provider may have it. A payout
+ * resumed after a park that came before any try (the customer was
+ * already not payable) is still one the provider never had. A person
+ * who sees it true asks the provider under the payout's key before
+ * choosing between settling and failing.
  */
 export const onTransferCleared: TransferHandler = async (tx, event, run) => {
   const transfer = await lockedTransferOf(tx, event)
@@ -360,7 +395,10 @@ export const onTransferCleared: TransferHandler = async (tx, event, run) => {
       reason: TRANSFER_REASONS.customer_not_payable,
       detail: {
         because: blocked,
-        providerMayHave: event.attempt > 1 || transfer.resumes > 0,
+        providerMayHave:
+          event.attempt > 1 ||
+          (transfer.resumes > 0 &&
+            (await anEarlierParkSaysProviderMayHave(tx, transfer))),
       },
     })
     return
