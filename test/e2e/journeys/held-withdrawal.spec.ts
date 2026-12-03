@@ -1,6 +1,9 @@
+import { randomUUID } from 'node:crypto'
+
 import {
   BACKGROUND,
   depositAndWait,
+  expectStepUpRequired,
   requestWithdrawal,
   statusOf,
 } from '../support/flows'
@@ -50,6 +53,20 @@ test('a withdrawal held by screening waits for a reviewer, who releases it behin
       riley.getByRole('definition').filter({ hasText: transferId })
     ).toBeVisible()
     await expect(riley.getByText('SCREENING_PROVIDER_REVIEW')).toBeVisible()
+  })
+
+  await test.step('without a fresh code, the API refuses the release', async () => {
+    const holdId = riley.url().split('/').pop()
+    const read = await riley.request.get(`/api/ops/v1/holds/${holdId}`)
+    const { version } = (await read.json()) as { version: number }
+    await expectStepUpRequired(
+      await riley.request.post(`/api/ops/v1/holds/${holdId}/release`, {
+        headers: { 'Idempotency-Key': randomUUID() },
+        data: { expectedVersion: version },
+      })
+    )
+    await riley.reload()
+    await expect(statusOf(riley)).toHaveText('Open')
   })
 
   await test.step('Riley releases it, behind a fresh code', async () => {

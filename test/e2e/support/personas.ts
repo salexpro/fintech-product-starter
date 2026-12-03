@@ -81,18 +81,38 @@ async function untilNotLimited(page: Page, attempt: () => Promise<void>) {
  * taken the person in.
  */
 export async function signInOnPage(page: Page, key: PersonaKey) {
-  const who = persona(key)
-  const codeField = page.getByRole('textbox', { name: 'Authenticator code' })
-  const signedIn = page.getByRole('button', { name: 'Sign out' })
-  const tooMany = page.getByText('Too many tries. Wait a moment.')
-
   await page.goto('/sign-in')
+  await fillSignIn(page, key)
+}
+
+/** The parts of the sign-in page the helpers below wait for. */
+function signInPage(page: Page) {
+  return {
+    codeField: page.getByRole('textbox', { name: 'Authenticator code' }),
+    signedIn: page.getByRole('button', { name: 'Sign out' }),
+    tooMany: page.getByText('Too many tries. Wait a moment.'),
+  }
+}
+
+/** Sends the email and the password, and waits for the next step. */
+async function sendPassword(page: Page, who: Persona) {
+  const { codeField, signedIn, tooMany } = signInPage(page)
   await page.getByRole('textbox', { name: 'Email' }).fill(who.email)
   await page.getByRole('textbox', { name: 'Password' }).fill(PERSONA_PASSWORD)
   await untilNotLimited(page, async () => {
     await page.getByRole('button', { name: 'Sign in' }).click()
     await expect(codeField.or(signedIn).or(tooMany).first()).toBeVisible()
   })
+}
+
+/**
+ * Fills in the sign-in form the page shows, for a test that came to it
+ * on its own way, and ends once the app has taken the person in.
+ */
+export async function fillSignIn(page: Page, key: PersonaKey) {
+  const who = persona(key)
+  const { codeField, signedIn, tooMany } = signInPage(page)
+  await sendPassword(page, who)
   if (who.authenticator) {
     await untilNotLimited(page, async () => {
       // Six digits send the form by themselves
@@ -101,6 +121,16 @@ export async function signInOnPage(page: Page, key: PersonaKey) {
     })
   }
   await expect(signedIn).toBeVisible()
+}
+
+/**
+ * Signs in as far as the code step, for a persona with an
+ * authenticator, and stops there.
+ */
+export async function openCodeStep(page: Page, key: PersonaKey) {
+  await page.goto('/sign-in')
+  await sendPassword(page, persona(key))
+  await expect(signInPage(page).codeField).toBeVisible()
 }
 
 type StorageState = Awaited<ReturnType<BrowserContext['storageState']>>

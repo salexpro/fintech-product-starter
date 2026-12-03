@@ -1,4 +1,9 @@
-import { BACKGROUND, depositAndWait, statusOf } from '../support/flows'
+import {
+  BACKGROUND,
+  convertToAcusd,
+  depositAndWait,
+  statusOf,
+} from '../support/flows'
 import { balanceOf, balancesOnScreen, units } from '../support/money'
 import { expect, test } from '../support/test'
 
@@ -11,13 +16,8 @@ test('converting dollars to ACUSD: in progress, then done, and both balances are
   const before = await balancesOnScreen(page)
   const amount = units('50.00')
 
-  await test.step('Jordan converts $50.00 to ACUSD', async () => {
-    await page.goto('/app/convert')
-    await page.getByRole('textbox', { name: 'Amount' }).fill('50.00')
-    await expect(page.getByText('50.00 ACUSD')).toBeVisible()
-    await page.getByRole('button', { name: 'Convert to ACUSD' }).click()
-    await expect(page).toHaveURL(/[?&]conversion=[\w-]+/)
-  })
+  await test.step('Jordan converts $50.00 to ACUSD', () =>
+    convertToAcusd(page, '50.00'))
 
   await test.step('it is in progress, and the dollars are set aside at once', async () => {
     await expect(
