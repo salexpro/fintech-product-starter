@@ -86,9 +86,15 @@ function refusalOf(answer: Exclude<OrderOpsAnswer, { allowed: true }>) {
   }
 }
 
-/** What the person is told when only reading the order back failed. */
+/**
+ * What the person is told when the broker took the cancel and only
+ * reading the order back failed: in a way worth another try, and for
+ * good, when sending again would only fail the same way.
+ */
 export const CANCEL_SENT_READ_FAILED =
   'The broker took the cancel, and reading the order back failed. Send it again: the same cancel goes under the same key, and its answer is read.'
+export const CANCEL_SENT_READ_REFUSED =
+  "The broker took the cancel, and refused to say where the order stands. Nothing changed here yet. The order is read again later, or by an engineer, and the log has the broker's answer."
 
 /**
  * A failed call to the broker, as the API answers it. Only the call
@@ -98,9 +104,11 @@ export const CANCEL_SENT_READ_FAILED =
  *
  * The step says which call failed. When the cancel itself failed,
  * nothing changed. When the broker took the cancel and reading the
- * order back failed, the cancel was sent, and the answer says so:
- * sending it again sends the same cancel under the same key, and reads
- * its answer.
+ * order back failed, the cancel was sent, and the answer says so. A
+ * failure worth another try says that sending again sends the same
+ * cancel under the same key and reads its answer. One for good does not
+ * ask the person to send again: the order is read later, or by an
+ * engineer.
  */
 function brokerFailureOf(
   error: unknown,
@@ -132,7 +140,7 @@ function brokerFailureOf(
         status: 502,
         code: ORDER_BROKER_ERROR_CODES.refused,
         detail: readFailed
-          ? CANCEL_SENT_READ_FAILED
+          ? CANCEL_SENT_READ_REFUSED
           : 'The broker refused the cancel. Nothing changed here. The log has its answer.',
       })
 }

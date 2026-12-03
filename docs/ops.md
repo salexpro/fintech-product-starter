@@ -546,8 +546,10 @@ did not answer, its deadline included, and sending again is safe, and
 `ORDER_BROKER_REFUSED` (502) when it refused for good. Nothing is
 changed here in either case. When the broker took the cancel and only
 reading the order back failed, the code is the same, and the answer
-says the cancel was sent: sending it again sends the same cancel under
-the same key and reads its answer. A failure to take the answer in is not
+says the cancel was sent. For a failure worth another try it says that
+sending again sends the same cancel under the same key and reads its
+answer. For one for good it does not ask to send again: the order is
+read again later, or by an engineer, and the log has the answer. A failure to take the answer in is not
 the broker's, and answers as any failure of the app does. The audit
 row of the action is `orders.order.broker_cancel_sent`, at high
 severity, with the note. The

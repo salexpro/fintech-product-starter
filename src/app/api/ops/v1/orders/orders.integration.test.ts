@@ -997,11 +997,21 @@ describe('POST /api/ops/v1/orders/{orderId}/cancel-at-broker', () => {
   })
 
   it.each([
-    [true, 503, 'ORDER_BROKER_UNAVAILABLE'],
-    [false, 502, 'ORDER_BROKER_REFUSED'],
+    [
+      true,
+      503,
+      'ORDER_BROKER_UNAVAILABLE',
+      'The broker took the cancel, and reading the order back failed. Send it again: the same cancel goes under the same key, and its answer is read.',
+    ],
+    [
+      false,
+      502,
+      'ORDER_BROKER_REFUSED',
+      "The broker took the cancel, and refused to say where the order stands. Nothing changed here yet. The order is read again later, or by an engineer, and the log has the broker's answer.",
+    ],
   ] as const)(
     'says the cancel was sent when only reading the order back fails (retryable: %s)',
-    async (retryable, status, code) => {
+    async (retryable, status, code, detail) => {
       vi.spyOn(console, 'error').mockImplementation(() => {})
       const admin = await verifiedAdmin()
       const order = await stuckOrder()
@@ -1024,9 +1034,7 @@ describe('POST /api/ops/v1/orders/{orderId}/cancel-at-broker', () => {
       expect(response.status).toBe(status)
       const problem = await problemOf(response)
       expect(problem.code).toBe(code)
-      expect(problem.detail).toBe(
-        'The broker took the cancel, and reading the order back failed. Send it again: the same cancel goes under the same key, and its answer is read.'
-      )
+      expect(problem.detail).toBe(detail)
       expect(broker.asked.cancel).toBe(1)
       expect(await findOrder(order.id)).toMatchObject({
         state: 'submitted',
