@@ -105,7 +105,111 @@ Lane B fills this in.
 
 ## Guard rails
 
-Lane C fills this in.
+The demo is open to anyone. These limits keep it small, shared fairly
+and free of what visitors type. They hold in demo mode only: with it
+off, nothing below runs, and a test sends every route of the app past
+every limit to prove it (`src/server/demo/limits.routes.test.ts`).
+
+### They are on requests, not on services
+
+`defineRoute` applies every limit below to a request as it comes in
+(`src/server/demo/limits.ts`). The services behind the routes never
+ask. The nightly reset builds the demo world by calling those services
+directly, with demo mode on, and is never held back by a cap
+(`src/server/demo/limits-services.integration.test.ts`).
+
+### Amount caps
+
+Smaller than the product's own limits, and enough for the tour. The
+constants are in `src/domain/demo/limits.ts`.
+
+| What         | Most in one request          | Code                        |
+| ------------ | ---------------------------- | --------------------------- |
+| A deposit    | $5,000.00                    | `DEMO_DEPOSIT_TOO_LARGE`    |
+| A withdrawal | $2,000.00, or 2,000.00 ACUSD | `DEMO_WITHDRAWAL_TOO_LARGE` |
+| An order     | 25 shares                    | `DEMO_ORDER_TOO_LARGE`      |
+| A conversion | $2,000.00                    | `DEMO_CONVERSION_TOO_LARGE` |
+
+A request past a cap is answered 422 with its code, a sentence such as
+"In the demo, a deposit is at most $5,000.00.", and the field it is
+about in `errors`, so the form shows it under the field. A request at
+the cap goes through.
+
+### Write budget
+
+Every request that changes something counts against two budgets, on
+top of the route's own rate limit. Reads are never counted, and neither
+are the scheduled routes under `/api/cron`.
+
+| Per              | Writes | In         | Code                        |
+| ---------------- | ------ | ---------- | --------------------------- |
+| Address          | 40     | 10 minutes | `DEMO_ADDRESS_RATE_LIMITED` |
+| Person signed in | 120    | 10 minutes | `DEMO_USER_RATE_LIMITED`    |
+
+The budget per person is higher because the demo people are shared by
+every visitor: it is the most one persona takes from everyone together.
+The tour is about a dozen writes. A spent budget answers 429, with
+`Retry-After` and `retryAfterSeconds` saying when the window ends.
+
+The address is read from `x-forwarded-for`, first entry, then
+`x-real-ip` (`clientAddressKey` in `src/server/http/rate-limit.ts`).
+Vercel's documentation of its request headers says `x-forwarded-for`
+holds the public address of the client and that the platform
+overwrites it, and does not forward one a client sent, to prevent
+spoofing. That is why the app trusts it there. Off that platform it is
+only as good as the proxy in front. An IPv6 address counts by its first
+64 bits, the block one home or device is usually given. A request with
+no address, or something that is not one, counts against a single
+bucket that all such requests share.
+
+The counts live in `rate_limit_buckets`, the table of the route limits.
+The nightly reset keeps that table, so a reset gives nobody a fresh
+allowance.
+
+### Nothing a visitor types is kept as free text
+
+Every form and write route that a customer or a visitor can reach, as
+a customer or as one of the staff personas, was gone through for fields
+that are not a choice from a list or a number. Almost everything is a
+choice already: the onboarding answers, the order side and type, the
+conversion direction, and every note and reason in the ops console.
+What is left:
+
+| Where                                        | Field                                      | Why it is safe                                                                                                                                                                                                                                   |
+| -------------------------------------------- | ------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| Add an address (`POST /api/v1/destinations`) | `label`                                    | **Fixed.** In demo mode the name is a choice from a list (`DEMO_DESTINATION_LABELS`), and anything else is refused with `DEMO_LABEL_NOT_OFFERED`. A typed name was kept, and shown to the next visitor as the same persona and in the audit log. |
+| Add an address                               | `address`                                  | `0x` and 40 characters from 0 to 9 and a to f. It cannot carry words.                                                                                                                                                                            |
+| Every API request                            | the `x-request-id` header                  | **Fixed.** In demo mode the server ignores it and makes its own. It was kept in audit rows, which the ops console shows.                                                                                                                         |
+| Every write                                  | the `Idempotency-Key` header               | A version 4 or 7 UUID, hexadecimal only.                                                                                                                                                                                                         |
+| Step-up (`POST /api/v1/step-up/verify`)      | `code`                                     | Six digits. Checked, and kept only as the time step it matched.                                                                                                                                                                                  |
+| Deposit, withdrawal, order, conversion       | `amount`, `quantity`, `limitPrice`         | Decimal numbers.                                                                                                                                                                                                                                 |
+| Deposit, withdrawal                          | `fundingSourceId`, `destinationId`         | Must name one of the caller's own accounts or addresses. Looked up, not kept as sent.                                                                                                                                                            |
+| The sandbox of a check                       | the `reference` in the path                | Letters, digits, `_` and `-`, up to 128, and it must name an identity check of the caller's own.                                                                                                                                                 |
+| Ids in paths                                 | `orderId`, `holdId`, `userId` and the rest | Looked up. A switch `key` must be one the app knows.                                                                                                                                                                                             |
+| Sign-in (`POST /api/auth/sign-in/email`)     | `email`, `password`                        | Compared with the account, never kept. Sign-up is off in demo mode.                                                                                                                                                                              |
+| Second factor at sign-in                     | `code`                                     | Six digits.                                                                                                                                                                                                                                      |
+| Every sign-in                                | the browser's user agent and address       | Better Auth keeps them on the session row. Nothing in the app shows them, and the nightly reset empties the table.                                                                                                                               |
+| Reports of the content security policy       | the report a browser sends                 | Cut to the directive, the origin and the path, 200 characters each, and written to the platform's log. Never kept in the database or shown.                                                                                                      |
+
+The demo's own routes take a persona's key, a choice, or nothing.
+
+### Search engines
+
+`robots.txt` names the landing page as allowed and asks crawlers to
+stay out of `/app`, `/ops`, `/demo`, `/api` and `/sign-in`. Those paths
+also answer with `X-Robots-Tag: noindex, nofollow` (`next.config.ts`),
+for a crawler that follows a link anyway. The sitemap lists the
+marketing pages, which today is the landing page alone.
+
+### The build check
+
+`pnpm check:build` runs after `next build`, in CI with demo mode off
+and on. It fails when a file the browser loads, or a page prerendered
+at build time, holds the personas' password, an authenticator secret
+(as text or in base32) or a persona's email address, and when that
+output holds a source map or a development tool. It names the file and
+what it found, never the value. Server code is not checked: the demo's
+sign-in runs there and holds the credentials on purpose.
 
 ## End-to-end tests
 
