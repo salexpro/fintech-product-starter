@@ -1,7 +1,8 @@
 # Contributing
 
 How to set up, where code goes, how to write a commit, what to run
-before a pull request, and the rules for prose.
+before a pull request, and the rules for prose. To report a security
+problem, see [SECURITY.md](SECURITY.md) instead.
 
 ## Setting up
 
