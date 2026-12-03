@@ -33,9 +33,11 @@ known and not closed. To report a problem, see
 
 - **Someone signs in as another person.** Sign-in is an email, a
   password of at least 12 characters and, once set up, a code from an
-  authenticator app. Better Auth counts wrong tries and limits its
-  endpoints per client address, with the counts in Postgres. Sign-up is
-  off unless `AUTH_SIGN_UP_ENABLED` turns it on.
+  authenticator app. Better Auth limits its endpoints per client
+  address, with the counts in Postgres, and counts wrong codes at
+  sign-in. Wrong passwords meet only that limit per address: no account
+  is locked after many of them (see the known gaps). Sign-up is off
+  unless `AUTH_SIGN_UP_ENABLED` turns it on.
   [Better Auth](auth/better-auth.md),
   [`auth.ts`](../src/server/auth/better-auth/auth.ts)
 - **A session outlives its owner's intent.** The cookie is HttpOnly and
@@ -58,14 +60,17 @@ known and not closed. To report a problem, see
   step-up. The app serves a closed list of five and answers 404 to the
   rest, and a test asks the installed version for every endpoint it
   has. Its code check is refused to a signed-in user with an
-  authenticator, so codes cannot be guessed outside the step-up limit.
+  authenticator, so a signed-in session cannot use it to guess codes
+  outside the step-up limit. At sign-in, Better Auth's own limits
+  apply.
   [ADR 0008](adr/0008-auth-behind-an-adapter.md#only-the-endpoints-the-app-uses-are-served),
   [`served-endpoints.ts`](../src/server/auth/better-auth/served-endpoints.ts)
 - **Another site makes the browser send a write.** Besides the
   SameSite cookie, every write route that needs a session refuses a
-  request that the browser marks as cross-site (`Sec-Fetch-Site`, or `Origin` when that
-  is missing) with 403 `CROSS_SITE_REQUEST`. Better Auth checks the
-  origin of its own endpoints against `NEXT_PUBLIC_SITE_URL`.
+  request that the browser marks as cross-site (`Sec-Fetch-Site`, or
+  `Origin` when that is missing) with 403 `CROSS_SITE_REQUEST`. Better
+  Auth checks the origin of its own endpoints against
+  `NEXT_PUBLIC_SITE_URL`.
   [`define-route.ts`](../src/server/http/define-route.ts)
 - **Someone calls a cron route.** The caller sends `CRON_SECRET` as a
   bearer token, compared in constant time. Without the setting the
@@ -104,17 +109,19 @@ known and not closed. To report a problem, see
   on carries a version that the database moves on every update. A write
   names the version it was decided on, and an old one is 409
   `STALE_RECORD`. [Rows that people act on](api.md#rows-that-people-act-on)
-- **A balance is changed outside a journal, or goes negative.** Balances
+- **A balance goes negative, or a posted entry changes.** Balances
   move only through journals that balance for each asset. Postgres
-  checks it again: `CHECK` constraints on the floors, a deferred
-  trigger on the balance of each journal, and triggers that refuse an
-  `UPDATE` or `DELETE` of a journal or an entry. These hold for a query
-  typed by hand as well as for the app.
+  checks it again: `CHECK` constraints keep each balance at or above its
+  floor, a deferred trigger checks that each journal balances, and
+  triggers refuse an `UPDATE` or `DELETE` of a journal or an entry.
+  These hold for a query typed by hand as well as for the app.
   [Invariants](ledger.md#invariants)
-- **What the ledger does not check.** `TRUNCATE` and schema changes,
-  since row triggers do not fire for them; that the balance cache agrees
-  with the entries, which `health()` verifies; and a balanced pair of
-  entries added by hand to an old journal.
+- **What the ledger does not refuse.** A balance row changed by hand
+  within its floor: the balances are a cache of the entries, and only
+  `health()`, which compares each balance with the sum of its entries,
+  finds the change. `TRUNCATE` and schema changes, since row triggers do
+  not fire for them. A balanced pair of entries added by hand to an old
+  journal.
   [What the database does not check](ledger.md#what-the-database-does-not-check)
 - **A record jumps to a state its flow does not allow.** Each flow
   declares its states and moves as a state machine and asks it before
@@ -167,10 +174,14 @@ known and not closed. To report a problem, see
 
 - **A member of staff denies a decision.** Every action in the console
   writes an audit row in the transaction of the change: who, what,
-  which record, the request id, a severity that is higher for the
-  riskier actions, and the note when the action asks for one, chosen
-  from a fixed list.
+  which record, a severity that is higher for the riskier actions, and
+  the note when the action asks for one, chosen from a fixed list.
   [The ops console](ops.md)
+- **The request id is taken as proof.** A row also keeps the request id,
+  which ties it to the log lines of the same request. Outside demo mode
+  a caller may send its own, so the id helps to read the log and proves
+  nothing about who asked. In demo mode the server always makes its
+  own.
 - **A refusal leaves no trace.** A request refused for want of a
   step-up still writes its audit row, through a second connection, so
   the row survives the rollback. Each wrong code is a row too.
@@ -247,16 +258,22 @@ known and not closed. To report a problem, see
 
 - **A flood of requests.** Every route that needs a session has a rate
   limit per caller and operation, counted in Postgres so every instance
-  shares it, and a public one counts per address. In demo mode the
-  amounts of deposits, withdrawals, orders and conversions are capped,
-  and a budget of writes per address and per user sits on top.
+  shares it. A public route with a limit counts per address. Not every
+  public route has one: `/api/health`, `/api/version` and
+  `/api/openapi.json` have none, and `/api/csp-report`, which is outside
+  `defineRoute`, takes a report of at most 16 KiB and has none either.
+  In demo mode the amounts of deposits, withdrawals, orders and
+  conversions are capped, and a budget of writes per address and per
+  person signed in sits on top.
   [`rate-limit.ts`](../src/server/http/rate-limit.ts),
   [guard rails](demo.md#guard-rails)
 - **A large body.** A request body over 64 KiB is refused before it is
   read in full.
 - **A provider that hangs.** Every call has a deadline per kind, five
   seconds for screening, after which it counts as a timeout to try
-  again. A hung vendor cannot hold a transaction and its row locks.
+  again. Calls are made inside the caller's transaction, so a hung
+  vendor holds that transaction and its row locks until the deadline,
+  and no longer.
   [The deadline](providers/README.md#the-deadline)
 - **Background work crowds out requests.** A run has a time budget, the
   outbox gets at most part of it, one kick runs at a time in a process,
@@ -275,9 +292,12 @@ known and not closed. To report a problem, see
   sends a visitor without a cookie to sign-in is a shortcut, not the
   check. [`src/proxy.ts`](../src/proxy.ts),
   [`permissions.ts`](../src/domain/authz/permissions.ts)
-- **A reviewer moves money.** The writes that move or return money and
-  the switches of background work are for admins only, and an auditor
-  holds no write at all. Tests check both rules.
+- **A reviewer acts beyond the role.** Resolving a parked transfer,
+  ending an order at the broker, polling a conversion again, requeueing
+  a dead event and the switches of background work are for admins only.
+  A reviewer decides holds and identity reviews, and releasing a hold,
+  which sends a withdrawal on its way, asks for a fresh code. An auditor
+  holds no write at all. Tests check each of these rules.
   [Who can do what](ops.md#who-can-do-what)
 - **Someone changes their own access.** A role change needs
   `ops:roles:assign`, which only admins hold, and a fresh code. An admin
@@ -297,9 +317,15 @@ known and not closed. To report a problem, see
   `DEMO_MODE` is `on`. Off, every demo route answers 404 and the demo
   scripts refuse. On, the app refuses to start unless every provider is
   the mock, sign-in is Better Auth with sign-up off, and the database
-  and the cron secret are set. `pnpm db:seed --personas` is refused in
-  production outside demo mode.
+  and the cron secret are set.
   [When it refuses to start](demo.md#when-it-refuses-to-start)
+- **The demo people reach a real database.** They sign in with public
+  credentials, so they must never exist where real accounts do.
+  `pnpm db:seed` adds them only to a database on this machine or in demo
+  mode, and `pnpm persona:fund`, which posts money with no transfer
+  behind it, runs only under the same rule.
+  [`seed.ts`](../scripts/db/seed.ts),
+  [`persona-fund.ts`](../scripts/dev/persona-fund.ts)
 - **The nightly reset empties the wrong database.** It runs only when
   demo mode is on and the database holds its `demo_meta` row, both
   checked in its own transaction. The row is written by
@@ -328,12 +354,18 @@ Stated plainly, as they are today:
   pages and blocks nothing, and `/app` and `/ops` send none yet.
 - **No absolute session lifetime.** A session ends after 12 hours
   without use, and one in use goes on.
+- **No lockout per account.** Wrong passwords are limited per client
+  address only, so guesses spread over many addresses are not stopped by
+  locking the account.
 - **No account recovery.** There is no password reset, no email check,
   no backup codes and no passkeys, and a person cannot replace a lost
   authenticator.
 - **One person decides.** Resolving a parked transfer or ending an order
   at the broker takes one admin and a code. An admin can give any role,
   to themselves too.
+- **No reconciliation with outside records.** `health()` checks the
+  ledger against itself, not against the records of the bank, the
+  custodian or the broker.
 - **The database role is trusted.** Row triggers do not stop
   `TRUNCATE` or a schema change, so the ledger and the audit log are
   only as safe as the privileges of the role the app connects with. The
@@ -349,6 +381,10 @@ Stated plainly, as they are today:
   no alert and no tracing.
 - **Customer data is stored in plain columns.** Bank account numbers,
   addresses and identity answers are not encrypted field by field.
+- **Scripts trust the settings they are run with.** The seed and
+  `persona:fund` tell a database on this machine, or the demo's, from
+  `DATABASE_URL` and `DEMO_MODE` as they are given. A remote database
+  reached through a tunnel on this machine looks local to them.
 - **The other identity providers are stubs.** The Auth0 and Clerk
   adapters refuse every call until they are wired.
 - **Supply chain rules reduce the risk, not remove it.** A version

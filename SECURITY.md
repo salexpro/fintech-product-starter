@@ -28,8 +28,7 @@ request or a discussion about it.
 ## What to expect
 
 - An answer in the report's thread, saying whether the problem is
-  confirmed and what happens next. One person looks after this
-  repository, so allow some days.
+  confirmed and what happens next. Allow some days for an answer.
 - The report stays private until a fix is on the default branch. Then
   the advisory is published, with credit to you if you want it.
 - If it is not taken as a vulnerability, the thread says why.
