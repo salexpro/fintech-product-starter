@@ -100,4 +100,125 @@ Lane C fills this in.
 
 ## End-to-end tests
 
-Lane D fills this in.
+A browser walks through the app as the personas, against a production
+build that runs as the demo does: demo mode on, every provider a mock,
+sign-up off. The tests are in `test/e2e`, run by Playwright in
+Chromium, and set up in `playwright.config.ts`.
+
+```bash
+docker compose up -d
+pnpm exec playwright install chromium   # once, and after a Playwright update
+pnpm test:e2e                           # every journey, about four minutes
+pnpm test:smoke                         # the smoke tests only
+```
+
+`pnpm test:e2e` builds the app (`next build`), starts it
+(`next start`) on port 3100, and gives it a database of its own,
+`acme_e2e`, next to the one `pnpm dev` uses on the Postgres of
+`docker-compose.yml`. Add `E2E_BUILD=skip` to start the last build
+again without building, or pass a file or a title to run less, as in
+`pnpm test:e2e held-withdrawal`.
+
+| Setting            | What it does                                                           |
+| ------------------ | ---------------------------------------------------------------------- |
+| `E2E_PORT`         | The port of the app under test. 3100 unless set                        |
+| `E2E_DATABASE_URL` | Its database. The name has to end in `_e2e`, because the tests drop it |
+| `E2E_BUILD`        | `skip` starts the last build without building again                    |
+| `E2E_BASE_URL`     | Tests a deployment instead: nothing is built, started or seeded        |
+
+The app's own settings for the run are in `test/e2e/support/settings.ts`.
+Each one is set there, defaults included, so the shell and `.env`
+files cannot change what the tests run against. Its `CRON_SECRET` and
+`AUTH_SECRET` are made-up values for the local test server.
+
+### What they cover
+
+Each spec file in `test/e2e/journeys` reads as what a person does and
+sees:
+
+- **Onboarding.** Sam answers the questions, finishes the identity
+  check, which sends it to a reviewer, and waits. Riley approves it.
+  Sam's page learns of it by itself, and Sam can deposit.
+- **A deposit** shows as processing and its money as pending, then as
+  completed, and only then is the money available.
+- **A deposit the bank sends back** (cents ending in 13) never shows as
+  completed, on the screen or in any answer the screens were sent, and
+  the balance never includes it.
+- **Buying shares.** A market order fills, and the shares and the
+  dollars move by exactly the fills on the order's page.
+- **Converting dollars to ACUSD** is in progress, then done, and both
+  balances are right.
+- **A held withdrawal** (cents ending in 66) asks Jordan for a code, is
+  held by screening, and shows Jordan only that it is in review. Riley
+  releases it behind a code. With nobody watching, the scheduled tick
+  pays it out, and Morgan sees its postings and audit trail.
+- **Two fast clicks** on Deposit, as a double-click and as two clicks
+  in the same frame, make one transfer.
+- **No third party.** Every request the customer pages and the ops
+  console make goes to the app's own host, and none is for analytics.
+  Analytics are on for the run, and the landing page shows that the
+  check would see them.
+- **Accessibility.** axe finds nothing on the landing page, sign-in,
+  the customer pages and the ops console, at 320 px and at desktop
+  width.
+- **Access.** A customer is refused the console, a reviewer the audit
+  log, and an auditor reads a hold with no button to decide it. Each
+  refusal is checked on the API too.
+
+The smoke tests (`test/e2e/smoke.spec.ts`, tagged `@smoke`) only read:
+the landing page, `/api/health`, `/api/version`, the sign-in page,
+`robots.txt`, and on the demo, the demo page. They are safe against
+production.
+
+### How they stay independent and steady
+
+- **A fresh database for each spec file.** The global setup builds a
+  template once per run, the way the demo database is built:
+  `pnpm db:migrate`, then `pnpm demo:seed`, about two seconds. Before
+  the first test of each file, the app's database is dropped and copied
+  from the template, which takes about a tenth of a second. The app
+  keeps running and reconnects. So the files share one database and
+  one server, and run one at a time (one worker). The demo world that
+  `pnpm demo:seed` writes is in every copy, and the journeys compare
+  balances before and after rather than assume a starting amount.
+- **Signing in** goes through the real form, with the persona's public
+  password and the code its authenticator app would show, worked out
+  as `pnpm persona:code` does. A persona signs in once per file and
+  later tests reuse the session, because the form takes three tries in
+  ten seconds from one client. A code is typed once, since step-up
+  refuses one it has seen.
+- **Background work** moves as it does in production: the kicks the app
+  makes after a write and while a screen polls, and the tick route,
+  `POST /api/cron/tick` with `CRON_SECRET`, where nobody is watching.
+  No test reaches into the database. The mocks settle in three seconds
+  for the run (`MOCK_SETTLE_SECONDS`).
+- **No sleeps.** A test waits for what the screen says, with a time
+  limit. The one screen that writes ages in words, the console home,
+  is read with the browser's clock frozen.
+- **Retries.** None locally, so a flaky test shows. One in CI, and a
+  test that needed it is named in the job's summary.
+
+### In CI
+
+The `e2e` job in `.github/workflows/ci.yml` runs after the build, in
+three shards, each with its own Postgres service, build and server. It
+installs the Chromium build that the pinned Playwright names. When a
+shard fails it keeps the HTML report, the traces and the screenshots as
+an artifact for 14 days.
+
+After a push to `main`, `.github/workflows/smoke.yml` waits until
+`/api/version` on production names that commit, giving up after 15
+minutes, and then runs the smoke tests against it. The address is the
+repository variable `SITE_URL`, the one the tick workflow uses, or the
+demo's address when it is unset. In a fork it does nothing.
+
+### Adding a journey
+
+Put a spec file in `test/e2e/journeys` and import `test` and `expect`
+from `test/e2e/support/test.ts`, which resets the database for the
+file and gives each test `signedIn(persona)` and `tick()`. The steps
+that several journeys take, such as a deposit, are in
+`test/e2e/support/flows.ts`, and amounts read off the screen are
+compared as exact numbers with `units` in `test/e2e/support/money.ts`.
+Find elements by their role and name, as a person or a screen reader
+would.
