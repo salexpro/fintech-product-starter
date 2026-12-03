@@ -3,10 +3,12 @@ name: Demo reset
 # The fallback for the nightly reset of the public demo. The platform's
 # own cron calls /api/cron/demo-reset once a night, some time between
 # 04:00 and 04:59 UTC (vercel.json). This workflow calls it again at
-# 05:30. The route skips when the world was built less than 20 hours
+# 05:30. The route skips when the world was built less than 6 hours
 # ago, so on a night the platform ran it this changes nothing, and on a
 # night it did not, the demo is still reset. Run it by hand, with
-# "force", to reset at once. See docs/runbooks/demo-reset.md.
+# "force", to reset at once, or to set up a new demo: on a database that
+# is not marked yet and holds nobody but the demo people, the route
+# builds the first world. See docs/runbooks/demo-reset.md.
 #
 # To turn it on, set the repository variables SITE_URL to the address
 # of the demo (the tick uses the same one) and DEMO_MODE to on, and the
@@ -21,7 +23,7 @@ on:
   workflow_dispatch:
     inputs:
       force:
-        description: Reset even if the world was built less than 20 hours ago
+        description: Reset even if the world was built less than 6 hours ago
         type: boolean
         default: false
 
@@ -38,7 +40,8 @@ jobs:
     # A secret cannot be read here, so that one is checked in the step
     if: ${{ !github.event.repository.fork && vars.SITE_URL != '' && vars.DEMO_MODE == 'on' }}
     runs-on: ubuntu-latest
-    timeout-minutes: 5
+    # Two tries of curl's 180 seconds and the wait between them
+    timeout-minutes: 8
     steps:
       - name: Call the reset route
         env:
@@ -69,7 +72,7 @@ jobs:
           }
           outcome="$(jq -r '.status // empty' "$body" 2>/dev/null || true)"
           detail="$(jq -r '.detail // empty' "$body" 2>/dev/null || true)"
-          if [ "$status" = "200" ] && { [ "$outcome" = "reset" ] || [ "$outcome" = "skipped" ]; }; then
+          if [ "$status" = "200" ] && { [ "$outcome" = "reset" ] || [ "$outcome" = "built" ] || [ "$outcome" = "skipped" ]; }; then
             echo "$detail"
             echo "### Demo reset: $outcome" >> "$GITHUB_STEP_SUMMARY"
             echo "$detail" >> "$GITHUB_STEP_SUMMARY"
