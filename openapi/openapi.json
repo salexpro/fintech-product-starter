@@ -116,9 +116,13 @@
                     "commit": {
                       "description": "The git commit of the build, when the host reports it.",
                       "type": ["string", "null"]
+                    },
+                    "demo": {
+                      "type": "boolean",
+                      "description": "Whether this deployment is the public demo, with simulated money and market data and the demo people to sign in as."
                     }
                   },
-                  "required": ["name", "version", "commit"],
+                  "required": ["name", "version", "commit", "demo"],
                   "additionalProperties": false
                 }
               }

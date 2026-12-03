@@ -3141,6 +3141,8 @@ export interface operations {
             version: string
             /** @description The git commit of the build, when the host reports it. */
             commit: string | null
+            /** @description Whether this deployment is the public demo, with simulated money and market data and the demo people to sign in as. */
+            demo: boolean
           }
         }
       }

@@ -651,6 +651,7 @@ describe('system routes', () => {
       name: 'Fintech Product Starter',
       version: expect.stringMatching(/^\d+\.\d+\.\d+$/),
       commit: null,
+      demo: false,
     })
   })
 
