@@ -67,6 +67,30 @@ describe('lastErrorInWords', () => {
     ).toBe('The call to the bank failed.')
   })
 
+  it('reads every line of the chain for a provider error, never only the first', () => {
+    // The provider error on a later line
+    expect(
+      lastErrorInWords(
+        'Error: request failed\nProviderError: Upstream said: account 9900004321 is closed [PROVIDER_REJECTED]',
+        { provider: 'rails' }
+      )
+    ).toBe('The call to the bank failed (refused).')
+    // After a stack frame on the same line
+    expect(
+      lastErrorInWords(
+        'Error: connect failed     at dial (/srv/app/net.js:4:2); via ProviderError: Upstream said: account 9900004321 is closed'
+      )
+    ).toBe('The call to the provider failed.')
+    // Past the length a screen shows
+    const long = `Error: ${'y'.repeat(400)}; via ProviderError: Upstream said: card 4111 is blocked`
+    expect(lastErrorInWords(long, { provider: 'broker' })).toBe(
+      'The call to the broker failed.'
+    )
+    for (const text of [long, 'a\nProviderError: card 4111 is blocked']) {
+      expect(lastErrorInWords(text)).not.toContain('4111')
+    }
+  })
+
   it('is short, and nothing for nothing', () => {
     const long = lastErrorInWords(`Error: ${'x'.repeat(1000)}`)!
     expect(long.length).toBe(MAX_LAST_ERROR_LENGTH)
