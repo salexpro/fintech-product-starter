@@ -159,7 +159,10 @@ When a rule or the provider flags the movement, **one hold** opens:
 - **Its details keep both findings**: the rule's facts, such as
   `{ "rule": "review_limit", "limit": "10000.00" }`, and what the
   provider said under `provider`, which is `{ "outcome": "clear" }`
-  when it found nothing.
+  when it found nothing. The ops screen reads them through an allow
+  list of codes and plain facts (`holdDetailsForOps` in
+  `src/domain/compliance/hold-details.ts`): the provider's own words
+  and the text of a failed call stay in the database and the log.
 - **Its provider reference** is the provider's id for the check. It is
   empty only when the provider could not check the movement.
 
