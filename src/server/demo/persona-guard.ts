@@ -1,0 +1,100 @@
+import 'server-only'
+
+import { and, eq } from 'drizzle-orm'
+
+import { DEMO_LIMIT_CODES } from '~domain/demo/limits'
+import {
+  DEMO_PERSON_FIXED_COPY,
+  DEMO_WORLD_GRACE_MS,
+  isDemoPersonaId,
+} from '~domain/demo/person-fixed'
+import type { Executor } from '~server/db/client'
+import { customers, withdrawalDestinations } from '~server/db/schema'
+import { ApiProblem } from '~server/http/problem'
+
+import { demoMeta } from './meta'
+
+/**
+ * What makes a demo person cannot be changed through the API in demo
+ * mode: their roles, their identity checks, the sessions of the other
+ * visitors signed in as them, and the addresses the demo world gave
+ * them. defineRoute asks
+ * this for every write, in demo mode only, after the request has
+ * passed its contract. Their sign-in is guarded in Better Auth's
+ * endpoints (src/server/auth/better-auth/served-endpoints.ts).
+ */
+
+const refuse = (detail: string) =>
+  new ApiProblem({
+    status: 403,
+    code: DEMO_LIMIT_CODES.person_fixed,
+    detail,
+  })
+
+/**
+ * Whether an address of a persona came with the demo world: made by
+ * the seed or the last reset, which write their time to demo_meta once
+ * the world is in place.
+ */
+async function cameWithTheWorld(
+  db: Executor,
+  userId: string,
+  destinationId: string
+): Promise<boolean> {
+  const meta = await demoMeta(db)
+  if (!meta) return false
+  const builtAt = meta.resetAt ?? meta.seededAt
+  const [destination] = await db
+    .select({ createdAt: withdrawalDestinations.createdAt })
+    .from(withdrawalDestinations)
+    .innerJoin(customers, eq(customers.id, withdrawalDestinations.customerId))
+    .where(
+      and(
+        eq(withdrawalDestinations.id, destinationId),
+        eq(customers.userId, userId)
+      )
+    )
+  return (
+    destination !== undefined &&
+    destination.createdAt.getTime() <= builtAt.getTime() + DEMO_WORLD_GRACE_MS
+  )
+}
+
+/**
+ * The refusal for a write that would change a demo person, or null.
+ * Handles every operation in DEMO_PERSON_GUARDED (limits.ts).
+ */
+export async function demoPersonRefusal(input: {
+  operationId: string
+  params: unknown
+  session: { user: { id: string } } | null
+  db: Executor
+}): Promise<ApiProblem | null> {
+  const caller = input.session?.user.id
+  const params = (input.params ?? {}) as Record<string, string | undefined>
+  switch (input.operationId) {
+    case 'assignRoles':
+      return params.userId && isDemoPersonaId(params.userId)
+        ? refuse(DEMO_PERSON_FIXED_COPY.roles)
+        : null
+    case 'revokeOtherSessions':
+      return caller && isDemoPersonaId(caller)
+        ? refuse(DEMO_PERSON_FIXED_COPY.sessions)
+        : null
+    case 'saveOnboardingDraft':
+    case 'submitOnboarding':
+    case 'chooseSandboxOutcome':
+      return caller && isDemoPersonaId(caller)
+        ? refuse(DEMO_PERSON_FIXED_COPY.onboarding)
+        : null
+    case 'removeDestination':
+      return caller &&
+        isDemoPersonaId(caller) &&
+        params.destinationId &&
+        (await cameWithTheWorld(input.db, caller, params.destinationId))
+        ? refuse(DEMO_PERSON_FIXED_COPY.address)
+        : null
+    default:
+      return null
+  }
+}

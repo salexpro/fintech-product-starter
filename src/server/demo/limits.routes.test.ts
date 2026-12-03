@@ -15,6 +15,7 @@ import {
 import { PERMISSIONS } from '~domain/authz/permissions'
 import { ROLES } from '~domain/authz/roles'
 import { DEMO_LIMIT_CODES } from '~domain/demo/limits'
+import { PERSONAS } from '~domain/demo/personas'
 import { IDEMPOTENCY_KEY_HEADER } from '~lib/api/idempotency'
 import type { Problem } from '~lib/api/problem'
 import { pathParamNames, type RouteContract } from '~server/http/contract'
@@ -42,7 +43,7 @@ vi.mock('~server/authz/roles', async (importOriginal) => ({
 /** Every bucket counted, and the budgets the test has spent. */
 const buckets = vi.hoisted(() => ({
   keys: [] as string[],
-  spent: new Set<'address' | 'user'>(),
+  spent: new Set<'address' | 'session' | 'user'>(),
 }))
 vi.mock('~server/http/rate-limit', async (importOriginal) => {
   const actual =
@@ -54,6 +55,8 @@ vi.mock('~server/http/rate-limit', async (importOriginal) => {
       const spent =
         (input.key.startsWith('demo:address:') &&
           buckets.spent.has('address')) ||
+        (input.key.startsWith('demo:session:') &&
+          buckets.spent.has('session')) ||
         (input.key.startsWith('demo:user:') && buckets.spent.has('user'))
       return {
         allowed: !spent,
@@ -130,17 +133,31 @@ const AT_THE_LIMIT: Record<string, unknown> = {
 
 const memory = createMemoryAuth()
 const user = memory.addUser()
-const { headers: sessionHeaders } = memory.signIn(user.id)
+const { headers: sessionHeaders, session } = memory.signIn(user.id)
 
 /** A request the route's own checks let as far as the demo's. */
-function requestFor(contract: RouteContract, body?: unknown) {
+interface CallOptions {
+  /** Values for the path, in place of a made-up id. */
+  params?: Record<string, string>
+  /** Another caller's Authorization header. */
+  authorization?: string
+}
+
+function requestFor(
+  contract: RouteContract,
+  body?: unknown,
+  options: CallOptions = {}
+) {
   const path = contract.path.replace(
     /\{([^}]+)\}/g,
     '0196a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a5b'
   )
   const headers = new Headers({ 'x-request-id': SENT_REQUEST_ID })
   if (contract.auth === 'session') {
-    headers.set('authorization', sessionHeaders.get('authorization')!)
+    headers.set(
+      'authorization',
+      options.authorization ?? sessionHeaders.get('authorization')!
+    )
   }
   if (contract.auth === 'cron') {
     headers.set('authorization', `Bearer ${CRON_SECRET}`)
@@ -154,7 +171,7 @@ function requestFor(contract: RouteContract, body?: unknown) {
   const params = Object.fromEntries(
     pathParamNames(contract.path).map((name) => [
       name,
-      '0196a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a5b',
+      options.params?.[name] ?? '0196a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a5b',
     ])
   )
   return {
@@ -171,9 +188,13 @@ function requestFor(contract: RouteContract, body?: unknown) {
   }
 }
 
-async function call(contract: RouteContract, body?: unknown) {
+async function call(
+  contract: RouteContract,
+  body?: unknown,
+  options?: CallOptions
+) {
   const route = routes.find((entry) => entry.contract === contract)!
-  const { request, context } = requestFor(contract, body)
+  const { request, context } = requestFor(contract, body, options)
   const response = await route.handler(request, context)
   const text = await response.text()
   let problem: Problem | null = null
@@ -255,11 +276,24 @@ describe('with demo mode off', () => {
       // The budgets are spent and the body goes past every cap: none of
       // it matters with demo mode off
       buckets.spent.add('address')
+      buckets.spent.add('session')
       buckets.spent.add('user')
       const { response, code } = await call(contract)
       expect(DEMO_CODES).not.toContain(code)
       expect(demoKeys()).toEqual([])
       expect(response.headers.get('x-request-id')).toBe(SENT_REQUEST_ID)
+      // The route's own limit counts the person, as it always has. The
+      // demo's own routes are not there at all outside demo mode: they
+      // answer 404 before anything is counted (demoOnly)
+      if (
+        contract.rateLimit &&
+        contract.auth === 'session' &&
+        !contract.path.startsWith('/api/demo/')
+      ) {
+        expect(buckets.keys).toEqual([
+          `${contract.operationId}:user:${user.id}`,
+        ])
+      }
     }
   )
 })
@@ -293,14 +327,26 @@ describe('with demo mode on', () => {
       .filter((contract) => isWrite(contract) && contract.auth === 'session')
       .map((contract) => [contract.operationId, contract])
   )(
-    '%s: counts the person signed in as well as the address',
+    '%s: counts the session and the person as well as the address, and its own limit by session',
     async (_name, contract) => {
+      buckets.spent.add('session')
+      let answer = await call(contract)
+      expect(answer.response.status).toBe(429)
+      expect(answer.code).toBe(DEMO_LIMIT_CODES.session_rate_limited)
+      expect(buckets.keys).toEqual([
+        `${contract.operationId}:session:${session.id}`,
+        'demo:address:203.0.113.7',
+        `demo:session:${session.id}`,
+      ])
+
+      buckets.keys = []
+      buckets.spent.clear()
       buckets.spent.add('user')
-      const { response, code } = await call(contract)
-      expect(response.status).toBe(429)
-      expect(code).toBe(DEMO_LIMIT_CODES.user_rate_limited)
+      answer = await call(contract)
+      expect(answer.code).toBe(DEMO_LIMIT_CODES.user_rate_limited)
       expect(demoKeys()).toEqual([
         'demo:address:203.0.113.7',
+        `demo:session:${session.id}`,
         `demo:user:${user.id}`,
       ])
     }
@@ -335,4 +381,107 @@ describe('with demo mode on', () => {
       expect(DEMO_CODES).not.toContain(code)
     }
   )
+})
+
+describe('what makes a demo person', () => {
+  const riley = PERSONAS.find((persona) => persona.key === 'riley')!
+  const jordan = PERSONAS.find((persona) => persona.key === 'jordan')!
+  memory.addUser({ id: jordan.id })
+  const asJordan = memory.signIn(jordan.id).headers.get('authorization')!
+  const byId = (operationId: string) =>
+    contracts.find((contract) => contract.operationId === operationId)!
+
+  it.each([
+    ['on', true],
+    ['off', false],
+  ])(
+    "with demo mode %s, changing a persona's roles is refused only in the demo",
+    async (_name, on) => {
+      demo.on = on
+      const { response, code, problem } = await call(
+        byId('assignRoles'),
+        { roles: ['customer'] },
+        { params: { userId: riley.id } }
+      )
+      if (on) {
+        expect(response.status).toBe(403)
+        expect(code).toBe(DEMO_LIMIT_CODES.person_fixed)
+        expect(problem?.detail).toMatch(/shared by every visitor/)
+      } else {
+        expect(DEMO_CODES).not.toContain(code)
+      }
+    }
+  )
+
+  it('lets the roles of someone who is not a persona be changed in the demo', async () => {
+    demo.on = true
+    const { code } = await call(
+      byId('assignRoles'),
+      { roles: ['customer'] },
+      { params: { userId: 'visitor_4821' } }
+    )
+    expect(DEMO_CODES).not.toContain(code)
+  })
+
+  it.each([
+    ['on', true],
+    ['off', false],
+  ])(
+    'with demo mode %s, a persona signing out the other sessions is refused only in the demo',
+    async (_name, on) => {
+      demo.on = on
+      const { response, code } = await call(
+        byId('revokeOtherSessions'),
+        undefined,
+        { authorization: asJordan }
+      )
+      if (on) {
+        expect(response.status).toBe(403)
+        expect(code).toBe(DEMO_LIMIT_CODES.person_fixed)
+      } else {
+        expect(DEMO_CODES).not.toContain(code)
+      }
+    }
+  )
+
+  it.each(['saveOnboardingDraft', 'submitOnboarding', 'chooseSandboxOutcome'])(
+    '%s: a persona cannot start the identity checks over in the demo, a visitor can',
+    async (operationId) => {
+      demo.on = true
+      const body =
+        operationId === 'chooseSandboxOutcome'
+          ? { outcome: 'approve' }
+          : {
+              residenceCountry: 'PT',
+              employmentStatus: 'employed',
+              sourceOfFunds: 'salary',
+              politicallyExposed: false,
+            }
+      const asPersona = await call(byId(operationId), body, {
+        authorization: asJordan,
+        params: { reference: 'chk_123' },
+      })
+      expect(asPersona.response.status).toBe(403)
+      expect(asPersona.code).toBe(DEMO_LIMIT_CODES.person_fixed)
+      expect(asPersona.problem?.detail).toMatch(/start as a new customer/)
+
+      const asVisitor = await call(byId(operationId), body, {
+        params: { reference: 'chk_123' },
+      })
+      expect(DEMO_CODES).not.toContain(asVisitor.code)
+
+      demo.on = false
+      const off = await call(byId(operationId), body, {
+        authorization: asJordan,
+        params: { reference: 'chk_123' },
+      })
+      expect(DEMO_CODES).not.toContain(off.code)
+    }
+  )
+
+  it('lets a visitor who is not a persona sign out their other sessions', async () => {
+    demo.on = true
+    const { code } = await call(byId('revokeOtherSessions'))
+    expect(DEMO_CODES).not.toContain(code)
+  })
 })

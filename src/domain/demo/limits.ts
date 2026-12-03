@@ -57,15 +57,19 @@ export interface DemoBudget {
  * route's own limit. Reads are never counted.
  *
  * Per address: one network, which may be one person or an office.
- * Per person signed in: the demo people are shared by every visitor,
- * so this is the most one demo person takes from everyone together,
- * and is higher.
+ * Per session: one visitor. Every visitor gets a session of their own,
+ * also when several pick the same persona, so one of them cannot spend
+ * what the others have.
+ * Per person: everyone signed in as one persona together. Far higher,
+ * as a backstop that keeps the database from filling up, not a limit a
+ * visitor meets.
  *
- * The tour is about a dozen writes, so neither is in its way.
+ * The tour is about a dozen writes, so none is in its way.
  */
 export const DEMO_WRITE_BUDGET = {
-  perAddress: { limit: 40, windowSeconds: 600 },
-  perUser: { limit: 120, windowSeconds: 600 },
+  perAddress: { limit: 60, windowSeconds: 600 },
+  perSession: { limit: 40, windowSeconds: 600 },
+  perPerson: { limit: 1_000, windowSeconds: 600 },
 } as const satisfies Record<string, DemoBudget>
 
 /** The codes the API answers with when a demo limit refuses a request. */
@@ -75,7 +79,9 @@ export const DEMO_LIMIT_CODES = {
   order_too_large: 'DEMO_ORDER_TOO_LARGE',
   conversion_too_large: 'DEMO_CONVERSION_TOO_LARGE',
   label_not_offered: 'DEMO_LABEL_NOT_OFFERED',
+  person_fixed: 'DEMO_PERSON_FIXED',
   address_rate_limited: 'DEMO_ADDRESS_RATE_LIMITED',
+  session_rate_limited: 'DEMO_SESSION_RATE_LIMITED',
   user_rate_limited: 'DEMO_USER_RATE_LIMITED',
 } as const
 export type DemoLimitCode =
@@ -162,5 +168,22 @@ export function checkDemoDestinationLabel(label: string): DemoCheck {
 export const DEMO_BUDGET_COPY = {
   address:
     'This network has made a lot of changes to the demo in the last few minutes. Wait a few minutes and try again.',
-  user: 'This demo person has made a lot of changes in the last few minutes. Wait a few minutes, or continue as someone else.',
+  session:
+    'This visit has made a lot of changes in the last few minutes. Wait a few minutes and try again.',
+  user: 'This demo person has made a great many changes in the last few minutes, across every visitor. Wait a few minutes, or continue as someone else.',
 } as const
+
+/**
+ * How long a switch of the ops console stays on in the demo: the
+ * emergency stop, or the pause of a type of event. A visitor as an ops
+ * admin can turn one on and leave, and nothing would settle for anyone
+ * until the nightly reset. So the next background run after this long
+ * turns it back off, as the system.
+ */
+export const DEMO_SWITCH_LIFETIME_MS = 10 * 60 * 1000
+
+/** The note on the audit row of a switch the demo turned back off. */
+export const DEMO_SWITCH_NOTE = 'DEMO_TIME_LIMIT'
+
+/** What the outbox screen says about the switches in the demo. */
+export const DEMO_SWITCH_COPY = `In the demo, a switch turns itself back off after ${DEMO_SWITCH_LIFETIME_MS / 60_000} minutes, so a visitor cannot stop the work for everyone.`
