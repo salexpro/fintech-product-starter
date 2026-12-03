@@ -2,6 +2,7 @@ import Link from 'next/link'
 import type { ReactNode } from 'react'
 
 import { Avatar, Badge, cn } from '@acme/ui'
+import { DemoAuthenticator } from '~components/demo/DemoAuthenticator'
 import AcmeMark from '~icons/acme-mark.svg'
 import { siteConfig } from '~lib/site'
 
@@ -26,7 +27,9 @@ export interface ShellProps {
 
 /**
  * The frame around the signed-in areas: a bar with the brand, the
- * area's links and the person, and the page under it.
+ * area's links and the person, and the page under it. In demo mode a
+ * demo person with an authenticator app also finds its code at the
+ * bottom (DemoAuthenticator).
  */
 export function Shell({
   home,
@@ -94,6 +97,7 @@ export function Shell({
           {children}
         </main>
       )}
+      <DemoAuthenticator />
     </div>
   )
 }

@@ -24,6 +24,14 @@
   }
 }
 
+/*
+ * `code-prompt:` styles an element while a dialog asks for a one-time
+ * code, as the step-up dialog does. The demo authenticator uses it to
+ * come above the dimmed page then, so the code it shows can be read and
+ * typed in.
+ */
+@custom-variant code-prompt (body:has([role='dialog'][data-state='open'] input[autocomplete='one-time-code']) &);
+
 @layer base {
   body:has(> [data-demo-banner]) {
     display: flex;

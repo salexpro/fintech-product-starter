@@ -515,6 +515,14 @@ export const operations = {
     stepUp: null,
     idempotent: false,
   },
+  getDemoAuthenticator: {
+    method: 'GET',
+    path: '/api/demo/authenticator',
+    auth: 'session',
+    permission: null,
+    stepUp: null,
+    idempotent: false,
+  },
 } as const
 
 export type OperationId = keyof typeof operations

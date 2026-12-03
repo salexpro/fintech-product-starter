@@ -10,17 +10,20 @@ import {
 } from 'vitest'
 
 import { PERSONAS, type Persona } from '~domain/demo/personas'
+import { EnvError } from '~lib/env'
 import type { Problem } from '~lib/api/problem'
 import { provisionUser } from '~server/auth/better-auth/provision'
 import { seedPersonas } from '~server/db/seed'
 import { authSession, rateLimitBuckets } from '~server/db/schema'
 import { PERSONA_PASSWORD, personaTotpSecret } from '~server/demo/credentials'
 import { setDemoAuth } from '~server/demo/sign-in'
+import { contracts } from '~server/http/contracts'
 import type { RouteContext } from '~server/http/define-route'
-import { setRouteRuntime } from '~server/http/runtime'
+import { setRouteRuntime, type RouteRuntime } from '~server/http/runtime'
 import {
   cookiesOf,
   createTestAuth,
+  createTestUser,
   currentTotp,
   TEST_ORIGIN,
   type TestAuth,
@@ -29,6 +32,7 @@ import { createTestDb, type TestDb } from '~test/setup/test-db'
 
 import { GET as getMe } from '../v1/me/route'
 import { POST as verifyStepUp } from '../v1/step-up/verify/route'
+import { GET as getDemoAuthenticator } from './authenticator/route'
 import { POST as signInAsPersona } from './sign-in/route'
 
 // The demo's routes, called the way Next.js calls them, on a real
@@ -43,16 +47,18 @@ let t: TestDb
 let testAuth: TestAuth
 let clock = new Date()
 
+const runtime = (): Partial<RouteRuntime> => ({
+  databaseConfigured: true,
+  db: t.db,
+  auth: testAuth.adapter,
+  stepUpEnforcement: 'on',
+  now: () => clock,
+})
+
 beforeAll(async () => {
   t = await createTestDb()
   testAuth = createTestAuth(t)
-  setRouteRuntime({
-    databaseConfigured: true,
-    db: t.db,
-    auth: testAuth.adapter,
-    stepUpEnforcement: 'on',
-    now: () => clock,
-  })
+  setRouteRuntime(runtime())
   setDemoAuth(testAuth.auth)
   await seedPersonas(t.db, (db, input) =>
     provisionUser(testAuth.auth, db, input)
@@ -142,27 +148,90 @@ const sessionsOf = (userId: string) =>
     .from(authSession)
     .where(eq(authSession.userId, userId))
 
-describe('outside demo mode', () => {
-  it('signing in as a persona is not there, and counts nothing', async () => {
-    demo.on = false
-    const response = await signIn('jordan', { from: '198.51.100.7' })
-    expect(response.status).toBe(404)
-    expect((await problemOf(response)).code).toBe('NOT_FOUND')
-    expect(response.headers.get('set-cookie')).toBeNull()
+/** Each route of the demo, with a request it would answer in demo mode. */
+const routes: Record<
+  string,
+  { handler: Handler; method: string; path: string; body?: unknown }
+> = {
+  signInAsPersona: {
+    handler: signInAsPersona,
+    method: 'POST',
+    path: '/api/demo/sign-in',
+    body: { persona: 'jordan' },
+  },
+  getDemoAuthenticator: {
+    handler: getDemoAuthenticator,
+    method: 'GET',
+    path: '/api/demo/authenticator',
+  },
+}
 
-    // Not even a bad request gets further than that
-    const bad = await call(signInAsPersona, 'POST', '/api/demo/sign-in', {
-      body: { persona: 'nobody', password: 'x' },
-      from: '198.51.100.7',
-    })
-    expect(bad.status).toBe(404)
+const callRoute = (operationId: string, options: CallOptions = {}) => {
+  const { handler, method, path, body } = routes[operationId]
+  return call(handler, method, path, { body, ...options })
+}
 
-    const counted = await t.db
-      .select()
-      .from(rateLimitBuckets)
-      .where(like(rateLimitBuckets.key, '%198.51.100.7%'))
-    expect(counted).toEqual([])
+describe('the routes of the demo', () => {
+  it('are all tested here', () => {
+    expect(
+      contracts
+        .filter((contract) => contract.path.startsWith('/api/demo/'))
+        .map((contract) => contract.operationId)
+        .sort()
+    ).toEqual(Object.keys(routes).sort())
   })
+
+  it.each(Object.keys(routes))(
+    '%s answers 404 outside demo mode, and counts nothing',
+    async (operationId) => {
+      const cookie = cookieOf(await signIn('jordan'))
+      demo.on = false
+      const from = `198.51.100.${Object.keys(routes).indexOf(operationId) + 1}`
+      const response = await callRoute(operationId, { cookie, from })
+      expect(response.status).toBe(404)
+      expect((await problemOf(response)).code).toBe('NOT_FOUND')
+      expect(response.headers.get('set-cookie')).toBeNull()
+
+      // Not even a bad request, or one with no session, gets further
+      const bad =
+        routes[operationId].method === 'GET'
+          ? { path: `${routes[operationId].path}?persona=nobody` }
+          : { body: { persona: 'nobody', password: 'x' } }
+      for (const options of [{ from, ...bad }, { from }]) {
+        expect((await callRoute(operationId, options)).status).toBe(404)
+      }
+
+      const counted = await t.db
+        .select()
+        .from(rateLimitBuckets)
+        .where(like(rateLimitBuckets.key, `%${operationId}%${from}`))
+      expect(counted).toEqual([])
+    }
+  )
+
+  it.each(Object.keys(routes))(
+    '%s says so calmly when the deployment has no database',
+    async (operationId) => {
+      setRouteRuntime({
+        databaseConfigured: false,
+        get db(): never {
+          throw new EnvError('DATABASE_URL is not set')
+        },
+        get auth(): never {
+          throw new EnvError('DATABASE_URL is not set')
+        },
+        stepUpEnforcement: 'on',
+        now: () => clock,
+      })
+      try {
+        const response = await callRoute(operationId)
+        expect(response.status).toBe(503)
+        expect((await problemOf(response)).code).toBe('DATABASE_NOT_CONFIGURED')
+      } finally {
+        setRouteRuntime(runtime())
+      }
+    }
+  )
 })
 
 describe('signing in as a persona', () => {
@@ -273,6 +342,27 @@ describe('signing in as a persona', () => {
     expect(response.headers.get('set-cookie')).toBeNull()
   })
 
+  it('says the demo is being set up while the personas are not there', async () => {
+    const empty = await createTestDb()
+    const emptyAuth = createTestAuth(empty)
+    setRouteRuntime({ ...runtime(), db: empty.db, auth: emptyAuth.adapter })
+    setDemoAuth(emptyAuth.auth)
+    try {
+      const response = await signIn('jordan')
+      expect(response.status).toBe(503)
+      const problem = await problemOf(response)
+      expect(problem.code).toBe('SERVICE_UNAVAILABLE')
+      expect(problem.detail).toBe(
+        'The demo is being set up again. Try in a minute.'
+      )
+      expect(response.headers.get('set-cookie')).toBeNull()
+    } finally {
+      setRouteRuntime(runtime())
+      setDemoAuth(testAuth.auth)
+      await empty.close()
+    }
+  })
+
   it('limits the rate per address', async () => {
     const from = '192.0.2.44'
     const statuses: number[] = []
@@ -283,5 +373,133 @@ describe('signing in as a persona', () => {
     expect(statuses[10]).toBe(429)
     // Another address is not held back
     expect((await signIn('avery', { from: '192.0.2.45' })).status).toBe(200)
+  })
+})
+
+describe('the demo authenticator', () => {
+  const read = (cookie?: string, path?: string) =>
+    callRoute('getDemoAuthenticator', { cookie, path })
+
+  const withAuthenticator = PERSONAS.filter((persona) => persona.authenticator)
+
+  it('is there for four of the personas', () => {
+    expect(withAuthenticator.map((persona) => persona.key)).toEqual([
+      'jordan',
+      'riley',
+      'morgan',
+      'avery',
+    ])
+  })
+
+  it.each(withAuthenticator.map((persona) => [persona.key, persona] as const))(
+    'shows %s the code of the moment, which passes step-up',
+    async (_, persona: Persona) => {
+      const cookie = cookieOf(await signIn(persona.key))
+      clock = new Date(clock.getTime() + 30_000)
+
+      const response = await read(cookie)
+      expect(response.status).toBe(200)
+      expect(response.headers.get('cache-control')).toBe('no-store')
+      const text = await rawText(response)
+      const reading = JSON.parse(text) as {
+        code: string
+        secondsLeft: number
+        period: number
+      }
+      expect(Object.keys(reading).sort()).toEqual([
+        'code',
+        'period',
+        'secondsLeft',
+      ])
+      expect(reading.code).toBe(
+        await currentTotp(personaTotpSecret(persona), clock)
+      )
+      expect(reading.period).toBe(30)
+      expect(reading.secondsLeft).toBe(
+        30 - (Math.floor(clock.getTime() / 1000) % 30)
+      )
+
+      // The app's own step-up check takes it
+      const verified = await call(
+        verifyStepUp as Handler,
+        'POST',
+        '/api/v1/step-up/verify',
+        {
+          cookie,
+          body: {
+            scope: 'security:change',
+            method: 'totp',
+            code: reading.code,
+          },
+        }
+      )
+      expect(verified.status).toBe(200)
+    }
+  )
+
+  it('never answers for another user, whatever the request asks', async () => {
+    const cookie = cookieOf(await signIn('jordan'))
+    clock = new Date(clock.getTime() + 30_000)
+    const riley = byKey('riley')
+    for (const path of [
+      '/api/demo/authenticator?persona=riley',
+      `/api/demo/authenticator?userId=${riley.id}`,
+      '/api/demo/authenticator?key=riley&user=riley',
+    ]) {
+      const response = await read(cookie, path)
+      expect(response.status).toBe(200)
+      const { code } = (await response.json()) as { code: string }
+      expect(code).toBe(
+        await currentTotp(personaTotpSecret(byKey('jordan')), clock)
+      )
+      expect(code).not.toBe(await currentTotp(personaTotpSecret(riley), clock))
+    }
+  })
+
+  it('is not there for a persona without an authenticator app', async () => {
+    const cookie = cookieOf(await signIn('sam'))
+    const response = await read(cookie)
+    expect(response.status).toBe(404)
+    expect((await problemOf(response)).code).toBe('NOT_FOUND')
+  })
+
+  it('is not there for a user who is not a persona, even with an app', async () => {
+    const user = await createTestUser(testAuth, t, {
+      totpSecret: personaTotpSecret(byKey('jordan')),
+    })
+    const signedIn = await testAuth.auth.handler(
+      new Request(`${TEST_ORIGIN}/api/auth/sign-in/email`, {
+        method: 'POST',
+        headers: { origin: TEST_ORIGIN, 'content-type': 'application/json' },
+        body: JSON.stringify({ email: user.email, password: user.password }),
+      })
+    )
+    const verified = await testAuth.auth.handler(
+      new Request(`${TEST_ORIGIN}/api/auth/two-factor/verify-totp`, {
+        method: 'POST',
+        headers: {
+          origin: TEST_ORIGIN,
+          'content-type': 'application/json',
+          cookie: cookiesOf(signedIn),
+        },
+        body: JSON.stringify({
+          code: await currentTotp(personaTotpSecret(byKey('jordan'))),
+        }),
+      })
+    )
+    const cookie = cookiesOf(verified, cookiesOf(signedIn))
+    expect(
+      (await testAuth.adapter.getSession(new Headers({ cookie })))?.user.id
+    ).toBe(user.id)
+
+    const response = await read(cookie)
+    expect(response.status).toBe(404)
+    await rawText(response)
+  })
+
+  it('asks for a session', async () => {
+    const response = await read()
+    expect(response.status).toBe(401)
+    expect((await problemOf(response)).code).toBe('UNAUTHENTICATED')
   })
 })

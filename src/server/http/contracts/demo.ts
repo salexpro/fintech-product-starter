@@ -63,3 +63,42 @@ export const signInAsPersonaContract = defineContract({
     },
   ],
 })
+
+export const getDemoAuthenticatorContract = defineContract({
+  operationId: 'getDemoAuthenticator',
+  method: 'GET',
+  path: '/api/demo/authenticator',
+  summary: "The code the demo person's authenticator app shows now",
+  description:
+    'Demo mode only. For a demo person with an authenticator app: the six-digit code their app would show at this moment, and how long it lasts, so a visitor can try a step-up without an app of their own. Never the secret, and only for the person signed in.',
+  tag: 'Demo',
+  auth: 'session',
+  permission: null,
+  stepUp: null,
+  idempotent: false,
+  resource: null,
+  // The personas are shared by every visitor, and so is this count
+  rateLimit: { limit: 300, windowSeconds: 60 },
+  request: {},
+  responses: {
+    200: {
+      description: 'The code of this moment.',
+      body: z.object({
+        code: z.string().regex(/^\d{6}$/),
+        secondsLeft: z.number().int().min(1).meta({
+          description: 'Whole seconds until the next code.',
+        }),
+        period: z.number().int().meta({
+          description: 'How long each code is shown, in seconds.',
+        }),
+      }),
+    },
+  },
+  problems: [
+    {
+      ...notTheDemo,
+      description:
+        'This deployment is not the demo, or the caller is not a demo person with an authenticator app.',
+    },
+  ],
+})
