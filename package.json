@@ -45,6 +45,8 @@
     "test:unit": "vitest run --project unit",
     "test:components": "vitest run --project components",
     "test:integration": "vitest run --project integration",
+    "test:e2e": "playwright test",
+    "test:smoke": "playwright test --grep @smoke",
     "test:watch": "vitest --project unit --project components",
     "format": "prettier --write .",
     "format:check": "prettier --check .",

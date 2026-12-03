@@ -1,0 +1,15 @@
+// For Playwright only (see playwright.config.ts). The tests read the demo
+// credentials from server modules, which import server-only. Next.js swaps
+// it for an empty module on the server, and so do the tests, as
+// vitest.config.mts does.
+{
+  "extends": "../../tsconfig.json",
+  "compilerOptions": {
+    "paths": {
+      "server-only": ["../stubs/empty.ts"],
+      "~icons/*": ["../../src/assets/icons/*"],
+      "~test/*": ["../*"],
+      "~*": ["../../src/*"]
+    }
+  }
+}
