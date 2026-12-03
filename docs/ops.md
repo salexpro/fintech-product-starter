@@ -472,11 +472,12 @@ way out is 422. When the park says the provider may have taken a
 payout, failing it takes the note "Confirmed with the provider", the
 only one the page offers then: any other is 409
 `TRANSFER_PROVIDER_NOT_CONFIRMED` (`resolveNotesFor`). A payout parked
-because its tries ran out, at the payout or at a status check, is one
-the provider may have: the retry lane records it, a park written before
-it did is read that way (`providerMayHaveOf`), and a payout resumed
-and parked again keeps what an earlier park said. The page, the gate
-and the request all read it the same way. A journal the
+after the provider took it (`submitted`) has reached it, whatever its
+park says, for any reason it was parked. One parked on its way there
+(`submitting`) because its tries ran out may have: the retry lane
+records it, and a park written before it did is read that way. A payout
+resumed and parked again keeps what an earlier park said. The page, the
+gate and the request all read it through `providerMayHaveOf`. A journal the
 ledger refuses, such as the return of a deposit the customer has spent,
 is 409 `INSUFFICIENT_FUNDS`, and nothing is written.
 

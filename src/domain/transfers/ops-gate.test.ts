@@ -14,6 +14,7 @@ import {
   noteFitsPark,
   providerMayHaveOf,
   RESOLVE_NOTES_BY_EFFECT,
+  WITHDRAWAL_PARKS_AT_PROVIDER,
   resolveNotesFor,
   TRANSFER_EXITS,
   TRANSFER_GATE_MESSAGES,
@@ -559,6 +560,54 @@ describe('whether the provider may have a parked transfer', () => {
         parkedFrom
       ).toBe(true)
     }
+  })
+
+  it('is true for a payout parked after the hand-over, whatever the park says', () => {
+    for (const reason of [
+      TRANSFER_REASONS.status_checks_exhausted,
+      TRANSFER_REASONS.status_unreadable,
+      TRANSFER_REASONS.provider_retries_exhausted,
+      TRANSFER_REASONS.customer_not_payable,
+    ]) {
+      for (const recorded of [null, false, true]) {
+        expect(
+          providerMayHaveOf(
+            parked('withdrawal', 'submitted', reason),
+            recorded
+          ),
+          `${reason} ${recorded}`
+        ).toBe(true)
+      }
+    }
+  })
+
+  it('names every state after the hand-over a payout can be parked from', () => {
+    // Written out from the machine: a payout is parked before it is
+    // screened (created), on its way to the provider (submitting), or
+    // once the provider took it (submitted)
+    expect(PARKABLE_STATES.withdrawal).toEqual([
+      'created',
+      'submitting',
+      'submitted',
+    ])
+    expect(WITHDRAWAL_PARKS_AT_PROVIDER).toEqual(['submitted'])
+  })
+
+  it("makes failing a payout parked after the hand-over take the provider's word", () => {
+    const providerMayHave = providerMayHaveOf(
+      parked(
+        'withdrawal',
+        'submitted',
+        TRANSFER_REASONS.status_checks_exhausted
+      ),
+      false
+    )
+    expect(resolveNotesFor('fail', { providerMayHave })).toEqual([
+      'CONFIRMED_WITH_PROVIDER',
+    ])
+    expect(
+      noteFitsPark('CONFIRMED_WITH_BANK', 'fail', { providerMayHave })
+    ).toBe(false)
   })
 
   it('is unknown for any other park that did not say', () => {
