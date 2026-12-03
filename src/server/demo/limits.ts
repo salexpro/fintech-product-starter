@@ -122,6 +122,9 @@ export const DEMO_PERSON_GUARDED = [
   'assignRoles',
   'revokeOtherSessions',
   'removeDestination',
+  'saveOnboardingDraft',
+  'submitOnboarding',
+  'chooseSandboxOutcome',
 ] as const
 
 /** Whether a route changes something, as the write budget counts it. */

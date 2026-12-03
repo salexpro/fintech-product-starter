@@ -3884,6 +3884,8 @@ export interface operations {
        * @description `CROSS_SITE_REQUEST`: A browser sent this write from another site.
        *
        *     `CUSTOMER_REQUIRED`: The signed-in user has no customer record, as with a member of staff.
+       *
+       *     `DEMO_PERSON_FIXED`: Demo mode only: the change would alter one of the demo people, whom every visitor shares.
        */
       403: {
         headers: {
@@ -4035,6 +4037,8 @@ export interface operations {
        * @description `CROSS_SITE_REQUEST`: A browser sent this write from another site.
        *
        *     `CUSTOMER_REQUIRED`: The signed-in user has no customer record, as with a member of staff.
+       *
+       *     `DEMO_PERSON_FIXED`: Demo mode only: the change would alter one of the demo people, whom every visitor shares.
        */
       403: {
         headers: {
@@ -4203,6 +4207,8 @@ export interface operations {
        * @description `CROSS_SITE_REQUEST`: A browser sent this write from another site.
        *
        *     `CUSTOMER_REQUIRED`: The signed-in user has no customer record, as with a member of staff.
+       *
+       *     `DEMO_PERSON_FIXED`: Demo mode only: the change would alter one of the demo people, whom every visitor shares.
        */
       403: {
         headers: {

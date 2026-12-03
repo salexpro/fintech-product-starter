@@ -16,8 +16,9 @@ import { demoMeta } from './meta'
 
 /**
  * What makes a demo person cannot be changed through the API in demo
- * mode: their roles, the sessions of the other visitors signed in as
- * them, and the addresses the demo world gave them. defineRoute asks
+ * mode: their roles, their identity checks, the sessions of the other
+ * visitors signed in as them, and the addresses the demo world gave
+ * them. defineRoute asks
  * this for every write, in demo mode only, after the request has
  * passed its contract. Their sign-in is guarded in Better Auth's
  * endpoints (src/server/auth/better-auth/served-endpoints.ts).
@@ -79,6 +80,12 @@ export async function demoPersonRefusal(input: {
     case 'revokeOtherSessions':
       return caller && isDemoPersonaId(caller)
         ? refuse(DEMO_PERSON_FIXED_COPY.sessions)
+        : null
+    case 'saveOnboardingDraft':
+    case 'submitOnboarding':
+    case 'chooseSandboxOutcome':
+      return caller && isDemoPersonaId(caller)
+        ? refuse(DEMO_PERSON_FIXED_COPY.onboarding)
         : null
     case 'removeDestination':
       return caller &&

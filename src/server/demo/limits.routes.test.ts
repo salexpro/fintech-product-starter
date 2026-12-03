@@ -438,6 +438,41 @@ describe('what makes a demo person', () => {
     }
   )
 
+  it.each(['saveOnboardingDraft', 'submitOnboarding', 'chooseSandboxOutcome'])(
+    '%s: a persona cannot start the identity checks over in the demo, a visitor can',
+    async (operationId) => {
+      demo.on = true
+      const body =
+        operationId === 'chooseSandboxOutcome'
+          ? { outcome: 'approve' }
+          : {
+              residenceCountry: 'PT',
+              employmentStatus: 'employed',
+              sourceOfFunds: 'salary',
+              politicallyExposed: false,
+            }
+      const asPersona = await call(byId(operationId), body, {
+        authorization: asJordan,
+        params: { reference: 'chk_123' },
+      })
+      expect(asPersona.response.status).toBe(403)
+      expect(asPersona.code).toBe(DEMO_LIMIT_CODES.person_fixed)
+      expect(asPersona.problem?.detail).toMatch(/start as a new customer/)
+
+      const asVisitor = await call(byId(operationId), body, {
+        params: { reference: 'chk_123' },
+      })
+      expect(DEMO_CODES).not.toContain(asVisitor.code)
+
+      demo.on = false
+      const off = await call(byId(operationId), body, {
+        authorization: asJordan,
+        params: { reference: 'chk_123' },
+      })
+      expect(DEMO_CODES).not.toContain(off.code)
+    }
+  )
+
   it('lets a visitor who is not a persona sign out their other sessions', async () => {
     demo.on = true
     const { code } = await call(byId('revokeOtherSessions'))
