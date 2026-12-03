@@ -200,8 +200,8 @@ const customer = await requireCapability(db, session, 'withdraw')
   and writes alike. Removing the role takes away the person's access
   to their account but not their money: the record, its ledger account
   and its balances stay, and access returns if the role is given back.
-  A person moves their money out through the account closing that v0.5
-  brings.
+  A person moves their money out through the account closing that a
+  later version brings.
 - `requireCustomer` answers 403 `CUSTOMER_REQUIRED` to a user without
   a customer record. A closed or unverified customer passes: looking
   at their own balances and history stays open to them.
