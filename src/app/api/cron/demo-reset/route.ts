@@ -1,8 +1,16 @@
 import { API_ERROR_CODES } from '~lib/api/problem'
 import type { Db } from '~server/db/client'
-import { NotDemoDatabaseError } from '~server/demo/meta'
+import {
+  NotDemoDatabaseError,
+  OtherPeopleInDatabaseError,
+} from '~server/demo/meta'
 import { demoMode } from '~server/demo/mode'
-import { builtAt, DemoModeOffError, resetDemo } from '~server/demo/reset'
+import {
+  builtAt,
+  DemoModeOffError,
+  DemoResetBusyError,
+  resetDemo,
+} from '~server/demo/reset'
 import type { RouteContract } from '~server/http/contract'
 import {
   DEMO_RESET_MIN_AGE_HOURS,
@@ -18,8 +26,8 @@ import { ApiProblem, problemResponse } from '~server/http/problem'
 
 // A reset takes under a second next to its database, and makes about
 // 2,400 round trips to it: a few seconds behind a pooler in the same
-// region (docs/runbooks/demo-reset.md). This leaves room for a slow
-// database and a cold start, as the other cron routes do.
+// region (docs/runbooks/demo-reset.md). Its transaction ends after 50
+// seconds at most (DEMO_TRANSACTION_LIMITS), inside this.
 export const maxDuration = 60
 
 const notTheDemo = {
@@ -45,7 +53,10 @@ function demoOnly<Contract extends RouteContract>(
 const MIN_AGE_MS = DEMO_RESET_MIN_AGE_HOURS * 60 * 60 * 1000
 
 /**
- * The nightly reset of the demo (src/server/demo/reset.ts). A scheduled
+ * The nightly reset of the demo (src/server/demo/reset.ts). On a new
+ * deployment's database, which is not marked yet and holds nobody but
+ * the personas, the first call sets it up and builds its world. A
+ * scheduled
  * call skips when the world is younger than DEMO_RESET_MIN_AGE_HOURS,
  * so the platform's cron and the fallback workflow can both call it on
  * the same night and only the first resets. `force` resets anyway.
@@ -55,6 +66,11 @@ async function reset(input: { db: unknown; now: Date; force: boolean }) {
     // A cron route is handed the pool, not a transaction
     const result = await resetDemo(input.db as Db, input.now, {
       unlessBuiltWithinMs: input.force ? undefined : MIN_AGE_MS,
+      // The route runs with the deployment's own AUTH_SECRET, the one
+      // sign-in reads. Writing the personas' authenticators with it
+      // repairs what a script with another secret may have broken, so
+      // the route never refuses for that (see resetDemo)
+      checkAuthenticators: false,
     })
     if (result.status === 'skipped') {
       return {
@@ -71,16 +87,29 @@ async function reset(input: { db: unknown; now: Date; force: boolean }) {
     return {
       status: 200 as const,
       body: {
-        status: 'reset' as const,
+        status: result.status,
         epoch: result.meta.epoch,
         builtAt: builtAt(result.meta).toISOString(),
         durationMs: result.durationMs,
-        detail: `The demo was reset. This is world ${result.meta.epoch}.`,
+        detail:
+          result.status === 'built'
+            ? 'The database was set up as the demo, and its world built. This is world 1.'
+            : `The demo was reset. This is world ${result.meta.epoch}.`,
       },
     }
   } catch (error) {
     if (error instanceof DemoModeOffError) throw new ApiProblem(notTheDemo)
-    if (error instanceof NotDemoDatabaseError) {
+    if (error instanceof DemoResetBusyError) {
+      throw new ApiProblem({
+        status: 409,
+        code: API_ERROR_CODES.demo_reset_running,
+        detail: error.message,
+      })
+    }
+    if (
+      error instanceof OtherPeopleInDatabaseError ||
+      error instanceof NotDemoDatabaseError
+    ) {
       throw new ApiProblem({
         status: 409,
         code: API_ERROR_CODES.demo_database_not_marked,

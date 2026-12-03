@@ -1195,13 +1195,13 @@ export interface paths {
     }
     /**
      * Reset the demo, for a scheduler that sends GET
-     * @description The same as the POST without `force`: it skips when the world was built less than 20 hours ago. It exists because the hosting platform calls its cron jobs with GET. It empties the database all the same, so nothing but a scheduler should call it.
+     * @description The same as the POST without `force`: it skips when the world was built less than 6 hours ago. It exists because the hosting platform calls its cron jobs with GET. It empties the database all the same, so nothing but a scheduler should call it.
      */
     get: operations['runCronDemoResetGet']
     put?: never
     /**
      * Reset the demo
-     * @description Empties the demo database and builds the demo world again, in one transaction. It skips, and says so, when the world was built less than 20 hours ago, unless `force=true`. Two calls at once run one after the other.
+     * @description Empties the demo database and builds the demo world again, in one transaction. On a database that is not marked as the demo's yet and holds nobody but the demo people, it marks it and builds its first world instead. It skips, and says so, when the world was built less than 6 hours ago, unless `force=true`. Two calls at once run one after the other: the second waits up to 15 seconds for the first, then skips if the world is fresh.
      */
     post: operations['runCronDemoReset']
     delete?: never
@@ -1412,6 +1412,7 @@ export interface components {
         | 'AUTH_NOT_CONFIGURED'
         | 'CRON_NOT_CONFIGURED'
         | 'DEMO_DATABASE_NOT_MARKED'
+        | 'DEMO_RESET_RUNNING'
         | 'SERVICE_UNAVAILABLE'
         | 'INTERNAL_ERROR'
         | 'IDEMPOTENCY_CONFLICT'
@@ -3096,10 +3097,10 @@ export interface components {
     }
     DemoReset: {
       /**
-       * @description `reset`: the database was emptied and the demo world built again. `skipped`: the world was built less than 20 hours ago, so nothing changed.
+       * @description `reset`: the database was emptied and the demo world built again. `built`: the database was not the demo's yet and held nobody but the demo people, so it was marked as the demo's and its first world built. `skipped`: the world was built less than 6 hours ago, so nothing changed.
        * @enum {string}
        */
-      status: 'reset' | 'skipped'
+      status: 'reset' | 'built' | 'skipped'
       /** @description The number of the world now: 1 after `pnpm demo:seed`, and one more after each reset. */
       epoch: number
       /**
@@ -9941,7 +9942,11 @@ export interface operations {
           'application/problem+json': components['schemas']['Problem']
         }
       }
-      /** @description `DEMO_DATABASE_NOT_MARKED`: The database is not marked as the demo database, so the reset empties nothing. Run `pnpm demo:seed` on it first. */
+      /**
+       * @description `DEMO_RESET_RUNNING`: Another reset is running, and held the demo for longer than this one would wait. Try again in a minute.
+       *
+       *     `DEMO_DATABASE_NOT_MARKED`: The database is not marked as the demo database and holds people who are not demo people, so the reset neither marks it nor empties it.
+       */
       409: {
         headers: {
           [name: string]: unknown
@@ -9988,7 +9993,7 @@ export interface operations {
   runCronDemoReset: {
     parameters: {
       query?: {
-        /** @description `true` resets even when the world is less than 20 hours old. */
+        /** @description `true` resets even when the world is less than 6 hours old. */
         force?: 'true' | 'false'
       }
       header?: never
@@ -10024,7 +10029,11 @@ export interface operations {
           'application/problem+json': components['schemas']['Problem']
         }
       }
-      /** @description `DEMO_DATABASE_NOT_MARKED`: The database is not marked as the demo database, so the reset empties nothing. Run `pnpm demo:seed` on it first. */
+      /**
+       * @description `DEMO_RESET_RUNNING`: Another reset is running, and held the demo for longer than this one would wait. Try again in a minute.
+       *
+       *     `DEMO_DATABASE_NOT_MARKED`: The database is not marked as the demo database and holds people who are not demo people, so the reset neither marks it nor empties it.
+       */
       409: {
         headers: {
           [name: string]: unknown

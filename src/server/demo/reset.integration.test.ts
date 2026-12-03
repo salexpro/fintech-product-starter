@@ -12,9 +12,20 @@ import {
 
 import { permissionsFor } from '~domain/authz/permissions'
 import { PERSONAS, personaByKey } from '~domain/demo/personas'
-import { provisionUser } from '~server/auth/better-auth/provision'
+import { createBetterAuth } from '~server/auth/better-auth/auth'
+import {
+  provisionUser,
+  storedTotpSecretIs,
+} from '~server/auth/better-auth/provision'
 import type { UserProvisioner } from '~server/auth/adapter'
-import { withTx } from '~server/db/client'
+import {
+  createDb,
+  createPool,
+  withTx,
+  type Db,
+  type Executor,
+  type Tx,
+} from '~server/db/client'
 import {
   authSession,
   authUser,
@@ -37,18 +48,29 @@ import { PERSONA_ADDRESSES } from '~server/db/seed'
 import { setRouteRuntime } from '~server/http/runtime'
 import { health } from '~server/ledger/health'
 import { opsOverview } from '~server/ops/overview'
-import { createTestAuth } from '~test/setup/test-auth'
+import { createTestAuth, TEST_ORIGIN } from '~test/setup/test-auth'
 import { createTestDb, type TestDb } from '~test/setup/test-db'
 
-import { demoMeta, markDemoDatabase, NotDemoDatabaseError } from './meta'
+import { demoMeta, markDemoDatabase, OtherPeopleInDatabaseError } from './meta'
 import {
+  AuthenticatorKeyMismatchError,
+  personaAuthenticatorsReadable,
+  type StoredSecretCheck,
+} from './authenticator-key'
+import {
+  boundDemoTransaction,
+  DEMO_TRANSACTION_LIMITS,
   DemoModeOffError,
+  DemoResetBusyError,
   KEPT_TABLES,
   resetDemo,
   schemaTables,
   tablesToEmpty,
+  type DemoResetOptions,
+  type DemoTransactionLimits,
 } from './reset'
 import {
+  checkWorld,
   EXPECTED_QUEUES,
   queuesOf,
   WORLD_CUSTOMERS,
@@ -62,6 +84,23 @@ import {
 const demo = vi.hoisted(() => ({ on: true }))
 vi.mock('~server/demo/mode', () => ({ demoMode: () => demo.on }))
 
+// A world whose own check fails, for the test of a failure at the end
+const sabotage = vi.hoisted(() => ({ on: false }))
+vi.mock('./world/check', async (original) => {
+  const actual = await original<typeof import('./world/check')>()
+  return {
+    ...actual,
+    checkWorld: async (...args: Parameters<typeof actual.checkWorld>) => {
+      if (sabotage.on) {
+        throw new Error(
+          'The demo world did not come out as planned. The test made it so.'
+        )
+      }
+      return actual.checkWorld(...args)
+    },
+  }
+})
+
 const DAY = 24 * 60 * 60 * 1000
 const seededAt = new Date('2026-12-01T04:00:00.000Z')
 const now = new Date('2026-12-03T04:00:00.000Z')
@@ -69,11 +108,29 @@ const later = (days: number) => new Date(now.getTime() + days * DAY)
 
 let t: TestDb
 let provision: UserProvisioner
+let secretCheck: StoredSecretCheck
+/** The identity provider of a deployment with another AUTH_SECRET. */
+let other: { provision: UserProvisioner; secretCheck: StoredSecretCheck }
 
 beforeAll(async () => {
   t = await createTestDb({ poolMax: 12 })
   const { auth } = createTestAuth(t)
   provision = (db, input) => provisionUser(auth, db, input)
+  secretCheck = (stored, expected) => storedTotpSecretIs(auth, stored, expected)
+  const otherAuth = createBetterAuth({
+    db: t.db,
+    secret: 'test-only-another-secret-another-secret',
+    baseUrl: TEST_ORIGIN,
+    signUpEnabled: false,
+    rateLimit: false,
+    trustLocalOrigin: false,
+    log: false,
+  })
+  other = {
+    provision: (db, input) => provisionUser(otherAuth, db, input),
+    secretCheck: (stored, expected) =>
+      storedTotpSecretIs(otherAuth, stored, expected),
+  }
   // The mock providers keep their records in the test's database
   setRouteRuntime({ databaseConfigured: true, db: t.db })
   await withTx(t.db, (tx) => markDemoDatabase(tx, seededAt))
@@ -88,8 +145,54 @@ beforeEach(() => {
   demo.on = true
 })
 
-const reset = (at: Date = now, options = {}) =>
-  resetDemo(t.db, at, { provision, ...options })
+const reset = (at: Date = now, options: DemoResetOptions = {}) =>
+  resetDemo(t.db, at, { provision, secretCheck, ...options })
+
+/** The text of every statement sent to the database while `work` runs. */
+async function statementsOf<T>(work: () => Promise<T>) {
+  const sent: string[] = []
+  const query = Client.prototype.query
+  const spy = vi.spyOn(Client.prototype, 'query').mockImplementation(function (
+    this: Client,
+    ...args: unknown[]
+  ) {
+    const [first] = args
+    sent.push(
+      typeof first === 'string'
+        ? first
+        : String((first as { text?: unknown } | undefined)?.text ?? '')
+    )
+    return (query as (...rest: unknown[]) => unknown).apply(this, args)
+  } as typeof query)
+  try {
+    return { result: await work(), sent }
+  } catch (error) {
+    return { error, sent }
+  } finally {
+    spy.mockRestore()
+  }
+}
+
+/** The Postgres error code of an error or of what caused it. */
+function pgCode(error: unknown): string | undefined {
+  for (let current = error; current instanceof Error; current = current.cause) {
+    const { code } = current as { code?: unknown }
+    if (typeof code === 'string') return code
+  }
+  return undefined
+}
+
+const truncates = (sent: string[]) =>
+  sent.filter((text) => /\btruncate\b/i.test(text))
+
+const HOUR = 60 * 60 * 1000
+
+/** Moves the last build of the world `hours` before `now`. */
+async function builtHoursAgo(hours: number) {
+  await t.db
+    .update(demoMetaTable)
+    .set({ resetAt: new Date(now.getTime() - hours * HOUR) })
+}
 
 /** Rows in each table the reset empties, by table name. */
 async function rowCounts(): Promise<Record<string, number>> {
@@ -401,18 +504,42 @@ describe('resetDemo', () => {
     ).toEqual([{ count: 3 }])
   }, 120_000)
 
-  it('runs two resets at once one after the other', async () => {
+  it('runs two resets at once one after the other: the second finds the world fresh and skips', async () => {
+    await builtHoursAgo(30)
     const before = (await demoMeta(t.db))!
     const first = await worldSnapshot(t.db)
-    const results = await Promise.all([reset(), reset()])
-    expect(results.map((result) => result.status)).toEqual(['reset', 'reset'])
-    expect(results.map((result) => result.meta.epoch).sort()).toEqual([
-      before.epoch + 1,
-      before.epoch + 2,
+    const results = await Promise.all([
+      reset(now, { unlessBuiltWithinMs: 6 * HOUR }),
+      reset(now, { unlessBuiltWithinMs: 6 * HOUR }),
     ])
+    expect(results.map((result) => result.status).sort()).toEqual([
+      'reset',
+      'skipped',
+    ])
+    expect((await demoMeta(t.db))!.epoch).toBe(before.epoch + 1)
     // One world, not two
     expect(await worldSnapshot(t.db)).toEqual(first)
   }, 120_000)
+
+  it('gives up on another reset that holds the lock past its bound, and changes nothing', async () => {
+    const meta = await demoMeta(t.db)
+    const holder = await t.pool.connect()
+    try {
+      await holder.query('BEGIN')
+      await holder.query(
+        "SELECT pg_advisory_xact_lock(hashtextextended('demo:reset', 0))"
+      )
+      await expect(
+        reset(now, {
+          limits: { ...DEMO_TRANSACTION_LIMITS, lock: '200ms' },
+        })
+      ).rejects.toThrow(DemoResetBusyError)
+    } finally {
+      await holder.query('ROLLBACK')
+      holder.release()
+    }
+    expect(await demoMeta(t.db)).toEqual(meta)
+  })
 
   it('leaves the old world whole when it fails in the middle', async () => {
     const before = await worldSnapshot(t.db)
@@ -445,21 +572,72 @@ describe('resetDemo', () => {
     await t.db.delete(authSession)
   }, 120_000)
 
+  it('leaves the old world whole when the new one fails its own check', async () => {
+    const before = await worldSnapshot(t.db)
+    const counts = await rowCounts()
+    const meta = await demoMeta(t.db)
+    sabotage.on = true
+    try {
+      await expect(reset()).rejects.toThrow(
+        'The demo world did not come out as planned.'
+      )
+    } finally {
+      sabotage.on = false
+    }
+    expect(await demoMeta(t.db)).toEqual(meta)
+    expect(await worldSnapshot(t.db)).toEqual(before)
+    expect(await rowCounts()).toEqual(counts)
+  }, 120_000)
+
+  it("refuses, before it empties anything, when the key cannot read the personas' authenticators", async () => {
+    const meta = await demoMeta(t.db)
+    const counts = await rowCounts()
+    const { error, sent } = await statementsOf(() =>
+      reset(now, {
+        provision: other.provision,
+        secretCheck: other.secretCheck,
+      })
+    )
+    expect(error).toBeInstanceOf(AuthenticatorKeyMismatchError)
+    expect((error as Error).message).toBe(
+      "The demo people's authenticators in this database were written with another AUTH_SECRET, and this one cannot read them. Run it with the deployment's own AUTH_SECRET, or reset the demo through its route, which uses it."
+    )
+    expect(truncates(sent)).toEqual([])
+    expect(await demoMeta(t.db)).toEqual(meta)
+    expect(await rowCounts()).toEqual(counts)
+  }, 120_000)
+
+  it('writes the authenticators again with its own key when told not to check, as the route is', async () => {
+    expect(await personaAuthenticatorsReadable(t.db, secretCheck)).toBe(true)
+    await reset(now, {
+      provision: other.provision,
+      secretCheck: other.secretCheck,
+      checkAuthenticators: false,
+    })
+    expect(await personaAuthenticatorsReadable(t.db, other.secretCheck)).toBe(
+      true
+    )
+    expect(await personaAuthenticatorsReadable(t.db, secretCheck)).toBe(false)
+    // And back, for the tests after this one
+    await reset(now, { checkAuthenticators: false })
+    expect(await personaAuthenticatorsReadable(t.db, secretCheck)).toBe(true)
+  }, 120_000)
+
   it('skips while the world is younger than it is asked to be, and changes nothing', async () => {
     const meta = (await demoMeta(t.db))!
     const counts = await rowCounts()
     const builtAt = meta.resetAt!
     const hours = (n: number) => n * 60 * 60 * 1000
 
-    const skipped = await reset(new Date(builtAt.getTime() + hours(19)), {
-      unlessBuiltWithinMs: hours(20),
+    const skipped = await reset(new Date(builtAt.getTime() + hours(5)), {
+      unlessBuiltWithinMs: hours(6),
     })
     expect(skipped).toEqual({ status: 'skipped', meta, builtAt })
     expect(await demoMeta(t.db)).toEqual(meta)
     expect(await rowCounts()).toEqual(counts)
 
-    const done = await reset(new Date(builtAt.getTime() + hours(21)), {
-      unlessBuiltWithinMs: hours(20),
+    const done = await reset(new Date(builtAt.getTime() + hours(7)), {
+      unlessBuiltWithinMs: hours(6),
     })
     expect(done.status).toBe('reset')
     expect(done.meta.epoch).toBe(meta.epoch + 1)
@@ -492,23 +670,11 @@ describe('resetDemo', () => {
     // Every statement is a round trip to the database. Behind a pooler
     // each one costs a millisecond or more, so their number is what
     // decides the time on a hosted database
-    let statements = 0
-    const query = Client.prototype.query
-    const spy = vi
-      .spyOn(Client.prototype, 'query')
-      .mockImplementation(function (this: Client, ...args: unknown[]) {
-        statements += 1
-        return (query as (...rest: unknown[]) => unknown).apply(this, args)
-      } as typeof query)
-    let result
-    try {
-      result = await reset()
-    } finally {
-      spy.mockRestore()
-    }
+    const { result, sent } = await statementsOf(() => reset())
+    const statements = sent.length
 
-    expect(result.status).toBe('reset')
-    if (result.status !== 'reset') return
+    expect(result?.status).toBe('reset')
+    if (result?.status !== 'reset') return
     // Under a second next to the database. The bound leaves room for a
     // machine running other tests at the same time
     expect(result.durationMs).toBeLessThan(20_000)
@@ -531,33 +697,198 @@ describe('resetDemo', () => {
   })
 })
 
-describe('resetDemo on a database that is not the demo', () => {
-  let other: TestDb
+describe('resetDemo on a database that is not marked as the demo yet', () => {
+  let empty: TestDb
+  let taken: TestDb
+  let race: TestDb
 
   beforeAll(async () => {
-    other = await createTestDb()
+    ;[empty, taken, race] = await Promise.all([
+      createTestDb(),
+      createTestDb(),
+      createTestDb(),
+    ])
   })
-  afterAll(() => other.close())
+  afterAll(() => Promise.all([empty.close(), taken.close(), race.close()]))
 
-  it('refuses, and changes nothing', async () => {
-    await other.db.insert(authUser).values({
-      id: 'user_someone',
-      name: 'Someone Else',
-      email: 'someone.else@example.org',
+  /** A first build, with the mocks writing to `db`. */
+  async function firstBuild(db: TestDb, options: DemoResetOptions = {}) {
+    setRouteRuntime({ databaseConfigured: true, db: db.db })
+    try {
+      return await resetDemo(db.db, now, { provision, secretCheck, ...options })
+    } finally {
+      setRouteRuntime({ databaseConfigured: true, db: t.db })
+    }
+  }
+
+  it('builds and marks an empty, migrated database in one call', async () => {
+    expect(await demoMeta(empty.db)).toBeNull()
+    const result = await firstBuild(empty, { unlessBuiltWithinMs: 6 * HOUR })
+    expect(result).toMatchObject({
+      status: 'built',
+      meta: { epoch: 1, seededAt: now, resetAt: null },
+      durationMs: expect.any(Number),
     })
+    expect(await demoMeta(empty.db)).toEqual({
+      epoch: 1,
+      seededAt: now,
+      resetAt: null,
+    })
+    await checkWorld(empty.db, { now })
+    // The next call is an ordinary reset
+    const again = await firstBuild(empty)
+    expect(again).toMatchObject({ status: 'reset', meta: { epoch: 2 } })
+  }, 120_000)
+
+  it('refuses a database that holds someone who is not a persona, and touches nothing', async () => {
+    // A customer of a hosted identity provider: no row in auth_user
+    await taken.db.insert(customers).values({ userId: 'hosted_user_1' })
+    await taken.db
+      .insert(userRoles)
+      .values({ userId: 'hosted_user_1', role: 'customer', grantedBy: 'ops' })
     const tables = async () =>
       (
-        await other.db.execute<{ n: number }>(
-          sql`select (select count(*) from auth_user)::int + (select count(*) from assets)::int as n`
+        await taken.db.execute<{ n: number }>(
+          sql`select (select count(*) from customers)::int
+                   + (select count(*) from user_roles)::int
+                   + (select count(*) from assets)::int as n`
         )
       ).rows[0].n
     const before = await tables()
 
-    await expect(resetDemo(other.db, now, { provision })).rejects.toThrow(
-      NotDemoDatabaseError
-    )
+    const { error, sent } = await statementsOf(() => firstBuild(taken))
+    expect(error).toBeInstanceOf(OtherPeopleInDatabaseError)
+    expect((error as OtherPeopleInDatabaseError).tables).toEqual([
+      'customers',
+      'user_roles',
+    ])
+    // Refused before it emptied or wrote anything
+    expect(truncates(sent)).toEqual([])
     expect(await tables()).toBe(before)
-    expect(await other.db.select().from(demoMetaTable)).toEqual([])
+    expect(await taken.db.select().from(demoMetaTable)).toEqual([])
+  })
+
+  it('builds once when two first calls come at once', async () => {
+    const results = await Promise.all([
+      firstBuild(race, { unlessBuiltWithinMs: 6 * HOUR }),
+      firstBuild(race, { unlessBuiltWithinMs: 6 * HOUR }),
+    ])
+    expect(results.map((result) => result.status).sort()).toEqual([
+      'built',
+      'skipped',
+    ])
+    expect(await demoMeta(race.db)).toMatchObject({ epoch: 1, resetAt: null })
+    await checkWorld(race.db, { now })
+  }, 120_000)
+})
+
+describe('the bounds of a transaction of demo work', () => {
+  const settings = async (db: Executor) =>
+    (
+      await db.execute<Record<string, string>>(sql`
+        SELECT current_setting('lock_timeout') AS lock,
+               current_setting('statement_timeout') AS statement,
+               current_setting('idle_in_transaction_session_timeout') AS idle,
+               current_setting('transaction_timeout') AS transaction`)
+    ).rows[0]
+
+  /** A pool of its own, so a connection the server ends harms no other test. */
+  async function withOwnPool<T>(work: (db: Db) => Promise<T>) {
+    const pool = createPool(t.url, { max: 1 })
+    try {
+      return await work(createDb(pool))
+    } finally {
+      await pool.end()
+    }
+  }
+
+  it('are set for the transaction alone, never for the session', async () => {
+    await withOwnPool(async (db) => {
+      const outside = await settings(db)
+      const inside = await withTx(db, async (tx) => {
+        await boundDemoTransaction(tx)
+        return settings(tx)
+      })
+      expect(inside).toEqual({
+        lock: '15s',
+        statement: '45s',
+        idle: '30s',
+        transaction: '50s',
+      })
+      // The same connection afterwards, as a pooler would hand it on
+      expect(await settings(db)).toEqual(outside)
+    })
+  })
+
+  /**
+   * The error the work itself met, in a transaction that then fails:
+   * a rollback on a connection the server ended fails as well, and
+   * would hide it.
+   */
+  async function failureIn(db: Db, work: (tx: Tx) => Promise<void>) {
+    let met: unknown
+    await withTx(db, async (tx) => {
+      try {
+        await work(tx)
+      } catch (error) {
+        met = error
+        throw error
+      }
+    }).catch(() => {})
+    return met
+  }
+
+  /** Every message along the chain of causes. */
+  const messagesOf = (error: unknown) => {
+    const messages: string[] = []
+    for (
+      let current = error;
+      current instanceof Error;
+      current = current.cause
+    ) {
+      messages.push(current.message)
+    }
+    return messages.join(' / ')
+  }
+
+  const short = (patch: Partial<DemoTransactionLimits>) => ({
+    ...DEMO_TRANSACTION_LIMITS,
+    ...patch,
+  })
+
+  it('end a statement that runs too long', async () => {
+    await withOwnPool(async (db) => {
+      const error = await failureIn(db, async (tx) => {
+        await boundDemoTransaction(tx, short({ statement: '200ms' }))
+        await tx.execute(sql`SELECT pg_sleep(2)`)
+      })
+      expect(pgCode(error)).toBe('57014')
+    })
+  })
+
+  it('end the transaction of a client that falls silent, as a frozen function does', async () => {
+    await withOwnPool(async (db) => {
+      const error = await failureIn(db, async (tx) => {
+        await boundDemoTransaction(tx, short({ idle: '200ms' }))
+        await new Promise((resolve) => setTimeout(resolve, 1_000))
+        await tx.execute(sql`SELECT 1`)
+      })
+      // The server ended the connection, and with it the transaction
+      expect(messagesOf(error)).toMatch(/not queryable/)
+    })
+  })
+
+  it('end a transaction that lasts too long in all', async () => {
+    await withOwnPool(async (db) => {
+      const error = await failureIn(db, async (tx) => {
+        await boundDemoTransaction(tx, short({ transaction: '500ms' }))
+        for (let i = 0; i < 5; i += 1) {
+          await tx.execute(sql`SELECT pg_sleep(0.2)`)
+        }
+      })
+      // transaction_timeout, which Postgres 17 has
+      expect(pgCode(error)).toBe('25P04')
+    })
   })
 })
 

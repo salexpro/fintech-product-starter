@@ -10,13 +10,20 @@ import { defineContract } from '../contract'
 // CRON_SECRET, as it calls the other cron routes, and it exists only
 // in demo mode. See docs/runbooks/demo-reset.md.
 
-/** How old the world must be before a scheduled call resets it. */
-export const DEMO_RESET_MIN_AGE_HOURS = 20
+/**
+ * How old the world must be before a scheduled call resets it. The
+ * platform's cron starts the reset some time between 04:00 and 04:59
+ * UTC, and the fallback workflow calls again at 05:30, sometimes late:
+ * this is long enough that the second call of one night skips, and
+ * short enough that a world reset by hand during the day is reset
+ * again the next night.
+ */
+export const DEMO_RESET_MIN_AGE_HOURS = 6
 
 const demoResetBody = z
   .object({
-    status: z.enum(['reset', 'skipped']).meta({
-      description: `\`reset\`: the database was emptied and the demo world built again. \`skipped\`: the world was built less than ${DEMO_RESET_MIN_AGE_HOURS} hours ago, so nothing changed.`,
+    status: z.enum(['reset', 'built', 'skipped']).meta({
+      description: `\`reset\`: the database was emptied and the demo world built again. \`built\`: the database was not the demo's yet and held nobody but the demo people, so it was marked as the demo's and its first world built. \`skipped\`: the world was built less than ${DEMO_RESET_MIN_AGE_HOURS} hours ago, so nothing changed.`,
     }),
     epoch: z.int().min(1).meta({
       description:
@@ -42,9 +49,15 @@ const demoResetProblems = [
   },
   {
     status: 409,
+    code: API_ERROR_CODES.demo_reset_running,
+    description:
+      'Another reset is running, and held the demo for longer than this one would wait. Try again in a minute.',
+  },
+  {
+    status: 409,
     code: API_ERROR_CODES.demo_database_not_marked,
     description:
-      'The database is not marked as the demo database, so the reset empties nothing. Run `pnpm demo:seed` on it first.',
+      'The database is not marked as the demo database and holds people who are not demo people, so the reset neither marks it nor empties it.',
   },
 ] as const
 
@@ -65,7 +78,7 @@ export const runCronDemoResetContract = defineContract({
   operationId: 'runCronDemoReset',
   method: 'POST',
   summary: 'Reset the demo',
-  description: `Empties the demo database and builds the demo world again, in one transaction. It skips, and says so, when the world was built less than ${DEMO_RESET_MIN_AGE_HOURS} hours ago, unless \`force=true\`. Two calls at once run one after the other.`,
+  description: `Empties the demo database and builds the demo world again, in one transaction. On a database that is not marked as the demo's yet and holds nobody but the demo people, it marks it and builds its first world instead. It skips, and says so, when the world was built less than ${DEMO_RESET_MIN_AGE_HOURS} hours ago, unless \`force=true\`. Two calls at once run one after the other: the second waits up to 15 seconds for the first, then skips if the world is fresh.`,
   request: {
     query: z.object({
       force: z

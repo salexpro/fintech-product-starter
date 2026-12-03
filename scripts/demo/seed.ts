@@ -33,8 +33,12 @@ import {
   OtherPeopleInDatabaseError,
   othersInDatabase,
 } from '~server/demo/meta'
+import {
+  assertPersonaAuthenticatorsReadable,
+  AuthenticatorKeyMismatchError,
+} from '~server/demo/authenticator-key'
 import { demoMode } from '~server/demo/mode'
-import { buildMissingWorld } from '~server/demo/reset'
+import { buildMissingWorld, DemoResetBusyError } from '~server/demo/reset'
 import { worldTimeline } from '~server/demo/world'
 import { validateEnv } from '~server/env'
 
@@ -62,6 +66,11 @@ async function main() {
       const others = await othersInDatabase(db)
       if (others.length > 0) throw new OtherPeopleInDatabaseError(others)
     }
+
+    // The personas are written again below. Given another key than the
+    // one their authenticators were written with, this would lock them
+    // out of the deployment, which cannot read what it writes
+    await assertPersonaAuthenticatorsReadable(db)
 
     // The world is built as of now. The personas are verified, and
     // given their addresses, before its history starts, as the reset
@@ -97,7 +106,9 @@ main().catch((error) => {
   console.error(
     error instanceof Refusal ||
       error instanceof EnvError ||
-      error instanceof OtherPeopleInDatabaseError
+      error instanceof OtherPeopleInDatabaseError ||
+      error instanceof AuthenticatorKeyMismatchError ||
+      error instanceof DemoResetBusyError
       ? error.message
       : error
   )

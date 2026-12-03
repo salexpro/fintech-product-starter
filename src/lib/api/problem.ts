@@ -62,6 +62,8 @@ export const API_ERROR_CODES = {
   cron_not_configured: 'CRON_NOT_CONFIGURED',
   /** Demo mode is on, and the database is not marked as the demo's. */
   demo_database_not_marked: 'DEMO_DATABASE_NOT_MARKED',
+  /** Another reset of the demo is running. Try again in a minute. */
+  demo_reset_running: 'DEMO_RESET_RUNNING',
   /** Something the request needs is down. Try again later. */
   service_unavailable: 'SERVICE_UNAVAILABLE',
   internal_error: 'INTERNAL_ERROR',
