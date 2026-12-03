@@ -18,6 +18,7 @@
 // already is left as it is, and `pnpm demo:reset` builds it again.
 import '../load-env'
 
+import { PERSONAS } from '~domain/demo/personas'
 import { EnvError } from '~lib/env'
 import { getUserProvisioner } from '~server/auth'
 import { closeDb, getDb, withTx } from '~server/db/client'

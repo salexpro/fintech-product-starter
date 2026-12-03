@@ -12,9 +12,8 @@ import {
 
 import type { Problem } from '~lib/api/problem'
 import { provisionUser } from '~server/auth/better-auth/provision'
-import { withTx } from '~server/db/client'
 import { demoMetaTable, rateLimitBuckets } from '~server/db/schema'
-import { demoMeta, markDemoDatabase } from '~server/demo/meta'
+import { demoMeta } from '~server/demo/meta'
 import type { RouteContext } from '~server/http/define-route'
 import { setRouteRuntime, type RouteRuntime } from '~server/http/runtime'
 import { createTestAuth } from '~test/setup/test-auth'
@@ -87,12 +86,18 @@ const call = (
     noParams
   )
 
-/** Marks the database as the demo's, set up `hoursAgo` before the clock. */
+/**
+ * The database as `pnpm demo:seed` leaves it, set up `hoursAgo` before
+ * the clock and never reset. Written straight to the table: once the
+ * world is in it, the database holds people who are not personas, and
+ * markDemoDatabase rightly refuses to mark it again.
+ */
 async function markedHoursAgo(hoursAgo: number) {
   await t.db.delete(demoMetaTable)
-  await withTx(t.db, (tx) =>
-    markDemoDatabase(tx, new Date(clock.getTime() - hoursAgo * HOUR))
-  )
+  await t.db.insert(demoMetaTable).values({
+    epoch: 1,
+    seededAt: new Date(clock.getTime() - hoursAgo * HOUR),
+  })
 }
 
 const usersNow = async () =>
