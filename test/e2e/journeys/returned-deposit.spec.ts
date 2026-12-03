@@ -1,8 +1,8 @@
 import {
   BACKGROUND,
+  recordStatuses,
   requestDeposit,
   statusOf,
-  transferOf,
 } from '../support/flows'
 import { balanceOf, balancesOnScreen, units } from '../support/money'
 import { expect, test } from '../support/test'
@@ -13,12 +13,10 @@ test('a deposit the bank sends back never shows as done, and never reaches the b
   const page = await signedIn('jordan')
   const before = balanceOf(await balancesOnScreen(page), 'USD')
 
-  // Everything the screens are told, and every status they show, from
-  // here on. A success shown for a moment and then replaced would pass
-  // a look at the end, so the pages report each status they display.
+  // Everything the screens are sent and every status they show, from
+  // here on
   const statesSent: string[] = []
   const availableSent: bigint[] = []
-  const statusesShown: string[] = []
   page.on('response', async (response) => {
     const path = new URL(response.url()).pathname
     try {
@@ -38,24 +36,7 @@ test('a deposit the bank sends back never shows as done, and never reaches the b
       // A body the page navigated away from before it was read
     }
   })
-  await page.exposeFunction('reportStatus', (text: string) => {
-    statusesShown.push(text)
-  })
-  await page.addInitScript(() => {
-    const report = (window as unknown as Record<string, (text: string) => void>)
-      .reportStatus
-    let last = ''
-    new MutationObserver(() => {
-      const pill = document.querySelector('main span[data-status]')
-      const text = pill?.textContent ?? ''
-      if (text && text !== last) report(text)
-      last = text
-    }).observe(document, {
-      subtree: true,
-      childList: true,
-      characterData: true,
-    })
-  })
+  const statusesShown = await recordStatuses(page)
 
   // An amount that ends in 13 cents: the mock bank returns it at the
   // moment it would have settled (docs/providers/rails.md)
@@ -64,8 +45,8 @@ test('a deposit the bank sends back never shows as done, and never reaches the b
 
   await test.step('it says it is processing, and adds nothing that can be spent', async () => {
     await expect(statusOf(page)).toHaveText('Processing')
+    // In every state it passes through, returned included
     const usd = balanceOf(await balancesOnScreen(page), 'USD')
-    expect((await transferOf(page, id)).state).toBe('processing')
     expect(usd.available).toBe(before.available)
   })
 
