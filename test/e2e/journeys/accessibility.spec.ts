@@ -26,8 +26,18 @@ const RULES = [
   'best-practice',
 ]
 
-/** Opens a page, waits for its content, and runs the checks on it. */
-async function check(page: Page, path: string) {
+/**
+ * Opens each page, waits for its content, and runs the checks on it.
+ * A page with a problem fails the test once all of them were checked,
+ * so one run lists every problem.
+ */
+async function check(page: Page, paths: string[]) {
+  for (const path of paths) {
+    await test.step(path, () => checkOne(page, path))
+  }
+}
+
+async function checkOne(page: Page, path: string) {
   // The console home writes how long things waited in words, from the
   // browser's clock. Frozen, the page reads the same while it is checked.
   if (path === '/ops') await page.clock.setFixedTime(new Date())
@@ -51,7 +61,7 @@ async function check(page: Page, path: string) {
     )
   )
   const width = page.viewportSize()?.width
-  expect(found, `axe on ${path} at ${width} px`).toEqual([])
+  expect.soft(found, `axe on ${path} at ${width} px`).toEqual([])
 }
 
 const CUSTOMER_PAGES = [
@@ -84,41 +94,24 @@ for (const { name, viewport } of WIDTHS) {
     // Every window of these tests, signed in or not, opens at this size
     test.use({ viewport })
 
-    test('the landing page', async ({ page }) => {
-      await check(page, '/')
+    test('the landing page and sign-in', async ({ page }) => {
+      await check(page, ['/', '/sign-in'])
     })
 
-    test('sign-in', async ({ page }) => {
-      await check(page, '/sign-in')
+    test('the customer pages', async ({ signedIn }) => {
+      const jordan = await signedIn('jordan')
+      const transferId = await requestDeposit(jordan, '20.00')
+      await check(jordan, [...CUSTOMER_PAGES, `/app/transfers/${transferId}`])
+      // Onboarding as a customer who has not started it
+      await check(await signedIn('sam'), ['/app/onboarding'])
     })
 
-    for (const path of CUSTOMER_PAGES) {
-      test(`the customer's ${path}`, async ({ signedIn }) => {
-        await check(await signedIn('jordan'), path)
-      })
-    }
-
-    test('a transfer', async ({ signedIn }) => {
-      const page = await signedIn('jordan')
-      const id = await requestDeposit(page, '20.00')
-      await check(page, `/app/transfers/${id}`)
-    })
-
-    test('onboarding, for a customer who has not started', async ({
-      signedIn,
-    }) => {
-      await check(await signedIn('sam'), '/app/onboarding')
-    })
-
-    for (const path of OPS_PAGES) {
-      test(`the ops console's ${path}`, async ({ signedIn }) => {
-        await check(await signedIn('morgan'), path)
-      })
-    }
-
-    test('a transfer in the ops console', async ({ signedIn }) => {
-      const id = await requestDeposit(await signedIn('jordan'), '21.00')
-      await check(await signedIn('morgan'), `/ops/transfers/${id}`)
+    test('the ops console', async ({ signedIn }) => {
+      const transferId = await requestDeposit(await signedIn('jordan'), '21.00')
+      await check(await signedIn('morgan'), [
+        ...OPS_PAGES,
+        `/ops/transfers/${transferId}`,
+      ])
     })
   })
 }
