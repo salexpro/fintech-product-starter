@@ -120,7 +120,7 @@ Chromium, and set up in `playwright.config.ts`.
 ```bash
 docker compose up -d
 pnpm exec playwright install chromium   # once, and after a Playwright update
-pnpm test:e2e                           # every journey, about four minutes
+pnpm test:e2e                           # every test, about four minutes
 pnpm test:smoke                         # the smoke tests only
 ```
 
@@ -129,19 +129,29 @@ pnpm test:smoke                         # the smoke tests only
 `acme_e2e`, next to the one `pnpm dev` uses on the Postgres of
 `docker-compose.yml`. Add `E2E_BUILD=skip` to start the last build
 again without building, or pass a file or a title to run less, as in
-`pnpm test:e2e held-withdrawal`.
+`pnpm test:e2e held-withdrawal`. The files share that one database, so
+they run one at a time: a run with more than one worker stops before
+its first test.
 
 | Setting            | What it does                                                           |
 | ------------------ | ---------------------------------------------------------------------- |
 | `E2E_PORT`         | The port of the app under test. 3100 unless set                        |
 | `E2E_DATABASE_URL` | Its database. The name has to end in `_e2e`, because the tests drop it |
-| `E2E_BUILD`        | `skip` starts the last build without building again                    |
-| `E2E_BASE_URL`     | Tests a deployment instead: nothing is built, started or seeded        |
+| `E2E_BUILD`        | `skip` starts the last build of `test/e2e/support/build.ts` again      |
+| `E2E_BASE_URL`     | Runs only the smoke tests, against that address (below)                |
 
 The app's own settings for the run are in `test/e2e/support/settings.ts`.
 Each one is set there, defaults included, so the shell and `.env`
-files cannot change what the tests run against. Its `CRON_SECRET` and
-`AUTH_SECRET` are made-up values for the local test server.
+files cannot change what the tests run against, and a unit test
+(`settings.test.ts`, in `pnpm test`) fails when the app reads a setting
+the list leaves out. Its `CRON_SECRET` and `AUTH_SECRET` are made-up
+values for the local test server.
+
+With `E2E_BASE_URL` set, nothing is built, started or seeded, and the
+config picks the smoke tests alone: every other test signs in, moves
+money and resets a database. Should a filter on the command line pick
+one of them all the same, it stops before it signs in, resets or
+calls the tick, and says why.
 
 ### What they cover
 
@@ -152,27 +162,38 @@ sees:
   check, which sends it to a reviewer, and waits. Riley approves it.
   Sam's page learns of it by itself, and Sam can deposit.
 - **A deposit** shows as processing and its money as pending, then as
-  completed, and only then is the money available.
+  completed, and only then is the money available. The test judges by
+  the order of what it saw (a balance, then the transfer, read one
+  after the other) and not by how fast the bank or the runner is.
 - **A deposit the bank sends back** (cents ending in 13) never shows as
   completed, on the screen or in any answer the screens were sent, and
   the balance never includes it.
-- **Buying shares.** A market order fills, and the shares and the
+- **Buying shares.** A market order fills, each fill costs its shares
+  times its price rounded up to the cent, and the shares and the
   dollars move by exactly the fills on the order's page.
 - **Converting dollars to ACUSD** is in progress, then done, and both
   balances are right.
 - **A held withdrawal** (cents ending in 66) asks Jordan for a code, is
   held by screening, and shows Jordan only that it is in review. Riley
   releases it behind a code. With nobody watching, the scheduled tick
-  pays it out, and Morgan sees its postings and audit trail.
+  pays it out, and Morgan sees its postings and audit trail. Before
+  each code is typed, the same request sent straight to the API without
+  one is refused with `STEP_UP_REQUIRED` and changes nothing, so the
+  code is the server's rule and not only the screen's.
 - **Two fast clicks** on Deposit, as a double-click and as two clicks
   in the same frame, make one transfer.
 - **No third party.** Every request the customer pages and the ops
   console make goes to the app's own host, and none is for analytics.
   Analytics are on for the run, and the landing page shows that the
-  check would see them.
-- **Accessibility.** axe finds nothing on the landing page, sign-in,
-  the customer pages and the ops console, at 320 px and at desktop
-  width.
+  check would see them. One test also goes from the landing page
+  through sign-in into the app within one page load, with a stand-in
+  for the analytics script that sends views as the real one does, and
+  no view goes out once the address has left the landing page.
+- **Accessibility.** axe finds nothing on the landing page, sign-in and
+  its code step, a missing page, the customer pages and the ops
+  console, an order, a conversion, a hold and an identity application,
+  and the dialogs that ask for a code and confirm an approval, at
+  320 px and at desktop width.
 - **Access.** A customer is refused the console, a reviewer the audit
   log, and an auditor reads a hold with no button to decide it. Each
   refusal is checked on the API too.
@@ -180,7 +201,10 @@ sees:
 The smoke tests (`test/e2e/smoke.spec.ts`, tagged `@smoke`) only read:
 the landing page, `/api/health`, `/api/version`, the sign-in page,
 `robots.txt`, and on the demo, the demo page. They are safe against
-production.
+production, and the landing page's analytics are not loaded, so the
+check counts no visit. The demo page test is skipped while the
+checkout has no `/demo` page file. Once it has one, a demo that does
+not answer 200 fails it.
 
 ### How they stay independent and steady
 
@@ -214,11 +238,21 @@ production.
 
 ### In CI
 
-The `e2e` job in `.github/workflows/ci.yml` runs after the build, in
-three shards, each with its own Postgres service, build and server. It
-installs the Chromium build that the pinned Playwright names. When a
-shard fails it keeps the HTML report, the traces and the screenshots as
-an artifact for 14 days.
+The `e2e-build` job in `.github/workflows/ci.yml` builds the app once,
+with the settings of the tests (`test/e2e/support/build.ts`), next to
+the build job, and packs it without its cache and source maps (about
+8 MB). The `e2e` job waits for both and runs in three shards, each with
+its own Postgres service and server. A shard unpacks the build and
+starts it with `E2E_BUILD=skip`, and installs the Chromium build that
+the pinned Playwright names, kept in the Actions cache by that
+version. When a shard fails it keeps the HTML report, the traces and
+the screenshots as an artifact for 14 days.
+
+Locally the three shards take about 100, 100 and 35 seconds of tests,
+and one job would take about 235. Each shard also sets itself up
+(install, Postgres, the browser's system libraries) before its tests,
+so three shards cost about two more minutes of runner time than one
+job and finish about two minutes sooner.
 
 After a push to `main`, `.github/workflows/smoke.yml` waits until
 `/api/version` on production names that commit, giving up after 15
