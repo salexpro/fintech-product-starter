@@ -113,6 +113,17 @@ export function demoBodyRefusal(
   })
 }
 
+/**
+ * The writes that src/server/demo/persona-guard.ts can refuse because
+ * they would change a demo person. Named here, and not imported from
+ * there, so the API reference does not load the database code.
+ */
+export const DEMO_PERSON_GUARDED = [
+  'assignRoles',
+  'revokeOtherSessions',
+  'removeDestination',
+] as const
+
 /** Whether a route changes something, as the write budget counts it. */
 export function countsAsDemoWrite(
   contract: Pick<RouteContract, 'method' | 'auth'>
@@ -207,6 +218,16 @@ export function demoProblemsOf(
           'Demo mode only: everyone signed in as this person together has used the write budget of its window. `Retry-After` says when to try again.',
       }
     )
+  }
+  if (
+    (DEMO_PERSON_GUARDED as readonly string[]).includes(contract.operationId)
+  ) {
+    problems.push({
+      status: 403,
+      code: DEMO_LIMIT_CODES.person_fixed,
+      description:
+        'Demo mode only: the change would alter one of the demo people, whom every visitor shares.',
+    })
   }
   if (isChecked(contract.operationId)) {
     problems.push({

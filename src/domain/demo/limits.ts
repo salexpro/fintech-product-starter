@@ -79,6 +79,7 @@ export const DEMO_LIMIT_CODES = {
   order_too_large: 'DEMO_ORDER_TOO_LARGE',
   conversion_too_large: 'DEMO_CONVERSION_TOO_LARGE',
   label_not_offered: 'DEMO_LABEL_NOT_OFFERED',
+  person_fixed: 'DEMO_PERSON_FIXED',
   address_rate_limited: 'DEMO_ADDRESS_RATE_LIMITED',
   session_rate_limited: 'DEMO_SESSION_RATE_LIMITED',
   user_rate_limited: 'DEMO_USER_RATE_LIMITED',

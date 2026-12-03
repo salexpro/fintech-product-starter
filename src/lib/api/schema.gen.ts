@@ -1445,6 +1445,7 @@ export interface components {
         | 'DEMO_ORDER_TOO_LARGE'
         | 'DEMO_CONVERSION_TOO_LARGE'
         | 'DEMO_LABEL_NOT_OFFERED'
+        | 'DEMO_PERSON_FIXED'
         | 'DEMO_ADDRESS_RATE_LIMITED'
         | 'DEMO_SESSION_RATE_LIMITED'
         | 'DEMO_USER_RATE_LIMITED'
@@ -3395,6 +3396,8 @@ export interface operations {
        * @description `CROSS_SITE_REQUEST`: A browser sent this write from another site.
        *
        *     `STEP_UP_REQUIRED`: There is no usable step-up grant. Verify for `scope`, then send the request again with the same key.
+       *
+       *     `DEMO_PERSON_FIXED`: Demo mode only: the change would alter one of the demo people, whom every visitor shares.
        */
       403: {
         headers: {
@@ -6198,6 +6201,8 @@ export interface operations {
        * @description `CROSS_SITE_REQUEST`: A browser sent this write from another site.
        *
        *     `CUSTOMER_REQUIRED`: The signed-in user has no customer record, as with a member of staff.
+       *
+       *     `DEMO_PERSON_FIXED`: Demo mode only: the change would alter one of the demo people, whom every visitor shares.
        */
       403: {
         headers: {
@@ -6499,6 +6504,8 @@ export interface operations {
        *     `FORBIDDEN`: The caller's role does not hold the permission.
        *
        *     `STEP_UP_REQUIRED`: There is no usable step-up grant. Verify for `scope`, then send the request again with the same key.
+       *
+       *     `DEMO_PERSON_FIXED`: Demo mode only: the change would alter one of the demo people, whom every visitor shares.
        */
       403: {
         headers: {

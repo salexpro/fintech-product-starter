@@ -35,6 +35,7 @@ import {
   spendDemoWriteBudget,
 } from '~server/demo/limits'
 import { demoMode } from '~server/demo/mode'
+import { demoPersonRefusal } from '~server/demo/persona-guard'
 import {
   isDatabaseUnavailable,
   isIdempotencyKeyViolation,
@@ -70,7 +71,8 @@ import { getRouteRuntime } from './runtime'
  *                    spends the demo's budgets per address, session
  *                    and person (src/server/demo/limits.ts)
  *   3. the request   path, query and body against the contract, and in
- *                    demo mode against the demo's caps
+ *                    demo mode against the demo's caps and what makes
+ *                    a demo person (src/server/demo/persona-guard.ts)
  *   4. replay        a finished request under the same key is answered
  *                    from its record, and nothing below runs
  *   5. step-up       a server-side grant for the scope, spent in the
@@ -544,7 +546,14 @@ function buildRoute<Contract extends RouteContract>(
     // 3. The request
     const input = await readInput(contract, request, context)
     if (demo && demoWrite) {
-      const refusal = demoBodyRefusal(contract.operationId, input.body)
+      const refusal =
+        demoBodyRefusal(contract.operationId, input.body) ??
+        (await demoPersonRefusal({
+          operationId: contract.operationId,
+          params: input.params,
+          session,
+          db: runtime.db,
+        }))
       if (refusal) throw refusal
     }
 

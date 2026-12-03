@@ -7,7 +7,13 @@ import {
   getSessionFromCtx,
 } from 'better-auth/api'
 
+import { DEMO_LIMIT_CODES } from '~domain/demo/limits'
+import {
+  DEMO_PERSON_FIXED_COPY,
+  isDemoPersonaId,
+} from '~domain/demo/person-fixed'
 import { API_ERROR_CODES } from '~lib/api/problem'
+import { demoMode } from '~server/demo/mode'
 import { problemResponse } from '~server/http/problem'
 
 /**
@@ -44,6 +50,7 @@ export const SERVED_ENDPOINTS: readonly string[] = [
 export const SIGN_UP_ENDPOINT = 'POST /sign-up/email'
 
 const VERIFY_TOTP_PATH = '/two-factor/verify-totp'
+const ENABLE_PATH = '/two-factor/enable'
 
 export const SECOND_FACTOR_ALREADY_SET_UP = 'SECOND_FACTOR_ALREADY_SET_UP'
 
@@ -89,6 +96,24 @@ export function servedEndpoints(options: {
 
     hooks: {
       before: [
+        {
+          // A demo person is shared by every visitor. One who set up an
+          // authenticator would lock the others out of that person
+          // until the nightly reset. Signing in with the persona's own
+          // code has no session yet, and is not refused.
+          matcher: (context) =>
+            context.path === ENABLE_PATH || context.path === VERIFY_TOTP_PATH,
+          handler: createAuthMiddleware(async (context) => {
+            if (!demoMode()) return
+            const session = await getSessionFromCtx(context)
+            if (session && isDemoPersonaId(session.user.id)) {
+              throw new APIError('FORBIDDEN', {
+                code: DEMO_LIMIT_CODES.person_fixed,
+                message: DEMO_PERSON_FIXED_COPY.signIn,
+              })
+            }
+          }),
+        },
         {
           matcher: (context) => context.path === VERIFY_TOTP_PATH,
           handler: createAuthMiddleware(async (context) => {
