@@ -485,7 +485,10 @@ on top.
    as "Asked under"). A payout parked at `submitting` whose page says
    the provider may have taken it needs that answer first: settle it if
    the provider holds the payout, and fail it only if it does not.
-   Failing a payout the provider took pays the customer twice.
+   Failing a payout the provider took pays the customer twice, so the
+   console then fails it only with the note "Confirmed with the
+   provider". A payout that never reached the provider cannot be
+   marked settled.
 3. **For a withdrawal that goes back to the payout, check the
    customer.** The page says whether they can be paid right now. If
    not, carrying on parks it again with `CUSTOMER_NOT_PAYABLE` and sends

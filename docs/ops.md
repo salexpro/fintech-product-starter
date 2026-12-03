@@ -443,7 +443,14 @@ answers for every state a parked transfer could go to, in this order:
 | -------------------------------- | ------ | ------------------------------------------------------ |
 | `TRANSFER_NOT_PARKED`            | 409    | The transfer is not parked                             |
 | `TRANSFER_EXIT_NOT_ALLOWED`      | 409    | The machine does not allow that way out from its state |
+| `TRANSFER_NOT_HANDED_OVER`       | 409    | Settling a payout the provider never received          |
 | `TRANSFER_RESOLVE_NOT_PERMITTED` | 403    | The role cannot resolve transfers (`FORBIDDEN`)        |
+
+A payout parked on its way to the provider (`submitting`) never reached
+it when the park says the provider cannot have it, or when it was
+parked because the customer could not be paid before any try to hand
+it over (`neverHandedOver`). Settling it would post a payout that never
+went out, so only Carry on and Mark failed are open.
 
 The gate also refuses a transfer of the caller's own customer account
 (`TRANSFER_OWN_CUSTOMER`), as a last rule. The route never gets that far
@@ -454,9 +461,16 @@ with one: it answers 404 first, as for a transfer that does not exist.
 moves the transfer with `unparkTransfer`, which writes the transition,
 the journals, the audit row at high severity and, for a way back to a
 hand-over, the event that runs it again. A note that does not fit the
-way out is 422. A journal the ledger refuses, such as the return of a
-deposit the customer has spent, is 409 `INSUFFICIENT_FUNDS`, and nothing
-is written.
+way out is 422. When the park says the provider may have taken a
+payout, failing it takes the note "Confirmed with the provider", the
+only one the page offers then: any other is 409
+`TRANSFER_PROVIDER_NOT_CONFIRMED` (`resolveNotesFor`). A journal the
+ledger refuses, such as the return of a deposit the customer has spent,
+is 409 `INSUFFICIENT_FUNDS`, and nothing is written.
+
+One person resolves a transfer, with a fresh code. A second person's
+approval before a way out that moves money is a possible later step,
+and is not built.
 
 Before a withdrawal goes back to `submitting`, the page says whether the
 customer can be paid right now, by the same check the payout makes. If

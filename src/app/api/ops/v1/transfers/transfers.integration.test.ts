@@ -3,8 +3,9 @@ import { afterAll, afterEach, beforeAll, describe, expect, it } from 'vitest'
 
 import { ROLES, type Role } from '~domain/authz/roles'
 import {
-  RESOLVE_NOTES_BY_EFFECT,
+  resolveNotesFor,
   TRANSFER_GATE_MESSAGES,
+  TRANSFER_PROVIDER_NOT_CONFIRMED_MESSAGE,
   exitEffectOf,
   type TransferExit,
 } from '~domain/transfers/ops-gate'
@@ -411,9 +412,13 @@ async function footprintOf(transferId: string) {
   }
 }
 
-/** The first note that fits a way out. */
+/**
+ * The first note that fits a way out of any park. A payout parked at
+ * `submitting` here says the provider may have it, and failing one
+ * takes the provider's word that it did not.
+ */
 const noteFor = (parkedFrom: TransferState, to: TransferExit) =>
-  RESOLVE_NOTES_BY_EFFECT[exitEffectOf(parkedFrom, to)][0]
+  resolveNotesFor(exitEffectOf(parkedFrom, to), { providerMayHave: true })[0]
 
 describe('every role against every transfer route', () => {
   // What each caller gets, spelled out. A change to who may do what has
@@ -1223,6 +1228,76 @@ describe('POST /api/ops/v1/transfers/{transferId}/resolve', () => {
       )
       expect(await footprintOf(transfer.id)).toEqual(before)
     }
+    await expectLedgerHealthy()
+  })
+
+  it('refuses to settle a payout the provider never received, and writes nothing', async () => {
+    const admin = await person(['ops_admin'])
+    for (const parkDetail of [
+      // Cleared for a customer who could no longer be paid: never sent
+      { because: 'customer is restricted' },
+      // The first try found the customer not payable
+      { because: 'customer is restricted', providerMayHave: false },
+    ]) {
+      const owner = (await createTestCustomer(t)).id
+      await fundTestCustomer(t, owner, 100_00n)
+      const created = await newWithdrawal(owner)
+      await moveWith(created.id, (tx, row) =>
+        moveTransfer(tx, row, { to: 'submitting' })
+      )
+      const transfer = await park(
+        created.id,
+        TRANSFER_REASONS.customer_not_payable,
+        parkDetail
+      )
+      const body = (await (
+        await detail(admin, transfer.id)
+      ).json()) as OpsTransfer
+      expect(body.actions.settled).toEqual({
+        allowed: false,
+        reason: 'TRANSFER_NOT_HANDED_OVER',
+        message: TRANSFER_GATE_MESSAGES.TRANSFER_NOT_HANDED_OVER,
+      })
+      expect(body.actions.failed).toEqual({ allowed: true })
+
+      await verify(admin)
+      const before = await footprintOf(transfer.id)
+      const response = await resolve(admin, transfer, {
+        to: 'settled',
+        note: 'CONFIRMED_WITH_PROVIDER',
+      })
+      expect(response.status).toBe(409)
+      expect((await problemOf(response)).code).toBe('TRANSFER_NOT_HANDED_OVER')
+      expect(await footprintOf(transfer.id)).toEqual(before)
+    }
+    await expectLedgerHealthy()
+  })
+
+  it('fails a payout the provider may have taken only with its word that it did not', async () => {
+    const admin = await person(['ops_admin'])
+    const transfer = await withdrawalParkedAt('submitting')
+    const before = await footprintOf(transfer.id)
+    for (const note of [
+      'DUPLICATE',
+      'CONFIRMED_WITH_BANK',
+      'CUSTOMER_REQUEST',
+    ]) {
+      await verify(admin)
+      const response = await resolve(admin, transfer, { to: 'failed', note })
+      expect(response.status, note).toBe(409)
+      const problem = await problemOf(response)
+      expect(problem.code).toBe('TRANSFER_PROVIDER_NOT_CONFIRMED')
+      expect(problem.detail).toBe(TRANSFER_PROVIDER_NOT_CONFIRMED_MESSAGE)
+      expect(await footprintOf(transfer.id)).toEqual(before)
+    }
+
+    await verify(admin)
+    const response = await resolve(admin, transfer, {
+      to: 'failed',
+      note: 'CONFIRMED_WITH_PROVIDER',
+    })
+    expect(response.status).toBe(200)
+    expect((await rowOf(transfer.id)).state).toBe('failed')
     await expectLedgerHealthy()
   })
 

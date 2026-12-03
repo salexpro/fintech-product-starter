@@ -11,6 +11,7 @@ import {
   TRANSFER_EXITS,
   TRANSFER_GATE_REASONS,
   TRANSFER_OPS_ERROR_CODES,
+  TRANSFER_RESOLVE_ERROR_CODES,
   TRANSFER_RESOLVE_NOTES,
 } from '~domain/transfers/ops-gate'
 import { TRANSFER_STATES, type TransferState } from '~domain/transfers/states'
@@ -376,6 +377,18 @@ export const resolveTransferContract = defineContract({
       code: TRANSFER_OPS_ERROR_CODES.exit_not_allowed,
       description:
         'The transfer cannot go to that state from the one it was parked at. Its `exits` list the ones it can.',
+    },
+    {
+      status: 409,
+      code: TRANSFER_OPS_ERROR_CODES.not_handed_over,
+      description:
+        'The payout never reached the provider, so it cannot be marked settled. Carry on, or mark it failed.',
+    },
+    {
+      status: 409,
+      code: TRANSFER_RESOLVE_ERROR_CODES.provider_not_confirmed,
+      description:
+        'The provider may have taken the payout. Failing it takes the note CONFIRMED_WITH_PROVIDER, once the provider says it did not.',
     },
     {
       status: 403,

@@ -1423,7 +1423,9 @@ export interface components {
         | 'DESTINATION_EXISTS'
         | 'TRANSFER_NOT_PARKED'
         | 'TRANSFER_EXIT_NOT_ALLOWED'
+        | 'TRANSFER_NOT_HANDED_OVER'
         | 'TRANSFER_OWN_CUSTOMER'
+        | 'TRANSFER_PROVIDER_NOT_CONFIRMED'
         | 'ORDER_NOT_AT_BROKER'
         | 'ORDER_STILL_POLLED'
         | 'ORDER_OWN_CUSTOMER'
@@ -2417,12 +2419,13 @@ export interface components {
           /** @constant */
           allowed: false
           /**
-           * @description Why not, as a stable code: TRANSFER_NOT_PARKED, TRANSFER_EXIT_NOT_ALLOWED, TRANSFER_RESOLVE_NOT_PERMITTED or TRANSFER_OWN_CUSTOMER.
+           * @description Why not, as a stable code: TRANSFER_NOT_PARKED, TRANSFER_EXIT_NOT_ALLOWED, TRANSFER_NOT_HANDED_OVER, TRANSFER_RESOLVE_NOT_PERMITTED or TRANSFER_OWN_CUSTOMER.
            * @enum {string}
            */
           reason:
             | 'TRANSFER_NOT_PARKED'
             | 'TRANSFER_EXIT_NOT_ALLOWED'
+            | 'TRANSFER_NOT_HANDED_OVER'
             | 'TRANSFER_RESOLVE_NOT_PERMITTED'
             | 'TRANSFER_OWN_CUSTOMER'
           /** @description The same, in a sentence. */
@@ -7613,6 +7616,10 @@ export interface operations {
        *     `TRANSFER_NOT_PARKED`: The transfer is not parked. Background work moves it, or it has ended.
        *
        *     `TRANSFER_EXIT_NOT_ALLOWED`: The transfer cannot go to that state from the one it was parked at. Its `exits` list the ones it can.
+       *
+       *     `TRANSFER_NOT_HANDED_OVER`: The payout never reached the provider, so it cannot be marked settled. Carry on, or mark it failed.
+       *
+       *     `TRANSFER_PROVIDER_NOT_CONFIRMED`: The provider may have taken the payout. Failing it takes the note CONFIRMED_WITH_PROVIDER, once the provider says it did not.
        *
        *     `INSUFFICIENT_FUNDS`: Undoing the transfer would take back money the customer no longer has, as with a late return of a deposit they spent. Nothing was changed.
        */

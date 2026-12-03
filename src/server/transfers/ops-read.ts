@@ -311,6 +311,20 @@ const shortText = (value: unknown, length = 120) =>
     : null
 
 /**
+ * Whether the provider may have the transfer, as its latest park says
+ * (`providerMayHave`), or null when the park did not say. The resolve
+ * request asks it as the detail page does, under the transfer's lock.
+ */
+export async function providerMayHaveOf(
+  tx: Tx,
+  transfer: Transfer
+): Promise<boolean | null> {
+  if (transfer.state !== 'parked') return null
+  const moves = await timelineOf(tx, TRANSFER_AGGREGATE, transfer.id)
+  return parkOf(transfer, moves)?.providerMayHave ?? null
+}
+
+/**
  * Why and when a parked transfer was parked, from its latest move to
  * `parked`. The detail of that move is read through an allow list of
  * plain facts. What a provider said, and anything else it holds, stays
@@ -586,6 +600,7 @@ export async function opsTransferView(
     exits: exitOptionsOf(transfer),
     actions: transferActionGate({
       transfer,
+      providerMayHave: park?.providerMayHave ?? null,
       permissions: viewer.permissions,
       actorId: viewer.id,
       customerUserId: customer.userId,
