@@ -78,7 +78,9 @@ Patel has none, which is how to try the setup in
 `/app/settings/security`.
 
 The demo users have public credentials. The seed leaves them out in
-production unless it is run with `--personas`.
+production. There, `--personas` adds them only in demo mode, and a
+demo deployment is set up with `pnpm demo:seed` instead (see
+[demo.md](../demo.md)).
 
 ## Step-up
 
