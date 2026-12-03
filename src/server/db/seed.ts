@@ -91,11 +91,15 @@ export async function seedReferenceData(db: Executor) {
  * The same goes for identity: a persona that starts verified is
  * verified here, once, and one that starts unverified is left as it
  * is, so walking through onboarding by hand survives a re-seed too.
+ *
+ * `now` is when a persona that starts verified was verified. The demo
+ * world passes a moment before its history starts.
  */
 export async function seedPersonas(
   db: Db,
   provision: UserProvisioner,
-  personas: readonly Persona[] = PERSONAS
+  personas: readonly Persona[] = PERSONAS,
+  now: Date = new Date()
 ) {
   for (const persona of personas) {
     await withTx(db, async (tx) => {
@@ -125,6 +129,7 @@ export async function seedPersonas(
         await verifyCustomer(tx, {
           customerId: customer.id,
           actor: { type: 'system' },
+          at: now,
         })
       }
     })
