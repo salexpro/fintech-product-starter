@@ -1,4 +1,8 @@
 import { expect, test, type APIRequestContext } from '@playwright/test'
+import { readdirSync } from 'node:fs'
+import { join, sep } from 'node:path'
+
+import { SMOKE_TAG } from './support/settings'
 
 /**
  * A quick look that a deployment is up. These tests only read: they
@@ -26,14 +30,36 @@ interface Version {
   demo: boolean
 }
 
+/**
+ * Whether this checkout has a page at the route: a page file under
+ * src/app whose folders, less route groups such as (marketing), spell
+ * it. The smoke workflow checks out the commit it tests, so this is
+ * the code the deployment was built from.
+ */
+function hasPage(route: string): boolean {
+  const app = join(test.info().config.rootDir, 'src', 'app')
+  return readdirSync(app, { recursive: true, encoding: 'utf8' }).some(
+    (file) => {
+      const parts = file.split(sep)
+      if (!/^page\.(tsx|ts|jsx|js|mdx)$/.test(parts.at(-1) ?? '')) return false
+      const segments = parts
+        .slice(0, -1)
+        .filter((part) => !/^\(.*\)$/.test(part))
+      return `/${segments.join('/')}` === route
+    }
+  )
+}
+
 async function read<T>(request: APIRequestContext, path: string): Promise<T> {
   const response = await request.get(path)
   expect(response.status(), `${path} answers`).toBe(200)
   return (await response.json()) as T
 }
 
-test.describe('smoke', { tag: '@smoke' }, () => {
+test.describe('smoke', { tag: SMOKE_TAG }, () => {
   test('the landing page answers with its heading', async ({ page }) => {
+    // Not a visit to count: the page's analytics are not loaded
+    await page.route('**/_vercel/**', (route) => route.abort())
     const response = await page.goto('/')
     expect(response?.status()).toBe(200)
     await expect(page.getByRole('heading', { level: 1 })).toBeVisible()
@@ -84,9 +110,11 @@ test.describe('smoke', { tag: '@smoke' }, () => {
   test('the demo page answers on the demo', async ({ page, request }) => {
     const { demo } = await read<Version>(request, '/api/version')
     test.skip(!demo, 'This deployment is not the demo')
+    // Until the page exists in the code. From then on, a demo that
+    // answers 404 fails here.
+    test.skip(!hasPage('/demo'), 'This checkout has no /demo page yet')
 
     const response = await page.goto('/demo')
-    test.skip(response?.status() === 404, 'This build has no /demo page yet')
     expect(response?.status()).toBe(200)
     await expect(page.getByRole('heading', { level: 1 })).toBeVisible()
   })
