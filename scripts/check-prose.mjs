@@ -4,8 +4,11 @@
 // Reads the Markdown a reader opens first, README.md and the other .md
 // files at the root of the repo and every .md file under docs/, and
 // fails on:
-//   - an em dash or an en dash, or two hyphens with a space on each side
-//     standing in for one. Write two sentences, or use a colon or commas.
+//   - an em dash or an en dash, typed or written as an HTML entity
+//     (&mdash; &#8212; &#x2014;, and the same for the en dash), or two
+//     hyphens standing in for one: with a space on each side, or after a
+//     word at the end of a line. Write two sentences, or use a colon or
+//     commas.
 //   - a word from HYPE_WORDS below, in any case, with or without its
 //     hyphens. Say what the code does instead.
 //   - a link to a file in the repo that does not exist, or to a heading
@@ -21,8 +24,9 @@
 // The parser is small on purpose and knows the Markdown these docs use:
 // ATX headings (# Title), fences of backticks or tildes, inline code
 // across line breaks, inline links, reference definitions, and href and
-// src in HTML. It does not know setext headings (a title underlined
-// with === or ---), so write headings with #.
+// src in HTML. A footnote definition ([^1]: text) is prose, not a
+// link. It does not know setext headings (a title underlined with ===
+// or ---), so write headings with #.
 //
 // Usage:
 //   node scripts/check-prose.mjs [--root <dir>]
@@ -71,9 +75,12 @@ const HYPE_PATTERN = new RegExp(
 )
 
 const DASHES = [
-  { pattern: /—/g, name: 'an em dash' },
-  { pattern: /–/g, name: 'an en dash' },
-  { pattern: /(?<=\S)[ \t]+--[ \t]+(?=\S)/g, name: 'a double hyphen' },
+  { pattern: /\u2014|&(?:mdash|#8212|#x2014);/gi, name: 'an em dash' },
+  { pattern: /\u2013|&(?:ndash|#8211|#x2013);/gi, name: 'an en dash' },
+  {
+    pattern: /(?<=\S)[ \t]+--(?:[ \t]+(?=\S)|[ \t]*$)/gm,
+    name: 'a double hyphen',
+  },
 ]
 
 /** Replaces every character but a line break with a space. */
@@ -192,7 +199,7 @@ export function maskCode(text) {
 const INLINE_LINK =
   /!?\[((?:\\.|[^[\]\\]|\[(?:\\.|[^[\]\\])*\])*)\]\([ \t]*\n?[ \t]*(<[^<>\n]*>|(?:\\.|[^\s()\\]|\((?:\\.|[^\s()\\])*\))*)(?:[ \t]*\n?[ \t]*(?:"[^"]*"|'[^']*'|\([^()]*\)))?[ \t]*\)/g
 const REFERENCE_DEFINITION =
-  /^ {0,3}\[(?:\\.|[^[\]\\])+\]:[ \t]*\n?[ \t]*(<[^<>\n]*>|\S+)/gm
+  /^ {0,3}\[(?!\^)(?:\\.|[^[\]\\])+\]:[ \t]*\n?[ \t]*(<[^<>\n]*>|\S+)/gm
 const HTML_LINK =
   /<(?:a|img|source)\b[^>]*?\s(?:href|src)\s*=\s*(["'])(.*?)\1/gi
 const BARE_URL = /\bhttps?:\/\/[^\s<>()[\]]+/g
@@ -251,19 +258,49 @@ export function githubSlug(heading) {
 
 /** A heading's text as it renders: no markup, no code ticks, no escapes. */
 function headingText(raw) {
-  return raw
-    .replace(/!?\[((?:\\.|[^[\]\\])*)\](?:\([^)]*\)|\[[^\]]*\])/g, '$1')
-    .replace(/<[^>]+>/g, '')
-    .replace(/`+/g, '')
-    .replace(/\*+|~~/g, '')
-    .replace(/\\(.)/g, '$1')
-    .trim()
+  // An escaped underscore is a character, not emphasis
+  const ESCAPED_UNDERSCORE = '\uE000'
+  const plain = (segment) =>
+    segment
+      .replace(/\\_/g, ESCAPED_UNDERSCORE)
+      .replace(/!?\[((?:\\.|[^[\]\\])*)\](?:\([^)]*\)|\[[^\]]*\])/g, '$1')
+      .replace(/<[^>]+>/g, '')
+      .replace(/\*+|~~/g, '')
+      // Emphasis with underscores opens before a word and closes after
+      // one. An underscore inside a word, as in snake_case, stays.
+      .replace(/(^|[^\p{L}\p{N}_])_+|_+(?=[^\p{L}\p{N}]|$)/gu, '$1')
+      .replace(/\\(.)/g, '$1')
+      .replaceAll(ESCAPED_UNDERSCORE, '_')
+  // Code renders as it is written, without its ticks
+  let text = ''
+  let last = 0
+  for (const match of raw.matchAll(/(?<!`)(`+)(?!`)(.+?)(?<!`)\1(?!`)/g)) {
+    const code = match[2]
+    text += plain(raw.slice(last, match.index))
+    text += /^ .*[^ ].* $/.test(code) ? code.slice(1, -1) : code
+    last = match.index + match[0].length
+  }
+  return (text + plain(raw.slice(last))).trim()
 }
 
-/** The anchors a Markdown file has: its headings and its HTML ids. */
+/**
+ * The anchors a Markdown file has: its headings, in order, and its HTML
+ * ids. A heading whose anchor is taken gets the next free number, as
+ * GitHub counts them: "repeat", "repeat-1", "repeat-2", skipping a
+ * number that another heading's own anchor already holds.
+ */
 export function anchorsOf(text) {
   const anchors = new Set()
   const seen = new Map()
+  const unique = (base) => {
+    let slug = base
+    while (seen.has(slug)) {
+      seen.set(base, seen.get(base) + 1)
+      slug = `${base}-${seen.get(base)}`
+    }
+    seen.set(slug, 0)
+    return slug
+  }
   const lines = text.split('\n')
   const code = codeBlockLines(lines)
   lines.forEach((line, index) => {
@@ -272,10 +309,7 @@ export function anchorsOf(text) {
       /^ {0,3}#{1,6}(?:[ \t]+(.*?))?(?:[ \t]+#+)?[ \t]*$/
     )
     if (!heading) return
-    const base = githubSlug(headingText(heading[1] ?? ''))
-    const count = seen.get(base) ?? 0
-    seen.set(base, count + 1)
-    anchors.add(count === 0 ? base : `${base}-${count}`)
+    anchors.add(unique(githubSlug(headingText(heading[1] ?? ''))))
   })
   for (const match of maskCode(text).matchAll(
     /<[a-z][^>]*?\s(?:id|name)\s*=\s*(["'])(.*?)\1/gi

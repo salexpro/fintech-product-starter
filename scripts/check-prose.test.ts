@@ -28,8 +28,8 @@ const REPO = fileURLToPath(new URL('..', import.meta.url))
 
 // Written out, so this file holds no dash that the check would read as
 // prose if it were ever pointed at it
-const EM = '—'
-const EN = '–'
+const EM = '\u2014'
+const EN = '\u2013'
 
 let root: string
 
@@ -125,6 +125,48 @@ describe('dashes', () => {
     })
     expect(findings()).toEqual([
       'README.md:21: has an em dash. Use a colon, commas or two sentences',
+    ])
+  })
+
+  it('finds a dash written as an HTML entity', () => {
+    write({
+      'README.md': lines(
+        '# Title',
+        '',
+        'One &mdash; two.',
+        'One &#8212; two, and one &#x2014; two.',
+        'Pages 1&ndash;3, 4&#8211;5 and 6&#X2013;7.',
+        'In code: `&mdash;` and `&ndash;` are fine.'
+      ),
+    })
+    expect(findings()).toEqual([
+      'README.md:3: has an em dash. Use a colon, commas or two sentences',
+      'README.md:4: has an em dash. Use a colon, commas or two sentences',
+      'README.md:4: has an em dash. Use a colon, commas or two sentences',
+      'README.md:5: has an en dash. Use a colon, commas or two sentences',
+      'README.md:5: has an en dash. Use a colon, commas or two sentences',
+      'README.md:5: has an en dash. Use a colon, commas or two sentences',
+    ])
+  })
+
+  it('finds a double hyphen after a word at the end of a line', () => {
+    write({
+      'README.md': lines(
+        '# Title',
+        '',
+        'A sentence that breaks off --',
+        'and goes on. Another breaks off -- ',
+        'too.',
+        '--',
+        'A flag at the end, such as --force',
+        '',
+        '| a | b |',
+        '| --- | --- |'
+      ),
+    })
+    expect(findings()).toEqual([
+      'README.md:3: has a double hyphen. Use a colon, commas or two sentences',
+      'README.md:4: has a double hyphen. Use a colon, commas or two sentences',
     ])
   })
 
@@ -276,6 +318,22 @@ describe('links', () => {
     ])
   })
 
+  it('reads a footnote definition as prose, not as a link', () => {
+    write({
+      'README.md': lines(
+        '# Title',
+        '',
+        'A claim.[^1]',
+        '',
+        '[^1]: docs/nope.md is a path in a note.',
+        '[^2]: A robust note.'
+      ),
+    })
+    expect(findings()).toEqual([
+      'README.md:6: says "robust". Say what it does instead',
+    ])
+  })
+
   it('does not read a link inside code', () => {
     write({
       'README.md': lines(
@@ -300,13 +358,55 @@ describe('headings', () => {
     expect(githubSlug('The ledger: four steps, three states')).toBe(
       'the-ledger-four-steps-three-states'
     )
-    expect(githubSlug('Read the record’s story')).toBe('read-the-records-story')
+    expect(githubSlug('Read the record\u2019s story')).toBe(
+      'read-the-records-story'
+    )
     expect(githubSlug('ops_reviewer and the API')).toBe(
       'ops_reviewer-and-the-api'
     )
     expect([...anchorsOf('# A `b` [c](d.md) *e*\n# A b c e\n')]).toEqual([
       'a-b-c-e',
       'a-b-c-e-1',
+    ])
+  })
+
+  it('numbers repeated headings as GitHub does', () => {
+    expect([
+      ...anchorsOf(
+        lines(
+          '# Repeat 1',
+          '# Repeat',
+          '# Repeat',
+          '# Repeat',
+          '# A',
+          '# A',
+          '# A 1'
+        )
+      ),
+    ]).toEqual([
+      'repeat-1',
+      'repeat',
+      'repeat-2',
+      'repeat-3',
+      'a',
+      'a-1',
+      'a-1-1',
+    ])
+  })
+
+  it('keeps underscores inside words and code, and drops those of emphasis', () => {
+    expect([
+      ...anchorsOf(
+        lines(
+          '# The _first_ step and `snake_case`',
+          '# Roles: ops_reviewer and __init__',
+          '# An escaped \\_name\\_ and `*stars*`'
+        )
+      ),
+    ]).toEqual([
+      'the-first-step-and-snake_case',
+      'roles-ops_reviewer-and-init',
+      'an-escaped-_name_-and-stars',
     ])
   })
 
