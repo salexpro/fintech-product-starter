@@ -45,9 +45,18 @@ const rows = async () =>
 
 describe('demoMeta', () => {
   it('is null in a database that was migrated and seeded, and not set up as the demo', async () => {
-    // The template of every test database ran the migrations and the
-    // reference data of `pnpm db:seed`, and neither writes the row
-    expect(await demoMeta(t.db)).toBeNull()
+    // A clone of the template, untouched by this file: the template ran
+    // the migrations and the reference data of `pnpm db:seed`, and
+    // neither may write the row
+    const untouched = await createTestDb()
+    try {
+      expect(await demoMeta(untouched.db)).toBeNull()
+      expect(
+        (await untouched.db.select({ n: count() }).from(demoMetaTable))[0].n
+      ).toBe(0)
+    } finally {
+      await untouched.close()
+    }
   })
 })
 
