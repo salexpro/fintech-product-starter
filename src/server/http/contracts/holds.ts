@@ -103,7 +103,7 @@ export const holdSchema = z
     }),
     details: z.record(z.string(), z.unknown()).meta({
       description:
-        'What the house rules and the provider found, as plain JSON. The provider finding is under `provider`.',
+        'What the house rules and the provider found, through an allow list of codes and plain facts: `rule` and `limit`, and under `provider` its `outcome`, `error`, `matched`, `listedAs`, `score` and `hits`. Never what the provider said in its own words, or the text of a failed call.',
     }),
     customer: z.object({
       id: z.string(),
