@@ -54,6 +54,7 @@
     "db:seed": "tsx --conditions=react-server scripts/db/seed.ts",
     "db:studio": "drizzle-kit studio",
     "demo:seed": "tsx --conditions=react-server scripts/demo/seed.ts",
+    "demo:reset": "tsx --conditions=react-server scripts/demo/reset.ts",
     "persona:code": "tsx --conditions=react-server scripts/dev/persona-code.ts",
     "persona:fund": "tsx --conditions=react-server scripts/dev/persona-fund.ts",
     "api:generate": "tsx --conditions=react-server scripts/api/generate.ts",

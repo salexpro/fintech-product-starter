@@ -4,14 +4,18 @@
 //   pnpm demo:seed
 //
 // It writes the reference data and the five demo personas, as
-// `pnpm db:seed` does, and then the record that makes the database the
-// demo's (demo_meta, see src/server/demo/meta.ts). The nightly reset
-// empties a database only when that record is there.
+// `pnpm db:seed` does, then the record that makes the database the
+// demo's (demo_meta, see src/server/demo/meta.ts), and then the demo
+// world: Jordan Lee's history and the made-up customers whose work
+// waits in the ops queues (src/server/demo/world). The nightly reset
+// empties a database only when that record is there, and builds the
+// same world again.
 //
 // It runs in demo mode only, on the settings the app itself would start
 // with (see docs/demo.md), and it refuses a database that holds people
 // who are not demo personas: once marked, a database is emptied every
-// night. Safe to run again on the demo database.
+// night. Safe to run again on the demo database: a world that is there
+// already is left as it is, and `pnpm demo:reset` builds it again.
 import '../load-env'
 
 import { notInArray } from 'drizzle-orm'
@@ -28,6 +32,8 @@ import {
 } from '~server/db/seed'
 import { demoMeta, markDemoDatabase } from '~server/demo/meta'
 import { demoMode } from '~server/demo/mode'
+import { buildMissingWorld } from '~server/demo/reset'
+import { worldTimeline } from '~server/demo/world'
 import { validateEnv } from '~server/env'
 
 /** The script will not go on. The message says why, for a person. */
@@ -66,14 +72,28 @@ async function main() {
       }
     }
 
+    // The world is built as of now. The personas are verified, and
+    // given their addresses, before its history starts, as the reset
+    // does it.
+    const now = new Date()
+    const { longAgo } = worldTimeline(now)
+    const provision = getUserProvisioner()
     await seedReferenceData(db)
-    await seedPersonas(db, getUserProvisioner())
-    await seedPersonaAddresses(db)
-    const meta = await withTx(db, (tx) => markDemoDatabase(tx, new Date()))
-
+    await seedPersonas(db, provision, PERSONAS, longAgo)
+    await seedPersonaAddresses(db, PERSONAS, longAgo)
+    const meta = await withTx(db, (tx) => markDemoDatabase(tx, now))
     console.log('Reference data and the five demo personas are in place.')
     console.log(
       `This is the demo database, set up ${meta.seededAt.toISOString()}, epoch ${meta.epoch}.`
+    )
+
+    // After the mark: the made-up customers of the world are not
+    // personas, and a database is marked only while it holds none
+    const world = await buildMissingWorld(db, now, { provision })
+    console.log(
+      world === 'built'
+        ? 'The demo world is built.'
+        : 'The demo world is there already. Run pnpm demo:reset to build it again.'
     )
   } finally {
     await closeDb()
