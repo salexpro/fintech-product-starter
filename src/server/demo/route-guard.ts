@@ -34,22 +34,41 @@ export function demoOnly<Contract extends RouteContract>(
   const contract = route[ROUTE_CONTRACT]
   const guarded = async (request: Request, context: RouteContext) => {
     if (!demoMode()) {
-      return problemResponse({
-        status: 404,
-        code: API_ERROR_CODES.not_found,
-        detail: 'There is nothing at this address.',
-      })
+      return problemResponse(
+        {
+          status: 404,
+          code: API_ERROR_CODES.not_found,
+          detail: 'There is nothing at this address.',
+        },
+        { requestId: callerRequestId(request) }
+      )
     }
     if (contract.method !== 'GET' && isCrossSite(request)) {
-      return problemResponse({
-        status: 403,
-        code: API_ERROR_CODES.cross_site_request,
-        detail: 'This request came from another site.',
-      })
+      // The demo makes its own request ids, as defineRoute does there
+      return problemResponse(
+        {
+          status: 403,
+          code: API_ERROR_CODES.cross_site_request,
+          detail: 'This request came from another site.',
+        },
+        { requestId: crypto.randomUUID() }
+      )
     }
     return route(request, context)
   }
   return Object.assign(guarded, { [ROUTE_CONTRACT]: contract } as const)
+}
+
+/**
+ * The request id the caller sent, when it looks like one, or a new one:
+ * what defineRoute answers with, so a 404 from here reads like any
+ * other.
+ */
+function callerRequestId(request: Request): string {
+  const given = request.headers.get('x-request-id')
+  return given && /^[A-Za-z0-9_.-]{8,64}$/.test(given)
+    ? given
+    : crypto.randomUUID()
 }
 
 /** The same test as defineRoute's for a write with a session. */

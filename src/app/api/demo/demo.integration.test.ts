@@ -232,6 +232,19 @@ describe('the routes of the demo', () => {
   )
 
   it.each(Object.keys(routes))(
+    '%s answers 404 outside demo mode with the request id the caller sent',
+    async (operationId) => {
+      demo.on = false
+      const response = await callRoute(operationId, {
+        headers: { 'x-request-id': 'caller-chose-this-id' },
+      })
+      expect(response.status).toBe(404)
+      expect(response.headers.get('x-request-id')).toBe('caller-chose-this-id')
+      expect((await problemOf(response)).requestId).toBe('caller-chose-this-id')
+    }
+  )
+
+  it.each(Object.keys(routes))(
     '%s says so calmly when the deployment has no database',
     async (operationId) => {
       setRouteRuntime({
