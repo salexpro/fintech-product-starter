@@ -32,6 +32,9 @@ export default defineConfig({
             'src/**/*.test.ts',
             'packages/**/*.test.ts',
             'scripts/**/*.test.ts',
+            // The settings of the end-to-end tests. Their specs are
+            // *.spec.ts and run in Playwright (pnpm test:e2e).
+            'test/e2e/**/*.test.ts',
           ],
           exclude: [...configDefaults.exclude, integrationTests],
         },

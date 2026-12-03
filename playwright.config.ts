@@ -7,6 +7,7 @@ import {
 import {
   appEnv,
   baseURL,
+  grep,
   port,
   remoteBaseUrl,
 } from './test/e2e/support/settings'
@@ -20,7 +21,8 @@ import {
  * The app under test is `next build` and `next start`, with a database
  * of its own (test/e2e/support/database.ts), the mock providers and
  * demo mode off (test/e2e/support/settings.ts). With E2E_BASE_URL set,
- * nothing is built or started, and the tests go to that address.
+ * nothing is built or started, and only the smoke tests run, against
+ * that address: the others sign in, move money and reset a database.
  *
  * One worker: every spec file starts by putting the one database back
  * as it was seeded, so two files cannot run at once. CI splits the
@@ -31,6 +33,7 @@ const ci = Boolean(process.env.CI)
 export default defineConfig({
   testDir: './test/e2e',
   testMatch: '**/*.spec.ts',
+  grep,
   // The credentials come from server modules (test/e2e/tsconfig.json)
   tsconfig: './test/e2e/tsconfig.json',
   globalSetup: './test/e2e/support/global-setup.ts',
