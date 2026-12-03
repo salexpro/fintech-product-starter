@@ -97,7 +97,134 @@ row is written only on purpose, by `pnpm demo:seed` in demo mode.
 
 ## The demo page
 
-Lane A fills this in.
+`/demo` is the way in. It lists the five personas in two groups,
+customers and staff, each with who they are, what they start with and
+one button, "Continue as Jordan". One button signs the visitor in as
+that person and opens their home: `/app` for a customer, `/ops` for
+staff. One more card, "Start as a new customer", makes a customer of
+the visitor's own. Below them, "A one-minute tour" follows a withdrawal
+that screening holds, step by step, each step naming who does it and
+linking to its screen:
+
+1. Jordan deposits dollars (`/app/deposit`).
+2. Jordan buys a share (`/app/trade`).
+3. Jordan converts dollars to ACUSD (`/app/convert`).
+4. Jordan withdraws ACUSD to the Watched wallet, which asks for a code
+   (`/app/withdraw`).
+5. Jordan sees the withdrawal in review (`/app/transfers`).
+6. Riley releases the hold (`/ops/holds`).
+7. Riley looks at the transfer's postings (`/ops/transfers`).
+
+A tour link signs the visitor in as the step's person first when they
+are someone else. A test checks every link against the pages there are.
+
+Someone already signed in is told who they are, and can carry on or
+pick someone else. The page answers 404 outside demo mode, and is not
+indexed. The landing page leads with "Try the demo" in demo mode, and
+is as before without it.
+
+### Signing in as a persona
+
+`POST /api/demo/sign-in` (`signInAsPersona`) takes `{ "persona":
+"jordan" }` and nothing else: any other field is refused, credentials
+included. It signs in through Better Auth's own server API, in the two
+steps the sign-in form takes: the password, then the authenticator code
+for a persona who has one. Better Auth makes the session and the
+cookie, so the session is the one the form would give and nothing else
+in the app can tell. A session the visitor already had ends first. The
+credentials are read on the server from `credentials.ts` and never
+leave it.
+
+### The demo authenticator
+
+A demo person with an authenticator app finds its code in a panel at
+the bottom of the app and the ops console: the six digits, the seconds
+left, a copy button, and a line saying a real product would ask your
+own authenticator app. It reads `GET /api/demo/authenticator`
+(`getDemoAuthenticator`), which answers with the code and how long it
+lasts, never the secret, and only for the person signed in. Sam, a new
+customer and anyone else get 404, and no panel.
+
+The panel sits in the flow of the page, at its end, and sticks to the
+bottom of the screen while the page scrolls. It covers none of the
+page: the page ends above it. It stays under the page's menus and
+dialogs, and comes above the dimmed page only while a dialog asks for a
+one-time code, as step-up does (the `code-prompt` variant in
+`globals.css`). The dialog keeps the keyboard then, with the focus in
+its code field, so the visitor types the code the panel shows, or
+copies it first and pastes it. The copy button steps aside while the
+dialog is open, since the dialog does not let anything else be pressed.
+
+### Starting as a new customer
+
+`POST /api/demo/visitors` (`startDemoVisitor`) makes a customer with a
+made-up name, such as "Visitor 4821", an address under `example.org`,
+the customer role and no verified identity or authenticator, and signs
+the visitor in as them at `/app/onboarding`. The password is random,
+kept only as Better Auth's hash, and never sent anywhere.
+
+Two caps, in `src/domain/demo/visitors.ts`: one address can start 5 a
+day (`DEMO_VISITOR_LIMIT`), and the demo takes 500 a day
+(`DEMO_VISITORS_FULL`). A day is a UTC day. The counts are kept in the
+rate limit table under `demo.visitors:`, and a refused request counts
+for nothing. The visitors go at the nightly reset. The counts do not,
+so the caps hold across it.
+
+### The routes
+
+| Route                         | Who may call it                         | Rate limit                            |
+| ----------------------------- | --------------------------------------- | ------------------------------------- |
+| `POST /api/demo/sign-in`      | Anyone                                  | 10 a minute per address               |
+| `POST /api/demo/visitors`     | Anyone                                  | 10 a minute per address, and the caps |
+| `GET /api/demo/authenticator` | A demo person with an authenticator app | 300 a minute per person               |
+
+Each one is wrapped by `demoOnly` (`src/server/demo/route-guard.ts`).
+Outside demo mode it answers 404 before anything else: no session is
+read, nothing is counted, and the body is not looked at. In demo mode
+it refuses a write a browser sent from another site, so a page
+elsewhere cannot sign a visitor in behind their back.
+
+### After the nightly reset
+
+In demo mode a page that would send a signed-out visitor to `/sign-in`
+sends them to `/demo` instead, keeping where they were going: the
+proxy, the layouts of the app and the console, and signing out. The
+page then says in one line that the demo starts fresh every night,
+which is how a session the reset ended arrives there. Picking someone
+takes them back where they were going when that person can see it, and
+home otherwise. `/sign-in` still works for anyone who types it.
+
+### Full-screen pages and the banner
+
+A page frame that fills the screen uses `min-h-frame` instead of
+`min-h-dvh`: the sign-in layout, the demo layout, the app shell and the
+full-page notices. With the banner above it, the frame takes the height
+the banner leaves, however many lines it wraps to. Without the banner it
+is the height of the screen, as before.
+
+### Shared personas
+
+Every visitor who picks Jordan is the same Jordan. Two things follow:
+
+- A code works once (see [step-up.md](step-up.md)). If another visitor
+  used Jordan's code first, the dialog says it is not right: wait for
+  the next one, which the panel shows.
+- What one visitor does as Jordan, every visitor as Jordan sees. Signing
+  out Jordan's other sessions signs out every other visitor who is Jordan.
+
+### Where it lives
+
+| File                                | What it does                                    |
+| ----------------------------------- | ----------------------------------------------- |
+| `src/app/(demo)/demo/page.tsx`      | The page                                        |
+| `src/components/demo/`              | Its buttons, the tour, the panel and the banner |
+| `src/app/api/demo/`                 | The three routes                                |
+| `src/server/http/contracts/demo.ts` | Their contracts                                 |
+| `src/server/demo/sign-in.ts`        | Signing in through Better Auth's server API     |
+| `src/server/demo/authenticator.ts`  | The code of a persona's app                     |
+| `src/server/demo/visitor.ts`        | A new customer, within the caps                 |
+| `src/server/demo/route-guard.ts`    | 404 outside demo mode, and the same-site check  |
+| `src/domain/demo/visitors.ts`       | The caps and the refusal codes                  |
 
 ## The demo world and its reset
 
