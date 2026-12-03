@@ -92,7 +92,138 @@ Lane A fills this in.
 
 ## The demo world and its reset
 
-Lane B fills this in.
+Every night the demo database is emptied and the same world is built
+again, as of that moment, so the demo always looks recent and nothing a
+visitor did lasts longer than a day. The world is in
+`src/server/demo/world`, the reset in `src/server/demo/reset.ts`, and
+what to do when a reset fails in
+[the runbook](runbooks/demo-reset.md).
+
+### Who is there
+
+- **Jordan Lee** has a verified identity, an authenticator, the two
+  linked bank accounts every demo customer has, and two saved addresses:
+  "Demo wallet", and "Watched wallet", which screening holds a send to.
+  He holds about $940 he can spend, 200 ACUSD, 2 ACME and 10 ORBT. His
+  dollars follow the prices his two buys filled at, so they move by up
+  to about $25 from one night to the next. His history:
+  - deposits of $1,200.00 and $800.00, completed;
+  - a deposit of $250.13 the bank sent back before it arrived. It never
+    showed as completed, and never counted in his balance;
+  - a market buy of 2 ACME and a limit buy of 10 ORBT, both filled;
+  - a limit buy of 4 NOVA below any price the market reaches, open
+    until it expires a day later. He can cancel it;
+  - $200.00 converted to 200 ACUSD, confirmed;
+  - a withdrawal of $150.00 to savings, completed;
+  - a withdrawal of $90.17 to checking, which the bank was down for on
+    every try. It is parked for a person, and he sees it as processing,
+    with the amount locked.
+- **Sam Patel** has a customer record and nothing else: no verified
+  identity, no authenticator, no money.
+- **Riley Chen, Morgan Diaz and Avery Kim** have their roles and
+  authenticators, and no customer records.
+- **Six made-up customers** give the ops console its work. They have no
+  password and no authenticator, so nobody can sign in as them.
+
+### What waits in the ops console
+
+| Queue                 | Waiting | What it is                                                                                                                    |
+| --------------------- | ------- | ----------------------------------------------------------------------------------------------------------------------------- |
+| Identity reviews      | 1       | Noor Haddad's application, which the check sent to a reviewer                                                                 |
+| Holds                 | 1       | Tomas Varga's withdrawal of $640.66, which screening holds                                                                    |
+| Parked transfers      | 3       | Jordan's $90.17 withdrawal; Priya Nair's deposit of $600.14, sent back after she spent it; Kofi Mensah's send of 120.17 ACUSD |
+| Other stuck transfers | 1       | Ines Moreau's withdrawal of $320.00, held back by its dead event                                                              |
+| Dead outbox events    | 1       | That withdrawal's `transfer.created`, which died while screening was down. Requeue it and the withdrawal goes on              |
+| Stuck orders          | 1       | Elena Ruiz's limit buy of 5 NOVA, placed more than two days before and no longer asked about                                  |
+| Stuck conversions     | 1       | Elena Ruiz's conversion of $250.00, submitted more than a day before and no longer asked about                                |
+| Emergency stop        | Off     |                                                                                                                               |
+
+The console's home shows these counts, and each list shows the same
+records.
+
+### How the world is built
+
+Through the app's own functions, the ones the routes call, with a clock
+the build moves on by hand: a record is created, then the clock moves
+past the mock providers' delay and background work runs, as the tick
+would. So the ledger balances, every record has its timeline and its
+audit rows, and the mock providers hold the records the app handed
+them. The mocks write into the reset's transaction, and only the build
+sees its clock (`withRouteRuntime`).
+
+Most of the world happens in the few minutes before the reset. The
+stuck order and the stuck conversion are placed two days and one day
+before, so that by the reset they are past the age at which background
+work asks about them. Two states would take hours of retries, and are
+set the way the integration tests set them: the outbox's retries of the
+two payouts whose provider is down for every try run out (their last
+attempt then parks them for real), and Ines Moreau's event dies.
+
+Rows the database stamps by itself, such as the steps of a timeline,
+the audit log and the outbox events, carry the moment of the reset.
+
+The build checks itself before it commits: the ledger balances, every
+record is in its planned state, the outbox holds nothing unfinished but
+the one dead event, and each queue holds what the table above says. A
+world that comes out differently is not kept.
+
+### The reset
+
+`resetDemo(db, now)` does all of this in one transaction, under a lock
+that makes two resets run one after the other:
+
+1. It refuses, and changes nothing, unless demo mode is on and the
+   database has its `demo_meta` row.
+2. It empties every table of the schema but three, which it keeps:
+   `demo_meta`, and the counters of what callers may still do,
+   `rate_limit_buckets` and `auth_rate_limit`, so a reset hands nobody
+   a fresh allowance. A table added later is emptied unless it is named
+   in `KEPT_TABLES`, and a test fails for one that is in the database
+   and in neither list. Sessions and temporary visitors go with the
+   rest.
+3. It writes the reference data, the personas and the world again.
+4. It moves the epoch on by one and sets `reset_at`.
+
+A failure at any step rolls all of it back, and the old world stays. A
+reset takes under a second next to its database, whatever the database
+held, and makes about 2,400 round trips to it: a few seconds behind a
+pooler in the same region.
+
+`POST /api/cron/demo-reset` (`runCronDemoReset`) runs it, called like
+the other cron routes with `CRON_SECRET`, and `GET` does the same for
+the platform's scheduler. Outside demo mode both answer 404 before
+anything else. A call skips, and says so, when the world was built
+less than 20 hours ago, so a second call on the same night changes
+nothing; `?force=true` on the `POST` resets anyway. It answers with the
+status, `reset` or `skipped`, the epoch and when the world was built.
+
+### The schedule
+
+The platform runs it once a night, `0 4 * * *` in `vercel.json`. Its
+documentation says the free plan allows 100 cron jobs per project, each
+at most once a day, started at any point within the hour it names: so
+between 04:00 and 04:59 UTC. A run that fails is not retried. The reset
+is a second entry there, next to the daily job, rather than a step of
+the daily job: each has its own function, time limit and log, and a
+failed reset does not stop the clean-up.
+
+`.github/workflows/demo-reset.yml` is the fallback, at 05:30 UTC: it
+calls the route, which skips when the platform's run worked. It runs
+only where the repository variables `SITE_URL` and `DEMO_MODE` (`on`)
+are set, which a fork does not have, and passes without calling when
+the secret `CRON_SECRET` is missing. Run it by hand with "force" to
+reset at once. It fails on any answer but a reset or a skip.
+
+### By hand
+
+- `pnpm demo:seed` sets up a new demo database: reference data and
+  personas, the mark, then the world. On a database that has the world
+  already it changes nothing and says to use `pnpm demo:reset`.
+- `pnpm demo:reset` runs the same reset as the route, whatever the age
+  of the world.
+
+Both run in demo mode only, with the demo's settings, `AUTH_SECRET`
+among them, and refuse with a sentence otherwise.
 
 ## Guard rails
 
