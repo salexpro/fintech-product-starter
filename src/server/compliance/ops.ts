@@ -16,6 +16,7 @@ import type { z } from 'zod'
 import type { Permission } from '~domain/authz/permissions'
 import { holdActionGate, type HoldActionAnswer } from '~domain/compliance/gate'
 import { holdOpsCopy } from '~domain/compliance/hold-copy'
+import { holdDetailsForOps } from '~domain/compliance/hold-details'
 import {
   HOLD_AGGREGATE,
   HOLD_ERROR_CODES,
@@ -332,7 +333,8 @@ export async function holdView(
     ...holdSummaryOf(hold),
     reasonMeaning: reason.meaning,
     providerReference: hold.providerReference,
-    details: hold.details,
+    // Codes and plain facts only, never a provider's own words
+    details: holdDetailsForOps(hold.details),
     customer: {
       id: customer.id,
       userId: customer.userId,

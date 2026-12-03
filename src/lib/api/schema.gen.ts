@@ -2151,7 +2151,7 @@ export interface components {
       reasonMeaning: string
       /** @description The screening provider's id for its check. Null when the provider could not check the movement. */
       providerReference: string | null
-      /** @description What the house rules and the provider found, as plain JSON. The provider finding is under `provider`. */
+      /** @description What the house rules and the provider found, through an allow list of codes and plain facts: `rule` and `limit`, and under `provider` its `outcome`, `error`, `matched`, `listedAs`, `score` and `hits`. Never what the provider said in its own words, or the text of a failed call. */
       details: {
         [key: string]: unknown
       }

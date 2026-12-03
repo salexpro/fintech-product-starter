@@ -877,6 +877,57 @@ describe('GET /api/ops/v1/holds/{holdId}', () => {
     })
   })
 
+  it("sends the details through an allow list, never a provider's words or a failed call's text", async () => {
+    const reviewer = await person(['ops_reviewer'])
+    const hold = await openTestHold(t)
+    await t.db
+      .update(screeningHolds)
+      .set({
+        details: {
+          rule: 'review_limit',
+          limit: '10000.00',
+          internal: 'kept back',
+          provider: {
+            matched: 'counterparty',
+            listedAs: 'Demo watch list, entry C',
+            score: 87,
+            hits: [{ list: 'Demo watch list', score: '0.91', note: 'hidden' }],
+            error: 'PROVIDER_INVALID_REQUEST',
+            outcome: 'clear',
+            // What the provider said, and the text of a failed call
+            providerReason:
+              'Upstream said: account 9900004321 belongs to J. Doe',
+            message: 'Upstream said: account 9900004321 is closed',
+            raw: { body: 'anything' },
+          },
+        },
+      })
+      .where(eq(screeningHolds.id, hold.id))
+
+    const response = await call('getHold', {
+      cookie: reviewer.cookie,
+      params: { holdId: hold.id },
+    })
+    expect(response.status).toBe(200)
+    const body = (await response.json()) as { details: unknown }
+    expect(body.details).toEqual({
+      rule: 'review_limit',
+      limit: '10000.00',
+      provider: {
+        matched: 'counterparty',
+        listedAs: 'Demo watch list, entry C',
+        score: 87,
+        hits: [{ list: 'Demo watch list', score: '0.91' }],
+        error: 'PROVIDER_INVALID_REQUEST',
+        outcome: 'clear',
+      },
+    })
+    const text = JSON.stringify(body)
+    expect(text).not.toContain('9900004321')
+    expect(text).not.toContain('kept back')
+    expect(text).not.toContain('hidden')
+  })
+
   it('sends the audit trail only to the roles that read the audit log', async () => {
     const hold = await openTestHold(t)
     const trailOf = async (roles: Role[]) => {
