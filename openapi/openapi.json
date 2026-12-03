@@ -6211,7 +6211,7 @@
             }
           },
           "502": {
-            "description": "`ORDER_BROKER_REFUSED`: The broker refused the cancel, and asking again will not help. Nothing was changed here.",
+            "description": "`ORDER_BROKER_REFUSED`: The broker refused the cancel, and asking again will not help. Nothing was changed here. When the broker took the cancel and refused only the read of the order after it, the detail says the cancel was sent.",
             "content": {
               "application/problem+json": {
                 "schema": {
@@ -6221,7 +6221,7 @@
             }
           },
           "503": {
-            "description": "`STEP_UP_UNAVAILABLE`: The grant could not be checked. Nothing was changed.\n\n`ORDER_BROKER_UNAVAILABLE`: The broker did not answer. Nothing was changed here, and sending the request again is safe.\n\n`DATABASE_NOT_CONFIGURED`: This deployment has no database yet.\n\n`SERVICE_UNAVAILABLE`: The database cannot be reached.\n\n`AUTH_NOT_CONFIGURED`: The selected auth provider is not wired.",
+            "description": "`STEP_UP_UNAVAILABLE`: The grant could not be checked. Nothing was changed.\n\n`ORDER_BROKER_UNAVAILABLE`: The broker did not answer. Nothing was changed here, and sending the request again is safe. When the broker took the cancel and only the read of the order after it failed, the detail says the cancel was sent: sending again sends the same cancel under the same key and reads its answer.\n\n`DATABASE_NOT_CONFIGURED`: This deployment has no database yet.\n\n`SERVICE_UNAVAILABLE`: The database cannot be reached.\n\n`AUTH_NOT_CONFIGURED`: The selected auth provider is not wired.",
             "content": {
               "application/problem+json": {
                 "schema": {

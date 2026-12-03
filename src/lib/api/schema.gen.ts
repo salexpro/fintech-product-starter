@@ -8091,7 +8091,7 @@ export interface operations {
           'application/problem+json': components['schemas']['Problem']
         }
       }
-      /** @description `ORDER_BROKER_REFUSED`: The broker refused the cancel, and asking again will not help. Nothing was changed here. */
+      /** @description `ORDER_BROKER_REFUSED`: The broker refused the cancel, and asking again will not help. Nothing was changed here. When the broker took the cancel and refused only the read of the order after it, the detail says the cancel was sent. */
       502: {
         headers: {
           [name: string]: unknown
@@ -8103,7 +8103,7 @@ export interface operations {
       /**
        * @description `STEP_UP_UNAVAILABLE`: The grant could not be checked. Nothing was changed.
        *
-       *     `ORDER_BROKER_UNAVAILABLE`: The broker did not answer. Nothing was changed here, and sending the request again is safe.
+       *     `ORDER_BROKER_UNAVAILABLE`: The broker did not answer. Nothing was changed here, and sending the request again is safe. When the broker took the cancel and only the read of the order after it failed, the detail says the cancel was sent: sending again sends the same cancel under the same key and reads its answer.
        *
        *     `DATABASE_NOT_CONFIGURED`: This deployment has no database yet.
        *

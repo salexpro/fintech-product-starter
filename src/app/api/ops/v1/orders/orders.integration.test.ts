@@ -996,6 +996,46 @@ describe('POST /api/ops/v1/orders/{orderId}/cancel-at-broker', () => {
     vi.restoreAllMocks()
   })
 
+  it.each([
+    [true, 503, 'ORDER_BROKER_UNAVAILABLE'],
+    [false, 502, 'ORDER_BROKER_REFUSED'],
+  ] as const)(
+    'says the cancel was sent when only reading the order back fails (retryable: %s)',
+    async (retryable, status, code) => {
+      vi.spyOn(console, 'error').mockImplementation(() => {})
+      const admin = await verifiedAdmin()
+      const order = await stuckOrder()
+      const broker = answeringBroker({ cancel: 'accepted', get: 'accepted' })
+      brokerProvider.override({
+        ...broker,
+        getOrder: async () => {
+          throw new ProviderError({
+            code: retryable
+              ? PROVIDER_ERROR_CODES.timeout
+              : PROVIDER_ERROR_CODES.invalid_request,
+            retryable,
+            provider: 'broker',
+          })
+        },
+      })
+
+      const response = await cancel(admin, order)
+
+      expect(response.status).toBe(status)
+      const problem = await problemOf(response)
+      expect(problem.code).toBe(code)
+      expect(problem.detail).toBe(
+        'The broker took the cancel, and reading the order back failed. Send it again: the same cancel goes under the same key, and its answer is read.'
+      )
+      expect(broker.asked.cancel).toBe(1)
+      expect(await findOrder(order.id)).toMatchObject({
+        state: 'submitted',
+        version: order.version,
+      })
+      vi.restoreAllMocks()
+    }
+  )
+
   it('needs a note from the list', async () => {
     const admin = await verifiedAdmin()
     const order = await stuckOrder()
