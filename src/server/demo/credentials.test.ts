@@ -2,6 +2,7 @@ import { ESLint } from 'eslint'
 import { existsSync, readdirSync, readFileSync, statSync } from 'node:fs'
 import { dirname, join, relative, resolve, sep } from 'node:path'
 import { fileURLToPath } from 'node:url'
+import ts from 'typescript'
 import { describe, expect, it } from 'vitest'
 
 import { PERSONAS } from '~domain/demo/personas'
@@ -19,7 +20,7 @@ import { PERSONA_PASSWORD, personaTotpSecret } from './credentials'
 //   3. No module that runs in the browser reaches src/server at all:
 //      not a 'use client' file, not src/lib, and not anything either
 //      of them imports. ESLint cannot see that, so this test walks the
-//      imports.
+//      imports, read with the TypeScript parser.
 
 const repo = fileURLToPath(new URL('../../..', import.meta.url))
 const src = join(repo, 'src')
@@ -35,28 +36,64 @@ function sourceFiles(dir: string): string[] {
   })
 }
 
-const withoutComments = (code: string) =>
-  code.replace(/\/\*[\s\S]*?\*\//g, '').replace(/^\s*\/\/.*$/gm, '')
+/** A file's syntax tree, read the way the compiler reads it. */
+const parse = (source: string) =>
+  ts.createSourceFile(
+    'source.tsx',
+    source,
+    ts.ScriptTarget.Latest,
+    true,
+    ts.ScriptKind.TSX
+  )
 
 /**
- * What a file loads when it runs. `import type` and `export type` are
- * left out: the compiler removes them, so they load nothing.
+ * What a file loads when it runs: imports, re-exports, `import x =
+ * require()`, `import()` and `require()`. Type-only imports and
+ * re-exports are left out: the compiler removes them, so they load
+ * nothing. An import whose names are each marked `type` is kept, since
+ * the module may still be loaded for its side effects.
  */
-function importsOf(file: string): string[] {
-  const code = withoutComments(readFileSync(file, 'utf8')).replace(
-    /\b(?:import|export)\s+type\s[^;]*?\bfrom\s*['"][^'"]+['"]/g,
-    ''
-  )
-  const patterns = [
-    /\bfrom\s*['"]([^'"]+)['"]/g,
-    /\bimport\s*['"]([^'"]+)['"]/g,
-    /\bimport\s*\(\s*['"]([^'"]+)['"]\s*\)/g,
-    /\brequire\s*\(\s*['"]([^'"]+)['"]\s*\)/g,
-  ]
-  return patterns.flatMap((pattern) =>
-    [...code.matchAll(pattern)].map((match) => match[1])
-  )
+function importsOfSource(source: string): string[] {
+  const found: string[] = []
+  const visit = (node: ts.Node) => {
+    if (ts.isImportDeclaration(node)) {
+      const typeOnly =
+        node.importClause?.phaseModifier === ts.SyntaxKind.TypeKeyword
+      if (!typeOnly && ts.isStringLiteral(node.moduleSpecifier)) {
+        found.push(node.moduleSpecifier.text)
+      }
+    } else if (ts.isExportDeclaration(node)) {
+      if (
+        !node.isTypeOnly &&
+        node.moduleSpecifier &&
+        ts.isStringLiteral(node.moduleSpecifier)
+      ) {
+        found.push(node.moduleSpecifier.text)
+      }
+    } else if (ts.isImportEqualsDeclaration(node)) {
+      if (
+        !node.isTypeOnly &&
+        ts.isExternalModuleReference(node.moduleReference) &&
+        ts.isStringLiteral(node.moduleReference.expression)
+      ) {
+        found.push(node.moduleReference.expression.text)
+      }
+    } else if (ts.isCallExpression(node)) {
+      const [argument] = node.arguments
+      const loads =
+        node.expression.kind === ts.SyntaxKind.ImportKeyword ||
+        (ts.isIdentifier(node.expression) && node.expression.text === 'require')
+      if (loads && argument && ts.isStringLiteralLike(argument)) {
+        found.push(argument.text)
+      }
+    }
+    ts.forEachChild(node, visit)
+  }
+  visit(parse(source))
+  return found
 }
+
+const importsOf = (file: string) => importsOfSource(readFileSync(file, 'utf8'))
 
 /** The source file an import leads to, or null for a package or asset. */
 function resolveImport(file: string, specifier: string): string | null {
@@ -85,8 +122,22 @@ function resolveImport(file: string, specifier: string): string | null {
   return null
 }
 
+/** Whether a file starts with the 'use client' directive. */
+function isClientSource(source: string): boolean {
+  for (const statement of parse(source).statements) {
+    if (
+      !ts.isExpressionStatement(statement) ||
+      !ts.isStringLiteral(statement.expression)
+    ) {
+      return false
+    }
+    if (statement.expression.text === 'use client') return true
+  }
+  return false
+}
+
 const isClientComponent = (file: string) =>
-  /^\s*['"]use client['"]/.test(withoutComments(readFileSync(file, 'utf8')))
+  isClientSource(readFileSync(file, 'utf8'))
 
 /** Every file reachable from `entries`, each with the chain that led there. */
 function reachable(entries: readonly string[]): Map<string, string[]> {
@@ -107,6 +158,102 @@ function reachable(entries: readonly string[]): Map<string, string[]> {
 
 const show = (file: string) => relative(repo, file).split(sep).join('/')
 
+describe('the import reader this file walks with', () => {
+  it('reads an import that follows a type alias', () => {
+    expect(
+      importsOfSource(
+        [
+          "import type { Role } from './roles'",
+          'export type Shape = { role: Role }',
+          "import { leak } from './after-alias'",
+          'type Local = Shape',
+          "import { more } from './after-local-alias'",
+          'export const shape: Local = { role: leak ?? more }',
+        ].join('\n')
+      )
+    ).toEqual(['./after-alias', './after-local-alias'])
+  })
+
+  it('reads an import after a type-only import with no semicolons', () => {
+    expect(
+      importsOfSource(
+        [
+          "import type { A } from './types-only'",
+          "export type { B } from './types-too'",
+          "import { c } from './runs'",
+        ].join('\n')
+      )
+    ).toEqual(['./runs'])
+  })
+
+  it('reads re-exports, a bare import, a dynamic import and a require', () => {
+    expect(
+      importsOfSource(
+        [
+          "import './side-effect'",
+          "export { one } from './re-export'",
+          "export * from './everything'",
+          "export * as all from './namespace'",
+          "const lazy = () => import('./lazy')",
+          "const old = require('./required')",
+          'export { lazy, old }',
+        ].join('\n')
+      ).sort()
+    ).toEqual(
+      [
+        './everything',
+        './lazy',
+        './namespace',
+        './re-export',
+        './required',
+        './side-effect',
+      ].sort()
+    )
+  })
+
+  it('counts an import whose names are all marked as types, which may still load the module', () => {
+    expect(importsOfSource("import { type A } from './inline-type'")).toEqual([
+      './inline-type',
+    ])
+  })
+
+  it('is not fooled by comment markers inside strings', () => {
+    expect(
+      importsOfSource(
+        [
+          "const glob = 'src/*'",
+          "import { hidden } from './between-markers'",
+          "const end = '*/'",
+          "const url = 'https://example.org/x'",
+          "import { after } from './after-url'",
+          'export { glob, hidden, end, url, after }',
+        ].join('\n')
+      )
+    ).toEqual(['./between-markers', './after-url'])
+  })
+
+  it('skips imports written in comments', () => {
+    expect(
+      importsOfSource(
+        [
+          "// import { a } from './line-comment'",
+          "/* import { b } from './block-comment' */",
+          "import { c } from './real'",
+        ].join('\n')
+      )
+    ).toEqual(['./real'])
+  })
+
+  it("finds 'use client' at the top, after comments, and nowhere else", () => {
+    expect(isClientSource("'use client'\nexport const a = 1")).toBe(true)
+    expect(isClientSource('// A note\n"use client"\nexport const a = 1')).toBe(
+      true
+    )
+    expect(isClientSource("export const a = 'use client'")).toBe(false)
+    expect(isClientSource("import a from './a'\n'use client'")).toBe(false)
+  })
+})
+
 describe('the persona credentials', () => {
   it('are plainly not real', () => {
     expect(PERSONA_PASSWORD).toMatch(/^demo-/)
@@ -122,6 +269,34 @@ describe('the persona credentials', () => {
     )
     expect(personas).not.toContain(PERSONA_PASSWORD)
     expect(personas).not.toContain('demo-authenticator-')
+  })
+
+  it('appear in nothing generated for clients: the API document and the typed client', () => {
+    const generated = [
+      join(repo, 'openapi', 'openapi.json'),
+      ...readdirSync(join(src, 'lib', 'api'))
+        .filter((name) => name.endsWith('.gen.ts'))
+        .map((name) => join(src, 'lib', 'api', name)),
+    ]
+    expect(generated.map(show)).toEqual(
+      expect.arrayContaining([
+        'openapi/openapi.json',
+        'src/lib/api/schema.gen.ts',
+        'src/lib/api/operations.gen.ts',
+      ])
+    )
+    const secrets = [
+      PERSONA_PASSWORD,
+      ...PERSONAS.map((persona) => personaTotpSecret(persona)),
+    ]
+    for (const file of generated) {
+      const text = readFileSync(file, 'utf8')
+      for (const secret of secrets) {
+        expect(text.includes(secret), `${show(file)} holds a credential`).toBe(
+          false
+        )
+      }
+    }
   })
 
   it('carry the server-only marker, which fails a build that puts them in a client component', () => {

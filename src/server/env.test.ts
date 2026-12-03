@@ -16,6 +16,20 @@ import {
   type ServerEnv,
 } from './env'
 
+/**
+ * The message `attempt` throws, to check what it leaves out. Fails the
+ * test when nothing is thrown, where `expect(attempt).not.toThrow(re)`
+ * would pass.
+ */
+function thrownMessage(attempt: () => unknown): string {
+  try {
+    attempt()
+  } catch (error) {
+    return error instanceof Error ? error.message : String(error)
+  }
+  throw new Error('Expected a throw, and nothing was thrown')
+}
+
 // Long enough to pass, and plainly not a real one
 const configured = 'test-only-test-only-test-only-test-only'
 
@@ -58,7 +72,7 @@ describe('parseServerEnv', () => {
   it('refuses a short auth secret without printing it', () => {
     const attempt = () => parseServerEnv({ AUTH_SECRET: 'hunter2hunter2' })
     expect(attempt).toThrow(/AUTH_SECRET: must be at least 32 characters/)
-    expect(attempt).not.toThrow(/hunter2/)
+    expect(thrownMessage(attempt)).not.toMatch(/hunter2/)
     expect(parseServerEnv({ AUTH_SECRET: configured }).AUTH_SECRET).toBe(
       configured
     )
@@ -85,7 +99,9 @@ describe('parseServerEnv', () => {
       expect(attempt).toThrow(
         /CRON_SECRET: must be at least 16 characters, with no spaces/
       )
-      expect(attempt).not.toThrow(/hunter2|sixteen|line-break|leading/)
+      expect(thrownMessage(attempt)).not.toMatch(
+        /hunter2|sixteen|line-break|leading/
+      )
     }
   })
 
@@ -144,7 +160,7 @@ describe('parseServerEnv', () => {
     for (const url of ['mysql://app:s3cret@db/app', 'db.internal:5432']) {
       const attempt = () => parseServerEnv({ DATABASE_URL: url })
       expect(attempt).toThrow(/DATABASE_URL: must be a postgres/)
-      expect(attempt).not.toThrow(/s3cret|db\.internal/)
+      expect(thrownMessage(attempt)).not.toMatch(/s3cret|db\.internal/)
     }
   })
 
@@ -273,7 +289,7 @@ describe('parseServerEnv', () => {
     const attempt = () => parseServerEnv({ ANALYTICS_ENABLED: 'sometimes' })
     expect(attempt).toThrow(EnvError)
     expect(attempt).toThrow(/ANALYTICS_ENABLED/)
-    expect(attempt).not.toThrow(/sometimes/)
+    expect(thrownMessage(attempt)).not.toMatch(/sometimes/)
   })
 })
 
@@ -303,7 +319,7 @@ describe('validateEnv', () => {
         DATABASE_URL: 'postgres://app:s3cret@db.internal:5432/app',
       })
     expect(attempt).toThrow(/DATABASE_URL is set but AUTH_SECRET is not/)
-    expect(attempt).not.toThrow(/s3cret/)
+    expect(thrownMessage(attempt)).not.toMatch(/s3cret/)
   })
 
   it('accepts a database and an auth secret in production', () => {
@@ -330,7 +346,7 @@ describe('validateEnv', () => {
     const attempt = () =>
       validateEnv({ NODE_ENV: 'production', AUTH_SECRET: LOCAL_AUTH_SECRET })
     expect(attempt).toThrow(/AUTH_SECRET is the public development value/)
-    expect(attempt).not.toThrow(new RegExp(LOCAL_AUTH_SECRET))
+    expect(thrownMessage(attempt)).not.toMatch(new RegExp(LOCAL_AUTH_SECRET))
   })
 
   it('refuses a pool of one where there is a database, and says why', () => {
@@ -376,7 +392,7 @@ describe('validateEnv', () => {
       const attempt = () =>
         validateEnv({ NODE_ENV: 'production', DATABASE_URL: url })
       expect(attempt).toThrow(/DATABASE_URL still looks like a placeholder/)
-      expect(attempt).not.toThrow(/changeme|password|xxx/)
+      expect(thrownMessage(attempt)).not.toMatch(/changeme|password|xxx/)
     }
   })
 
@@ -388,7 +404,7 @@ describe('validateEnv', () => {
       })
     expect(attempt).toThrow(EnvError)
     expect(attempt).toThrow(/NEXT_PUBLIC_SITE_URL/)
-    expect(attempt).not.toThrow(/xxx/)
+    expect(thrownMessage(attempt)).not.toMatch(/xxx/)
   })
 
   it('allows placeholders outside production', () => {
@@ -500,7 +516,9 @@ describe('validateEnv in demo mode', () => {
       'Refusing to start in demo mode: AUTH_PROVIDER is not better-auth. Set it to better-auth: the demo signs people in through it. AUTH_SIGN_UP_ENABLED is on. Turn it off: visitors use the demo people. DATABASE_URL is not set. Set it to the database of the demo. CRON_SECRET is not set. Set one: background work and the nightly reset need it.'
     )
     const withValues = () => validateEnv({ ...demo, AUTH_PROVIDER: 'auth0' })
-    expect(withValues).not.toThrow(/s3cret|db\.internal|cron-secret|auth0/)
+    expect(thrownMessage(withValues)).not.toMatch(
+      /s3cret|db\.internal|cron-secret|auth0/
+    )
   })
 
   it('lets each of those settings be with demo mode off', () => {
