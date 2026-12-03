@@ -1,6 +1,7 @@
 import 'server-only'
 
 import { lte, sql } from 'drizzle-orm'
+import { isIP } from 'node:net'
 
 import type { Executor } from '~server/db/client'
 import { rateLimitBuckets } from '~server/db/schema'
@@ -89,4 +90,53 @@ export async function purgeRateLimitBuckets(
 export function clientAddress(headers: Headers): string {
   const forwarded = headers.get('x-forwarded-for')?.split(',')[0]?.trim()
   return forwarded || headers.get('x-real-ip')?.trim() || 'unknown'
+}
+
+/** The bucket every request whose address cannot be read shares. */
+export const UNKNOWN_ADDRESS = 'unknown'
+
+/** The first four groups of an IPv6 address, written out in full. */
+function ipv6Prefix64(address: string): string {
+  const [head, tail] = address.split('::')
+  const groups = (part: string | undefined) =>
+    part ? part.split(':').filter((group) => group !== '') : []
+  const left = groups(head)
+  const right = tail === undefined ? [] : groups(tail)
+  const full = [
+    ...left,
+    ...Array<string>(Math.max(0, 8 - left.length - right.length)).fill('0'),
+    ...right,
+  ]
+  const prefix = full
+    .slice(0, 4)
+    .map((group) => Number.parseInt(group, 16).toString(16))
+  return `${prefix.join(':')}::/64`
+}
+
+/**
+ * The address a budget per address counts against.
+ *
+ * Vercel documents `x-forwarded-for` as the public address of the
+ * client, and overwrites whatever a client sent in it, to prevent
+ * spoofing; `x-real-ip` is the same value. So this trusts what
+ * clientAddress reads. Off that platform it is only as good as the
+ * proxy in front.
+ *
+ * An IPv6 address counts by its first 64 bits, the block one home or
+ * one device is usually given, so that moving to another address in
+ * the same block does not start a new count. Anything that is not an
+ * address, and no header at all, falls in one shared bucket.
+ */
+export function clientAddressKey(headers: Headers): string {
+  const address = clientAddress(headers).replace(/%.*$/, '').toLowerCase()
+  const mapped = /^::ffff:(\d+\.\d+\.\d+\.\d+)$/.exec(address)
+  if (mapped && isIP(mapped[1]) === 4) return mapped[1]
+  switch (isIP(address)) {
+    case 4:
+      return address
+    case 6:
+      return ipv6Prefix64(address)
+    default:
+      return UNKNOWN_ADDRESS
+  }
 }

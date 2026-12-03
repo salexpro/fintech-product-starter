@@ -1440,6 +1440,13 @@ export interface components {
         | 'OUTBOX_EVENT_NOT_DEAD'
         | 'OUTBOX_EVENT_NOT_HANDLED'
         | 'OUTBOX_SWITCH_UNKNOWN'
+        | 'DEMO_DEPOSIT_TOO_LARGE'
+        | 'DEMO_WITHDRAWAL_TOO_LARGE'
+        | 'DEMO_ORDER_TOO_LARGE'
+        | 'DEMO_CONVERSION_TOO_LARGE'
+        | 'DEMO_LABEL_NOT_OFFERED'
+        | 'DEMO_ADDRESS_RATE_LIMITED'
+        | 'DEMO_USER_RATE_LIMITED'
       /** @description What went wrong, for a person to read. */
       detail?: string
       requestId?: string
@@ -3409,7 +3416,13 @@ export interface operations {
           'application/problem+json': components['schemas']['Problem']
         }
       }
-      /** @description `RATE_LIMITED`: Too many requests. `Retry-After` says when to try again. */
+      /**
+       * @description `RATE_LIMITED`: Too many requests. `Retry-After` says when to try again.
+       *
+       *     `DEMO_ADDRESS_RATE_LIMITED`: Demo mode only: this address has used the write budget of its window. `Retry-After` says when to try again.
+       *
+       *     `DEMO_USER_RATE_LIMITED`: Demo mode only: this person has used the write budget of its window. `Retry-After` says when to try again.
+       */
       429: {
         headers: {
           [name: string]: unknown
@@ -3625,7 +3638,13 @@ export interface operations {
           'application/problem+json': components['schemas']['Problem']
         }
       }
-      /** @description `RATE_LIMITED`: Too many requests. `Retry-After` says when to try again. */
+      /**
+       * @description `RATE_LIMITED`: Too many requests. `Retry-After` says when to try again.
+       *
+       *     `DEMO_ADDRESS_RATE_LIMITED`: Demo mode only: this address has used the write budget of its window. `Retry-After` says when to try again.
+       *
+       *     `DEMO_USER_RATE_LIMITED`: Demo mode only: this person has used the write budget of its window. `Retry-After` says when to try again.
+       */
       429: {
         headers: {
           [name: string]: unknown
@@ -3912,7 +3931,13 @@ export interface operations {
           'application/problem+json': components['schemas']['Problem']
         }
       }
-      /** @description `RATE_LIMITED`: Too many requests. `Retry-After` says when to try again. */
+      /**
+       * @description `RATE_LIMITED`: Too many requests. `Retry-After` says when to try again.
+       *
+       *     `DEMO_ADDRESS_RATE_LIMITED`: Demo mode only: this address has used the write budget of its window. `Retry-After` says when to try again.
+       *
+       *     `DEMO_USER_RATE_LIMITED`: Demo mode only: this person has used the write budget of its window. `Retry-After` says when to try again.
+       */
       429: {
         headers: {
           [name: string]: unknown
@@ -4061,7 +4086,13 @@ export interface operations {
           'application/problem+json': components['schemas']['Problem']
         }
       }
-      /** @description `RATE_LIMITED`: Too many requests. `Retry-After` says when to try again. */
+      /**
+       * @description `RATE_LIMITED`: Too many requests. `Retry-After` says when to try again.
+       *
+       *     `DEMO_ADDRESS_RATE_LIMITED`: Demo mode only: this address has used the write budget of its window. `Retry-After` says when to try again.
+       *
+       *     `DEMO_USER_RATE_LIMITED`: Demo mode only: this person has used the write budget of its window. `Retry-After` says when to try again.
+       */
       429: {
         headers: {
           [name: string]: unknown
@@ -4220,7 +4251,13 @@ export interface operations {
           'application/problem+json': components['schemas']['Problem']
         }
       }
-      /** @description `RATE_LIMITED`: Too many requests. `Retry-After` says when to try again. */
+      /**
+       * @description `RATE_LIMITED`: Too many requests. `Retry-After` says when to try again.
+       *
+       *     `DEMO_ADDRESS_RATE_LIMITED`: Demo mode only: this address has used the write budget of its window. `Retry-After` says when to try again.
+       *
+       *     `DEMO_USER_RATE_LIMITED`: Demo mode only: this person has used the write budget of its window. `Retry-After` says when to try again.
+       */
       429: {
         headers: {
           [name: string]: unknown
@@ -4606,7 +4643,11 @@ export interface operations {
           'application/problem+json': components['schemas']['Problem']
         }
       }
-      /** @description `VALIDATION_FAILED`: A field is missing or wrong. `errors` says which. */
+      /**
+       * @description `VALIDATION_FAILED`: A field is missing or wrong. `errors` says which.
+       *
+       *     `DEMO_ORDER_TOO_LARGE`: Demo mode only: a field goes past what the demo allows. `errors` says which.
+       */
       422: {
         headers: {
           [name: string]: unknown
@@ -4615,7 +4656,13 @@ export interface operations {
           'application/problem+json': components['schemas']['Problem']
         }
       }
-      /** @description `RATE_LIMITED`: Too many requests. `Retry-After` says when to try again. */
+      /**
+       * @description `RATE_LIMITED`: Too many requests. `Retry-After` says when to try again.
+       *
+       *     `DEMO_ADDRESS_RATE_LIMITED`: Demo mode only: this address has used the write budget of its window. `Retry-After` says when to try again.
+       *
+       *     `DEMO_USER_RATE_LIMITED`: Demo mode only: this person has used the write budget of its window. `Retry-After` says when to try again.
+       */
       429: {
         headers: {
           [name: string]: unknown
@@ -4840,7 +4887,13 @@ export interface operations {
           'application/problem+json': components['schemas']['Problem']
         }
       }
-      /** @description `RATE_LIMITED`: Too many requests. `Retry-After` says when to try again. */
+      /**
+       * @description `RATE_LIMITED`: Too many requests. `Retry-After` says when to try again.
+       *
+       *     `DEMO_ADDRESS_RATE_LIMITED`: Demo mode only: this address has used the write budget of its window. `Retry-After` says when to try again.
+       *
+       *     `DEMO_USER_RATE_LIMITED`: Demo mode only: this person has used the write budget of its window. `Retry-After` says when to try again.
+       */
       429: {
         headers: {
           [name: string]: unknown
@@ -5078,7 +5131,11 @@ export interface operations {
           'application/problem+json': components['schemas']['Problem']
         }
       }
-      /** @description `VALIDATION_FAILED`: A field is missing or wrong. `errors` says which. */
+      /**
+       * @description `VALIDATION_FAILED`: A field is missing or wrong. `errors` says which.
+       *
+       *     `DEMO_CONVERSION_TOO_LARGE`: Demo mode only: a field goes past what the demo allows. `errors` says which.
+       */
       422: {
         headers: {
           [name: string]: unknown
@@ -5087,7 +5144,13 @@ export interface operations {
           'application/problem+json': components['schemas']['Problem']
         }
       }
-      /** @description `RATE_LIMITED`: Too many requests. `Retry-After` says when to try again. */
+      /**
+       * @description `RATE_LIMITED`: Too many requests. `Retry-After` says when to try again.
+       *
+       *     `DEMO_ADDRESS_RATE_LIMITED`: Demo mode only: this address has used the write budget of its window. `Retry-After` says when to try again.
+       *
+       *     `DEMO_USER_RATE_LIMITED`: Demo mode only: this person has used the write budget of its window. `Retry-After` says when to try again.
+       */
       429: {
         headers: {
           [name: string]: unknown
@@ -5397,7 +5460,11 @@ export interface operations {
           'application/problem+json': components['schemas']['Problem']
         }
       }
-      /** @description `VALIDATION_FAILED`: A field is missing or wrong. `errors` says which. */
+      /**
+       * @description `VALIDATION_FAILED`: A field is missing or wrong. `errors` says which.
+       *
+       *     `DEMO_DEPOSIT_TOO_LARGE`: Demo mode only: a field goes past what the demo allows. `errors` says which.
+       */
       422: {
         headers: {
           [name: string]: unknown
@@ -5406,7 +5473,13 @@ export interface operations {
           'application/problem+json': components['schemas']['Problem']
         }
       }
-      /** @description `RATE_LIMITED`: Too many requests. `Retry-After` says when to try again. */
+      /**
+       * @description `RATE_LIMITED`: Too many requests. `Retry-After` says when to try again.
+       *
+       *     `DEMO_ADDRESS_RATE_LIMITED`: Demo mode only: this address has used the write budget of its window. `Retry-After` says when to try again.
+       *
+       *     `DEMO_USER_RATE_LIMITED`: Demo mode only: this person has used the write budget of its window. `Retry-After` says when to try again.
+       */
       429: {
         headers: {
           [name: string]: unknown
@@ -5567,7 +5640,11 @@ export interface operations {
           'application/problem+json': components['schemas']['Problem']
         }
       }
-      /** @description `VALIDATION_FAILED`: A field is missing or wrong. `errors` says which. */
+      /**
+       * @description `VALIDATION_FAILED`: A field is missing or wrong. `errors` says which.
+       *
+       *     `DEMO_WITHDRAWAL_TOO_LARGE`: Demo mode only: a field goes past what the demo allows. `errors` says which.
+       */
       422: {
         headers: {
           [name: string]: unknown
@@ -5576,7 +5653,13 @@ export interface operations {
           'application/problem+json': components['schemas']['Problem']
         }
       }
-      /** @description `RATE_LIMITED`: Too many requests. `Retry-After` says when to try again. */
+      /**
+       * @description `RATE_LIMITED`: Too many requests. `Retry-After` says when to try again.
+       *
+       *     `DEMO_ADDRESS_RATE_LIMITED`: Demo mode only: this address has used the write budget of its window. `Retry-After` says when to try again.
+       *
+       *     `DEMO_USER_RATE_LIMITED`: Demo mode only: this person has used the write budget of its window. `Retry-After` says when to try again.
+       */
       429: {
         headers: {
           [name: string]: unknown
@@ -5985,7 +6068,11 @@ export interface operations {
           'application/problem+json': components['schemas']['Problem']
         }
       }
-      /** @description `VALIDATION_FAILED`: A field is missing or wrong. `errors` says which. */
+      /**
+       * @description `VALIDATION_FAILED`: A field is missing or wrong. `errors` says which.
+       *
+       *     `DEMO_LABEL_NOT_OFFERED`: Demo mode only: a field goes past what the demo allows. `errors` says which.
+       */
       422: {
         headers: {
           [name: string]: unknown
@@ -5994,7 +6081,13 @@ export interface operations {
           'application/problem+json': components['schemas']['Problem']
         }
       }
-      /** @description `RATE_LIMITED`: Too many requests. `Retry-After` says when to try again. */
+      /**
+       * @description `RATE_LIMITED`: Too many requests. `Retry-After` says when to try again.
+       *
+       *     `DEMO_ADDRESS_RATE_LIMITED`: Demo mode only: this address has used the write budget of its window. `Retry-After` says when to try again.
+       *
+       *     `DEMO_USER_RATE_LIMITED`: Demo mode only: this person has used the write budget of its window. `Retry-After` says when to try again.
+       */
       429: {
         headers: {
           [name: string]: unknown
@@ -6122,7 +6215,13 @@ export interface operations {
           'application/problem+json': components['schemas']['Problem']
         }
       }
-      /** @description `RATE_LIMITED`: Too many requests. `Retry-After` says when to try again. */
+      /**
+       * @description `RATE_LIMITED`: Too many requests. `Retry-After` says when to try again.
+       *
+       *     `DEMO_ADDRESS_RATE_LIMITED`: Demo mode only: this address has used the write budget of its window. `Retry-After` says when to try again.
+       *
+       *     `DEMO_USER_RATE_LIMITED`: Demo mode only: this person has used the write budget of its window. `Retry-After` says when to try again.
+       */
       429: {
         headers: {
           [name: string]: unknown
@@ -6435,7 +6534,13 @@ export interface operations {
           'application/problem+json': components['schemas']['Problem']
         }
       }
-      /** @description `RATE_LIMITED`: Too many requests. `Retry-After` says when to try again. */
+      /**
+       * @description `RATE_LIMITED`: Too many requests. `Retry-After` says when to try again.
+       *
+       *     `DEMO_ADDRESS_RATE_LIMITED`: Demo mode only: this address has used the write budget of its window. `Retry-After` says when to try again.
+       *
+       *     `DEMO_USER_RATE_LIMITED`: Demo mode only: this person has used the write budget of its window. `Retry-After` says when to try again.
+       */
       429: {
         headers: {
           [name: string]: unknown
@@ -6806,7 +6911,13 @@ export interface operations {
           'application/problem+json': components['schemas']['Problem']
         }
       }
-      /** @description `RATE_LIMITED`: Too many requests. `Retry-After` says when to try again. */
+      /**
+       * @description `RATE_LIMITED`: Too many requests. `Retry-After` says when to try again.
+       *
+       *     `DEMO_ADDRESS_RATE_LIMITED`: Demo mode only: this address has used the write budget of its window. `Retry-After` says when to try again.
+       *
+       *     `DEMO_USER_RATE_LIMITED`: Demo mode only: this person has used the write budget of its window. `Retry-After` says when to try again.
+       */
       429: {
         headers: {
           [name: string]: unknown
@@ -7167,7 +7278,13 @@ export interface operations {
           'application/problem+json': components['schemas']['Problem']
         }
       }
-      /** @description `RATE_LIMITED`: Too many requests. `Retry-After` says when to try again. */
+      /**
+       * @description `RATE_LIMITED`: Too many requests. `Retry-After` says when to try again.
+       *
+       *     `DEMO_ADDRESS_RATE_LIMITED`: Demo mode only: this address has used the write budget of its window. `Retry-After` says when to try again.
+       *
+       *     `DEMO_USER_RATE_LIMITED`: Demo mode only: this person has used the write budget of its window. `Retry-After` says when to try again.
+       */
       429: {
         headers: {
           [name: string]: unknown
@@ -7330,7 +7447,13 @@ export interface operations {
           'application/problem+json': components['schemas']['Problem']
         }
       }
-      /** @description `RATE_LIMITED`: Too many requests. `Retry-After` says when to try again. */
+      /**
+       * @description `RATE_LIMITED`: Too many requests. `Retry-After` says when to try again.
+       *
+       *     `DEMO_ADDRESS_RATE_LIMITED`: Demo mode only: this address has used the write budget of its window. `Retry-After` says when to try again.
+       *
+       *     `DEMO_USER_RATE_LIMITED`: Demo mode only: this person has used the write budget of its window. `Retry-After` says when to try again.
+       */
       429: {
         headers: {
           [name: string]: unknown
@@ -7701,7 +7824,13 @@ export interface operations {
           'application/problem+json': components['schemas']['Problem']
         }
       }
-      /** @description `RATE_LIMITED`: Too many requests. `Retry-After` says when to try again. */
+      /**
+       * @description `RATE_LIMITED`: Too many requests. `Retry-After` says when to try again.
+       *
+       *     `DEMO_ADDRESS_RATE_LIMITED`: Demo mode only: this address has used the write budget of its window. `Retry-After` says when to try again.
+       *
+       *     `DEMO_USER_RATE_LIMITED`: Demo mode only: this person has used the write budget of its window. `Retry-After` says when to try again.
+       */
       429: {
         headers: {
           [name: string]: unknown
@@ -8075,7 +8204,13 @@ export interface operations {
           'application/problem+json': components['schemas']['Problem']
         }
       }
-      /** @description `RATE_LIMITED`: Too many requests. `Retry-After` says when to try again. */
+      /**
+       * @description `RATE_LIMITED`: Too many requests. `Retry-After` says when to try again.
+       *
+       *     `DEMO_ADDRESS_RATE_LIMITED`: Demo mode only: this address has used the write budget of its window. `Retry-After` says when to try again.
+       *
+       *     `DEMO_USER_RATE_LIMITED`: Demo mode only: this person has used the write budget of its window. `Retry-After` says when to try again.
+       */
       429: {
         headers: {
           [name: string]: unknown
@@ -8450,7 +8585,13 @@ export interface operations {
           'application/problem+json': components['schemas']['Problem']
         }
       }
-      /** @description `RATE_LIMITED`: Too many requests. `Retry-After` says when to try again. */
+      /**
+       * @description `RATE_LIMITED`: Too many requests. `Retry-After` says when to try again.
+       *
+       *     `DEMO_ADDRESS_RATE_LIMITED`: Demo mode only: this address has used the write budget of its window. `Retry-After` says when to try again.
+       *
+       *     `DEMO_USER_RATE_LIMITED`: Demo mode only: this person has used the write budget of its window. `Retry-After` says when to try again.
+       */
       429: {
         headers: {
           [name: string]: unknown
@@ -8888,7 +9029,13 @@ export interface operations {
           'application/problem+json': components['schemas']['Problem']
         }
       }
-      /** @description `RATE_LIMITED`: Too many requests. `Retry-After` says when to try again. */
+      /**
+       * @description `RATE_LIMITED`: Too many requests. `Retry-After` says when to try again.
+       *
+       *     `DEMO_ADDRESS_RATE_LIMITED`: Demo mode only: this address has used the write budget of its window. `Retry-After` says when to try again.
+       *
+       *     `DEMO_USER_RATE_LIMITED`: Demo mode only: this person has used the write budget of its window. `Retry-After` says when to try again.
+       */
       429: {
         headers: {
           [name: string]: unknown
@@ -9130,7 +9277,13 @@ export interface operations {
           'application/problem+json': components['schemas']['Problem']
         }
       }
-      /** @description `RATE_LIMITED`: Too many requests. `Retry-After` says when to try again. */
+      /**
+       * @description `RATE_LIMITED`: Too many requests. `Retry-After` says when to try again.
+       *
+       *     `DEMO_ADDRESS_RATE_LIMITED`: Demo mode only: this address has used the write budget of its window. `Retry-After` says when to try again.
+       *
+       *     `DEMO_USER_RATE_LIMITED`: Demo mode only: this person has used the write budget of its window. `Retry-After` says when to try again.
+       */
       429: {
         headers: {
           [name: string]: unknown

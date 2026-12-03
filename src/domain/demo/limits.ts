@@ -1,0 +1,166 @@
+import { SHARE_SCALE } from '../money/assets'
+import { formatDecimal } from '../money/decimal'
+import { formatMoney } from '../money/format'
+
+/**
+ * The limits the public demo adds on top of the product's own. They
+ * hold only in demo mode (src/server/demo/limits.ts asks demoMode()
+ * first), and a deployment with demo mode off never reads them.
+ *
+ * The demo is open to anyone. The caps keep every amount small enough
+ * that nobody takes the demo for something to load test, and large
+ * enough for the tour. The write budget keeps one visitor, or one
+ * script, from filling the shared demo people with records between two
+ * nightly resets. Each limit has a constant here, a sentence a person
+ * can read, and a problem code of its own.
+ */
+
+/** The largest deposit in the demo: five thousand dollars. */
+export const DEMO_MAX_DEPOSIT = 5_000_00n
+
+/** The largest withdrawal in the demo, in each asset: two thousand. */
+export const DEMO_MAX_WITHDRAWAL = {
+  USD: 2_000_00n,
+  ACUSD: 2_000_000000n,
+} as const
+
+/** The largest order in the demo: 25 shares, in share units. */
+export const DEMO_MAX_ORDER_QUANTITY = 25n * 10n ** BigInt(SHARE_SCALE)
+
+/** The largest conversion in the demo: two thousand dollars, in cents. */
+export const DEMO_MAX_CONVERSION = 2_000_00n
+
+/**
+ * The names a withdrawal address can have in the demo. Anywhere else a
+ * customer types the name. In the demo the people are shared by every
+ * visitor, so a name one visitor typed would be shown to the next one:
+ * the name is a choice from this list instead.
+ */
+export const DEMO_DESTINATION_LABELS = [
+  'My wallet',
+  'Savings wallet',
+  'Exchange account',
+  'Hardware wallet',
+  'A friend',
+] as const
+export type DemoDestinationLabel = (typeof DEMO_DESTINATION_LABELS)[number]
+
+/** A count of requests in a window, as the rate limits take it. */
+export interface DemoBudget {
+  /** Writes allowed in one window. */
+  limit: number
+  windowSeconds: number
+}
+
+/**
+ * How many writes the demo takes in ten minutes, counted on top of each
+ * route's own limit. Reads are never counted.
+ *
+ * Per address: one network, which may be one person or an office.
+ * Per person signed in: the demo people are shared by every visitor,
+ * so this is the most one demo person takes from everyone together,
+ * and is higher.
+ *
+ * The tour is about a dozen writes, so neither is in its way.
+ */
+export const DEMO_WRITE_BUDGET = {
+  perAddress: { limit: 40, windowSeconds: 600 },
+  perUser: { limit: 120, windowSeconds: 600 },
+} as const satisfies Record<string, DemoBudget>
+
+/** The codes the API answers with when a demo limit refuses a request. */
+export const DEMO_LIMIT_CODES = {
+  deposit_too_large: 'DEMO_DEPOSIT_TOO_LARGE',
+  withdrawal_too_large: 'DEMO_WITHDRAWAL_TOO_LARGE',
+  order_too_large: 'DEMO_ORDER_TOO_LARGE',
+  conversion_too_large: 'DEMO_CONVERSION_TOO_LARGE',
+  label_not_offered: 'DEMO_LABEL_NOT_OFFERED',
+  address_rate_limited: 'DEMO_ADDRESS_RATE_LIMITED',
+  user_rate_limited: 'DEMO_USER_RATE_LIMITED',
+} as const
+export type DemoLimitCode =
+  (typeof DEMO_LIMIT_CODES)[keyof typeof DEMO_LIMIT_CODES]
+
+/** A refusal for one field of a request. */
+export interface DemoFieldRefusal {
+  code: DemoLimitCode
+  /** The field of the request body it is about. */
+  field: string
+  /** A sentence for that field. */
+  message: string
+}
+
+export type DemoCheck = { ok: true } | ({ ok: false } & DemoFieldRefusal)
+
+const OK: DemoCheck = { ok: true }
+
+const refuse = (refusal: DemoFieldRefusal): DemoCheck => ({
+  ok: false,
+  ...refusal,
+})
+
+/** Whether a deposit of `amount` cents is within the demo's cap. */
+export function checkDemoDeposit(amount: bigint): DemoCheck {
+  if (amount <= DEMO_MAX_DEPOSIT) return OK
+  return refuse({
+    code: DEMO_LIMIT_CODES.deposit_too_large,
+    field: 'amount',
+    message: `In the demo, a deposit is at most ${formatMoney(DEMO_MAX_DEPOSIT, 'USD')}.`,
+  })
+}
+
+/** Whether a withdrawal of `amount` minor units is within the demo's cap. */
+export function checkDemoWithdrawal(
+  asset: keyof typeof DEMO_MAX_WITHDRAWAL,
+  amount: bigint
+): DemoCheck {
+  const max = DEMO_MAX_WITHDRAWAL[asset]
+  if (amount <= max) return OK
+  return refuse({
+    code: DEMO_LIMIT_CODES.withdrawal_too_large,
+    field: 'amount',
+    message: `In the demo, a withdrawal is at most ${formatMoney(max, asset)}.`,
+  })
+}
+
+/** Whether an order for `quantity` share units is within the demo's cap. */
+export function checkDemoOrder(quantity: bigint): DemoCheck {
+  if (quantity <= DEMO_MAX_ORDER_QUANTITY) return OK
+  const shares = formatDecimal(DEMO_MAX_ORDER_QUANTITY, SHARE_SCALE).replace(
+    /\.?0+$/,
+    ''
+  )
+  return refuse({
+    code: DEMO_LIMIT_CODES.order_too_large,
+    field: 'quantity',
+    message: `In the demo, an order is at most ${shares} shares.`,
+  })
+}
+
+/** Whether a conversion of `cents` is within the demo's cap. */
+export function checkDemoConversion(cents: bigint): DemoCheck {
+  if (cents <= DEMO_MAX_CONVERSION) return OK
+  return refuse({
+    code: DEMO_LIMIT_CODES.conversion_too_large,
+    field: 'amount',
+    message: `In the demo, a conversion is at most ${formatMoney(DEMO_MAX_CONVERSION, 'USD')}.`,
+  })
+}
+
+/** Whether a name for a withdrawal address is one the demo offers. */
+export function checkDemoDestinationLabel(label: string): DemoCheck {
+  const offered: readonly string[] = DEMO_DESTINATION_LABELS
+  if (offered.includes(label.trim())) return OK
+  return refuse({
+    code: DEMO_LIMIT_CODES.label_not_offered,
+    field: 'label',
+    message: `In the demo, choose a name from the list: ${DEMO_DESTINATION_LABELS.join(', ')}.`,
+  })
+}
+
+/** What a visitor is told when a write budget is spent. */
+export const DEMO_BUDGET_COPY = {
+  address:
+    'This network has made a lot of changes to the demo in the last few minutes. Wait a few minutes and try again.',
+  user: 'This demo person has made a lot of changes in the last few minutes. Wait a few minutes, or continue as someone else.',
+} as const

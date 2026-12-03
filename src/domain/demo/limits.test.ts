@@ -1,0 +1,138 @@
+import { describe, expect, it } from 'vitest'
+
+import { TRANSFER_LIMITS } from '../transfers/limits'
+import { MAX_ORDER_QUANTITY } from '../orders/limits'
+import { MAX_CONVERSION_CENTS } from '../conversions/conversion'
+import { checkLabel } from '../transfers/destinations'
+import {
+  checkDemoConversion,
+  checkDemoDeposit,
+  checkDemoDestinationLabel,
+  checkDemoOrder,
+  checkDemoWithdrawal,
+  DEMO_BUDGET_COPY,
+  DEMO_DESTINATION_LABELS,
+  DEMO_LIMIT_CODES,
+  DEMO_MAX_CONVERSION,
+  DEMO_MAX_DEPOSIT,
+  DEMO_MAX_ORDER_QUANTITY,
+  DEMO_MAX_WITHDRAWAL,
+  DEMO_WRITE_BUDGET,
+} from './limits'
+
+describe('the demo caps', () => {
+  it('are below the product limits, so they are the ones a visitor meets', () => {
+    expect(DEMO_MAX_DEPOSIT).toBeLessThan(TRANSFER_LIMITS.deposit.USD.max)
+    expect(DEMO_MAX_WITHDRAWAL.USD).toBeLessThan(
+      TRANSFER_LIMITS.withdrawal.USD.max
+    )
+    expect(DEMO_MAX_WITHDRAWAL.ACUSD).toBeLessThan(
+      TRANSFER_LIMITS.withdrawal.ACUSD.max
+    )
+    expect(DEMO_MAX_ORDER_QUANTITY).toBeLessThan(MAX_ORDER_QUANTITY)
+    expect(DEMO_MAX_CONVERSION).toBeLessThan(MAX_CONVERSION_CENTS)
+  })
+
+  it('leave room for the tour: a deposit, a buy, a conversion and a withdrawal of a few hundred dollars', () => {
+    expect(checkDemoDeposit(500_00n).ok).toBe(true)
+    expect(checkDemoOrder(1_000000n).ok).toBe(true)
+    expect(checkDemoConversion(250_00n).ok).toBe(true)
+    expect(checkDemoWithdrawal('USD', 250_00n).ok).toBe(true)
+    expect(checkDemoWithdrawal('ACUSD', 25_660000n).ok).toBe(true)
+  })
+
+  it('take a deposit at the cap and refuse one cent more', () => {
+    expect(checkDemoDeposit(5_000_00n)).toEqual({ ok: true })
+    expect(checkDemoDeposit(5_000_01n)).toEqual({
+      ok: false,
+      code: 'DEMO_DEPOSIT_TOO_LARGE',
+      field: 'amount',
+      message: 'In the demo, a deposit is at most $5,000.00.',
+    })
+  })
+
+  it('take a withdrawal at the cap and refuse the smallest unit more, in each asset', () => {
+    expect(checkDemoWithdrawal('USD', 2_000_00n)).toEqual({ ok: true })
+    expect(checkDemoWithdrawal('USD', 2_000_01n)).toEqual({
+      ok: false,
+      code: 'DEMO_WITHDRAWAL_TOO_LARGE',
+      field: 'amount',
+      message: 'In the demo, a withdrawal is at most $2,000.00.',
+    })
+    expect(checkDemoWithdrawal('ACUSD', 2_000_000000n)).toEqual({ ok: true })
+    expect(checkDemoWithdrawal('ACUSD', 2_000_000001n)).toMatchObject({
+      ok: false,
+      code: 'DEMO_WITHDRAWAL_TOO_LARGE',
+      message: 'In the demo, a withdrawal is at most 2,000.00 ACUSD.',
+    })
+  })
+
+  it('take an order at the cap and refuse the smallest lot more', () => {
+    expect(checkDemoOrder(25_000000n)).toEqual({ ok: true })
+    expect(checkDemoOrder(25_000001n)).toEqual({
+      ok: false,
+      code: 'DEMO_ORDER_TOO_LARGE',
+      field: 'quantity',
+      message: 'In the demo, an order is at most 25 shares.',
+    })
+  })
+
+  it('take a conversion at the cap and refuse one cent more', () => {
+    expect(checkDemoConversion(2_000_00n)).toEqual({ ok: true })
+    expect(checkDemoConversion(2_000_01n)).toEqual({
+      ok: false,
+      code: 'DEMO_CONVERSION_TOO_LARGE',
+      field: 'amount',
+      message: 'In the demo, a conversion is at most $2,000.00.',
+    })
+  })
+})
+
+describe('the names of a withdrawal address in the demo', () => {
+  it('are a short list, each a name the product itself accepts', () => {
+    expect(DEMO_DESTINATION_LABELS.length).toBeGreaterThanOrEqual(3)
+    for (const label of DEMO_DESTINATION_LABELS) {
+      expect(checkLabel(label)).toEqual({ ok: true, label })
+      expect(checkDemoDestinationLabel(label)).toEqual({ ok: true })
+    }
+  })
+
+  it('refuse anything else, and say what to choose', () => {
+    for (const typed of ['my wallet', 'Something I typed', '', 'My wallet!']) {
+      expect(checkDemoDestinationLabel(typed)).toEqual({
+        ok: false,
+        code: 'DEMO_LABEL_NOT_OFFERED',
+        field: 'label',
+        message:
+          'In the demo, choose a name from the list: My wallet, Savings wallet, Exchange account, Hardware wallet, A friend.',
+      })
+    }
+  })
+})
+
+describe('the write budget', () => {
+  it('is short, and larger for a demo person than for one address', () => {
+    for (const budget of Object.values(DEMO_WRITE_BUDGET)) {
+      expect(budget.windowSeconds).toBeLessThanOrEqual(15 * 60)
+      expect(budget.limit).toBeGreaterThanOrEqual(12)
+    }
+    expect(DEMO_WRITE_BUDGET.perUser.limit).toBeGreaterThan(
+      DEMO_WRITE_BUDGET.perAddress.limit
+    )
+  })
+
+  it('says what happened in plain words', () => {
+    for (const copy of Object.values(DEMO_BUDGET_COPY)) {
+      expect(copy).toMatch(/^This .*\.$/)
+      expect(copy).not.toMatch(/[–—]/)
+    }
+  })
+})
+
+describe('the codes', () => {
+  it('are unique and all start with DEMO_', () => {
+    const codes = Object.values(DEMO_LIMIT_CODES)
+    expect(new Set(codes).size).toBe(codes.length)
+    for (const code of codes) expect(code).toMatch(/^DEMO_[A-Z_]+$/)
+  })
+})
