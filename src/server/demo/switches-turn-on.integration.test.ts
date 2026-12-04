@@ -27,6 +27,7 @@ import { withTx } from '~server/db/client'
 import { rateLimitBuckets, systemSwitches } from '~server/db/schema'
 import { setRouteRuntime } from '~server/http/runtime'
 import { createHandlerRegistry } from '~server/outbox/handlers'
+import { switchKeysOf } from '~server/outbox/ops-switches'
 import { isSwitchOn } from '~server/system/switches'
 import { runBackgroundWork } from '~server/work/run'
 import { createSweeperRegistry } from '~server/work/sweepers'
@@ -207,6 +208,43 @@ describe('turning a switch on in demo mode', () => {
       clock.getTime() + DEMO_SWITCH_TURN_ON_EVERY_MS - DEMO_SWITCH_LIFETIME_MS
     )
     expect((await set(admins[1], OUTBOX_PAUSED_SWITCH, true)).status).toBe(200)
+  })
+
+  it('holds nothing back more than ten minutes in any hour, the stop and every type included', async () => {
+    // Every switch the outbox screen offers: the stop and each type's
+    // pause
+    const keys = switchKeysOf()
+    expect(keys).toContain(OUTBOX_PAUSED_SWITCH)
+    expect(keys).toContain(PAUSED_TYPE)
+    const pauses = keys.filter((key) => key !== OUTBOX_PAUSED_SWITCH)
+    const start = clock
+
+    // The stop first: no type's pause can follow it within the hour,
+    // while it is on or after the demo turned it off
+    expect((await set(admins[0], OUTBOX_PAUSED_SWITCH, true)).status).toBe(200)
+    clock = new Date(start.getTime() + 60_000)
+    for (const key of pauses) {
+      expect((await set(admins[1], key, true)).status, key).toBe(429)
+    }
+    // Ten minutes after it was turned on, the next run turns it off
+    clock = start
+    await later(OUTBOX_PAUSED_SWITCH, DEMO_SWITCH_LIFETIME_MS)
+    await run()
+    expect(await isSwitchOn(t.db, OUTBOX_PAUSED_SWITCH)).toBe(false)
+    clock = new Date(start.getTime() + DEMO_SWITCH_TURN_ON_EVERY_MS - 1_000)
+    for (const key of keys) {
+      expect((await set(admins[1], key, true)).status, key).toBe(429)
+    }
+    for (const key of keys) expect(await isSwitchOn(t.db, key), key).toBe(false)
+
+    // A type's pause first, an hour later: the stop cannot follow it,
+    // and neither can another type's pause
+    clock = new Date(start.getTime() + DEMO_SWITCH_TURN_ON_EVERY_MS)
+    expect((await set(admins[1], PAUSED_TYPE, true)).status).toBe(200)
+    clock = new Date(clock.getTime() + 60_000)
+    for (const key of keys.filter((key) => key !== PAUSED_TYPE)) {
+      expect((await set(admins[0], key, true)).status, key).toBe(429)
+    }
   })
 
   it('claims no hour for a turn-on refused for another reason', async () => {
