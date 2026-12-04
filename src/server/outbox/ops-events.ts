@@ -5,6 +5,7 @@ import type { z } from 'zod'
 
 import { retryWindowMs } from '~domain/outbox/backoff'
 import { lastErrorInWords } from '~domain/outbox/last-error'
+import { demoMode } from '~server/demo/mode'
 import {
   DEFAULT_MAX_ATTEMPTS,
   OUTBOX_STATUSES,
@@ -369,7 +370,9 @@ export async function eventView(
     requeues: event.requeues,
     claimedAt: event.claimedAt?.toISOString() ?? null,
     startedAt: event.startedAt?.toISOString() ?? null,
-    lastError: lastErrorInWords(event.lastError),
+    // In the demo anyone can be staff: a database error's own words stay
+    // in the log
+    lastError: lastErrorInWords(event.lastError, { withhold: demoMode() }),
     payloadIds: payloadIdsOf(event.payload),
     retryWindow: {
       shortestMinutes: Math.floor(window.shortestMs / 60_000),

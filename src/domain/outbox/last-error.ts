@@ -13,6 +13,14 @@ import type { ProviderKind } from '../providers/kinds'
  * lines names a provider error, not only the first.
  */
 
+/**
+ * What a screen shows of an error that is not a provider's, when its
+ * words are held back: in the demo, where anyone can be staff, the
+ * first line of a database error could name a host or a role.
+ */
+export const WITHHELD_LAST_ERROR =
+  "The work failed. The deployment's log has the error, which the demo does not show."
+
 /** The longest text a screen shows of one error. */
 export const MAX_LAST_ERROR_LENGTH = 300
 
@@ -67,11 +75,12 @@ const cap = (text: string) =>
 /**
  * The last error of an event in words for staff, or null when there is
  * none. Pass the provider the event's handler calls, when it is known,
- * so the sentence can name it.
+ * so the sentence can name it. With `withhold`, an error that is not a
+ * provider's is WITHHELD_LAST_ERROR instead of its first line.
  */
 export function lastErrorInWords(
   text: string | null,
-  context: { provider?: ProviderKind } = {}
+  context: { provider?: ProviderKind; withhold?: boolean } = {}
 ): string | null {
   if (text === null) return null
   // A provider error anywhere in the chain, on any line, before or after
@@ -85,6 +94,7 @@ export function lastErrorInWords(
     const code = codeIn(text)
     return `The call to ${who} failed${code ? ` (${code})` : ''}.`
   }
+  if (context.withhold) return WITHHELD_LAST_ERROR
   const [first] = text.split(/\r?\n/)
   const line = first.replace(STACK_FRAME, '').trim()
   return line === '' ? null : cap(line)

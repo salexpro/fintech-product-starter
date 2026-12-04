@@ -5,6 +5,7 @@ import type { z } from 'zod'
 
 import type { Permission } from '~domain/authz/permissions'
 import { lastErrorInWords } from '~domain/outbox/last-error'
+import { demoMode } from '~server/demo/mode'
 import type { ProviderKind } from '~domain/providers/kinds'
 import { holdOpsCopy } from '~domain/compliance/hold-copy'
 import { maskCounterpartyReference } from '~domain/compliance/holds'
@@ -499,6 +500,7 @@ async function eventsOf(
     // Never what a provider said, and never a stack
     lastError: lastErrorInWords(row.lastError, {
       provider: providerOfEvent(transfer, row.type),
+      withhold: demoMode(),
     }),
     createdAt: row.createdAt.toISOString(),
     nextAttemptAt: row.nextAttemptAt.toISOString(),
