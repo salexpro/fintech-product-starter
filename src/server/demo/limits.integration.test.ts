@@ -12,6 +12,7 @@ import {
 import { z } from 'zod'
 
 import {
+  DEMO_BUDGET_COPY,
   DEMO_DAILY_WRITE_BUDGET,
   DEMO_LIMIT_CODES,
   DEMO_WRITE_BUDGET,
@@ -147,7 +148,12 @@ async function send(
   )
   const problem =
     response.status >= 400 ? ((await response.json()) as Problem) : null
-  return { status: response.status, code: problem?.code ?? null, response }
+  return {
+    status: response.status,
+    code: problem?.code ?? null,
+    problem,
+    response,
+  }
 }
 
 const demoBuckets = async () =>
@@ -331,9 +337,13 @@ describe('the write budget per address and day', () => {
     const refused = await send(write, { headers, address: '203.0.113.40' })
     expect(refused.status).toBe(429)
     expect(refused.code).toBe(DEMO_LIMIT_CODES.address_daily_limited)
-    expect(
-      Number(refused.response.headers.get('retry-after'))
-    ).toBeLessThanOrEqual(windowSeconds)
+    expect(refused.problem?.detail).toBe(DEMO_BUDGET_COPY.addressDay)
+    // The day ends at midnight UTC, which is what the sentence says
+    const midnight = new Date(clock)
+    midnight.setUTCHours(24, 0, 0, 0)
+    expect(Number(refused.response.headers.get('retry-after'))).toBe(
+      Math.ceil((midnight.getTime() - clock.getTime()) / 1000)
+    )
     // Another address has a day of its own
     expect(
       (await send(write, { headers, address: '203.0.113.41' })).status
