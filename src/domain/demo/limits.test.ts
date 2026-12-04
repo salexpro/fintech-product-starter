@@ -18,6 +18,9 @@ import {
   DEMO_MAX_ORDER_QUANTITY,
   DEMO_MAX_WITHDRAWAL,
   DEMO_WRITE_BUDGET,
+  DEMO_CONVERSION_HINT,
+  DEMO_ORDER_HINT,
+  demoTransferHint,
 } from './limits'
 
 describe('the demo caps', () => {
@@ -85,6 +88,35 @@ describe('the demo caps', () => {
       field: 'amount',
       message: 'In the demo, a conversion is at most $2,000.00.',
     })
+  })
+})
+
+describe('the hints of the forms in the demo', () => {
+  it('name the demo cap as the largest amount, and the product smallest', () => {
+    expect(demoTransferHint('deposit', 'USD')).toBe(
+      'From $1.00 to $5,000.00 per deposit in the demo.'
+    )
+    expect(demoTransferHint('withdrawal', 'USD')).toBe(
+      'From $1.00 to $2,000.00 per withdrawal in the demo.'
+    )
+    expect(demoTransferHint('withdrawal', 'ACUSD')).toBe(
+      'From 1.00 ACUSD to 2,000.00 ACUSD per withdrawal in the demo.'
+    )
+    expect(DEMO_ORDER_HINT).toBe('At most 25 shares per order in the demo.')
+    expect(DEMO_CONVERSION_HINT).toBe(
+      'At most $2,000.00 per conversion in the demo.'
+    )
+  })
+
+  it('agree with what the caps let through and refuse', () => {
+    expect(checkDemoDeposit(DEMO_MAX_DEPOSIT).ok).toBe(true)
+    expect(checkDemoDeposit(DEMO_MAX_DEPOSIT + 1n).ok).toBe(false)
+    expect(checkDemoOrder(DEMO_MAX_ORDER_QUANTITY).ok).toBe(true)
+    expect(checkDemoConversion(DEMO_MAX_CONVERSION + 1n).ok).toBe(false)
+  })
+
+  it('say nothing for a pair that is not offered', () => {
+    expect(demoTransferHint('deposit', 'ACUSD')).toBeNull()
   })
 })
 

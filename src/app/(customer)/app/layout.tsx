@@ -5,6 +5,7 @@ import { Shell } from '~components/app/Shell'
 import { AppProviders } from '~components/providers/AppProviders'
 import { getMeta } from '~lib/metadata'
 import { showsDemoAuthenticator } from '~server/demo/authenticator'
+import { demoMode } from '~server/demo/mode'
 import { getPageAccess, meOf, redirectToSignIn } from '~server/pages/access'
 
 export const metadata = getMeta({ path: '/app', noIndex: true })
@@ -43,6 +44,7 @@ export default async function CustomerLayout({
     <AppProviders
       me={meOf(access)}
       demoCodes={showsDemoAuthenticator(access.session.user)}
+      demoCaps={demoMode()}
     >
       <Shell home="/app" links={links} user={access.session.user}>
         {children}

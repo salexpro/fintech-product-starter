@@ -2,6 +2,7 @@ import { act, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 
+import { DemoCapsProvider } from '~components/demo/demo-caps'
 import { IDEMPOTENCY_KEY_HEADER } from '~lib/api/idempotency'
 
 import { DepositForm } from './DepositForm'
@@ -44,6 +45,26 @@ async function sent() {
 const submit = () => screen.getByRole('button', { name: 'Deposit' })
 
 describe('DepositForm', () => {
+  it('says the product limits, or the demo cap in demo mode', () => {
+    const { unmount } = renderWith(
+      <DepositForm onCreated={vi.fn()} />,
+      seededClient()
+    )
+    expect(screen.getByLabelText('Amount')).toHaveAccessibleDescription(
+      'From $1.00 to $25,000.00 per deposit.'
+    )
+    unmount()
+    renderWith(
+      <DemoCapsProvider on>
+        <DepositForm onCreated={vi.fn()} />
+      </DemoCapsProvider>,
+      seededClient()
+    )
+    expect(screen.getByLabelText('Amount')).toHaveAccessibleDescription(
+      'From $1.00 to $5,000.00 per deposit in the demo.'
+    )
+  })
+
   it('says why it refused a paste, and leaves the amount as it was', async () => {
     renderWith(<DepositForm onCreated={vi.fn()} />, seededClient())
     const user = userEvent.setup()

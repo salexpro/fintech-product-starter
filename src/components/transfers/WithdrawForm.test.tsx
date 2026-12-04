@@ -3,6 +3,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
 import { balancesQueryKey } from '~components/balances/balances-query'
 import { IDEMPOTENCY_KEY_HEADER } from '~lib/api/idempotency'
+import { DemoCapsProvider } from '~components/demo/demo-caps'
 import { stepUpStore } from '~lib/auth/step-up-store'
 import { registerStepUpUi, type StepUpOutcome } from '~lib/auth/step-up-ui'
 
@@ -77,6 +78,22 @@ describe('WithdrawForm', () => {
     await userEvent.click(screen.getByRole('radio', { name: /To an address/ }))
     expect(screen.getByLabelText('Amount')).toHaveAccessibleDescription(
       /From 1\.00 ACUSD to 10,000\.00 ACUSD per withdrawal\./
+    )
+  })
+
+  it('says the demo caps in place of the product limits in demo mode', async () => {
+    renderWith(
+      <DemoCapsProvider on>
+        <WithdrawForm onCreated={vi.fn()} />
+      </DemoCapsProvider>,
+      seededClient()
+    )
+    expect(screen.getByLabelText('Amount')).toHaveAccessibleDescription(
+      /From \$1\.00 to \$2,000\.00 per withdrawal in the demo\./
+    )
+    await userEvent.click(screen.getByRole('radio', { name: /To an address/ }))
+    expect(screen.getByLabelText('Amount')).toHaveAccessibleDescription(
+      /From 1\.00 ACUSD to 2,000\.00 ACUSD per withdrawal in the demo\./
     )
   })
 

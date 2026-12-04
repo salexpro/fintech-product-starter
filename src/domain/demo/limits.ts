@@ -1,6 +1,8 @@
 import { SHARE_SCALE } from '../money/assets'
 import { formatDecimal } from '../money/decimal'
 import { formatMoney } from '../money/format'
+import { limitsFor } from '../transfers/limits'
+import type { TransferAsset, TransferKind } from '../transfers/transfer'
 
 /**
  * The limits the public demo adds on top of the product's own. They
@@ -163,6 +165,37 @@ export function checkDemoDestinationLabel(label: string): DemoCheck {
     message: `In the demo, choose a name from the list: ${DEMO_DESTINATION_LABELS.join(', ')}.`,
   })
 }
+
+/** The demo's cap on one transfer of a kind and asset, in minor units. */
+function demoTransferCap(kind: TransferKind, asset: TransferAsset): bigint {
+  return kind === 'deposit' ? DEMO_MAX_DEPOSIT : DEMO_MAX_WITHDRAWAL[asset]
+}
+
+/**
+ * The hint of a transfer form's amount in the demo, in place of the
+ * product's (limitsHint): the product's smallest amount, and the
+ * demo's cap as the largest, so a visitor reads the cap before a
+ * request meets it. Null when the pair is not offered.
+ */
+export function demoTransferHint(
+  kind: TransferKind,
+  asset: TransferAsset
+): string | null {
+  const limits = limitsFor(kind, asset)
+  if (limits === null) return null
+  const cap = demoTransferCap(kind, asset)
+  const max = cap < limits.max ? cap : limits.max
+  return `From ${formatMoney(limits.min, asset)} to ${formatMoney(max, asset)} per ${kind} in the demo.`
+}
+
+/** The hint of the order form's shares in the demo. */
+export const DEMO_ORDER_HINT = `At most ${formatDecimal(
+  DEMO_MAX_ORDER_QUANTITY,
+  SHARE_SCALE
+).replace(/\.?0+$/, '')} shares per order in the demo.`
+
+/** What the conversion form's hint adds in the demo. */
+export const DEMO_CONVERSION_HINT = `At most ${formatMoney(DEMO_MAX_CONVERSION, 'USD')} per conversion in the demo.`
 
 /** What a visitor is told when a write budget is spent. */
 export const DEMO_BUDGET_COPY = {

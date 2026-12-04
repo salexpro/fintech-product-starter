@@ -13,6 +13,8 @@ import {
   SelectValue,
   useAnnounce,
 } from '@acme/ui'
+import { useDemoCaps } from '~components/demo/demo-caps'
+import { demoTransferHint } from '~domain/demo/limits'
 import { ASSETS } from '~domain/money/assets'
 import { describeDestination } from '~domain/transfers/destinations'
 import { limitsHint } from '~domain/transfers/limits'
@@ -55,6 +57,7 @@ export function AddressFields({
   disabled,
 }: AddressFieldsProps) {
   const destinations = useQuery(destinationsQueryOptions)
+  const demoCaps = useDemoCaps()
   const list = destinations.data?.destinations ?? []
   const none = destinations.isSuccess && list.length === 0
   const addressError =
@@ -72,7 +75,11 @@ export function AddressFields({
     <div className="flex flex-col gap-5">
       <Field
         label="Amount"
-        hint={limitsHint('withdrawal', 'ACUSD')}
+        hint={
+          demoCaps
+            ? demoTransferHint('withdrawal', 'ACUSD')
+            : limitsHint('withdrawal', 'ACUSD')
+        }
         error={
           amountError ? <span role="alert">{amountError}</span> : undefined
         }

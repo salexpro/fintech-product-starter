@@ -9,6 +9,7 @@ import {
   capabilitiesFor,
   type EligibilityFacts,
 } from '~domain/eligibility/capabilities'
+import { DemoCapsProvider } from '~components/demo/demo-caps'
 import { IDEMPOTENCY_KEY_HEADER } from '~lib/api/idempotency'
 
 import { OrderForm } from './OrderForm'
@@ -59,6 +60,8 @@ function renderForm(
     shares?: string
     /** Leave the price out of the cache, for the form to load. */
     noQuote?: boolean
+    /** As the customer area renders it in demo mode. */
+    demoCaps?: boolean
   } = {}
 ) {
   const client = new QueryClient({
@@ -88,7 +91,9 @@ function renderForm(
   }
   return render(
     <QueryClientProvider client={client}>
-      <OrderForm symbol="ACME" />
+      <DemoCapsProvider on={options.demoCaps ?? false}>
+        <OrderForm symbol="ACME" />
+      </DemoCapsProvider>
     </QueryClientProvider>
   )
 }
@@ -134,6 +139,16 @@ function expectTabsWithPanels() {
 }
 
 describe('OrderForm', () => {
+  it('names the demo cap on shares in demo mode, and nothing otherwise', () => {
+    const { unmount } = renderForm({ demoCaps: true })
+    expect(sharesField()).toHaveAccessibleDescription(
+      'At most 25 shares per order in the demo.'
+    )
+    unmount()
+    renderForm()
+    expect(sharesField()).not.toHaveAccessibleDescription(/demo/)
+  })
+
   it('renders the panel of each side under its tab', async () => {
     renderForm()
     expectTabsWithPanels()
