@@ -1,6 +1,4 @@
 import { expect, test, type APIRequestContext } from '@playwright/test'
-import { readdirSync } from 'node:fs'
-import { join, sep } from 'node:path'
 
 import { SMOKE_TAG } from './support/settings'
 
@@ -28,26 +26,6 @@ interface Version {
   version: string
   commit: string | null
   demo: boolean
-}
-
-/**
- * Whether this checkout has a page at the route: a page file under
- * src/app whose folders, less route groups such as (marketing), spell
- * it. The smoke workflow checks out the commit it tests, so this is
- * the code the deployment was built from.
- */
-function hasPage(route: string): boolean {
-  const app = join(test.info().config.rootDir, 'src', 'app')
-  return readdirSync(app, { recursive: true, encoding: 'utf8' }).some(
-    (file) => {
-      const parts = file.split(sep)
-      if (!/^page\.(tsx|ts|jsx|js|mdx)$/.test(parts.at(-1) ?? '')) return false
-      const segments = parts
-        .slice(0, -1)
-        .filter((part) => !/^\(.*\)$/.test(part))
-      return `/${segments.join('/')}` === route
-    }
-  )
 }
 
 async function read<T>(request: APIRequestContext, path: string): Promise<T> {
@@ -107,15 +85,23 @@ test.describe('smoke', { tag: SMOKE_TAG }, () => {
     expect(robots).toMatch(/^Sitemap: https?:\/\//m)
   })
 
-  test('the demo page answers on the demo', async ({ page, request }) => {
+  test('the demo page answers on the demo, and is not there elsewhere', async ({
+    page,
+    request,
+  }) => {
     const { demo } = await read<Version>(request, '/api/version')
-    test.skip(!demo, 'This deployment is not the demo')
-    // Until the page exists in the code. From then on, a demo that
-    // answers 404 fails here.
-    test.skip(!hasPage('/demo'), 'This checkout has no /demo page yet')
-
     const response = await page.goto('/demo')
+    if (!demo) {
+      // Outside demo mode the page does not exist
+      expect(response?.status()).toBe(404)
+      return
+    }
     expect(response?.status()).toBe(200)
-    await expect(page.getByRole('heading', { level: 1 })).toBeVisible()
+    await expect(
+      page.getByRole('heading', { level: 1, name: 'Try the demo' })
+    ).toBeVisible()
+    await expect(
+      page.getByRole('button', { name: 'Continue as Jordan' })
+    ).toBeVisible()
   })
 })
