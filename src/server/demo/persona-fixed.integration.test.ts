@@ -14,8 +14,13 @@ import { DEMO_LIMIT_CODES } from '~domain/demo/limits'
 import { PERSONAS } from '~domain/demo/personas'
 import { IDEMPOTENCY_KEY_HEADER } from '~lib/api/idempotency'
 import type { Problem } from '~lib/api/problem'
+import { setRoles } from '~server/authz/roles'
 import { withTx } from '~server/db/client'
-import { demoMetaTable, withdrawalDestinations } from '~server/db/schema'
+import {
+  demoMetaTable,
+  userRoles,
+  withdrawalDestinations,
+} from '~server/db/schema'
 import { setRouteRuntime } from '~server/http/runtime'
 import { addDestination } from '~server/transfers'
 import {
@@ -30,6 +35,7 @@ import { createTestCustomer } from '~test/setup/test-customer'
 import { createTestDb, type TestDb } from '~test/setup/test-db'
 import { createMemoryAuth, type MemoryAuth } from '~test/support/memory-auth'
 
+import { POST as assignRolesRoute } from '../../app/api/ops/v1/users/[userId]/roles/route'
 import { DELETE as removeDestinationRoute } from '../../app/api/v1/destinations/[destinationId]/route'
 
 // What a demo person is cannot be changed by a visitor in demo mode:
@@ -255,5 +261,107 @@ describe('the addresses the demo world gives a persona', () => {
     const response = await remove(watchedWallet)
     expect(response.status).toBe(200)
     expect(await onTheList(watchedWallet)).toBe(false)
+  })
+})
+
+describe('roles in the demo', () => {
+  let memory: MemoryAuth
+  let admin: string
+  const noor = 'world_noor_haddad'
+  const visitor = 'visitor_0123456789abcdef'
+
+  beforeAll(async () => {
+    memory = createMemoryAuth()
+    admin = memory.addUser().id
+    // The route looks the user up before it changes their roles
+    memory.addUser({ id: noor })
+    memory.addUser({ id: visitor })
+    await withTx(t.db, async (tx) => {
+      await setRoles(tx, {
+        userId: admin,
+        roles: ['ops_admin'],
+        grantedBy: 'test',
+      })
+      for (const userId of [noor, visitor]) {
+        await setRoles(tx, { userId, roles: ['customer'], grantedBy: 'test' })
+      }
+    })
+  })
+
+  beforeEach(() => {
+    setRouteRuntime({
+      databaseConfigured: true,
+      db: t.db,
+      auth: memory.adapter,
+      // The code is not what is tested here
+      stepUpEnforcement: 'off',
+      now: () => new Date(),
+    })
+    vi.spyOn(console, 'warn').mockImplementation(() => {})
+  })
+
+  afterEach(() => {
+    setRouteRuntime(undefined)
+    vi.mocked(console.warn).mockRestore()
+  })
+
+  const assign = (userId: string, roles: string[]) => {
+    const { headers } = memory.signIn(admin)
+    headers.set(IDEMPOTENCY_KEY_HEADER, crypto.randomUUID())
+    headers.set('content-type', 'application/json')
+    return assignRolesRoute(
+      new Request(`http://localhost:3000/api/ops/v1/users/${userId}/roles`, {
+        method: 'POST',
+        headers,
+        body: JSON.stringify({ roles }),
+      }),
+      { params: Promise.resolve({ userId }) }
+    )
+  }
+
+  const rolesOf = async (userId: string) =>
+    (
+      await t.db
+        .select({ role: userRoles.role })
+        .from(userRoles)
+        .where(eq(userRoles.userId, userId))
+    )
+      .map((row) => row.role)
+      .sort()
+
+  it('refuses any change to a made-up customer of the world, and keeps their roles', async () => {
+    for (const roles of [['customer', 'ops_reviewer'], []]) {
+      const response = await assign(noor, roles)
+      expect(response.status).toBe(403)
+      const problem = await problemOf(response)
+      expect(problem.code).toBe(DEMO_LIMIT_CODES.person_fixed)
+      expect(problem.detail).toMatch(/customers of the demo world/)
+    }
+    expect(await rolesOf(noor)).toEqual(['customer'])
+  })
+
+  it('refuses taking the customer role from anyone', async () => {
+    const response = await assign(visitor, ['ops_admin'])
+    expect(response.status).toBe(403)
+    expect((await problemOf(response)).detail).toMatch(
+      /keeps the customer role/
+    )
+    expect(await rolesOf(visitor)).toEqual(['customer'])
+  })
+
+  it('lets a staff role be added to a visitor, and taken away again', async () => {
+    expect((await assign(visitor, ['customer', 'ops_reviewer'])).status).toBe(
+      200
+    )
+    expect(await rolesOf(visitor)).toEqual(['customer', 'ops_reviewer'])
+    expect((await assign(visitor, ['customer'])).status).toBe(200)
+    expect(await rolesOf(visitor)).toEqual(['customer'])
+  })
+
+  it('is as before with demo mode off', async () => {
+    demo.on = false
+    expect((await assign(noor, ['ops_reviewer'])).status).toBe(200)
+    expect(await rolesOf(noor)).toEqual(['ops_reviewer'])
+    expect((await assign(noor, ['customer'])).status).toBe(200)
   })
 })

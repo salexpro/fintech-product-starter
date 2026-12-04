@@ -18,6 +18,10 @@ export function isDemoPersonaId(userId: string): boolean {
 export const DEMO_PERSON_FIXED_COPY = {
   roles:
     'The demo people are shared by every visitor, so their roles cannot change here. Try it on someone who started as a new customer.',
+  worldRoles:
+    'The customers of the demo world are shared by every visitor, so their roles cannot change here. Try it on someone who started as a new customer.',
+  customerRole:
+    'In the demo a customer keeps the customer role, so their records stay theirs for the next visitor. You can add a staff role to someone who started as a new customer.',
   sessions:
     'Other visitors are signed in as this demo person too, so signing out the other sessions is off in the demo.',
   address:

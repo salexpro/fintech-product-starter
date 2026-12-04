@@ -551,6 +551,7 @@ function buildRoute<Contract extends RouteContract>(
         (await demoPersonRefusal({
           operationId: contract.operationId,
           params: input.params,
+          body: input.body,
           session,
           db: runtime.db,
         }))

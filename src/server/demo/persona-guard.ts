@@ -9,10 +9,11 @@ import {
   isDemoPersonaId,
 } from '~domain/demo/person-fixed'
 import type { Executor } from '~server/db/client'
-import { customers, withdrawalDestinations } from '~server/db/schema'
+import { customers, userRoles, withdrawalDestinations } from '~server/db/schema'
 import { ApiProblem } from '~server/http/problem'
 
 import { demoMeta } from './meta'
+import { WORLD_CUSTOMERS } from './world/cast'
 
 /**
  * What makes a demo person cannot be changed through the API in demo
@@ -61,12 +62,40 @@ async function cameWithTheWorld(
 }
 
 /**
+ * A role change the demo refuses, or null. The people the demo makes
+ * are shared by every visitor: a persona's roles, and those of the
+ * world's made-up customers, stay as they are. Nobody loses the
+ * customer role, which would take a customer's records out of reach
+ * for the next visitor. Giving a staff role to a visitor who started
+ * as a new customer stays allowed: it shows roles working.
+ */
+async function rolesRefusal(
+  db: Executor,
+  userId: string | undefined,
+  body: unknown
+): Promise<ApiProblem | null> {
+  if (!userId) return null
+  if (isDemoPersonaId(userId)) return refuse(DEMO_PERSON_FIXED_COPY.roles)
+  if (WORLD_CUSTOMERS.some((customer) => customer.id === userId)) {
+    return refuse(DEMO_PERSON_FIXED_COPY.worldRoles)
+  }
+  const roles = (body as { roles?: readonly string[] } | undefined)?.roles
+  if (!roles || roles.includes('customer')) return null
+  const [held] = await db
+    .select({ role: userRoles.role })
+    .from(userRoles)
+    .where(and(eq(userRoles.userId, userId), eq(userRoles.role, 'customer')))
+  return held ? refuse(DEMO_PERSON_FIXED_COPY.customerRole) : null
+}
+
+/**
  * The refusal for a write that would change a demo person, or null.
  * Handles every operation in DEMO_PERSON_GUARDED (limits.ts).
  */
 export async function demoPersonRefusal(input: {
   operationId: string
   params: unknown
+  body?: unknown
   session: { user: { id: string } } | null
   db: Executor
 }): Promise<ApiProblem | null> {
@@ -74,9 +103,7 @@ export async function demoPersonRefusal(input: {
   const params = (input.params ?? {}) as Record<string, string | undefined>
   switch (input.operationId) {
     case 'assignRoles':
-      return params.userId && isDemoPersonaId(params.userId)
-        ? refuse(DEMO_PERSON_FIXED_COPY.roles)
-        : null
+      return rolesRefusal(input.db, params.userId, input.body)
     case 'revokeOtherSessions':
       return caller && isDemoPersonaId(caller)
         ? refuse(DEMO_PERSON_FIXED_COPY.sessions)
