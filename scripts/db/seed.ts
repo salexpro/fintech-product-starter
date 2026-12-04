@@ -5,9 +5,10 @@
 //
 // The personas have a public password and public authenticator secrets.
 // They are added only to a database on this machine (localhost,
-// 127.0.0.1 or ::1) or in demo mode (src/server/demo/where-people-go.ts).
-// Anywhere else the seed writes the reference data alone. A demo
-// deployment sets itself up through its reset route (docs/deploy.md).
+// 127.0.0.1 or ::1), see src/server/demo/where-people-go.ts. Anywhere
+// else the seed writes the reference data alone. In demo mode it does
+// not run: a demo database is set up by its reset route on a deployment,
+// or by pnpm demo:seed on this machine, which have the demo's checks.
 import '../load-env'
 
 import { PERSONAS } from '~domain/demo/personas'
@@ -27,6 +28,11 @@ async function main() {
   // Before the database is touched: the personas include an ops admin
   // whose credentials anyone can read
   const place = demoPeoplePlace()
+  if (place === 'demo mode') {
+    throw new Refusal(
+      "pnpm db:seed does not run in demo mode. The demo's database is set up by a first build, which checks whom the database holds: the reset route on a deployment, or pnpm demo:seed on a database on this machine."
+    )
+  }
   if (place === null) {
     console.log(
       'This database is not on this machine and demo mode is off, so the seed writes reference data only. The demo people have a public password, and they are added only to a database on this machine or in demo mode.'
@@ -41,13 +47,6 @@ async function main() {
 
     await seedPersonas(db, getUserProvisioner())
     await seedPersonaAddresses(db)
-    if (place === 'demo mode') {
-      // The sign-in form refuses them in demo mode: no password to print
-      console.log(
-        'The demo people are in place. In demo mode they are entered from the /demo page.'
-      )
-      return
-    }
     console.log(
       `The demo personas are in place. They all sign in with the password "${PERSONA_PASSWORD}".`
     )
@@ -75,7 +74,16 @@ async function main() {
   }
 }
 
+/** The script will not go on. The message says why, for a person. */
+class Refusal extends Error {
+  override name = 'Refusal'
+}
+
 main().catch((error) => {
-  console.error(error instanceof EnvError ? error.message : error)
+  console.error(
+    error instanceof EnvError || error instanceof Refusal
+      ? error.message
+      : error
+  )
   process.exitCode = 1
 })

@@ -129,7 +129,7 @@ function readAsset(text: string | undefined): FundableAsset {
 
 /** What the tool says when it will not run against this database. */
 export const PERSONA_FUND_REFUSAL =
-  'persona:fund is a development tool. It posts ledger entries with no transfer behind them, and it runs only against a database on this machine (localhost, 127.0.0.1 or ::1) or in demo mode.'
+  "persona:fund is a development tool. It posts ledger entries with no transfer behind them, and it runs only against a database on this machine (localhost, 127.0.0.1 or ::1), or in demo mode against the demo's own database."
 
 /**
  * Throws the refusal when the database may not hold the demo people.

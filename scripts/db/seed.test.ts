@@ -88,16 +88,21 @@ describe('pnpm db:seed', () => {
     60_000
   )
 
-  it('goes on with the demo people for a database elsewhere in demo mode', () => {
-    const { status, output } = seed([], {
-      NODE_ENV: 'production',
-      DEMO_MODE: 'on',
-      DATABASE_URL: REMOTE,
-    })
-    expect(output).not.toContain(REFERENCE_ONLY)
-    expect(output).toMatch(/db\.invalid/)
-    expect(status).toBe(1)
-  }, 60_000)
+  it.each([REMOTE, LOCAL])(
+    'refuses in demo mode, before it looks for the database %s',
+    (url) => {
+      const { status, output } = seed([], {
+        NODE_ENV: 'production',
+        DEMO_MODE: 'on',
+        DATABASE_URL: url,
+      })
+      expect(output.trim()).toBe(
+        "pnpm db:seed does not run in demo mode. The demo's database is set up by a first build, which checks whom the database holds: the reset route on a deployment, or pnpm demo:seed on a database on this machine."
+      )
+      expect(status).toBe(1)
+    },
+    60_000
+  )
 
   it('says so when production names no database, before anything else', () => {
     const { status, output } = seed([], { NODE_ENV: 'production' })

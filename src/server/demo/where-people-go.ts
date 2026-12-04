@@ -1,19 +1,27 @@
 import 'server-only'
 
+import type { Executor } from '~server/db/client'
 import { databaseUrl, serverEnv, type ServerEnv } from '~server/env'
 
+import { demoMeta } from './meta'
 import { demoMode } from './mode'
+import { StrangersInDatabaseError, strangersInDatabase } from './strangers'
 
 /**
  * Where the demo people may be written. They sign in with a public
  * password and public authenticator secrets, and one of them is an ops
  * admin, so they must never exist where real accounts do.
  *
- * `pnpm db:seed` adds them, and `pnpm persona:fund` gives them money,
- * only when the database is on this machine or demo mode is on. The
- * rule reads the database's address, not NODE_ENV: a laptop in
- * development whose DATABASE_URL points at a real database is exactly
- * the case to refuse.
+ * Outside demo mode, `pnpm db:seed` adds them, and `pnpm persona:fund`
+ * gives them money, only when the database is on this machine. The rule
+ * reads the database's address, not NODE_ENV: a laptop in development
+ * whose DATABASE_URL points at a real database is exactly the case to
+ * refuse.
+ *
+ * In demo mode `pnpm db:seed` refuses outright: the demo's database is
+ * set up by a first build, which has the demo's own checks. And
+ * `pnpm persona:fund` runs only on a database that is the demo's and
+ * holds nobody the demo did not make (demoDatabaseRefusal).
  */
 
 /** The hosts that mean "a database on this machine". */
@@ -62,5 +70,21 @@ export type DemoPeoplePlace = 'this machine' | 'demo mode' | null
 export function demoPeoplePlace(env: ServerEnv = serverEnv()): DemoPeoplePlace {
   if (demoMode(env)) return 'demo mode'
   if (isDatabaseOnThisMachine(databaseUrl(env))) return 'this machine'
+  return null
+}
+
+/**
+ * Why, in demo mode, a script must not write the demo people to this
+ * database, or null when it may: the database is marked as the demo's
+ * and holds only the people the demo makes.
+ */
+export async function demoDatabaseRefusal(
+  db: Executor
+): Promise<string | null> {
+  if (!(await demoMeta(db))) {
+    return "In demo mode this runs only on the demo's database, and this one is not marked as the demo's. Set it up with a first build: the reset route on a deployment, or pnpm demo:seed on a database on this machine."
+  }
+  const tables = await strangersInDatabase(db)
+  if (tables.length > 0) return new StrangersInDatabaseError(tables).message
   return null
 }

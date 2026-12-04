@@ -1,4 +1,4 @@
-import { inArray } from 'drizzle-orm'
+import { eq, inArray } from 'drizzle-orm'
 import { spawnSync } from 'node:child_process'
 import { mkdtempSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
@@ -112,6 +112,22 @@ describe('pnpm demo:seed', () => {
     expect(await personasIn(demo)).toBe(PERSONAS.length)
   }, 120_000)
 
+  it('refuses a marked database that now holds someone the demo did not make, and writes nothing', async () => {
+    await demo.db.insert(customers).values({ userId: 'product_user_1' })
+    const users = await demo.db.select({ id: authUser.id }).from(authUser)
+    const { status, output } = run('scripts/demo/seed.ts', demo)
+    expect(status).toBe(1)
+    expect(output.trim()).toMatch(
+      /^This database holds people the demo did not make, in customers/
+    )
+    expect(await demo.db.select({ id: authUser.id }).from(authUser)).toEqual(
+      users
+    )
+    await demo.db
+      .delete(customers)
+      .where(eq(customers.userId, 'product_user_1'))
+  }, 120_000)
+
   it('refuses a database that holds people who are not demo personas, before it writes anything', async () => {
     // A customer whose user lives with a hosted identity provider: there
     // is no auth_user row about them, only the customer
@@ -127,10 +143,11 @@ describe('pnpm demo:seed', () => {
 })
 
 describe('pnpm db:seed', () => {
-  it('never makes a database the demo, even in demo mode', async () => {
-    const { status } = run('scripts/db/seed.ts', plain)
-    expect(status).toBe(0)
-    expect(await personasIn(plain)).toBe(PERSONAS.length)
+  it('does not run in demo mode, and writes nothing', async () => {
+    const { status, output } = run('scripts/db/seed.ts', plain)
+    expect(status).toBe(1)
+    expect(output).toMatch(/^pnpm db:seed does not run in demo mode\./)
+    expect(await personasIn(plain)).toBe(0)
     expect(await demoMeta(plain.db)).toBeNull()
   }, 120_000)
 })

@@ -19,14 +19,17 @@ import {
   PersonaFundError,
   refuseElsewhere,
 } from '~server/db/persona-fund'
-import { demoPeoplePlace } from '~server/demo/where-people-go'
+import {
+  demoDatabaseRefusal,
+  demoPeoplePlace,
+} from '~server/demo/where-people-go'
 import { customerBalances } from '~server/ledger/balances'
 
 async function main() {
   // The refusal comes first, whatever was typed, and before the
   // database handle is made
-  const allowed = demoPeoplePlace() !== null
-  refuseElsewhere({ allowed })
+  const place = demoPeoplePlace()
+  refuseElsewhere({ allowed: place !== null })
   const [key, amount, asset, ...rest] = process.argv.slice(2)
   if (!key || !amount || rest.length > 0) {
     throw new PersonaFundError(PERSONA_FUND_USAGE)
@@ -34,7 +37,16 @@ async function main() {
 
   try {
     const db = getDb()
-    const result = await fundPersona(db, { key, amount, asset }, { allowed })
+    // In demo mode, only the demo's own database, holding only its people
+    if (place === 'demo mode') {
+      const refusal = await demoDatabaseRefusal(db)
+      if (refusal) throw new PersonaFundError(refusal)
+    }
+    const result = await fundPersona(
+      db,
+      { key, amount, asset },
+      { allowed: true }
+    )
     const held = (await customerBalances(db, result.customer.id)).find(
       (balance) => balance.asset.code === result.asset
     )

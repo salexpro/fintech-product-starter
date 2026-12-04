@@ -63,7 +63,7 @@ describe('pnpm persona:fund', () => {
       })
       expect(status).toBe(1)
       expect(output.trim()).toBe(
-        'persona:fund is a development tool. It posts ledger entries with no transfer behind them, and it runs only against a database on this machine (localhost, 127.0.0.1 or ::1) or in demo mode.'
+        "persona:fund is a development tool. It posts ledger entries with no transfer behind them, and it runs only against a database on this machine (localhost, 127.0.0.1 or ::1), or in demo mode against the demo's own database."
       )
     },
     60_000

@@ -21,7 +21,7 @@ import '../load-env'
 import { PERSONAS } from '~domain/demo/personas'
 import { EnvError } from '~lib/env'
 import { getUserProvisioner } from '~server/auth'
-import { closeDb, getDb, withTx } from '~server/db/client'
+import { closeDb, getDb, withTx, type Db } from '~server/db/client'
 import {
   seedPersonaAddresses,
   seedPersonas,
@@ -34,11 +34,19 @@ import {
   othersInDatabase,
 } from '~server/demo/meta'
 import {
+  assertOnlyDemoPeople,
+  StrangersInDatabaseError,
+} from '~server/demo/strangers'
+import {
   assertPersonaAuthenticatorsReadable,
   AuthenticatorKeyMismatchError,
 } from '~server/demo/authenticator-key'
 import { demoMode } from '~server/demo/mode'
-import { buildMissingWorld, DemoResetBusyError } from '~server/demo/reset'
+import {
+  buildMissingWorld,
+  DemoResetBusyError,
+  lockDemo,
+} from '~server/demo/reset'
 import { worldTimeline } from '~server/demo/world'
 import { validateEnv } from '~server/env'
 
@@ -60,28 +68,37 @@ async function main() {
   try {
     const db = getDb()
 
-    // Before anything is written. markDemoDatabase checks again, under
-    // a lock, before it marks
-    if (!(await demoMeta(db))) {
-      const others = await othersInDatabase(db)
-      if (others.length > 0) throw new OtherPeopleInDatabaseError(others)
-    }
-
-    // The personas are written again below. Given another key than the
-    // one their authenticators were written with, this would lock them
-    // out of the deployment, which cannot read what it writes
-    await assertPersonaAuthenticatorsReadable(db)
-
     // The world is built as of now. The personas are verified, and
     // given their addresses, before its history starts, as the reset
     // does it.
     const now = new Date()
     const { longAgo } = worldTimeline(now)
     const provision = getUserProvisioner()
-    await seedReferenceData(db)
-    await seedPersonas(db, provision, PERSONAS, longAgo)
-    await seedPersonaAddresses(db, PERSONAS, longAgo)
-    const meta = await withTx(db, (tx) => markDemoDatabase(tx, now))
+
+    // The checks, the personas and the mark in one transaction, under
+    // the reset's lock: nothing is written unless all of it is
+    const meta = await withTx(db, async (tx) => {
+      await lockDemo(tx)
+      if (await demoMeta(tx)) {
+        // A marked database that now holds other people is left alone
+        await assertOnlyDemoPeople(tx)
+      } else {
+        // markDemoDatabase checks again, under its lock, before it marks
+        const others = await othersInDatabase(tx)
+        if (others.length > 0) throw new OtherPeopleInDatabaseError(others)
+      }
+      // The personas are written again below. Given another key than
+      // the one their authenticators were written with, this would lock
+      // them out of the deployment, which cannot read what it writes
+      await assertPersonaAuthenticatorsReadable(tx)
+      const marked = await markDemoDatabase(tx, now)
+      // The seed steps open a transaction per persona: savepoints here
+      const inner = tx as unknown as Db
+      await seedReferenceData(tx)
+      await seedPersonas(inner, provision, PERSONAS, longAgo)
+      await seedPersonaAddresses(inner, PERSONAS, longAgo)
+      return marked
+    })
     console.log('Reference data and the five demo personas are in place.')
     console.log(
       `This is the demo database, set up ${meta.seededAt.toISOString()}, epoch ${meta.epoch}.`
@@ -107,6 +124,7 @@ main().catch((error) => {
     error instanceof Refusal ||
       error instanceof EnvError ||
       error instanceof OtherPeopleInDatabaseError ||
+      error instanceof StrangersInDatabaseError ||
       error instanceof AuthenticatorKeyMismatchError ||
       error instanceof DemoResetBusyError
       ? error.message
