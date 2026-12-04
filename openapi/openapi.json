@@ -8859,7 +8859,7 @@
             }
           },
           "429": {
-            "description": "`RATE_LIMITED`: Too many requests. `Retry-After` says when to try again.\n\n`DEMO_PERSONA_BUSY`: The person's sign-in is paused for a few minutes. `Retry-After` says when to try again.\n\n`DEMO_ADDRESS_RATE_LIMITED`: Demo mode only: this address has used the write budget of its window. `Retry-After` says when to try again.\n\n`DEMO_ADDRESS_DAILY_LIMITED`: Demo mode only: this address has used the write budget of its UTC day. `Retry-After` says when the day ends.",
+            "description": "`RATE_LIMITED`: Too many requests. `Retry-After` says when to try again.\n\n`DEMO_ADDRESS_RATE_LIMITED`: Demo mode only: this address has used the write budget of its window. `Retry-After` says when to try again.\n\n`DEMO_ADDRESS_DAILY_LIMITED`: Demo mode only: this address has used the write budget of its UTC day. `Retry-After` says when the day ends.",
             "content": {
               "application/problem+json": {
                 "schema": {
@@ -9564,7 +9564,6 @@
               "DEMO_VISITOR_LIMIT",
               "DEMO_VISITORS_FULL",
               "DEMO_PERSONA_UNAVAILABLE",
-              "DEMO_PERSONA_BUSY",
               "DEMO_AUTHENTICATOR_SETUP_UNAVAILABLE",
               "DEMO_AUTHENTICATOR_SETUP_LIMIT"
             ],

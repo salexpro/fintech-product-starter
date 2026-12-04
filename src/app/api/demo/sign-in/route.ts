@@ -17,15 +17,13 @@ import { ApiProblem } from '~server/http/problem'
 
 /**
  * Signing in as the persona did not work. Logged for whoever runs the
- * demo, and refused in plain words: for a few minutes when Better Auth
- * is only holding the person back for a while, and until the nightly
- * reset when the person is not as the demo set them up.
+ * demo, and refused in plain words until the nightly reset, since the
+ * person is not as the demo set them up.
  */
 function unavailable(
   persona: Persona,
   reason: string,
-  requestId: string,
-  kind: 'refused' | 'busy' = 'refused'
+  requestId: string
 ): ApiProblem {
   console.error(
     JSON.stringify({
@@ -35,14 +33,6 @@ function unavailable(
       requestId,
     })
   )
-  if (kind === 'busy') {
-    return new ApiProblem({
-      status: 429,
-      code: DEMO_ERROR_CODES.persona_busy,
-      detail: `Signing in as ${persona.name} is paused. Try again in a few minutes, or pick someone else.`,
-      retryAfterSeconds: 300,
-    })
-  }
   return new ApiProblem({
     status: 409,
     code: DEMO_ERROR_CODES.persona_unavailable,
@@ -69,10 +59,26 @@ export const POST = demoOnly(
       if (user.twoFactorEnabled !== persona.authenticator) {
         throw unavailable(persona, 'their second factor changed', requestId)
       }
+      const betterAuth = demoAuth()
+      // The codes the demo shows must pass their step-up. An
+      // authenticator this deployment's key cannot read, as right after
+      // AUTH_SECRET was replaced, or one the demo did not give them, is
+      // refused until the next reset through the route writes it again.
+      if (
+        persona.authenticator &&
+        !(await personaAuthenticatorReadable(db, persona, (stored, expected) =>
+          storedTotpSecretIs(betterAuth, stored, expected)
+        ))
+      ) {
+        throw unavailable(
+          persona,
+          'their authenticator is not the one the demo gave them, under this AUTH_SECRET',
+          requestId
+        )
+      }
 
       // The new session first. The visitor's own ends only once it
       // exists, so a refusal leaves them as they were.
-      const betterAuth = demoAuth()
       let sessionCookie: string
       try {
         ;({ sessionCookie } = await signInAsPersona(
@@ -82,26 +88,7 @@ export const POST = demoOnly(
         ))
       } catch (error) {
         if (error instanceof SignInRefusedError) {
-          throw unavailable(persona, error.reason, requestId, error.kind)
-        }
-        // An authenticator this deployment's key cannot read, as right
-        // after AUTH_SECRET was replaced, fails inside Better Auth as an
-        // error and not as a refusal. The next reset through the route
-        // writes it again with this key, so until then it is a refusal.
-        if (
-          persona.authenticator &&
-          !(await personaAuthenticatorReadable(
-            db,
-            persona,
-            (stored, expected) =>
-              storedTotpSecretIs(betterAuth, stored, expected)
-          ))
-        ) {
-          throw unavailable(
-            persona,
-            'their authenticator was written with another AUTH_SECRET',
-            requestId
-          )
+          throw unavailable(persona, error.reason, requestId)
         }
         throw error
       }

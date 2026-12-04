@@ -36,11 +36,6 @@ export const DEMO_ERROR_CODES = {
    */
   persona_unavailable: 'DEMO_PERSONA_UNAVAILABLE',
   /**
-   * The persona's second factor is paused by its provider for a few
-   * minutes. Signing in as them works again after that.
-   */
-  persona_busy: 'DEMO_PERSONA_BUSY',
-  /**
    * An authenticator app could not be set up for this new customer:
    * one is set up already, or the customer started before the demo
    * could do it.

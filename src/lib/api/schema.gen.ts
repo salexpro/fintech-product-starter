@@ -1561,7 +1561,6 @@ export interface components {
         | 'DEMO_VISITOR_LIMIT'
         | 'DEMO_VISITORS_FULL'
         | 'DEMO_PERSONA_UNAVAILABLE'
-        | 'DEMO_PERSONA_BUSY'
         | 'DEMO_AUTHENTICATOR_SETUP_UNAVAILABLE'
         | 'DEMO_AUTHENTICATOR_SETUP_LIMIT'
       /** @description What went wrong, for a person to read. */
@@ -10534,8 +10533,6 @@ export interface operations {
       }
       /**
        * @description `RATE_LIMITED`: Too many requests. `Retry-After` says when to try again.
-       *
-       *     `DEMO_PERSONA_BUSY`: The person's sign-in is paused for a few minutes. `Retry-After` says when to try again.
        *
        *     `DEMO_ADDRESS_RATE_LIMITED`: Demo mode only: this address has used the write budget of its window. `Retry-After` says when to try again.
        *

@@ -561,9 +561,46 @@ describe('signing in as a persona', () => {
       expect((await signIn('sam')).status).toBe(200)
     })
 
-    it('is held back for a few minutes when its second factor is locked for a while', async () => {
+    it("does not serve the session maker over HTTP, the demo's own instance included", async () => {
+      const instance = demoInstanceFor(t)
+      const response = await instance.handler(
+        new Request(`${TEST_ORIGIN}/api/auth/demo/create-session`, {
+          method: 'POST',
+          headers: { origin: TEST_ORIGIN, 'content-type': 'application/json' },
+          body: JSON.stringify({ userId: byKey('morgan').id }),
+        })
+      )
+      expect(response.status).toBe(404)
+      expect(response.headers.getSetCookie()).toEqual([])
+    })
+
+    it('makes a session through its server API for a persona only, in demo mode only', async () => {
+      const instance = demoInstanceFor(t)
+      const make = (userId: string) =>
+        instance.api.createDemoSession({
+          body: { userId },
+          headers: new Headers(),
+        })
+      await expect(make('world_test_four')).rejects.toMatchObject({
+        statusCode: 404,
+      })
+      demo.on = false
+      try {
+        await expect(make(byKey('morgan').id)).rejects.toMatchObject({
+          statusCode: 404,
+        })
+      } finally {
+        demo.on = true
+      }
+      await expect(make(byKey('morgan').id)).resolves.toMatchObject({
+        userId: byKey('morgan').id,
+      })
+    })
+
+    it('signs in with no password and no second factor, a locked factor and another password included', async () => {
       const jordan = byKey('jordan')
-      // As if the provider had locked Jordan's second factor
+      // As if the provider had locked Jordan's second factor, and his
+      // password were another: signing in asks for neither
       await t.db
         .update(authTwoFactor)
         .set({
@@ -571,39 +608,35 @@ describe('signing in as a persona', () => {
           lockedUntil: new Date(Date.now() + 15 * 60_000),
         })
         .where(eq(authTwoFactor.userId, jordan.id))
+      const [credential] = await t.db
+        .select({ password: authAccount.password })
+        .from(authAccount)
+        .where(eq(authAccount.userId, jordan.id))
+      await t.db
+        .update(authAccount)
+        .set({ password: 'not-a-hash-of-anything' })
+        .where(eq(authAccount.userId, jordan.id))
       try {
-        const before = cookieOf(await signIn('riley'))
-        const response = await signIn('jordan', { cookie: before })
-        expect(response.status).toBe(429)
-        await rawText(response)
-        const problem = await problemOf(response)
-        expect(problem.code).toBe('DEMO_PERSONA_BUSY')
-        expect(problem.detail).toBe(
-          'Signing in as Jordan Lee is paused. Try again in a few minutes, or pick someone else.'
+        const response = await signIn('jordan', { from: '192.0.2.91' })
+        expect(response.status).toBe(200)
+        const session = await testAuth.adapter.getSession(
+          new Headers({ cookie: cookieOf(response) })
         )
-        expect(problem.detail).not.toMatch(/starts fresh/)
-        expect(response.headers.get('retry-after')).toBe('300')
-        expect(response.headers.get('set-cookie')).toBeNull()
-        expect(logged()).toEqual([
-          expect.objectContaining({
-            persona: 'jordan',
-            reason: 'the code answered 429',
-          }),
-        ])
-        expect(
-          (await testAuth.adapter.getSession(new Headers({ cookie: before })))
-            ?.user.id
-        ).toBe(byKey('riley').id)
+        expect(session?.user.id).toBe(jordan.id)
+        expect(logged()).toEqual([])
       } finally {
         await t.db
           .update(authTwoFactor)
           .set({ failedVerificationCount: 0, lockedUntil: null })
           .where(eq(authTwoFactor.userId, jordan.id))
+        await t.db
+          .update(authAccount)
+          .set({ password: credential.password })
+          .where(eq(authAccount.userId, jordan.id))
       }
-      expect((await signIn('jordan')).status).toBe(200)
     })
 
-    it('is refused when the provider turns the sign-in down, never with a 500', async () => {
+    it("is refused when their authenticator is not the demo's, never with a 500", async () => {
       const jordan = byKey('jordan')
       // An authenticator the demo's secret no longer matches
       await provisionUser(testAuth.auth, t.db, {
@@ -625,11 +658,12 @@ describe('signing in as a persona', () => {
         expect(logged()).toEqual([
           expect.objectContaining({
             persona: 'jordan',
-            reason: 'the code answered 401',
+            reason:
+              'their authenticator is not the one the demo gave them, under this AUTH_SECRET',
           }),
         ])
-        // Refused after the password step, and the visitor is still who
-        // they were: their session ends only once a new one exists
+        // Refused before a session was made, and the visitor is still
+        // who they were: their session ends only once a new one exists
         expect(
           (await testAuth.adapter.getSession(new Headers({ cookie: before })))
             ?.user.id
@@ -674,7 +708,8 @@ describe('signing in as a persona', () => {
         expect(logged()).toEqual([
           expect.objectContaining({
             persona: 'jordan',
-            reason: 'their authenticator was written with another AUTH_SECRET',
+            reason:
+              'their authenticator is not the one the demo gave them, under this AUTH_SECRET',
           }),
         ])
       } finally {

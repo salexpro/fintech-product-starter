@@ -19,6 +19,7 @@ import {
 import { demoMode } from '~server/demo/mode'
 import { authSecret, serverEnv } from '~server/env'
 
+import { demoSessions } from './demo-sessions'
 import { localOriginOf } from './local-origin'
 import { servedEndpoints } from './served-endpoints'
 import { TOTP_DIGITS, TOTP_PERIOD_SECONDS } from './totp'
@@ -68,6 +69,12 @@ export interface BetterAuthConfig {
    * and a refusal sends none (src/server/demo/sign-in.ts).
    */
   frameworkCookies?: boolean
+  /**
+   * The demo's server-only way to make a persona's session with no
+   * password (demo-sessions.ts). Off by default: only the demo's own
+   * instance has it (src/server/demo/sign-in.ts).
+   */
+  demoSessions?: boolean
 }
 
 /**
@@ -141,6 +148,7 @@ export function createBetterAuth(config: BetterAuthConfig) {
         totpOptions: { digits: TOTP_DIGITS, period: TOTP_PERIOD_SECONDS },
         accountLockout: { enabled: config.secondFactorLockout ?? true },
       }),
+      ...(config.demoSessions ? [demoSessions()] : []),
       // Lets server code set the session cookie through Next.js. It has
       // to be the last plugin.
       ...(config.frameworkCookies === false ? [] : [nextCookies()]),

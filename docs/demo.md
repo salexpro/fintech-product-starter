@@ -176,12 +176,15 @@ is as before without it.
 
 `POST /api/demo/sign-in` (`signInAsPersona`) takes `{ "persona":
 "jordan" }` and nothing else: any other field is refused, credentials
-included. It signs in through Better Auth's own server API, in the two
-steps the sign-in form takes: the password, then the authenticator code
-for a persona who has one. Better Auth makes the session, so the
-session is the one the form would give and nothing else in the app can
-tell. The credentials are read on the server from `credentials.ts` and
-never leave it.
+included. It checks no password and asks for no second factor: the
+demo's own instance of Better Auth has a server-only endpoint
+(`src/server/auth/better-auth/demo-sessions.ts`) that makes the
+persona's session through the library's internal adapter and sets the
+signed cookie with the library's own helper, as its sign-in does. So
+the session is the one the form would give, nothing else in the app can
+tell, and picking a persona spends no password hash. The library never
+serves that endpoint over HTTP, and it answers for a persona in demo
+mode only.
 
 The new session is made first. The session the visitor had ends only
 once it exists, so a refusal leaves them signed in as they were. Every
@@ -189,23 +192,25 @@ sign-in makes a session of its own: two visitors who pick Jordan are
 two sessions, and one signing out leaves the other signed in.
 
 The demo signs in through an instance of Better Auth of its own, the
-same as the app's but without the plugin that copies cookies into
-Next.js's store. The route sends the new session's cookie and nothing
-else, and a refusal sends no cookie at all.
+same as the app's but with that endpoint, and without the plugin that
+copies cookies into Next.js's store. The route sends the new session's
+cookie and nothing else, and a refusal sends no cookie at all.
 
 When signing in as a persona does not work, the refusal says why:
 
 | Answer                         | When                                                              |
 | ------------------------------ | ----------------------------------------------------------------- |
 | 409 `DEMO_PERSONA_UNAVAILABLE` | The persona is not as the demo set them up, until it starts fresh |
-| 429 `DEMO_PERSONA_BUSY`        | Better Auth holds their sign-in back: try again in a few minutes  |
+| 409 `DEMO_DATABASE_NOT_MARKED` | The database holds people the demo did not make                   |
 | 503 `SERVICE_UNAVAILABLE`      | The personas are not there, for a moment during the reset         |
 
-The 409 and the 429 are logged as the event `demo.persona.unavailable`,
-with the reason. The 503 is not: it is the reset at work, not a person
-the demo cannot sign in as. A persona whose stored authenticator the deployment's key
-cannot read, as right after `AUTH_SECRET` was replaced, is refused
-with 409 too, until a reset through the route writes it again.
+The `DEMO_PERSONA_UNAVAILABLE` refusal is logged as the event
+`demo.persona.unavailable`, with the reason. The 503 is not: it is the
+reset at work, not a person the demo cannot sign in as. A persona whose
+stored authenticator is not the one the demo gave them under this
+deployment's key, as right after `AUTH_SECRET` was replaced, is refused
+too: the code the demo shows would not pass step-up. A reset through
+the route writes it again.
 
 ### Signing in with a password in demo mode
 
@@ -304,12 +309,12 @@ nightly reset removes the visitor and the role.
 
 ### The routes
 
-| Route                                | Who may call it                         | Rate limit                            |
-| ------------------------------------ | --------------------------------------- | ------------------------------------- |
-| `POST /api/demo/sign-in`             | Anyone                                  | 3 a minute per address                |
-| `POST /api/demo/visitors`            | Anyone                                  | 10 a minute per address, and the caps |
-| `GET /api/demo/authenticator`        | A demo person with an authenticator app | 300 a minute per session              |
-| `POST /api/demo/authenticator/setup` | A visitor who started as a new customer | 10 in 10 minutes per session          |
+| Route                                | Who may call it                         | Rate limit                                              |
+| ------------------------------------ | --------------------------------------- | ------------------------------------------------------- |
+| `POST /api/demo/sign-in`             | Anyone                                  | 3 a minute per address                                  |
+| `POST /api/demo/visitors`            | Anyone                                  | 10 a minute per address, and the caps                   |
+| `GET /api/demo/authenticator`        | A demo person with an authenticator app | 300 a minute per session                                |
+| `POST /api/demo/authenticator/setup` | A visitor who started as a new customer | 10 in 10 minutes per session, 5 in all per new customer |
 
 The writes count against the demo's write budget as well (see the
 guard rails below).
@@ -357,19 +362,20 @@ Every visitor who picks Jordan is the same Jordan. So:
 
 ### Where it lives
 
-| File                                | What it does                                        |
-| ----------------------------------- | --------------------------------------------------- |
-| `src/app/(demo)/demo/page.tsx`      | The page                                            |
-| `src/components/demo/`              | Its buttons, the tour, the panel, the dialog's help |
-| `src/app/api/demo/`                 | The four routes                                     |
-| `src/server/http/contracts/demo.ts` | Their contracts                                     |
-| `src/server/demo/sign-in.ts`        | Signing in through Better Auth's server API         |
-| `src/server/demo/authenticator.ts`  | The code of a persona's app                         |
-| `src/server/demo/visitor.ts`        | A new customer, within the caps, and their password |
-| `src/server/demo/step-up.ts`        | A persona's used codes, per session                 |
-| `src/server/demo/route-guard.ts`    | 404 outside demo mode, and the same-site check      |
-| `src/domain/demo/visitors.ts`       | The caps and the refusal codes                      |
-| `packages/ui/StepUpDialog`          | The dialog, with `codeHelp` under its field         |
+| File                                           | What it does                                            |
+| ---------------------------------------------- | ------------------------------------------------------- |
+| `src/app/(demo)/demo/page.tsx`                 | The page                                                |
+| `src/components/demo/`                         | Its buttons, the tour, the panel, the dialog's help     |
+| `src/app/api/demo/`                            | The four routes                                         |
+| `src/server/http/contracts/demo.ts`            | Their contracts                                         |
+| `src/server/demo/sign-in.ts`                   | Signing in through Better Auth's server API             |
+| `src/server/auth/better-auth/demo-sessions.ts` | The server-only endpoint that makes a persona's session |
+| `src/server/demo/authenticator.ts`             | The code of a persona's app                             |
+| `src/server/demo/visitor.ts`                   | A new customer, within the caps, and their password     |
+| `src/server/demo/step-up.ts`                   | A persona's used codes, per session                     |
+| `src/server/demo/route-guard.ts`               | 404 outside demo mode, and the same-site check          |
+| `src/domain/demo/visitors.ts`                  | The caps and the refusal codes                          |
+| `packages/ui/StepUpDialog`                     | The dialog, with `codeHelp` under its field             |
 
 ## The demo world and its reset
 
