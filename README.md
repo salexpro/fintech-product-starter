@@ -10,7 +10,7 @@ simulated providers until you plug in real ones.
 pick a person and you are in the app as them, with one click. Money and
 market data are simulated, and the demo starts fresh every night,
 between 04:00 and 06:00 UTC. The people are entered from that page
-only: the sign-in form refuses them in the demo.
+only: the demo has no password sign-in.
 
 | Person      | Role                   | What you find                                                                          |
 | ----------- | ---------------------- | -------------------------------------------------------------------------------------- |
@@ -189,8 +189,8 @@ pnpm dev
 ```
 
 `pnpm db:seed` adds the five people only to a database on this machine
-(localhost, 127.0.0.1 or ::1) or in demo mode. Pointed anywhere else, it
-writes the reference data alone and says so.
+(localhost, 127.0.0.1 or ::1). Pointed anywhere else, it writes the
+reference data alone and says so, and in demo mode it does not run.
 
 Then open:
 
@@ -212,9 +212,10 @@ as [the runbook](docs/runbooks/stuck-background-work.md#ask-a-run-what-it-did)
 shows.
 
 On a plain local database the ops queues are empty, and the demo page
-is off. To see the demo world on this machine, run `pnpm demo:seed`
-against a new, empty database with the settings demo mode needs, which
-[docs/demo.md](docs/demo.md) lists. A deployment sets itself up instead:
+is off. To see the demo world on this machine, make a new database,
+migrate it, run `pnpm demo:seed` on it and start the app, all with the
+settings demo mode needs: [docs/demo.md](docs/demo.md#setting-up-and-by-hand)
+has the commands. A deployment sets itself up instead:
 [docs/deploy.md](docs/deploy.md) has the steps, and no script runs
 against it.
 
@@ -248,20 +249,28 @@ against it.
    runs only there.
 6. **Delete what you do not need.** The demo's own modules sit in
    folders and files named `demo`, and those that act ask `demoMode()`
-   first. Other files call in at the edges: the root layout, the app
-   shell and the two area layouts (the banner, the code panel and the
-   caps in the money forms' hints), the money forms, the sign-in and
-   security pages, the redirect to `/demo` in the proxy and the page
-   access check, the settings check in `src/server/env.ts`, the demo
-   limits in `defineRoute`, Better Auth's settings, the switches in
-   background work, `/api/version`, the step-up check, and the scripts.
-   Search for `demoMode` and for imports from a `demo` folder to find
-   each one, and remove the calls along with the folders. The local seed
-   and the `persona:` scripts use `src/domain/demo/personas.ts`,
-   `src/server/demo/credentials.ts` and
-   `src/server/demo/where-people-go.ts`, so keep those three while you
-   use them. Each flow is a folder in `src/domain`, one in `src/server`,
-   its routes and its screens. The auth stubs you do not use go too.
+   first. Other files call in at the edges, and these are examples, not
+   the whole list: the root layout, the landing page, the app shell and
+   the two area layouts (the banner, the code panel and the caps in the
+   money forms' hints), `AppProviders` with `DemoCapsProvider`,
+   `StepUpProvider`, the money forms, the sign-in, security and
+   withdraw pages, the redirect to `/demo` in the proxy and the page
+   access check, the settings check in `src/server/env.ts`, Better
+   Auth's settings and its served endpoints, the demo limits in
+   `defineRoute`, the problem codes in `problem.ts`, `contract.ts` and
+   the contracts index, the switches and the event errors in the ops
+   console and background work, `/api/version`, the step-up check, the
+   schema index and the scripts. Search for `demoMode` and for imports
+   from a `demo` folder or file to find each one, and remove the calls
+   along with the folders. The `demo_meta` table goes with a migration
+   of its own: drop it from the schema and run `pnpm db:generate`. The
+   local seed and the `persona:` scripts use
+   `src/domain/demo/personas.ts`, `src/server/demo/credentials.ts`,
+   `src/server/demo/where-people-go.ts` and what it reads beside it
+   (`mode.ts`, `meta.ts` and `strangers.ts`), so keep those while you
+   use them, or trim the demo branch of `where-people-go.ts` with the
+   rest. Each flow is a folder in `src/domain`, one in `src/server`, its
+   routes and its screens. The auth stubs you do not use go too.
 
 ## The checks every change passes
 

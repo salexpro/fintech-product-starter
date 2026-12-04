@@ -78,12 +78,15 @@ browser reaches `src/server` at all.
 
 Outside demo mode the personas are for local development only.
 `pnpm db:seed` adds them only to a database on this machine
-(`localhost`, `127.0.0.1` or `::1`, read from `DATABASE_URL`) or in demo
-mode, and writes the reference data alone anywhere else.
-`pnpm persona:fund` runs under the same rule
-(`src/server/demo/where-people-go.ts`). The rule reads where the
-database is, not `NODE_ENV`, so a laptop in development pointed at a
-real database is refused too.
+(`localhost`, `127.0.0.1` or `::1`, read from `DATABASE_URL`), and
+writes the reference data alone anywhere else. `pnpm persona:fund` runs
+only against such a database (`src/server/demo/where-people-go.ts`).
+The rule reads where the database is, not `NODE_ENV`, so a laptop in
+development pointed at a real database is refused too. In demo mode
+`pnpm db:seed` does not run at all, since a demo database is set up by
+a first build, which has the checks below, and `pnpm persona:fund` runs
+only on a database that is the demo's and holds nobody the demo did not
+make.
 
 ## The demo database
 
@@ -101,8 +104,15 @@ live elsewhere and only the last two know them. It locks the three
 tables against writes from the check to the end of its transaction, and
 refuses with `OtherPeopleInDatabaseError`, naming the tables.
 The first build makes the same check before it writes anything. Once
-marked, a database keeps its row whoever it holds: the demo world adds
-its own people after the mark.
+marked, a database keeps its row, and the demo world adds its own
+people after the mark. So every reset, and every run of
+`pnpm demo:seed`, also checks that the three tables hold only the
+people the demo makes: the five personas, the made-up customers of the
+world (`src/server/demo/world/cast.ts`) and the visitors who started as
+new customers. A database that holds anyone else is left as it is,
+with `StrangersInDatabaseError` naming the tables, under the same lock.
+A former demo database reused for a product is never emptied by a stray
+`DEMO_MODE=on`.
 
 `demo_meta` holds one row at most: the `epoch`, 1 when the database is
 set up and one more after each reset, `seeded_at`, and `reset_at`,
@@ -110,9 +120,9 @@ empty until the first reset. `pnpm db:seed` never writes it. The
 helpers are in `src/server/demo/meta.ts`.
 
 **The rule:** destructive demo work, such as the nightly reset, runs
-only when demo mode is on and the database has its `demo_meta` row,
-both checked in the transaction that does the work. Either one alone is
-not enough. A setting can be copied to the wrong deployment, and the
+only when demo mode is on, the database has its `demo_meta` row, and it
+holds only the demo's people, all checked in the transaction that does
+the work. No one of them alone is enough. A setting can be copied to the wrong deployment, and the
 row is written only on purpose, by a first build in demo mode on a
 database that holds nobody but the personas.
 
@@ -181,25 +191,33 @@ When signing in as a persona does not work, the refusal says why:
 | 429 `DEMO_PERSONA_BUSY`        | Better Auth holds their sign-in back: try again in a few minutes  |
 | 503 `SERVICE_UNAVAILABLE`      | The personas are not there, for a moment during the reset         |
 
-Each refusal is logged as the event `demo.persona.unavailable`, with
-the reason. A persona whose stored authenticator the deployment's key
+The 409 and the 429 are logged as the event `demo.persona.unavailable`,
+with the reason. The 503 is not: it is the reset at work, not a person
+the demo cannot sign in as. A persona whose stored authenticator the deployment's key
 cannot read, as right after `AUTH_SECRET` was replaced, is refused
 with 409 too, until a reset through the route writes it again.
 
-### The sign-in form in demo mode
+### Signing in with a password in demo mode
 
-The demo people's password is public. Typed into the form, it would
-lead to their second factor, and ten wrong codes there would lock that
-person for every visitor. So in demo mode the form refuses a demo
-person's address over HTTP, with `DEMO_PERSONA_SIGN_IN_FORM` and a
-sentence pointing to `/demo`, and the sign-in page says the demo people
-are picked there. The demo page's own server calls are not refused.
+Nobody in the demo signs in with a password. The demo people are
+picked on `/demo`, which signs them in on the server, and a visitor who
+started as a new customer never sees theirs. So in demo mode
+`POST /api/auth/sign-in/email` and `POST /api/auth/two-factor/enable`
+are not served over HTTP (`DEMO_CLOSED_ENDPOINTS` in
+`src/server/auth/better-auth/served-endpoints.ts`), and the sign-in
+page shows only the way to `/demo`. A password check costs a hash,
+even for an address nobody has, so a served form would let anyone
+spend the hosting allowance one check at a time, and would lead to a
+demo person's second factor with their public password. A new customer
+starts an authenticator app through the demo's own route, and confirms
+it with a code as anyone would.
 
 Better Auth's lockout of a second factor is off in demo mode too
-(`secondFactorLockout` in `src/server/auth/better-auth/auth.ts`). The
-personas' secrets are public, so the lock protects nothing for them,
-and nobody reaches a visitor's second factor with a password over HTTP,
-since nobody knows it. With demo mode off the lockout is as before.
+(`secondFactorLockout` in `src/server/auth/better-auth/auth.ts`), for
+everyone, since the library cannot exempt one user. The personas'
+secrets are public, so the lock protects nothing for them, and nobody
+reaches a second factor with a password over HTTP in the demo. With
+demo mode off the form and the lockout are as before.
 
 ### The demo authenticator
 
@@ -278,7 +296,7 @@ nightly reset removes the visitor and the role.
 
 | Route                                | Who may call it                         | Rate limit                            |
 | ------------------------------------ | --------------------------------------- | ------------------------------------- |
-| `POST /api/demo/sign-in`             | Anyone                                  | 10 a minute per address               |
+| `POST /api/demo/sign-in`             | Anyone                                  | 3 a minute per address                |
 | `POST /api/demo/visitors`            | Anyone                                  | 10 a minute per address, and the caps |
 | `GET /api/demo/authenticator`        | A demo person with an authenticator app | 300 a minute per session              |
 | `POST /api/demo/authenticator/setup` | A visitor who started as a new customer | 10 in 10 minutes per session          |
@@ -298,10 +316,13 @@ and goes through.
 ### After the nightly reset
 
 In demo mode a page that would send a signed-out visitor to `/sign-in`
-sends them to `/demo` instead, keeping where they were going: the
-proxy, the layouts of the app and the console, and signing out. The
-page then says in one line that the demo starts fresh every night,
-which is how a session the reset ended arrives there. Picking someone
+sends them to `/demo` instead: the proxy, the layouts of the app and
+the console, and signing out. The proxy, which sees a visitor with no
+cookie, keeps the whole path they were going to. The layouts, which see
+a cookie whose session the reset ended, do not know the path, and keep
+their area's home, `/app` or `/ops`. The page then says in one line
+that the demo starts fresh every night, which is how a session the
+reset ended arrives there. Picking someone
 takes them back where they were going when that person can see it, and
 home otherwise. `/sign-in` still works for anyone who types it.
 
@@ -511,8 +532,22 @@ needs them, and none of its secrets has to leave it
 Both run in demo mode only, with the demo's settings, `AUTH_SECRET`
 among them, and refuse with a sentence otherwise: when a setting is
 missing or wrong, and when their `AUTH_SECRET` cannot read the
-authenticators the database holds. Give them their settings on the
-command line, for that one command, and never in `.env.local`.
+authenticators the database holds. Give them their settings in the
+shell, never in `.env.local`, and give the app the same ones: it reads
+the personas' authenticators with the `AUTH_SECRET` the seed wrote them
+with. On the Postgres of `docker-compose.yml`, in one shell:
+
+```bash
+docker compose exec postgres createdb -U acme acme_demo
+export DEMO_MODE=on \
+  DATABASE_URL=postgres://acme:acme@localhost:5432/acme_demo \
+  CRON_SECRET="$(openssl rand -hex 24)" AUTH_SECRET="$(openssl rand -hex 32)"
+pnpm db:migrate   # the tables first
+pnpm demo:seed    # the mark, the personas and the world
+pnpm dev          # the app, with the same settings
+```
+
+Then open http://localhost:3000/demo.
 
 ## Guard rails
 
@@ -555,24 +590,28 @@ against the budgets below, on top of the route's own rate limit. A
 request from someone signed in counts against all three; a public
 write, such as the demo's own sign-in, against the address alone. Reads
 are never counted, and neither are the scheduled routes under
-`/api/cron`. Better Auth's own endpoints under `/api/auth`, sign-in and
-the second factor among them, are not built with `defineRoute` and are
-not counted here: they have Better Auth's own limit, 100 requests a
-minute for each address and path.
+`/api/cron`. Better Auth's own endpoints under `/api/auth` are not
+built with `defineRoute` and are not counted here. The code sets their
+limit to 100 requests a minute for each address and path (`rateLimit`
+in `src/server/auth/better-auth/auth.ts`), and Better Auth keeps its
+own stricter rule on the sign-in paths: three in ten seconds.
 
-| Per                 | Writes | In         | Code                        |
-| ------------------- | ------ | ---------- | --------------------------- |
-| Address             | 60     | 10 minutes | `DEMO_ADDRESS_RATE_LIMITED` |
-| Session (a visitor) | 40     | 10 minutes | `DEMO_SESSION_RATE_LIMITED` |
-| Person, every visit | 1,000  | 10 minutes | `DEMO_USER_RATE_LIMITED`    |
+| Per                 | Writes | In         | Code                         |
+| ------------------- | ------ | ---------- | ---------------------------- |
+| Address             | 60     | 10 minutes | `DEMO_ADDRESS_RATE_LIMITED`  |
+| Address, in a day   | 500    | a UTC day  | `DEMO_ADDRESS_DAILY_LIMITED` |
+| Session (a visitor) | 40     | 10 minutes | `DEMO_SESSION_RATE_LIMITED`  |
+| Person, every visit | 1,000  | 10 minutes | `DEMO_USER_RATE_LIMITED`     |
 
 Every visitor who picks a persona gets a session of their own, so the
 budget that a visitor meets is the one of their session, and one
 visitor cannot spend what the others have. For the same reason, in demo
 mode a route's own rate limit is counted per session, not per person.
 The budget per person is a backstop that keeps the database from
-filling up, far above what visitors reach. The tour is about a dozen
-writes. A spent budget answers 429, with `Retry-After` and
+filling up, far above what visitors reach. The day's budget per address
+keeps one network from filling the queues and Jordan's history for
+everyone after it: sixty writes every ten minutes, all day, would be
+thousands. The tour is about a dozen writes. A spent budget answers 429, with `Retry-After` and
 `retryAfterSeconds` saying when the window ends.
 
 The address is read from `x-forwarded-for`, first entry, then
@@ -612,18 +651,22 @@ one of them.
 | A visitor as       | Tries to                                               | In demo mode                                                                                             |
 | ------------------ | ------------------------------------------------------ | -------------------------------------------------------------------------------------------------------- |
 | An ops admin       | change a persona's roles                               | refused                                                                                                  |
+| An ops admin       | change the roles of a made-up customer of the world    | refused: their records fill the queues for the next visitor                                              |
+| An ops admin       | take the customer role from anyone                     | refused: their records would be out of reach. Adding a staff role to a new customer still works.         |
 | Any persona        | set up an authenticator, or confirm one                | refused, and told to start as a new customer to try it                                                   |
 | Any persona        | turn the second factor off, or change the password     | not served at all, in any mode: the endpoints are closed                                                 |
-| Anyone             | sign in as a persona with the form and its password    | refused with `DEMO_PERSON_SIGN_IN_FORM`: the personas are entered from `/demo` only                      |
+| Anyone             | sign in with a password, a persona's or anyone's       | not served in demo mode: the personas are entered from `/demo` only                                      |
 | Any persona        | sign out the other sessions                            | refused: they are other visitors                                                                         |
 | A customer persona | remove an address the demo world gave them             | refused: the tour needs "Watched wallet". Adding addresses and removing their own additions still works. |
 | A customer persona | save, send or answer the identity checks of onboarding | refused, and told to start as a new customer to go through it                                            |
-| An ops admin       | turn on the emergency stop, or pause a type of event   | allowed, and turned back off on its own (below)                                                          |
+| An ops admin       | turn on the emergency stop, or pause a type of event   | allowed once an hour for each switch, and turned back off on its own (below)                             |
 
-An address counts as the world's when it was made by the first build
-or the last reset: at the time they write to `demo_meta`, or within
-five minutes of it. The linked bank accounts are a fixed list, and no
-route removes one.
+An address counts as the world's by what it is: one of the two the
+world gives, by its name and its address (`PERSONA_ADDRESSES` in
+`src/server/db/seed.ts`). In the demo a visitor names an address from a
+list that holds neither name, so one they add is always theirs to
+remove. The linked bank accounts are a fixed list, and no route removes
+one.
 
 Every other write a persona can make was gone through too. These change
 what the next visitor finds, and are left as they are, because they are
@@ -635,7 +678,12 @@ what the demo is for and the nightly reset puts them back:
 - working the queues as staff: identity reviews, holds, parked
   transfers, orders and conversions stuck at a provider, dead events of
   the outbox;
-- the roles of visitors who started as new customers.
+- the staff roles of visitors who started as new customers.
+
+The staff people are shared too. A visitor as Riley can reject every
+new hold, and one as Morgan can work every queue empty, until the reset
+builds them again. Only staff of each visitor's own would stop it, and
+the demo keeps one Riley and one Morgan so a visitor can find them.
 
 ### Switches turn themselves back off
 
@@ -645,7 +693,28 @@ nightly reset. So in demo mode a switch that has been on for ten
 minutes (`DEMO_SWITCH_LIFETIME_MS`) is turned back off by the next
 background run, the scheduled tick or the run after any request, as the
 system, with an audit row whose note is `DEMO_TIME_LIMIT`
-(`src/server/demo/switches.ts`). The outbox screen says so in one line.
+(`src/server/demo/switches.ts`). Every background run does that first,
+so the work a switch holds back never waits on it past its ten minutes.
+
+And a switch cannot be kept on by turning it on again. In demo mode a
+switch that is on cannot be turned on, with `DEMO_SWITCH_ALREADY_ON`,
+and each switch can be turned on once an hour by anyone, with
+`DEMO_SWITCH_ONCE_AN_HOUR` and `Retry-After`, counted from the moment it
+was turned on (`DEMO_SWITCH_TURN_ON_EVERY_MS`). So the stop, and each
+pause, are on at most ten minutes in any hour. The outbox screen says
+so in one line.
+
+### The staff screens are public in the demo
+
+Anyone can be Morgan or Avery, so everything the ops console shows is
+shown to anyone: the customers, their transfers and the audit log. That
+is why nothing a visitor types is kept as free text (below), and why in
+demo mode the last error of an event that was not a provider's shows
+one fixed sentence instead of its first line (`WITHHELD_LAST_ERROR`):
+a database error can name a host or a role. One thing a visitor does
+type is an ACUSD address, which every visitor acting as staff then
+sees. The demo is for made-up values: an address that belongs to
+someone does not belong in it.
 
 ### Nothing a visitor types is kept as free text
 
@@ -659,7 +728,7 @@ What is left:
 | Where                                        | Field                                      | Why it is safe                                                                                                                                                                                                                                   |
 | -------------------------------------------- | ------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
 | Add an address (`POST /api/v1/destinations`) | `label`                                    | **Fixed.** In demo mode the name is a choice from a list (`DEMO_DESTINATION_LABELS`), and anything else is refused with `DEMO_LABEL_NOT_OFFERED`. A typed name was kept, and shown to the next visitor as the same persona and in the audit log. |
-| Add an address                               | `address`                                  | `0x` and 40 characters from 0 to 9 and a to f. It cannot carry words.                                                                                                                                                                            |
+| Add an address                               | `address`                                  | `0x` and 40 characters from 0 to 9 and a to f. It cannot carry words. It can be a real wallet's, which staff screens then show: the demo is for made-up values.                                                                                  |
 | Every API request                            | the `x-request-id` header                  | **Fixed.** In demo mode the server ignores it and makes its own. It was kept in audit rows, which the ops console shows.                                                                                                                         |
 | Every write                                  | the `Idempotency-Key` header               | A version 4 or 7 UUID, hexadecimal only.                                                                                                                                                                                                         |
 | Step-up (`POST /api/v1/step-up/verify`)      | `code`                                     | Six digits. Checked, and kept only as the time step it matched.                                                                                                                                                                                  |
@@ -667,8 +736,8 @@ What is left:
 | Deposit, withdrawal                          | `fundingSourceId`, `destinationId`         | Must name one of the caller's own accounts or addresses. Looked up, not kept as sent.                                                                                                                                                            |
 | The sandbox of a check                       | the `reference` in the path                | Letters, digits, `_` and `-`, up to 128, and it must name an identity check of the caller's own.                                                                                                                                                 |
 | Ids in paths                                 | `orderId`, `holdId`, `userId` and the rest | Looked up. A switch `key` must be one the app knows.                                                                                                                                                                                             |
-| Sign-in (`POST /api/auth/sign-in/email`)     | `email`, `password`                        | Compared with the account, never kept. Sign-up is off in demo mode.                                                                                                                                                                              |
-| Second factor at sign-in                     | `code`                                     | Six digits.                                                                                                                                                                                                                                      |
+| Sign-in (`POST /api/auth/sign-in/email`)     | `email`, `password`                        | Not served in demo mode. Elsewhere compared with the account, never kept.                                                                                                                                                                        |
+| Second factor                                | `code`                                     | Six digits.                                                                                                                                                                                                                                      |
 | Every sign-in                                | the browser's user agent and address       | Better Auth keeps them on the session row. Nothing in the app shows them, and the nightly reset empties the table.                                                                                                                               |
 | Reports of the content security policy       | the report a browser sends                 | Cut to the directive, the origin and the path, 200 characters each, and written to the platform's log. Never kept in the database or shown.                                                                                                      |
 
@@ -812,8 +881,8 @@ smoke tests:
   Verify makes the withdrawal;
 - "Start as a new customer" lands at onboarding, and the visitor sets
   up an authenticator app with the key the page shows;
-- the sign-in form refuses a demo person's password and points to
-  `/demo`;
+- the sign-in page has no form and points to `/demo`, and the
+  password endpoint answers 404, a demo person's password included;
 - a deposit past its cap is refused under the field, and the hint
   named the cap first;
 - the 41st write of one visit in ten minutes is refused with the
@@ -830,9 +899,11 @@ runs last.
 
 - **A fresh database for each spec file.** The global setup builds a
   template once per run, the way a local database is built:
-  `pnpm db:migrate`, then `pnpm db:seed` outside production, which adds
-  the reference data and the five personas with no balances, about two
-  seconds. It is not the demo world of `pnpm demo:seed`. Before the
+  `pnpm db:migrate`, then `pnpm db:seed`, which adds the reference data
+  and the five personas with no balances, about two seconds. It adds the
+  personas only to a database on this machine, so the run's database
+  has to be on one, and the setup stops with a plain sentence when the
+  personas are missing after the seed. It is not the demo world of `pnpm demo:seed`. Before the
   first test of each file, the app's database is dropped and copied
   from the template, which takes about a tenth of a second. The app
   keeps running and reconnects. So the files share one database and

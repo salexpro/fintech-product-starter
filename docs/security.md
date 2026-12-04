@@ -16,7 +16,9 @@ known and not closed. To report a problem, see
 - **What customers tell the product**: identity answers, bank accounts
   and addresses.
 - **The deployment's secrets**: `AUTH_SECRET`, `CRON_SECRET`,
-  `DATABASE_URL` and, once wired, provider credentials.
+  `DATABASE_URL`, `DATABASE_URL_UNPOOLED` and, once wired, provider
+  credentials, and the repository's secrets: `CRON_SECRET` again, for
+  the scheduled workflows, and `LEAK_DENYLIST`, the leak scan's list.
 
 ## Where trust changes
 
@@ -84,21 +86,22 @@ known and not closed. To report a problem, see
   [What a request goes through](api.md#what-a-request-goes-through)
 - **In the demo, anyone is anyone.** A visitor becomes a demo person
   with one click, on purpose. The route takes a person's key and never a
-  credential, gives a real session of the visitor's own, is limited per
-  address, and answers 404 outside demo mode. A visitor can also start
+  credential, gives a real session of the visitor's own, takes three a
+  minute from one address, and answers 404 outside demo mode. A visitor can also start
   as a new customer of their own, within a cap per address and a cap
   per day, and only once the database is the demo's.
   [The demo page](demo.md#the-demo-page)
 - **A demo person's public password is typed into the form.** In demo
-  mode the sign-in form refuses a demo person with
-  `DEMO_PERSON_SIGN_IN_FORM` and points to `/demo`, so nobody reaches
-  their second factor with a password over HTTP. Better Auth's lockout
-  of a second factor after wrong codes is off in demo mode, for
-  everyone, since the library cannot exempt one user: the personas'
-  secrets are public, so the lock would protect nothing for them and
-  would let one visitor lock out every other. With demo mode off the
-  lockout is on.
-  [The sign-in form in demo mode](demo.md#the-sign-in-form-in-demo-mode),
+  mode nobody signs in with a password: the password form's endpoint,
+  and the start of enrolment, are not served over HTTP, and the sign-in
+  page points to `/demo`. So nobody reaches a demo person's second
+  factor with their password. Better Auth's lockout of a second factor
+  after wrong codes is off in demo mode, for everyone, since the
+  library cannot exempt one user: the personas' secrets are public, so
+  the lock would protect nothing for them and would let one visitor
+  lock out every other. With demo mode off the form and the lockout are
+  on.
+  [Signing in with a password in demo mode](demo.md#signing-in-with-a-password-in-demo-mode),
   [`served-endpoints.ts`](../src/server/auth/better-auth/served-endpoints.ts)
 - **A new customer's password is guessed.** Nobody types it. It is
   worked out on the server from the visitor's id with the app's
@@ -149,10 +152,14 @@ known and not closed. To report a problem, see
   picks Jordan is the same Jordan. In demo mode the routes refuse, with
   `DEMO_PERSON_FIXED`, a change to a persona's roles, setting up or
   confirming an authenticator, signing out the other sessions, removing
-  an address the demo world gave them, and the identity checks of
-  onboarding. Turning the second factor off and changing the password
+  an address the demo world gave them, known by its name and address,
+  and the identity checks of onboarding. They also refuse any role
+  change on the world's made-up customers, and taking the customer role
+  from anyone. Turning the second factor off and changing the password
   are not served in any mode. An emergency stop or a paused type of
-  event turns itself back off after ten minutes, as the system.
+  event turns itself back off after ten minutes, as the system, and
+  each switch can be turned on once an hour, so it is on at most ten
+  minutes in any hour.
   [What makes a demo person cannot change](demo.md#what-makes-a-demo-person-cannot-change)
 - **A grant is reused or changed.** A trigger allows one change to a
   grant, its `consumed_at`, once. A single-use grant is spent in the
@@ -261,8 +268,17 @@ known and not closed. To report a problem, see
 - **One visitor reads what another typed.** Demo visitors share the
   same people and data. Every field a visitor can fill is a choice from
   a list, a number, or a value that is checked against a pattern or
-  never shown to anyone else, and the guard rails list each one.
+  never shown to anyone else, and the guard rails list each one. An
+  ACUSD address is the one value a visitor types that staff screens
+  show: a visitor could type a real wallet's, and every visitor acting
+  as staff would see it. The demo is for made-up values.
   [Guard rails](demo.md#guard-rails)
+- **The demo's staff screens show more than a visitor needs.** In the
+  demo anyone can be Morgan or Avery, so everything the console shows
+  is public there. In demo mode the last error of an event that was not
+  a provider's is one fixed sentence instead of its first line, since a
+  database error can name a host or a role.
+  [The staff screens are public in the demo](demo.md#the-staff-screens-are-public-in-the-demo)
 - **Private pages are indexed.** `/app`, `/ops`, `/api` and `/sign-in`
   answer with `X-Robots-Tag: noindex`, and `robots.txt` asks crawlers to
   stay out of them and of `/demo`. [Guard rails](demo.md#guard-rails)
@@ -289,13 +305,17 @@ known and not closed. To report a problem, see
   public route has one: `/api/health`, `/api/version` and
   `/api/openapi.json` have none, and `/api/csp-report`, which is outside
   `defineRoute`, takes a report of at most 16 KiB and has none either.
-  In demo mode the amounts of deposits, withdrawals, orders and
-  conversions are capped, and budgets of writes sit on top: 60 in ten
-  minutes per address, 40 per session, and 1,000 per person across
-  every visitor as a backstop. A route's own limit is counted per
-  session there too, and so is a demo person's used step-up code, so
-  one visitor, or a script, cannot spend what the others sharing a
-  persona have.
+  A route's own limit per address reads the address as the budgets
+  below do, so a new address in one IPv6 block, or a port, is not a
+  new count. In demo mode the amounts of deposits, withdrawals, orders
+  and conversions are capped, and budgets of writes sit on top: 60 in
+  ten minutes per address and 500 in a UTC day, 40 per session, and
+  1,000 per person across every visitor as a backstop. A route's own
+  limit is counted per session there too, and so is a demo person's
+  used step-up code, so one visitor, or a script, cannot spend what the
+  others sharing a persona have. The password form is not served in
+  demo mode, so nobody can spend the hosting allowance one password
+  hash at a time.
   [`rate-limit.ts`](../src/server/http/rate-limit.ts),
   [guard rails](demo.md#guard-rails)
 - **A large body.** A request body over 64 KiB is refused before it is
@@ -353,19 +373,26 @@ known and not closed. To report a problem, see
   [When it refuses to start](demo.md#when-it-refuses-to-start)
 - **The demo people reach a real database.** They sign in with public
   credentials, so they must never exist where real accounts do.
-  `pnpm db:seed` adds them only to a database on this machine or in demo
-  mode, and `pnpm persona:fund`, which posts money with no transfer
-  behind it, runs only under the same rule.
+  Outside demo mode `pnpm db:seed` adds them only to a database on this
+  machine, and `pnpm persona:fund`, which posts money with no transfer
+  behind it, runs only there. In demo mode `pnpm db:seed` does not run,
+  and `pnpm persona:fund` runs only on a database that is the demo's and
+  holds nobody the demo did not make.
   [`seed.ts`](../scripts/db/seed.ts),
   [`persona-fund.ts`](../scripts/dev/persona-fund.ts)
 - **The nightly reset empties the wrong database.** It runs only when
-  demo mode is on and the database holds its `demo_meta` row, both
-  checked in its own transaction. The row is written by the first build,
-  which a new deployment makes through the reset route, and which
-  `pnpm demo:seed` makes on a local database. Both refuse a database
-  that holds anyone but the demo people, and change nothing in it.
-  So a deployment is set up without a script or a production secret on
-  a laptop. [The demo database](demo.md#the-demo-database),
+  demo mode is on, the database holds its `demo_meta` row, and its
+  people are only the ones the demo makes: the personas, the world's
+  made-up customers and the visitors. All three are checked in its own
+  transaction, the last under a lock of the tables of people. The row
+  is written by the first build, which a new deployment makes through
+  the reset route, and which `pnpm demo:seed` makes on a local
+  database. Both refuse a database that holds anyone but the demo
+  people, and change nothing in it. A row stays once written, so a
+  former demo database that now serves a product is protected by the
+  third check, not by the row. So a deployment is set up without a
+  script or a production secret on a laptop.
+  [The demo database](demo.md#the-demo-database),
   [the reset](demo.md#the-reset)
 
 ## Out of scope
@@ -410,13 +437,20 @@ Stated plainly, as they are today:
   a header the hosting platform's proxy writes. Behind a proxy that
   passes the client's own header through, a caller can choose the
   address and so the bucket its requests count in.
-- **A persistent visitor can still slow the demo for others.** As an
-  ops admin they can turn the emergency stop on again every ten
-  minutes, and a script spread over many addresses can spend a demo
-  person's backstop of writes or the 500 new customers of a day. Each
-  lasts only while someone keeps at it, and the nightly reset ends it.
-  The queues the demo world fills can also be worked empty by the
-  first visitors of a day, as they are meant to be worked.
+- **A persistent visitor can still slow the demo for others.** A script
+  spread over many addresses can spend a demo person's backstop of
+  writes, or the 500 new customers of a day. One IPv6 block counts as
+  one address, and a holder of a large range has many. Each lasts only
+  while someone keeps at it, and the nightly reset ends it.
+- **The staff people are shared.** One visitor as Riley can reject every
+  new hold, and one as Morgan can work every queue empty, until the
+  reset builds them again. Only staff of each visitor's own would stop
+  it.
+- **The free plan can pause the demo.** A project on the hosting
+  platform's free plan can be paused when it uses up its allowance for
+  the month, by visitors or by a flood. The demo is then down until the
+  month ends or the plan changes. [docs/deploy.md](deploy.md) says how
+  to be told before.
 - **Every refused request still costs the database.** Rate limits are
   counted in Postgres, and nothing filters a flood before the app.
 - **Nothing pages a person.** A dead event, a `critical` audit row or a
@@ -425,9 +459,10 @@ Stated plainly, as they are today:
 - **Customer data is stored in plain columns.** Bank account numbers,
   addresses and identity answers are not encrypted field by field.
 - **Scripts trust the settings they are run with.** The seed and
-  `persona:fund` tell a database on this machine, or the demo's, from
-  `DATABASE_URL` and `DEMO_MODE` as they are given. A remote database
-  reached through a tunnel on this machine looks local to them.
+  `persona:fund` tell a database on this machine from the host in
+  `DATABASE_URL`, and demo mode from `DEMO_MODE`, as they are given. A
+  remote database reached through a tunnel on this machine looks local
+  to them, outside demo mode.
 - **The other identity providers are stubs.** The Auth0 and Clerk
   adapters refuse every call until they are wired.
 - **Supply chain rules reduce the risk, not remove it.** A version
