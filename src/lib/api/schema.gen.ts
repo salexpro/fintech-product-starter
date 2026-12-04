@@ -1552,6 +1552,8 @@ export interface components {
         | 'DEMO_CONVERSION_TOO_LARGE'
         | 'DEMO_LABEL_NOT_OFFERED'
         | 'DEMO_PERSON_FIXED'
+        | 'DEMO_SWITCH_ALREADY_ON'
+        | 'DEMO_SWITCH_ONCE_AN_HOUR'
         | 'DEMO_ADDRESS_RATE_LIMITED'
         | 'DEMO_SESSION_RATE_LIMITED'
         | 'DEMO_USER_RATE_LIMITED'
@@ -9425,6 +9427,8 @@ export interface operations {
        *     `IDEMPOTENCY_IN_PROGRESS`: The first request with this key is still running.
        *
        *     `STALE_RECORD`: The record changed since it was loaded. Nothing was changed. Load it again and decide again.
+       *
+       *     `DEMO_SWITCH_ALREADY_ON`: Demo mode only: the switch is on already, and cannot be turned on again while it is.
        */
       409: {
         headers: {
@@ -9469,6 +9473,8 @@ export interface operations {
        *     `DEMO_SESSION_RATE_LIMITED`: Demo mode only: this session has used the write budget of its window. `Retry-After` says when to try again.
        *
        *     `DEMO_USER_RATE_LIMITED`: Demo mode only: everyone signed in as this person together has used the write budget of its window. `Retry-After` says when to try again.
+       *
+       *     `DEMO_SWITCH_ONCE_AN_HOUR`: Demo mode only: anyone turned this switch on less than an hour ago. `Retry-After` says when it can be again.
        */
       429: {
         headers: {

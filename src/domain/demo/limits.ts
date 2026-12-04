@@ -82,6 +82,8 @@ export const DEMO_LIMIT_CODES = {
   conversion_too_large: 'DEMO_CONVERSION_TOO_LARGE',
   label_not_offered: 'DEMO_LABEL_NOT_OFFERED',
   person_fixed: 'DEMO_PERSON_FIXED',
+  switch_already_on: 'DEMO_SWITCH_ALREADY_ON',
+  switch_once_an_hour: 'DEMO_SWITCH_ONCE_AN_HOUR',
   address_rate_limited: 'DEMO_ADDRESS_RATE_LIMITED',
   session_rate_limited: 'DEMO_SESSION_RATE_LIMITED',
   user_rate_limited: 'DEMO_USER_RATE_LIMITED',
@@ -218,5 +220,20 @@ export const DEMO_SWITCH_LIFETIME_MS = 10 * 60 * 1000
 /** The note on the audit row of a switch the demo turned back off. */
 export const DEMO_SWITCH_NOTE = 'DEMO_TIME_LIMIT'
 
+/**
+ * How often one switch may be turned on in the demo, by anyone: once in
+ * this long, counted from the moment it was turned on. With its
+ * lifetime, a switch is on at most DEMO_SWITCH_LIFETIME_MS in any hour,
+ * however many visitors try.
+ */
+export const DEMO_SWITCH_TURN_ON_EVERY_MS = 60 * 60 * 1000
+
 /** What the outbox screen says about the switches in the demo. */
-export const DEMO_SWITCH_COPY = `In the demo, a switch turns itself back off after ${DEMO_SWITCH_LIFETIME_MS / 60_000} minutes, so a visitor cannot stop the work for everyone.`
+export const DEMO_SWITCH_COPY = `In the demo, a switch turns itself back off after ${DEMO_SWITCH_LIFETIME_MS / 60_000} minutes, and can be turned on once an hour, so a visitor cannot stop the work for everyone.`
+
+/** What a visitor is told when the demo refuses to turn a switch on. */
+export const DEMO_SWITCH_REFUSAL_COPY = {
+  alreadyOn: `This switch is on already. In the demo it turns itself back off ${DEMO_SWITCH_LIFETIME_MS / 60_000} minutes after it was turned on, and it cannot be turned on again while it is on.`,
+  onceAnHour:
+    'In the demo, a switch can be turned on once an hour, by anyone, so that nobody can keep the work stopped for everyone. Try again later.',
+} as const

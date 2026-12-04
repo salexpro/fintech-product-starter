@@ -232,6 +232,22 @@ export function demoProblemsOf(
         'Demo mode only: the change would alter one of the demo people, whom every visitor shares.',
     })
   }
+  if (contract.operationId === 'setOutboxSwitch') {
+    problems.push(
+      {
+        status: 409,
+        code: DEMO_LIMIT_CODES.switch_already_on,
+        description:
+          'Demo mode only: the switch is on already, and cannot be turned on again while it is.',
+      },
+      {
+        status: 429,
+        code: DEMO_LIMIT_CODES.switch_once_an_hour,
+        description:
+          'Demo mode only: anyone turned this switch on less than an hour ago. `Retry-After` says when it can be again.',
+      }
+    )
+  }
   if (isChecked(contract.operationId)) {
     problems.push({
       status: 422,

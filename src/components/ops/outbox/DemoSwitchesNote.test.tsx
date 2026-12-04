@@ -16,7 +16,7 @@ describe('DemoSwitchesNote', () => {
     render(<DemoSwitchesNote />)
     expect(
       screen.getByText(
-        'In the demo, a switch turns itself back off after 10 minutes, so a visitor cannot stop the work for everyone.'
+        'In the demo, a switch turns itself back off after 10 minutes, and can be turned on once an hour, so a visitor cannot stop the work for everyone.'
       )
     ).toBeVisible()
   })

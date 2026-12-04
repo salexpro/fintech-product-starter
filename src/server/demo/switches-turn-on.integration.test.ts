@@ -1,0 +1,217 @@
+import { eq } from 'drizzle-orm'
+import {
+  afterAll,
+  afterEach,
+  beforeAll,
+  beforeEach,
+  describe,
+  expect,
+  it,
+  vi,
+} from 'vitest'
+
+import {
+  DEMO_LIMIT_CODES,
+  DEMO_SWITCH_LIFETIME_MS,
+  DEMO_SWITCH_REFUSAL_COPY,
+  DEMO_SWITCH_TURN_ON_EVERY_MS,
+} from '~domain/demo/limits'
+import {
+  handlerPausedSwitch,
+  OUTBOX_PAUSED_SWITCH,
+} from '~domain/outbox/events'
+import { IDEMPOTENCY_KEY_HEADER } from '~lib/api/idempotency'
+import type { Problem } from '~lib/api/problem'
+import { setRoles } from '~server/authz/roles'
+import { withTx } from '~server/db/client'
+import { rateLimitBuckets, systemSwitches } from '~server/db/schema'
+import { setRouteRuntime } from '~server/http/runtime'
+import { createHandlerRegistry } from '~server/outbox/handlers'
+import { isSwitchOn } from '~server/system/switches'
+import { runBackgroundWork } from '~server/work/run'
+import { createSweeperRegistry } from '~server/work/sweepers'
+import { createTestDb, type TestDb } from '~test/setup/test-db'
+import { createMemoryAuth, type MemoryAuth } from '~test/support/memory-auth'
+
+import { PUT as setOutboxSwitchRoute } from '../../app/api/ops/v1/switches/[key]/route'
+
+// One visitor as an ops admin could keep the emergency stop on for
+// good: turn it on again before its ten minutes are up, or once the
+// demo had turned it off. In demo mode a switch that is on cannot be
+// turned on again, and each switch can be turned on once an hour,
+// whoever asks, so it is on at most ten minutes in any hour.
+
+const demo = vi.hoisted(() => ({ on: true }))
+vi.mock('~server/demo/mode', () => ({ demoMode: () => demo.on }))
+vi.mock('~server/work/kick', () => ({ kickBackgroundWork: () => false }))
+
+const PAUSED_TYPE = handlerPausedSwitch('example.noop')
+
+let t: TestDb
+let memory: MemoryAuth
+let clock = new Date(Date.UTC(2026, 11, 3, 12, 0, 0))
+const admins: string[] = []
+
+beforeAll(async () => {
+  t = await createTestDb()
+  memory = createMemoryAuth()
+  for (let i = 0; i < 2; i += 1) {
+    const user = memory.addUser()
+    await withTx(t.db, (tx) =>
+      setRoles(tx, { userId: user.id, roles: ['ops_admin'], grantedBy: 'test' })
+    )
+    admins.push(user.id)
+  }
+})
+
+afterAll(() => t.close())
+
+beforeEach(async () => {
+  demo.on = true
+  clock = new Date(Date.UTC(2026, 11, 3, 12, 0, 0))
+  await t.db.delete(systemSwitches)
+  await t.db.delete(rateLimitBuckets)
+  setRouteRuntime({
+    databaseConfigured: true,
+    db: t.db,
+    auth: memory.adapter,
+    // The code is not what is tested here
+    stepUpEnforcement: 'off',
+    now: () => clock,
+  })
+  vi.spyOn(console, 'warn').mockImplementation(() => {})
+})
+
+afterEach(() => {
+  setRouteRuntime(undefined)
+  vi.mocked(console.warn).mockRestore()
+})
+
+const versionOf = async (key: string) =>
+  (
+    await t.db
+      .select({ version: systemSwitches.version })
+      .from(systemSwitches)
+      .where(eq(systemSwitches.key, key))
+  )[0]?.version ?? 0
+
+/** One admin, in a session of their own, sets a switch. */
+async function set(admin: string, key: string, value: boolean) {
+  const { headers } = memory.signIn(admin)
+  headers.set(IDEMPOTENCY_KEY_HEADER, crypto.randomUUID())
+  headers.set('content-type', 'application/json')
+  const response = await setOutboxSwitchRoute(
+    new Request(
+      `http://localhost:3000/api/ops/v1/switches/${encodeURIComponent(key)}`,
+      {
+        method: 'PUT',
+        headers,
+        body: JSON.stringify({
+          value,
+          note: value ? 'HANDLERS_DOING_HARM' : 'CAUSE_FIXED',
+          expectedVersion: await versionOf(key),
+        }),
+      }
+    ),
+    { params: Promise.resolve({ key }) }
+  )
+  return {
+    status: response.status,
+    problem: response.ok ? null : ((await response.json()) as Problem),
+    retryAfter: response.headers.get('retry-after'),
+  }
+}
+
+/** The run of background work that turns old switches off. */
+const run = () =>
+  runBackgroundWork(t.db, {
+    budgetMs: 5_000,
+    workerId: `demo-switches-${crypto.randomUUID()}`,
+    handlers: createHandlerRegistry(),
+    sweepers: createSweeperRegistry(),
+    now: () => clock,
+  })
+
+/**
+ * Moves the clock on by `ms`, and the switch's own time of change to
+ * when the clock stood at the turn-on: the database stamps it with the
+ * time of the machine, not the test's clock.
+ */
+async function later(key: string, ms: number) {
+  const turnedOnAt = clock
+  clock = new Date(clock.getTime() + ms)
+  await t.db
+    .update(systemSwitches)
+    .set({ updatedAt: turnedOnAt })
+    .where(eq(systemSwitches.key, key))
+}
+
+describe('turning a switch on in demo mode', () => {
+  it.each([OUTBOX_PAUSED_SWITCH, PAUSED_TYPE])(
+    'refuses %s when it is on already, with its own code',
+    async (key) => {
+      expect((await set(admins[0], key, true)).status).toBe(200)
+      const again = await set(admins[1], key, true)
+      expect(again.status).toBe(409)
+      expect(again.problem?.code).toBe(DEMO_LIMIT_CODES.switch_already_on)
+      expect(again.problem?.detail).toBe(DEMO_SWITCH_REFUSAL_COPY.alreadyOn)
+    }
+  )
+
+  it('lets a switch be turned on once an hour, whoever asks', async () => {
+    expect((await set(admins[0], OUTBOX_PAUSED_SWITCH, true)).status).toBe(200)
+    expect((await set(admins[0], OUTBOX_PAUSED_SWITCH, false)).status).toBe(200)
+
+    // Another visitor, in another session, a minute later
+    clock = new Date(clock.getTime() + 60_000)
+    const again = await set(admins[1], OUTBOX_PAUSED_SWITCH, true)
+    expect(again.status).toBe(429)
+    expect(again.problem?.code).toBe(DEMO_LIMIT_CODES.switch_once_an_hour)
+    expect(again.problem?.detail).toBe(DEMO_SWITCH_REFUSAL_COPY.onceAnHour)
+    expect(Number(again.retryAfter)).toBe(
+      (DEMO_SWITCH_TURN_ON_EVERY_MS - 60_000) / 1000
+    )
+    expect(await isSwitchOn(t.db, OUTBOX_PAUSED_SWITCH)).toBe(false)
+
+    // Each switch counts on its own
+    expect((await set(admins[1], PAUSED_TYPE, true)).status).toBe(200)
+
+    // An hour after it was turned on, it can be again
+    clock = new Date(clock.getTime() + DEMO_SWITCH_TURN_ON_EVERY_MS)
+    expect((await set(admins[1], OUTBOX_PAUSED_SWITCH, true)).status).toBe(200)
+  })
+
+  it('keeps the stop on for no more than ten minutes in an hour', async () => {
+    expect((await set(admins[0], OUTBOX_PAUSED_SWITCH, true)).status).toBe(200)
+    // Turned back off by the next run once its time is up
+    await later(OUTBOX_PAUSED_SWITCH, DEMO_SWITCH_LIFETIME_MS)
+    await run()
+    expect(await isSwitchOn(t.db, OUTBOX_PAUSED_SWITCH)).toBe(false)
+
+    // Nobody can turn it on again for the rest of the hour
+    for (const admin of admins) {
+      expect((await set(admin, OUTBOX_PAUSED_SWITCH, true)).status).toBe(429)
+    }
+    clock = new Date(
+      clock.getTime() + DEMO_SWITCH_TURN_ON_EVERY_MS - DEMO_SWITCH_LIFETIME_MS
+    )
+    expect((await set(admins[1], OUTBOX_PAUSED_SWITCH, true)).status).toBe(200)
+  })
+
+  it('still turns a switch off at any time', async () => {
+    expect((await set(admins[0], PAUSED_TYPE, true)).status).toBe(200)
+    expect((await set(admins[1], PAUSED_TYPE, false)).status).toBe(200)
+    expect((await set(admins[1], PAUSED_TYPE, false)).status).toBe(200)
+  })
+
+  it('is as before with demo mode off: on twice in a row, and again at once', async () => {
+    demo.on = false
+    for (let i = 0; i < 2; i += 1) {
+      expect((await set(admins[i], OUTBOX_PAUSED_SWITCH, true)).status).toBe(
+        200
+      )
+    }
+    expect((await set(admins[0], OUTBOX_PAUSED_SWITCH, false)).status).toBe(200)
+    expect((await set(admins[1], OUTBOX_PAUSED_SWITCH, true)).status).toBe(200)
+  })
+})
