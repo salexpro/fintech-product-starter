@@ -1,10 +1,10 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { render, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
-import { useState, type ReactNode } from 'react'
+import type { ReactNode } from 'react'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 
-import { LiveRegion, StepUpDialog } from '@acme/ui'
+import { LiveRegion } from '@acme/ui'
 import { ApiError } from '~lib/api/errors'
 
 const read = vi.hoisted(() => vi.fn())
@@ -17,18 +17,17 @@ vi.mock('~lib/api/client', () => ({
   },
 }))
 
-import {
-  DemoAuthenticatorPanel,
-  groupCode,
-  secondsLeftOf,
-} from './DemoAuthenticatorPanel'
+import { DemoAuthenticatorPanel } from './DemoAuthenticatorPanel'
+import { groupCode, secondsLeftOf } from './use-demo-authenticator'
 
-const notFound = new ApiError(404, {
-  type: 'about:blank',
-  title: 'Not Found',
-  status: 404,
-  code: 'NOT_FOUND',
-})
+const problem = (status: number, code: string, retryAfterSeconds?: number) =>
+  new ApiError(status, {
+    type: 'about:blank',
+    title: '',
+    status,
+    code,
+    ...(retryAfterSeconds ? { retryAfterSeconds } : {}),
+  })
 
 function renderWith(children: ReactNode) {
   return render(
@@ -37,6 +36,9 @@ function renderWith(children: ReactNode) {
     </QueryClientProvider>
   )
 }
+
+const panel = () =>
+  screen.queryByRole('complementary', { name: 'Demo authenticator' })
 
 const writeText = vi.fn()
 
@@ -63,28 +65,22 @@ beforeEach(() => {
 describe('DemoAuthenticatorPanel', () => {
   it('shows the code of the moment, how long it lasts, and what a real product would do', async () => {
     renderWith(<DemoAuthenticatorPanel />)
-    const panel = screen.getByRole('complementary', {
-      name: 'Demo authenticator',
-    })
     expect(await screen.findByText('482 913')).toBeVisible()
     expect(screen.getByText('17 s left')).toBeVisible()
-    expect(panel).toHaveTextContent(
+    expect(panel()).toHaveTextContent(
       'A real product would ask your own authenticator app.'
     )
   })
 
-  it('sits in the flow at the bottom, so it covers none of the page', () => {
+  it('sits in the flow at the bottom, under the page menus and dialogs', () => {
     renderWith(<DemoAuthenticatorPanel />)
-    const panel = screen.getByRole('complementary', {
-      name: 'Demo authenticator',
-    })
-    expect(panel.className).toMatch(/\bsticky\b/)
-    expect(panel.className).toMatch(/\bbottom-0\b/)
-    expect(panel.className).not.toMatch(/\b(fixed|absolute)\b/)
-    // Under the page's popovers and dialogs, and above the dimmed page
-    // only while a dialog asks for a code
-    expect(panel.className).toMatch(/\bz-40\b/)
-    expect(panel.className).toMatch(/\bcode-prompt:z-60\b/)
+    const className = panel()!.className
+    expect(className).toMatch(/\bsticky\b/)
+    expect(className).toMatch(/\bbottom-0\b/)
+    expect(className).toMatch(/\bz-40\b/)
+    expect(className).not.toMatch(/\b(fixed|absolute)\b/)
+    // Never raised above a dialog: the dialog shows the code itself
+    expect(className).not.toMatch(/z-(50|60)|code-prompt/)
   })
 
   it('copies the code without its space, and says so', async () => {
@@ -106,81 +102,49 @@ describe('DemoAuthenticatorPanel', () => {
     expect(screen.getByRole('status')).toHaveTextContent(
       'Copying did not work. Type the code instead.'
     )
-    expect(screen.getByRole('button', { name: 'Copy' })).toBeVisible()
   })
 
-  it('renders nothing for someone without a demo authenticator', async () => {
-    read.mockRejectedValue(notFound)
-    const { container } = renderWith(<DemoAuthenticatorPanel />)
-    await waitFor(() => expect(read).toHaveBeenCalled())
-    await waitFor(() =>
-      expect(
-        screen.queryByRole('complementary', { name: 'Demo authenticator' })
-      ).toBeNull()
-    )
-    expect(container.querySelector('aside')).toBeNull()
-    // Asked once: the answer would not change
-    expect(read).toHaveBeenCalledTimes(1)
-  })
-
-  it('lets the step-up dialog take the code it shows, typed on the keyboard', async () => {
-    const user = setup()
-    const onVerify = vi.fn().mockResolvedValue(undefined)
-    renderWith(
-      <>
-        <p>The page</p>
-        <DemoAuthenticatorPanel />
-        <StepUpDialog open onOpenChange={() => {}} onVerify={onVerify} />
-      </>
-    )
-    const shown = (await screen.findByText(/^\d{3} \d{3}$/)).textContent!
-    // The dialog has the keyboard, in its code field
-    const field = screen.getByLabelText('Authenticator code')
-    await waitFor(() => expect(field).toHaveFocus())
-    await user.keyboard(shown.replace(' ', ''))
-    await waitFor(() => expect(onVerify).toHaveBeenCalledWith('482913'))
-  })
-
-  it('lets a code copied before the dialog opens be pasted into it', async () => {
-    const user = setup()
-    const onVerify = vi.fn().mockResolvedValue(undefined)
-    function Page() {
-      const [open, setOpen] = useState(false)
-      return (
-        <>
-          <button type="button" onClick={() => setOpen(true)}>
-            Send
-          </button>
-          <DemoAuthenticatorPanel />
-          <StepUpDialog
-            open={open}
-            onOpenChange={setOpen}
-            onVerify={onVerify}
-          />
-        </>
-      )
+  it.each([
+    [404, 'NOT_FOUND', 'someone without a demo authenticator'],
+    [401, 'UNAUTHENTICATED', 'someone whose session ended'],
+  ])(
+    'renders nothing on a %i, for %s, and stops asking',
+    async (status, code) => {
+      read.mockRejectedValue(problem(status, code))
+      renderWith(<DemoAuthenticatorPanel />)
+      await waitFor(() => expect(read).toHaveBeenCalled())
+      await waitFor(() => expect(panel()).toBeNull())
+      await new Promise((resolve) => setTimeout(resolve, 300))
+      expect(read).toHaveBeenCalledTimes(1)
     }
-    renderWith(<Page />)
-    await screen.findByText('482 913')
+  )
 
-    // By keyboard: to the copy button, then to the action
-    await user.tab()
-    await user.tab()
-    expect(screen.getByRole('button', { name: 'Copy' })).toHaveFocus()
-    await user.keyboard('{Enter}')
-    expect(writeText).toHaveBeenCalledWith('482913')
-    await user.tab({ shift: true })
-    expect(screen.getByRole('button', { name: 'Send' })).toHaveFocus()
-    await user.keyboard('{Enter}')
+  it('says so on a 429, and asks again after the wait', async () => {
+    read.mockRejectedValueOnce(problem(429, 'RATE_LIMITED', 1))
+    renderWith(<DemoAuthenticatorPanel />)
+    expect(
+      await screen.findByText(
+        /^Too many requests for the code\. Trying again in \d s\.$/
+      )
+    ).toBeVisible()
+    expect(panel()).not.toBeNull()
+    expect(
+      await screen.findByText('482 913', {}, { timeout: 3000 })
+    ).toBeVisible()
+    expect(read).toHaveBeenCalledTimes(2)
+  })
 
-    const field = await screen.findByLabelText('Authenticator code')
-    await waitFor(() => expect(field).toHaveFocus())
-    await user.paste('482913')
-    await waitFor(() => expect(onVerify).toHaveBeenCalledWith('482913'))
+  it('says so on any other failure, and keeps asking', async () => {
+    read.mockRejectedValueOnce(problem(403, 'FORBIDDEN'))
+    renderWith(<DemoAuthenticatorPanel />)
+    expect(
+      await screen.findByText('The code could not be loaded. Trying again.')
+    ).toBeVisible()
+    expect(panel()).not.toBeNull()
   })
 })
 
-describe('the parts of the panel', () => {
+describe('the parts of the demo authenticator', () => {
   it('groups a code in threes', () => {
     expect(groupCode('012345')).toBe('012 345')
   })

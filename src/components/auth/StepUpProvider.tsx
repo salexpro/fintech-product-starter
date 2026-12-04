@@ -5,6 +5,7 @@ import Link from 'next/link'
 import { useEffect, useRef, useState, type ReactNode } from 'react'
 
 import { StepUpDialog } from '@acme/ui'
+import { DemoCodeHelp } from '~components/demo/DemoCodeHelp'
 import { STEP_UP_SCOPE_LABELS, type StepUpScope } from '~domain/step-up/policy'
 import { $api, api } from '~lib/api/client'
 import { errorMessage } from '~lib/api/errors'
@@ -33,7 +34,18 @@ interface OpenPrompt {
  * POST /api/v1/step-up/verify and settles with what the server stored.
  * Mount it once, around everything that can trigger step-up.
  */
-export function StepUpProvider({ children }: { children: ReactNode }) {
+export function StepUpProvider({
+  demoCodes = false,
+  children,
+}: {
+  /**
+   * Shows the demo's authenticator inside the dialog, under the code
+   * field (DemoCodeHelp). The layout turns it on, in demo mode, for a
+   * demo person who has an authenticator app.
+   */
+  demoCodes?: boolean
+  children: ReactNode
+}) {
   const queryClient = useQueryClient()
   const [prompt, setPrompt] = useState<OpenPrompt | null>(null)
   // Kept after closing, so the text does not change while the dialog
@@ -110,6 +122,9 @@ export function StepUpProvider({ children }: { children: ReactNode }) {
           </>
         }
         describeError={(error) => errorMessage(error)}
+        codeHelp={
+          demoCodes ? (field) => <DemoCodeHelp fill={field.fill} /> : undefined
+        }
         onVerify={async (code) => {
           if (!prompt) return
           const { data } = await api.POST('/api/v1/step-up/verify', {

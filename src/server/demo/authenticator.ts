@@ -8,6 +8,7 @@ import {
 } from '~server/auth/better-auth/totp'
 
 import { personaTotpSecret } from './credentials'
+import { demoMode } from './mode'
 
 /**
  * The demo's stand-in for an authenticator app on a phone. A visitor
@@ -30,6 +31,17 @@ export function authenticatorPersonaOf(user: {
 }): Persona | null {
   const persona = PERSONAS.find((candidate) => candidate.id === user.id)
   return persona?.authenticator && user.twoFactorEnabled ? persona : null
+}
+
+/**
+ * Whether the app shows this user the demo's authenticator: in demo
+ * mode, to a demo person who has an authenticator app.
+ */
+export function showsDemoAuthenticator(user: {
+  id: string
+  twoFactorEnabled: boolean
+}): boolean {
+  return demoMode() && authenticatorPersonaOf(user) !== null
 }
 
 export interface AuthenticatorReading {

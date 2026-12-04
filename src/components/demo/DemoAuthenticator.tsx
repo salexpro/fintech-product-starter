@@ -1,4 +1,4 @@
-import { authenticatorPersonaOf } from '~server/demo/authenticator'
+import { showsDemoAuthenticator } from '~server/demo/authenticator'
 import { demoMode } from '~server/demo/mode'
 import { getPageAccess } from '~server/pages/access'
 
@@ -13,6 +13,6 @@ export async function DemoAuthenticator() {
   if (!demoMode()) return null
   const access = await getPageAccess()
   if (access.status !== 'ready') return null
-  if (!authenticatorPersonaOf(access.session.user)) return null
+  if (!showsDemoAuthenticator(access.session.user)) return null
   return <DemoAuthenticatorPanel />
 }

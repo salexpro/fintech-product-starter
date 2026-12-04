@@ -12,6 +12,7 @@ import { AppProviders } from '~components/providers/AppProviders'
 import { getMeta } from '~lib/metadata'
 import { serverEnv } from '~server/env'
 import { emergencyStopOn } from '~server/outbox/ops-stop'
+import { showsDemoAuthenticator } from '~server/demo/authenticator'
 import { getPageAccess, meOf, redirectToSignIn } from '~server/pages/access'
 
 export const metadata = getMeta({ path: '/ops', noIndex: true })
@@ -42,7 +43,10 @@ export default async function OpsLayout({ children }: { children: ReactNode }) {
   }
 
   return (
-    <AppProviders me={meOf(access)}>
+    <AppProviders
+      me={meOf(access)}
+      demoCodes={showsDemoAuthenticator(access.session.user)}
+    >
       <Shell
         home="/ops"
         area="Ops"

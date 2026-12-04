@@ -4,6 +4,7 @@ import { AreaNotice } from '~components/app/AreaNotice'
 import { Shell } from '~components/app/Shell'
 import { AppProviders } from '~components/providers/AppProviders'
 import { getMeta } from '~lib/metadata'
+import { showsDemoAuthenticator } from '~server/demo/authenticator'
 import { getPageAccess, meOf, redirectToSignIn } from '~server/pages/access'
 
 export const metadata = getMeta({ path: '/app', noIndex: true })
@@ -37,7 +38,10 @@ export default async function CustomerLayout({
   ]
 
   return (
-    <AppProviders me={meOf(access)}>
+    <AppProviders
+      me={meOf(access)}
+      demoCodes={showsDemoAuthenticator(access.session.user)}
+    >
       <Shell home="/app" links={links} user={access.session.user}>
         {children}
       </Shell>

@@ -2,6 +2,7 @@ import { useState } from 'react'
 import type { Meta, StoryObj } from '@storybook/react-vite'
 
 import { inOwnFrame } from '../.storybook/own-frame'
+import { Button } from '../Button'
 import { StepUpButton } from '../StepUpButton'
 import { StepUpDialog, type StepUpDialogProps } from './StepUpDialog'
 
@@ -102,4 +103,22 @@ export const WrongCode: Story = {
 export const SmallPhone: Story = {
   args: { state: 'ready' },
   globals: { viewport: { value: 'smallMobile', isRotated: false } },
+}
+
+/**
+ * With help under the field, as the public demo shows its stand-in for
+ * an authenticator app. "Use this code" puts the code in the field and
+ * moves the focus to Verify.
+ */
+export const WithCodeHelp: Story = {
+  args: {
+    codeHelp: ({ fill }) => (
+      <div className="flex flex-wrap items-center gap-3 rounded-control bg-surface-muted p-3">
+        <span className="font-mono text-h4 tabular-nums">482 913</span>
+        <Button size="sm" variant="secondary" onClick={() => fill('482913')}>
+          Use this code
+        </Button>
+      </div>
+    ),
+  },
 }
