@@ -137,19 +137,30 @@ the cap goes through.
 
 ### Write budget
 
-Every request that changes something counts against two budgets, on
-top of the route's own rate limit. Reads are never counted, and neither
-are the scheduled routes under `/api/cron`.
+Every request through `defineRoute` that changes something counts
+against the budgets below, on top of the route's own rate limit. A
+request from someone signed in counts against all three; a public
+write, such as the demo's own sign-in, against the address alone. Reads
+are never counted, and neither are the scheduled routes under
+`/api/cron`. Better Auth's own endpoints under `/api/auth`, sign-in and
+the second factor among them, are not built with `defineRoute` and are
+not counted here: they have Better Auth's own limit, 100 requests a
+minute for each address and path.
 
-| Per              | Writes | In         | Code                        |
-| ---------------- | ------ | ---------- | --------------------------- |
-| Address          | 40     | 10 minutes | `DEMO_ADDRESS_RATE_LIMITED` |
-| Person signed in | 120    | 10 minutes | `DEMO_USER_RATE_LIMITED`    |
+| Per                 | Writes | In         | Code                        |
+| ------------------- | ------ | ---------- | --------------------------- |
+| Address             | 60     | 10 minutes | `DEMO_ADDRESS_RATE_LIMITED` |
+| Session (a visitor) | 40     | 10 minutes | `DEMO_SESSION_RATE_LIMITED` |
+| Person, every visit | 1,000  | 10 minutes | `DEMO_USER_RATE_LIMITED`    |
 
-The budget per person is higher because the demo people are shared by
-every visitor: it is the most one persona takes from everyone together.
-The tour is about a dozen writes. A spent budget answers 429, with
-`Retry-After` and `retryAfterSeconds` saying when the window ends.
+Every visitor who picks a persona gets a session of their own, so the
+budget that a visitor meets is the one of their session, and one
+visitor cannot spend what the others have. For the same reason, in demo
+mode a route's own rate limit is counted per session, not per person.
+The budget per person is a backstop that keeps the database from
+filling up, far above what visitors reach. The tour is about a dozen
+writes. A spent budget answers 429, with `Retry-After` and
+`retryAfterSeconds` saying when the window ends.
 
 The address is read from `x-forwarded-for`, first entry, then
 `x-real-ip` (`clientAddressKey` in `src/server/http/rate-limit.ts`).
@@ -157,14 +168,70 @@ Vercel's documentation of its request headers says `x-forwarded-for`
 holds the public address of the client and that the platform
 overwrites it, and does not forward one a client sent, to prevent
 spoofing. That is why the app trusts it there. Off that platform it is
-only as good as the proxy in front. An IPv6 address counts by its first
-64 bits, the block one home or device is usually given. A request with
-no address, or something that is not one, counts against a single
-bucket that all such requests share.
+only as good as the proxy in front.
+
+- An IPv6 address counts by its first 64 bits, the block one home or
+  device is usually given. An IPv4 address written as IPv6, in either
+  form, counts as the IPv4 address. A port and brackets are taken off.
+- A request with no address, or something that is not one, counts
+  against a single bucket that all such requests share.
+- **A CDN or another proxy in front of the platform** changes what this
+  sees. The platform then takes the proxy for the client and writes the
+  proxy's address into `x-forwarded-for`, so every visitor behind it
+  shares the proxy's few buckets, and one busy visitor uses up the
+  budget of everyone else behind the same proxy. Keep the demo without
+  one, or raise the budget per address.
 
 The counts live in `rate_limit_buckets`, the table of the route limits.
 The nightly reset keeps that table, so a reset gives nobody a fresh
 allowance.
+
+### What makes a demo person cannot change
+
+The personas are shared by every visitor, so a change to one is a
+change for everyone until the nightly reset. In demo mode these are
+refused with `DEMO_PERSON_FIXED` and a sentence that says why
+(`src/server/demo/persona-guard.ts`, and
+`src/server/auth/better-auth/served-endpoints.ts` for sign-in). A
+visitor who started as a new customer is not a persona, and keeps every
+one of them.
+
+| A visitor as       | Tries to                                               | In demo mode                                                                                                |
+| ------------------ | ------------------------------------------------------ | ----------------------------------------------------------------------------------------------------------- |
+| An ops admin       | change a persona's roles                               | refused                                                                                                     |
+| Any persona        | set up an authenticator, or confirm one                | refused, and told to start as a new customer to try it. Signing in with the persona's own code still works. |
+| Any persona        | turn the second factor off, or change the password     | not served at all, in any mode: the endpoints are closed                                                    |
+| Any persona        | sign out the other sessions                            | refused: they are other visitors                                                                            |
+| A customer persona | remove an address the demo world gave them             | refused: the tour needs "Watched wallet". Adding addresses and removing their own additions still works.    |
+| A customer persona | save, send or answer the identity checks of onboarding | refused, and told to start as a new customer to go through it                                               |
+| An ops admin       | turn on the emergency stop, or pause a type of event   | allowed, and turned back off on its own (below)                                                             |
+
+An address counts as the world's when it was made by `pnpm demo:seed`
+or the last reset: at the time they write to `demo_meta`, or within
+five minutes of it. The linked bank accounts are a fixed list, and no
+route removes one.
+
+Every other write a persona can make was gone through too. These change
+what the next visitor finds, and are left as they are, because they are
+what the demo is for and the nightly reset puts them back:
+
+- spending and moving money: deposits, withdrawals, orders, cancelling
+  an open order (the world's open limit order among them), conversions;
+- adding a withdrawal address, named from the list;
+- working the queues as staff: identity reviews, holds, parked
+  transfers, orders and conversions stuck at a provider, dead events of
+  the outbox;
+- the roles of visitors who started as new customers.
+
+### Switches turn themselves back off
+
+A visitor as an ops admin can turn on the emergency stop, or pause a
+type of event, and leave. Nothing would settle for anyone until the
+nightly reset. So in demo mode a switch that has been on for ten
+minutes (`DEMO_SWITCH_LIFETIME_MS`) is turned back off by the next
+background run, the scheduled tick or the run after any request, as the
+system, with an audit row whose note is `DEMO_TIME_LIMIT`
+(`src/server/demo/switches.ts`). The outbox screen says so in one line.
 
 ### Nothing a visitor types is kept as free text
 
@@ -206,10 +273,13 @@ marketing pages, which today is the landing page alone.
 `pnpm check:build` runs after `next build`, in CI with demo mode off
 and on. It fails when a file the browser loads, or a page prerendered
 at build time, holds the personas' password, an authenticator secret
-(as text or in base32) or a persona's email address, and when that
-output holds a source map or a development tool. It names the file and
-what it found, never the value. Server code is not checked: the demo's
-sign-in runs there and holds the credentials on purpose.
+(as text or in base32), the start all those secrets share, or a
+persona's email address, and when that output holds a source map or a
+development tool. It names the file and what it found, never the value,
+and when the list of values cannot be read it stops with a fixed
+message. Server code is not checked: the demo's sign-in runs there and
+holds the credentials on purpose. The API reference and the generated
+client are checked by `src/server/demo/credentials.test.ts`.
 
 ## End-to-end tests
 
