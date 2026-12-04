@@ -96,7 +96,12 @@ const versionOf = async (key: string) =>
   )[0]?.version ?? 0
 
 /** One admin, in a session of their own, sets a switch. */
-async function set(admin: string, key: string, value: boolean) {
+async function set(
+  admin: string,
+  key: string,
+  value: boolean,
+  body: { note?: string; expectedVersion?: number } = {}
+) {
   const { headers } = memory.signIn(admin)
   headers.set(IDEMPOTENCY_KEY_HEADER, crypto.randomUUID())
   headers.set('content-type', 'application/json')
@@ -110,6 +115,7 @@ async function set(admin: string, key: string, value: boolean) {
           value,
           note: value ? 'HANDLERS_DOING_HARM' : 'CAUSE_FIXED',
           expectedVersion: await versionOf(key),
+          ...body,
         }),
       }
     ),
@@ -195,6 +201,21 @@ describe('turning a switch on in demo mode', () => {
     clock = new Date(
       clock.getTime() + DEMO_SWITCH_TURN_ON_EVERY_MS - DEMO_SWITCH_LIFETIME_MS
     )
+    expect((await set(admins[1], OUTBOX_PAUSED_SWITCH, true)).status).toBe(200)
+  })
+
+  it('claims no hour for a turn-on refused for another reason', async () => {
+    // An old copy, and a note that does not fit turning it on
+    const stale = await set(admins[0], OUTBOX_PAUSED_SWITCH, true, {
+      expectedVersion: 41,
+    })
+    expect(stale.status).toBe(409)
+    expect(stale.problem?.code).toBe('STALE_RECORD')
+    const wrongNote = await set(admins[1], OUTBOX_PAUSED_SWITCH, true, {
+      note: 'CAUSE_FIXED',
+    })
+    expect(wrongNote.status).toBe(422)
+    // The hour is still there to take
     expect((await set(admins[1], OUTBOX_PAUSED_SWITCH, true)).status).toBe(200)
   })
 

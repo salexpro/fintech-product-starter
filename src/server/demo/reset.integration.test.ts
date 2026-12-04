@@ -63,6 +63,7 @@ import {
   DEMO_TRANSACTION_LIMITS,
   DemoModeOffError,
   DemoResetBusyError,
+  buildMissingWorld,
   KEPT_TABLES,
   resetDemo,
   schemaTables,
@@ -720,6 +721,29 @@ describe('resetDemo', () => {
       { userId: 'world_amara_okafor', role: 'customer' },
     ])
     await expect(reset(later(2))).resolves.toMatchObject({ status: 'reset' })
+  }, 120_000)
+
+  it('builds no missing world on a marked database that holds someone else', async () => {
+    await t.db
+      .insert(userRoles)
+      .values({ userId: 'product_user_3', role: 'customer', grantedBy: 'ops' })
+    try {
+      const counts = await rowCounts()
+      const { error, sent } = await statementsOf(() =>
+        buildMissingWorld(t.db, now, { provision })
+      )
+      expect(error).toBeInstanceOf(StrangersInDatabaseError)
+      expect((error as StrangersInDatabaseError).tables).toEqual(['user_roles'])
+      // Refused before it asked whether the world is there
+      expect(sent.some((text) => /\binsert\b/i.test(text))).toBe(false)
+      expect(await rowCounts()).toEqual(counts)
+    } finally {
+      await t.db.delete(userRoles).where(eq(userRoles.userId, 'product_user_3'))
+    }
+    // With only the demo's people, the world there is left as it is
+    await expect(buildMissingWorld(t.db, now, { provision })).resolves.toBe(
+      'present'
+    )
   }, 120_000)
 
   it('refuses without demo mode, and changes nothing', async () => {
