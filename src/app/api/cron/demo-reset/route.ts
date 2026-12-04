@@ -38,7 +38,8 @@ const notTheDemo = {
 
 /**
  * Outside demo mode the route does not exist: it answers 404 before
- * anything else, the secret and the database included.
+ * anything else, the secret and the database included, with the
+ * caller's request id as defineRoute would keep it.
  */
 function demoOnly<Contract extends RouteContract>(
   route: DefinedRoute<Contract>
@@ -46,8 +47,18 @@ function demoOnly<Contract extends RouteContract>(
   const guarded = (request: Request, context: Parameters<typeof route>[1]) =>
     demoMode()
       ? route(request, context)
-      : Promise.resolve(problemResponse(notTheDemo))
+      : Promise.resolve(
+          problemResponse(notTheDemo, { requestId: callerRequestId(request) })
+        )
   return Object.assign(guarded, { [ROUTE_CONTRACT]: route[ROUTE_CONTRACT] })
+}
+
+/** The request id the caller sent, when it looks like one, or a new one. */
+function callerRequestId(request: Request): string {
+  const given = request.headers.get('x-request-id')
+  return given && /^[A-Za-z0-9_.-]{8,64}$/.test(given)
+    ? given
+    : crypto.randomUUID()
 }
 
 const MIN_AGE_MS = DEMO_RESET_MIN_AGE_HOURS * 60 * 60 * 1000
