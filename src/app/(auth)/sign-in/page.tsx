@@ -1,3 +1,4 @@
+import Link from 'next/link'
 import { redirect } from 'next/navigation'
 
 import { Card, CardDescription, CardHeader, Typography } from '@acme/ui'
@@ -5,7 +6,9 @@ import { AreaNotice } from '~components/app/AreaNotice'
 import { SignInForm } from '~components/auth/SignInForm'
 import { safeNextPath } from '~lib/auth/paths'
 import { getMeta } from '~lib/metadata'
+import { DEMO_PATH } from '~lib/auth/paths'
 import { siteConfig } from '~lib/site'
+import { demoMode } from '~server/demo/mode'
 import { serverEnv } from '~server/env'
 import { getPageAccess } from '~server/pages/access'
 
@@ -40,6 +43,18 @@ export default async function SignInPage({
           we ask for its code next.
         </CardDescription>
       </CardHeader>
+      {demoMode() && (
+        <p className="rounded-control bg-info-10 px-3 py-2 text-body-sm text-info-100">
+          This is the demo. The demo people are signed in from{' '}
+          <Link
+            href={DEMO_PATH}
+            className="font-medium underline underline-offset-4 hover:no-underline"
+          >
+            the demo page
+          </Link>
+          , not with a password here.
+        </p>
+      )}
       <SignInForm next={destination} />
       {serverEnv().NODE_ENV !== 'production' && (
         <p className="border-t border-border pt-4 text-caption text-fg-subtle">

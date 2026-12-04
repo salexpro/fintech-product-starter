@@ -1,6 +1,11 @@
 import { createAuthClient } from 'better-auth/client'
 import { twoFactorClient } from 'better-auth/client/plugins'
 
+import {
+  DEMO_ERROR_CODES,
+  PERSONA_SIGN_IN_FORM_COPY,
+} from '~domain/demo/visitors'
+
 import type { AuthClient, AuthResult } from './auth-client'
 
 // The one file in the browser that knows the provider is Better Auth.
@@ -39,6 +44,7 @@ const MESSAGES: Record<string, string> = {
   ACCOUNT_TEMPORARILY_LOCKED:
     'Too many wrong codes. Wait 15 minutes, then try again.',
   TOTP_ALREADY_ENABLED: 'An authenticator app is already set up.',
+  [DEMO_ERROR_CODES.persona_sign_in_form]: PERSONA_SIGN_IN_FORM_COPY,
 }
 
 function messageFor(error: ProviderError | null): string {

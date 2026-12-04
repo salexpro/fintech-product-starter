@@ -27,7 +27,24 @@ export const DEMO_ERROR_CODES = {
    * in as them, until the nightly reset puts them back.
    */
   persona_unavailable: 'DEMO_PERSONA_UNAVAILABLE',
+  /**
+   * The persona's second factor is paused by its provider for a few
+   * minutes. Signing in as them works again after that.
+   */
+  persona_busy: 'DEMO_PERSONA_BUSY',
+  /**
+   * A demo person's email and password were typed into the sign-in
+   * form. The demo people are entered from the demo page only.
+   */
+  persona_sign_in_form: 'DEMO_PERSONA_SIGN_IN_FORM',
 } as const
+
+/**
+ * Why the sign-in form refuses a demo person in demo mode, in the words
+ * the form shows.
+ */
+export const PERSONA_SIGN_IN_FORM_COPY =
+  'The demo people are signed in from the demo page, not with a password. Open /demo and pick someone.'
 
 /** "Visitor 4821": a name that is plainly made up, from a number. */
 export function visitorName(number: number): string {
