@@ -1,9 +1,13 @@
 # Demo mode
 
 Demo mode turns a deployment into the public demo: simulated money and
-market data, five made-up people to sign in as, and a database that
-starts fresh every night. It is one setting, `DEMO_MODE`, and it is off
-unless you turn it on.
+market data, five made-up people a visitor can be with one click, and a
+database that starts fresh every night. It is one setting, `DEMO_MODE`,
+and it is off unless you turn it on.
+
+This page goes from the setting to the people, the demo page, the world
+and its nightly reset, the guard rails that keep one visitor from
+spoiling the demo for the next, and the tests.
 
 Everything that exists only for the demo asks one function,
 `demoMode()` in `src/server/demo/mode.ts`, and does nothing when it is
@@ -72,11 +76,22 @@ component imports that file, ESLint refuses the import from `src/lib`
 and `src/domain`, and a test checks that no module that runs in the
 browser reaches `src/server` at all.
 
+Outside demo mode the personas are for local development only.
+`pnpm db:seed` adds them only to a database on this machine
+(`localhost`, `127.0.0.1` or `::1`, read from `DATABASE_URL`) or in demo
+mode, and writes the reference data alone anywhere else.
+`pnpm persona:fund` runs under the same rule
+(`src/server/demo/where-people-go.ts`). The rule reads where the
+database is, not `NODE_ENV`, so a laptop in development pointed at a
+real database is refused too.
+
 ## The demo database
 
-`pnpm demo:seed` sets up the demo's database: the reference data, the
-five personas, and the row in `demo_meta` that makes it the demo's. It
-runs in demo mode only, and is safe to run again.
+The first build sets up the demo's database: the reference data, the
+five personas, the world, and the row in `demo_meta` that makes it the
+demo's. A deployment makes it through its reset route (see the reset,
+below), and a database on this machine through `pnpm demo:seed`. Both
+run in demo mode only, and are safe to run again.
 
 A database becomes the demo's only while it holds nobody but the
 personas, because a demo database is emptied every night.
@@ -85,7 +100,7 @@ personas, because a demo database is emptied every night.
 live elsewhere and only the last two know them. It locks the three
 tables against writes from the check to the end of its transaction, and
 refuses with `OtherPeopleInDatabaseError`, naming the tables.
-`pnpm demo:seed` makes the same check before it writes anything. Once
+The first build makes the same check before it writes anything. Once
 marked, a database keeps its row whoever it holds: the demo world adds
 its own people after the mark.
 
@@ -98,7 +113,8 @@ helpers are in `src/server/demo/meta.ts`.
 only when demo mode is on and the database has its `demo_meta` row,
 both checked in the transaction that does the work. Either one alone is
 not enough. A setting can be copied to the wrong deployment, and the
-row is written only on purpose, by `pnpm demo:seed` in demo mode.
+row is written only on purpose, by a first build in demo mode on a
+database that holds nobody but the personas.
 
 ## The demo page
 
@@ -114,11 +130,14 @@ linking to its screen:
 1. Jordan deposits dollars (`/app/deposit`).
 2. Jordan buys a share (`/app/trade`).
 3. Jordan converts dollars to ACUSD (`/app/convert`).
-4. Jordan withdraws ACUSD to the Watched wallet, which asks for a code
-   (`/app/withdraw`).
+4. Jordan withdraws ACUSD to the Watched wallet, which asks for a code,
+   offered in the dialog (`/app/withdraw`).
 5. Jordan sees the withdrawal in review (`/app/transfers`).
-6. Riley releases the hold (`/ops/holds`).
-7. Riley looks at the transfer's postings (`/ops/transfers`).
+6. Riley releases the hold, with Riley's code (`/ops/holds`).
+7. Riley opens the withdrawal under All and looks at its postings: the
+   lock, and the settlement once the mock chain confirms the send. The
+   page asks again while the transfer moves, so the settlement shows
+   by itself (`/ops/transfers`).
 
 A tour link signs the visitor in as the step's person first when they
 are someone else. A test checks every link against the pages there are.
@@ -236,8 +255,8 @@ the nightly reset. The counts do not, so the caps hold across it.
 
 New customers start only in the demo's own database: until its
 `demo_meta` row exists, the route answers 503, the demo is being set
-up. A visitor in a database that is not marked yet would stop
-`pnpm demo:seed` from marking it, and every reset after.
+up. A visitor in a database that is not marked yet would stop the first
+build from marking it, and every reset after.
 
 A visitor sets up an authenticator app on the Security page as anyone
 would, except that the page skips the password, which they never saw.
@@ -476,7 +495,9 @@ database, migrated, then make one call to the route with `force`, or
 run the fallback workflow by hand with "force". That first call marks
 the database and builds the world. The runbook has the steps.
 
-The scripts are for a local database, and a fallback:
+The scripts are for a database on this machine. The deployment never
+needs them, and none of its secrets has to leave it
+([docs/deploy.md](deploy.md)):
 
 - `pnpm demo:seed` sets up a new demo database: reference data and
   personas, the mark, then the world. On a database that has the world
@@ -521,7 +542,9 @@ constants are in `src/domain/demo/limits.ts`.
 A request past a cap is answered 422 with its code, a sentence such as
 "In the demo, a deposit is at most $5,000.00.", and the field it is
 about in `errors`, so the form shows it under the field. A request at
-the cap goes through.
+the cap goes through. In demo mode the money forms' hints name the caps
+in place of the product's limits, such as "From $1.00 to $5,000.00 per
+deposit in the demo.", so a visitor reads a cap before meeting it.
 
 ### Write budget
 
@@ -584,17 +607,18 @@ refused with `DEMO_PERSON_FIXED` and a sentence that says why
 visitor who started as a new customer is not a persona, and keeps every
 one of them.
 
-| A visitor as       | Tries to                                               | In demo mode                                                                                                |
-| ------------------ | ------------------------------------------------------ | ----------------------------------------------------------------------------------------------------------- |
-| An ops admin       | change a persona's roles                               | refused                                                                                                     |
-| Any persona        | set up an authenticator, or confirm one                | refused, and told to start as a new customer to try it. Signing in with the persona's own code still works. |
-| Any persona        | turn the second factor off, or change the password     | not served at all, in any mode: the endpoints are closed                                                    |
-| Any persona        | sign out the other sessions                            | refused: they are other visitors                                                                            |
-| A customer persona | remove an address the demo world gave them             | refused: the tour needs "Watched wallet". Adding addresses and removing their own additions still works.    |
-| A customer persona | save, send or answer the identity checks of onboarding | refused, and told to start as a new customer to go through it                                               |
-| An ops admin       | turn on the emergency stop, or pause a type of event   | allowed, and turned back off on its own (below)                                                             |
+| A visitor as       | Tries to                                               | In demo mode                                                                                             |
+| ------------------ | ------------------------------------------------------ | -------------------------------------------------------------------------------------------------------- |
+| An ops admin       | change a persona's roles                               | refused                                                                                                  |
+| Any persona        | set up an authenticator, or confirm one                | refused, and told to start as a new customer to try it                                                   |
+| Any persona        | turn the second factor off, or change the password     | not served at all, in any mode: the endpoints are closed                                                 |
+| Anyone             | sign in as a persona with the form and its password    | refused with `DEMO_PERSON_SIGN_IN_FORM`: the personas are entered from `/demo` only                      |
+| Any persona        | sign out the other sessions                            | refused: they are other visitors                                                                         |
+| A customer persona | remove an address the demo world gave them             | refused: the tour needs "Watched wallet". Adding addresses and removing their own additions still works. |
+| A customer persona | save, send or answer the identity checks of onboarding | refused, and told to start as a new customer to go through it                                            |
+| An ops admin       | turn on the emergency stop, or pause a type of event   | allowed, and turned back off on its own (below)                                                          |
 
-An address counts as the world's when it was made by `pnpm demo:seed`
+An address counts as the world's when it was made by the first build
 or the last reset: at the time they write to `demo_meta`, or within
 five minutes of it. The linked bank accounts are a fixed list, and no
 route removes one.
@@ -671,19 +695,21 @@ client are checked by `src/server/demo/credentials.test.ts`.
 
 ## End-to-end tests
 
-A browser walks through the app as the personas, against a production
-build that runs as a product would: every provider a mock, sign-up
-off, and demo mode off. The demo's caps and write budgets belong to
-the demo, and the journeys test the product. Every amount they move
-stays under those caps all the same. The smoke tests are the ones that
-know about the demo. The tests are in `test/e2e`, run by Playwright in
-Chromium, and set up in `playwright.config.ts`.
+A browser walks through the app against a production build, in two
+runs. The journeys run as a product would: every provider a mock,
+sign-up off, and demo mode off, signing in through the form. The
+demo's caps and write budgets belong to the demo, and the journeys test
+the product; every amount they move stays under those caps all the
+same. A second run, in demo mode, walks the demo as a visitor meets it
+(below). The tests are in `test/e2e`, run by Playwright in Chromium,
+and set up in `playwright.config.ts` and `playwright.demo.config.ts`.
 
 ```bash
 docker compose up -d
 pnpm exec playwright install chromium   # once, and after a Playwright update
-pnpm test:e2e                           # every test, about four minutes
+pnpm test:e2e                           # every journey, about four minutes
 pnpm test:smoke                         # the smoke tests only
+pnpm test:e2e:demo                      # demo mode, about a minute with its build
 ```
 
 `pnpm test:e2e` builds the app (`next build`), starts it
@@ -762,11 +788,41 @@ sees:
 
 The smoke tests (`test/e2e/smoke.spec.ts`, tagged `@smoke`) only read:
 the landing page, `/api/health`, `/api/version`, the sign-in page,
-`robots.txt`, and on the demo, the demo page. They are safe against
-production, and the landing page's analytics are not loaded, so the
-check counts no visit. The demo page test is skipped while the
-checkout has no `/demo` page file. Once it has one, a demo that does
-not answer 200 fails it.
+`robots.txt`, and `/demo`, which answers with its heading and a way in
+on a demo and 404 anywhere else. They are safe against production, and
+the landing page's analytics are not loaded, so the check counts no
+visit.
+
+### In demo mode
+
+`pnpm test:e2e:demo` builds and starts the app as the public demo runs
+it: demo mode on, an `AUTH_SECRET` made for the run and kept nowhere,
+on port 3101 and a database of its own, `acme_demo_e2e`
+(`E2E_DEMO_PORT`, `E2E_DEMO_DATABASE_URL`, and `E2E_DEMO_AUTH_SECRET`
+to give the secret). The database is migrated and then built by one
+call to the reset route, as a new deployment builds it: no seed script
+runs (`test/e2e/support/demo-setup.ts`). It runs `test/e2e/demo` and the
+smoke tests:
+
+- picking a person on `/demo` lands in the app, a customer at `/app`
+  and staff at `/ops`, under the banner;
+- the step-up dialog offers the demo's code, and "Use this code" then
+  Verify makes the withdrawal;
+- "Start as a new customer" lands at onboarding, and the visitor sets
+  up an authenticator app with the key the page shows;
+- the sign-in form refuses a demo person's password and points to
+  `/demo`;
+- a deposit past its cap is refused under the field, and the hint
+  named the cap first;
+- the 41st write of one visit in ten minutes is refused with the
+  budget's own message, through the API and in the form;
+- a forced reset through the cron route signs the visitor out, and
+  `/demo` says the demo started fresh.
+
+The budgets count per address, and every request of the run comes from
+this machine, so each test sends its own made-up address in
+`x-forwarded-for`, as the platform's proxy would. The test that resets
+runs last.
 
 ### How they stay independent and steady
 
@@ -815,6 +871,11 @@ and one job would take about 235. Each shard also sets itself up
 (install, Postgres, the browser's system libraries) before its tests,
 so three shards cost about two more minutes of runner time than one
 job and finish about two minutes sooner.
+
+The `e2e-demo` job runs `pnpm test:e2e:demo` after the build job, with
+a Postgres service of its own and a throwaway `AUTH_SECRET` it makes,
+hides in the log and keeps nowhere. It builds the app itself, since
+demo mode is set at build time.
 
 After a push to `main`, `.github/workflows/smoke.yml` waits until
 `/api/version` on production names that commit, giving up after 15
