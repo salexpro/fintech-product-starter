@@ -95,22 +95,28 @@ export function clientAddress(headers: Headers): string {
 /** The bucket every request whose address cannot be read shares. */
 export const UNKNOWN_ADDRESS = 'unknown'
 
-/** The first four groups of an IPv6 address, written out in full. */
-function ipv6Prefix64(address: string): string {
-  const [head, tail] = address.split('::')
-  const groups = (part: string | undefined) =>
-    part ? part.split(':').filter((group) => group !== '') : []
-  const left = groups(head)
-  const right = tail === undefined ? [] : groups(tail)
-  const full = [
-    ...left,
-    ...Array<string>(Math.max(0, 8 - left.length - right.length)).fill('0'),
-    ...right,
-  ]
-  const prefix = full
-    .slice(0, 4)
-    .map((group) => Number.parseInt(group, 16).toString(16))
-  return `${prefix.join(':')}::/64`
+/**
+ * The eight 16-bit groups of an IPv6 address, or null. An IPv4 tail,
+ * as in 64:ff9b::192.0.2.1, is the last two groups.
+ */
+function ipv6Groups(address: string): number[] | null {
+  let text = address
+  const tail = /(\d+)\.(\d+)\.(\d+)\.(\d+)$/.exec(text)
+  if (tail) {
+    const [a, b, c, d] = tail.slice(1).map(Number)
+    text = `${text.slice(0, tail.index)}${((a << 8) | b).toString(16)}:${((c << 8) | d).toString(16)}`
+  }
+  const halves = text.split('::')
+  if (halves.length > 2) return null
+  const parts = (half: string | undefined) => (half ? half.split(':') : [])
+  const left = parts(halves[0])
+  const right = parts(halves[1])
+  const missing = 8 - left.length - right.length
+  if (halves.length === 1 ? missing !== 0 : missing < 1) return null
+  const groups = [...left, ...Array<string>(missing).fill('0'), ...right].map(
+    (group) => (/^[0-9a-f]{1,4}$/.test(group) ? Number.parseInt(group, 16) : -1)
+  )
+  return groups.every((group) => group >= 0) ? groups : null
 }
 
 /**
@@ -120,7 +126,9 @@ function ipv6Prefix64(address: string): string {
  * client, and overwrites whatever a client sent in it, to prevent
  * spoofing; `x-real-ip` is the same value. So this trusts what
  * clientAddress reads. Off that platform it is only as good as the
- * proxy in front.
+ * proxy in front. With a CDN or another proxy in front of the
+ * platform, the platform sees that proxy as the client, and every
+ * visitor behind it shares the proxy's few addresses.
  *
  * An IPv6 address counts by its first 64 bits, the block one home or
  * one device is usually given, so that moving to another address in
@@ -128,14 +136,38 @@ function ipv6Prefix64(address: string): string {
  * address, and no header at all, falls in one shared bucket.
  */
 export function clientAddressKey(headers: Headers): string {
-  const address = clientAddress(headers).replace(/%.*$/, '').toLowerCase()
-  const mapped = /^::ffff:(\d+\.\d+\.\d+\.\d+)$/.exec(address)
-  if (mapped && isIP(mapped[1]) === 4) return mapped[1]
+  let address = clientAddress(headers).trim().toLowerCase()
+  // [2001:db8::1]:443 and 203.0.113.7:4711, as some proxies write them
+  const bracketed = /^\[([^\]]+)\](?::\d+)?$/.exec(address)
+  if (bracketed) address = bracketed[1]
+  const withPort = /^(\d+\.\d+\.\d+\.\d+):\d+$/.exec(address)
+  if (withPort) address = withPort[1]
+  address = address.replace(/%.*$/, '')
+
   switch (isIP(address)) {
     case 4:
       return address
-    case 6:
-      return ipv6Prefix64(address)
+    case 6: {
+      const groups = ipv6Groups(address)
+      if (!groups) return UNKNOWN_ADDRESS
+      // An IPv4 address written as IPv6, ::ffff:203.0.113.7 or
+      // ::ffff:cb00:7107, is that IPv4 address
+      if (
+        groups.slice(0, 5).every((group) => group === 0) &&
+        groups[5] === 0xffff
+      ) {
+        return [
+          groups[6] >> 8,
+          groups[6] & 0xff,
+          groups[7] >> 8,
+          groups[7] & 0xff,
+        ].join('.')
+      }
+      return `${groups
+        .slice(0, 4)
+        .map((group) => group.toString(16))
+        .join(':')}::/64`
+    }
     default:
       return UNKNOWN_ADDRESS
   }
