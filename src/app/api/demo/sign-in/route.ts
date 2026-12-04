@@ -1,6 +1,8 @@
 import { personaByKey, type Persona } from '~domain/demo/personas'
 import { DEMO_ERROR_CODES } from '~domain/demo/visitors'
 import { API_ERROR_CODES } from '~lib/api/problem'
+import { storedTotpSecretIs } from '~server/auth/better-auth/provision'
+import { personaAuthenticatorReadable } from '~server/demo/authenticator-key'
 import { demoOnly } from '~server/demo/route-guard'
 import {
   demoAuth,
@@ -78,6 +80,25 @@ export const POST = demoOnly(
       } catch (error) {
         if (error instanceof SignInRefusedError) {
           throw unavailable(persona, error.reason, requestId, error.kind)
+        }
+        // An authenticator this deployment's key cannot read, as right
+        // after AUTH_SECRET was replaced, fails inside Better Auth as an
+        // error and not as a refusal. The next reset through the route
+        // writes it again with this key, so until then it is a refusal.
+        if (
+          persona.authenticator &&
+          !(await personaAuthenticatorReadable(
+            db,
+            persona,
+            (stored, expected) =>
+              storedTotpSecretIs(betterAuth, stored, expected)
+          ))
+        ) {
+          throw unavailable(
+            persona,
+            'their authenticator was written with another AUTH_SECRET',
+            requestId
+          )
         }
         throw error
       }

@@ -182,7 +182,9 @@ When signing in as a persona does not work, the refusal says why:
 | 503 `SERVICE_UNAVAILABLE`      | The personas are not there, for a moment during the reset         |
 
 Each refusal is logged as the event `demo.persona.unavailable`, with
-the reason.
+the reason. A persona whose stored authenticator the deployment's key
+cannot read, as right after `AUTH_SECRET` was replaced, is refused
+with 409 too, until a reset through the route writes it again.
 
 ### The sign-in form in demo mode
 

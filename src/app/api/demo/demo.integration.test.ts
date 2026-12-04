@@ -18,6 +18,7 @@ import {
 import { IDEMPOTENCY_KEY_HEADER } from '~lib/api/idempotency'
 import { EnvError } from '~lib/env'
 import type { Problem } from '~lib/api/problem'
+import { createBetterAuth } from '~server/auth/better-auth/auth'
 import { provisionUser } from '~server/auth/better-auth/provision'
 import {
   decodeStoredSecret,
@@ -604,6 +605,49 @@ describe('signing in as a persona', () => {
           (await testAuth.adapter.getSession(new Headers({ cookie: before })))
             ?.user.id
         ).toBe(byKey('avery').id)
+      } finally {
+        await provisionUser(testAuth.auth, t.db, {
+          id: jordan.id,
+          email: jordan.email,
+          name: jordan.name,
+          password: PERSONA_PASSWORD,
+          totpSecret: personaTotpSecret(jordan),
+        })
+      }
+      expect((await signIn('jordan')).status).toBe(200)
+    })
+    it('is refused in plain words after AUTH_SECRET was replaced, never with a 500', async () => {
+      const jordan = byKey('jordan')
+      // Jordan's own secret, written with a key this deployment does not
+      // hold, as a reset run before AUTH_SECRET was replaced left it
+      const before = createBetterAuth({
+        db: t.db,
+        secret: 'an-auth-secret-this-deployment-no-longer-holds',
+        baseUrl: TEST_ORIGIN,
+        signUpEnabled: false,
+        rateLimit: false,
+        log: false,
+      })
+      await provisionUser(before, t.db, {
+        id: jordan.id,
+        email: jordan.email,
+        name: jordan.name,
+        password: PERSONA_PASSWORD,
+        totpSecret: personaTotpSecret(jordan),
+      })
+      try {
+        const response = await signIn('jordan')
+        expect(response.status).toBe(409)
+        expect((await problemOf(response)).code).toBe(
+          'DEMO_PERSONA_UNAVAILABLE'
+        )
+        expect(response.headers.get('set-cookie')).toBeNull()
+        expect(logged()).toEqual([
+          expect.objectContaining({
+            persona: 'jordan',
+            reason: 'their authenticator was written with another AUTH_SECRET',
+          }),
+        ])
       } finally {
         await provisionUser(testAuth.auth, t.db, {
           id: jordan.id,

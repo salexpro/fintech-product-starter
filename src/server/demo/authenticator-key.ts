@@ -1,8 +1,8 @@
 import 'server-only'
 
-import { inArray } from 'drizzle-orm'
+import { eq, inArray } from 'drizzle-orm'
 
-import { PERSONAS } from '~domain/demo/personas'
+import { PERSONAS, type Persona } from '~domain/demo/personas'
 import { getBetterAuth } from '~server/auth/better-auth/auth'
 import { storedTotpSecretIs } from '~server/auth/better-auth/provision'
 import type { Executor } from '~server/db/client'
@@ -63,6 +63,24 @@ export async function personaAuthenticatorsReadable(
     if (await check(row.secret, personaTotpSecret(persona))) return true
   }
   return false
+}
+
+/**
+ * Whether the key in use reads the stored authenticator of one demo
+ * person as their own secret. False when it holds none, or cannot read
+ * it, as after AUTH_SECRET was replaced: signing in as them then fails
+ * until a reset through the route writes it again.
+ */
+export async function personaAuthenticatorReadable(
+  db: Executor,
+  persona: Pick<Persona, 'id' | 'key'>,
+  check: StoredSecretCheck = appSecretCheck
+): Promise<boolean> {
+  const [row] = await db
+    .select({ secret: authTwoFactor.secret })
+    .from(authTwoFactor)
+    .where(eq(authTwoFactor.userId, persona.id))
+  return row !== undefined && check(row.secret, personaTotpSecret(persona))
 }
 
 /** The demo people's authenticators were written with another key. */

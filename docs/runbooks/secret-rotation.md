@@ -36,8 +36,8 @@ Better Auth uses it for two things:
 
 In the demo the second point does not matter for long: the nightly
 reset empties the database and writes the personas' authenticator
-secrets again, with the new value. With real people it matters a great deal, so a real
-product rotates with versions (below).
+secrets again, with the new value. With real people it matters a great
+deal, so a real product rotates with versions (below).
 
 ### Steps, for the demo
 
@@ -46,11 +46,12 @@ product rotates with versions (below).
 3. Redeploy.
 4. Write the personas' authenticator secrets again with the new value:
    in GitHub, run the nightly reset workflow by hand, with force, or
-   wait for the nightly run. Until then a persona with an authenticator
-   cannot pass a second factor.
-5. Keep no copy of the secret in a file. A script run by hand against
-   the demo takes it for one command, at a prompt
-   ([docs/deploy.md](../deploy.md), "When you need the scripts").
+   wait for the nightly run. Until then the demo page refuses the
+   personas with an authenticator, with `DEMO_PERSONA_UNAVAILABLE`:
+   they are not available until the demo starts fresh.
+5. Keep no copy of the secret in a file, and run no script against the
+   demo with it: the route does the work with the deployment's own
+   ([docs/deploy.md](../deploy.md)).
 
 ### Steps, with real people
 
