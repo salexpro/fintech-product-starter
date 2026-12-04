@@ -1,6 +1,8 @@
 import { execFileSync } from 'node:child_process'
 import { Client } from 'pg'
 
+import { PERSONAS } from '~domain/demo/personas'
+
 import { appEnv, databaseUrl } from './settings'
 
 /**
@@ -9,7 +11,10 @@ import { appEnv, databaseUrl } from './settings'
  *
  * The global setup builds the template once per run, the way a local
  * database is built: `pnpm db:migrate`, then `pnpm db:seed`, which adds
- * the reference data and the five personas with no balances. Before the
+ * the reference data and the five personas with no balances: it adds
+ * the personas only to a database on this machine (localhost, 127.0.0.1
+ * or ::1, src/server/demo/where-people-go.ts), and the setup checks
+ * that they are there. Before the
  * first test of each spec file, the app's database is dropped and made
  * again as a copy of the template (resetDatabase). Postgres copies a
  * database file by file, so a reset takes a fraction of a second, where
@@ -44,10 +49,9 @@ async function withAdmin(work: (client: Client) => Promise<void>) {
 }
 
 /**
- * Runs a database script as a developer would, outside production: that
- * is where `pnpm db:seed` adds the personas. What it prints stays here,
- * since the seed prints the personas' password, and a failure shows
- * the error alone.
+ * Runs a database script as a developer would, with demo mode off. What
+ * it prints stays here, since the seed prints the personas' password,
+ * and a failure shows the error alone.
  */
 function run(script: string, database: string) {
   try {
@@ -77,7 +81,31 @@ export async function prepareDatabase() {
   })
   run('db:migrate', template)
   run('db:seed', template)
+  await assertPersonasIn(template)
   await resetDatabase()
+}
+
+/**
+ * Stops the run with a plain sentence when the seed left the personas
+ * out, as it does for a database that is not on this machine: every
+ * journey signs in as one of them.
+ */
+async function assertPersonasIn(database: string) {
+  const client = new Client({ connectionString: urlFor(database) })
+  await client.connect()
+  try {
+    const { rows } = await client.query<{ n: number }>(
+      'select count(*)::int as n from auth_user where id = any($1)',
+      [PERSONAS.map((persona) => persona.id)]
+    )
+    if (rows[0].n !== PERSONAS.length) {
+      throw new Error(
+        `pnpm db:seed left the demo personas out of the end-to-end database. It adds them only to a database on this machine, so E2E_DATABASE_URL has to name localhost, 127.0.0.1 or ::1.`
+      )
+    }
+  } finally {
+    await client.end()
+  }
 }
 
 /**
