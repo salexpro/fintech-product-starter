@@ -8,9 +8,11 @@
 // again, in one transaction. It runs in demo mode only. On a database
 // that is not the demo's yet and holds nobody but the demo personas, it
 // marks it and builds its first world, as the route does; it refuses
-// any other. Give it the deployment's
-// own AUTH_SECRET: it refuses one that cannot read the authenticators
-// the database holds. See docs/runbooks/demo-reset.md.
+// any other. It is for a database on this machine: a deployment is
+// reset through its route or the fallback workflow, which use its own
+// secrets, so none of them is ever given to a script. It refuses an
+// AUTH_SECRET that cannot read the authenticators the database holds.
+// See docs/runbooks/demo-reset.md.
 import '../load-env'
 
 import { EnvError } from '~lib/env'

@@ -117,7 +117,7 @@ describe('pnpm demo:seed', () => {
 
 describe('the scripts given another AUTH_SECRET than the one the database was set up with', () => {
   const KEY_REFUSAL =
-    "The demo people's authenticators in this database were written with another AUTH_SECRET, and this one cannot read them. Run it with the deployment's own AUTH_SECRET, or reset the demo through its route, which uses it."
+    "The demo people's authenticators in this database were written with another AUTH_SECRET, and this one cannot read them. The scripts are for a database on this machine, with the settings it was set up with. A deployment is reset through its route or the fallback workflow, which use its own secret."
 
   it('pnpm demo:reset refuses, and changes nothing', async () => {
     const before = await demoMeta(demo.db)
