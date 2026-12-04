@@ -11,6 +11,7 @@ import {
 } from 'vitest'
 
 import { PERSONAS, type Persona } from '~domain/demo/personas'
+import { AUTHENTICATOR_SETUPS_PER_VISITOR } from '~domain/demo/visitors'
 import {
   VISITORS_PER_ADDRESS_PER_DAY,
   VISITORS_PER_DAY,
@@ -1161,6 +1162,27 @@ describe("a new customer's own authenticator app", () => {
 
   const factorOf = (userId: string) =>
     t.db.select().from(authTwoFactor).where(eq(authTwoFactor.userId, userId))
+
+  it('starts a few times for one new customer, then refuses with its own code', async () => {
+    const { cookie } = await newCustomer()
+    const statuses: number[] = []
+    for (let i = 0; i <= AUTHENTICATOR_SETUPS_PER_VISITOR; i += 1) {
+      // Each from an address of its own, so only the visitor is counted
+      const response = await startSetup(cookie, {
+        'x-forwarded-for': `198.51.100.${100 + i}`,
+      })
+      statuses.push(response.status)
+      if (response.status !== 200) {
+        expect((await problemOf(response)).code).toBe(
+          'DEMO_AUTHENTICATOR_SETUP_LIMIT'
+        )
+      }
+    }
+    expect(statuses).toEqual([
+      ...Array<number>(AUTHENTICATOR_SETUPS_PER_VISITOR).fill(200),
+      429,
+    ])
+  })
 
   it('is set up without a password the visitor never saw, confirmed from their own app, and then passes step-up', async () => {
     const { cookie, userId } = await newCustomer()

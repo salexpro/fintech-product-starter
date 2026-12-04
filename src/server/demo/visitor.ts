@@ -1,8 +1,10 @@
 import 'server-only'
 
+import { sql } from 'drizzle-orm'
 import { createHmac, randomBytes, randomInt } from 'node:crypto'
 
 import {
+  AUTHENTICATOR_SETUPS_PER_VISITOR,
   DEMO_ERROR_CODES,
   VISITOR_CAP_WINDOW_SECONDS,
   VISITORS_PER_ADDRESS_PER_DAY,
@@ -15,6 +17,7 @@ import { provisionUser } from '~server/auth/better-auth/provision'
 import { API_ERROR_CODES } from '~lib/api/problem'
 import { setRoles } from '~server/authz/roles'
 import { withTx, type Db, type Executor } from '~server/db/client'
+import { rateLimitBuckets } from '~server/db/schema'
 import { ApiProblem } from '~server/http/problem'
 import { hitRateLimit } from '~server/http/rate-limit'
 
@@ -162,6 +165,33 @@ export interface AuthenticatorSetupStart {
   uri: string
   /** The same secret as text, for typing into an app by hand. */
   manualKey: string
+}
+
+/**
+ * Counts one start of an authenticator setup for a visitor, in all, and
+ * says whether it is within AUTHENTICATOR_SETUPS_PER_VISITOR. The count
+ * never starts again for that visitor: they are gone at the nightly
+ * reset, and the row with them once it runs out, two days later.
+ */
+export async function countSetupStart(
+  db: Executor,
+  visitorId: string,
+  now: Date
+): Promise<boolean> {
+  const [bucket] = await db
+    .insert(rateLimitBuckets)
+    .values({
+      key: `demo.setup:${visitorId}`,
+      windowStart: now,
+      count: 1,
+      expiresAt: new Date(now.getTime() + 2 * 24 * 60 * 60 * 1000),
+    })
+    .onConflictDoUpdate({
+      target: rateLimitBuckets.key,
+      set: { count: sql`${rateLimitBuckets.count} + 1` },
+    })
+    .returning({ count: rateLimitBuckets.count })
+  return bucket.count <= AUTHENTICATOR_SETUPS_PER_VISITOR
 }
 
 /**

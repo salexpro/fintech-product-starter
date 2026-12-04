@@ -220,6 +220,12 @@ export const startDemoAuthenticatorSetupContract = defineContract({
         'The caller is one of the demo people, whose sign-in stays as it is.',
     },
     {
+      status: 429,
+      code: DEMO_ERROR_CODES.setup_limit,
+      description:
+        'This new customer started setting up an app as often as one can. Each start checks a password, which the demo bounds per visitor.',
+    },
+    {
       status: 409,
       code: DEMO_ERROR_CODES.setup_unavailable,
       description:

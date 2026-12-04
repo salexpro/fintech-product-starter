@@ -1563,6 +1563,7 @@ export interface components {
         | 'DEMO_PERSONA_UNAVAILABLE'
         | 'DEMO_PERSONA_BUSY'
         | 'DEMO_AUTHENTICATOR_SETUP_UNAVAILABLE'
+        | 'DEMO_AUTHENTICATOR_SETUP_LIMIT'
       /** @description What went wrong, for a person to read. */
       detail?: string
       requestId?: string
@@ -10804,6 +10805,8 @@ export interface operations {
       }
       /**
        * @description `RATE_LIMITED`: Too many requests. `Retry-After` says when to try again.
+       *
+       *     `DEMO_AUTHENTICATOR_SETUP_LIMIT`: This new customer started setting up an app as often as one can. Each start checks a password, which the demo bounds per visitor.
        *
        *     `DEMO_ADDRESS_RATE_LIMITED`: Demo mode only: this address has used the write budget of its window. `Retry-After` says when to try again.
        *

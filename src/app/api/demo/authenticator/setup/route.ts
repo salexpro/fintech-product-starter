@@ -3,11 +3,15 @@ import {
   DEMO_PERSON_FIXED_COPY,
   isDemoPersonaId,
 } from '~domain/demo/person-fixed'
-import { DEMO_ERROR_CODES } from '~domain/demo/visitors'
+import {
+  AUTHENTICATOR_SETUPS_PER_VISITOR,
+  DEMO_ERROR_CODES,
+} from '~domain/demo/visitors'
 import { API_ERROR_CODES } from '~lib/api/problem'
 import { demoOnly } from '~server/demo/route-guard'
 import { demoAuth } from '~server/demo/sign-in'
 import {
+  countSetupStart,
   isVisitorId,
   refuseUntilTheDemoIsSetUp,
   SetupRefusedError,
@@ -26,7 +30,7 @@ const unavailable = (detail: string) =>
 
 export const POST = demoOnly(
   defineRoute(startDemoAuthenticatorSetupContract)(
-    async ({ request, session, db }) => {
+    async ({ request, session, db, now }) => {
       await refuseUntilTheDemoIsSetUp(db)
       const userId = session.user.id
       if (isDemoPersonaId(userId)) {
@@ -45,6 +49,14 @@ export const POST = demoOnly(
       }
       if (session.user.twoFactorEnabled) {
         throw unavailable('Your authenticator app is set up already.')
+      }
+      // Each start checks the visitor's password, which costs a hash
+      if (!(await countSetupStart(db, userId, now))) {
+        throw new ApiProblem({
+          status: 429,
+          code: DEMO_ERROR_CODES.setup_limit,
+          detail: `You started setting up an authenticator app ${AUTHENTICATOR_SETUPS_PER_VISITOR} times, which is as often as a new customer can. Start as a new customer to try again.`,
+        })
       }
       try {
         const started = await startVisitorAuthenticatorSetup(

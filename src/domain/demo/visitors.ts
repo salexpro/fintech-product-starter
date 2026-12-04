@@ -13,6 +13,14 @@ export const VISITORS_PER_DAY = 500
 /** The days the caps count in: whole UTC days. */
 export const VISITOR_CAP_WINDOW_SECONDS = 24 * 60 * 60
 
+/**
+ * How many times one new customer may start setting up an authenticator
+ * app, in all. Each start checks their password on the server, which
+ * costs a hash: this bounds it per visitor, as the caps above bound the
+ * visitors per address.
+ */
+export const AUTHENTICATOR_SETUPS_PER_VISITOR = 5
+
 /** Where a new customer lands: the first step of onboarding. */
 export const VISITOR_START_PATH = '/app/onboarding'
 
@@ -38,6 +46,8 @@ export const DEMO_ERROR_CODES = {
    * could do it.
    */
   setup_unavailable: 'DEMO_AUTHENTICATOR_SETUP_UNAVAILABLE',
+  /** This new customer started setting up an app as often as they can. */
+  setup_limit: 'DEMO_AUTHENTICATOR_SETUP_LIMIT',
 } as const
 
 /** "Visitor 4821": a name that is plainly made up, from a number. */

@@ -22,6 +22,7 @@ describe('the caps on new customers', () => {
       'DEMO_PERSONA_UNAVAILABLE',
       'DEMO_PERSONA_BUSY',
       'DEMO_AUTHENTICATOR_SETUP_UNAVAILABLE',
+      'DEMO_AUTHENTICATOR_SETUP_LIMIT',
     ])
   })
 })
