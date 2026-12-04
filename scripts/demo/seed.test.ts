@@ -5,6 +5,8 @@ import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 
+import { LOCAL_AUTH_SECRET } from '~server/env'
+
 // The refusals of `pnpm demo:seed`, which come before it looks for a
 // database. src/server/demo/demo-seed.integration.test.ts runs it on
 // a real one.
@@ -71,9 +73,30 @@ describe('pnpm demo:seed', () => {
     const { status, output } = demoSeed({ DEMO_MODE: 'on' })
     expect(status).toBe(1)
     expect(output.trim()).toBe(
-      'Refusing to start in demo mode: DATABASE_URL is not set. Set it to the database of the demo. CRON_SECRET is not set. Set one: background work and the nightly reset need it.'
+      "Refusing to start in demo mode: DATABASE_URL is not set. Set it to the database of the demo. CRON_SECRET is not set. Set one: background work and the nightly reset need it. AUTH_SECRET is not set. Set the deployment's own: it encrypts the demo people's authenticators."
     )
   }, 60_000)
+
+  it("refuses without the deployment's AUTH_SECRET, and never connects", () => {
+    for (const [AUTH_SECRET, problem] of [
+      [undefined, 'AUTH_SECRET is not set.'],
+      [LOCAL_AUTH_SECRET, 'AUTH_SECRET is the public development value.'],
+    ] as const) {
+      const { status, output } = demoSeed({
+        DEMO_MODE: 'on',
+        DATABASE_URL: NO_DATABASE,
+        CRON_SECRET,
+        ...(AUTH_SECRET === undefined ? {} : { AUTH_SECRET }),
+      })
+      expect(status).toBe(1)
+      expect(output.trim()).toMatch(
+        new RegExp(
+          `^Refusing to start in demo mode: ${problem.replaceAll('.', '\\.')}`
+        )
+      )
+      expect(output).not.toMatch(/ECONNREFUSED|local-development-only/)
+    }
+  }, 120_000)
 
   it('refuses sign-up in demo mode, and never connects', () => {
     const { status, output } = demoSeed({

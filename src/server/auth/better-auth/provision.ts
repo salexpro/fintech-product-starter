@@ -115,3 +115,22 @@ export async function provisionUser(
 
   return { id: user.id, email: user.email, name: user.name, twoFactorEnabled }
 }
+
+/**
+ * Whether `stored`, an authenticator secret as provisionUser writes it,
+ * is `totpSecret` under the key `auth` encrypts with. False also when
+ * the key cannot read it at all. The demo's scripts ask it before they
+ * write the demo people again (src/server/demo/authenticator-key.ts).
+ */
+export async function storedTotpSecretIs(
+  auth: BetterAuth,
+  stored: string,
+  totpSecret: string
+): Promise<boolean> {
+  const { secretConfig } = await auth.$context
+  const plain = await symmetricDecrypt({
+    key: secretConfig,
+    data: stored,
+  }).catch(() => null)
+  return plain === totpSecret
+}

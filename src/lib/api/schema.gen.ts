@@ -1186,6 +1186,30 @@ export interface paths {
     patch?: never
     trace?: never
   }
+  '/api/cron/demo-reset': {
+    parameters: {
+      query?: never
+      header?: never
+      path?: never
+      cookie?: never
+    }
+    /**
+     * Reset the demo, for a scheduler that sends GET
+     * @description The same as the POST without `force`: it skips when the world was built less than 6 hours ago. It exists because the hosting platform calls its cron jobs with GET. It empties the database all the same, so nothing but a scheduler should call it.
+     */
+    get: operations['runCronDemoResetGet']
+    put?: never
+    /**
+     * Reset the demo
+     * @description Empties the demo database and builds the demo world again, in one transaction. On a database that is not marked as the demo's yet and holds nobody but the demo people, it marks it and builds its first world instead. It skips, and says so, when the world was built less than 6 hours ago, unless `force=true`. Two calls at once run one after the other: the second waits up to 15 seconds for the first, then skips if the world is fresh.
+     */
+    post: operations['runCronDemoReset']
+    delete?: never
+    options?: never
+    head?: never
+    patch?: never
+    trace?: never
+  }
 }
 export type webhooks = Record<string, never>
 export interface components {
@@ -1387,6 +1411,8 @@ export interface components {
         | 'DATABASE_NOT_CONFIGURED'
         | 'AUTH_NOT_CONFIGURED'
         | 'CRON_NOT_CONFIGURED'
+        | 'DEMO_DATABASE_NOT_MARKED'
+        | 'DEMO_RESET_RUNNING'
         | 'SERVICE_UNAVAILABLE'
         | 'INTERNAL_ERROR'
         | 'IDEMPOTENCY_CONFLICT'
@@ -3077,6 +3103,24 @@ export interface components {
       stopped: boolean
       /** @description Whether the drain ended because its budget ran out. */
       outOfTime: boolean
+    }
+    DemoReset: {
+      /**
+       * @description `reset`: the database was emptied and the demo world built again. `built`: the database was not the demo's yet and held nobody but the demo people, so it was marked as the demo's and its first world built. `skipped`: the world was built less than 6 hours ago, so nothing changed.
+       * @enum {string}
+       */
+      status: 'reset' | 'built' | 'skipped'
+      /** @description The number of the world now: 1 after `pnpm demo:seed`, and one more after each reset. */
+      epoch: number
+      /**
+       * Format: date-time
+       * @description When the world now in place was built: by this reset, or by the one before a skip.
+       */
+      builtAt: string
+      /** @description How long the reset took. Null when it skipped. */
+      durationMs: number | null
+      /** @description What happened, in a sentence. */
+      detail: string
     }
   }
   responses: never
@@ -10029,6 +10073,186 @@ export interface operations {
       }
       /** @description `UNAUTHENTICATED`: The bearer token is missing or is not the CRON_SECRET. */
       401: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/problem+json': components['schemas']['Problem']
+        }
+      }
+      /** @description `RATE_LIMITED`: Too many requests. `Retry-After` says when to try again. */
+      429: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/problem+json': components['schemas']['Problem']
+        }
+      }
+      /** @description `INTERNAL_ERROR`: Something went wrong on the server. */
+      500: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/problem+json': components['schemas']['Problem']
+        }
+      }
+      /**
+       * @description `CRON_NOT_CONFIGURED`: This deployment has no CRON_SECRET, so its scheduled routes are off.
+       *
+       *     `DATABASE_NOT_CONFIGURED`: This deployment has no database yet.
+       *
+       *     `SERVICE_UNAVAILABLE`: The database cannot be reached.
+       */
+      503: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/problem+json': components['schemas']['Problem']
+        }
+      }
+    }
+  }
+  runCronDemoResetGet: {
+    parameters: {
+      query?: never
+      header?: never
+      path?: never
+      cookie?: never
+    }
+    requestBody?: never
+    responses: {
+      /** @description What the call did: a reset, or a skip. */
+      200: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['DemoReset']
+        }
+      }
+      /** @description `UNAUTHENTICATED`: The bearer token is missing or is not the CRON_SECRET. */
+      401: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/problem+json': components['schemas']['Problem']
+        }
+      }
+      /** @description `NOT_FOUND`: Demo mode is off. Outside the demo this route does not exist, whoever asks. */
+      404: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/problem+json': components['schemas']['Problem']
+        }
+      }
+      /**
+       * @description `DEMO_RESET_RUNNING`: Another reset is running, and held the demo for longer than this one would wait. Try again in a minute.
+       *
+       *     `DEMO_DATABASE_NOT_MARKED`: The database is not marked as the demo database and holds people who are not demo people, so the reset neither marks it nor empties it.
+       */
+      409: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/problem+json': components['schemas']['Problem']
+        }
+      }
+      /** @description `RATE_LIMITED`: Too many requests. `Retry-After` says when to try again. */
+      429: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/problem+json': components['schemas']['Problem']
+        }
+      }
+      /** @description `INTERNAL_ERROR`: Something went wrong on the server. */
+      500: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/problem+json': components['schemas']['Problem']
+        }
+      }
+      /**
+       * @description `CRON_NOT_CONFIGURED`: This deployment has no CRON_SECRET, so its scheduled routes are off.
+       *
+       *     `DATABASE_NOT_CONFIGURED`: This deployment has no database yet.
+       *
+       *     `SERVICE_UNAVAILABLE`: The database cannot be reached.
+       */
+      503: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/problem+json': components['schemas']['Problem']
+        }
+      }
+    }
+  }
+  runCronDemoReset: {
+    parameters: {
+      query?: {
+        /** @description `true` resets even when the world is less than 6 hours old. */
+        force?: 'true' | 'false'
+      }
+      header?: never
+      path?: never
+      cookie?: never
+    }
+    requestBody?: never
+    responses: {
+      /** @description What the call did: a reset, or a skip. */
+      200: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['DemoReset']
+        }
+      }
+      /** @description `UNAUTHENTICATED`: The bearer token is missing or is not the CRON_SECRET. */
+      401: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/problem+json': components['schemas']['Problem']
+        }
+      }
+      /** @description `NOT_FOUND`: Demo mode is off. Outside the demo this route does not exist, whoever asks. */
+      404: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/problem+json': components['schemas']['Problem']
+        }
+      }
+      /**
+       * @description `DEMO_RESET_RUNNING`: Another reset is running, and held the demo for longer than this one would wait. Try again in a minute.
+       *
+       *     `DEMO_DATABASE_NOT_MARKED`: The database is not marked as the demo database and holds people who are not demo people, so the reset neither marks it nor empties it.
+       */
+      409: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/problem+json': components['schemas']['Problem']
+        }
+      }
+      /** @description `VALIDATION_FAILED`: A field is missing or wrong. `errors` says which. */
+      422: {
         headers: {
           [name: string]: unknown
         }

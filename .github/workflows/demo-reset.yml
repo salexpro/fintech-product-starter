@@ -1,0 +1,83 @@
+name: Demo reset
+
+# The fallback for the nightly reset of the public demo. The platform's
+# own cron calls /api/cron/demo-reset once a night, some time between
+# 04:00 and 04:59 UTC (vercel.json). This workflow calls it again at
+# 05:30. The route skips when the world was built less than 6 hours
+# ago, so on a night the platform ran it this changes nothing, and on a
+# night it did not, the demo is still reset. Run it by hand, with
+# "force", to reset at once, or to set up a new demo: on a database that
+# is not marked yet and holds nobody but the demo people, the route
+# builds the first world. See docs/runbooks/demo-reset.md.
+#
+# To turn it on, set the repository variables SITE_URL to the address
+# of the demo (the tick uses the same one) and DEMO_MODE to on, and the
+# repository secret CRON_SECRET to the value the deployment has.
+# Without the variables the job is skipped and no runner starts, which
+# is also what happens in a fork: variables are not copied to one.
+# Without the secret it says so and passes.
+
+on:
+  schedule:
+    - cron: '30 5 * * *'
+  workflow_dispatch:
+    inputs:
+      force:
+        description: Reset even if the world was built less than 6 hours ago
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+concurrency:
+  group: demo-reset
+  cancel-in-progress: false
+
+jobs:
+  reset:
+    name: Reset the demo
+    # A secret cannot be read here, so that one is checked in the step
+    if: ${{ !github.event.repository.fork && vars.SITE_URL != '' && vars.DEMO_MODE == 'on' }}
+    runs-on: ubuntu-latest
+    # Two tries of curl's 180 seconds and the wait between them
+    timeout-minutes: 8
+    steps:
+      - name: Call the reset route
+        env:
+          SITE_URL: ${{ vars.SITE_URL }}
+          CRON_SECRET: ${{ secrets.CRON_SECRET }}
+          FORCE: ${{ inputs.force && 'true' || 'false' }}
+        run: |
+          if [ -z "$CRON_SECRET" ]; then
+            echo "CRON_SECRET is not set. Nothing to call."
+            exit 0
+          fi
+          body="$(mktemp)"
+          # The header is read from stdin, so the secret is never an
+          # argument another process could list
+          status="$(
+            printf 'Authorization: Bearer %s\n' "$CRON_SECRET" |
+              curl --header @- \
+                --request POST \
+                --silent --show-error \
+                --max-time 180 \
+                --retry 1 --retry-delay 15 \
+                --output "$body" \
+                --write-out '%{http_code}' \
+                "${SITE_URL%/}/api/cron/demo-reset?force=$FORCE"
+          )" || {
+            echo "::error::The reset route could not be reached."
+            exit 1
+          }
+          outcome="$(jq -r '.status // empty' "$body" 2>/dev/null || true)"
+          detail="$(jq -r '.detail // empty' "$body" 2>/dev/null || true)"
+          if [ "$status" = "200" ] && { [ "$outcome" = "reset" ] || [ "$outcome" = "built" ] || [ "$outcome" = "skipped" ]; }; then
+            echo "$detail"
+            echo "### Demo reset: $outcome" >> "$GITHUB_STEP_SUMMARY"
+            echo "$detail" >> "$GITHUB_STEP_SUMMARY"
+            exit 0
+          fi
+          echo "::error::The reset answered $status: $detail"
+          cat "$body"
+          exit 1

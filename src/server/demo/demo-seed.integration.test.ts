@@ -64,6 +64,7 @@ function run(script: string, db: TestDb) {
         DEMO_MODE: 'on',
         DATABASE_URL: db.url,
         CRON_SECRET: 'test-only-cron-secret-0001',
+        AUTH_SECRET: 'test-only-demo-secret-demo-secret-0001',
       },
       encoding: 'utf8',
       timeout: 90_000,

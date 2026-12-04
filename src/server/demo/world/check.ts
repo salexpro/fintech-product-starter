@@ -1,0 +1,280 @@
+import 'server-only'
+
+import { asc, count, eq, ne } from 'drizzle-orm'
+
+import { PERSONAS, personaByKey } from '~domain/demo/personas'
+import { permissionsFor } from '~domain/authz/permissions'
+import { formatDecimal } from '~domain/money/decimal'
+import type { Executor } from '~server/db/client'
+import {
+  conversions,
+  customers,
+  kycApplications,
+  orders,
+  outboxEvents,
+  screeningHolds,
+  transfers,
+} from '~server/db/schema'
+import { health } from '~server/ledger/health'
+import { customerBalances } from '~server/ledger/balances'
+import { opsOverview, type OpsOverview } from '~server/ops/overview'
+
+import { WORLD_CUSTOMERS } from './cast'
+
+/**
+ * What the demo world holds when it is built as planned, and the check
+ * that it does. The build runs the check last, inside its transaction,
+ * so a world that came out differently is never committed. The tests
+ * read the same snapshot to compare two builds.
+ */
+
+/** One person's records, each as `what:state`, sorted. */
+export interface PersonStates {
+  transfers: string[]
+  orders: string[]
+  conversions: string[]
+  applications: string[]
+  holds: string[]
+}
+
+const NONE: PersonStates = {
+  transfers: [],
+  orders: [],
+  conversions: [],
+  applications: [],
+  holds: [],
+}
+
+/** The states the world leaves each customer in, by user id. */
+export const EXPECTED_STATES: Readonly<Record<string, PersonStates>> = {
+  persona_jordan_lee: {
+    ...NONE,
+    transfers: [
+      'deposit:returned',
+      'deposit:settled',
+      'deposit:settled',
+      'withdrawal:parked',
+      'withdrawal:settled',
+    ],
+    orders: ['ACME:filled', 'NOVA:submitted', 'ORBT:filled'],
+    conversions: ['mint:confirmed'],
+  },
+  persona_sam_patel: NONE,
+  world_noor_haddad: { ...NONE, applications: ['in_review'] },
+  world_tomas_varga: {
+    ...NONE,
+    transfers: ['deposit:settled', 'withdrawal:held'],
+    holds: ['open'],
+  },
+  world_priya_nair: {
+    ...NONE,
+    transfers: ['deposit:parked', 'withdrawal:settled'],
+  },
+  world_kofi_mensah: {
+    ...NONE,
+    transfers: ['deposit:settled', 'withdrawal:parked'],
+    conversions: ['mint:confirmed'],
+  },
+  world_elena_ruiz: {
+    ...NONE,
+    transfers: ['deposit:settled'],
+    orders: ['NOVA:submitted'],
+    conversions: ['mint:submitted'],
+  },
+  world_ines_moreau: {
+    ...NONE,
+    transfers: ['deposit:settled', 'withdrawal:created'],
+  },
+}
+
+/** How much work waits in each ops queue, as the console's home counts it. */
+export const EXPECTED_QUEUES = {
+  identityReviews: 1,
+  holds: 1,
+  parkedTransfers: 3,
+  otherStuckTransfers: 1,
+  deadEvents: 1,
+  stuckOrders: 1,
+  stuckConversions: 1,
+} as const
+
+/** The queues as the home shows them to someone who may read them all. */
+export function queuesOf(overview: OpsOverview) {
+  return {
+    identityReviews: overview.identityReviews?.waiting,
+    holds: overview.holds?.open,
+    parkedTransfers: overview.transfers?.parked,
+    otherStuckTransfers: overview.transfers?.otherStuck,
+    deadEvents: overview.outbox?.dead,
+    stuckOrders: overview.orders?.stuck,
+    stuckConversions: overview.conversions?.stuck,
+  }
+}
+
+const sorted = (values: string[]) => [...values].sort()
+
+/** One customer's records, as their states. */
+async function statesOf(
+  db: Executor,
+  customerId: string
+): Promise<PersonStates> {
+  const ofTransfers = await db
+    .select({ kind: transfers.kind, state: transfers.state })
+    .from(transfers)
+    .where(eq(transfers.customerId, customerId))
+  const ofOrders = await db
+    .select({ symbol: orders.symbol, state: orders.state })
+    .from(orders)
+    .where(eq(orders.customerId, customerId))
+  const ofConversions = await db
+    .select({ direction: conversions.direction, state: conversions.state })
+    .from(conversions)
+    .where(eq(conversions.customerId, customerId))
+  const ofApplications = await db
+    .select({ state: kycApplications.state })
+    .from(kycApplications)
+    .where(eq(kycApplications.customerId, customerId))
+  const ofHolds = await db
+    .select({ state: screeningHolds.state })
+    .from(screeningHolds)
+    .where(eq(screeningHolds.customerId, customerId))
+  return {
+    transfers: sorted(ofTransfers.map((row) => `${row.kind}:${row.state}`)),
+    orders: sorted(ofOrders.map((row) => `${row.symbol}:${row.state}`)),
+    conversions: sorted(
+      ofConversions.map((row) => `${row.direction}:${row.state}`)
+    ),
+    applications: sorted(ofApplications.map((row) => row.state)),
+    holds: sorted(ofHolds.map((row) => row.state)),
+  }
+}
+
+/** One customer's balances, as decimal strings by asset. */
+async function balancesOf(db: Executor, customerId: string) {
+  const held = await customerBalances(db, customerId)
+  return Object.fromEntries(
+    held.map((balance) => {
+      const { scale } = balance.asset
+      return [
+        balance.asset.code,
+        {
+          available: formatDecimal(balance.available, scale),
+          pending: formatDecimal(balance.pending, scale),
+          locked: formatDecimal(balance.locked, scale),
+        },
+      ]
+    })
+  )
+}
+
+/** What the world is, without the ids of its records. */
+export interface WorldSnapshot {
+  /** Each customer by user id: their records' states and their balances. */
+  customers: Record<
+    string,
+    PersonStates & {
+      balances: Record<
+        string,
+        { available: string; pending: string; locked: string }
+      >
+    }
+  >
+  /** Outbox events by status. */
+  outbox: Record<string, number>
+}
+
+/** Reads the world as it stands in `db`. */
+export async function worldSnapshot(db: Executor): Promise<WorldSnapshot> {
+  const rows = await db
+    .select({ id: customers.id, userId: customers.userId })
+    .from(customers)
+    .orderBy(asc(customers.userId))
+  const snapshot: WorldSnapshot = { customers: {}, outbox: {} }
+  for (const row of rows) {
+    snapshot.customers[row.userId] = {
+      ...(await statesOf(db, row.id)),
+      balances: await balancesOf(db, row.id),
+    }
+  }
+  const events = await db
+    .select({ status: outboxEvents.status, n: count() })
+    .from(outboxEvents)
+    .groupBy(outboxEvents.status)
+  for (const { status, n } of events) snapshot.outbox[status] = n
+  return snapshot
+}
+
+/** Every user id the world has a customer for: two personas and the cast. */
+export const WORLD_CUSTOMER_USER_IDS = [
+  ...PERSONAS.filter((persona) => persona.roles.includes('customer')).map(
+    (persona) => persona.id
+  ),
+  ...WORLD_CUSTOMERS.map((customer) => customer.id),
+].sort()
+
+/**
+ * Checks that the world came out as planned, and throws with every
+ * difference when it did not: the ledger balances, every customer's
+ * records are in their planned states, the outbox holds nothing
+ * unfinished but the one dead event, and each ops queue has its work.
+ */
+export async function checkWorld(
+  db: Executor,
+  input: { now: Date }
+): Promise<void> {
+  const problems: string[] = []
+
+  const ledger = await health(db)
+  if (!ledger.ok) problems.push('The ledger does not balance.')
+
+  const snapshot = await worldSnapshot(db)
+  const userIds = Object.keys(snapshot.customers).sort()
+  if (userIds.join() !== WORLD_CUSTOMER_USER_IDS.join()) {
+    problems.push(`The customers are ${userIds.join(', ')}.`)
+  }
+  for (const [userId, expected] of Object.entries(EXPECTED_STATES)) {
+    const found = snapshot.customers[userId]
+    if (!found) continue
+    for (const field of Object.keys(expected) as (keyof PersonStates)[]) {
+      if (found[field].join() !== expected[field].join()) {
+        problems.push(
+          `${userId} has ${field} ${JSON.stringify(found[field])}, not ${JSON.stringify(expected[field])}.`
+        )
+      }
+    }
+  }
+
+  const unfinished = await db
+    .select({ status: outboxEvents.status, type: outboxEvents.type })
+    .from(outboxEvents)
+    .where(ne(outboxEvents.status, 'done'))
+  if (
+    unfinished.length !== 1 ||
+    unfinished[0].status !== 'dead' ||
+    unfinished[0].type !== 'transfer.created'
+  ) {
+    problems.push(
+      `The outbox holds ${JSON.stringify(unfinished)} unfinished, not one dead transfer.created.`
+    )
+  }
+
+  const morgan = personaByKey('morgan')!
+  const queues = queuesOf(
+    await opsOverview(db, {
+      viewerId: morgan.id,
+      permissions: permissionsFor(morgan.roles),
+      now: input.now,
+    })
+  )
+  if (JSON.stringify(queues) !== JSON.stringify(EXPECTED_QUEUES)) {
+    problems.push(
+      `The ops queues hold ${JSON.stringify(queues)}, not ${JSON.stringify(EXPECTED_QUEUES)}.`
+    )
+  }
+
+  if (problems.length > 0) {
+    throw new Error(
+      `The demo world did not come out as planned. ${problems.join(' ')}`
+    )
+  }
+}

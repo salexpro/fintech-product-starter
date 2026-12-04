@@ -1,5 +1,7 @@
 import 'server-only'
 
+import { AsyncLocalStorage } from 'node:async_hooks'
+
 import { getAuthAdapter, type AuthAdapter } from '~server/auth'
 import { getDb, getMockProviderDb, type Db } from '~server/db/client'
 import { isDatabaseConfigured, serverEnv } from '~server/env'
@@ -55,8 +57,29 @@ const store = globalThis as typeof globalThis & {
   __acmeRouteRuntime?: RouteRuntime
 }
 
+// A runtime for one piece of work and what it awaits, and nothing else
+const scoped = new AsyncLocalStorage<RouteRuntime>()
+
 export function getRouteRuntime(): RouteRuntime {
-  return store.__acmeRouteRuntime ?? fromEnvironment
+  return scoped.getStore() ?? store.__acmeRouteRuntime ?? fromEnvironment
+}
+
+/**
+ * Runs `work` with another clock or database for the mocks, seen only
+ * by `work` and what it awaits. Other requests in the same process keep
+ * their own. The demo reset uses it to build its world on a clock of
+ * its own, with the mock providers writing into its transaction
+ * (src/server/demo/world).
+ */
+export function withRouteRuntime<T>(
+  runtime: Partial<RouteRuntime>,
+  work: () => Promise<T>
+): Promise<T> {
+  const base = getRouteRuntime()
+  return scoped.run(
+    Object.create(base, Object.getOwnPropertyDescriptors(runtime)),
+    work
+  )
 }
 
 /**
