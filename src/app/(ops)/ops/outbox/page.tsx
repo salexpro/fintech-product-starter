@@ -2,6 +2,7 @@ import { Card, Typography } from '@acme/ui'
 import { AreaNotice } from '~components/app/AreaNotice'
 import { OutboxEvents } from '~components/ops/outbox/OutboxEvents'
 import { OutboxOverview } from '~components/ops/outbox/OutboxOverview'
+import { DemoSwitchesNote } from '~components/ops/outbox/DemoSwitchesNote'
 import { OutboxSwitches } from '~components/ops/outbox/OutboxSwitches'
 import { getMeta } from '~lib/metadata'
 import { getPageAccess } from '~server/pages/access'
@@ -48,6 +49,7 @@ export default async function OutboxPage() {
         <Typography variant="h3" as="h2" id="outbox-switches">
           Switches
         </Typography>
+        <DemoSwitchesNote />
         <OutboxSwitches />
       </section>
 

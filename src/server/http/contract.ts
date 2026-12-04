@@ -5,6 +5,7 @@ import type { z } from 'zod'
 import type { Permission } from '~domain/authz/permissions'
 import type { StepUpScope } from '~domain/step-up/policy'
 import type { ProblemCode } from '~lib/api/problem'
+import { demoProblemsOf } from '~server/demo/limits'
 
 import type { RateLimitRule } from './rate-limit'
 
@@ -351,6 +352,8 @@ export function problemsOf(contract: RouteContract): RouteProblem[] {
         ] as const)
       : []),
     ...(contract.problems ?? []),
+    // The public demo's limits, which apply in demo mode only
+    ...demoProblemsOf(contract),
     usesDatabase && {
       status: 503,
       code: 'DATABASE_NOT_CONFIGURED',

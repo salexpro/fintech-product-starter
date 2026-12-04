@@ -119,6 +119,42 @@ describe('DestinationsCard', () => {
     )
   })
 
+  it('offers a list of names instead of a text field when given one, as the demo does', async () => {
+    fetchMock.mockImplementation(async (input) =>
+      (input as Request).method === 'POST'
+        ? json({ destination: destination({ usable: false }) }, 201)
+        : json({ destinations: [], coolOffHours: 24 })
+    )
+    const client = seededClient()
+    seedDestinations(client, [], 24)
+    renderWith(
+      <DestinationsCard labelChoices={['My wallet', 'A friend']} />,
+      client
+    )
+    const user = userEvent.setup()
+    // Nothing to type a name into
+    expect(screen.queryByRole('textbox', { name: 'Name' })).toBeNull()
+    await user.click(screen.getByRole('combobox', { name: 'Name' }))
+    expect(
+      (await screen.findAllByRole('option')).map((option) => option.textContent)
+    ).toEqual(['My wallet', 'A friend'])
+    await user.click(screen.getByRole('option', { name: 'A friend' }))
+    await user.type(screen.getByLabelText('Address'), address)
+    await user.click(screen.getByRole('button', { name: /Add address/ }))
+
+    await waitFor(() => expect(writes()).toHaveLength(1))
+    expect(await writes()[0].clone().json()).toEqual({
+      label: 'A friend',
+      address,
+    })
+    // Ready for the next one, with no name chosen
+    await waitFor(() =>
+      expect(screen.getByRole('combobox', { name: 'Name' })).toHaveTextContent(
+        'Choose a name'
+      )
+    )
+  })
+
   it('keeps adding an address closed, with the reason, for a customer who may not withdraw', async () => {
     renderCard(
       [],

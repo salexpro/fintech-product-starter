@@ -2,6 +2,8 @@ import 'server-only'
 
 import { OUTBOX_PAUSED_SWITCH } from '~domain/outbox/events'
 import type { Db } from '~server/db/client'
+import { demoMode } from '~server/demo/mode'
+import { releaseDemoSwitches } from '~server/demo/switches'
 import { getRouteRuntime } from '~server/http/runtime'
 import {
   describeError,
@@ -120,6 +122,8 @@ export function newWorkerId(trigger: string, requestId?: string): string {
  *   The sweepers split what is left evenly: each gets the remaining
  *   time divided by the sweepers still to run, so the first cannot
  *   starve the last.
+ * - **In demo mode** a switch that has been on for ten minutes is
+ *   turned back off first (src/server/demo/switches.ts).
  * - **The emergency stop.** The `outbox_paused` switch stops all of
  *   it, not only the drain. It is read before every outbox batch and
  *   before every sweeper, so turning it on takes effect within one unit
@@ -138,6 +142,9 @@ export async function runBackgroundWork(
   const deadline = deadlineAfter(options.budgetMs)
   const clock = options.now ?? (() => getRouteRuntime().now())
   const list = (options.sweepers ?? appSweepers).all()
+
+  // The demo turns a switch a visitor left on back off, before it is read
+  if (demoMode()) await releaseDemoSwitches(db, clock())
 
   const outbox = await drain(db, {
     budgetMs:

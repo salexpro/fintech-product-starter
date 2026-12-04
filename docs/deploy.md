@@ -1,0 +1,286 @@
+# Deploying
+
+This is how the public demo is set up from nothing: a Vercel project, a
+hosted Postgres reached through a connection pooler, and a GitHub
+repository that runs the scheduled tick. Every setting is named here,
+never given a value. The end of the page says what to change for a real
+product.
+
+The facts about the platform and the database below come from their own
+documentation, as of December 2026. Check them again before you rely on
+one: plans change.
+
+## What runs where
+
+- **The app** runs as serverless functions on Vercel. Each function
+  instance has its own small pool of database connections.
+- **The database** is a hosted Postgres from the platform's marketplace.
+  It gives two connection strings: a pooled one, through a pooler in
+  transaction mode (PgBouncer, `pool_mode=transaction`), and a direct
+  one, straight to Postgres.
+- **The tick** runs background work every 15 minutes from GitHub
+  Actions (`.github/workflows/tick.yml`). The platform's own cron runs
+  the daily route once a day (`vercel.json`). Why there are two is in
+  [ADR 0007](adr/0007-background-work-on-serverless.md).
+- **The nightly reset** empties the demo and builds its world again. See
+  "The demo world and its reset" in [docs/demo.md](demo.md).
+
+## Which connection string for what
+
+| Who                          | Uses                                                          | Why                                                                                                                       |
+| ---------------------------- | ------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------- |
+| The app                      | `DATABASE_URL`, the pooled string                             | Many short-lived instances. The pooler shares a few server connections among them.                                        |
+| Migrations, during the build | `DATABASE_URL_UNPOOLED`, direct                               | The database's documentation lists schema migrations under "use a direct connection". The step also holds a session lock. |
+| The nightly reset            | `DATABASE_URL`, the pooled string                             | It runs in the app, in one transaction, and keeps nothing on the session.                                                 |
+| A script run by hand         | `DATABASE_URL`, set to the direct string for that one command | The fallback path only (below). The direct string is the safer default for anything run by hand.                          |
+
+The app works through a pooler in transaction mode because it keeps
+nothing on a database session: its locks end with their transaction,
+and it uses no `LISTEN`, no `SET` outside a transaction, no temporary
+table and no prepared statement by name. Two tests hold it to that.
+`src/server/db/session-state.test.ts` reads the source for each of
+those. `src/server/db/pooler.integration.test.ts` runs snapshot reads,
+the outbox and its drain, an idempotent write, a rate limit, a role
+change, a sign-in with a second factor and a write behind step-up
+through a stand-in for such a pooler, one that hands every
+transaction to the next connection, and then asks each connection what
+it still holds. That is a stand-in, not the real pooler: the health
+check after a deploy is the check against the real one.
+
+The database's pooler takes up to 10,000 client connections and keeps
+a pool of server connections per user and database. The platform's
+marketplace integration sets `DATABASE_URL` to the pooled string and
+`DATABASE_URL_UNPOOLED` to the direct one, which are the two names the
+app reads.
+
+### Pool size per function instance
+
+`DATABASE_POOL_MAX` is how many connections one instance opens, at
+most. Leave it at the default, 5.
+
+- One request holds one connection for its transaction, and a second
+  one for a moment when it records a refusal (`auditNow`). So the app
+  refuses to start with 1.
+- The mock providers keep a pool of their own, of 2 more
+  (`MOCK_PROVIDER_POOL_MAX`), opened only when a mock is called. With
+  the defaults an instance opens at most 7.
+- An instance serves several requests at once, so the pool is shared
+  by them, and an idle connection is closed after 10 seconds.
+- With the pooled string these are connections to the pooler, not to
+  Postgres, so the number of instances matters far less. Raise the
+  setting only if the logs show requests waiting for a connection.
+
+The platform's guide to connection pooling suggests a short idle
+timeout and attaching the pool to the function, so idle connections
+close before an instance is suspended. The app does the first. The
+second needs the platform's functions package, which the app does not
+use yet.
+
+## Set it up from nothing
+
+No script runs on a laptop, and no secret of the deployment is ever
+written to a file there. Every setting goes into the platform or the
+repository, and the first build and the first reset do the rest.
+
+### 1. The database
+
+1. In the Vercel project, add a Postgres database from the marketplace
+   and connect it to the project. Use a new, empty database: the demo
+   is emptied every night, and the first reset refuses a database that
+   holds anyone who is not a demo persona.
+2. Check that the project now has `DATABASE_URL` (pooled) and
+   `DATABASE_URL_UNPOOLED` (direct), for Production.
+3. Previews: wherever the demo's database can be reached, demo mode
+   has to be on, so set `DEMO_MODE=on` for Preview as well. Or give the
+   previews a database of their own. A preview with demo mode off and
+   the demo's database would run the product's flows, unguarded, on the
+   demo's data.
+
+### 2. The settings of the app
+
+Set these in the Vercel project, for Production, and for Preview where
+the previews share the database. A setting changes a deployment only
+when it is built again, so set them before the first deploy or
+redeploy after.
+
+| Setting                 | Value                                                                                                      | Needed              |
+| ----------------------- | ---------------------------------------------------------------------------------------------------------- | ------------------- |
+| `DEMO_MODE`             | `on`. Read at build time too: the prerendered pages carry the banner                                       | yes                 |
+| `DATABASE_URL`          | the pooled connection string                                                                               | yes                 |
+| `DATABASE_URL_UNPOOLED` | the direct connection string                                                                               | for migrations      |
+| `AUTH_SECRET`           | 32 characters or more, made with `openssl rand -base64 32`. Demo mode refuses the public development value | yes                 |
+| `CRON_SECRET`           | 16 printable characters or more, with no spaces, such as `openssl rand -hex 32`                            | yes                 |
+| `NEXT_PUBLIC_SITE_URL`  | the address people browse, such as `https://demo.example.org`                                              | yes                 |
+| `MIGRATE_ON_DEPLOY`     | `on`, to apply migrations while the production deployment builds                                           | yes, for this setup |
+| `DATABASE_POOL_MAX`     | leave unset for 5                                                                                          | no                  |
+| `ANALYTICS_ENABLED`     | `true` for Vercel Web Analytics on the marketing pages                                                     | no                  |
+
+Leave every provider setting (`KYC_PROVIDER`, `SCREENING_PROVIDER`,
+`RAILS_PROVIDER`, `CUSTODY_PROVIDER`, `ISSUER_PROVIDER`,
+`BROKER_PROVIDER`, `MARKET_DATA_PROVIDER`), `AUTH_PROVIDER` and
+`AUTH_SIGN_UP_ENABLED` unset. Their defaults are what the demo needs,
+and in demo mode the app refuses to start on anything else
+([docs/demo.md](demo.md)).
+
+Make the two secrets on your own machine and paste them straight into
+the setting. Keep no copy in a file.
+
+The platform sends `CRON_SECRET` by itself, as a bearer token, to the
+routes `vercel.json` schedules: the daily run and the nightly reset,
+`/api/cron/demo-reset`.
+
+### 3. The settings of the repository
+
+In the GitHub repository's settings:
+
+- a **variable** `SITE_URL`, the address of the deployment. Without it
+  the scheduled workflows are skipped.
+- a **variable** `DEMO_MODE`, `on`. The fallback of the nightly reset
+  runs only where it says so.
+- a **secret** `CRON_SECRET`, the same value as the app's. The tick
+  (`.github/workflows/tick.yml`) and the fallback of the nightly reset
+  (`.github/workflows/demo-reset.yml`) send it.
+
+### 4. The first deploy
+
+Push to the production branch, or deploy from the dashboard.
+`vercel.json` builds with `pnpm build && pnpm deploy:migrate`. With
+`MIGRATE_ON_DEPLOY` on, the second step creates the tables through the
+direct connection, then checks through `DATABASE_URL` that the app's
+database is the one it migrated.
+
+### 5. The first reset
+
+The reset route builds the demo world on a database that holds nobody,
+or only the personas, and is not yet marked as the demo's: the
+reference data, the five personas, their history, and the record that
+makes the database the demo's. Run it once, from GitHub:
+
+1. In the repository's Actions, open the nightly reset workflow
+   (`demo-reset.yml`) and run it by hand, with force.
+2. It passes. Its log shows what the route answered.
+
+The platform's own cron runs the same route every night after that.
+
+### 6. Check that it worked
+
+```bash
+curl https://demo.example.org/api/health
+curl https://demo.example.org/api/version
+```
+
+- `/api/health` answers `{"status":"ok","database":"ok"}`. A 503 with
+  `SERVICE_UNAVAILABLE` means the app cannot reach the database:
+  check `DATABASE_URL`.
+- `/api/version` answers the commit that was deployed and
+  `"demo": true`.
+- Open `/demo`, continue as Jordan, and make a withdrawal: it asks for
+  a code, and the demo's authenticator panel shows one that works.
+- In GitHub, run the Tick workflow by hand. It passes and prints the
+  counts of the run.
+
+### When you need the scripts
+
+`pnpm db:migrate` and `pnpm demo:seed` are for a local database, and a
+fallback for the demo when the build or the reset route cannot do
+their part. Against the demo they need the deployment's own settings,
+so give them to the one command, typed at a prompt, never in
+`.env.local`: every script and `next dev` loads that file, and it would
+keep the deployment's secret and the owner's connection string on the
+laptop.
+
+```bash
+# Paste each at its prompt. Nothing is shown, and nothing is kept.
+read -rs DIRECT_URL && read -rs SECRET && read -rs CRON
+DEMO_MODE=on DATABASE_URL="$DIRECT_URL" AUTH_SECRET="$SECRET" \
+  CRON_SECRET="$CRON" pnpm demo:seed
+unset DIRECT_URL SECRET CRON
+```
+
+`AUTH_SECRET` has to be the deployment's: the personas' authenticator
+secrets are encrypted with it, and the scripts refuse a key that cannot
+read the ones already stored. `pnpm db:migrate` takes `DATABASE_URL`
+alone, the same way.
+
+## Migrations on deploy
+
+`pnpm deploy:migrate` (`scripts/deploy/migrate.ts`) runs after the
+build. It applies pending migrations only when both hold:
+
+- `MIGRATE_ON_DEPLOY` is `on`. It is off unless set, and any value
+  other than `on` or `off` fails the build.
+- `VERCEL_ENV` is `production`. A preview never migrates: it may share
+  the production database, and its code may never ship. On a Vercel
+  build that does not name its environment, it fails rather than skip.
+
+Otherwise it says why it did nothing and passes. It uses
+`DATABASE_URL_UNPOOLED` when it is set, and `DATABASE_URL` otherwise,
+with a warning. On the direct connection it holds a lock for the whole
+run, so two builds that overlap take turns. Then it reads, through
+`DATABASE_URL`, that the app's database has the newest migration, and
+fails the build when the two settings name two databases. It never
+seeds. A failed migration fails the build, says what the database said
+and its code, never a connection string, and the deployment before it
+keeps serving.
+
+**Every migration has to work with the code before it and the code
+after it.** The new schema is in place while the previous deployment
+still serves requests, for as long as the build takes, and after it if
+the build fails. An instant rollback to an earlier deployment changes
+the code and leaves the new schema in place too. So a change that would
+break the old code is made in two steps, expand and then contract:
+
+1. Expand: add the new column, table or index, nullable or with a
+   default. Deploy code that writes both and reads the new one.
+2. Contract: once nothing reads the old one, drop it in a later
+   migration and deploy.
+
+A rename is an add, a copy and a drop, over two deploys. The same rule
+lets the nightly reset and the tick keep running during a deploy.
+
+## The plan's limits that matter
+
+From Vercel's own pages, for the Hobby plan:
+
+- **Scheduled jobs:** the platform's cron runs at most once a day, and
+  only to the hour: a job for 04:00 runs at some time between 04:00 and
+  04:59. That is why the tick runs from GitHub Actions, which runs
+  schedules late when it is busy. Pro runs jobs as often as once a
+  minute, on the minute.
+- **Function duration:** 300 seconds at most, which is also the
+  default. Background work keeps its budget below it (ADR 0007), and
+  the nightly reset has to finish well inside it.
+- **Builds:** one at a time. A second push waits for the first build.
+- **Commercial use:** the terms limit the Hobby plan to personal or
+  non-commercial use. A demo kept as a portfolio fits. A product that
+  earns money, or one run for a business, needs a paid plan.
+
+## What to change for a real product
+
+- **Turn demo mode off.** Remove `DEMO_MODE`, on the platform and in
+  the repository's variables. The banner, the `/demo` page and its
+  routes, the demo's caps and write budgets, the reset and the demo
+  scripts all stop. Remove the `/api/cron/demo-reset` entry from
+  `vercel.json` as well, so the platform does not call a route that is
+  not there. Do not run `pnpm demo:seed` or `pnpm db:seed --personas`
+  on a real database: the personas' password and authenticator secrets
+  are public.
+- **Real providers.** Set each provider setting to a real adapter
+  ([docs/providers](providers/README.md)), with its own credentials.
+- **Sign-up.** Set `AUTH_SIGN_UP_ENABLED` to `true` if people create
+  their own accounts, and decide what identity checks they meet
+  ([docs/flows/onboarding.md](flows/onboarding.md)).
+- **Limits of your own.** The demo's caps are not product limits. The
+  product's limits are in `src/domain/transfers/limits.ts`,
+  `src/domain/orders/limits.ts` and `src/domain/conversions`.
+- **A paid plan,** for commercial use and for a cron that can run the
+  tick itself, which ADR 0007 describes.
+- **Secrets you can rotate.** See
+  [the runbook](runbooks/secret-rotation.md): with real people, rotate
+  `AUTH_SECRET` with versions, so their authenticators keep working.
+- **Backups and restores** of the database, which a demo that resets
+  every night does not need.
+- **No proxy in front without a plan for addresses.** With a CDN or
+  another proxy in front of the platform, the platform takes the proxy
+  for the client, and every limit per address counts the proxy's few
+  addresses for everyone behind it.

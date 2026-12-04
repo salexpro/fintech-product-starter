@@ -457,7 +457,7 @@
             }
           },
           "403": {
-            "description": "`CROSS_SITE_REQUEST`: A browser sent this write from another site.\n\n`STEP_UP_REQUIRED`: There is no usable step-up grant. Verify for `scope`, then send the request again with the same key.",
+            "description": "`CROSS_SITE_REQUEST`: A browser sent this write from another site.\n\n`STEP_UP_REQUIRED`: There is no usable step-up grant. Verify for `scope`, then send the request again with the same key.\n\n`DEMO_PERSON_FIXED`: Demo mode only: the change would alter one of the demo people, whom every visitor shares.",
             "content": {
               "application/problem+json": {
                 "schema": {
@@ -477,7 +477,7 @@
             }
           },
           "429": {
-            "description": "`RATE_LIMITED`: Too many requests. `Retry-After` says when to try again.",
+            "description": "`RATE_LIMITED`: Too many requests. `Retry-After` says when to try again.\n\n`DEMO_ADDRESS_RATE_LIMITED`: Demo mode only: this address has used the write budget of its window. `Retry-After` says when to try again.\n\n`DEMO_SESSION_RATE_LIMITED`: Demo mode only: this session has used the write budget of its window. `Retry-After` says when to try again.\n\n`DEMO_USER_RATE_LIMITED`: Demo mode only: everyone signed in as this person together has used the write budget of its window. `Retry-After` says when to try again.",
             "content": {
               "application/problem+json": {
                 "schema": {
@@ -750,7 +750,7 @@
             }
           },
           "429": {
-            "description": "`RATE_LIMITED`: Too many requests. `Retry-After` says when to try again.",
+            "description": "`RATE_LIMITED`: Too many requests. `Retry-After` says when to try again.\n\n`DEMO_ADDRESS_RATE_LIMITED`: Demo mode only: this address has used the write budget of its window. `Retry-After` says when to try again.\n\n`DEMO_SESSION_RATE_LIMITED`: Demo mode only: this session has used the write budget of its window. `Retry-After` says when to try again.\n\n`DEMO_USER_RATE_LIMITED`: Demo mode only: everyone signed in as this person together has used the write budget of its window. `Retry-After` says when to try again.",
             "content": {
               "application/problem+json": {
                 "schema": {
@@ -1023,7 +1023,7 @@
             }
           },
           "403": {
-            "description": "`CROSS_SITE_REQUEST`: A browser sent this write from another site.\n\n`CUSTOMER_REQUIRED`: The signed-in user has no customer record, as with a member of staff.",
+            "description": "`CROSS_SITE_REQUEST`: A browser sent this write from another site.\n\n`CUSTOMER_REQUIRED`: The signed-in user has no customer record, as with a member of staff.\n\n`DEMO_PERSON_FIXED`: Demo mode only: the change would alter one of the demo people, whom every visitor shares.",
             "content": {
               "application/problem+json": {
                 "schema": {
@@ -1073,7 +1073,7 @@
             }
           },
           "429": {
-            "description": "`RATE_LIMITED`: Too many requests. `Retry-After` says when to try again.",
+            "description": "`RATE_LIMITED`: Too many requests. `Retry-After` says when to try again.\n\n`DEMO_ADDRESS_RATE_LIMITED`: Demo mode only: this address has used the write budget of its window. `Retry-After` says when to try again.\n\n`DEMO_SESSION_RATE_LIMITED`: Demo mode only: this session has used the write budget of its window. `Retry-After` says when to try again.\n\n`DEMO_USER_RATE_LIMITED`: Demo mode only: everyone signed in as this person together has used the write budget of its window. `Retry-After` says when to try again.",
             "content": {
               "application/problem+json": {
                 "schema": {
@@ -1176,7 +1176,7 @@
             }
           },
           "403": {
-            "description": "`CROSS_SITE_REQUEST`: A browser sent this write from another site.\n\n`CUSTOMER_REQUIRED`: The signed-in user has no customer record, as with a member of staff.",
+            "description": "`CROSS_SITE_REQUEST`: A browser sent this write from another site.\n\n`CUSTOMER_REQUIRED`: The signed-in user has no customer record, as with a member of staff.\n\n`DEMO_PERSON_FIXED`: Demo mode only: the change would alter one of the demo people, whom every visitor shares.",
             "content": {
               "application/problem+json": {
                 "schema": {
@@ -1226,7 +1226,7 @@
             }
           },
           "429": {
-            "description": "`RATE_LIMITED`: Too many requests. `Retry-After` says when to try again.",
+            "description": "`RATE_LIMITED`: Too many requests. `Retry-After` says when to try again.\n\n`DEMO_ADDRESS_RATE_LIMITED`: Demo mode only: this address has used the write budget of its window. `Retry-After` says when to try again.\n\n`DEMO_SESSION_RATE_LIMITED`: Demo mode only: this session has used the write budget of its window. `Retry-After` says when to try again.\n\n`DEMO_USER_RATE_LIMITED`: Demo mode only: everyone signed in as this person together has used the write budget of its window. `Retry-After` says when to try again.",
             "content": {
               "application/problem+json": {
                 "schema": {
@@ -1354,7 +1354,7 @@
             }
           },
           "403": {
-            "description": "`CROSS_SITE_REQUEST`: A browser sent this write from another site.\n\n`CUSTOMER_REQUIRED`: The signed-in user has no customer record, as with a member of staff.",
+            "description": "`CROSS_SITE_REQUEST`: A browser sent this write from another site.\n\n`CUSTOMER_REQUIRED`: The signed-in user has no customer record, as with a member of staff.\n\n`DEMO_PERSON_FIXED`: Demo mode only: the change would alter one of the demo people, whom every visitor shares.",
             "content": {
               "application/problem+json": {
                 "schema": {
@@ -1414,7 +1414,7 @@
             }
           },
           "429": {
-            "description": "`RATE_LIMITED`: Too many requests. `Retry-After` says when to try again.",
+            "description": "`RATE_LIMITED`: Too many requests. `Retry-After` says when to try again.\n\n`DEMO_ADDRESS_RATE_LIMITED`: Demo mode only: this address has used the write budget of its window. `Retry-After` says when to try again.\n\n`DEMO_SESSION_RATE_LIMITED`: Demo mode only: this session has used the write budget of its window. `Retry-After` says when to try again.\n\n`DEMO_USER_RATE_LIMITED`: Demo mode only: everyone signed in as this person together has used the write budget of its window. `Retry-After` says when to try again.",
             "content": {
               "application/problem+json": {
                 "schema": {
@@ -1763,7 +1763,7 @@
             }
           },
           "422": {
-            "description": "`VALIDATION_FAILED`: A field is missing or wrong. `errors` says which.",
+            "description": "`VALIDATION_FAILED`: A field is missing or wrong. `errors` says which.\n\n`DEMO_ORDER_TOO_LARGE`: Demo mode only: a field goes past what the demo allows. `errors` says which.",
             "content": {
               "application/problem+json": {
                 "schema": {
@@ -1773,7 +1773,7 @@
             }
           },
           "429": {
-            "description": "`RATE_LIMITED`: Too many requests. `Retry-After` says when to try again.",
+            "description": "`RATE_LIMITED`: Too many requests. `Retry-After` says when to try again.\n\n`DEMO_ADDRESS_RATE_LIMITED`: Demo mode only: this address has used the write budget of its window. `Retry-After` says when to try again.\n\n`DEMO_SESSION_RATE_LIMITED`: Demo mode only: this session has used the write budget of its window. `Retry-After` says when to try again.\n\n`DEMO_USER_RATE_LIMITED`: Demo mode only: everyone signed in as this person together has used the write budget of its window. `Retry-After` says when to try again.",
             "content": {
               "application/problem+json": {
                 "schema": {
@@ -2185,7 +2185,7 @@
             }
           },
           "429": {
-            "description": "`RATE_LIMITED`: Too many requests. `Retry-After` says when to try again.",
+            "description": "`RATE_LIMITED`: Too many requests. `Retry-After` says when to try again.\n\n`DEMO_ADDRESS_RATE_LIMITED`: Demo mode only: this address has used the write budget of its window. `Retry-After` says when to try again.\n\n`DEMO_SESSION_RATE_LIMITED`: Demo mode only: this session has used the write budget of its window. `Retry-After` says when to try again.\n\n`DEMO_USER_RATE_LIMITED`: Demo mode only: everyone signed in as this person together has used the write budget of its window. `Retry-After` says when to try again.",
             "content": {
               "application/problem+json": {
                 "schema": {
@@ -2346,7 +2346,7 @@
             }
           },
           "422": {
-            "description": "`VALIDATION_FAILED`: A field is missing or wrong. `errors` says which.",
+            "description": "`VALIDATION_FAILED`: A field is missing or wrong. `errors` says which.\n\n`DEMO_CONVERSION_TOO_LARGE`: Demo mode only: a field goes past what the demo allows. `errors` says which.",
             "content": {
               "application/problem+json": {
                 "schema": {
@@ -2356,7 +2356,7 @@
             }
           },
           "429": {
-            "description": "`RATE_LIMITED`: Too many requests. `Retry-After` says when to try again.",
+            "description": "`RATE_LIMITED`: Too many requests. `Retry-After` says when to try again.\n\n`DEMO_ADDRESS_RATE_LIMITED`: Demo mode only: this address has used the write budget of its window. `Retry-After` says when to try again.\n\n`DEMO_SESSION_RATE_LIMITED`: Demo mode only: this session has used the write budget of its window. `Retry-After` says when to try again.\n\n`DEMO_USER_RATE_LIMITED`: Demo mode only: everyone signed in as this person together has used the write budget of its window. `Retry-After` says when to try again.",
             "content": {
               "application/problem+json": {
                 "schema": {
@@ -2855,7 +2855,7 @@
             }
           },
           "422": {
-            "description": "`VALIDATION_FAILED`: A field is missing or wrong. `errors` says which.",
+            "description": "`VALIDATION_FAILED`: A field is missing or wrong. `errors` says which.\n\n`DEMO_DEPOSIT_TOO_LARGE`: Demo mode only: a field goes past what the demo allows. `errors` says which.",
             "content": {
               "application/problem+json": {
                 "schema": {
@@ -2865,7 +2865,7 @@
             }
           },
           "429": {
-            "description": "`RATE_LIMITED`: Too many requests. `Retry-After` says when to try again.",
+            "description": "`RATE_LIMITED`: Too many requests. `Retry-After` says when to try again.\n\n`DEMO_ADDRESS_RATE_LIMITED`: Demo mode only: this address has used the write budget of its window. `Retry-After` says when to try again.\n\n`DEMO_SESSION_RATE_LIMITED`: Demo mode only: this session has used the write budget of its window. `Retry-After` says when to try again.\n\n`DEMO_USER_RATE_LIMITED`: Demo mode only: everyone signed in as this person together has used the write budget of its window. `Retry-After` says when to try again.",
             "content": {
               "application/problem+json": {
                 "schema": {
@@ -3049,7 +3049,7 @@
             }
           },
           "422": {
-            "description": "`VALIDATION_FAILED`: A field is missing or wrong. `errors` says which.",
+            "description": "`VALIDATION_FAILED`: A field is missing or wrong. `errors` says which.\n\n`DEMO_WITHDRAWAL_TOO_LARGE`: Demo mode only: a field goes past what the demo allows. `errors` says which.",
             "content": {
               "application/problem+json": {
                 "schema": {
@@ -3059,7 +3059,7 @@
             }
           },
           "429": {
-            "description": "`RATE_LIMITED`: Too many requests. `Retry-After` says when to try again.",
+            "description": "`RATE_LIMITED`: Too many requests. `Retry-After` says when to try again.\n\n`DEMO_ADDRESS_RATE_LIMITED`: Demo mode only: this address has used the write budget of its window. `Retry-After` says when to try again.\n\n`DEMO_SESSION_RATE_LIMITED`: Demo mode only: this session has used the write budget of its window. `Retry-After` says when to try again.\n\n`DEMO_USER_RATE_LIMITED`: Demo mode only: everyone signed in as this person together has used the write budget of its window. `Retry-After` says when to try again.",
             "content": {
               "application/problem+json": {
                 "schema": {
@@ -3566,7 +3566,7 @@
             }
           },
           "422": {
-            "description": "`VALIDATION_FAILED`: A field is missing or wrong. `errors` says which.",
+            "description": "`VALIDATION_FAILED`: A field is missing or wrong. `errors` says which.\n\n`DEMO_LABEL_NOT_OFFERED`: Demo mode only: a field goes past what the demo allows. `errors` says which.",
             "content": {
               "application/problem+json": {
                 "schema": {
@@ -3576,7 +3576,7 @@
             }
           },
           "429": {
-            "description": "`RATE_LIMITED`: Too many requests. `Retry-After` says when to try again.",
+            "description": "`RATE_LIMITED`: Too many requests. `Retry-After` says when to try again.\n\n`DEMO_ADDRESS_RATE_LIMITED`: Demo mode only: this address has used the write budget of its window. `Retry-After` says when to try again.\n\n`DEMO_SESSION_RATE_LIMITED`: Demo mode only: this session has used the write budget of its window. `Retry-After` says when to try again.\n\n`DEMO_USER_RATE_LIMITED`: Demo mode only: everyone signed in as this person together has used the write budget of its window. `Retry-After` says when to try again.",
             "content": {
               "application/problem+json": {
                 "schema": {
@@ -3686,7 +3686,7 @@
             }
           },
           "403": {
-            "description": "`CROSS_SITE_REQUEST`: A browser sent this write from another site.\n\n`CUSTOMER_REQUIRED`: The signed-in user has no customer record, as with a member of staff.",
+            "description": "`CROSS_SITE_REQUEST`: A browser sent this write from another site.\n\n`CUSTOMER_REQUIRED`: The signed-in user has no customer record, as with a member of staff.\n\n`DEMO_PERSON_FIXED`: Demo mode only: the change would alter one of the demo people, whom every visitor shares.",
             "content": {
               "application/problem+json": {
                 "schema": {
@@ -3726,7 +3726,7 @@
             }
           },
           "429": {
-            "description": "`RATE_LIMITED`: Too many requests. `Retry-After` says when to try again.",
+            "description": "`RATE_LIMITED`: Too many requests. `Retry-After` says when to try again.\n\n`DEMO_ADDRESS_RATE_LIMITED`: Demo mode only: this address has used the write budget of its window. `Retry-After` says when to try again.\n\n`DEMO_SESSION_RATE_LIMITED`: Demo mode only: this session has used the write budget of its window. `Retry-After` says when to try again.\n\n`DEMO_USER_RATE_LIMITED`: Demo mode only: everyone signed in as this person together has used the write budget of its window. `Retry-After` says when to try again.",
             "content": {
               "application/problem+json": {
                 "schema": {
@@ -4041,7 +4041,7 @@
             }
           },
           "403": {
-            "description": "`CROSS_SITE_REQUEST`: A browser sent this write from another site.\n\n`OPS_SESSION_REQUIRED`: The credential is not a person's session, such as an API key. The ops console is for people.\n\n`FORBIDDEN`: The caller's role does not hold the permission.\n\n`STEP_UP_REQUIRED`: There is no usable step-up grant. Verify for `scope`, then send the request again with the same key.",
+            "description": "`CROSS_SITE_REQUEST`: A browser sent this write from another site.\n\n`OPS_SESSION_REQUIRED`: The credential is not a person's session, such as an API key. The ops console is for people.\n\n`FORBIDDEN`: The caller's role does not hold the permission.\n\n`STEP_UP_REQUIRED`: There is no usable step-up grant. Verify for `scope`, then send the request again with the same key.\n\n`DEMO_PERSON_FIXED`: Demo mode only: the change would alter one of the demo people, whom every visitor shares.",
             "content": {
               "application/problem+json": {
                 "schema": {
@@ -4101,7 +4101,7 @@
             }
           },
           "429": {
-            "description": "`RATE_LIMITED`: Too many requests. `Retry-After` says when to try again.",
+            "description": "`RATE_LIMITED`: Too many requests. `Retry-After` says when to try again.\n\n`DEMO_ADDRESS_RATE_LIMITED`: Demo mode only: this address has used the write budget of its window. `Retry-After` says when to try again.\n\n`DEMO_SESSION_RATE_LIMITED`: Demo mode only: this session has used the write budget of its window. `Retry-After` says when to try again.\n\n`DEMO_USER_RATE_LIMITED`: Demo mode only: everyone signed in as this person together has used the write budget of its window. `Retry-After` says when to try again.",
             "content": {
               "application/problem+json": {
                 "schema": {
@@ -4584,7 +4584,7 @@
             }
           },
           "429": {
-            "description": "`RATE_LIMITED`: Too many requests. `Retry-After` says when to try again.",
+            "description": "`RATE_LIMITED`: Too many requests. `Retry-After` says when to try again.\n\n`DEMO_ADDRESS_RATE_LIMITED`: Demo mode only: this address has used the write budget of its window. `Retry-After` says when to try again.\n\n`DEMO_SESSION_RATE_LIMITED`: Demo mode only: this session has used the write budget of its window. `Retry-After` says when to try again.\n\n`DEMO_USER_RATE_LIMITED`: Demo mode only: everyone signed in as this person together has used the write budget of its window. `Retry-After` says when to try again.",
             "content": {
               "application/problem+json": {
                 "schema": {
@@ -5037,7 +5037,7 @@
             }
           },
           "429": {
-            "description": "`RATE_LIMITED`: Too many requests. `Retry-After` says when to try again.",
+            "description": "`RATE_LIMITED`: Too many requests. `Retry-After` says when to try again.\n\n`DEMO_ADDRESS_RATE_LIMITED`: Demo mode only: this address has used the write budget of its window. `Retry-After` says when to try again.\n\n`DEMO_SESSION_RATE_LIMITED`: Demo mode only: this session has used the write budget of its window. `Retry-After` says when to try again.\n\n`DEMO_USER_RATE_LIMITED`: Demo mode only: everyone signed in as this person together has used the write budget of its window. `Retry-After` says when to try again.",
             "content": {
               "application/problem+json": {
                 "schema": {
@@ -5225,7 +5225,7 @@
             }
           },
           "429": {
-            "description": "`RATE_LIMITED`: Too many requests. `Retry-After` says when to try again.",
+            "description": "`RATE_LIMITED`: Too many requests. `Retry-After` says when to try again.\n\n`DEMO_ADDRESS_RATE_LIMITED`: Demo mode only: this address has used the write budget of its window. `Retry-After` says when to try again.\n\n`DEMO_SESSION_RATE_LIMITED`: Demo mode only: this session has used the write budget of its window. `Retry-After` says when to try again.\n\n`DEMO_USER_RATE_LIMITED`: Demo mode only: everyone signed in as this person together has used the write budget of its window. `Retry-After` says when to try again.",
             "content": {
               "application/problem+json": {
                 "schema": {
@@ -5701,7 +5701,7 @@
             }
           },
           "429": {
-            "description": "`RATE_LIMITED`: Too many requests. `Retry-After` says when to try again.",
+            "description": "`RATE_LIMITED`: Too many requests. `Retry-After` says when to try again.\n\n`DEMO_ADDRESS_RATE_LIMITED`: Demo mode only: this address has used the write budget of its window. `Retry-After` says when to try again.\n\n`DEMO_SESSION_RATE_LIMITED`: Demo mode only: this session has used the write budget of its window. `Retry-After` says when to try again.\n\n`DEMO_USER_RATE_LIMITED`: Demo mode only: everyone signed in as this person together has used the write budget of its window. `Retry-After` says when to try again.",
             "content": {
               "application/problem+json": {
                 "schema": {
@@ -6195,7 +6195,7 @@
             }
           },
           "429": {
-            "description": "`RATE_LIMITED`: Too many requests. `Retry-After` says when to try again.",
+            "description": "`RATE_LIMITED`: Too many requests. `Retry-After` says when to try again.\n\n`DEMO_ADDRESS_RATE_LIMITED`: Demo mode only: this address has used the write budget of its window. `Retry-After` says when to try again.\n\n`DEMO_SESSION_RATE_LIMITED`: Demo mode only: this session has used the write budget of its window. `Retry-After` says when to try again.\n\n`DEMO_USER_RATE_LIMITED`: Demo mode only: everyone signed in as this person together has used the write budget of its window. `Retry-After` says when to try again.",
             "content": {
               "application/problem+json": {
                 "schema": {
@@ -6682,7 +6682,7 @@
             }
           },
           "429": {
-            "description": "`RATE_LIMITED`: Too many requests. `Retry-After` says when to try again.",
+            "description": "`RATE_LIMITED`: Too many requests. `Retry-After` says when to try again.\n\n`DEMO_ADDRESS_RATE_LIMITED`: Demo mode only: this address has used the write budget of its window. `Retry-After` says when to try again.\n\n`DEMO_SESSION_RATE_LIMITED`: Demo mode only: this session has used the write budget of its window. `Retry-After` says when to try again.\n\n`DEMO_USER_RATE_LIMITED`: Demo mode only: everyone signed in as this person together has used the write budget of its window. `Retry-After` says when to try again.",
             "content": {
               "application/problem+json": {
                 "schema": {
@@ -7241,7 +7241,7 @@
             }
           },
           "429": {
-            "description": "`RATE_LIMITED`: Too many requests. `Retry-After` says when to try again.",
+            "description": "`RATE_LIMITED`: Too many requests. `Retry-After` says when to try again.\n\n`DEMO_ADDRESS_RATE_LIMITED`: Demo mode only: this address has used the write budget of its window. `Retry-After` says when to try again.\n\n`DEMO_SESSION_RATE_LIMITED`: Demo mode only: this session has used the write budget of its window. `Retry-After` says when to try again.\n\n`DEMO_USER_RATE_LIMITED`: Demo mode only: everyone signed in as this person together has used the write budget of its window. `Retry-After` says when to try again.",
             "content": {
               "application/problem+json": {
                 "schema": {
@@ -7525,7 +7525,7 @@
             }
           },
           "429": {
-            "description": "`RATE_LIMITED`: Too many requests. `Retry-After` says when to try again.",
+            "description": "`RATE_LIMITED`: Too many requests. `Retry-After` says when to try again.\n\n`DEMO_ADDRESS_RATE_LIMITED`: Demo mode only: this address has used the write budget of its window. `Retry-After` says when to try again.\n\n`DEMO_SESSION_RATE_LIMITED`: Demo mode only: this session has used the write budget of its window. `Retry-After` says when to try again.\n\n`DEMO_USER_RATE_LIMITED`: Demo mode only: everyone signed in as this person together has used the write budget of its window. `Retry-After` says when to try again.",
             "content": {
               "application/problem+json": {
                 "schema": {
@@ -8882,7 +8882,16 @@
               "CONVERSION_OWN_CUSTOMER",
               "OUTBOX_EVENT_NOT_DEAD",
               "OUTBOX_EVENT_NOT_HANDLED",
-              "OUTBOX_SWITCH_UNKNOWN"
+              "OUTBOX_SWITCH_UNKNOWN",
+              "DEMO_DEPOSIT_TOO_LARGE",
+              "DEMO_WITHDRAWAL_TOO_LARGE",
+              "DEMO_ORDER_TOO_LARGE",
+              "DEMO_CONVERSION_TOO_LARGE",
+              "DEMO_LABEL_NOT_OFFERED",
+              "DEMO_PERSON_FIXED",
+              "DEMO_ADDRESS_RATE_LIMITED",
+              "DEMO_SESSION_RATE_LIMITED",
+              "DEMO_USER_RATE_LIMITED"
             ],
             "description": "Stable and machine readable. Branch on this."
           },

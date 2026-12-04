@@ -30,6 +30,13 @@ import {
 import { accessOf } from '~server/authz/roles'
 import { withTx, type Executor, type Tx } from '~server/db/client'
 import {
+  countsAsDemoWrite,
+  demoBodyRefusal,
+  spendDemoWriteBudget,
+} from '~server/demo/limits'
+import { demoMode } from '~server/demo/mode'
+import { demoPersonRefusal } from '~server/demo/persona-guard'
+import {
   isDatabaseUnavailable,
   isIdempotencyKeyViolation,
 } from '~server/db/errors'
@@ -59,8 +66,13 @@ import { getRouteRuntime } from './runtime'
  *
  *   1. auth          a session, the caller's roles, the permission. Or,
  *                    for a cron route, the scheduler's secret
- *   2. rate limit    per caller and operation
- *   3. the request   path, query and body against the contract
+ *   2. rate limit    per caller and operation: per person, or per
+ *                    session in demo mode. In demo mode a write also
+ *                    spends the demo's budgets per address, session
+ *                    and person (src/server/demo/limits.ts)
+ *   3. the request   path, query and body against the contract, and in
+ *                    demo mode against the demo's caps and what makes
+ *                    a demo person (src/server/demo/persona-guard.ts)
  *   4. replay        a finished request under the same key is answered
  *                    from its record, and nothing below runs
  *   5. step-up       a server-side grant for the scope, spent in the
@@ -435,11 +447,13 @@ function buildRoute<Contract extends RouteContract>(
     contract.idempotent
   const opsRoute = isOpsPath(contract.path)
   const actorType = opsRoute ? 'operator' : 'user'
+  const demoWrite = countsAsDemoWrite(contract)
 
   async function run(
     request: Request,
     context: RouteContext | undefined,
-    requestId: string
+    requestId: string,
+    demo: boolean
   ): Promise<Response> {
     const runtime = getRouteRuntime()
     const now = runtime.now()
@@ -495,8 +509,13 @@ function buildRoute<Contract extends RouteContract>(
     if (contract.rateLimit) {
       // Every scheduler shares one count per operation. It comes after
       // the secret was checked, so a stranger cannot use it up.
+      // In the demo many visitors sign in as one persona, each with a
+      // session of their own: counted by session, one of them cannot
+      // use up a route for the others
       const caller = session
-        ? `user:${session.user.id}`
+        ? demo
+          ? `session:${session.id}`
+          : `user:${session.user.id}`
         : isCron
           ? 'cron'
           : `ip:${clientAddress(request.headers)}`
@@ -514,9 +533,29 @@ function buildRoute<Contract extends RouteContract>(
         })
       }
     }
+    // The demo's write budget, on top of the route's own limit. Reads
+    // and the schedulers are never counted.
+    if (demo && demoWrite) {
+      await spendDemoWriteBudget(runtime.db, {
+        headers: request.headers,
+        session,
+        now,
+      })
+    }
 
     // 3. The request
     const input = await readInput(contract, request, context)
+    if (demo && demoWrite) {
+      const refusal =
+        demoBodyRefusal(contract.operationId, input.body) ??
+        (await demoPersonRefusal({
+          operationId: contract.operationId,
+          params: input.params,
+          session,
+          db: runtime.db,
+        }))
+      if (refusal) throw refusal
+    }
 
     /** Steps 5 and 6: the guard, then the handler, on one executor. */
     const work = async (tx: Tx | null) => {
@@ -700,9 +739,14 @@ function buildRoute<Contract extends RouteContract>(
     request: Request,
     context: RouteContext
   ): Promise<Response> => {
-    const requestId = requestIdOf(request)
+    let requestId = requestIdOf(request)
     try {
-      return await run(request, context, requestId)
+      const demo = demoMode()
+      // A request id the caller chose is kept in audit rows, which the
+      // ops console shows. In the demo those are read by other
+      // visitors, so the demo always makes its own.
+      if (demo) requestId = crypto.randomUUID()
+      return await run(request, context, requestId, demo)
     } catch (error) {
       return errorResponse(error, contract, requestId)
     }
