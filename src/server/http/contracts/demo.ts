@@ -80,6 +80,12 @@ export const signInAsPersonaContract = defineContract({
       description:
         'The demo people are not there, as for a moment during the nightly reset.',
     },
+    {
+      status: 409,
+      code: API_ERROR_CODES.demo_database_not_marked,
+      description:
+        'The database holds people the demo did not make, as a former demo database that serves a product does, so the demo signs nobody in and adds nobody.',
+    },
   ],
 })
 
@@ -162,6 +168,12 @@ export const startDemoVisitorContract = defineContract({
       status: 429,
       code: DEMO_ERROR_CODES.visitors_full,
       description: 'The demo took as many new customers as it can today.',
+    },
+    {
+      status: 409,
+      code: API_ERROR_CODES.demo_database_not_marked,
+      description:
+        'The database holds people the demo did not make, as a former demo database that serves a product does, so the demo signs nobody in and adds nobody.',
     },
   ],
 })

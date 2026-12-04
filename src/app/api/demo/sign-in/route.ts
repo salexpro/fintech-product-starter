@@ -4,6 +4,7 @@ import { API_ERROR_CODES } from '~lib/api/problem'
 import { storedTotpSecretIs } from '~server/auth/better-auth/provision'
 import { personaAuthenticatorReadable } from '~server/demo/authenticator-key'
 import { demoOnly } from '~server/demo/route-guard'
+import { refuseStrangers } from '~server/demo/strangers'
 import {
   demoAuth,
   endSessionOf,
@@ -63,6 +64,8 @@ export const POST = demoOnly(
           retryAfterSeconds: 30,
         })
       }
+      // A database that serves other people is not the demo's
+      await refuseStrangers(db)
       if (user.twoFactorEnabled !== persona.authenticator) {
         throw unavailable(persona, 'their second factor changed', requestId)
       }

@@ -34,6 +34,7 @@ import {
   authTwoFactor,
   authUser,
   rateLimitBuckets,
+  userRoles,
 } from '~server/db/schema'
 import { PERSONA_PASSWORD, personaTotpSecret } from '~server/demo/credentials'
 import { markDemoDatabase } from '~server/demo/meta'
@@ -70,6 +71,18 @@ import { POST as startDemoVisitor } from './visitors/route'
 // database with the demo people seeded and real Better Auth sessions.
 
 const demo = vi.hoisted(() => ({ on: true }))
+
+/**
+ * Users who are not personas share this test's demo database. Each gets
+ * an id in the namespace of the world's made-up customers, as the demo
+ * makes them: anyone else would be someone the demo did not make, and
+ * the demo's routes would rightly refuse the whole database.
+ */
+const OTHER_IDS = ['one', 'two', 'three', 'four', 'five'].map(
+  (word) => `world_test_${word}`
+)
+let otherIds = 0
+const otherId = () => OTHER_IDS[otherIds++]
 
 /**
  * Runs `work` with demo mode off for the moment, then puts it back. In
@@ -688,6 +701,44 @@ describe('signing in as a persona', () => {
   })
 })
 
+describe('a former demo database that now holds other people', () => {
+  beforeEach(async () => {
+    // Someone the demo did not make, as a product would have
+    await t.db.insert(userRoles).values({
+      userId: 'product_user_1',
+      role: 'customer',
+      grantedBy: 'ops',
+    })
+  })
+  afterEach(async () => {
+    await t.db.delete(userRoles).where(eq(userRoles.userId, 'product_user_1'))
+  })
+
+  it('signs nobody in, and answers as the reset does', async () => {
+    const sessions = (await sessionsOf(byKey('jordan').id)).length
+    const response = await signIn('jordan', { from: '192.0.2.81' })
+    expect(response.status).toBe(409)
+    const problem = await problemOf(response)
+    expect(problem.code).toBe('DEMO_DATABASE_NOT_MARKED')
+    expect(problem.detail).toMatch(
+      /^This database holds people the demo did not make, in user_roles/
+    )
+    expect(response.headers.get('set-cookie')).toBeNull()
+    expect(await sessionsOf(byKey('jordan').id)).toHaveLength(sessions)
+  })
+
+  it('adds no new customer', async () => {
+    const users = await t.db.select({ id: authUser.id }).from(authUser)
+    const response = await callRoute('startDemoVisitor', {
+      from: '192.0.2.82',
+    })
+    expect(response.status).toBe(409)
+    expect((await problemOf(response)).code).toBe('DEMO_DATABASE_NOT_MARKED')
+    expect(response.headers.get('set-cookie')).toBeNull()
+    expect(await t.db.select({ id: authUser.id }).from(authUser)).toEqual(users)
+  })
+})
+
 describe('the demo authenticator', () => {
   const read = (cookie?: string, path?: string) =>
     callRoute('getDemoAuthenticator', { cookie, path })
@@ -777,6 +828,7 @@ describe('the demo authenticator', () => {
 
   it('is not there for a user who is not a persona, even with an app', async () => {
     const user = await createTestUser(testAuth, t, {
+      id: otherId(),
       totpSecret: personaTotpSecret(byKey('jordan')),
     })
     const signedIn = await withDemoOff(() =>
@@ -1185,7 +1237,7 @@ describe("a new customer's own authenticator app", () => {
   )
 
   it('is not there for a user who did not start as a new customer', async () => {
-    const user = await createTestUser(testAuth, t)
+    const user = await createTestUser(testAuth, t, { id: otherId() })
     const signedIn = await withDemoOff(() =>
       callAuth(testAuth, '/sign-in/email', {
         body: { email: user.email, password: user.password },
@@ -1287,7 +1339,10 @@ describe("a step-up code, in a persona's shared sessions", () => {
 
   it('still works once for a user who is not a persona, in any of their sessions', async () => {
     const totpSecret = `demo-test-${crypto.randomUUID()}`
-    const user = await createTestUser(testAuth, t, { totpSecret })
+    const user = await createTestUser(testAuth, t, {
+      id: otherId(),
+      totpSecret,
+    })
     const one = await withDemoOff(() => signInThroughTheForm(testAuth, user))
     const two = await withDemoOff(() => signInThroughTheForm(testAuth, user))
     clock = new Date(clock.getTime() + 30_000)

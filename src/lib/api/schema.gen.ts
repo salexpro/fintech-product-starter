@@ -10491,7 +10491,11 @@ export interface operations {
           'application/problem+json': components['schemas']['Problem']
         }
       }
-      /** @description `DEMO_PERSONA_UNAVAILABLE`: The person is not as the demo set them up, so the demo cannot sign in as them until it starts fresh. */
+      /**
+       * @description `DEMO_PERSONA_UNAVAILABLE`: The person is not as the demo set them up, so the demo cannot sign in as them until it starts fresh.
+       *
+       *     `DEMO_DATABASE_NOT_MARKED`: The database holds people the demo did not make, as a former demo database that serves a product does, so the demo signs nobody in and adds nobody.
+       */
       409: {
         headers: {
           [name: string]: unknown
@@ -10599,6 +10603,15 @@ export interface operations {
       }
       /** @description `NOT_FOUND`: This deployment is not the demo. */
       404: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/problem+json': components['schemas']['Problem']
+        }
+      }
+      /** @description `DEMO_DATABASE_NOT_MARKED`: The database holds people the demo did not make, as a former demo database that serves a product does, so the demo signs nobody in and adds nobody. */
+      409: {
         headers: {
           [name: string]: unknown
         }

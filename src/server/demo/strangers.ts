@@ -2,8 +2,10 @@ import 'server-only'
 
 import { sql, type Column } from 'drizzle-orm'
 
+import { API_ERROR_CODES } from '~lib/api/problem'
 import type { Executor } from '~server/db/client'
 import { authUser, customers, userRoles } from '~server/db/schema'
+import { ApiProblem } from '~server/http/problem'
 
 /**
  * The people a demo database may hold: the ones the demo makes itself.
@@ -118,4 +120,20 @@ export async function assertOnlyDemoPeople(tx: Executor): Promise<void> {
   )
   const tables = await strangersInDatabase(tx)
   if (tables.length > 0) throw new StrangersInDatabaseError(tables)
+}
+
+/**
+ * For the demo's routes that sign someone in or add someone: answers as
+ * the reset does, 409 DEMO_DATABASE_NOT_MARKED with the tables, when the
+ * database holds anyone the demo did not make. A stray DEMO_MODE=on on a
+ * former demo database then adds nobody and signs nobody in.
+ */
+export async function refuseStrangers(db: Executor): Promise<void> {
+  const tables = await strangersInDatabase(db)
+  if (tables.length === 0) return
+  throw new ApiProblem({
+    status: 409,
+    code: API_ERROR_CODES.demo_database_not_marked,
+    detail: new StrangersInDatabaseError(tables).message,
+  })
 }
