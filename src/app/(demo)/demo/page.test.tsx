@@ -26,7 +26,7 @@ vi.mock('~components/demo/navigate', () => ({ goTo }))
 
 import {
   NEW_CUSTOMER_LINE,
-  NO_AUTHENTICATOR_LINE,
+  BEFORE_ONBOARDING_LINE,
   SIGNED_OUT_LINE,
 } from '~components/demo/landing'
 
@@ -116,15 +116,21 @@ describe('the demo page', () => {
     ).toBeNull()
   })
 
-  it('sends someone who wants to set up an authenticator to a new customer, not to Sam', async () => {
+  it('sends someone who wants onboarding or an authenticator to a new customer, not to Sam', async () => {
     await renderPage()
     const customers = section('Customers')
     const card = (name: string) =>
       within(customers).getByRole('heading', { name }).closest('li')!
-    expect(card('Sam Patel')).toHaveTextContent(NO_AUTHENTICATOR_LINE)
-    expect(card('Jordan Lee')).not.toHaveTextContent(NO_AUTHENTICATOR_LINE)
+    expect(card('Sam Patel')).toHaveTextContent(BEFORE_ONBOARDING_LINE)
+    expect(card('Jordan Lee')).not.toHaveTextContent(BEFORE_ONBOARDING_LINE)
     expect(card('Start as a new customer')).toHaveTextContent(NEW_CUSTOMER_LINE)
-    expect(NEW_CUSTOMER_LINE).toMatch(/where to try setting one up/)
+    expect(BEFORE_ONBOARDING_LINE).toMatch(/onboarding/)
+    expect(BEFORE_ONBOARDING_LINE).toMatch(/authenticator app/)
+    expect(NEW_CUSTOMER_LINE).toMatch(/Go through onboarding/)
+    expect(NEW_CUSTOMER_LINE).toMatch(/under Security/)
+    // Sam is what a customer sees before onboarding, not a way through it
+    expect(card('Sam Patel')).toHaveTextContent(/before onboarding/)
+    expect(card('Sam Patel')).not.toHaveTextContent(/ready for onboarding/)
     // And no step of the tour asks for it
     expect(section('A one-minute tour')).not.toHaveTextContent(
       /authenticator app|set up/i

@@ -16,7 +16,7 @@ import {
   firstNameOf,
   landingFor,
   NEW_CUSTOMER_LINE,
-  NO_AUTHENTICATOR_LINE,
+  BEFORE_ONBOARDING_LINE,
   SIGNED_OUT_LINE,
 } from '~components/demo/landing'
 import { TOUR } from '~components/demo/tour'
@@ -243,7 +243,7 @@ function PersonaGroup({
                 <p className="text-body-sm">{persona.startsWith}</p>
                 {isCustomer(persona) && !persona.authenticator && (
                   <p className="text-body-sm text-fg-muted">
-                    {NO_AUTHENTICATOR_LINE}
+                    {BEFORE_ONBOARDING_LINE}
                   </p>
                 )}
                 <div className="mt-auto">
