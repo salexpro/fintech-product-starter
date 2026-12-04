@@ -12,7 +12,7 @@ import '../load-env'
 
 import { formatDecimal } from '~domain/money/decimal'
 import { EnvError } from '~lib/env'
-import { closeDb, getDb } from '~server/db/client'
+import { closeDb, getDb, withTx, type Db } from '~server/db/client'
 import {
   fundPersona,
   PERSONA_FUND_USAGE,
@@ -37,16 +37,19 @@ async function main() {
 
   try {
     const db = getDb()
-    // In demo mode, only the demo's own database, holding only its people
-    if (place === 'demo mode') {
-      const refusal = await demoDatabaseRefusal(db)
-      if (refusal) throw new PersonaFundError(refusal)
-    }
-    const result = await fundPersona(
-      db,
-      { key, amount, asset },
-      { allowed: true }
-    )
+    const fund = (executor: Db) =>
+      fundPersona(executor, { key, amount, asset }, { allowed: true })
+    // In demo mode, only the demo's own database, holding only its
+    // people: checked under a lock, and funded in the same transaction
+    const result =
+      place === 'demo mode'
+        ? await withTx(db, async (tx) => {
+            const refusal = await demoDatabaseRefusal(tx)
+            if (refusal) throw new PersonaFundError(refusal)
+            // Its own transaction is a savepoint of this one
+            return fund(tx as unknown as Db)
+          })
+        : await fund(db)
     const held = (await customerBalances(db, result.customer.id)).find(
       (balance) => balance.asset.code === result.asset
     )

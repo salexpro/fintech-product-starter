@@ -1,6 +1,7 @@
 import { eq } from 'drizzle-orm'
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 
+import { withTx } from '~server/db/client'
 import { customers, demoMetaTable, userRoles } from '~server/db/schema'
 import { createTestDb, type TestDb } from '~test/setup/test-db'
 
@@ -20,7 +21,7 @@ afterAll(() => t.close())
 
 describe('demoDatabaseRefusal', () => {
   it('refuses a database that is not marked as the demo', async () => {
-    expect(await demoDatabaseRefusal(t.db)).toMatch(
+    expect(await withTx(t.db, (tx) => demoDatabaseRefusal(tx))).toMatch(
       /^In demo mode this runs only on the demo's database/
     )
   })
@@ -34,13 +35,13 @@ describe('demoDatabaseRefusal', () => {
       { userId: 'world_noor_haddad', role: 'customer' },
       { userId: 'visitor_0123456789abcdef', role: 'customer' },
     ])
-    expect(await demoDatabaseRefusal(t.db)).toBeNull()
+    expect(await withTx(t.db, (tx) => demoDatabaseRefusal(tx))).toBeNull()
   })
 
   it('refuses a marked database that holds someone the demo did not make', async () => {
     await t.db.insert(customers).values({ userId: 'product_user_1' })
     try {
-      expect(await demoDatabaseRefusal(t.db)).toMatch(
+      expect(await withTx(t.db, (tx) => demoDatabaseRefusal(tx))).toMatch(
         /^This database holds people the demo did not make, in customers/
       )
     } finally {

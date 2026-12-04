@@ -1,11 +1,15 @@
 import 'server-only'
 
-import type { Executor } from '~server/db/client'
+import type { Executor, Tx } from '~server/db/client'
 import { databaseUrl, serverEnv, type ServerEnv } from '~server/env'
 
 import { demoMeta } from './meta'
 import { demoMode } from './mode'
-import { StrangersInDatabaseError, strangersInDatabase } from './strangers'
+import {
+  lockThePeople,
+  StrangersInDatabaseError,
+  strangersInDatabase,
+} from './strangers'
 
 /**
  * Where the demo people may be written. They sign in with a public
@@ -76,11 +80,13 @@ export function demoPeoplePlace(env: ServerEnv = serverEnv()): DemoPeoplePlace {
 /**
  * Why, in demo mode, a script must not write the demo people to this
  * database, or null when it may: the database is marked as the demo's
- * and holds only the people the demo makes.
+ * and holds only the people the demo makes. Call it in the transaction
+ * that does the work: it locks the tables of people against writes
+ * until that transaction ends, so the answer holds for the work.
  */
-export async function demoDatabaseRefusal(
-  db: Executor
-): Promise<string | null> {
+export async function demoDatabaseRefusal(tx: Tx): Promise<string | null> {
+  await lockThePeople(tx)
+  const db: Executor = tx
   if (!(await demoMeta(db))) {
     return "In demo mode this runs only on the demo's database, and this one is not marked as the demo's. Set it up with a first build: the reset route on a deployment, or pnpm demo:seed on a database on this machine."
   }

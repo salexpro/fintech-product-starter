@@ -1,4 +1,4 @@
-import { eq, inArray } from 'drizzle-orm'
+import { count, eq, inArray, sql } from 'drizzle-orm'
 import { spawnSync } from 'node:child_process'
 import { mkdtempSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
@@ -7,11 +7,12 @@ import { fileURLToPath } from 'node:url'
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 
 import { PERSONAS } from '~domain/demo/personas'
-import { authUser, customers } from '~server/db/schema'
+import { authUser, customers, ledgerJournals } from '~server/db/schema'
 import { createTestDb, type TestDb } from '~test/setup/test-db'
 
 import { PERSONA_PASSWORD } from './credentials'
 import { demoMeta } from './meta'
+import { schemaTables } from './reset'
 
 // `pnpm demo:seed` and `pnpm db:seed`, run as scripts on databases of
 // their own. Only the first makes a database the demo's.
@@ -40,7 +41,7 @@ afterAll(async () => {
 })
 
 /** Runs a script as its pnpm command does, in demo mode, on `db`. */
-function run(script: string, db: TestDb) {
+function run(script: string, db: TestDb, args: string[] = []) {
   const env: NodeJS.ProcessEnv = { ...process.env }
   for (const name of Object.keys(env)) {
     if (/^(DEMO_MODE|CRON_SECRET|AUTH_.*|.*_PROVIDER)$/.test(name)) {
@@ -55,6 +56,7 @@ function run(script: string, db: TestDb) {
       join(repo, 'tsconfig.json'),
       '--conditions=react-server',
       join(repo, script),
+      ...args,
     ],
     {
       cwd,
@@ -71,6 +73,23 @@ function run(script: string, db: TestDb) {
     }
   )
   return { status: result.status, output: `${result.stdout}${result.stderr}` }
+}
+
+/**
+ * What every table of the database holds, as one hash per table. The
+ * scripts run in a process of their own, where their statements cannot
+ * be watched: a refusal that wrote nothing leaves every hash as it was,
+ * rows that were changed and written back included.
+ */
+async function contentsOf(db: TestDb): Promise<Record<string, string>> {
+  const hashes: Record<string, string> = {}
+  for (const table of schemaTables()) {
+    const result = await db.db.execute<{ hash: string | null }>(
+      sql`select md5(string_agg(t::text, ',' order by t::text)) as hash from ${sql.identifier(table)} t`
+    )
+    hashes[table] = result.rows[0].hash ?? 'empty'
+  }
+  return hashes
 }
 
 const personasIn = async (db: TestDb) =>
@@ -114,15 +133,13 @@ describe('pnpm demo:seed', () => {
 
   it('refuses a marked database that now holds someone the demo did not make, and writes nothing', async () => {
     await demo.db.insert(customers).values({ userId: 'product_user_1' })
-    const users = await demo.db.select({ id: authUser.id }).from(authUser)
+    const before = await contentsOf(demo)
     const { status, output } = run('scripts/demo/seed.ts', demo)
     expect(status).toBe(1)
     expect(output.trim()).toMatch(
       /^This database holds people the demo did not make, in customers/
     )
-    expect(await demo.db.select({ id: authUser.id }).from(authUser)).toEqual(
-      users
-    )
+    expect(await contentsOf(demo)).toEqual(before)
     await demo.db
       .delete(customers)
       .where(eq(customers.userId, 'product_user_1'))
@@ -132,6 +149,7 @@ describe('pnpm demo:seed', () => {
     // A customer whose user lives with a hosted identity provider: there
     // is no auth_user row about them, only the customer
     await taken.db.insert(customers).values({ userId: 'user_hosted_customer' })
+    const before = await contentsOf(taken)
     const { status, output } = run('scripts/demo/seed.ts', taken)
     expect(status).toBe(1)
     expect(output.trim()).toBe(
@@ -139,6 +157,7 @@ describe('pnpm demo:seed', () => {
     )
     expect(await demoMeta(taken.db)).toBeNull()
     expect(await personasIn(taken)).toBe(0)
+    expect(await contentsOf(taken)).toEqual(before)
   }, 120_000)
 })
 
@@ -149,5 +168,53 @@ describe('pnpm db:seed', () => {
     expect(output).toMatch(/^pnpm db:seed does not run in demo mode\./)
     expect(await personasIn(plain)).toBe(0)
     expect(await demoMeta(plain.db)).toBeNull()
+  }, 120_000)
+})
+
+describe('pnpm persona:fund in demo mode', () => {
+  const journals = async (db: TestDb) =>
+    (await db.db.select({ n: count() }).from(ledgerJournals))[0].n
+
+  it("funds a persona on the demo's own database", async () => {
+    const before = await journals(demo)
+    const { status, output } = run('scripts/dev/persona-fund.ts', demo, [
+      'jordan',
+      '10',
+    ])
+    expect(output).toMatch(/Jordan Lee has 10\.00 USD more, settled\./)
+    expect(status).toBe(0)
+    expect(await journals(demo)).toBe(before + 2)
+  }, 120_000)
+
+  it('refuses a database that is not marked as the demo, and posts nothing', async () => {
+    const { status, output } = run('scripts/dev/persona-fund.ts', plain, [
+      'jordan',
+      '10',
+    ])
+    expect(status).toBe(1)
+    expect(output.trim()).toMatch(
+      /^In demo mode this runs only on the demo's database/
+    )
+    expect(await journals(plain)).toBe(0)
+  }, 120_000)
+
+  it('refuses a marked database that holds someone the demo did not make, and posts nothing', async () => {
+    await demo.db.insert(customers).values({ userId: 'product_user_2' })
+    try {
+      const before = await journals(demo)
+      const { status, output } = run('scripts/dev/persona-fund.ts', demo, [
+        'jordan',
+        '10',
+      ])
+      expect(status).toBe(1)
+      expect(output.trim()).toMatch(
+        /^This database holds people the demo did not make, in customers/
+      )
+      expect(await journals(demo)).toBe(before)
+    } finally {
+      await demo.db
+        .delete(customers)
+        .where(eq(customers.userId, 'product_user_2'))
+    }
   }, 120_000)
 })

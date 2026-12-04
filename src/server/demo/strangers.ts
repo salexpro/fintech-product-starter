@@ -109,15 +109,24 @@ export class StrangersInDatabaseError extends Error {
 }
 
 /**
+ * Locks the three tables of people against writes (SHARE) until the
+ * transaction ends, so a check of whom they hold stays true for the work
+ * that follows it in the same transaction.
+ */
+export async function lockThePeople(tx: Executor): Promise<void> {
+  await tx.execute(
+    sql`LOCK TABLE ${authUser}, ${customers}, ${userRoles} IN SHARE MODE`
+  )
+}
+
+/**
  * Throws StrangersInDatabaseError when the database holds someone the
  * demo did not make. The three tables are locked against writes (SHARE)
  * from the check to the end of the transaction, so nobody is added
  * between the check and the work that follows it.
  */
 export async function assertOnlyDemoPeople(tx: Executor): Promise<void> {
-  await tx.execute(
-    sql`LOCK TABLE ${authUser}, ${customers}, ${userRoles} IN SHARE MODE`
-  )
+  await lockThePeople(tx)
   const tables = await strangersInDatabase(tx)
   if (tables.length > 0) throw new StrangersInDatabaseError(tables)
 }
