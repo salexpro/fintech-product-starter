@@ -1,23 +1,30 @@
 import 'server-only'
 
-import { and, notInArray, sql, type Column } from 'drizzle-orm'
+import { sql, type Column } from 'drizzle-orm'
 
-import { PERSONAS } from '~domain/demo/personas'
 import type { Executor } from '~server/db/client'
 import { authUser, customers, userRoles } from '~server/db/schema'
-
-import { WORLD_CUSTOMERS } from './world/cast'
 
 /**
  * The people a demo database may hold: the ones the demo makes itself.
  * Anyone else means the database serves something other than the demo,
  * and demo work that empties it must not run.
  *
- * - the five personas;
- * - the made-up customers of the world (src/server/demo/world/cast.ts),
- *   whose ids are fixed;
- * - the visitors who started as new customers, whose ids follow
- *   VISITOR_ID_PATTERN (src/server/demo/visitor.ts).
+ * The demo gives each kind of person it makes an id in a namespace of
+ * its own, and they are matched by that, not by a list: a later change
+ * that renames a persona or a customer of the world must not make every
+ * reset refuse the database the earlier code built.
+ *
+ * - the personas: `persona_` and words, as persona_jordan_lee
+ *   (src/domain/demo/personas.ts);
+ * - the made-up customers of the world: `world_` and words, as
+ *   world_noor_haddad (src/server/demo/world/cast.ts);
+ * - the visitors who started as new customers: `visitor_` and 16 hex
+ *   digits (src/server/demo/visitor.ts).
+ *
+ * No id anyone else gets can fall in them. Better Auth makes 32 letters
+ * and digits with no underscore, and every pattern here holds one. A
+ * hosted provider's ids start with its own prefix, none of these.
  *
  * A database once marked as the demo's stays marked. Without this check
  * a stray DEMO_MODE=on on a former demo database, reused for a real
@@ -27,22 +34,29 @@ import { WORLD_CUSTOMERS } from './world/cast'
 /** The ids of the visitors who start as new customers. */
 export const VISITOR_ID_PATTERN = /^visitor_[0-9a-f]{16}$/
 
-/** The ids of everyone the demo makes, but its visitors. */
-export const DEMO_MADE_IDS: readonly string[] = [
-  ...PERSONAS.map((persona) => persona.id),
-  ...WORLD_CUSTOMERS.map((customer) => customer.id),
-]
+/** The ids of the personas. */
+export const PERSONA_ID_PATTERN = /^persona_[a-z]+(_[a-z]+)*$/
+
+/** The ids of the made-up customers of the world. */
+export const WORLD_CUSTOMER_ID_PATTERN = /^world_[a-z]+(_[a-z]+)*$/
+
+const DEMO_ID_PATTERNS = [
+  PERSONA_ID_PATTERN,
+  WORLD_CUSTOMER_ID_PATTERN,
+  VISITOR_ID_PATTERN,
+] as const
 
 /** Whether a user id is one of the people the demo makes. */
 export function isDemoMadeId(userId: string): boolean {
-  return DEMO_MADE_IDS.includes(userId) || VISITOR_ID_PATTERN.test(userId)
+  return DEMO_ID_PATTERNS.some((pattern) => pattern.test(userId))
 }
 
-const strangerIn = (column: Column) =>
-  and(
-    notInArray(column, [...DEMO_MADE_IDS]),
-    sql`${column} !~ ${VISITOR_ID_PATTERN.source}`
-  )
+/** The three patterns as one, for Postgres, which reads the same syntax. */
+const DEMO_ID_SQL_PATTERN = DEMO_ID_PATTERNS.map(
+  (pattern) => `(${pattern.source})`
+).join('|')
+
+const strangerIn = (column: Column) => sql`${column} !~ ${DEMO_ID_SQL_PATTERN}`
 
 /**
  * The tables, among `auth_user`, `customers` and `user_roles`, that hold

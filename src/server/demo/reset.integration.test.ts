@@ -711,10 +711,14 @@ describe('resetDemo', () => {
     } finally {
       await t.db.delete(userRoles).where(eq(userRoles.userId, 'product_user_1'))
     }
-    // The world's customers and the visitors are the demo's own
-    await t.db
-      .insert(userRoles)
-      .values({ userId: 'visitor_0123456789abcdef', role: 'customer' })
+    // The world's customers and the visitors are the demo's own, and so
+    // is a persona or a customer of the world a later version renamed:
+    // the demo's ids are known by their namespace
+    await t.db.insert(userRoles).values([
+      { userId: 'visitor_0123456789abcdef', role: 'customer' },
+      { userId: 'persona_casey_brook', role: 'customer' },
+      { userId: 'world_amara_okafor', role: 'customer' },
+    ])
     await expect(reset(later(2))).resolves.toMatchObject({ status: 'reset' })
   }, 120_000)
 
