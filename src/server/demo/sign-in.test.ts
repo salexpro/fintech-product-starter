@@ -16,11 +16,16 @@ describe("the demo's Better Auth instance", () => {
     expect(pluginsOf(demoAuth())).not.toContain('next-cookies')
   })
 
+  it("has the demo's session maker, which the app instance has not", () => {
+    expect(pluginsOf(demoAuth())).toContain('demo-sessions')
+    expect(pluginsOf(getBetterAuth())).not.toContain('demo-sessions')
+  })
+
   it('is the app instance in every other way', () => {
     expect(pluginsOf(getBetterAuth())).toContain('next-cookies')
-    expect(pluginsOf(demoAuth())).toEqual(
-      pluginsOf(getBetterAuth()).filter((id) => id !== 'next-cookies')
-    )
+    expect(
+      pluginsOf(demoAuth()).filter((id) => id !== 'demo-sessions')
+    ).toEqual(pluginsOf(getBetterAuth()).filter((id) => id !== 'next-cookies'))
     expect(demoAuth()).not.toBe(getBetterAuth())
     expect(demoAuth()).toBe(demoAuth())
   })
