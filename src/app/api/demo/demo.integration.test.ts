@@ -48,6 +48,7 @@ import {
   createTestAuth,
   createTestUser,
   currentTotp,
+  signIn as signInThroughTheForm,
   TEST_AUTH_SECRET,
   TEST_ORIGIN,
   type TestAuth,
@@ -1191,5 +1192,59 @@ describe("a new customer's own authenticator app", () => {
       'sec-fetch-site': 'same-origin',
     })
     expect(response.status).toBe(200)
+  })
+})
+
+describe("a step-up code, in a persona's shared sessions", () => {
+  const verifyWith = (cookie: string, code: string) =>
+    call(verifyStepUp as Handler, 'POST', '/api/v1/step-up/verify', {
+      cookie,
+      body: { scope: 'security:change', method: 'totp', code },
+    })
+
+  it("works once in each visitor session, so one visitor cannot spend another one's code", async () => {
+    const riley = byKey('riley')
+    const mine = cookieOf(await signIn('riley'))
+    const theirs = cookieOf(await signIn('riley'))
+    clock = new Date(clock.getTime() + 30_000)
+    const code = await currentTotp(personaTotpSecret(riley), clock)
+
+    // A script in one session spends the code first
+    expect((await verifyWith(theirs, code)).status).toBe(200)
+    // The other visitor can still use the code their panel shows
+    expect((await verifyWith(mine, code)).status).toBe(200)
+    // And in one session a code still works once
+    const again = await verifyWith(mine, code)
+    expect(again.status).toBe(422)
+    expect((await problemOf(again)).detail).toBe(
+      'That code was already used. Wait for the next one.'
+    )
+  })
+
+  it('still works once for a user who is not a persona, in any of their sessions', async () => {
+    const totpSecret = `demo-test-${crypto.randomUUID()}`
+    const user = await createTestUser(testAuth, t, { totpSecret })
+    const one = await signInThroughTheForm(testAuth, user)
+    const two = await signInThroughTheForm(testAuth, user)
+    clock = new Date(clock.getTime() + 30_000)
+    const code = await currentTotp(totpSecret, clock)
+    expect((await verifyWith(one, code)).status).toBe(200)
+    expect((await verifyWith(two, code)).status).toBe(422)
+  })
+
+  it('still works once for a persona outside demo mode', async () => {
+    demo.on = false
+    const riley = byKey('riley')
+    const user = {
+      email: riley.email,
+      password: PERSONA_PASSWORD,
+      totpSecret: personaTotpSecret(riley),
+    }
+    const one = await signInThroughTheForm(testAuth, user)
+    const two = await signInThroughTheForm(testAuth, user)
+    clock = new Date(clock.getTime() + 30_000)
+    const code = await currentTotp(user.totpSecret, clock)
+    expect((await verifyWith(one, code)).status).toBe(200)
+    expect((await verifyWith(two, code)).status).toBe(422)
   })
 })

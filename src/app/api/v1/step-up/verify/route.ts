@@ -1,5 +1,6 @@
 import { STEP_UP_ERROR_CODES } from '~domain/step-up/policy'
 import { issueGrant } from '~server/auth/step-up-grants'
+import { demoStepUpEvidence } from '~server/demo/step-up'
 import { verifyStepUpContract } from '~server/http/contracts'
 import { defineRoute } from '~server/http/define-route'
 import { ApiProblem } from '~server/http/problem'
@@ -74,7 +75,8 @@ export const POST = defineRoute(verifyStepUpContract)(async ({
     userId: session.user.id,
     sessionId: session.id,
     scope: body.scope,
-    evidence: result.evidence,
+    // Kept per session for a demo person in demo mode (see there)
+    evidence: demoStepUpEvidence(result.evidence, session),
     now,
   })
   if (!issued.issued) {
