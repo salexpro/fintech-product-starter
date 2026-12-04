@@ -118,6 +118,11 @@ linking to its screen:
 A tour link signs the visitor in as the step's person first when they
 are someone else. A test checks every link against the pages there are.
 
+Sam shows what a customer sees before onboarding. The demo keeps the
+personas as it set them up, so going through onboarding and setting up
+an authenticator app are tried as a new customer, and both cards say
+so.
+
 Someone already signed in is told who they are, and can carry on or
 pick someone else. The page answers 404 outside demo mode, and is not
 indexed. The landing page leads with "Try the demo" in demo mode, and
@@ -129,21 +134,46 @@ is as before without it.
 "jordan" }` and nothing else: any other field is refused, credentials
 included. It signs in through Better Auth's own server API, in the two
 steps the sign-in form takes: the password, then the authenticator code
-for a persona who has one. Better Auth makes the session and the
-cookie, so the session is the one the form would give and nothing else
-in the app can tell. A session the visitor already had ends first. The
-credentials are read on the server from `credentials.ts` and never
-leave it.
+for a persona who has one. Better Auth makes the session, so the
+session is the one the form would give and nothing else in the app can
+tell. The credentials are read on the server from `credentials.ts` and
+never leave it.
 
-Every sign-in makes a session of its own. Two visitors who pick Jordan
-are two sessions, and one signing out leaves the other signed in.
+The new session is made first. The session the visitor had ends only
+once it exists, so a refusal leaves them signed in as they were. Every
+sign-in makes a session of its own: two visitors who pick Jordan are
+two sessions, and one signing out leaves the other signed in.
 
-A persona who is not as the demo set them up, such as one with a second
-factor the demo did not give them, is refused with a 409 and the code
-`DEMO_PERSONA_UNAVAILABLE`: "Sam Patel is not available until the demo
-starts fresh". The check runs before the visitor's own session ends.
+The demo signs in through an instance of Better Auth of its own, the
+same as the app's but without the plugin that copies cookies into
+Next.js's store. The route sends the new session's cookie and nothing
+else, and a refusal sends no cookie at all.
+
+When signing in as a persona does not work, the refusal says why:
+
+| Answer                         | When                                                              |
+| ------------------------------ | ----------------------------------------------------------------- |
+| 409 `DEMO_PERSONA_UNAVAILABLE` | The persona is not as the demo set them up, until it starts fresh |
+| 429 `DEMO_PERSONA_BUSY`        | Better Auth holds their sign-in back: try again in a few minutes  |
+| 503 `SERVICE_UNAVAILABLE`      | The personas are not there, for a moment during the reset         |
+
 Each refusal is logged as the event `demo.persona.unavailable`, with
 the reason.
+
+### The sign-in form in demo mode
+
+The demo people's password is public. Typed into the form, it would
+lead to their second factor, and ten wrong codes there would lock that
+person for every visitor. So in demo mode the form refuses a demo
+person's address over HTTP, with `DEMO_PERSONA_SIGN_IN_FORM` and a
+sentence pointing to `/demo`, and the sign-in page says the demo people
+are picked there. The demo page's own server calls are not refused.
+
+Better Auth's lockout of a second factor is off in demo mode too
+(`secondFactorLockout` in `src/server/auth/better-auth/auth.ts`). The
+personas' secrets are public, so the lock protects nothing for them,
+and nobody reaches a visitor's second factor with a password over HTTP,
+since nobody knows it. With demo mode off the lockout is as before.
 
 ### The demo authenticator
 
@@ -158,46 +188,86 @@ customer and anyone else get 404, and no panel.
 The panel sits in the flow of the page, at its end, and sticks to the
 bottom of the screen while the page scrolls. It covers none of the
 page: the page ends above it. It stays under the page's menus and
-dialogs, and comes above the dimmed page only while a dialog asks for a
-one-time code, as step-up does (the `code-prompt` variant in
-`globals.css`). The dialog keeps the keyboard then, with the focus in
-its code field, so the visitor types the code the panel shows, or
-copies it first and pastes it. The copy button steps aside while the
-dialog is open, since the dialog does not let anything else be pressed.
+dialogs.
+
+While the step-up dialog is open, the dialog shows the code itself,
+under its field: the code, its seconds left and "Use this code", which
+puts the code in the field and moves the focus to Verify. It is inside
+the dialog, so it can be read, pressed and reached by keyboard, and
+what it did is said in a polite live region there. The UI kit's
+`StepUpDialog` takes it as `codeHelp`.
+
+The panel and the dialog ask again when the code runs out. They hide
+on a 404 or a 401. On a 429 they say so and ask again after the wait.
+
+A code works once in each session. For a demo person in demo mode, the
+grant keeps the code it came from per session, not per person, so one
+visitor, or a script, cannot spend the codes of every other visitor as
+that person.
 
 ### Starting as a new customer
-
-The demo keeps the personas as it set them up, so a visitor cannot set
-up an authenticator app as Sam. Sam's card says to start as a new
-customer for that, and the new customer's card says it is the place to
-try it.
 
 `POST /api/demo/visitors` (`startDemoVisitor`) makes a customer with a
 made-up name, such as "Visitor 4821", an address under `example.org`,
 the customer role and no verified identity or authenticator, and signs
-the visitor in as them at `/app/onboarding`. The password is random,
-kept only as Better Auth's hash, and never sent anywhere.
+the visitor in as them at `/app/onboarding`.
+
+The visitor's password is worked out on the server from their id with
+the app's secret. It is never stored, only Better Auth's hash of it, and
+never sent. Nobody types it: the server signs the visitor in with it,
+and gives it again when they set up an authenticator app. Changing the
+secret changes it, which signs every visitor out, as it signs out
+everyone else.
 
 Two caps, in `src/domain/demo/visitors.ts`: one address can start 5 a
 day (`DEMO_VISITOR_LIMIT`), and the demo takes 500 a day
-(`DEMO_VISITORS_FULL`). A day is a UTC day. The counts are kept in the
+(`DEMO_VISITORS_FULL`). A day is a UTC day. An address is counted by
+`clientAddressKey`: an IPv6 address by its first 64 bits, so one host
+moving inside its block is one address. The counts are kept in the
 rate limit table under `demo.visitors:`, and a refused request counts
-for nothing. The visitors go at the nightly reset. The counts do not,
-so the caps hold across it.
+for nothing. The demo's total is counted last, so the row every visitor
+waits on is not held while a password is hashed. The visitors go at
+the nightly reset. The counts do not, so the caps hold across it.
+
+New customers start only in the demo's own database: until its
+`demo_meta` row exists, the route answers 503, the demo is being set
+up. A visitor in a database that is not marked yet would stop
+`pnpm demo:seed` from marking it, and every reset after.
+
+A visitor sets up an authenticator app on the Security page as anyone
+would, except that the page skips the password, which they never saw.
+It calls `POST /api/demo/authenticator/setup`
+(`startDemoAuthenticatorSetup`), which gives Better Auth the password
+through its own server API and answers with the QR address and the key.
+The visitor adds the key to their own app and confirms it with a code,
+and can then pass step-up, and withdraw. A demo person is refused there
+with `DEMO_PERSON_FIXED`, and their Security page says to start as a
+new customer.
+
+Morgan, the ops admin, can give a new customer a staff role in
+`/ops/users`. That is left on purpose: it shows roles working, and the
+nightly reset removes the visitor and the role.
 
 ### The routes
 
-| Route                         | Who may call it                         | Rate limit                            |
-| ----------------------------- | --------------------------------------- | ------------------------------------- |
-| `POST /api/demo/sign-in`      | Anyone                                  | 10 a minute per address               |
-| `POST /api/demo/visitors`     | Anyone                                  | 10 a minute per address, and the caps |
-| `GET /api/demo/authenticator` | A demo person with an authenticator app | 300 a minute per person               |
+| Route                                | Who may call it                         | Rate limit                            |
+| ------------------------------------ | --------------------------------------- | ------------------------------------- |
+| `POST /api/demo/sign-in`             | Anyone                                  | 10 a minute per address               |
+| `POST /api/demo/visitors`            | Anyone                                  | 10 a minute per address, and the caps |
+| `GET /api/demo/authenticator`        | A demo person with an authenticator app | 300 a minute per session              |
+| `POST /api/demo/authenticator/setup` | A visitor who started as a new customer | 10 in 10 minutes per session          |
+
+The writes count against the demo's write budget as well (see the
+guard rails below).
 
 Each one is wrapped by `demoOnly` (`src/server/demo/route-guard.ts`).
 Outside demo mode it answers 404 before anything else: no session is
 read, nothing is counted, and the body is not looked at. In demo mode
-it refuses a write a browser sent from another site, so a page
-elsewhere cannot sign a visitor in behind their back.
+it refuses a write a browser sent from another site, by
+`Sec-Fetch-Site`, or by `Origin` when there is no `Sec-Fetch-Site`: a
+sibling subdomain and an opaque `Origin: null` are refused too. A
+request with neither header, as a script sends, has no cookie to abuse
+and goes through.
 
 ### After the nightly reset
 
@@ -221,29 +291,28 @@ is the height of the screen, as before.
 
 Every visitor who picks Jordan is the same Jordan. So:
 
-- A code works once (see [step-up.md](step-up.md)). If another visitor
-  used Jordan's code first, the dialog says it is not right: wait for
-  the next one, which the panel shows.
 - What one visitor does as Jordan, every visitor as Jordan sees. What
-  makes Jordan who they are, their roles, their sign-in and the
-  addresses the demo gave them, the demo keeps as it is (see the guard
-  rails below).
-- Each visitor still has a session of their own, and the limits count
-  per session.
+  makes Jordan who they are, their roles, their sign-in, their identity
+  checks and the addresses the demo gave them, the demo keeps as it is
+  (see the guard rails below).
+- Each visitor still has a session of their own. The limits count per
+  session, and so does a used step-up code.
 
 ### Where it lives
 
-| File                                | What it does                                    |
-| ----------------------------------- | ----------------------------------------------- |
-| `src/app/(demo)/demo/page.tsx`      | The page                                        |
-| `src/components/demo/`              | Its buttons, the tour, the panel and the banner |
-| `src/app/api/demo/`                 | The three routes                                |
-| `src/server/http/contracts/demo.ts` | Their contracts                                 |
-| `src/server/demo/sign-in.ts`        | Signing in through Better Auth's server API     |
-| `src/server/demo/authenticator.ts`  | The code of a persona's app                     |
-| `src/server/demo/visitor.ts`        | A new customer, within the caps                 |
-| `src/server/demo/route-guard.ts`    | 404 outside demo mode, and the same-site check  |
-| `src/domain/demo/visitors.ts`       | The caps and the refusal codes                  |
+| File                                | What it does                                        |
+| ----------------------------------- | --------------------------------------------------- |
+| `src/app/(demo)/demo/page.tsx`      | The page                                            |
+| `src/components/demo/`              | Its buttons, the tour, the panel, the dialog's help |
+| `src/app/api/demo/`                 | The four routes                                     |
+| `src/server/http/contracts/demo.ts` | Their contracts                                     |
+| `src/server/demo/sign-in.ts`        | Signing in through Better Auth's server API         |
+| `src/server/demo/authenticator.ts`  | The code of a persona's app                         |
+| `src/server/demo/visitor.ts`        | A new customer, within the caps, and their password |
+| `src/server/demo/step-up.ts`        | A persona's used codes, per session                 |
+| `src/server/demo/route-guard.ts`    | 404 outside demo mode, and the same-site check      |
+| `src/domain/demo/visitors.ts`       | The caps and the refusal codes                      |
+| `packages/ui/StepUpDialog`          | The dialog, with `codeHelp` under its field         |
 
 ## The demo world and its reset
 
