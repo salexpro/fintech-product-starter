@@ -27,12 +27,12 @@ one: plans change.
 
 ## Which connection string for what
 
-| Who                          | Uses                                                          | Why                                                                                                                       |
-| ---------------------------- | ------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------- |
-| The app                      | `DATABASE_URL`, the pooled string                             | Many short-lived instances. The pooler shares a few server connections among them.                                        |
-| Migrations, during the build | `DATABASE_URL_UNPOOLED`, direct                               | The database's documentation lists schema migrations under "use a direct connection". The step also holds a session lock. |
-| The nightly reset            | `DATABASE_URL`, the pooled string                             | It runs in the app, in one transaction, and keeps nothing on the session.                                                 |
-| A script run by hand         | `DATABASE_URL`, set to the direct string for that one command | The fallback path only (below). The direct string is the safer default for anything run by hand.                          |
+| Who                          | Uses                              | Why                                                                                                                       |
+| ---------------------------- | --------------------------------- | ------------------------------------------------------------------------------------------------------------------------- |
+| The app                      | `DATABASE_URL`, the pooled string | Many short-lived instances. The pooler shares a few server connections among them.                                        |
+| Migrations, during the build | `DATABASE_URL_UNPOOLED`, direct   | The database's documentation lists schema migrations under "use a direct connection". The step also holds a session lock. |
+| The nightly reset            | `DATABASE_URL`, the pooled string | It runs in the app, in one transaction, and keeps nothing on the session.                                                 |
+| The scripts                  | a local `DATABASE_URL`            | They are for a database on this machine. The deployment is migrated by its build and set up and reset by its route.       |
 
 The app works through a pooler in transaction mode because it keeps
 nothing on a database session: its locks end with their transaction,
@@ -78,9 +78,11 @@ use yet.
 
 ## Set it up from nothing
 
-No script runs on a laptop, and no secret of the deployment is ever
-written to a file there. Every setting goes into the platform or the
-repository, and the first build and the first reset do the rest.
+Four steps: create the database, set the settings, deploy, and make
+one call to the reset route. No script runs against the deployment, and
+no secret of it is kept on a laptop: every setting goes into the
+platform or the repository, the build migrates the database, and the
+route builds the world.
 
 ### 1. The database
 
@@ -149,18 +151,22 @@ Push to the production branch, or deploy from the dashboard.
 direct connection, then checks through `DATABASE_URL` that the app's
 database is the one it migrated.
 
-### 5. The first reset
+### 5. One call to the reset route
 
 The reset route builds the demo world on a database that holds nobody,
 or only the personas, and is not yet marked as the demo's: the
 reference data, the five personas, their history, and the record that
-makes the database the demo's. Run it once, from GitHub:
+makes the database the demo's, in one transaction. Make that call from
+GitHub, which holds the secret:
 
 1. In the repository's Actions, open the nightly reset workflow
    (`demo-reset.yml`) and run it by hand, with force.
-2. It passes. Its log shows what the route answered.
+2. It passes. Its log shows what the route answered: `"status":
+"built"` and epoch 1.
 
-The platform's own cron runs the same route every night after that.
+Left alone, the platform's own nightly call makes the same first build,
+between 04:00 and 04:59 UTC. It runs the same route every night after
+that, and the workflow follows at 05:30 UTC as its fallback.
 
 ### 6. Check that it worked
 
@@ -175,32 +181,20 @@ curl https://demo.example.org/api/version
 - `/api/version` answers the commit that was deployed and
   `"demo": true`.
 - Open `/demo`, continue as Jordan, and make a withdrawal: it asks for
-  a code, and the demo's authenticator panel shows one that works.
+  a code, and the dialog offers one that works.
 - In GitHub, run the Tick workflow by hand. It passes and prints the
   counts of the run.
 
-### When you need the scripts
+### The scripts are for a local database
 
-`pnpm db:migrate` and `pnpm demo:seed` are for a local database, and a
-fallback for the demo when the build or the reset route cannot do
-their part. Against the demo they need the deployment's own settings,
-so give them to the one command, typed at a prompt, never in
-`.env.local`: every script and `next dev` loads that file, and it would
-keep the deployment's secret and the owner's connection string on the
-laptop.
-
-```bash
-# Paste each at its prompt. Nothing is shown, and nothing is kept.
-read -rs DIRECT_URL && read -rs SECRET && read -rs CRON
-DEMO_MODE=on DATABASE_URL="$DIRECT_URL" AUTH_SECRET="$SECRET" \
-  CRON_SECRET="$CRON" pnpm demo:seed
-unset DIRECT_URL SECRET CRON
-```
-
-`AUTH_SECRET` has to be the deployment's: the personas' authenticator
-secrets are encrypted with it, and the scripts refuse a key that cannot
-read the ones already stored. `pnpm db:migrate` takes `DATABASE_URL`
-alone, the same way.
+`pnpm db:migrate`, `pnpm demo:seed` and `pnpm demo:reset` are for a
+database on this machine. The deployment does not need them: its build
+migrates it, and its reset route sets it up and resets it with the
+deployment's own `AUTH_SECRET`, the key that encrypts the personas'
+authenticator secrets. A script run against it would need that key and
+the connection string on a laptop. When a step fails, fix the setting
+it names and run the step again where it ran: redeploy, or run the
+workflow again.
 
 ## Migrations on deploy
 
@@ -260,11 +254,12 @@ From Vercel's own pages, for the Hobby plan:
 - **Turn demo mode off.** Remove `DEMO_MODE`, on the platform and in
   the repository's variables. The banner, the `/demo` page and its
   routes, the demo's caps and write budgets, the reset and the demo
-  scripts all stop. Remove the `/api/cron/demo-reset` entry from
-  `vercel.json` as well, so the platform does not call a route that is
-  not there. Do not run `pnpm demo:seed` or `pnpm db:seed --personas`
-  on a real database: the personas' password and authenticator secrets
-  are public.
+  scripts all stop. A deployment that is not the demo also removes the
+  `/api/cron/demo-reset` entry from `vercel.json`, so the platform does
+  not call a route that is not there every night. Never run
+  `pnpm demo:seed` on a real database: the personas' password and
+  authenticator secrets are public. `pnpm db:seed` leaves them out of a
+  database that is not on this machine while demo mode is off.
 - **Real providers.** Set each provider setting to a real adapter
   ([docs/providers](providers/README.md)), with its own credentials.
 - **Sign-up.** Set `AUTH_SIGN_UP_ENABLED` to `true` if people create

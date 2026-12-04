@@ -77,10 +77,12 @@ the seed prints. Four of them have an authenticator app already.
 Patel has none, which is how to try the setup in
 `/app/settings/security`.
 
-The demo users have public credentials. The seed leaves them out in
-production. There, `--personas` adds them only in demo mode, and a
-demo deployment is set up with `pnpm demo:seed` instead (see
-[demo.md](../demo.md)).
+The demo users have public credentials. The seed adds them only to a
+database on this machine (localhost, 127.0.0.1 or ::1) or in demo mode,
+and writes the reference data alone anywhere else. A demo deployment
+sets itself up through its reset route (see [demo.md](../demo.md)). In
+demo mode the sign-in form refuses the demo users: they are entered
+from `/demo`.
 
 ## Step-up
 

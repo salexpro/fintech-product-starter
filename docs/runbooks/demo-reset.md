@@ -90,11 +90,12 @@ Everyone signed in to the demo is signed out by a reset, and the
 temporary visitors are gone with everything they did. The demo page
 says the demo starts fresh every night.
 
-`pnpm demo:reset` runs the same reset from a machine that reaches the
-database. It is for a local database, and a fallback for when the
-deployment cannot run it. It needs the demo's settings, `DEMO_MODE=on`,
-`DATABASE_URL`, `CRON_SECRET` and `AUTH_SECRET`, given on the command
-line for that one command and never kept in `.env.local`:
+`pnpm demo:reset` runs the same reset on a database on this machine.
+Against the deployment, use the route: it runs with the deployment's
+own secrets, so none of them has to be on a laptop. The script needs
+the demo's settings, `DEMO_MODE=on`, `DATABASE_URL`, `CRON_SECRET` and
+`AUTH_SECRET`, given on the command line for that one command and never
+kept in `.env.local`:
 
 ```bash
 DEMO_MODE=on DATABASE_URL=... CRON_SECRET=... AUTH_SECRET=... pnpm demo:reset
@@ -197,8 +198,8 @@ one goes is in [docs/deploy.md](../deploy.md).
    call to the route without `force` answers `"status": "skipped"`,
    with epoch 1 and the time the world was built.
 
-`pnpm demo:seed` does the same first build from a machine that reaches
-the database, for a local database, or as a fallback with the settings
-given for that one command (section 2). If building the world fails
-after it marked the database, run it again: on a marked database it
-builds a world that is missing, and leaves one that is there.
+`pnpm demo:seed` does the same first build on a database on this
+machine, with the settings given for that one command (section 2). If
+building the world fails after it marked the database, run it again: on
+a marked database it builds a world that is missing, and leaves one
+that is there.
