@@ -365,6 +365,24 @@ describe('with demo mode on', () => {
     }
   )
 
+  it('refuses an ACUSD withdrawal to an address one unit past its cap', async () => {
+    const contract = contracts.find(
+      (entry) => entry.operationId === 'createWithdrawal'
+    )!
+    const { response, code, problem } = await call(contract, {
+      amount: '2000.000001',
+      destinationId: '0196a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a5b',
+    })
+    expect(response.status).toBe(422)
+    expect(code).toBe(DEMO_LIMIT_CODES.withdrawal_too_large)
+    expect(problem?.detail).toBe(
+      'In the demo, a withdrawal is at most 2,000.00 ACUSD.'
+    )
+    expect(problem?.errors).toEqual([
+      { path: 'amount', message: problem?.detail },
+    ])
+  })
+
   it.each(Object.keys(DEMO_CHECKED_OPERATIONS))(
     '%s: lets a body at the cap through to the route',
     async (operationId) => {
