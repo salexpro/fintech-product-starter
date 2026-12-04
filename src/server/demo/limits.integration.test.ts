@@ -11,11 +11,16 @@ import {
 } from 'vitest'
 import { z } from 'zod'
 
-import { DEMO_LIMIT_CODES, DEMO_WRITE_BUDGET } from '~domain/demo/limits'
+import {
+  DEMO_DAILY_WRITE_BUDGET,
+  DEMO_LIMIT_CODES,
+  DEMO_WRITE_BUDGET,
+} from '~domain/demo/limits'
 import type { Problem } from '~lib/api/problem'
 import { rateLimitBuckets } from '~server/db/schema'
 import { defineContract } from '~server/http/contract'
 import { defineRoute, type RouteContext } from '~server/http/define-route'
+import { windowStart } from '~server/http/rate-limit'
 import { setRouteRuntime } from '~server/http/runtime'
 import { createTestDb, type TestDb } from '~test/setup/test-db'
 import { createMemoryAuth, type MemoryAuth } from '~test/support/memory-auth'
@@ -197,6 +202,7 @@ describe('the write budget per address', () => {
       DEMO_LIMIT_CODES.address_rate_limited
     )
     expect((await demoBuckets()).map((bucket) => bucket.key)).toEqual([
+      'demo:address-day:unknown',
       'demo:address:unknown',
     ])
   })
@@ -307,6 +313,43 @@ describe("a route's own limit in demo mode", () => {
   })
 })
 
+describe('the write budget per address and day', () => {
+  const { limit, windowSeconds } = DEMO_DAILY_WRITE_BUDGET.perAddress
+
+  it('refuses the next write once an address has used its day, with its own code', async () => {
+    // As if the address had made its day's writes already, a few at a
+    // time, inside every ten-minute budget
+    await t.db.insert(rateLimitBuckets).values({
+      key: 'demo:address-day:203.0.113.40',
+      windowStart: windowStart(clock, windowSeconds),
+      count: limit,
+      expiresAt: new Date(
+        windowStart(clock, windowSeconds).getTime() + windowSeconds * 1000
+      ),
+    })
+    const { headers } = signedIn()
+    const refused = await send(write, { headers, address: '203.0.113.40' })
+    expect(refused.status).toBe(429)
+    expect(refused.code).toBe(DEMO_LIMIT_CODES.address_daily_limited)
+    expect(
+      Number(refused.response.headers.get('retry-after'))
+    ).toBeLessThanOrEqual(windowSeconds)
+    // Another address has a day of its own
+    expect(
+      (await send(write, { headers, address: '203.0.113.41' })).status
+    ).toBe(200)
+  })
+
+  it('is far more than the tour needs, and well under a day of the ten-minute budget', () => {
+    expect(limit).toBeGreaterThanOrEqual(DEMO_WRITE_BUDGET.perAddress.limit * 5)
+    expect(limit).toBeLessThan(
+      (DEMO_WRITE_BUDGET.perAddress.limit * windowSeconds) /
+        DEMO_WRITE_BUDGET.perAddress.windowSeconds /
+        10
+    )
+  })
+})
+
 describe('what the budget counts', () => {
   it('never counts a read', async () => {
     const { headers } = signedIn()
@@ -328,6 +371,7 @@ describe('what the budget counts', () => {
     expect(
       (await demoBuckets()).map((bucket) => [bucket.key, bucket.count])
     ).toEqual([
+      ['demo:address-day:203.0.113.10', 2],
       ['demo:address:203.0.113.10', 2],
       [`demo:session:${session.id}`, 2],
       [`demo:user:${user.id}`, 2],

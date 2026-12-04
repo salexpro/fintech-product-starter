@@ -9,6 +9,7 @@ import {
   checkDemoOrder,
   checkDemoWithdrawal,
   DEMO_BUDGET_COPY,
+  DEMO_DAILY_WRITE_BUDGET,
   DEMO_LIMIT_CODES,
   DEMO_WRITE_BUDGET,
   type DemoCheck,
@@ -169,11 +170,18 @@ export async function spendDemoWriteBudget(
       })
     }
   }
+  const address = clientAddressKey(input.headers)
   await spend(
-    `demo:address:${clientAddressKey(input.headers)}`,
+    `demo:address:${address}`,
     DEMO_WRITE_BUDGET.perAddress,
     DEMO_LIMIT_CODES.address_rate_limited,
     DEMO_BUDGET_COPY.address
+  )
+  await spend(
+    `demo:address-day:${address}`,
+    DEMO_DAILY_WRITE_BUDGET.perAddress,
+    DEMO_LIMIT_CODES.address_daily_limited,
+    DEMO_BUDGET_COPY.addressDay
   )
   if (input.session === null) return
   await spend(
@@ -204,6 +212,12 @@ export function demoProblemsOf(
       code: DEMO_LIMIT_CODES.address_rate_limited,
       description:
         'Demo mode only: this address has used the write budget of its window. `Retry-After` says when to try again.',
+    },
+    {
+      status: 429,
+      code: DEMO_LIMIT_CODES.address_daily_limited,
+      description:
+        'Demo mode only: this address has used the write budget of its UTC day. `Retry-After` says when the day ends.',
     },
   ]
   if (contract.auth === 'session') {

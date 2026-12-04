@@ -336,6 +336,7 @@ describe('with demo mode on', () => {
       expect(buckets.keys).toEqual([
         `${contract.operationId}:session:${session.id}`,
         'demo:address:203.0.113.7',
+        'demo:address-day:203.0.113.7',
         `demo:session:${session.id}`,
       ])
 
@@ -346,6 +347,7 @@ describe('with demo mode on', () => {
       expect(answer.code).toBe(DEMO_LIMIT_CODES.user_rate_limited)
       expect(demoKeys()).toEqual([
         'demo:address:203.0.113.7',
+        'demo:address-day:203.0.113.7',
         `demo:session:${session.id}`,
         `demo:user:${user.id}`,
       ])

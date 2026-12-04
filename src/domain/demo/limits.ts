@@ -74,6 +74,16 @@ export const DEMO_WRITE_BUDGET = {
   perPerson: { limit: 1_000, windowSeconds: 600 },
 } as const satisfies Record<string, DemoBudget>
 
+/**
+ * How many writes one address makes in a UTC day, on top of the budgets
+ * above. Sixty in ten minutes, kept up all day, is thousands: enough to
+ * fill the queues and Jordan's history for every visitor after. A day
+ * of the tour and some trying out is far less.
+ */
+export const DEMO_DAILY_WRITE_BUDGET = {
+  perAddress: { limit: 500, windowSeconds: 24 * 60 * 60 },
+} as const satisfies Record<string, DemoBudget>
+
 /** The codes the API answers with when a demo limit refuses a request. */
 export const DEMO_LIMIT_CODES = {
   deposit_too_large: 'DEMO_DEPOSIT_TOO_LARGE',
@@ -85,6 +95,7 @@ export const DEMO_LIMIT_CODES = {
   switch_already_on: 'DEMO_SWITCH_ALREADY_ON',
   switch_once_an_hour: 'DEMO_SWITCH_ONCE_AN_HOUR',
   address_rate_limited: 'DEMO_ADDRESS_RATE_LIMITED',
+  address_daily_limited: 'DEMO_ADDRESS_DAILY_LIMITED',
   session_rate_limited: 'DEMO_SESSION_RATE_LIMITED',
   user_rate_limited: 'DEMO_USER_RATE_LIMITED',
 } as const
@@ -203,6 +214,8 @@ export const DEMO_CONVERSION_HINT = `At most ${formatMoney(DEMO_MAX_CONVERSION, 
 export const DEMO_BUDGET_COPY = {
   address:
     'This network has made a lot of changes to the demo in the last few minutes. Wait a few minutes and try again.',
+  addressDay:
+    'This network has made as many changes to the demo as it can in one day. Try again tomorrow, after the demo starts fresh.',
   session:
     'This visit has made a lot of changes in the last few minutes. Wait a few minutes and try again.',
   user: 'This demo person has made a great many changes in the last few minutes, across every visitor. Wait a few minutes, or continue as someone else.',
