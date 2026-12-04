@@ -30,28 +30,17 @@ Remove the entry from `vercel.json` on such a deployment.
 
 Each of these answers it. Start with the first.
 
-- **The route itself.** A call without `force` changes nothing when the
-  world is fresh, and says when it was built:
+- **The workflow, run by hand without force.** The route changes
+  nothing when the world is fresh, and says when it was built. The run's
+  log shows the route's sentence, and its summary says
+  "Demo reset: skipped":
 
-  ```bash
-  printf 'Authorization: Bearer %s\n' "$CRON_SECRET" |
-    curl --header @- --request POST \
-      https://fintech-starter.salex.pro/api/cron/demo-reset
+  ```text
+  Skipped: the world was built less than 6 hours ago. Send force=true to reset it anyway.
   ```
 
-  ```json
-  {
-    "status": "skipped",
-    "epoch": 41,
-    "builtAt": "2026-12-03T04:21:07.512Z",
-    "durationMs": null,
-    "detail": "Skipped: the world was built less than 6 hours ago. Send force=true to reset it anyway."
-  }
-  ```
-
-  A `builtAt` from last night that is less than 6 hours old means it
-  ran. Later in the day the call finds the world older than that, and
-  resets it, with `"status": "reset"`: use it when you want that, and
+  A run later in the day finds the world older than that, and resets
+  it, with "Demo reset: reset": use it when you want that, and
   otherwise read the record below instead.
 
 - **The record.** `demo_meta` holds the epoch, one more after each
@@ -76,38 +65,30 @@ these ways. Two resets at once run one after the other.
 
 - **From the repository:** Actions, "Demo reset", "Run workflow", with
   "force" ticked.
-- **From a terminal:**
+- **Or wait:** the platform's own call that night resets it, and the
+  workflow follows at 05:30 UTC.
 
-  ```bash
-  printf 'Authorization: Bearer %s\n' "$CRON_SECRET" |
-    curl --header @- --request POST \
-      "https://fintech-starter.salex.pro/api/cron/demo-reset?force=true"
-  ```
-
-  The route allows six calls an hour. A reset takes a few seconds.
+The route allows six calls an hour. A reset takes a few seconds. No
+call is made from a laptop: the deployment and GitHub hold the secret.
 
 Everyone signed in to the demo is signed out by a reset, and the
 temporary visitors are gone with everything they did. The demo page
 says the demo starts fresh every night.
 
-`pnpm demo:reset` runs the same reset on a database on this machine.
-Against the deployment, use the route: it runs with the deployment's
-own secrets, so none of them has to be on a laptop. The script needs
-the demo's settings, `DEMO_MODE=on`, `DATABASE_URL`, `CRON_SECRET` and
-`AUTH_SECRET`, given on the command line for that one command and never
-kept in `.env.local`:
-
-```bash
-DEMO_MODE=on DATABASE_URL=... CRON_SECRET=... AUTH_SECRET=... pnpm demo:reset
-```
+`pnpm demo:reset` runs the same reset on a database on this machine,
+never on the deployment's: the route and the workflow reset that one
+with its own secrets, so neither its `AUTH_SECRET` nor its connection
+string is ever on a laptop. The script takes the settings of the local
+demo database it resets, `DEMO_MODE=on`, `DATABASE_URL`, `CRON_SECRET`
+and `AUTH_SECRET`, from the shell that set it up, as
+[docs/demo.md](../demo.md#setting-up-and-by-hand) shows, and never from
+`.env.local`.
 
 It refuses without its own `AUTH_SECRET` or with the public development
 one, and it refuses one that cannot read the personas' authenticator
-secrets in the database. A script with another secret would write them
-in a form the deployment cannot read, and the personas could not pass a
-step-up on the demo. If the deployment's own secret is refused too, a
-script with another one has written them already: reset through the
-route, which writes them again with the deployment's secret.
+secrets in the database: that database was set up with another one.
+Reset it with the settings it was set up with, or start again from an
+empty database.
 
 ## 3. When a reset fails
 
@@ -170,8 +151,8 @@ one goes is in [docs/deploy.md](../deploy.md).
    `DATABASE_URL`, `CRON_SECRET`, `AUTH_SECRET` and
    `NEXT_PUBLIC_SITE_URL`. In demo mode the app refuses to start
    without `DATABASE_URL`, `CRON_SECRET` or its own `AUTH_SECRET`.
-3. **Make one call to the route**, with `force`: from a terminal as in
-   section 2, or the fallback workflow by hand with "force" ticked. On
+3. **Make one call to the route**, with `force`: the fallback workflow
+   by hand with "force" ticked, as in section 2. On
    a database that is not marked yet and holds nobody but the demo
    personas, it marks the database as the demo's (`demo_meta`, epoch
    1), writes the reference data and the personas, and builds the
@@ -195,8 +176,8 @@ one goes is in [docs/deploy.md](../deploy.md).
    the deployment's value, and the repository variables `SITE_URL` to
    the demo's address and `DEMO_MODE` to `on`.
 5. **Check it.** `GET /api/version` answers `"demo": true`. A second
-   call to the route without `force` answers `"status": "skipped"`,
-   with epoch 1 and the time the world was built.
+   run of the workflow without `force` says "Demo reset: skipped" in
+   its summary.
 
 `pnpm demo:seed` does the same first build on a database on this
 machine, with the settings given for that one command (section 2). If

@@ -91,8 +91,9 @@ before production.
 - In the GitHub repository, as the secret `CRON_SECRET`. The tick
   workflow and the fallback of the nightly reset send it.
 
-Nothing else keeps it. A script run by hand in demo mode asks for one,
-and takes it for that one command.
+Nothing else keeps it. The demo's scripts are for a database on this
+machine, and take a made-up one of their own: the deployment's is never
+given to a script.
 
 ### What a rotation does
 
@@ -107,8 +108,9 @@ minutes.
    printable characters, with no spaces: it travels in a header.
 2. Set `CRON_SECRET` in the Vercel project, for Production, and
    redeploy.
-3. As soon as the deployment is live, set the repository secret:
-   `gh secret set CRON_SECRET`, and paste the value when it asks.
+3. As soon as the deployment is live, set the repository secret
+   `CRON_SECRET` in the repository's settings, under the secrets of
+   Actions, by pasting the same value. Keep no copy in a file.
 
 ### Check
 

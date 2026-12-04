@@ -78,8 +78,8 @@ use yet.
 
 ## Set it up from nothing
 
-Four steps: create the database, set the settings, deploy, and make
-one call to the reset route. No script runs against the deployment, and
+Five steps: create the database, set the app's settings, set the
+repository's, deploy, and make one call to the reset route. No script runs against the deployment, and
 no secret of it is kept on a laptop: every setting goes into the
 platform or the repository, the build migrates the database, and the
 route builds the world.
@@ -161,8 +161,9 @@ GitHub, which holds the secret:
 
 1. In the repository's Actions, open the nightly reset workflow
    (`demo-reset.yml`) and run it by hand, with force.
-2. It passes. Its log shows what the route answered: `"status":
-"built"` and epoch 1.
+2. It passes. Its log shows the route's sentence, "The database was set
+   up as the demo, and its world built. This is world 1.", and the run's
+   summary says "Demo reset: built".
 
 Left alone, the platform's own nightly call makes the same first build,
 between 04:00 and 04:59 UTC. It runs the same route every night after
@@ -184,6 +185,19 @@ curl https://demo.example.org/api/version
   a code, and the dialog offers one that works.
 - In GitHub, run the Tick workflow by hand. It passes and prints the
   counts of the run.
+
+### 7. Be told before the allowance runs out
+
+The demo is open to anyone, and every request costs some of the plan's
+monthly allowance. A project on the free plan can be paused once it is
+used up, which takes the demo down until the month ends.
+
+- Turn on the platform's usage notifications, and spend management on
+  a paid plan, so a flood is seen while there is still time to act.
+- Where the plan offers firewall rules with a rate limit, add one for
+  `/api/demo/*` and one for `/api/auth/*`, looser than the app's own
+  limits. Such a rule turns a flood away before it reaches a function,
+  where the app's own limits each cost a call to the database.
 
 ### The scripts are for a local database
 
@@ -251,6 +265,11 @@ From Vercel's own pages, for the Hobby plan:
 
 ## What to change for a real product
 
+- **Start on a database of its own.** Give a real product a new
+  database, not the demo's. A demo database keeps its `demo_meta` row,
+  and the reset leaves alone one that holds anyone the demo did not
+  make, but delete that row all the same if a former demo database is
+  ever reused, before it holds anyone else.
 - **Turn demo mode off.** Remove `DEMO_MODE`, on the platform and in
   the repository's variables. The banner, the `/demo` page and its
   routes, the demo's caps and write budgets, the reset and the demo

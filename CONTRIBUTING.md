@@ -31,7 +31,7 @@ maintainer runs the scan on the branch before it merges.
 | `src/domain`                      | The rules, as pure TypeScript: no framework, no database, no clock                                                            |
 | `src/lib`                         | Code that may run in the browser: the typed client, idempotency keys, the step-up flow                                        |
 | `src/server`                      | Everything that touches the database, auth or a provider                                                                      |
-| `src/app`                         | Pages and route handlers, by area: `(marketing)`, `(auth)`, `(customer)`, `(ops)` and `api`                                   |
+| `src/app`                         | Pages and route handlers, by area: `(marketing)`, `(auth)`, `(customer)`, `(ops)`, `(demo)` and `api`                         |
 | `src/components`                  | The app's own components, built from the UI kit                                                                               |
 | `packages/ui`                     | The UI kit, one folder per component with its stories ([its README](packages/ui/README.md))                                   |
 | `packages/design-tokens`          | Colour, type, radius, shadow and motion tokens                                                                                |

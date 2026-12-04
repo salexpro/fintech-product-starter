@@ -3,7 +3,8 @@ name: Smoke
 # After a push to main, waits until production serves that commit, then
 # runs the smoke tests against it (test/e2e/smoke.spec.ts). They only
 # read: the landing page, /api/health, /api/version, sign-in,
-# robots.txt, and the demo page on the demo.
+# robots.txt, and /demo, which answers on the demo and is 404 anywhere
+# else.
 #
 # The address is the repository variable SITE_URL, the one the tick
 # workflow calls, and the demo's own address when it is unset. A fork
