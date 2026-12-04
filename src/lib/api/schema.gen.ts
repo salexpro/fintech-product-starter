@@ -10289,7 +10289,7 @@ export interface operations {
       /**
        * @description `DEMO_RESET_RUNNING`: Another reset is running, and held the demo for longer than this one would wait. Try again in a minute.
        *
-       *     `DEMO_DATABASE_NOT_MARKED`: The database is not marked as the demo database and holds people who are not demo people, so the reset neither marks it nor empties it.
+       *     `DEMO_DATABASE_NOT_MARKED`: The database holds people the demo did not make: one that is not marked as the demo database, or a marked one that now serves someone else. The reset neither marks it nor empties it.
        */
       409: {
         headers: {
@@ -10376,7 +10376,7 @@ export interface operations {
       /**
        * @description `DEMO_RESET_RUNNING`: Another reset is running, and held the demo for longer than this one would wait. Try again in a minute.
        *
-       *     `DEMO_DATABASE_NOT_MARKED`: The database is not marked as the demo database and holds people who are not demo people, so the reset neither marks it nor empties it.
+       *     `DEMO_DATABASE_NOT_MARKED`: The database holds people the demo did not make: one that is not marked as the demo database, or a marked one that now serves someone else. The reset neither marks it nor empties it.
        */
       409: {
         headers: {

@@ -52,6 +52,7 @@ import { createTestAuth, TEST_ORIGIN } from '~test/setup/test-auth'
 import { createTestDb, type TestDb } from '~test/setup/test-db'
 
 import { demoMeta, markDemoDatabase, OtherPeopleInDatabaseError } from './meta'
+import { StrangersInDatabaseError } from './strangers'
 import {
   AuthenticatorKeyMismatchError,
   personaAuthenticatorsReadable,
@@ -443,8 +444,9 @@ describe('resetDemo', () => {
   }, 120_000)
 
   it('empties sessions, visitors and everything they did, and keeps the counters of callers', async () => {
-    // A visitor, signed in, with a grant and a stored answer
-    const visitorId = 'visitor_4821'
+    // A visitor, signed in, with a grant and a stored answer, with an
+    // id of the shape the demo gives its visitors
+    const visitorId = 'visitor_4821abcd4821abcd'
     await t.db.insert(authUser).values({
       id: visitorId,
       name: 'Visitor 4821',
@@ -658,13 +660,14 @@ describe('resetDemo', () => {
       insert into outbox_events (event_id, aggregate_type, aggregate_id, type, status, processed_at)
       select gen_random_uuid(), 'transfer', g::text, 'transfer.status_due', 'done', now()
         from generate_series(1, ${n}) g`)
+    // Visitors with ids of the shape the demo gives them
     await t.db.execute(sql`
       insert into auth_user (id, name, email)
-      select 'visitor_' || g, 'Visitor ' || g, 'visitor.' || g || '@example.org'
+      select 'visitor_' || lpad(to_hex(g), 16, '0'), 'Visitor ' || g, 'visitor.' || g || '@example.org'
         from generate_series(1, ${n / 20}) g`)
     await t.db.execute(sql`
       insert into auth_session (id, token, user_id, expires_at)
-      select 'session_' || g, 'token_' || g, 'visitor_' || g, now() + interval '1 day'
+      select 'session_' || g, 'token_' || g, 'visitor_' || lpad(to_hex(g), 16, '0'), now() + interval '1 day'
         from generate_series(1, ${n / 20}) g`)
 
     // Every statement is a round trip to the database. Behind a pooler
@@ -685,6 +688,34 @@ describe('resetDemo', () => {
     expect(Object.keys(outbox).sort()).toEqual(['dead', 'done'])
     expect(outbox.dead).toBe(1)
     expect(outbox.done).toBeLessThan(200)
+  }, 120_000)
+
+  it('refuses a marked database that holds someone the demo did not make, and changes nothing', async () => {
+    await reset()
+    // A person of a real product, as on a former demo database reused
+    await t.db
+      .insert(userRoles)
+      .values({ userId: 'product_user_1', role: 'customer', grantedBy: 'ops' })
+    try {
+      const meta = await demoMeta(t.db)
+      const counts = await rowCounts()
+      const { error, sent } = await statementsOf(() =>
+        reset(later(1), { unlessBuiltWithinMs: 6 * HOUR })
+      )
+      expect(error).toBeInstanceOf(StrangersInDatabaseError)
+      expect((error as StrangersInDatabaseError).tables).toEqual(['user_roles'])
+      expect((error as Error).message).toMatch(/delete its demo_meta row/)
+      expect(truncates(sent)).toEqual([])
+      expect(await demoMeta(t.db)).toEqual(meta)
+      expect(await rowCounts()).toEqual(counts)
+    } finally {
+      await t.db.delete(userRoles).where(eq(userRoles.userId, 'product_user_1'))
+    }
+    // The world's customers and the visitors are the demo's own
+    await t.db
+      .insert(userRoles)
+      .values({ userId: 'visitor_0123456789abcdef', role: 'customer' })
+    await expect(reset(later(2))).resolves.toMatchObject({ status: 'reset' })
   }, 120_000)
 
   it('refuses without demo mode, and changes nothing', async () => {

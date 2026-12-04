@@ -22,6 +22,7 @@ import {
   type DemoMeta,
 } from './meta'
 import { demoMode } from './mode'
+import { assertOnlyDemoPeople } from './strangers'
 import { hasDemoWorld, seedDemoWorld } from './world'
 
 /**
@@ -244,12 +245,13 @@ export const builtAt = (meta: DemoMeta): Date => meta.resetAt ?? meta.seededAt
  *    on to build its world, with the status `built`. So a new
  *    deployment sets up its own database, with no secret leaving it;
  * 3. on a marked one, skip when the world is fresh enough
- *    (unlessBuiltWithinMs);
- * 3. empty every table but the kept ones (KEPT_TABLES): sessions and
+ *    (unlessBuiltWithinMs), and refuse, changing nothing, when it holds
+ *    anyone the demo did not make (StrangersInDatabaseError);
+ * 4. empty every table but the kept ones (KEPT_TABLES): sessions and
  *    temporary visitors go with everything else;
- * 4. put the reference data, the personas and the world back
+ * 5. put the reference data, the personas and the world back
  *    (src/server/demo/world);
- * 5. move the epoch on and set `reset_at` to `now`, after a reset.
+ * 6. move the epoch on and set `reset_at` to `now`, after a reset.
  *
  * A failure at any step rolls all of it back. The transaction is
  * bounded (DEMO_TRANSACTION_LIMITS), and a reset that waits too long
@@ -285,6 +287,9 @@ export async function resetDemo(
       const others = await othersInDatabase(tx)
       if (others.length > 0) throw new OtherPeopleInDatabaseError(others)
     }
+    // A database that is the demo's holds nobody the demo did not make:
+    // a former demo database that now serves people is left alone
+    if (meta) await assertOnlyDemoPeople(tx)
     if (options.checkAuthenticators ?? true) {
       await assertPersonaAuthenticatorsReadable(tx, options.secretCheck)
     }
@@ -327,6 +332,7 @@ export async function buildMissingWorld(
   return withTx(db, async (tx) => {
     await startDemoWork(tx, options.limits)
     if (!(await demoMeta(tx))) throw new NotDemoDatabaseError()
+    await assertOnlyDemoPeople(tx)
     if (await hasDemoWorld(tx)) return 'present'
     await seedDemoWorld(tx, { now, provision })
     return 'built'

@@ -57,7 +57,7 @@ const demoResetProblems = [
     status: 409,
     code: API_ERROR_CODES.demo_database_not_marked,
     description:
-      'The database is not marked as the demo database and holds people who are not demo people, so the reset neither marks it nor empties it.',
+      'The database holds people the demo did not make: one that is not marked as the demo database, or a marked one that now serves someone else. The reset neither marks it nor empties it.',
   },
 ] as const
 

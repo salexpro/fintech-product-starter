@@ -19,6 +19,7 @@ import { ApiProblem } from '~server/http/problem'
 import { hitRateLimit } from '~server/http/rate-limit'
 
 import { demoMeta } from './meta'
+import { VISITOR_ID_PATTERN } from './strangers'
 
 /**
  * A visitor who starts the demo as a new customer of their own: a user
@@ -36,8 +37,7 @@ export interface NewVisitor {
 }
 
 /** Whether a user is a visitor who started as a new customer. */
-export const isVisitorId = (userId: string) =>
-  /^visitor_[0-9a-f]{16}$/.test(userId)
+export const isVisitorId = (userId: string) => VISITOR_ID_PATTERN.test(userId)
 
 /**
  * The password of a visitor, worked out from their id with the app's

@@ -24,21 +24,25 @@ import {
  *
  * Either one alone is not enough. Demo mode is a setting, and a
  * setting can be copied to the wrong deployment. The row is written
- * only by `pnpm demo:seed`, which refuses outside demo mode, so a
+ * by a first build only, in demo mode: the reset route's on a new
+ * deployment, or `pnpm demo:seed` on a database on this machine. So a
  * database becomes the demo's only on purpose. `pnpm db:seed` never
  * writes it. Check both inside the transaction that does the work,
  * and do nothing when either is missing.
  *
- * And the row is written only to a database that holds nobody but the
- * demo personas (markDemoDatabase checks it under a lock), so the
- * reset can never empty a database that served real people.
+ * The row is written only to a database that holds nobody but the
+ * demo personas (markDemoDatabase checks it under a lock). Once
+ * written it stays, so a marked database could later serve real people
+ * with the row still there. Every reset and seed therefore checks too
+ * that the database holds only the people the demo makes, and leaves
+ * it alone otherwise (assertOnlyDemoPeople, src/server/demo/strangers.ts).
  */
 
 /** What `demo_meta` says about this database. */
 export interface DemoMeta {
   /** 1 when the database was set up, and one more after each reset. */
   epoch: number
-  /** When `pnpm demo:seed` first set this database up. */
+  /** When the first build set this database up. */
   seededAt: Date
   /** When the last reset finished. Null until the first one. */
   resetAt: Date | null
@@ -112,8 +116,8 @@ export class OtherPeopleInDatabaseError extends Error {
 
 /**
  * Makes this database the demo's: writes its record with epoch 1, if
- * there is none yet. Returns the record. Only `pnpm demo:seed` calls
- * it.
+ * there is none yet. Returns the record. A first build calls it: the
+ * reset's on a database that is not marked yet, and `pnpm demo:seed`.
  *
  * A database that has a record keeps it as it is, whoever it holds:
  * the demo world adds people after the mark. A database without one is
@@ -153,7 +157,7 @@ export class NotDemoDatabaseError extends Error {
   override name = 'NotDemoDatabaseError'
   constructor() {
     super(
-      'This database is not marked as the demo database. Run pnpm demo:seed on it first, in demo mode.'
+      'This database is not marked as the demo database. Set it up with a first build in demo mode: the reset route on a deployment, or pnpm demo:seed on a database on this machine.'
     )
   }
 }

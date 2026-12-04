@@ -1,4 +1,4 @@
-import { sql } from 'drizzle-orm'
+import { eq, sql } from 'drizzle-orm'
 import {
   afterAll,
   afterEach,
@@ -197,17 +197,44 @@ describe('/api/cron/demo-reset in demo mode', () => {
       .insert(customers)
       .values({ userId: 'hosted_user_1' })
       .onConflictDoNothing()
-    const users = await usersNow()
-    const response = await call(POST, 'POST', { query: '?force=true' })
-    expect(response.status).toBe(409)
-    expect((await response.json()) as Problem).toMatchObject({
-      code: 'DEMO_DATABASE_NOT_MARKED',
-      detail: expect.stringMatching(
-        /^This database holds people who are not demo personas/
-      ),
-    })
-    expect(await usersNow()).toBe(users)
-    expect(await t.db.select().from(demoMetaTable)).toEqual([])
+    try {
+      const users = await usersNow()
+      const response = await call(POST, 'POST', { query: '?force=true' })
+      expect(response.status).toBe(409)
+      expect((await response.json()) as Problem).toMatchObject({
+        code: 'DEMO_DATABASE_NOT_MARKED',
+        detail: expect.stringMatching(
+          /^This database holds people who are not demo personas/
+        ),
+      })
+      expect(await usersNow()).toBe(users)
+      expect(await t.db.select().from(demoMetaTable)).toEqual([])
+    } finally {
+      // Anyone the demo did not make would stop every later reset
+      await t.db.delete(customers).where(eq(customers.userId, 'hosted_user_1'))
+    }
+  })
+
+  it('answers 409 on a marked database that holds someone the demo did not make, and empties nothing', async () => {
+    await markedHoursAgo(30)
+    await t.db
+      .insert(customers)
+      .values({ userId: 'product_user_1' })
+      .onConflictDoNothing()
+    try {
+      const users = await usersNow()
+      const response = await call(POST, 'POST', { query: '?force=true' })
+      expect(response.status).toBe(409)
+      expect((await response.json()) as Problem).toMatchObject({
+        code: 'DEMO_DATABASE_NOT_MARKED',
+        detail: expect.stringMatching(
+          /^This database holds people the demo did not make, in customers/
+        ),
+      })
+      expect(await usersNow()).toBe(users)
+    } finally {
+      await t.db.delete(customers).where(eq(customers.userId, 'product_user_1'))
+    }
   })
 
   it.each([

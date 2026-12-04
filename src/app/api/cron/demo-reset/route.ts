@@ -11,6 +11,7 @@ import {
   DemoResetBusyError,
   resetDemo,
 } from '~server/demo/reset'
+import { StrangersInDatabaseError } from '~server/demo/strangers'
 import type { RouteContract } from '~server/http/contract'
 import {
   DEMO_RESET_MIN_AGE_HOURS,
@@ -119,6 +120,7 @@ async function reset(input: { db: unknown; now: Date; force: boolean }) {
     }
     if (
       error instanceof OtherPeopleInDatabaseError ||
+      error instanceof StrangersInDatabaseError ||
       error instanceof NotDemoDatabaseError
     ) {
       throw new ApiProblem({

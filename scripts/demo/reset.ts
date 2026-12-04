@@ -20,6 +20,7 @@ import {
   NotDemoDatabaseError,
   OtherPeopleInDatabaseError,
 } from '~server/demo/meta'
+import { StrangersInDatabaseError } from '~server/demo/strangers'
 import { demoMode } from '~server/demo/mode'
 import {
   DemoModeOffError,
@@ -67,6 +68,7 @@ main().catch((error) => {
       error instanceof DemoModeOffError ||
       error instanceof NotDemoDatabaseError ||
       error instanceof OtherPeopleInDatabaseError ||
+      error instanceof StrangersInDatabaseError ||
       error instanceof AuthenticatorKeyMismatchError ||
       error instanceof DemoResetBusyError ||
       error instanceof EnvError
