@@ -23,7 +23,9 @@ export default async function CustomerLayout({
 }) {
   const access = await getPageAccess()
   if (access.status === 'signed_out') redirectToSignIn('/app')
-  if (access.status !== 'ready') return <AreaNotice kind={access.status} />
+  if (access.status !== 'ready') {
+    return <AreaNotice kind={access.status} standalone />
+  }
 
   const links = [
     { href: '/app', label: 'Overview', exact: true },

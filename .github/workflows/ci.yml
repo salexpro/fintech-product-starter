@@ -163,3 +163,105 @@ jobs:
         run: pnpm build
       - name: Check the build output in demo mode
         run: pnpm check:build
+
+  e2e-build:
+    name: Build for the end-to-end tests
+    # The app built once, with the settings of the tests
+    # (test/e2e/support/build.ts), and handed to every shard below. It
+    # runs next to the build job, and the shards wait for both.
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version-file: .nvmrc
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - name: Build the app with the settings of the tests
+        run: pnpm exec tsx test/e2e/support/build.ts
+      # A tarball keeps the links the build makes into node_modules,
+      # which an artifact would copy as plain folders. The cache and the
+      # source maps stay behind: about 8 MB instead of 300.
+      - name: Pack the build
+        run: tar --exclude=./cache --exclude='*.map' -czf e2e-build.tgz -C .next .
+      - name: Hand the build to the shards
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: e2e-build
+          path: e2e-build.tgz
+          if-no-files-found: error
+          retention-days: 1
+
+  e2e:
+    name: End-to-end tests (${{ matrix.shard }}/3)
+    # A browser walks through the journeys against the production build
+    # of the job above, with a Postgres of its own and the mock providers
+    # (playwright.config.ts). The spec files are split into shards, each
+    # with its own database and server.
+    needs: [build, e2e-build]
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [1, 2, 3]
+    services:
+      postgres:
+        image: postgres:17-alpine
+        env:
+          POSTGRES_USER: acme
+          POSTGRES_PASSWORD: acme
+          POSTGRES_DB: acme
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U acme -d acme"
+          --health-interval 2s
+          --health-timeout 3s
+          --health-retries 30
+    env:
+      E2E_DATABASE_URL: postgres://acme:acme@localhost:5432/acme_e2e
+      # Starts the build the e2e-build job made, instead of building
+      E2E_BUILD: skip
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version-file: .nvmrc
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - name: Take the build
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: e2e-build
+      - name: Unpack the build
+        run: mkdir .next && tar -xzf e2e-build.tgz -C .next
+      # The browser build that the pinned Playwright names, kept between
+      # runs, and the system libraries it needs
+      - name: Read the Playwright version
+        id: playwright
+        run: echo "version=$(pnpm exec playwright --version | cut -d ' ' -f 2)" >> "$GITHUB_OUTPUT"
+      - name: Cache the browser
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/.cache/ms-playwright
+          key: playwright-${{ runner.os }}-${{ steps.playwright.outputs.version }}
+      - name: Install the browser
+        run: pnpm exec playwright install --with-deps --only-shell chromium
+      # Starts the app, migrates and seeds its database, and runs this
+      # shard's spec files. A test that passes only on its retry is
+      # named in the job summary.
+      - name: Run the end-to-end tests
+        run: pnpm test:e2e --shard=${{ matrix.shard }}/3
+      - name: Keep the report, traces and screenshots
+        if: failure()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: e2e-report-${{ matrix.shard }}
+          path: |
+            playwright-report/
+            test-results/
+          retention-days: 14

@@ -51,6 +51,10 @@ catalog:
 
   # Tests
   vitest: ^5.1.1
+  # End-to-end tests. Exact, because CI installs the browser build that
+  # this version of Playwright names.
+  '@playwright/test': 1.65.1
+  '@axe-core/playwright': 4.14.1
 
 # Supply-chain settings. pnpm reads these for every install, locally and
 # in CI.

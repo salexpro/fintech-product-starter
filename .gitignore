@@ -66,6 +66,11 @@ typings/
 # storybook
 storybook-static
 
+# Playwright (pnpm test:e2e)
+/playwright-report/
+/test-results/
+/blob-report/
+
 # misc
 .DS_Store
 *.pem

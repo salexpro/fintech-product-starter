@@ -1,0 +1,221 @@
+import {
+  expect,
+  type APIResponse,
+  type Locator,
+  type Page,
+} from '@playwright/test'
+import { randomUUID } from 'node:crypto'
+
+import type { PersonaKey } from '~domain/demo/personas'
+
+import { freshCode } from './personas'
+
+/**
+ * Steps that several journeys take, written as a person takes them:
+ * through the screens, never through the database.
+ */
+
+/** How long a journey waits for background work to move something on. */
+export const BACKGROUND = { timeout: 30_000 }
+
+/**
+ * The status pill at the top of a record's page: where a transfer, an
+ * order or a hold stands.
+ */
+export function statusOf(page: Page) {
+  return page.getByRole('main').locator('span[data-status]').first()
+}
+
+/**
+ * Asks for a deposit from the first linked account and ends on the
+ * transfer's own page. Returns the transfer's id.
+ */
+export async function requestDeposit(page: Page, amount: string) {
+  await page.goto('/app/deposit')
+  await page.getByRole('textbox', { name: 'Amount' }).fill(amount)
+  await page.getByRole('combobox', { name: 'From' }).click()
+  await page.getByRole('option', { name: /^Everyday checking/ }).click()
+  await page.getByRole('button', { name: 'Deposit', exact: true }).click()
+  await expect(page).toHaveURL(/\/app\/transfers\/[\w-]+$/)
+  return page.url().split('/').pop() as string
+}
+
+/** A deposit that has arrived: asked for, and waited for on its page. */
+export async function depositAndWait(page: Page, amount: string) {
+  const id = await requestDeposit(page, amount)
+  await expect(statusOf(page)).toHaveText('Completed', BACKGROUND)
+  return id
+}
+
+/**
+ * A write the server refused for want of a fresh code: 403 with
+ * STEP_UP_REQUIRED, and not for any other reason.
+ */
+export async function expectStepUpRequired(response: APIResponse) {
+  expect(response.status()).toBe(403)
+  const problem = (await response.json()) as { code: string }
+  expect(problem.code).toBe('STEP_UP_REQUIRED')
+}
+
+/** The id of the newest transfer on the customer's first page. */
+async function newestTransfer(page: Page) {
+  const response = await page.request.get('/api/v1/transfers')
+  expect(response.status()).toBe(200)
+  const { transfers } = (await response.json()) as {
+    transfers: { id: string }[]
+  }
+  return transfers[0]?.id
+}
+
+/**
+ * Asks for a bank withdrawal to the first linked account, which needs
+ * a fresh code from the authenticator app. Ends on the transfer's own
+ * page and returns its id.
+ *
+ * First it shows that the code is the server's rule and not only the
+ * screen's: the same request sent straight to the API, with no code
+ * given, is refused and makes no transfer. The persona must hold no
+ * unspent grant for a withdrawal, which a fresh sign-in does not.
+ */
+export async function requestWithdrawal(
+  page: Page,
+  who: PersonaKey,
+  amount: string,
+  /** Called while the dialog asks for the code, before it is typed. */
+  whileAsked?: (dialog: Locator) => Promise<void>
+) {
+  const sources = await page.request.get('/api/v1/funding-sources')
+  const { fundingSources } = (await sources.json()) as {
+    fundingSources: { id: string; label: string }[]
+  }
+  const account = fundingSources.find(
+    (source) => source.label === 'Everyday checking'
+  )
+  expect(account, 'the linked account the screen offers').toBeDefined()
+  const newest = await newestTransfer(page)
+  await expectStepUpRequired(
+    await page.request.post('/api/v1/withdrawals', {
+      headers: { 'Idempotency-Key': randomUUID() },
+      data: { amount, fundingSourceId: account!.id },
+    })
+  )
+  expect(await newestTransfer(page)).toBe(newest)
+
+  await page.goto('/app/withdraw')
+  await page.getByRole('textbox', { name: 'Amount' }).fill(amount)
+  await page.getByRole('combobox', { name: 'To' }).click()
+  await page.getByRole('option', { name: /^Everyday checking/ }).click()
+  await page.getByRole('button', { name: 'Withdraw', exact: true }).click()
+
+  const dialog = page.getByRole('dialog', { name: 'Verify it is you' })
+  await expect(dialog.getByText('to send a withdrawal')).toBeVisible()
+  await whileAsked?.(dialog)
+  await dialog
+    .getByRole('textbox', { name: 'Authenticator code' })
+    .fill(await freshCode(who))
+  await expect(page).toHaveURL(/\/app\/transfers\/[\w-]+$/)
+  return page.url().split('/').pop() as string
+}
+
+/**
+ * Buys shares at the market price, and ends on the order's page.
+ * Returns the order's id.
+ */
+export async function buyAtMarket(page: Page, symbol: string, shares: string) {
+  await page.goto(`/app/trade/${symbol}`)
+  await page.getByRole('textbox', { name: 'Shares' }).fill(shares)
+  await page.getByRole('button', { name: `Buy ${symbol}` }).click()
+  await expect(page).toHaveURL(/\/app\/orders\/[\w-]+$/)
+  return page.url().split('/').pop() as string
+}
+
+/**
+ * Converts dollars to ACUSD, and ends with the conversion on the page.
+ * Returns the conversion's id.
+ */
+export async function convertToAcusd(page: Page, amount: string) {
+  await page.goto('/app/convert')
+  await page.getByRole('textbox', { name: 'Amount' }).fill(amount)
+  // The form says what it gives before anything is sent
+  await expect(page.getByText(`${amount} ACUSD`)).toBeVisible()
+  await page.getByRole('button', { name: 'Convert to ACUSD' }).click()
+  await expect(page).toHaveURL(/[?&]conversion=[\w-]+/)
+  return new URL(page.url()).searchParams.get('conversion') as string
+}
+
+async function choose(page: Page, question: string, answer: string) {
+  await page.getByRole('combobox', { name: question }).click()
+  await page.getByRole('option', { name: answer, exact: true }).click()
+}
+
+/**
+ * Onboarding as far as a person: the answers sent, and the identity
+ * check finished with "Send to a reviewer". Ends once the customer's
+ * page says a reviewer has the application.
+ */
+export async function sendOnboardingToReviewer(page: Page) {
+  await page.goto('/app/onboarding')
+  await expect(page.getByText('Not started').first()).toBeVisible()
+  await choose(page, 'Country you live in', 'Portugal')
+  await choose(page, 'Employment status', 'Employed')
+  await choose(page, 'Where your money comes from', 'Salary')
+  await page
+    .getByRole('radiogroup', { name: /senior public office/ })
+    .getByRole('radio', { name: 'No' })
+    .check()
+  await page.getByRole('button', { name: 'Send for checking' }).click()
+  // The identity check opens in background work the send kicked off
+  const finish = page.getByRole('link', { name: 'Finish the identity check' })
+  await expect(finish).toBeVisible(BACKGROUND)
+
+  await finish.click()
+  await expect(
+    page.getByText('Sandbox: this is not a real check')
+  ).toBeVisible()
+  await page.getByRole('radio', { name: /^Send to a reviewer/ }).check()
+  await page.getByRole('button', { name: 'Finish the check' }).click()
+  await expect(page).toHaveURL(/\/app\/onboarding$/)
+  await expect(
+    page.getByRole('heading', {
+      name: 'A reviewer is looking at your application',
+    })
+  ).toBeVisible(BACKGROUND)
+}
+
+/**
+ * Every status the record pages of this window display, in order, from
+ * now on and across page loads. A status shown for a moment and then
+ * replaced would pass a look at the end, so the page reports each one.
+ */
+export async function recordStatuses(page: Page): Promise<string[]> {
+  const shown: string[] = []
+  await page.exposeFunction('reportStatus', (text: string) => {
+    shown.push(text)
+  })
+  await page.addInitScript(() => {
+    const report = (window as unknown as Record<string, (text: string) => void>)
+      .reportStatus
+    let last = ''
+    new MutationObserver(() => {
+      const pill = document.querySelector('main span[data-status]')
+      const text = pill?.textContent ?? ''
+      if (text && text !== last) report(text)
+      last = text
+    }).observe(document, {
+      subtree: true,
+      childList: true,
+      characterData: true,
+    })
+  })
+  return shown
+}
+
+/** A transfer as the customer's API answers it. */
+export async function transferOf(page: Page, id: string) {
+  const response = await page.request.get(`/api/v1/transfers/${id}`)
+  expect(response.status()).toBe(200)
+  const { transfer } = (await response.json()) as {
+    transfer: { state: string; final: boolean }
+  }
+  return transfer
+}
