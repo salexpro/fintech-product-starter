@@ -5,14 +5,14 @@ import { and, eq } from 'drizzle-orm'
 import { DEMO_LIMIT_CODES } from '~domain/demo/limits'
 import {
   DEMO_PERSON_FIXED_COPY,
-  DEMO_WORLD_GRACE_MS,
   isDemoPersonaId,
 } from '~domain/demo/person-fixed'
 import type { Executor } from '~server/db/client'
 import { customers, userRoles, withdrawalDestinations } from '~server/db/schema'
 import { ApiProblem } from '~server/http/problem'
 
-import { demoMeta } from './meta'
+import { PERSONA_ADDRESSES } from '~server/db/seed'
+
 import { WORLD_CUSTOMERS } from './world/cast'
 
 /**
@@ -33,20 +33,21 @@ const refuse = (detail: string) =>
   })
 
 /**
- * Whether an address of a persona came with the demo world: made by
- * the seed or the last reset, which write their time to demo_meta once
- * the world is in place.
+ * Whether an address of a persona is one the demo world gives them:
+ * one of PERSONA_ADDRESSES, by its name and its address. A visitor
+ * cannot add one like it in the demo, where a name is a choice from a
+ * list that holds neither of theirs.
  */
 async function cameWithTheWorld(
   db: Executor,
   userId: string,
   destinationId: string
 ): Promise<boolean> {
-  const meta = await demoMeta(db)
-  if (!meta) return false
-  const builtAt = meta.resetAt ?? meta.seededAt
   const [destination] = await db
-    .select({ createdAt: withdrawalDestinations.createdAt })
+    .select({
+      label: withdrawalDestinations.label,
+      address: withdrawalDestinations.address,
+    })
     .from(withdrawalDestinations)
     .innerJoin(customers, eq(customers.id, withdrawalDestinations.customerId))
     .where(
@@ -57,7 +58,11 @@ async function cameWithTheWorld(
     )
   return (
     destination !== undefined &&
-    destination.createdAt.getTime() <= builtAt.getTime() + DEMO_WORLD_GRACE_MS
+    PERSONA_ADDRESSES.some(
+      (world) =>
+        world.label === destination.label &&
+        world.address.toLowerCase() === destination.address.toLowerCase()
+    )
   )
 }
 

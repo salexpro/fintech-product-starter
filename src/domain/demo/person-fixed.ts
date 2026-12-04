@@ -31,10 +31,3 @@ export const DEMO_PERSON_FIXED_COPY = {
   onboarding:
     'The demo people are shared by every visitor, so their identity checks stay as they are. To go through onboarding, start as a new customer.',
 } as const
-
-/**
- * How long after the demo world is built a persona's address still
- * counts as part of it. The seed and the reset make the world, then
- * write the time; a few minutes covers the time a reset takes.
- */
-export const DEMO_WORLD_GRACE_MS = 5 * 60 * 1000

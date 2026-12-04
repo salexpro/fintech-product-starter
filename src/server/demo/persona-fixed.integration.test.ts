@@ -164,7 +164,7 @@ describe("a persona's sign-in", () => {
 describe('the addresses the demo world gives a persona', () => {
   let memory: MemoryAuth
   let customerId: string
-  // The demo world was built at this moment, and marked just after
+  // The demo world was built at this moment
   const worldTime = new Date(Date.UTC(2026, 11, 1, 4, 0, 0))
   const later = new Date(Date.UTC(2026, 11, 1, 9, 0, 0))
   let watchedWallet: string
@@ -182,7 +182,7 @@ describe('the addresses the demo world gives a persona', () => {
       })
     )
     watchedWallet = seeded.id
-    // The demo database's record, as the seed writes it once the world
+    // The demo database's record, as a reset writes it once the world
     // is in place
     await t.db
       .insert(demoMetaTable)
@@ -238,6 +238,23 @@ describe('the addresses the demo world gives a persona', () => {
     expect(problem.code).toBe(DEMO_LIMIT_CODES.person_fixed)
     expect(problem.detail).toMatch(/came with the demo/)
     expect(await onTheList(watchedWallet)).toBe(true)
+  })
+
+  it('leaves an address a visitor added right after a reset free to remove', async () => {
+    const added = await withTx(t.db, (tx) =>
+      addDestination(tx, {
+        customerId,
+        label: 'Savings wallet',
+        address: '0x600d0000000000000000000000000000000000c2',
+        actor: { type: 'user', id: jordan.id },
+        // A second after the world was built
+        now: new Date(worldTime.getTime() + 1000),
+        coolOffHours: 0,
+      })
+    )
+    const response = await remove(added.id)
+    expect(response.status).toBe(200)
+    expect(await onTheList(added.id)).toBe(false)
   })
 
   it('leaves an address a visitor added free to remove', async () => {
