@@ -5,7 +5,12 @@ import {
   hasSessionCookie,
   SESSION_COOKIE_NAMES,
 } from '~lib/auth/session-cookie'
-import { getBetterAuth, type BetterAuth } from '~server/auth/better-auth/auth'
+import {
+  betterAuthConfigFromEnv,
+  createBetterAuth,
+  type BetterAuth,
+  type BetterAuthConfig,
+} from '~server/auth/better-auth/auth'
 import { totpCode, totpStep } from '~server/auth/better-auth/totp'
 
 import { PERSONA_PASSWORD, personaTotpSecret } from './credentials'
@@ -24,14 +29,33 @@ import { PERSONA_PASSWORD, personaTotpSecret } from './credentials'
  * this is the one place outside src/server/auth that calls it. The
  * password and the secrets come from credentials.ts and never leave
  * the server: what goes back to the browser is the session cookie.
+ *
+ * It runs on an instance of its own, the same in every way but one: it
+ * does not copy the cookies of its steps into Next.js's cookie store.
+ * The first step sets a cookie for the second, and ending a session
+ * expires one. Copied, those would reach the visitor even when signing
+ * in is refused, and end the session they had. Here the route sends
+ * the one cookie it means to, the new session's, and a refusal sends
+ * none.
  */
 
-// The instance the demo signs in through. A test points it at its own
-// with setDemoAuth, and puts it back with undefined. The app never does.
+/** The demo's instance, from a configuration like the app's. */
+export function createDemoBetterAuth(config: BetterAuthConfig): BetterAuth {
+  return createBetterAuth({ ...config, frameworkCookies: false })
+}
+
+const store = globalThis as typeof globalThis & {
+  __acmeDemoAuth?: BetterAuth
+}
+
+// A test points the demo at an instance of its own with setDemoAuth,
+// and puts it back with undefined. The app never does.
 let replaced: BetterAuth | undefined
 
 export function demoAuth(): BetterAuth {
-  return replaced ?? getBetterAuth()
+  if (replaced) return replaced
+  store.__acmeDemoAuth ??= createDemoBetterAuth(betterAuthConfigFromEnv())
+  return store.__acmeDemoAuth
 }
 
 /** For tests only. */
@@ -83,7 +107,14 @@ function sessionCookieOf(response: Headers): string {
 export class SignInRefusedError extends Error {
   override name = 'SignInRefusedError'
 
-  constructor(public readonly reason: string) {
+  constructor(
+    public readonly reason: string,
+    /**
+     * `busy` when Better Auth answered 429: too many tries, or a second
+     * factor locked for a while. Signing in works again after a wait.
+     */
+    public readonly kind: 'refused' | 'busy' = 'refused'
+  ) {
     super(`Signing in was refused: ${reason}`)
   }
 }
@@ -100,7 +131,10 @@ async function step<T>(name: string, run: () => Promise<T>): Promise<T> {
   } catch (error) {
     const status = (error as { statusCode?: unknown } | null)?.statusCode
     if (typeof status === 'number' && status >= 400 && status < 500) {
-      throw new SignInRefusedError(`${name} answered ${status}`)
+      throw new SignInRefusedError(
+        `${name} answered ${status}`,
+        status === 429 ? 'busy' : 'refused'
+      )
     }
     throw error
   }
@@ -181,7 +215,8 @@ export function signInAsPersona(
 /**
  * Ends the session a request carries, if it carries one, through Better
  * Auth's sign-out. Signing in as someone else replaces the session, and
- * the old one must not stay alive behind it.
+ * the old one must not stay alive behind it. Call it once the new
+ * session exists: a refusal leaves the visitor as they were.
  */
 export async function endSessionOf(
   auth: BetterAuth,

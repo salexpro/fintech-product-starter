@@ -28,7 +28,7 @@ import {
   rateLimitBuckets,
 } from '~server/db/schema'
 import { PERSONA_PASSWORD, personaTotpSecret } from '~server/demo/credentials'
-import { setDemoAuth } from '~server/demo/sign-in'
+import { createDemoBetterAuth, setDemoAuth } from '~server/demo/sign-in'
 import { visitorCapKeys } from '~server/demo/visitor'
 import { windowStart } from '~server/http/rate-limit'
 import { contracts } from '~server/http/contracts'
@@ -40,6 +40,7 @@ import {
   createTestAuth,
   createTestUser,
   currentTotp,
+  TEST_AUTH_SECRET,
   TEST_ORIGIN,
   type TestAuth,
 } from '~test/setup/test-auth'
@@ -60,11 +61,37 @@ import { POST as startDemoVisitor } from './visitors/route'
 const demo = vi.hoisted(() => ({ on: true }))
 vi.mock('~server/demo/mode', () => ({ demoMode: () => demo.on }))
 
+// The framework's cookie store, as a route sees it. The demo's routes
+// send their cookie on the response and never write here: what is
+// written here reaches the browser whatever the route answers.
+const frameworkCookies = vi.hoisted(() => ({ written: [] as string[] }))
+vi.mock('next/headers', () => ({
+  headers: async () => new Headers(),
+  cookies: async () => ({
+    get: () => undefined,
+    getAll: () => [],
+    has: () => false,
+    set: (name: string) => frameworkCookies.written.push(name),
+    delete: (name: string) => frameworkCookies.written.push(name),
+  }),
+}))
+
 type Handler = (request: Request, context: RouteContext) => Promise<Response>
 
 let t: TestDb
 let testAuth: TestAuth
 let clock = new Date()
+
+/** The demo's own instance, made as the app makes it, on a test database. */
+const demoInstanceFor = (db: TestDb) =>
+  createDemoBetterAuth({
+    db: db.db,
+    secret: TEST_AUTH_SECRET,
+    baseUrl: TEST_ORIGIN,
+    signUpEnabled: false,
+    rateLimit: false,
+    log: false,
+  })
 
 const runtime = (): Partial<RouteRuntime> => ({
   databaseConfigured: true,
@@ -78,7 +105,7 @@ beforeAll(async () => {
   t = await createTestDb()
   testAuth = createTestAuth(t)
   setRouteRuntime(runtime())
-  setDemoAuth(testAuth.auth)
+  setDemoAuth(demoInstanceFor(t))
   await seedPersonas(t.db, (db, input) =>
     provisionUser(testAuth.auth, db, input)
   )
@@ -92,6 +119,11 @@ afterAll(async () => {
 
 beforeEach(() => {
   demo.on = true
+  frameworkCookies.written = []
+})
+
+afterEach(() => {
+  expect(frameworkCookies.written).toEqual([])
 })
 
 let address = 0
@@ -383,7 +415,7 @@ describe('signing in as a persona', () => {
     const empty = await createTestDb()
     const emptyAuth = createTestAuth(empty)
     setRouteRuntime({ ...runtime(), db: empty.db, auth: emptyAuth.adapter })
-    setDemoAuth(emptyAuth.auth)
+    setDemoAuth(demoInstanceFor(empty))
     try {
       const response = await signIn('jordan')
       expect(response.status).toBe(503)
@@ -395,7 +427,7 @@ describe('signing in as a persona', () => {
       expect(response.headers.get('set-cookie')).toBeNull()
     } finally {
       setRouteRuntime(runtime())
-      setDemoAuth(testAuth.auth)
+      setDemoAuth(demoInstanceFor(t))
       await empty.close()
     }
   })
@@ -482,6 +514,48 @@ describe('signing in as a persona', () => {
       expect((await signIn('sam')).status).toBe(200)
     })
 
+    it('is held back for a few minutes when its second factor is locked for a while', async () => {
+      const jordan = byKey('jordan')
+      // As if the provider had locked Jordan's second factor
+      await t.db
+        .update(authTwoFactor)
+        .set({
+          failedVerificationCount: 10,
+          lockedUntil: new Date(Date.now() + 15 * 60_000),
+        })
+        .where(eq(authTwoFactor.userId, jordan.id))
+      try {
+        const before = cookieOf(await signIn('riley'))
+        const response = await signIn('jordan', { cookie: before })
+        expect(response.status).toBe(429)
+        await rawText(response)
+        const problem = await problemOf(response)
+        expect(problem.code).toBe('DEMO_PERSONA_BUSY')
+        expect(problem.detail).toBe(
+          'Signing in as Jordan Lee is paused. Try again in a few minutes, or pick someone else.'
+        )
+        expect(problem.detail).not.toMatch(/starts fresh/)
+        expect(response.headers.get('retry-after')).toBe('300')
+        expect(response.headers.get('set-cookie')).toBeNull()
+        expect(logged()).toEqual([
+          expect.objectContaining({
+            persona: 'jordan',
+            reason: 'the code answered 429',
+          }),
+        ])
+        expect(
+          (await testAuth.adapter.getSession(new Headers({ cookie: before })))
+            ?.user.id
+        ).toBe(byKey('riley').id)
+      } finally {
+        await t.db
+          .update(authTwoFactor)
+          .set({ failedVerificationCount: 0, lockedUntil: null })
+          .where(eq(authTwoFactor.userId, jordan.id))
+      }
+      expect((await signIn('jordan')).status).toBe(200)
+    })
+
     it('is refused when the provider turns the sign-in down, never with a 500', async () => {
       const jordan = byKey('jordan')
       // An authenticator the demo's secret no longer matches
@@ -493,7 +567,8 @@ describe('signing in as a persona', () => {
         totpSecret: 'another-secret-the-demo-does-not-know',
       })
       try {
-        const response = await signIn('jordan')
+        const before = cookieOf(await signIn('avery'))
+        const response = await signIn('jordan', { cookie: before })
         expect(response.status).toBe(409)
         await rawText(response)
         expect((await problemOf(response)).code).toBe(
@@ -506,6 +581,12 @@ describe('signing in as a persona', () => {
             reason: 'the code answered 401',
           }),
         ])
+        // Refused after the password step, and the visitor is still who
+        // they were: their session ends only once a new one exists
+        expect(
+          (await testAuth.adapter.getSession(new Headers({ cookie: before })))
+            ?.user.id
+        ).toBe(byKey('avery').id)
       } finally {
         await provisionUser(testAuth.auth, t.db, {
           id: jordan.id,

@@ -19,12 +19,13 @@ export const POST = demoOnly(
       address: clientAddress(request.headers),
       now,
     })
-    await endSessionOf(betterAuth, request.headers)
     const { sessionCookie } = await signInWithPassword(
       betterAuth,
       { email: visitor.email, password: visitor.password },
       request.headers
     )
+    // Once the new session exists, as for a persona
+    await endSessionOf(betterAuth, request.headers)
     return {
       status: 201,
       body: { name: visitor.name },

@@ -62,6 +62,12 @@ export const signInAsPersonaContract = defineContract({
     fromAnotherSite,
     notTheDemo,
     {
+      status: 429,
+      code: DEMO_ERROR_CODES.persona_busy,
+      description:
+        "The person's sign-in is paused for a few minutes. `Retry-After` says when to try again.",
+    },
+    {
       status: 409,
       code: DEMO_ERROR_CODES.persona_unavailable,
       description:

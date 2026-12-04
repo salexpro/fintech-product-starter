@@ -13,14 +13,16 @@ import { defineRoute } from '~server/http/define-route'
 import { ApiProblem } from '~server/http/problem'
 
 /**
- * The persona is not as the demo set them up, so signing in as them
- * would not work, or would not be them. Logged for whoever runs the
- * demo, and refused in plain words until the nightly reset.
+ * Signing in as the persona did not work. Logged for whoever runs the
+ * demo, and refused in plain words: for a few minutes when Better Auth
+ * is only holding the person back for a while, and until the nightly
+ * reset when the person is not as the demo set them up.
  */
 function unavailable(
   persona: Persona,
   reason: string,
-  requestId: string
+  requestId: string,
+  kind: 'refused' | 'busy' = 'refused'
 ): ApiProblem {
   console.error(
     JSON.stringify({
@@ -30,6 +32,14 @@ function unavailable(
       requestId,
     })
   )
+  if (kind === 'busy') {
+    return new ApiProblem({
+      status: 429,
+      code: DEMO_ERROR_CODES.persona_busy,
+      detail: `Signing in as ${persona.name} is paused. Try again in a few minutes, or pick someone else.`,
+      retryAfterSeconds: 300,
+    })
+  }
   return new ApiProblem({
     status: 409,
     code: DEMO_ERROR_CODES.persona_unavailable,
@@ -51,30 +61,31 @@ export const POST = demoOnly(
           retryAfterSeconds: 30,
         })
       }
-      // Checked before the visitor's own session ends, so a refusal
-      // leaves them where they were
       if (user.twoFactorEnabled !== persona.authenticator) {
         throw unavailable(persona, 'their second factor changed', requestId)
       }
 
+      // The new session first. The visitor's own ends only once it
+      // exists, so a refusal leaves them as they were.
       const betterAuth = demoAuth()
-      await endSessionOf(betterAuth, request.headers)
+      let sessionCookie: string
       try {
-        const { sessionCookie } = await signInAsPersona(
+        ;({ sessionCookie } = await signInAsPersona(
           betterAuth,
           persona,
           request.headers
-        )
-        return {
-          status: 200,
-          body: { persona: persona.key, name: persona.name },
-          headers: { 'set-cookie': sessionCookie },
-        }
+        ))
       } catch (error) {
         if (error instanceof SignInRefusedError) {
-          throw unavailable(persona, error.reason, requestId)
+          throw unavailable(persona, error.reason, requestId, error.kind)
         }
         throw error
+      }
+      await endSessionOf(betterAuth, request.headers)
+      return {
+        status: 200,
+        body: { persona: persona.key, name: persona.name },
+        headers: { 'set-cookie': sessionCookie },
       }
     }
   )
