@@ -70,6 +70,21 @@ import { POST as startDemoVisitor } from './visitors/route'
 // database with the demo people seeded and real Better Auth sessions.
 
 const demo = vi.hoisted(() => ({ on: true }))
+
+/**
+ * Runs `work` with demo mode off for the moment, then puts it back. In
+ * demo mode the password form is not served over HTTP, so a test that
+ * needs a session made by the form makes it this way.
+ */
+async function withDemoOff<T>(work: () => Promise<T>): Promise<T> {
+  const was = demo.on
+  demo.on = false
+  try {
+    return await work()
+  } finally {
+    demo.on = was
+  }
+}
 vi.mock('~server/demo/mode', () => ({ demoMode: () => demo.on }))
 
 // The framework's cookie store, as a route sees it. The demo's routes
@@ -661,14 +676,13 @@ describe('signing in as a persona', () => {
     })
   })
 
-  it('limits the rate per address', async () => {
+  it('limits the rate per address to what a person needs: three a minute', async () => {
     const from = '192.0.2.44'
     const statuses: number[] = []
-    for (let i = 0; i < 11; i += 1) {
+    for (let i = 0; i < 4; i += 1) {
       statuses.push((await signIn('avery', { from })).status)
     }
-    expect(statuses.slice(0, 10).every((status) => status === 200)).toBe(true)
-    expect(statuses[10]).toBe(429)
+    expect(statuses).toEqual([200, 200, 200, 429])
     // Another address is not held back
     expect((await signIn('avery', { from: '192.0.2.45' })).status).toBe(200)
   })
@@ -765,12 +779,14 @@ describe('the demo authenticator', () => {
     const user = await createTestUser(testAuth, t, {
       totpSecret: personaTotpSecret(byKey('jordan')),
     })
-    const signedIn = await testAuth.auth.handler(
-      new Request(`${TEST_ORIGIN}/api/auth/sign-in/email`, {
-        method: 'POST',
-        headers: { origin: TEST_ORIGIN, 'content-type': 'application/json' },
-        body: JSON.stringify({ email: user.email, password: user.password }),
-      })
+    const signedIn = await withDemoOff(() =>
+      testAuth.auth.handler(
+        new Request(`${TEST_ORIGIN}/api/auth/sign-in/email`, {
+          method: 'POST',
+          headers: { origin: TEST_ORIGIN, 'content-type': 'application/json' },
+          body: JSON.stringify({ email: user.email, password: user.password }),
+        })
+      )
     )
     const verified = await testAuth.auth.handler(
       new Request(`${TEST_ORIGIN}/api/auth/two-factor/verify-totp`, {
@@ -1170,9 +1186,11 @@ describe("a new customer's own authenticator app", () => {
 
   it('is not there for a user who did not start as a new customer', async () => {
     const user = await createTestUser(testAuth, t)
-    const signedIn = await callAuth(testAuth, '/sign-in/email', {
-      body: { email: user.email, password: user.password },
-    })
+    const signedIn = await withDemoOff(() =>
+      callAuth(testAuth, '/sign-in/email', {
+        body: { email: user.email, password: user.password },
+      })
+    )
     const response = await startSetup(cookiesOf(signedIn))
     expect(response.status).toBe(404)
   })
@@ -1185,9 +1203,11 @@ describe("a new customer's own authenticator app", () => {
     const unmarked = await createTestDb()
     const unmarkedAuth = createTestAuth(unmarked)
     const user = await createTestUser(unmarkedAuth, unmarked)
-    const signedIn = await callAuth(unmarkedAuth, '/sign-in/email', {
-      body: { email: user.email, password: user.password },
-    })
+    const signedIn = await withDemoOff(() =>
+      callAuth(unmarkedAuth, '/sign-in/email', {
+        body: { email: user.email, password: user.password },
+      })
+    )
     setRouteRuntime({
       ...runtime(),
       db: unmarked.db,
@@ -1268,8 +1288,8 @@ describe("a step-up code, in a persona's shared sessions", () => {
   it('still works once for a user who is not a persona, in any of their sessions', async () => {
     const totpSecret = `demo-test-${crypto.randomUUID()}`
     const user = await createTestUser(testAuth, t, { totpSecret })
-    const one = await signInThroughTheForm(testAuth, user)
-    const two = await signInThroughTheForm(testAuth, user)
+    const one = await withDemoOff(() => signInThroughTheForm(testAuth, user))
+    const two = await withDemoOff(() => signInThroughTheForm(testAuth, user))
     clock = new Date(clock.getTime() + 30_000)
     const code = await currentTotp(totpSecret, clock)
     expect((await verifyWith(one, code)).status).toBe(200)
@@ -1284,8 +1304,8 @@ describe("a step-up code, in a persona's shared sessions", () => {
       password: PERSONA_PASSWORD,
       totpSecret: personaTotpSecret(riley),
     }
-    const one = await signInThroughTheForm(testAuth, user)
-    const two = await signInThroughTheForm(testAuth, user)
+    const one = await withDemoOff(() => signInThroughTheForm(testAuth, user))
+    const two = await withDemoOff(() => signInThroughTheForm(testAuth, user))
     clock = new Date(clock.getTime() + 30_000)
     const code = await currentTotp(user.totpSecret, clock)
     expect((await verifyWith(one, code)).status).toBe(200)

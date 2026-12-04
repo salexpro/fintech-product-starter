@@ -33,24 +33,12 @@ export const DEMO_ERROR_CODES = {
    */
   persona_busy: 'DEMO_PERSONA_BUSY',
   /**
-   * A demo person's email and password were typed into the sign-in
-   * form. The demo people are entered from the demo page only.
-   */
-  persona_sign_in_form: 'DEMO_PERSONA_SIGN_IN_FORM',
-  /**
    * An authenticator app could not be set up for this new customer:
    * one is set up already, or the customer started before the demo
    * could do it.
    */
   setup_unavailable: 'DEMO_AUTHENTICATOR_SETUP_UNAVAILABLE',
 } as const
-
-/**
- * Why the sign-in form refuses a demo person in demo mode, in the words
- * the form shows.
- */
-export const PERSONA_SIGN_IN_FORM_COPY =
-  'The demo people are signed in from the demo page, not with a password. Open /demo and pick someone.'
 
 /** "Visitor 4821": a name that is plainly made up, from a number. */
 export function visitorName(number: number): string {

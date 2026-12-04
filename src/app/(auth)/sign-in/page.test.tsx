@@ -21,18 +21,17 @@ const renderPage = async () =>
   render(await SignInPage({ searchParams: Promise.resolve({}) }))
 
 describe('the sign-in page', () => {
-  it('says in demo mode that the demo people are picked on the demo page', async () => {
+  it('shows no form in demo mode, only the way to the demo page', async () => {
     demo.on = true
     await renderPage()
     expect(
-      screen.getByText(/The demo people are signed in from/)
-    ).toHaveTextContent(
-      'This is the demo. The demo people are signed in from the demo page, not with a password here.'
-    )
-    expect(screen.getByRole('link', { name: 'the demo page' })).toHaveAttribute(
-      'href',
-      '/demo'
-    )
+      screen.getByText(/In the demo nobody signs in with a password/)
+    ).toBeVisible()
+    expect(
+      screen.getByRole('link', { name: 'Go to the demo page' })
+    ).toHaveAttribute('href', '/demo')
+    expect(screen.queryByRole('button', { name: 'Sign in' })).toBeNull()
+    expect(screen.queryByRole('textbox', { name: 'Email' })).toBeNull()
   })
 
   it('says nothing of the demo outside demo mode', async () => {

@@ -27,7 +27,6 @@ import {
   callAuth,
   createTestAuth,
   createTestUser,
-  currentTotp,
   signIn,
   type TestAuth,
 } from '~test/setup/test-auth'
@@ -83,19 +82,30 @@ describe("a persona's sign-in", () => {
     })
   })
 
-  const samSignedIn = () =>
-    signIn(testAuth, { email: 'sam.check@example.org', password })
+  /**
+   * Signs Sam in over HTTP. In demo mode the password form is not
+   * served (persona-sign-in.integration.test.ts), so the session is made
+   * with demo mode off, and used with it on.
+   */
+  const samSignedIn = async () => {
+    demo.on = false
+    try {
+      return await signIn(testAuth, {
+        email: 'sam.check@example.org',
+        password,
+      })
+    } finally {
+      demo.on = true
+    }
+  }
 
-  it('refuses to set up an authenticator for a persona, and says how to try it', async () => {
+  it('does not start enrolment for a persona over HTTP', async () => {
     const cookie = await samSignedIn()
     const response = await callAuth(testAuth, '/two-factor/enable', {
       cookie,
       body: { password },
     })
-    expect(response.status).toBe(403)
-    const body = await problemOf(response)
-    expect(body.code).toBe(DEMO_LIMIT_CODES.person_fixed)
-    expect(body.message).toMatch(/start as a new customer/)
+    expect(response.status).toBe(404)
   })
 
   it('refuses to confirm an enrolment for a persona', async () => {
@@ -105,17 +115,9 @@ describe("a persona's sign-in", () => {
       body: { code: '123456' },
     })
     expect(response.status).toBe(403)
-    expect((await problemOf(response)).code).toBe(DEMO_LIMIT_CODES.person_fixed)
-  })
-
-  it("still takes a persona's code at sign-in", async () => {
-    const cookie = await signIn(testAuth, {
-      email: 'jordan.check@example.org',
-      password,
-      totpSecret: jordanSecret,
-    })
-    expect(cookie).toContain('session_token')
-    expect(await currentTotp(jordanSecret)).toMatch(/^\d{6}$/)
+    const body = await problemOf(response)
+    expect(body.code).toBe(DEMO_LIMIT_CODES.person_fixed)
+    expect(body.message).toMatch(/start as a new customer/)
   })
 
   it('serves no way to turn the second factor off or change a password', async () => {
@@ -133,26 +135,9 @@ describe("a persona's sign-in", () => {
     }
   })
 
-  it('lets a visitor who started as a new customer set one up', async () => {
-    await createTestUser(testAuth, t, {
-      id: 'visitor_4821',
-      email: 'visitor.4821@example.org',
-      password,
-    })
-    const cookie = await signIn(testAuth, {
-      email: 'visitor.4821@example.org',
-      password,
-    })
-    const response = await callAuth(testAuth, '/two-factor/enable', {
-      cookie,
-      body: { password },
-    })
-    expect(response.status).toBe(200)
-  })
-
   it('lets a persona set one up with demo mode off', async () => {
-    demo.on = false
     const cookie = await samSignedIn()
+    demo.on = false
     const response = await callAuth(testAuth, '/two-factor/enable', {
       cookie,
       body: { password },

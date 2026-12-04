@@ -42,14 +42,14 @@ export const signInAsPersonaContract = defineContract({
   path: '/api/demo/sign-in',
   summary: 'Sign in as one of the demo people',
   description:
-    'Demo mode only. Signs the caller in as the person named, with a session like the one the sign-in form and the second factor give. A session the caller already has ends first. It takes the short name and nothing else: the credentials stay on the server.',
+    'Demo mode only. Signs the caller in as the person named, with a session like the one the sign-in form and the second factor give. The session the caller had ends once the new one exists. It takes the short name and nothing else: the credentials stay on the server. Three a minute from one address: a person picks someone once.',
   tag: 'Demo',
   auth: 'public',
   permission: null,
   stepUp: null,
   idempotent: false,
   resource: null,
-  rateLimit: { limit: 10, windowSeconds: 60 },
+  rateLimit: { limit: 3, windowSeconds: 60 },
   request: {
     body: z.strictObject({ persona: personaKey }),
   },

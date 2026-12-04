@@ -2,7 +2,6 @@ import { describe, expect, it } from 'vitest'
 
 import {
   DEMO_ERROR_CODES,
-  PERSONA_SIGN_IN_FORM_COPY,
   VISITORS_PER_ADDRESS_PER_DAY,
   VISITORS_PER_DAY,
   visitorEmail,
@@ -22,7 +21,6 @@ describe('the caps on new customers', () => {
       'DEMO_VISITORS_FULL',
       'DEMO_PERSONA_UNAVAILABLE',
       'DEMO_PERSONA_BUSY',
-      'DEMO_PERSONA_SIGN_IN_FORM',
       'DEMO_AUTHENTICATOR_SETUP_UNAVAILABLE',
     ])
   })
@@ -44,12 +42,5 @@ describe('a visitor', () => {
     for (const tag of ['short', 'UPPERCASE1', 'with space1', 'a@b.org.uk1']) {
       expect(() => visitorEmail(tag)).toThrow(RangeError)
     }
-  })
-})
-
-describe('the sign-in form in demo mode', () => {
-  it('sends a demo person to the demo page, in one plain sentence each', () => {
-    expect(PERSONA_SIGN_IN_FORM_COPY).toMatch(/Open \/demo/)
-    expect(PERSONA_SIGN_IN_FORM_COPY).not.toMatch(/[\u2013\u2014]/)
   })
 })

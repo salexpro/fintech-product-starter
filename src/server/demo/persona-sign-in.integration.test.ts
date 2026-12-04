@@ -19,6 +19,7 @@ import {
   createTestAuth,
   createTestUser,
   currentTotp,
+  signIn,
   TEST_AUTH_SECRET,
   TEST_ORIGIN,
   type TestAuth,
@@ -27,9 +28,12 @@ import { createTestDb, type TestDb } from '~test/setup/test-db'
 
 import { PERSONA_PASSWORD, personaTotpSecret } from './credentials'
 
-// In demo mode the demo people are entered from the demo page only.
-// Their password is public, so the sign-in form refuses them, and their
-// second factor never locks: a lock would keep every visitor out.
+// In demo mode nobody signs in with a password over HTTP: the demo
+// people are entered from the demo page, which signs them in through
+// the server API, and a visitor never sees theirs. The password form's
+// endpoint, and the start of enrolment, are not served there. A
+// persona's second factor never locks: a lock would keep every visitor
+// out.
 
 const demo = vi.hoisted(() => ({ on: true }))
 vi.mock('~server/demo/mode', () => ({ demoMode: () => demo.on }))
@@ -56,34 +60,34 @@ const jordan = PERSONAS.find((persona) => persona.key === 'jordan')!
 const signInOverHttp = (email: string, password = PERSONA_PASSWORD) =>
   callAuth(testAuth, '/sign-in/email', { body: { email, password } })
 
-describe('the sign-in form in demo mode', () => {
+describe('signing in with a password in demo mode', () => {
   it.each(PERSONAS.map((persona) => [persona.key, persona.email]))(
-    'refuses %s, and points to the demo page',
+    'is not served for %s, and sets no cookie',
     async (_, email) => {
       const response = await signInOverHttp(email)
-      expect(response.status).toBe(403)
-      expect(await response.json()).toMatchObject({
-        code: 'DEMO_PERSONA_SIGN_IN_FORM',
-        message:
-          'The demo people are signed in from the demo page, not with a password. Open /demo and pick someone.',
-      })
+      expect(response.status).toBe(404)
       expect(response.headers.getSetCookie()).toEqual([])
     }
   )
 
-  it('refuses the address however it is typed', async () => {
-    for (const email of [
-      ' JORDAN.LEE@example.org ',
-      'Jordan.Lee@Example.Org',
-    ]) {
-      expect((await signInOverHttp(email)).status).toBe(403)
-    }
+  it('is not served for anyone else either', async () => {
+    demo.on = false
+    const user = await createTestUser(testAuth, t)
+    demo.on = true
+    const response = await signInOverHttp(user.email, user.password)
+    expect(response.status).toBe(404)
   })
 
-  it('lets anyone else sign in as before', async () => {
+  it('does not start an enrolment over HTTP', async () => {
+    demo.on = false
     const user = await createTestUser(testAuth, t)
-    const response = await signInOverHttp(user.email, user.password)
-    expect(response.status).toBe(200)
+    const cookie = await signIn(testAuth, user)
+    demo.on = true
+    const response = await callAuth(testAuth, '/two-factor/enable', {
+      cookie,
+      body: { password: user.password },
+    })
+    expect(response.status).toBe(404)
   })
 
   it('lets the demo page sign a persona in through the server API', async () => {

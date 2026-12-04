@@ -61,9 +61,15 @@ test.describe('smoke', { tag: SMOKE_TAG }, () => {
 
   test('the sign-in page answers', async ({ page, request }) => {
     const { database } = await read<Health>(request, '/api/health')
+    const { demo } = await read<Version>(request, '/api/version')
     const response = await page.goto('/sign-in')
     expect(response?.status()).toBe(200)
-    if (database === 'ok') {
+    if (demo) {
+      // Nobody in the demo signs in with a password
+      await expect(
+        page.getByRole('link', { name: 'Go to the demo page' })
+      ).toBeVisible()
+    } else if (database === 'ok') {
       await expect(page.getByRole('textbox', { name: 'Email' })).toBeVisible()
       await expect(
         page.getByRole('textbox', { name: 'Password' })

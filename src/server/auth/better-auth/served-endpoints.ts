@@ -12,11 +12,6 @@ import {
   DEMO_PERSON_FIXED_COPY,
   isDemoPersonaId,
 } from '~domain/demo/person-fixed'
-import { PERSONAS } from '~domain/demo/personas'
-import {
-  DEMO_ERROR_CODES,
-  PERSONA_SIGN_IN_FORM_COPY,
-} from '~domain/demo/visitors'
 import { API_ERROR_CODES } from '~lib/api/problem'
 import { demoMode } from '~server/demo/mode'
 import { problemResponse } from '~server/http/problem'
@@ -54,8 +49,22 @@ export const SERVED_ENDPOINTS: readonly string[] = [
 /** Served only while sign-up is turned on. */
 export const SIGN_UP_ENDPOINT = 'POST /sign-up/email'
 
+/**
+ * Not served over HTTP in demo mode. Nobody in the demo signs in with a
+ * password: the demo people are entered from the demo page, which
+ * signs them in through the server API, and a visitor who started as a
+ * new customer never saw theirs. Served, the password form would let
+ * anyone spend the hosting allowance one password hash at a time, and
+ * reach a demo person's second factor with their public password. A
+ * new customer starts an authenticator app through the demo's own
+ * route, which calls Better Auth on the server.
+ */
+export const DEMO_CLOSED_ENDPOINTS: readonly string[] = [
+  'POST /sign-in/email',
+  'POST /two-factor/enable',
+]
+
 const VERIFY_TOTP_PATH = '/two-factor/verify-totp'
-const SIGN_IN_PATH = '/sign-in/email'
 const ENABLE_PATH = '/two-factor/enable'
 
 export const SECOND_FACTOR_ALREADY_SET_UP = 'SECOND_FACTOR_ALREADY_SET_UP'
@@ -89,7 +98,13 @@ export function servedEndpoints(options: {
       const path = pathname.startsWith(options.basePath)
         ? pathname.slice(options.basePath.length)
         : pathname
-      if (served.has(`${request.method} ${path}`)) return
+      const endpoint = `${request.method} ${path}`
+      if (
+        served.has(endpoint) &&
+        !(demoMode() && DEMO_CLOSED_ENDPOINTS.includes(endpoint))
+      ) {
+        return
+      }
 
       return {
         response: problemResponse({
@@ -102,28 +117,6 @@ export function servedEndpoints(options: {
 
     hooks: {
       before: [
-        {
-          // In the demo a person is entered from the demo page only,
-          // which signs in through the server API with no request. A
-          // demo person's public password typed into the form would be
-          // a way to their second factor, and wrong codes there a way
-          // to keep every visitor out of them.
-          matcher: (context) => context.path === SIGN_IN_PATH,
-          handler: createAuthMiddleware(async (context) => {
-            if (!demoMode() || !context.request) return
-            const email = String(
-              (context.body as { email?: unknown } | undefined)?.email ?? ''
-            )
-              .trim()
-              .toLowerCase()
-            if (PERSONAS.some((persona) => persona.email === email)) {
-              throw new APIError('FORBIDDEN', {
-                code: DEMO_ERROR_CODES.persona_sign_in_form,
-                message: PERSONA_SIGN_IN_FORM_COPY,
-              })
-            }
-          }),
-        },
         {
           // A demo person is shared by every visitor. One who set up an
           // authenticator would lock the others out of that person

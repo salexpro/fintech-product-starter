@@ -9,7 +9,6 @@ import {
 import { randomUUID } from 'node:crypto'
 
 import { DEMO_BUDGET_COPY, DEMO_WRITE_BUDGET } from '~domain/demo/limits'
-import { PERSONA_SIGN_IN_FORM_COPY } from '~domain/demo/visitors'
 import { SIGNED_OUT_LINE } from '~components/demo/landing'
 import { totpCode, totpStep } from '~server/auth/better-auth/totp'
 import { PERSONA_PASSWORD } from '~server/demo/credentials'
@@ -134,24 +133,21 @@ test.describe('the demo', () => {
     await expect(page.getByText('On', { exact: true })).toBeVisible()
   })
 
-  test('refuses a demo person in the sign-in form, and points to /demo', async ({
+  test('has no password form: the sign-in page points to /demo, and its endpoint is not there', async ({
     browser,
   }) => {
     const page = await (await visitor(browser)).newPage()
     await page.goto('/sign-in')
-    await expect(
-      page.getByRole('link', { name: 'the demo page' })
-    ).toHaveAttribute('href', '/demo')
+    await expect(page.getByRole('textbox', { name: 'Email' })).toBeHidden()
+    await page.getByRole('link', { name: 'Go to the demo page' }).click()
+    await expect(page).toHaveURL(/\/demo$/)
 
-    await page
-      .getByRole('textbox', { name: 'Email' })
-      .fill(persona('jordan').email)
-    await page.getByRole('textbox', { name: 'Password' }).fill(PERSONA_PASSWORD)
-    await page.getByRole('button', { name: 'Sign in' }).click()
-
-    await expect(page.getByText(PERSONA_SIGN_IN_FORM_COPY)).toBeVisible()
-    await expect(page.getByRole('button', { name: 'Sign out' })).toBeHidden()
-    await expect(page).toHaveURL(/\/sign-in/)
+    // Not served at all, a demo person's public password included
+    const response = await page.request.post('/api/auth/sign-in/email', {
+      data: { email: persona('jordan').email, password: PERSONA_PASSWORD },
+    })
+    expect(response.status()).toBe(404)
+    expect(response.headers()['set-cookie']).toBeUndefined()
   })
 
   test('refuses an amount past a demo cap, under the field', async ({

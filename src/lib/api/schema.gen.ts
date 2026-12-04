@@ -1221,7 +1221,7 @@ export interface paths {
     put?: never
     /**
      * Sign in as one of the demo people
-     * @description Demo mode only. Signs the caller in as the person named, with a session like the one the sign-in form and the second factor give. A session the caller already has ends first. It takes the short name and nothing else: the credentials stay on the server.
+     * @description Demo mode only. Signs the caller in as the person named, with a session like the one the sign-in form and the second factor give. The session the caller had ends once the new one exists. It takes the short name and nothing else: the credentials stay on the server. Three a minute from one address: a person picks someone once.
      */
     post: operations['signInAsPersona']
     delete?: never
@@ -1562,7 +1562,6 @@ export interface components {
         | 'DEMO_VISITORS_FULL'
         | 'DEMO_PERSONA_UNAVAILABLE'
         | 'DEMO_PERSONA_BUSY'
-        | 'DEMO_PERSONA_SIGN_IN_FORM'
         | 'DEMO_AUTHENTICATOR_SETUP_UNAVAILABLE'
       /** @description What went wrong, for a person to read. */
       detail?: string
