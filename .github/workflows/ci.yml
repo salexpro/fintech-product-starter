@@ -152,6 +152,13 @@ jobs:
           restore-keys: |
             nextjs-demo-${{ runner.os }}-${{ hashFiles('pnpm-lock.yaml') }}-
       - run: pnpm install --frozen-lockfile
+      # Demo mode refuses the public development secret. This one is made
+      # for this build alone, hidden in the log, and never kept
+      - name: Make a throwaway AUTH_SECRET
+        run: |
+          secret="$(openssl rand -base64 32)"
+          echo "::add-mask::$secret"
+          echo "AUTH_SECRET=$secret" >> "$GITHUB_ENV"
       - name: Build the app in demo mode
         run: pnpm build
       - name: Check the build output in demo mode
