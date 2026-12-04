@@ -1,6 +1,6 @@
 import { count, eq, inArray, sql } from 'drizzle-orm'
 import { spawnSync } from 'node:child_process'
-import { mkdtempSync, rmSync } from 'node:fs'
+import { mkdtempSync, readFileSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
@@ -19,6 +19,7 @@ import { schemaTables } from './reset'
 
 const repo = fileURLToPath(new URL('../../..', import.meta.url))
 const TSX = join(repo, 'node_modules/tsx/dist/cli.mjs')
+const CAPTURE = join(repo, 'test/setup/capture-statements.mjs')
 
 let demo: TestDb
 let plain: TestDb
@@ -40,8 +41,15 @@ afterAll(async () => {
   await Promise.all([demo.close(), plain.close(), taken.close()])
 })
 
-/** Runs a script as its pnpm command does, in demo mode, on `db`. */
+let runs = 0
+
+/**
+ * Runs a script as its pnpm command does, in demo mode, on `db`, and
+ * returns with what it printed the text of every statement it sent.
+ */
 function run(script: string, db: TestDb, args: string[] = []) {
+  runs += 1
+  const statements = join(cwd, `statements-${runs}.jsonl`)
   const env: NodeJS.ProcessEnv = { ...process.env }
   for (const name of Object.keys(env)) {
     if (/^(DEMO_MODE|CRON_SECRET|AUTH_.*|.*_PROVIDER)$/.test(name)) {
@@ -67,19 +75,41 @@ function run(script: string, db: TestDb, args: string[] = []) {
         DATABASE_URL: db.url,
         CRON_SECRET: 'test-only-cron-secret-0001',
         AUTH_SECRET: 'test-only-demo-secret-demo-secret-0001',
+        NODE_OPTIONS: `--import=${CAPTURE}`,
+        CAPTURE_STATEMENTS_TO: statements,
       },
       encoding: 'utf8',
       timeout: 90_000,
     }
   )
-  return { status: result.status, output: `${result.stdout}${result.stderr}` }
+  let sent: string[] = []
+  try {
+    sent = readFileSync(statements, 'utf8')
+      .split('\n')
+      .filter(Boolean)
+      .map((line) => JSON.parse(line) as string)
+  } catch {
+    // It sent nothing
+  }
+  return {
+    status: result.status,
+    output: `${result.stdout}${result.stderr}`,
+    sent,
+  }
 }
 
+/** The statements that write, or that would, among those sent. */
+const writes = (sent: string[]) =>
+  sent.filter((text) =>
+    /^\s*(insert|update|delete|truncate|merge|alter|create|drop)\b|\b(insert\s+into|delete\s+from)\b/i.test(
+      text
+    )
+  )
+
 /**
- * What every table of the database holds, as one hash per table. The
- * scripts run in a process of their own, where their statements cannot
- * be watched: a refusal that wrote nothing leaves every hash as it was,
- * rows that were changed and written back included.
+ * What every table of the database holds, as one hash per table. With
+ * the statements a script sent, a refusal is shown to write nothing and
+ * to leave every row as it was.
  */
 async function contentsOf(db: TestDb): Promise<Record<string, string>> {
   const hashes: Record<string, string> = {}
@@ -134,11 +164,14 @@ describe('pnpm demo:seed', () => {
   it('refuses a marked database that now holds someone the demo did not make, and writes nothing', async () => {
     await demo.db.insert(customers).values({ userId: 'product_user_1' })
     const before = await contentsOf(demo)
-    const { status, output } = run('scripts/demo/seed.ts', demo)
+    const { status, output, sent } = run('scripts/demo/seed.ts', demo)
     expect(status).toBe(1)
     expect(output.trim()).toMatch(
       /^This database holds people the demo did not make, in customers/
     )
+    // It read whom the database holds, and wrote nothing
+    expect(sent.some((text) => /\bcustomers\b/.test(text))).toBe(true)
+    expect(writes(sent)).toEqual([])
     expect(await contentsOf(demo)).toEqual(before)
     await demo.db
       .delete(customers)
@@ -150,22 +183,25 @@ describe('pnpm demo:seed', () => {
     // is no auth_user row about them, only the customer
     await taken.db.insert(customers).values({ userId: 'user_hosted_customer' })
     const before = await contentsOf(taken)
-    const { status, output } = run('scripts/demo/seed.ts', taken)
+    const { status, output, sent } = run('scripts/demo/seed.ts', taken)
     expect(status).toBe(1)
     expect(output.trim()).toBe(
       "This database holds people who are not demo personas, in customers. Only a database with nobody but the demo personas can become the demo's, because the nightly reset empties it. Use a new, empty database for the demo."
     )
     expect(await demoMeta(taken.db)).toBeNull()
     expect(await personasIn(taken)).toBe(0)
+    expect(sent.some((text) => /\bcustomers\b/.test(text))).toBe(true)
+    expect(writes(sent)).toEqual([])
     expect(await contentsOf(taken)).toEqual(before)
   }, 120_000)
 })
 
 describe('pnpm db:seed', () => {
   it('does not run in demo mode, and writes nothing', async () => {
-    const { status, output } = run('scripts/db/seed.ts', plain)
+    const { status, output, sent } = run('scripts/db/seed.ts', plain)
     expect(status).toBe(1)
     expect(output).toMatch(/^pnpm db:seed does not run in demo mode\./)
+    expect(writes(sent)).toEqual([])
     expect(await personasIn(plain)).toBe(0)
     expect(await demoMeta(plain.db)).toBeNull()
   }, 120_000)
@@ -177,21 +213,24 @@ describe('pnpm persona:fund in demo mode', () => {
 
   it("funds a persona on the demo's own database", async () => {
     const before = await journals(demo)
-    const { status, output } = run('scripts/dev/persona-fund.ts', demo, [
+    const { status, output, sent } = run('scripts/dev/persona-fund.ts', demo, [
       'jordan',
       '10',
     ])
     expect(output).toMatch(/Jordan Lee has 10\.00 USD more, settled\./)
     expect(status).toBe(0)
+    // The statements are watched: the ones that fund are there
+    expect(writes(sent).length).toBeGreaterThan(0)
     expect(await journals(demo)).toBe(before + 2)
   }, 120_000)
 
   it('refuses a database that is not marked as the demo, and posts nothing', async () => {
-    const { status, output } = run('scripts/dev/persona-fund.ts', plain, [
+    const { status, output, sent } = run('scripts/dev/persona-fund.ts', plain, [
       'jordan',
       '10',
     ])
     expect(status).toBe(1)
+    expect(writes(sent)).toEqual([])
     expect(output.trim()).toMatch(
       /^In demo mode this runs only on the demo's database/
     )
@@ -202,11 +241,14 @@ describe('pnpm persona:fund in demo mode', () => {
     await demo.db.insert(customers).values({ userId: 'product_user_2' })
     try {
       const before = await journals(demo)
-      const { status, output } = run('scripts/dev/persona-fund.ts', demo, [
-        'jordan',
-        '10',
-      ])
+      const { status, output, sent } = run(
+        'scripts/dev/persona-fund.ts',
+        demo,
+        ['jordan', '10']
+      )
       expect(status).toBe(1)
+      expect(sent.some((text) => /\bcustomers\b/.test(text))).toBe(true)
+      expect(writes(sent)).toEqual([])
       expect(output.trim()).toMatch(
         /^This database holds people the demo did not make, in customers/
       )
