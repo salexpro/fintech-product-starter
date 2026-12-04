@@ -34,9 +34,9 @@ Better Auth uses it for two things:
   app again, and until then they cannot pass a second factor, at
   sign-in or for step-up.
 
-In the demo the second point does not matter: the personas'
-authenticator secrets are written again by `pnpm demo:seed` and by the
-nightly reset. With real people it matters a great deal, so a real
+In the demo the second point does not matter for long: the nightly
+reset empties the database and writes the personas' authenticator
+secrets again, with the new value. With real people it matters a great deal, so a real
 product rotates with versions (below).
 
 ### Steps, for the demo
@@ -45,11 +45,12 @@ product rotates with versions (below).
 2. Set `AUTH_SECRET` to it in the Vercel project, for Production.
 3. Redeploy.
 4. Write the personas' authenticator secrets again with the new value:
-   run `pnpm demo:seed` with the deployment's settings, the new
-   `AUTH_SECRET` among them (step 5 of [docs/deploy.md](../deploy.md)),
-   or wait for the nightly reset.
-5. If you keep a `.env.local` for scripts against the demo, change it
-   there too, or delete it.
+   in GitHub, run the nightly reset workflow by hand, with force, or
+   wait for the nightly run. Until then a persona with an authenticator
+   cannot pass a second factor.
+5. Keep no copy of the secret in a file. A script run by hand against
+   the demo takes it for one command, at a prompt
+   ([docs/deploy.md](../deploy.md), "When you need the scripts").
 
 ### Steps, with real people
 
@@ -82,13 +83,15 @@ before production.
 
 ### Where it lives
 
-- In the Vercel project, for Production. The app checks it on the
-  routes under `/api/cron`, and the platform's cron sends it by itself
-  to the daily route.
+- In the Vercel project, for Production, and for Preview where the
+  previews share the demo's database. The app checks it on the routes
+  under `/api/cron`, and the platform's cron sends it by itself to the
+  routes `vercel.json` schedules: the daily run and the nightly reset.
 - In the GitHub repository, as the secret `CRON_SECRET`. The tick
   workflow and the fallback of the nightly reset send it.
-- In any `.env.local` that someone keeps for `pnpm demo:seed`, which
-  asks for one in demo mode. Any value does there.
+
+Nothing else keeps it. A script run by hand in demo mode asks for one,
+and takes it for that one command.
 
 ### What a rotation does
 
@@ -99,8 +102,8 @@ minutes.
 
 ### Steps
 
-1. Make a new secret: `openssl rand -hex 32`. It must be 16 printable
-   characters or more, with no spaces.
+1. Make a new secret: `openssl rand -hex 32`. It must be 16 or more
+   printable characters, with no spaces: it travels in a header.
 2. Set `CRON_SECRET` in the Vercel project, for Production, and
    redeploy.
 3. As soon as the deployment is live, set the repository secret:
@@ -128,8 +131,7 @@ minutes.
 
 The password of the database role is part of both connection strings:
 `DATABASE_URL`, through the pooler, and `DATABASE_URL_UNPOOLED`,
-direct. Both are in the Vercel project, and may be in a `.env.local`
-for scripts.
+direct. Both are in the Vercel project, and nowhere else.
 
 ### What a rotation does
 
@@ -147,12 +149,13 @@ minute or two. A real product avoids the gap with a second role
    `DATABASE_URL` and `DATABASE_URL_UNPOOLED` in the Vercel project,
    for Production, and for Preview if previews use the same database.
 3. Redeploy.
-4. Change any `.env.local` that holds the old strings, or delete it.
 
 ### Steps, with no gap
 
-1. Make a second role with the same rights as the first, and the same
-   owner of the tables, so migrations still run.
+1. Make a second role that can log in, and make it a member of the role
+   that owns the tables (`GRANT <owner role> TO <new role>`). A role
+   with only the same rights could read and write, and could not run
+   the next migration on tables it does not own.
 2. Point `DATABASE_URL` and `DATABASE_URL_UNPOOLED` at the new role and
    redeploy.
 3. Once the old deployment has stopped serving, remove the old role,

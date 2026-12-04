@@ -27,8 +27,36 @@ describe('clientAddressKey', () => {
     expect(key({ 'x-forwarded-for': 'fe80::1%eth0' })).toBe('fe80:0:0:0::/64')
   })
 
-  it('reads an IPv4 address written as IPv6 as the IPv4 address', () => {
+  it('reads an IPv4 address written as IPv6 as the IPv4 address, in either form', () => {
     expect(key({ 'x-forwarded-for': '::ffff:203.0.113.7' })).toBe('203.0.113.7')
+    expect(key({ 'x-forwarded-for': '::ffff:cb00:7107' })).toBe('203.0.113.7')
+    expect(key({ 'x-forwarded-for': '::FFFF:CB00:7107' })).toBe('203.0.113.7')
+  })
+
+  it('counts an IPv4 tail as the two groups it is', () => {
+    // 64:ff9b::/96 carries an IPv4 address in its last 32 bits
+    expect(key({ 'x-forwarded-for': '64:ff9b::192.0.2.1' })).toBe(
+      '64:ff9b:0:0::/64'
+    )
+    expect(key({ 'x-forwarded-for': '2001:db8:1:2:3:4:192.0.2.1' })).toBe(
+      '2001:db8:1:2::/64'
+    )
+    expect(key({ 'x-forwarded-for': '2001:db8:1:2:3::192.0.2.1' })).toBe(
+      '2001:db8:1:2::/64'
+    )
+  })
+
+  it('takes the address out of an address with a port, and out of brackets', () => {
+    expect(key({ 'x-forwarded-for': '203.0.113.7:4711' })).toBe('203.0.113.7')
+    expect(key({ 'x-forwarded-for': '[2001:db8:aa:bb::1]' })).toBe(
+      '2001:db8:aa:bb::/64'
+    )
+    expect(key({ 'x-forwarded-for': '[2001:db8:aa:bb::1]:443' })).toBe(
+      '2001:db8:aa:bb::/64'
+    )
+    expect(key({ 'x-forwarded-for': '[::ffff:203.0.113.7]:80' })).toBe(
+      '203.0.113.7'
+    )
   })
 
   it('puts a request with no address, or something else, in one shared bucket', () => {
@@ -38,5 +66,10 @@ describe('clientAddressKey', () => {
       UNKNOWN_ADDRESS
     )
     expect(key({ 'x-forwarded-for': '203.0.113.300' })).toBe(UNKNOWN_ADDRESS)
+    expect(key({ 'x-forwarded-for': '203.0.113.7:port' })).toBe(UNKNOWN_ADDRESS)
+    expect(key({ 'x-forwarded-for': '[203.0.113.7' })).toBe(UNKNOWN_ADDRESS)
+    expect(key({ 'x-forwarded-for': '1:2:3:4:5:6:7:8:9' })).toBe(
+      UNKNOWN_ADDRESS
+    )
   })
 })

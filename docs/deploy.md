@@ -27,11 +27,12 @@ one: plans change.
 
 ## Which connection string for what
 
-| Who                          | Uses                              | Why                                                                                                                       |
-| ---------------------------- | --------------------------------- | ------------------------------------------------------------------------------------------------------------------------- |
-| The app                      | `DATABASE_URL`, the pooled string | Many short-lived instances. The pooler shares a few server connections among them.                                        |
-| Migrations, during the build | `DATABASE_URL_UNPOOLED`, direct   | The database's documentation lists schema migrations under "use a direct connection". The step also holds a session lock. |
-| `pnpm demo:seed`, by hand    | either                            | Short, and keeps nothing on the session. The direct string is the safer default for anything run by hand.                 |
+| Who                          | Uses                                                          | Why                                                                                                                       |
+| ---------------------------- | ------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------- |
+| The app                      | `DATABASE_URL`, the pooled string                             | Many short-lived instances. The pooler shares a few server connections among them.                                        |
+| Migrations, during the build | `DATABASE_URL_UNPOOLED`, direct                               | The database's documentation lists schema migrations under "use a direct connection". The step also holds a session lock. |
+| The nightly reset            | `DATABASE_URL`, the pooled string                             | It runs in the app, in one transaction, and keeps nothing on the session.                                                 |
+| A script run by hand         | `DATABASE_URL`, set to the direct string for that one command | The fallback path only (below). The direct string is the safer default for anything run by hand.                          |
 
 The app works through a pooler in transaction mode because it keeps
 nothing on a database session: its locks end with their transaction,
@@ -39,8 +40,9 @@ and it uses no `LISTEN`, no `SET` outside a transaction, no temporary
 table and no prepared statement by name. Two tests hold it to that.
 `src/server/db/session-state.test.ts` reads the source for each of
 those. `src/server/db/pooler.integration.test.ts` runs snapshot reads,
-the outbox and its drain, an idempotent write, a rate limit and a role
-change through a stand-in for such a pooler, one that hands every
+the outbox and its drain, an idempotent write, a rate limit, a role
+change, a sign-in with a second factor and a write behind step-up
+through a stand-in for such a pooler, one that hands every
 transaction to the next connection, and then asks each connection what
 it still holds. That is a stand-in, not the real pooler: the health
 check after a deploy is the check against the real one.
@@ -76,32 +78,42 @@ use yet.
 
 ## Set it up from nothing
 
+No script runs on a laptop, and no secret of the deployment is ever
+written to a file there. Every setting goes into the platform or the
+repository, and the first build and the first reset do the rest.
+
 ### 1. The database
 
 1. In the Vercel project, add a Postgres database from the marketplace
    and connect it to the project. Use a new, empty database: the demo
-   is emptied every night, and `pnpm demo:seed` refuses a database that
+   is emptied every night, and the first reset refuses a database that
    holds anyone who is not a demo persona.
 2. Check that the project now has `DATABASE_URL` (pooled) and
    `DATABASE_URL_UNPOOLED` (direct), for Production.
+3. Previews: wherever the demo's database can be reached, demo mode
+   has to be on, so set `DEMO_MODE=on` for Preview as well. Or give the
+   previews a database of their own. A preview with demo mode off and
+   the demo's database would run the product's flows, unguarded, on the
+   demo's data.
 
 ### 2. The settings of the app
 
-Set these in the Vercel project, for Production. A setting changes a
-deployment only when it is built again, so set them before the first
-deploy or redeploy after.
+Set these in the Vercel project, for Production, and for Preview where
+the previews share the database. A setting changes a deployment only
+when it is built again, so set them before the first deploy or
+redeploy after.
 
-| Setting                 | Value                                                                      | Needed         |
-| ----------------------- | -------------------------------------------------------------------------- | -------------- |
-| `DEMO_MODE`             | `on`. Read at build time too: the prerendered pages carry the banner       | yes            |
-| `DATABASE_URL`          | the pooled connection string                                               | yes            |
-| `DATABASE_URL_UNPOOLED` | the direct connection string                                               | for migrations |
-| `AUTH_SECRET`           | 32 characters or more, made with `openssl rand -base64 32`                 | yes            |
-| `CRON_SECRET`           | 16 printable characters or more, no spaces, such as `openssl rand -hex 32` | yes            |
-| `NEXT_PUBLIC_SITE_URL`  | the address people browse, such as `https://demo.example.org`              | yes            |
-| `MIGRATE_ON_DEPLOY`     | `on` to apply migrations while the production deployment builds            | recommended    |
-| `DATABASE_POOL_MAX`     | leave unset for 5                                                          | no             |
-| `ANALYTICS_ENABLED`     | `true` for Vercel Web Analytics on the marketing pages                     | no             |
+| Setting                 | Value                                                                                                      | Needed              |
+| ----------------------- | ---------------------------------------------------------------------------------------------------------- | ------------------- |
+| `DEMO_MODE`             | `on`. Read at build time too: the prerendered pages carry the banner                                       | yes                 |
+| `DATABASE_URL`          | the pooled connection string                                                                               | yes                 |
+| `DATABASE_URL_UNPOOLED` | the direct connection string                                                                               | for migrations      |
+| `AUTH_SECRET`           | 32 characters or more, made with `openssl rand -base64 32`. Demo mode refuses the public development value | yes                 |
+| `CRON_SECRET`           | 16 printable characters or more, with no spaces, such as `openssl rand -hex 32`                            | yes                 |
+| `NEXT_PUBLIC_SITE_URL`  | the address people browse, such as `https://demo.example.org`                                              | yes                 |
+| `MIGRATE_ON_DEPLOY`     | `on`, to apply migrations while the production deployment builds                                           | yes, for this setup |
+| `DATABASE_POOL_MAX`     | leave unset for 5                                                                                          | no                  |
+| `ANALYTICS_ENABLED`     | `true` for Vercel Web Analytics on the marketing pages                                                     | no                  |
 
 Leave every provider setting (`KYC_PROVIDER`, `SCREENING_PROVIDER`,
 `RAILS_PROVIDER`, `CUSTODY_PROVIDER`, `ISSUER_PROVIDER`,
@@ -110,8 +122,12 @@ Leave every provider setting (`KYC_PROVIDER`, `SCREENING_PROVIDER`,
 and in demo mode the app refuses to start on anything else
 ([docs/demo.md](demo.md)).
 
-The platform sends `CRON_SECRET` to the daily route by itself, as a
-bearer token, once the setting is on the project.
+Make the two secrets on your own machine and paste them straight into
+the setting. Keep no copy in a file.
+
+The platform sends `CRON_SECRET` by itself, as a bearer token, to the
+routes `vercel.json` schedules: the daily run and the nightly reset,
+`/api/cron/demo-reset`.
 
 ### 3. The settings of the repository
 
@@ -119,46 +135,32 @@ In the GitHub repository's settings:
 
 - a **variable** `SITE_URL`, the address of the deployment. Without it
   the scheduled workflows are skipped.
+- a **variable** `DEMO_MODE`, `on`. The fallback of the nightly reset
+  runs only where it says so.
 - a **secret** `CRON_SECRET`, the same value as the app's. The tick
   (`.github/workflows/tick.yml`) and the fallback of the nightly reset
-  send it.
+  (`.github/workflows/demo-reset.yml`) send it.
 
 ### 4. The first deploy
 
 Push to the production branch, or deploy from the dashboard.
 `vercel.json` builds with `pnpm build && pnpm deploy:migrate`. With
 `MIGRATE_ON_DEPLOY` on, the second step creates the tables through the
-direct connection. Without it, run the migrations once by hand, with
-`DATABASE_URL` set to the direct string for that one command:
+direct connection, then checks through `DATABASE_URL` that the app's
+database is the one it migrated.
 
-```bash
-pnpm db:migrate
-```
+### 5. The first reset
 
-### 5. The first `pnpm demo:seed`
+The reset route builds the demo world on a database that holds nobody,
+or only the personas, and is not yet marked as the demo's: the
+reference data, the five personas, their history, and the record that
+makes the database the demo's. Run it once, from GitHub:
 
-It writes the reference data, the five demo personas and the record
-that makes the database the demo's. Run it once, from a checkout, with
-these settings for that one command:
+1. In the repository's Actions, open the nightly reset workflow
+   (`demo-reset.yml`) and run it by hand, with force.
+2. It passes. Its log shows what the route answered.
 
-- `DEMO_MODE=on`
-- `DATABASE_URL`, the demo's direct connection string
-- `CRON_SECRET`, any value: the check that demo mode starts with asks
-  for one
-- `AUTH_SECRET`, **the same value as the deployment's**. The personas'
-  authenticator secrets are encrypted with it. A script run without it
-  falls back to the public development value, and every step-up on the
-  demo then fails.
-
-Export them in your shell for the command, or put them in a
-`.env.local`, which git ignores, and delete it afterwards. Then:
-
-```bash
-pnpm demo:seed
-```
-
-It refuses a database that already holds other people, and it is safe
-to run again on the demo database.
+The platform's own cron runs the same route every night after that.
 
 ### 6. Check that it worked
 
@@ -169,14 +171,36 @@ curl https://demo.example.org/api/version
 
 - `/api/health` answers `{"status":"ok","database":"ok"}`. A 503 with
   `SERVICE_UNAVAILABLE` means the app cannot reach the database:
-  check `DATABASE_URL`. `"database":"not_configured"` means it is not
-  set at all.
+  check `DATABASE_URL`.
 - `/api/version` answers the commit that was deployed and
   `"demo": true`.
 - Open `/demo`, continue as Jordan, and make a withdrawal: it asks for
   a code, and the demo's authenticator panel shows one that works.
 - In GitHub, run the Tick workflow by hand. It passes and prints the
   counts of the run.
+
+### When you need the scripts
+
+`pnpm db:migrate` and `pnpm demo:seed` are for a local database, and a
+fallback for the demo when the build or the reset route cannot do
+their part. Against the demo they need the deployment's own settings,
+so give them to the one command, typed at a prompt, never in
+`.env.local`: every script and `next dev` loads that file, and it would
+keep the deployment's secret and the owner's connection string on the
+laptop.
+
+```bash
+# Paste each at its prompt. Nothing is shown, and nothing is kept.
+read -rs DIRECT_URL && read -rs SECRET && read -rs CRON
+DEMO_MODE=on DATABASE_URL="$DIRECT_URL" AUTH_SECRET="$SECRET" \
+  CRON_SECRET="$CRON" pnpm demo:seed
+unset DIRECT_URL SECRET CRON
+```
+
+`AUTH_SECRET` has to be the deployment's: the personas' authenticator
+secrets are encrypted with it, and the scripts refuse a key that cannot
+read the ones already stored. `pnpm db:migrate` takes `DATABASE_URL`
+alone, the same way.
 
 ## Migrations on deploy
 
@@ -186,19 +210,25 @@ build. It applies pending migrations only when both hold:
 - `MIGRATE_ON_DEPLOY` is `on`. It is off unless set, and any value
   other than `on` or `off` fails the build.
 - `VERCEL_ENV` is `production`. A preview never migrates: it may share
-  the production database, and its code may never ship.
+  the production database, and its code may never ship. On a Vercel
+  build that does not name its environment, it fails rather than skip.
 
 Otherwise it says why it did nothing and passes. It uses
 `DATABASE_URL_UNPOOLED` when it is set, and `DATABASE_URL` otherwise,
 with a warning. On the direct connection it holds a lock for the whole
-run, so two builds that overlap take turns. It never seeds. A failed
-migration fails the build, and the deployment before it keeps serving.
+run, so two builds that overlap take turns. Then it reads, through
+`DATABASE_URL`, that the app's database has the newest migration, and
+fails the build when the two settings name two databases. It never
+seeds. A failed migration fails the build, says what the database said
+and its code, never a connection string, and the deployment before it
+keeps serving.
 
 **Every migration has to work with the code before it and the code
 after it.** The new schema is in place while the previous deployment
-still serves requests, for as long as the build takes and after it if
-the build fails. So a change that would break the old code is made in
-two steps, expand and then contract:
+still serves requests, for as long as the build takes, and after it if
+the build fails. An instant rollback to an earlier deployment changes
+the code and leaves the new schema in place too. So a change that would
+break the old code is made in two steps, expand and then contract:
 
 1. Expand: add the new column, table or index, nullable or with a
    default. Deploy code that writes both and reads the new one.
@@ -227,11 +257,14 @@ From Vercel's own pages, for the Hobby plan:
 
 ## What to change for a real product
 
-- **Turn demo mode off.** Remove `DEMO_MODE`. The banner, the `/demo`
-  page and its routes, the demo's caps and write budgets, the reset
-  and the demo scripts all stop. Do not run `pnpm demo:seed` or
-  `pnpm db:seed --personas` on a real database: the personas' password
-  and authenticator secrets are public.
+- **Turn demo mode off.** Remove `DEMO_MODE`, on the platform and in
+  the repository's variables. The banner, the `/demo` page and its
+  routes, the demo's caps and write budgets, the reset and the demo
+  scripts all stop. Remove the `/api/cron/demo-reset` entry from
+  `vercel.json` as well, so the platform does not call a route that is
+  not there. Do not run `pnpm demo:seed` or `pnpm db:seed --personas`
+  on a real database: the personas' password and authenticator secrets
+  are public.
 - **Real providers.** Set each provider setting to a real adapter
   ([docs/providers](providers/README.md)), with its own credentials.
 - **Sign-up.** Set `AUTH_SIGN_UP_ENABLED` to `true` if people create
@@ -247,3 +280,7 @@ From Vercel's own pages, for the Hobby plan:
   `AUTH_SECRET` with versions, so their authenticators keep working.
 - **Backups and restores** of the database, which a demo that resets
   every night does not need.
+- **No proxy in front without a plan for addresses.** With a CDN or
+  another proxy in front of the platform, the platform takes the proxy
+  for the client, and every limit per address counts the proxy's few
+  addresses for everyone behind it.
