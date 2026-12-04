@@ -9516,7 +9516,7 @@ export interface operations {
        *
        *     `DEMO_USER_RATE_LIMITED`: Demo mode only: everyone signed in as this person together has used the write budget of its window. `Retry-After` says when to try again.
        *
-       *     `DEMO_SWITCH_ONCE_AN_HOUR`: Demo mode only: anyone turned this switch on less than an hour ago. `Retry-After` says when it can be again.
+       *     `DEMO_SWITCH_ONCE_AN_HOUR`: Demo mode only: anyone turned a switch on less than an hour ago. `Retry-After` says when one can be again.
        */
       429: {
         headers: {

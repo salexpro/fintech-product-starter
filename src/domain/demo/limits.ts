@@ -234,19 +234,20 @@ export const DEMO_SWITCH_LIFETIME_MS = 10 * 60 * 1000
 export const DEMO_SWITCH_NOTE = 'DEMO_TIME_LIMIT'
 
 /**
- * How often one switch may be turned on in the demo, by anyone: once in
- * this long, counted from the moment it was turned on. With its
- * lifetime, a switch is on at most DEMO_SWITCH_LIFETIME_MS in any hour,
- * however many visitors try.
+ * How often a switch may be turned on in the demo, any switch, by
+ * anyone: once in this long, counted from the moment one was turned on.
+ * With the lifetime of a switch, nothing is held back more than
+ * DEMO_SWITCH_LIFETIME_MS in any hour, however many visitors try, and
+ * whichever switches they use.
  */
 export const DEMO_SWITCH_TURN_ON_EVERY_MS = 60 * 60 * 1000
 
 /** What the outbox screen says about the switches in the demo. */
-export const DEMO_SWITCH_COPY = `In the demo, a switch turns itself back off after ${DEMO_SWITCH_LIFETIME_MS / 60_000} minutes, and can be turned on once an hour, so a visitor cannot stop the work for everyone.`
+export const DEMO_SWITCH_COPY = `In the demo, a switch turns itself back off after ${DEMO_SWITCH_LIFETIME_MS / 60_000} minutes, and one switch can be turned on each hour, so a visitor cannot stop the work for everyone.`
 
 /** What a visitor is told when the demo refuses to turn a switch on. */
 export const DEMO_SWITCH_REFUSAL_COPY = {
   alreadyOn: `This switch is on already. In the demo it turns itself back off ${DEMO_SWITCH_LIFETIME_MS / 60_000} minutes after it was turned on, and it cannot be turned on again while it is on.`,
   onceAnHour:
-    'In the demo, a switch can be turned on once an hour, by anyone, so that nobody can keep the work stopped for everyone. Try again later.',
+    'In the demo, one switch can be turned on each hour, by anyone, so that nobody can keep the work stopped for everyone. Try again later.',
 } as const

@@ -669,7 +669,7 @@ one of them.
 | Any persona        | sign out the other sessions                            | refused: they are other visitors                                                                         |
 | A customer persona | remove an address the demo world gave them             | refused: the tour needs "Watched wallet". Adding addresses and removing their own additions still works. |
 | A customer persona | save, send or answer the identity checks of onboarding | refused, and told to start as a new customer to go through it                                            |
-| An ops admin       | turn on the emergency stop, or pause a type of event   | allowed once an hour for each switch, and turned back off on its own (below)                             |
+| An ops admin       | turn on the emergency stop, or pause a type of event   | allowed for one switch each hour, all switches together, and turned back off on its own (below)          |
 
 An address counts as the world's by what it is: one of the two the
 world gives, by its name and its address (`PERSONA_ADDRESSES` in
@@ -708,11 +708,13 @@ so the work a switch holds back never waits on it past its ten minutes.
 
 And a switch cannot be kept on by turning it on again. In demo mode a
 switch that is on cannot be turned on, with `DEMO_SWITCH_ALREADY_ON`,
-and each switch can be turned on once an hour by anyone, with
-`DEMO_SWITCH_ONCE_AN_HOUR` and `Retry-After`, counted from the moment it
-was turned on (`DEMO_SWITCH_TURN_ON_EVERY_MS`). So the stop, and each
-pause, are on at most ten minutes in any hour. The outbox screen says
-so in one line.
+and one switch, any of them, can be turned on each hour, by anyone,
+with `DEMO_SWITCH_ONCE_AN_HOUR` and `Retry-After`, counted from the
+moment it was turned on (`DEMO_SWITCH_TURN_ON_EVERY_MS`). The allowance
+is one for all of them: counted per switch, the stop and then a type's
+own pause would hold that type back for twenty minutes. So nothing is
+held back more than ten minutes in any hour. The outbox screen says so
+in one line.
 
 ### The staff screens are public in the demo
 

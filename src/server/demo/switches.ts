@@ -16,20 +16,25 @@ import { setSwitch } from '~server/system/switches'
 
 import { demoMode } from './mode'
 
+/** The one allowance every switch shares, in the rate limit table. */
+export const DEMO_SWITCH_ON_KEY = 'demo:switch-on'
+
 /**
  * Refuses, in demo mode, a person turning a switch on when it is on
- * already, or when anyone turned it on less than an hour ago
+ * already, or when anyone turned any switch on less than an hour ago
  * (DEMO_SWITCH_TURN_ON_EVERY_MS). Without it one visitor as an ops
  * admin could keep the emergency stop on for good: turning it on again
  * moved the time its ten minutes count from, and once the demo turned
- * it off they could turn it straight back on. With it, a switch is on
- * at most DEMO_SWITCH_LIFETIME_MS in any hour.
+ * it off they could turn it straight back on. The allowance is one for
+ * every switch: counted per switch, the stop and then a type's own
+ * pause would hold that type for twenty minutes. With it, nothing is
+ * held back more than DEMO_SWITCH_LIFETIME_MS in any hour.
  *
  * setSwitchRequest calls it in its transaction, under the switch's own
  * lock and after its checks, so a request refused for another reason
- * claims nothing. The time a switch was turned on is kept in the rate
- * limit table, under `demo:switch-on:<key>`, which the nightly reset
- * keeps: a reset gives nobody a fresh turn.
+ * claims nothing. The time is kept in the rate limit table, under
+ * DEMO_SWITCH_ON_KEY, which the nightly reset keeps: a reset gives
+ * nobody a fresh turn.
  */
 export async function claimDemoSwitchTurnOn(
   tx: Tx,
@@ -43,7 +48,7 @@ export async function claimDemoSwitchTurnOn(
       detail: DEMO_SWITCH_REFUSAL_COPY.alreadyOn,
     })
   }
-  const key = `demo:switch-on:${input.key}`
+  const key = DEMO_SWITCH_ON_KEY
   const until = new Date(input.now.getTime() + DEMO_SWITCH_TURN_ON_EVERY_MS)
   // Claims the next hour, unless an earlier claim has not run out
   const claimed = await tx

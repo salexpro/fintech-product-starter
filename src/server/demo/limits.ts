@@ -258,7 +258,7 @@ export function demoProblemsOf(
         status: 429,
         code: DEMO_LIMIT_CODES.switch_once_an_hour,
         description:
-          'Demo mode only: anyone turned this switch on less than an hour ago. `Retry-After` says when it can be again.',
+          'Demo mode only: anyone turned a switch on less than an hour ago. `Retry-After` says when one can be again.',
       }
     )
   }

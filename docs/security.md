@@ -157,9 +157,9 @@ known and not closed. To report a problem, see
   change on the world's made-up customers, and taking the customer role
   from anyone. Turning the second factor off and changing the password
   are not served in any mode. An emergency stop or a paused type of
-  event turns itself back off after ten minutes, as the system, and
-  each switch can be turned on once an hour, so it is on at most ten
-  minutes in any hour.
+  event turns itself back off after ten minutes, as the system, and one
+  switch, any of them, can be turned on each hour, so nothing is held
+  back more than ten minutes in any hour.
   [What makes a demo person cannot change](demo.md#what-makes-a-demo-person-cannot-change)
 - **A grant is reused or changed.** A trigger allows one change to a
   grant, its `consumed_at`, once. A single-use grant is spent in the

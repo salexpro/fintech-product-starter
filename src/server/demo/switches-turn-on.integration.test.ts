@@ -37,9 +37,11 @@ import { PUT as setOutboxSwitchRoute } from '../../app/api/ops/v1/switches/[key]
 
 // One visitor as an ops admin could keep the emergency stop on for
 // good: turn it on again before its ten minutes are up, or once the
-// demo had turned it off. In demo mode a switch that is on cannot be
-// turned on again, and each switch can be turned on once an hour,
-// whoever asks, so it is on at most ten minutes in any hour.
+// demo had turned it off, or hold a type of event back with the stop
+// and then with its own pause. In demo mode a switch that is on cannot
+// be turned on again, and one switch, any of them, can be turned on
+// once an hour, whoever asks, so nothing is held back more than ten
+// minutes in any hour.
 
 const demo = vi.hoisted(() => ({ on: true }))
 vi.mock('~server/demo/mode', () => ({ demoMode: () => demo.on }))
@@ -179,8 +181,11 @@ describe('turning a switch on in demo mode', () => {
     )
     expect(await isSwitchOn(t.db, OUTBOX_PAUSED_SWITCH)).toBe(false)
 
-    // Each switch counts on its own
-    expect((await set(admins[1], PAUSED_TYPE, true)).status).toBe(200)
+    // One allowance for every switch: a type's pause cannot follow the
+    // stop, or the two together would hold that type twice as long
+    const pause = await set(admins[1], PAUSED_TYPE, true)
+    expect(pause.status).toBe(429)
+    expect(pause.problem?.code).toBe(DEMO_LIMIT_CODES.switch_once_an_hour)
 
     // An hour after it was turned on, it can be again
     clock = new Date(clock.getTime() + DEMO_SWITCH_TURN_ON_EVERY_MS)
