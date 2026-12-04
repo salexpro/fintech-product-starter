@@ -1,5 +1,13 @@
 import { and, asc, count, eq, lt } from 'drizzle-orm'
-import { afterAll, afterEach, beforeAll, describe, expect, it } from 'vitest'
+import {
+  afterAll,
+  afterEach,
+  beforeAll,
+  describe,
+  expect,
+  it,
+  vi,
+} from 'vitest'
 
 import { ROLES, type Role } from '~domain/authz/roles'
 import {
@@ -68,6 +76,16 @@ import { GET as listOpsTransfers } from './route'
 // them, on a real database, with real sessions and real step-up. The
 // transfers are made by the flow's own code and moved with its own
 // moves, and background work runs against the mock bank.
+
+// Whether a route starts background work. The real kick does nothing
+// outside a request, so a call is what is seen.
+const kick = vi.hoisted(() => ({ calls: 0 }))
+vi.mock('~server/work/kick', () => ({
+  kickBackgroundWork: () => {
+    kick.calls += 1
+    return false
+  },
+}))
 
 type Handler = (request: Request, context: RouteContext) => Promise<Response>
 type OpsTransfer = components['schemas']['OpsTransfer']
@@ -714,6 +732,27 @@ describe('GET /api/ops/v1/transfers', () => {
 })
 
 describe('GET /api/ops/v1/transfers/{transferId}', () => {
+  it('keeps a transfer that moves by itself moving while staff look at it, and no other', async () => {
+    const reviewer = await person(['ops_reviewer'])
+    const customerId = (await createTestCustomer(t)).id
+
+    const moving = await newDeposit(customerId)
+    kick.calls = 0
+    expect((await detail(reviewer, moving.id)).status).toBe(200)
+    expect(kick.calls).toBe(1)
+
+    // Parked, it waits for a person: looking at it moves nothing
+    const parked = await withdrawalParkedAt('submitting')
+    kick.calls = 0
+    expect((await detail(reviewer, parked.id)).status).toBe(200)
+    expect(kick.calls).toBe(0)
+
+    // Nor does a look at a transfer that is not there
+    kick.calls = 0
+    expect((await detail(reviewer, crypto.randomUUID())).status).toBe(404)
+    expect(kick.calls).toBe(0)
+  })
+
   it('shows the facts, why it was parked, the moves, the journals, the events and the ways out', async () => {
     const admin = await person(['ops_admin'])
     const transfer = await withdrawalParkedAt('submitting')

@@ -1,6 +1,7 @@
 'use client'
 
 import type { StatusPillStatus } from '@acme/ui'
+import { isInFlightState } from '~domain/transfers/states'
 import { $api } from '~lib/api/client'
 import { readPolicy } from '~lib/api/query-policy'
 import type { components, paths } from '~lib/api/schema.gen'
@@ -27,6 +28,26 @@ export const transferQueryOptions = (transferId: string) =>
     { params: { path: { transferId } } },
     readPolicy('getOpsTransfer')
   )
+
+/**
+ * Whether background work still moves the transfer by itself, as the
+ * server reads it (isMovingByItself): under way, or settled by the bank
+ * inside its return window. Its page asks again while this holds, and
+ * each answer keeps the work moving. Held and parked wait for a person.
+ */
+export function movesByItself(
+  transfer: Pick<OpsTransfer, 'kind' | 'state' | 'nextAttemptAt'>
+): boolean {
+  if (transfer.state === 'settled') return transfer.nextAttemptAt !== null
+  return isInFlightState(transfer.kind, transfer.state)
+}
+
+/** When the transfer last moved: its newest step, or when it was made. */
+export function lastMoveOf(
+  transfer: Pick<OpsTransfer, 'createdAt' | 'timeline'>
+): string {
+  return transfer.timeline.at(-1)?.at ?? transfer.createdAt
+}
 
 /** One page of the list, with its cache key. */
 export const transferListQueryOptions = (query: TransferListQuery) =>

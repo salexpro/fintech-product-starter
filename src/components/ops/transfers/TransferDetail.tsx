@@ -23,13 +23,19 @@ import { AuditTrail } from '~components/ops/AuditTrail'
 import { transferReasonLabel } from '~domain/transfers/ops-gate'
 import { amountDisplayOf, formatTime } from '~components/ops/holds/holds-query'
 import { errorMessage, isApiError } from '~lib/api/errors'
-import { showsLoadError } from '~lib/api/polling'
+import {
+  pollInterval,
+  showsLoadError,
+  stopOnClientError,
+} from '~lib/api/polling'
 
 import { TransferActions } from './TransferActions'
 import { TransferEvents, TransferPostings } from './TransferRecords'
 import {
   CUSTOMER_STATUS_LABELS,
   KIND_LABELS,
+  lastMoveOf,
+  movesByItself,
   RAIL_LABELS,
   TRANSFER_STATE_PILLS,
   transferQueryOptions,
@@ -332,7 +338,20 @@ function TransferView({ transfer }: { transfer: OpsTransfer }) {
  * closed with its reason when the server would refuse it.
  */
 export function TransferDetail({ transferId }: { transferId: string }) {
-  const transfer = useQuery(transferQueryOptions(transferId))
+  // While it moves by itself the page asks again, as the customer's does,
+  // so a send that settles shows its postings without a reload
+  const transfer = useQuery({
+    ...transferQueryOptions(transferId),
+    refetchInterval: (query) => {
+      const data = query.state.data
+      if (!data || stopOnClientError(query.state.error)) return false
+      return pollInterval({
+        isFinal: !movesByItself(data),
+        lastChangedAt: lastMoveOf(data),
+        now: Date.now(),
+      })
+    },
+  })
   const missing = isApiError(transfer.error) && transfer.error.status === 404
 
   return (

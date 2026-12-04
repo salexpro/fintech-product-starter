@@ -297,6 +297,37 @@ async function failWith(note: string) {
   )
 }
 
+describe('TransferDetail: a transfer that moves by itself', () => {
+  it('asks again while it is under way, so its next postings show without a reload', async () => {
+    const submitted: OpsTransfer = {
+      ...parked,
+      state: 'submitted',
+      parkedFrom: null,
+      reason: null,
+      reasonLabel: null,
+      parkedAt: null,
+      park: null,
+      // It moved a moment ago, so the page asks every two seconds
+      timeline: [
+        {
+          id: 'step-1',
+          state: 'submitted',
+          at: new Date().toISOString(),
+          title: 'Sent to the bank',
+          tone: 'current',
+        },
+      ],
+    }
+    fetchMock.mockImplementation(async () => json(submitted))
+    renderDetail(submitted)
+    await waitFor(
+      () =>
+        expect(sent()).toContain(`GET /api/ops/v1/transfers/${TRANSFER_ID}`),
+      { timeout: 4_000 }
+    )
+  })
+})
+
 describe('TransferDetail: what it shows', () => {
   it('puts the actions right after the facts, and the records after them', () => {
     renderDetail(parked)
