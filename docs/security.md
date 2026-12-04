@@ -84,10 +84,28 @@ known and not closed. To report a problem, see
   [What a request goes through](api.md#what-a-request-goes-through)
 - **In the demo, anyone is anyone.** A visitor becomes a demo person
   with one click, on purpose. The route takes a person's key and never a
-  credential, gives a real session, is limited per address, and answers
-  404 outside demo mode. A visitor can also start as a new customer of
-  their own, within a cap per address and a cap per day.
+  credential, gives a real session of the visitor's own, is limited per
+  address, and answers 404 outside demo mode. A visitor can also start
+  as a new customer of their own, within a cap per address and a cap
+  per day, and only once the database is the demo's.
   [The demo page](demo.md#the-demo-page)
+- **A demo person's public password is typed into the form.** In demo
+  mode the sign-in form refuses a demo person with
+  `DEMO_PERSON_SIGN_IN_FORM` and points to `/demo`, so nobody reaches
+  their second factor with a password over HTTP. Better Auth's lockout
+  of a second factor after wrong codes is off in demo mode, for
+  everyone, since the library cannot exempt one user: the personas'
+  secrets are public, so the lock would protect nothing for them and
+  would let one visitor lock out every other. With demo mode off the
+  lockout is on.
+  [The sign-in form in demo mode](demo.md#the-sign-in-form-in-demo-mode),
+  [`served-endpoints.ts`](../src/server/auth/better-auth/served-endpoints.ts)
+- **A new customer's password is guessed.** Nobody types it. It is
+  worked out on the server from the visitor's id with the app's
+  `AUTH_SECRET`, stored only as Better Auth's hash, and never sent. The
+  server signs the visitor in with it, and gives it to Better Auth again
+  when the visitor sets up an authenticator app.
+  [Starting as a new customer](demo.md#starting-as-a-new-customer)
 
 ## Tampering
 
@@ -127,6 +145,15 @@ known and not closed. To report a problem, see
   declares its states and moves as a state machine and asks it before
   every move, and every move is a row in a log that refuses `UPDATE`
   and `DELETE`. [`state-machine.ts`](../src/domain/shared/state-machine.ts)
+- **A visitor changes a demo person for everyone.** Every visitor who
+  picks Jordan is the same Jordan. In demo mode the routes refuse, with
+  `DEMO_PERSON_FIXED`, a change to a persona's roles, setting up or
+  confirming an authenticator, signing out the other sessions, removing
+  an address the demo world gave them, and the identity checks of
+  onboarding. Turning the second factor off and changing the password
+  are not served in any mode. An emergency stop or a paused type of
+  event turns itself back off after ten minutes, as the system.
+  [What makes a demo person cannot change](demo.md#what-makes-a-demo-person-cannot-change)
 - **A grant is reused or changed.** A trigger allows one change to a
   grant, its `consumed_at`, once. A single-use grant is spent in the
   transaction of the write it unlocks, so of several requests that race
@@ -263,8 +290,12 @@ known and not closed. To report a problem, see
   `/api/openapi.json` have none, and `/api/csp-report`, which is outside
   `defineRoute`, takes a report of at most 16 KiB and has none either.
   In demo mode the amounts of deposits, withdrawals, orders and
-  conversions are capped, and a budget of writes per address and per
-  person signed in sits on top.
+  conversions are capped, and budgets of writes sit on top: 60 in ten
+  minutes per address, 40 per session, and 1,000 per person across
+  every visitor as a backstop. A route's own limit is counted per
+  session there too, and so is a demo person's used step-up code, so
+  one visitor, or a script, cannot spend what the others sharing a
+  persona have.
   [`rate-limit.ts`](../src/server/http/rate-limit.ts),
   [guard rails](demo.md#guard-rails)
 - **A large body.** A request body over 64 KiB is refused before it is
@@ -316,8 +347,9 @@ known and not closed. To report a problem, see
 - **A demo feature runs in a real deployment.** Demo mode is off unless
   `DEMO_MODE` is `on`. Off, every demo route answers 404 and the demo
   scripts refuse. On, the app refuses to start unless every provider is
-  the mock, sign-in is Better Auth with sign-up off, and the database
-  and the cron secret are set.
+  the mock, sign-in is Better Auth with sign-up off, the database and
+  the cron secret are set, and `AUTH_SECRET` is the deployment's own and
+  not the public development value.
   [When it refuses to start](demo.md#when-it-refuses-to-start)
 - **The demo people reach a real database.** They sign in with public
   credentials, so they must never exist where real accounts do.
@@ -328,9 +360,13 @@ known and not closed. To report a problem, see
   [`persona-fund.ts`](../scripts/dev/persona-fund.ts)
 - **The nightly reset empties the wrong database.** It runs only when
   demo mode is on and the database holds its `demo_meta` row, both
-  checked in its own transaction. The row is written by
-  `pnpm demo:seed`, which refuses a database that holds anyone but the
-  demo people. [The demo database](demo.md#the-demo-database)
+  checked in its own transaction. The row is written by the first build,
+  which a new deployment makes through the reset route, and which
+  `pnpm demo:seed` makes on a local database. Both refuse a database
+  that holds anyone but the demo people, and change nothing in it.
+  So a deployment is set up without a script or a production secret on
+  a laptop. [The demo database](demo.md#the-demo-database),
+  [the reset](demo.md#the-reset)
 
 ## Out of scope
 
@@ -374,6 +410,13 @@ Stated plainly, as they are today:
   a header the hosting platform's proxy writes. Behind a proxy that
   passes the client's own header through, a caller can choose the
   address and so the bucket its requests count in.
+- **A persistent visitor can still slow the demo for others.** As an
+  ops admin they can turn the emergency stop on again every ten
+  minutes, and a script spread over many addresses can spend a demo
+  person's backstop of writes or the 500 new customers of a day. Each
+  lasts only while someone keeps at it, and the nightly reset ends it.
+  The queues the demo world fills can also be worked empty by the
+  first visitors of a day, as they are meant to be worked.
 - **Every refused request still costs the database.** Rate limits are
   counted in Postgres, and nothing filters a flood before the app.
 - **Nothing pages a person.** A dead event, a `critical` audit row or a

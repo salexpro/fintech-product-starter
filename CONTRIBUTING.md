@@ -139,6 +139,7 @@ pnpm api:generate && pnpm api:check
 pnpm db:generate        # must write nothing
 pnpm build && pnpm check:build
 pnpm test:e2e
+pnpm test:e2e:demo      # when the change touches the demo
 ```
 
 Add `pnpm build-storybook` when you touch `packages/ui`. `pnpm check`

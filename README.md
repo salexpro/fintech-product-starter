@@ -9,19 +9,21 @@ simulated providers until you plug in real ones.
 **[fintech-starter.salex.pro/demo](https://fintech-starter.salex.pro/demo)**:
 pick a person and you are in the app as them, with one click. Money and
 market data are simulated, and the demo starts fresh every night,
-between 04:00 and 06:00 UTC.
+between 04:00 and 06:00 UTC. The people are entered from that page
+only: the sign-in form refuses them in the demo.
 
 | Person      | Role                   | What you find                                                                          |
 | ----------- | ---------------------- | -------------------------------------------------------------------------------------- |
 | Jordan Lee  | Customer, verified     | Dollars, ACUSD and shares to spend, with a history of deposits, orders and withdrawals |
-| Sam Patel   | Customer, not verified | A new account with no verified identity and no authenticator yet, ready for onboarding |
+| Sam Patel   | Customer, not verified | What a customer sees before onboarding, with no verified identity and no authenticator |
 | Riley Chen  | Ops reviewer           | An identity application and a held withdrawal, each waiting for a decision             |
 | Morgan Diaz | Ops admin              | The whole console: parked transfers, stuck work, a dead outbox event and user roles    |
 | Avery Kim   | Auditor                | Every queue, the ledger and the audit log, to read and never to change                 |
 
-You can also start as a new customer and go through onboarding. When
-something asks for an authenticator code, the demo shows the current
-one on the page. A real product asks your own authenticator app.
+You can also start as a new customer of your own, go through
+onboarding and set up an authenticator app. When something asks a demo
+person for a code, the dialog offers the one their authenticator shows
+now. A real product asks your own authenticator app.
 
 ## What it solves
 
@@ -61,26 +63,32 @@ one on the page. A real product asks your own authenticator app.
 
 ## A one-minute tour
 
-On the [demo](https://fintech-starter.salex.pro/demo):
+On the [demo](https://fintech-starter.salex.pro/demo). Each step brings
+in what the next one spends, so the tour works whatever earlier
+visitors did as Jordan that day.
 
 1. Choose **Continue as Jordan**.
-2. **Deposit** `100.00` dollars. It shows as pending, then as available
-   once the mock bank settles it, about 20 seconds later.
-3. **Trade**: buy one share. The order locks what it could cost and
-   fills when the mock broker answers.
-4. **Convert** `10.00` dollars to ACUSD. The ACUSD shows as pending until
+2. **Deposit** `200.00` dollars from a linked account. It shows as
+   processing, and as completed once the mock bank settles it, about 20
+   seconds later. Only then can Jordan spend it.
+3. **Trade**: buy one share. The order sets aside what it could cost,
+   and fills when the mock broker answers.
+4. **Convert** `30.00` dollars to ACUSD. It shows as in progress until
    the mock chain confirms it.
 5. **Withdraw** `25.00` ACUSD to the address "Watched wallet". It asks
-   for a code first: take the one the demo shows.
+   for a code first: the dialog offers the demo's, so press **Use this
+   code**, then **Verify**.
 6. See it held. The withdrawal says it is in review: the mock screening
    watches that address, and Jordan is told no more than that.
 7. Go back to the demo page and **continue as Riley**. `/ops/holds` lists
    the hold of 25.00 ACUSD. Open it and press **Release**, which asks for
-   Riley's code. The send goes out.
-8. **Continue as Morgan**. Find the withdrawal under All at
-   `/ops/transfers`, the newest first. Its postings show the lock and,
-   once the mock chain confirms the send, the settlement as journals,
-   and its audit trail shows Riley's release.
+   Riley's code, offered the same way. The send goes out.
+8. Still as Riley, find the withdrawal under **All** at `/ops/transfers`,
+   the newest first. Its postings show the lock and, once the mock chain
+   confirms the send about 20 seconds later, the settlement. The page
+   updates by itself. **Continue as Morgan** to see its audit trail too,
+   which a reviewer does not read, and the hold's, which shows Riley's
+   release.
 
 ## How it is built
 
@@ -180,6 +188,10 @@ pnpm db:seed           # reference data and the five people; prints their passwo
 pnpm dev
 ```
 
+`pnpm db:seed` adds the five people only to a database on this machine
+(localhost, 127.0.0.1 or ::1) or in demo mode. Pointed anywhere else, it
+writes the reference data alone and says so.
+
 Then open:
 
 - http://localhost:3000/sign-in, as `jordan.lee@example.org` with the
@@ -200,9 +212,11 @@ as [the runbook](docs/runbooks/stuck-background-work.md#ask-a-run-what-it-did)
 shows.
 
 On a plain local database the ops queues are empty, and the demo page
-is off. To see the demo world, run `pnpm demo:seed` against a new, empty
-database with the settings demo mode needs, which
-[docs/demo.md](docs/demo.md) lists.
+is off. To see the demo world on this machine, run `pnpm demo:seed`
+against a new, empty database with the settings demo mode needs, which
+[docs/demo.md](docs/demo.md) lists. A deployment sets itself up instead:
+[docs/deploy.md](docs/deploy.md) has the steps, and no script runs
+against it.
 
 ## Using it as a starter
 
@@ -227,35 +241,42 @@ database with the settings demo mode needs, which
    step-up guard and the tests do not change.
 5. **Keep demo mode off.** It is off unless `DEMO_MODE` is `on`. With it
    off, every demo route answers 404, the banner is gone and the demo
-   scripts refuse to run. [docs/deploy.md](docs/deploy.md) says what a
+   scripts refuse to run. Remove the `/api/cron/demo-reset` entry from
+   `vercel.json`, and [docs/deploy.md](docs/deploy.md) says what else a
    real deployment changes. `pnpm db:seed` adds the demo people only to
-   a database on this machine or in demo mode.
+   a database on this machine or in demo mode, and `pnpm persona:fund`
+   runs only there.
 6. **Delete what you do not need.** The demo's own modules sit in
-   folders named `demo`, and those that act ask `demoMode()` first. A
-   few files outside them call in: the root layout (the banner), the settings check in
-   `src/server/env.ts`, `/api/version`, the sign-in redirect, the
-   landing page's link, the demo limits in `defineRoute`, and the seed
-   and `persona:fund` scripts. Remove those calls along with the
-   folders. The local seed and the `persona:` scripts use the demo
-   people from `src/domain/demo/personas.ts` and
-   `src/server/demo/credentials.ts`, so keep those two while you use
-   them. Each flow is a folder in `src/domain`, one in `src/server`, its
-   routes and its screens. The auth stubs you do not use go too.
+   folders and files named `demo`, and those that act ask `demoMode()`
+   first. Other files call in at the edges: the root layout, the app
+   shell and the two area layouts (the banner, the code panel and the
+   caps in the money forms' hints), the money forms, the sign-in and
+   security pages, the redirect to `/demo` in the proxy and the page
+   access check, the settings check in `src/server/env.ts`, the demo
+   limits in `defineRoute`, Better Auth's settings, the switches in
+   background work, `/api/version`, the step-up check, and the scripts.
+   Search for `demoMode` and for imports from a `demo` folder to find
+   each one, and remove the calls along with the folders. The local seed
+   and the `persona:` scripts use `src/domain/demo/personas.ts`,
+   `src/server/demo/credentials.ts` and
+   `src/server/demo/where-people-go.ts`, so keep those three while you
+   use them. Each flow is a folder in `src/domain`, one in `src/server`,
+   its routes and its screens. The auth stubs you do not use go too.
 
 ## The checks every change passes
 
-| Check                 | Command                              | What it stops                                                                   |
-| --------------------- | ------------------------------------ | ------------------------------------------------------------------------------- |
-| Lint and format       | `pnpm lint`, `pnpm format:check`     | Code that breaks the layer rules, the rules of hooks or the formatting          |
-| Prose                 | `pnpm check:prose`                   | A dash, a hype word or a broken link in the docs                                |
-| Types                 | `pnpm typecheck`                     | A type error in the app or the packages                                         |
-| Unit and components   | `pnpm test`                          | A broken rule in the domain, a component state, a route without its contract    |
-| Integration           | `pnpm test:integration`              | A race, a double effect or a broken constraint, against a real Postgres 17      |
-| Migrations            | `pnpm db:generate`                   | A schema change without its migration                                           |
-| API drift             | `pnpm api:check`                     | An OpenAPI document, client types or step-up list that no longer match the code |
-| Build checks          | `pnpm build`, `pnpm check:build`     | A static page without its content, or a demo secret in what the browser loads   |
-| End to end            | `pnpm test:e2e`                      | A customer or ops journey that fails in a browser, against the production build |
-| Leak and secret scans | `pnpm leak-scan`, and gitleaks in CI | A term from a private denylist, an unapproved binary or a secret in the history |
+| Check                 | Command                               | What it stops                                                                              |
+| --------------------- | ------------------------------------- | ------------------------------------------------------------------------------------------ |
+| Lint and format       | `pnpm lint`, `pnpm format:check`      | Code that breaks the layer rules, the rules of hooks or the formatting                     |
+| Prose                 | `pnpm check:prose`                    | A dash, a hype word or a broken link in the docs                                           |
+| Types                 | `pnpm typecheck`                      | A type error in the app or the packages                                                    |
+| Unit and components   | `pnpm test`                           | A broken rule in the domain, a component state, a route without its contract               |
+| Integration           | `pnpm test:integration`               | A race, a double effect or a broken constraint, against a real Postgres 17                 |
+| Migrations            | `pnpm db:generate`                    | A schema change without its migration                                                      |
+| API drift             | `pnpm api:check`                      | An OpenAPI document, client types or step-up list that no longer match the code            |
+| Build checks          | `pnpm build`, `pnpm check:build`      | A static page without its content, or a demo secret in what the browser loads              |
+| End to end            | `pnpm test:e2e`, `pnpm test:e2e:demo` | A journey that fails in a browser, against the production build, with demo mode off and on |
+| Leak and secret scans | `pnpm leak-scan`, and gitleaks in CI  | A term from a private denylist, an unapproved binary or a secret in the history            |
 
 `pnpm check` runs lint, types, API drift and both test suites. CI runs
 every row on each pull request, and the leak scan also runs before
