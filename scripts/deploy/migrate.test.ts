@@ -6,6 +6,7 @@ import { describe, expect, it, vi } from 'vitest'
 
 import {
   DeployMigrationError,
+  describeFailure,
   planDeployMigration,
   runDeployMigration,
 } from './migrate'
@@ -25,20 +26,65 @@ const production = {
 
 async function run(env: Record<string, string | undefined>) {
   const apply = vi.fn(async () => {})
+  const verify = vi.fn(async () => {})
   const lines: string[] = []
   const plan = await runDeployMigration(env, {
     apply,
+    verify,
     log: (line) => lines.push(line),
   })
-  return { plan, apply, output: lines.join('\n') }
+  return { plan, apply, verify, output: lines.join('\n') }
 }
 
 describe('the deploy migration', () => {
   it('runs for the production deployment when turned on, through the direct connection', async () => {
-    const { plan, apply, output } = await run(production)
-    expect(plan).toEqual({ run: true, url: DIRECT, connection: 'direct' })
+    const { plan, apply, verify, output } = await run(production)
+    expect(plan).toEqual({
+      run: true,
+      url: DIRECT,
+      connection: 'direct',
+      appUrl: POOLED,
+    })
     expect(apply).toHaveBeenCalledExactlyOnceWith(DIRECT, 'direct')
+    // Then it checks that the app's own database is the one migrated
+    expect(verify).toHaveBeenCalledExactlyOnceWith(POOLED)
+    expect(apply.mock.invocationCallOrder[0]).toBeLessThan(
+      verify.mock.invocationCallOrder[0]
+    )
     expect(output).toContain('migrations are up to date')
+  })
+
+  it('fails the build when the app would reach another database than the one migrated', async () => {
+    const verify = vi.fn(async () => {
+      throw new DeployMigrationError('not the same database')
+    })
+    await expect(
+      runDeployMigration(production, {
+        apply: async () => {},
+        verify,
+        log: () => {},
+      })
+    ).rejects.toThrow('not the same database')
+  })
+
+  it('fails, not skips, on a Vercel build that says nothing of its environment', () => {
+    expect(() =>
+      planDeployMigration({
+        ...production,
+        VERCEL: '1',
+        VERCEL_ENV: undefined,
+      })
+    ).toThrow(/VERCEL_ENV is not set/)
+    // Off, it stays off
+    expect(
+      planDeployMigration({ VERCEL: '1', MIGRATE_ON_DEPLOY: 'off' }).run
+    ).toBe(false)
+  })
+
+  it('fails when only the direct connection string is set: the app would reach no database', () => {
+    expect(() =>
+      planDeployMigration({ ...production, DATABASE_URL: undefined })
+    ).toThrow(/DATABASE_URL is not set/)
   })
 
   it('falls back to DATABASE_URL without a direct connection string, and says so', async () => {
@@ -112,6 +158,37 @@ describe('the deploy migration', () => {
         VERCEL_TARGET_ENV: 'production',
       }).run
     ).toBe(false)
+  })
+})
+
+describe('describeFailure', () => {
+  it("says what the database said, with its code, under the ORM's own words", () => {
+    const cause = Object.assign(
+      new Error('relation "customers" already exists'),
+      {
+        code: '42P07',
+      }
+    )
+    const error = new Error(
+      'Failed query: CREATE TABLE "customers" (\n"id" uuid)\nparams: ',
+      { cause }
+    )
+    expect(describeFailure(error)).toBe(
+      'Failed query: CREATE TABLE "customers" (. The database said: relation "customers" already exists (42P07).'
+    )
+  })
+
+  it('never prints a connection string', () => {
+    const error = new Error(`connect failed for ${DIRECT}`, {
+      cause: new Error(`password authentication failed: ${POOLED}`),
+    })
+    const text = describeFailure(error)
+    expect(text).not.toMatch(/secret|owner/)
+    expect(text).toContain('[connection string]')
+  })
+
+  it('takes anything thrown', () => {
+    expect(describeFailure('plain')).toBe('plain')
   })
 })
 
