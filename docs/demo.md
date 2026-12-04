@@ -110,10 +110,17 @@ The first build makes the same check before it writes anything. Once
 marked, a database keeps its row, and the demo world adds its own
 people after the mark. So every reset, and every run of
 `pnpm demo:seed`, also checks that the three tables hold only the
-people the demo makes: the five personas, the made-up customers of the
-world (`src/server/demo/world/cast.ts`) and the visitors who started as
-new customers. A database that holds anyone else is left as it is,
-with `StrangersInDatabaseError` naming the tables, under the same lock.
+people the demo makes, known by the namespace of their ids
+(`src/server/demo/strangers.ts`): the personas (`persona_` and words),
+the made-up customers of the world (`world_` and words) and the
+visitors who started as new customers (`visitor_` and 16 hex digits).
+No id the identity library makes can fall in them, and a persona
+renamed later still counts. A database that holds anyone else is left
+as it is, with `StrangersInDatabaseError` naming the tables, under the
+same lock. The demo's sign-in and its new customers refuse it too, with
+the reset's answer, so nobody is signed in or added there, and
+`pnpm persona:fund` checks it under the lock and funds in the same
+transaction.
 A former demo database reused for a product is never emptied by a stray
 `DEMO_MODE=on`.
 

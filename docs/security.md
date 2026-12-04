@@ -397,7 +397,8 @@ known and not closed. To report a problem, see
   database. Both refuse a database that holds anyone but the demo
   people, and change nothing in it. A row stays once written, so a
   former demo database that now serves a product is protected by the
-  third check, not by the row. So a deployment is set up without a
+  third check, not by the row, which the demo's sign-in and its new
+  customers make too. So a deployment is set up without a
   script or a production secret on a laptop.
   [The demo database](demo.md#the-demo-database),
   [the reset](demo.md#the-reset)
