@@ -7,7 +7,22 @@ import { setRoles } from '~server/authz/roles'
 import { runIdempotent } from '~server/idempotency/store'
 import { hitRateLimit } from '~server/http/rate-limit'
 import { append, createHandlerRegistry, drain } from '~server/outbox'
+import { IDEMPOTENCY_KEY_HEADER } from '~lib/api/idempotency'
+import { defineContract } from '~server/http/contract'
+import { defineRoute } from '~server/http/define-route'
+import { setRouteRuntime } from '~server/http/runtime'
+import {
+  createTestAuth,
+  createTestUser,
+  currentTotp,
+  sessionHeaders,
+  signIn,
+  TEST_ORIGIN,
+} from '~test/setup/test-auth'
 import { createTestDb, type TestDb } from '~test/setup/test-db'
+import { z } from 'zod'
+
+import { POST as verifyStepUp } from '../../app/api/v1/step-up/verify/route'
 
 import { createDb, withTx, type Db } from './client'
 import { readSnapshot } from './snapshot'
@@ -292,6 +307,84 @@ describe('the app through a pooler in transaction mode', () => {
         grantedBy: 'test',
       })
     )
+    expect(await pooler.states()).toEqual(Array(SERVERS).fill(CLEAN))
+  })
+
+  it('signs a person in with their second factor, verifies for step-up and makes the write it guards, and leaves every session clean', async () => {
+    // Better Auth and its adapter on the database behind the pooler
+    const behindPooler = { db } as TestDb
+    const testAuth = createTestAuth(behindPooler)
+    const totpSecret = 'test-only-pooled-authenticator'
+    const user = await createTestUser(testAuth, behindPooler, { totpSecret })
+    const cookie = await signIn(testAuth, { ...user, totpSecret })
+    const session = await testAuth.adapter.getSession(sessionHeaders(cookie))
+    expect(session?.user.id).toBe(user.id)
+
+    // A write that needs a fresh second factor, as a withdrawal does
+    const guarded = defineRoute(
+      defineContract({
+        operationId: 'testPooledGuardedWrite',
+        method: 'POST',
+        path: '/api/test/pooled',
+        summary: 'A write behind step-up',
+        tag: 'Test',
+        auth: 'session',
+        permission: null,
+        stepUp: 'withdrawal:create',
+        idempotent: true,
+        resource: null,
+        rateLimit: { limit: 100, windowSeconds: 60 },
+        request: { body: z.object({ note: z.string() }) },
+        responses: {
+          201: { description: 'Done.', body: z.object({ ok: z.boolean() }) },
+        },
+      })
+    )(async ({ audit, session: caller }) => {
+      await audit({
+        action: 'authz.roles.changed',
+        entity: { type: 'user', id: caller.user.id },
+      })
+      return { status: 201, body: { ok: true } }
+    })
+
+    setRouteRuntime({
+      databaseConfigured: true,
+      db,
+      auth: testAuth.adapter,
+      stepUpEnforcement: 'on',
+    })
+    try {
+      const post = (
+        route: typeof verifyStepUp | typeof guarded,
+        path: string,
+        body: unknown
+      ) => {
+        const headers = sessionHeaders(cookie)
+        headers.set('content-type', 'application/json')
+        headers.set(IDEMPOTENCY_KEY_HEADER, crypto.randomUUID())
+        return route(
+          new Request(`${TEST_ORIGIN}${path}`, {
+            method: 'POST',
+            headers,
+            body: JSON.stringify(body),
+          }),
+          { params: Promise.resolve({}) }
+        )
+      }
+      const verified = await post(verifyStepUp, '/api/v1/step-up/verify', {
+        scope: 'withdrawal:create',
+        method: 'totp',
+        code: await currentTotp(totpSecret),
+      })
+      expect(verified.status).toBe(200)
+      const written = await post(guarded, '/api/test/pooled', { note: 'x' })
+      expect(written.status).toBe(201)
+      // The grant was spent by that write
+      const again = await post(guarded, '/api/test/pooled', { note: 'y' })
+      expect(again.status).toBe(403)
+    } finally {
+      setRouteRuntime(undefined)
+    }
     expect(await pooler.states()).toEqual(Array(SERVERS).fill(CLEAN))
   })
 })
