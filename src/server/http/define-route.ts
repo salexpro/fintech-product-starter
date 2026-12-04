@@ -50,7 +50,7 @@ import { ContractError, isOpsPath, type RouteContract } from './contract'
 import { assertCronCaller } from './cron-auth'
 import { ApiProblem, problemResponse } from './problem'
 import { readBodyText } from './read-body'
-import { clientAddress, hitRateLimit } from './rate-limit'
+import { clientAddressKey, hitRateLimit } from './rate-limit'
 import { getRouteRuntime } from './runtime'
 
 /**
@@ -511,14 +511,15 @@ function buildRoute<Contract extends RouteContract>(
       // the secret was checked, so a stranger cannot use it up.
       // In the demo many visitors sign in as one persona, each with a
       // session of their own: counted by session, one of them cannot
-      // use up a route for the others
+      // use up a route for the others. An address is read as the
+      // demo's budgets read it: an IPv6 block counts as one.
       const caller = session
         ? demo
           ? `session:${session.id}`
           : `user:${session.user.id}`
         : isCron
           ? 'cron'
-          : `ip:${clientAddress(request.headers)}`
+          : `ip:${clientAddressKey(request.headers)}`
       const limit = await hitRateLimit(runtime.db, {
         key: `${contract.operationId}:${caller}`,
         rule: contract.rateLimit,
