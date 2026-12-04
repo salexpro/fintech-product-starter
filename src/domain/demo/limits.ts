@@ -215,7 +215,7 @@ export const DEMO_BUDGET_COPY = {
   address:
     'This network has made a lot of changes to the demo in the last few minutes. Wait a few minutes and try again.',
   addressDay:
-    'This network has made as many changes to the demo as it can in one day. Its day starts again at midnight UTC.',
+    'This network has made as many changes to the demo as it can in one day. Its day ends at 00:00 UTC.',
   session:
     'This visit has made a lot of changes in the last few minutes. Wait a few minutes and try again.',
   user: 'This demo person has made a great many changes in the last few minutes, across every visitor. Wait a few minutes, or continue as someone else.',
