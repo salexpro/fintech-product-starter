@@ -36,7 +36,7 @@ export const TOUR: readonly TourStep[] = [
   },
   {
     persona: 'jordan',
-    what: 'Withdraw ACUSD to the Watched wallet. It asks for a code, which the demo authenticator at the bottom of the screen shows.',
+    what: 'Withdraw ACUSD to the Watched wallet. It asks for a code, and the dialog offers the one the demo authenticator shows: press Use this code.',
     screen: 'Withdraw',
     href: '/app/withdraw',
   },
@@ -48,13 +48,13 @@ export const TOUR: readonly TourStep[] = [
   },
   {
     persona: 'riley',
-    what: "Continue as Riley and release the hold, with Riley's code.",
+    what: "Continue as Riley and release the hold, with Riley's code, offered the same way.",
     screen: 'Holds',
     href: '/ops/holds',
   },
   {
     persona: 'riley',
-    what: 'Open the withdrawal in ops and look at its postings in the ledger.',
+    what: 'Open the withdrawal under All and look at its postings: the lock, and the settlement once the mock chain confirms the send.',
     screen: 'Transfers in ops',
     href: '/ops/transfers',
   },
