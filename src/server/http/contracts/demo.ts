@@ -146,6 +146,12 @@ export const startDemoVisitorContract = defineContract({
     fromAnotherSite,
     notTheDemo,
     {
+      status: 503,
+      code: API_ERROR_CODES.service_unavailable,
+      description:
+        "The demo is being set up: its database is not marked as the demo's yet.",
+    },
+    {
       status: 429,
       code: DEMO_ERROR_CODES.visitor_limit,
       description:

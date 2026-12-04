@@ -4,19 +4,20 @@ import {
   endSessionOf,
   signInWithPassword,
 } from '~server/demo/sign-in'
-import { createVisitor } from '~server/demo/visitor'
+import { createVisitor, refuseUntilTheDemoIsSetUp } from '~server/demo/visitor'
 import { startDemoVisitorContract } from '~server/http/contracts'
 import { defineRoute } from '~server/http/define-route'
-import { clientAddress } from '~server/http/rate-limit'
+import { clientAddressKey } from '~server/http/rate-limit'
 import { getRouteRuntime } from '~server/http/runtime'
 
 export const POST = demoOnly(
-  defineRoute(startDemoVisitorContract)(async ({ request, now }) => {
+  defineRoute(startDemoVisitorContract)(async ({ request, now, db }) => {
+    await refuseUntilTheDemoIsSetUp(db)
     const betterAuth = demoAuth()
     // On a transaction of its own, which commits before the sign-in
     // below can find the new user (see createVisitor)
     const visitor = await createVisitor(getRouteRuntime().db, betterAuth, {
-      address: clientAddress(request.headers),
+      addressKey: clientAddressKey(request.headers),
       now,
     })
     const { sessionCookie } = await signInWithPassword(

@@ -10338,9 +10338,9 @@ export interface operations {
         }
       }
       /**
-       * @description `DATABASE_NOT_CONFIGURED`: This deployment has no database yet.
+       * @description `SERVICE_UNAVAILABLE`: The demo is being set up: its database is not marked as the demo's yet.
        *
-       *     `SERVICE_UNAVAILABLE`: The database cannot be reached.
+       *     `DATABASE_NOT_CONFIGURED`: This deployment has no database yet.
        */
       503: {
         headers: {

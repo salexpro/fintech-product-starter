@@ -20,6 +20,7 @@ import { EnvError } from '~lib/env'
 import type { Problem } from '~lib/api/problem'
 import { provisionUser } from '~server/auth/better-auth/provision'
 import { customerOfUser } from '~server/customers'
+import { withTx } from '~server/db/client'
 import { seedPersonas } from '~server/db/seed'
 import {
   authSession,
@@ -28,6 +29,7 @@ import {
   rateLimitBuckets,
 } from '~server/db/schema'
 import { PERSONA_PASSWORD, personaTotpSecret } from '~server/demo/credentials'
+import { markDemoDatabase } from '~server/demo/meta'
 import { createDemoBetterAuth, setDemoAuth } from '~server/demo/sign-in'
 import { visitorCapKeys } from '~server/demo/visitor'
 import { windowStart } from '~server/http/rate-limit'
@@ -109,6 +111,8 @@ beforeAll(async () => {
   await seedPersonas(t.db, (db, input) =>
     provisionUser(testAuth.auth, db, input)
   )
+  // The demo's database, as pnpm demo:seed leaves it
+  await withTx(t.db, (tx) => markDemoDatabase(tx, new Date()))
 })
 
 afterAll(async () => {
@@ -867,6 +871,100 @@ describe('starting as a new customer', () => {
     expect((await start({ from: '192.0.2.81' })).status).toBe(201)
     nextDay()
     expect((await start({ from })).status).toBe(201)
+  })
+
+  it('counts an IPv6 address by its first 64 bits, so moving inside the block starts no new count', async () => {
+    const block = '2001:db8:aa:1'
+    for (let i = 1; i <= VISITORS_PER_ADDRESS_PER_DAY; i += 1) {
+      expect((await start({ from: `${block}::${i}` })).status).toBe(201)
+    }
+    const refused = await start({ from: `${block}:ffff:ffff:ffff:fffe` })
+    expect(refused.status).toBe(429)
+    expect((await problemOf(refused)).code).toBe('DEMO_VISITOR_LIMIT')
+    // The next block is someone else
+    expect((await start({ from: '2001:db8:aa:2::1' })).status).toBe(201)
+  })
+
+  it("is not there before the database is the demo's, which a visitor would keep from being set up", async () => {
+    const unmarked = await createTestDb()
+    const unmarkedAuth = createTestAuth(unmarked)
+    await seedPersonas(unmarked.db, (db, input) =>
+      provisionUser(unmarkedAuth.auth, db, input)
+    )
+    setRouteRuntime({
+      ...runtime(),
+      db: unmarked.db,
+      auth: unmarkedAuth.adapter,
+    })
+    setDemoAuth(demoInstanceFor(unmarked))
+    try {
+      const response = await start()
+      expect(response.status).toBe(503)
+      const problem = await problemOf(response)
+      expect(problem.code).toBe('SERVICE_UNAVAILABLE')
+      expect(problem.detail).toBe(
+        'The demo is being set up. Try again in a few minutes.'
+      )
+      expect(response.headers.get('set-cookie')).toBeNull()
+      const [{ n }] = await unmarked.db
+        .select({ n: count() })
+        .from(authUser)
+        .where(like(authUser.id, 'visitor_%'))
+      expect(n).toBe(0)
+    } finally {
+      setRouteRuntime(runtime())
+      setDemoAuth(demoInstanceFor(t))
+      await unmarked.close()
+    }
+  })
+
+  describe('refuses a request a browser sent from another site', () => {
+    it.each([
+      ['another site', { 'sec-fetch-site': 'cross-site' }],
+      ['a sibling subdomain', { 'sec-fetch-site': 'same-site' }],
+      [
+        'another origin, by its Origin alone',
+        { origin: 'https://elsewhere.example.org' },
+      ],
+      ['an opaque origin', { origin: 'null' }],
+      [
+        'a form on another site',
+        {
+          'sec-fetch-site': 'cross-site',
+          'content-type': 'application/x-www-form-urlencoded',
+        },
+      ],
+    ])('from %s', async (_, headers) => {
+      const users = await usersNamedVisitor()
+      const response = await start({ headers })
+      expect(response.status).toBe(403)
+      expect((await problemOf(response)).code).toBe('CROSS_SITE_REQUEST')
+      expect(response.headers.get('set-cookie')).toBeNull()
+      expect(await usersNamedVisitor()).toBe(users)
+    })
+
+    it.each([
+      ['the site itself', { 'sec-fetch-site': 'same-origin' }],
+      ['the address bar', { 'sec-fetch-site': 'none' }],
+      ['the site, by its Origin alone', { origin: TEST_ORIGIN }],
+    ])('and takes one from %s', async (_, headers) => {
+      expect((await start({ headers })).status).toBe(201)
+    })
+
+    it('and takes a request with neither header, as a script sends, which has no cookie to abuse', async () => {
+      const response = await startDemoVisitor(
+        new Request(`${TEST_ORIGIN}/api/demo/visitors`, {
+          method: 'POST',
+          headers: {
+            'x-forwarded-for': '192.0.2.200',
+            'content-type': 'application/x-www-form-urlencoded',
+          },
+          body: 'anything=1',
+        }),
+        { params: Promise.resolve({}) }
+      )
+      expect(response.status).toBe(201)
+    })
   })
 
   it(`takes ${VISITORS_PER_DAY} a day in all, and says so when that is reached`, async () => {

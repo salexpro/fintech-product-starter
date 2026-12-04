@@ -8763,7 +8763,7 @@
             }
           },
           "503": {
-            "description": "`DATABASE_NOT_CONFIGURED`: This deployment has no database yet.\n\n`SERVICE_UNAVAILABLE`: The database cannot be reached.",
+            "description": "`SERVICE_UNAVAILABLE`: The demo is being set up: its database is not marked as the demo's yet.\n\n`DATABASE_NOT_CONFIGURED`: This deployment has no database yet.",
             "content": {
               "application/problem+json": {
                 "schema": {
