@@ -3,6 +3,7 @@ import { CONVERSION_ERROR_CODES } from '~domain/conversions/conversion'
 import { CONVERSION_OPS_ERROR_CODES } from '~domain/conversions/ops-gate'
 import { CUSTOMER_STATUS_ERROR_CODES } from '~domain/customers/status-change'
 import { DEMO_LIMIT_CODES } from '~domain/demo/limits'
+import { DEMO_ERROR_CODES } from '~domain/demo/visitors'
 import { INELIGIBLE_REASONS } from '~domain/eligibility/capabilities'
 import { IDEMPOTENCY_ERROR_CODES } from '~domain/idempotency/outcome'
 import { MARKET_ERROR_CODES } from '~domain/market/quote'
@@ -93,6 +94,7 @@ export const PROBLEM_CODES = [
   ...Object.values(OUTBOX_OPS_ERROR_CODES),
   // The public demo's limits, answered in demo mode only
   ...Object.values(DEMO_LIMIT_CODES),
+  ...Object.values(DEMO_ERROR_CODES),
 ] as const
 export type ProblemCode = (typeof PROBLEM_CODES)[number]
 

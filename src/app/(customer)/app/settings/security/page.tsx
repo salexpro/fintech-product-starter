@@ -8,9 +8,15 @@ import {
   CardTitle,
   Typography,
 } from '@acme/ui'
+import { DemoAuthenticatorSetup } from '~components/demo/DemoAuthenticatorSetup'
 import { AuthenticatorSetupFlow } from '~components/settings/AuthenticatorSetup'
 import { OtherSessions } from '~components/settings/OtherSessions'
+import {
+  DEMO_PERSON_FIXED_COPY,
+  isDemoPersonaId,
+} from '~domain/demo/person-fixed'
 import { getMeta } from '~lib/metadata'
+import { demoMode } from '~server/demo/mode'
 import { getPageAccess } from '~server/pages/access'
 
 export const metadata = getMeta({
@@ -57,7 +63,7 @@ export default async function SecurityPage() {
               : 'An app on your phone that shows a new 6-digit code every 30 seconds. With it, your password alone is not enough to get in.'}
           </CardDescription>
         </CardHeader>
-        {!enrolled && <AuthenticatorSetupFlow />}
+        {!enrolled && <SetUpAuthenticator userId={access.session.user.id} />}
       </Card>
 
       <Card>
@@ -73,4 +79,21 @@ export default async function SecurityPage() {
       </Card>
     </div>
   )
+}
+
+/**
+ * The way to set one up. In the demo, a demo person is shared by every
+ * visitor and keeps their sign-in as it is, and a visitor who started
+ * as a new customer has no password to type, so the server starts it.
+ */
+function SetUpAuthenticator({ userId }: { userId: string }) {
+  if (!demoMode()) return <AuthenticatorSetupFlow />
+  if (isDemoPersonaId(userId)) {
+    return (
+      <p className="text-body-sm text-fg-muted">
+        {DEMO_PERSON_FIXED_COPY.signIn}
+      </p>
+    )
+  }
+  return <DemoAuthenticatorSetup />
 }

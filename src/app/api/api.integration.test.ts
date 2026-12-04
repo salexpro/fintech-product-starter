@@ -588,8 +588,13 @@ async function readyCustomer(): Promise<Person> {
   return customer
 }
 
+// The demo's routes answer 404 before anything else outside demo mode,
+// which this file runs in. demo/demo.integration.test.ts calls them in
+// demo mode, with the demo people.
+const isDemoRoute = (contract: RouteContract) =>
+  contract.path.startsWith('/api/demo/')
 const sessionContracts = contracts.filter(
-  (contract) => contract.auth === 'session'
+  (contract) => contract.auth === 'session' && !isDemoRoute(contract)
 )
 const stepUpContracts = contracts.filter((contract) => contract.stepUp)
 

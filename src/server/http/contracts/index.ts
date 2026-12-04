@@ -13,6 +13,12 @@ import {
   runCronTickContract,
 } from './cron'
 import {
+  getDemoAuthenticatorContract,
+  signInAsPersonaContract,
+  startDemoAuthenticatorSetupContract,
+  startDemoVisitorContract,
+} from './demo'
+import {
   runCronDemoResetContract,
   runCronDemoResetGetContract,
 } from './demo-reset'
@@ -91,6 +97,7 @@ import {
 export * from './balances'
 export * from './conversions'
 export * from './cron'
+export * from './demo'
 export * from './demo-reset'
 export * from './holds'
 export * from './market'
@@ -177,4 +184,8 @@ export const contracts: readonly RouteContract[] = [
   runCronDailyGetContract,
   runCronDemoResetContract,
   runCronDemoResetGetContract,
+  signInAsPersonaContract,
+  startDemoVisitorContract,
+  getDemoAuthenticatorContract,
+  startDemoAuthenticatorSetupContract,
 ]

@@ -69,7 +69,7 @@ export const PERSONAS: readonly Persona[] = [
     about:
       'A new customer who has not verified their identity or set up a second factor',
     startsWith:
-      'A new account with no verified identity and no authenticator yet, ready for onboarding.',
+      'What a customer sees before onboarding, with no verified identity and no authenticator.',
   },
   {
     key: 'riley',

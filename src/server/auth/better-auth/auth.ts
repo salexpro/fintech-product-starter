@@ -16,6 +16,7 @@ import {
   authUser,
   authVerification,
 } from '~server/db/schema'
+import { demoMode } from '~server/demo/mode'
 import { authSecret, serverEnv } from '~server/env'
 
 import { localOriginOf } from './local-origin'
@@ -49,6 +50,24 @@ export interface BetterAuthConfig {
    * each refusal would print an error into the log of a passing run.
    */
   log?: boolean
+  /**
+   * Locks a user's second factor for 15 minutes after ten wrong codes
+   * in a row. On by default. Off in demo mode: the demo people's
+   * secrets are public, so the lock protects nothing for them, and it
+   * would let anyone lock every visitor out of a persona. In demo mode
+   * nobody reaches a second factor with a password over HTTP anyway:
+   * the personas are refused at the form, and nobody knows a visitor's
+   * password (src/server/demo).
+   */
+  secondFactorLockout?: boolean
+  /**
+   * Copies the cookies Better Auth sets into Next.js's cookie store
+   * (nextCookies), so that server code calling its API signs the person
+   * in or out. On by default. The demo signs visitors in through an
+   * instance with it off: its route sends the one cookie it means to,
+   * and a refusal sends none (src/server/demo/sign-in.ts).
+   */
+  frameworkCookies?: boolean
 }
 
 /**
@@ -120,10 +139,11 @@ export function createBetterAuth(config: BetterAuthConfig) {
       twoFactor({
         issuer: siteConfig.brand,
         totpOptions: { digits: TOTP_DIGITS, period: TOTP_PERIOD_SECONDS },
+        accountLockout: { enabled: config.secondFactorLockout ?? true },
       }),
       // Lets server code set the session cookie through Next.js. It has
       // to be the last plugin.
-      nextCookies(),
+      ...(config.frameworkCookies === false ? [] : [nextCookies()]),
     ],
   })
 }
@@ -135,14 +155,20 @@ export type BetterAuth = ReturnType<typeof createBetterAuth>
 // lives on globalThis to survive module reloads in development.
 const store = globalThis as typeof globalThis & { __acmeAuth?: BetterAuth }
 
-/** The shared instance, configured from the environment. */
-export function getBetterAuth(): BetterAuth {
-  store.__acmeAuth ??= createBetterAuth({
+/** The configuration the environment gives. */
+export function betterAuthConfigFromEnv(): BetterAuthConfig {
+  return {
     db: getDb(),
     secret: authSecret(),
     baseUrl: siteConfig.url,
     signUpEnabled: serverEnv().AUTH_SIGN_UP_ENABLED,
     trustLocalOrigin: serverEnv().NODE_ENV !== 'production',
-  })
+    secondFactorLockout: !demoMode(),
+  }
+}
+
+/** The shared instance, configured from the environment. */
+export function getBetterAuth(): BetterAuth {
+  store.__acmeAuth ??= createBetterAuth(betterAuthConfigFromEnv())
   return store.__acmeAuth
 }

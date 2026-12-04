@@ -4,6 +4,11 @@
 /** Where a signed-in customer lands. */
 export const AFTER_SIGN_IN = '/app'
 export const SIGN_IN_PATH = '/sign-in'
+/**
+ * Where a signed-out visitor goes instead in demo mode: the page that
+ * signs them in as a demo person (src/app/(demo)/demo).
+ */
+export const DEMO_PATH = '/demo'
 
 /**
  * Where to go after signing in. Only a path inside the product or the

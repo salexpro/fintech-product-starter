@@ -523,6 +523,38 @@ export const operations = {
     stepUp: null,
     idempotent: false,
   },
+  signInAsPersona: {
+    method: 'POST',
+    path: '/api/demo/sign-in',
+    auth: 'public',
+    permission: null,
+    stepUp: null,
+    idempotent: false,
+  },
+  startDemoVisitor: {
+    method: 'POST',
+    path: '/api/demo/visitors',
+    auth: 'public',
+    permission: null,
+    stepUp: null,
+    idempotent: false,
+  },
+  getDemoAuthenticator: {
+    method: 'GET',
+    path: '/api/demo/authenticator',
+    auth: 'session',
+    permission: null,
+    stepUp: null,
+    idempotent: false,
+  },
+  startDemoAuthenticatorSetup: {
+    method: 'POST',
+    path: '/api/demo/authenticator/setup',
+    auth: 'session',
+    permission: null,
+    stepUp: null,
+    idempotent: false,
+  },
 } as const
 
 export type OperationId = keyof typeof operations

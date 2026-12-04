@@ -9,8 +9,11 @@ import { authClient } from '~lib/auth/auth-client'
 import { SIGN_IN_PATH } from '~lib/auth/paths'
 import { stepUpStore } from '~lib/auth/step-up-store'
 
-/** Ends the session and forgets everything this tab knew about it. */
-export function SignOutButton() {
+/**
+ * Ends the session and forgets everything this tab knew about it, then
+ * opens `to`: sign-in, or in demo mode the demo page.
+ */
+export function SignOutButton({ to = SIGN_IN_PATH }: { to?: string }) {
   const queryClient = useQueryClient()
   const [leaving, setLeaving] = useState(false)
 
@@ -20,7 +23,7 @@ export function SignOutButton() {
     stepUpStore.clear()
     queryClient.clear()
     // A full load, so nothing rendered for this person stays on screen
-    window.location.assign(SIGN_IN_PATH)
+    window.location.assign(to)
   }
 
   return (

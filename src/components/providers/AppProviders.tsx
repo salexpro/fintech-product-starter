@@ -16,10 +16,13 @@ import type { Me } from '~lib/api/types'
  */
 export function AppProviders({
   me,
+  demoCodes = false,
   children,
 }: {
   /** Read on the server for this request. */
   me: Me
+  /** The demo's authenticator in the step-up dialog (StepUpProvider). */
+  demoCodes?: boolean
   children: ReactNode
 }) {
   const [queryClient] = useState(() => {
@@ -31,7 +34,7 @@ export function AppProviders({
   return (
     <QueryClientProvider client={queryClient}>
       <LiveRegion>
-        <StepUpProvider>{children}</StepUpProvider>
+        <StepUpProvider demoCodes={demoCodes}>{children}</StepUpProvider>
       </LiveRegion>
     </QueryClientProvider>
   )

@@ -250,3 +250,93 @@ describe('StepUpDialog, opened from state by a button', () => {
     await waitFor(() => expect(opener()).toHaveFocus())
   })
 })
+
+describe('StepUpDialog, with help under the code field', () => {
+  /** A stand-in for something that knows the code, as the demo does. */
+  const help = ({ fill }: { fill: (code: string) => void }) => (
+    <div>
+      <p>Your code is 482 913</p>
+      <button type="button" onClick={() => fill('482 913')}>
+        Use this code
+      </button>
+    </div>
+  )
+
+  it('shows it inside the dialog, under the field', () => {
+    render(<Prompt codeHelp={help} />)
+    const dialog = screen.getByRole('dialog', { name: 'Verify it is you' })
+    const button = screen.getByRole('button', { name: 'Use this code' })
+    expect(dialog).toContainElement(button)
+    expect(
+      code().compareDocumentPosition(button) & Node.DOCUMENT_POSITION_FOLLOWING
+    ).toBeTruthy()
+  })
+
+  it('fills the field and gives the focus to Verify, sending nothing yet', async () => {
+    const onVerify = vi.fn(async () => undefined)
+    const user = userEvent.setup()
+    render(<Prompt codeHelp={help} onVerify={onVerify} />)
+    await user.click(screen.getByRole('button', { name: 'Use this code' }))
+    expect(code()).toHaveValue('482913')
+    await waitFor(() =>
+      expect(screen.getByRole('button', { name: 'Verify' })).toHaveFocus()
+    )
+    expect(onVerify).not.toHaveBeenCalled()
+    await user.keyboard('{Enter}')
+    expect(onVerify).toHaveBeenCalledExactlyOnceWith('482913')
+  })
+
+  it('can be reached and pressed by keyboard while the dialog is open', async () => {
+    const onVerify = vi.fn(async () => undefined)
+    const user = userEvent.setup()
+    render(<Prompt codeHelp={help} onVerify={onVerify} />)
+    await waitFor(() => expect(code()).toHaveFocus())
+    await user.tab()
+    expect(screen.getByRole('button', { name: 'Use this code' })).toHaveFocus()
+    await user.keyboard('{Enter}')
+    await waitFor(() =>
+      expect(screen.getByRole('button', { name: 'Verify' })).toHaveFocus()
+    )
+    await user.keyboard('{Enter}')
+    expect(onVerify).toHaveBeenCalledExactlyOnceWith('482913')
+  })
+
+  it('clears an error when it fills the field', async () => {
+    const user = userEvent.setup()
+    render(
+      <Prompt
+        codeHelp={help}
+        onVerify={async () => {
+          throw new Error('Refused')
+        }}
+      />
+    )
+    await user.type(code(), '000000')
+    expect(await screen.findByRole('alert')).toBeVisible()
+    await user.click(screen.getByRole('button', { name: 'Use this code' }))
+    expect(screen.queryByRole('alert')).toBeNull()
+  })
+
+  it('is not there until the person can verify', () => {
+    const { rerender } = render(
+      <StepUpDialog
+        open
+        onOpenChange={() => {}}
+        onVerify={async () => undefined}
+        state="loading"
+        codeHelp={help}
+      />
+    )
+    expect(screen.queryByRole('button', { name: 'Use this code' })).toBeNull()
+    rerender(
+      <StepUpDialog
+        open
+        onOpenChange={() => {}}
+        onVerify={async () => undefined}
+        state="unavailable"
+        codeHelp={help}
+      />
+    )
+    expect(screen.queryByRole('button', { name: 'Use this code' })).toBeNull()
+  })
+})

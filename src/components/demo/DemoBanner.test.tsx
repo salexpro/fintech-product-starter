@@ -46,6 +46,14 @@ describe('DemoBanner', () => {
     expect(banner.className).not.toMatch(/\b(fixed|sticky|absolute)\b/)
   })
 
+  it('marks itself for the frames below it, which leave it its height', () => {
+    demo.on = true
+    render(<DemoBanner />)
+    expect(screen.getByRole('complementary', { name: 'Demo' })).toHaveAttribute(
+      'data-demo-banner'
+    )
+  })
+
   it('renders nothing outside demo mode', () => {
     const { container } = render(<DemoBanner />)
     expect(container).toBeEmptyDOMElement()

@@ -1,9 +1,16 @@
 import { NextRequest } from 'next/server'
-import { describe, expect, it } from 'vitest'
+import { beforeEach, describe, expect, it, vi } from 'vitest'
 
 import { SESSION_COOKIE_NAMES } from '~lib/auth/session-cookie'
 
 import { config, proxy } from './proxy'
+
+const demo = vi.hoisted(() => ({ on: false }))
+vi.mock('~server/demo/mode', () => ({ demoMode: () => demo.on }))
+
+beforeEach(() => {
+  demo.on = false
+})
 
 const visit = (path: string, cookie?: string) =>
   proxy(
@@ -45,5 +52,20 @@ describe('proxy', () => {
   it('adds no headers of its own on the way through', () => {
     const response = visit('/app', `${SESSION_COOKIE_NAMES[1]}=anything`)
     expect([...response.headers.keys()]).toEqual(['x-middleware-next'])
+  })
+
+  it('sends a visitor without one to the demo page in demo mode, with the way back', () => {
+    demo.on = true
+    const response = visit('/ops/holds?tab=open')
+    expect(response.status).toBe(307)
+    expect(response.headers.get('location')).toBe(
+      'https://acme.example.org/demo?next=%2Fops%2Fholds'
+    )
+    // A visitor with a cookie goes through, as anywhere
+    expect(
+      visit('/app', `${SESSION_COOKIE_NAMES[1]}=anything`).headers.get(
+        'location'
+      )
+    ).toBeNull()
   })
 })

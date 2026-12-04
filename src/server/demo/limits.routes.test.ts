@@ -282,8 +282,14 @@ describe('with demo mode off', () => {
       expect(DEMO_CODES).not.toContain(code)
       expect(demoKeys()).toEqual([])
       expect(response.headers.get('x-request-id')).toBe(SENT_REQUEST_ID)
-      // The route's own limit counts the person, as it always has
-      if (contract.rateLimit && contract.auth === 'session') {
+      // The route's own limit counts the person, as it always has. The
+      // demo's own routes are not there at all outside demo mode: they
+      // answer 404 before anything is counted (demoOnly)
+      if (
+        contract.rateLimit &&
+        contract.auth === 'session' &&
+        !contract.path.startsWith('/api/demo/')
+      ) {
         expect(buckets.keys).toEqual([
           `${contract.operationId}:user:${user.id}`,
         ])
