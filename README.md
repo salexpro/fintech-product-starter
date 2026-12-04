@@ -263,14 +263,16 @@ against it.
    schema index and the scripts. Search for `demoMode` and for imports
    from a `demo` folder or file to find each one, and remove the calls
    along with the folders. The `demo_meta` table goes with a migration
-   of its own: drop it from the schema and run `pnpm db:generate`. The
-   local seed and the `persona:` scripts use
-   `src/domain/demo/personas.ts`, `src/server/demo/credentials.ts`,
-   `src/server/demo/where-people-go.ts` and what it reads beside it
-   (`mode.ts`, `meta.ts` and `strangers.ts`), so keep those while you
-   use them, or trim the demo branch of `where-people-go.ts` with the
-   rest. Each flow is a folder in `src/domain`, one in `src/server`, its
-   routes and its screens. The auth stubs you do not use go too.
+   of its own: drop it from the schema and run `pnpm db:generate`. To
+   keep the local seed and the `persona:` scripts, first take the demo
+   branch out of `src/server/demo/where-people-go.ts` (its demo mode
+   case and `demoDatabaseRefusal`) and out of the two scripts that call
+   it. They then need only `src/domain/demo/personas.ts`,
+   `src/server/demo/credentials.ts` and `where-people-go.ts` itself:
+   keep those three and move them out of the `demo` folders, or keep
+   them where they are. Each flow is a folder in `src/domain`, one in
+   `src/server`, its routes and its screens. The auth stubs you do not
+   use go too.
 
 ## The checks every change passes
 

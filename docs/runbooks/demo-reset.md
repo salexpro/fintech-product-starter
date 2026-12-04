@@ -151,30 +151,29 @@ one goes is in [docs/deploy.md](../deploy.md).
    `DATABASE_URL`, `CRON_SECRET`, `AUTH_SECRET` and
    `NEXT_PUBLIC_SITE_URL`. In demo mode the app refuses to start
    without `DATABASE_URL`, `CRON_SECRET` or its own `AUTH_SECRET`.
-3. **Make one call to the route**, with `force`: the fallback workflow
-   by hand with "force" ticked, as in section 2. On
-   a database that is not marked yet and holds nobody but the demo
-   personas, it marks the database as the demo's (`demo_meta`, epoch
-   1), writes the reference data and the personas, and builds the
-   world, in one transaction:
+3. **Set the repository's settings**, before the workflow runs: the
+   secret `CRON_SECRET`, the deployment's value, and the variables
+   `SITE_URL`, the demo's address, and `DEMO_MODE`, `on`. Without the
+   variables the workflow is skipped, and without the secret it says
+   "CRON_SECRET is not set. Nothing to call." and passes, having built
+   nothing.
+4. **Make one call to the route**, with `force`: the fallback workflow
+   by hand with "force" ticked, as in section 2. On a database that is
+   not marked yet and holds nobody but the demo personas, it marks the
+   database as the demo's (`demo_meta`, epoch 1), writes the reference
+   data and the personas, and builds the world, in one transaction. The
+   run's log shows the route's sentence, and its summary says
+   "Demo reset: built":
 
-   ```json
-   {
-     "status": "built",
-     "epoch": 1,
-     "builtAt": "2026-12-03T10:12:44.081Z",
-     "durationMs": 1842,
-     "detail": "The database was set up as the demo, and its world built. This is world 1."
-   }
+   ```text
+   The database was set up as the demo, and its world built. This is world 1.
    ```
 
    A database that holds anyone else is refused with 409
-   `DEMO_DATABASE_NOT_MARKED`, and nothing in it changes. Left alone,
-   the platform's cron makes the same first build that night.
+   `DEMO_DATABASE_NOT_MARKED`, the run fails with the route's answer,
+   and nothing in the database changes. Left alone, the platform's cron
+   makes the same first build that night.
 
-4. **Turn the fallback on.** Set the repository secret `CRON_SECRET` to
-   the deployment's value, and the repository variables `SITE_URL` to
-   the demo's address and `DEMO_MODE` to `on`.
 5. **Check it.** `GET /api/version` answers `"demo": true`. A second
    run of the workflow without `force` says "Demo reset: skipped" in
    its summary.

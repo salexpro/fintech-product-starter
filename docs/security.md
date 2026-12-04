@@ -314,8 +314,15 @@ known and not closed. To report a problem, see
   limit is counted per session there too, and so is a demo person's
   used step-up code, so one visitor, or a script, cannot spend what the
   others sharing a persona have. The password form is not served in
-  demo mode, so nobody can spend the hosting allowance one password
-  hash at a time.
+  demo mode. The demo's own routes still check a password on the
+  server for each call that signs someone in or starts a new
+  customer's authenticator, so a flood of them still costs a password
+  hash each: the demo's sign-in takes three a minute from one address,
+  a new customer five a day, the start of their authenticator ten in
+  ten minutes from one session, and the write budgets count all of
+  them. Those are limits per address, which a caller with many
+  addresses can spread over. [docs/deploy.md](deploy.md) adds a rate
+  limit at the platform, before the app.
   [`rate-limit.ts`](../src/server/http/rate-limit.ts),
   [guard rails](demo.md#guard-rails)
 - **A large body.** A request body over 64 KiB is refused before it is
