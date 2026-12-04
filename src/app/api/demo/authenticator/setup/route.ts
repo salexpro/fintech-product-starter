@@ -1,0 +1,66 @@
+import { DEMO_LIMIT_CODES } from '~domain/demo/limits'
+import {
+  DEMO_PERSON_FIXED_COPY,
+  isDemoPersonaId,
+} from '~domain/demo/person-fixed'
+import { DEMO_ERROR_CODES } from '~domain/demo/visitors'
+import { API_ERROR_CODES } from '~lib/api/problem'
+import { demoOnly } from '~server/demo/route-guard'
+import { demoAuth } from '~server/demo/sign-in'
+import {
+  isVisitorId,
+  refuseUntilTheDemoIsSetUp,
+  SetupRefusedError,
+  startVisitorAuthenticatorSetup,
+} from '~server/demo/visitor'
+import { startDemoAuthenticatorSetupContract } from '~server/http/contracts'
+import { defineRoute } from '~server/http/define-route'
+import { ApiProblem } from '~server/http/problem'
+
+const unavailable = (detail: string) =>
+  new ApiProblem({
+    status: 409,
+    code: DEMO_ERROR_CODES.setup_unavailable,
+    detail,
+  })
+
+export const POST = demoOnly(
+  defineRoute(startDemoAuthenticatorSetupContract)(
+    async ({ request, session, db }) => {
+      await refuseUntilTheDemoIsSetUp(db)
+      const userId = session.user.id
+      if (isDemoPersonaId(userId)) {
+        throw new ApiProblem({
+          status: 403,
+          code: DEMO_LIMIT_CODES.person_fixed,
+          detail: DEMO_PERSON_FIXED_COPY.signIn,
+        })
+      }
+      if (!isVisitorId(userId)) {
+        throw new ApiProblem({
+          status: 404,
+          code: API_ERROR_CODES.not_found,
+          detail: 'This is for someone who started as a new customer.',
+        })
+      }
+      if (session.user.twoFactorEnabled) {
+        throw unavailable('Your authenticator app is set up already.')
+      }
+      try {
+        const started = await startVisitorAuthenticatorSetup(
+          demoAuth(),
+          userId,
+          request.headers
+        )
+        return { status: 200, body: started }
+      } catch (error) {
+        if (error instanceof SetupRefusedError) {
+          throw unavailable(
+            'An authenticator app cannot be set up for this customer. Start as a new customer to try it.'
+          )
+        }
+        throw error
+      }
+    }
+  )
+)

@@ -8874,6 +8874,118 @@
           }
         }
       }
+    },
+    "/api/demo/authenticator/setup": {
+      "post": {
+        "operationId": "startDemoAuthenticatorSetup",
+        "summary": "Start setting up an authenticator app, as a new customer",
+        "description": "Demo mode only, for a visitor who started as a new customer. Better Auth starts the setup only with the password, which such a visitor never sees: the server gives it. The answer is the address for the QR code and the same secret as text, for the visitor to add to their own app; the code from that app confirms the setup through the usual endpoint. The demo people keep their sign-in as it is.",
+        "tags": ["Demo"],
+        "security": [
+          {
+            "session": []
+          }
+        ],
+        "x-rate-limit": {
+          "limit": 10,
+          "windowSeconds": 600
+        },
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": "Started. Show the secret, then confirm it with a code.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "uri": {
+                      "type": "string",
+                      "description": "The otpauth:// address, for the QR code."
+                    },
+                    "manualKey": {
+                      "type": "string",
+                      "description": "The same secret as text, for typing into an app."
+                    }
+                  },
+                  "required": ["uri", "manualKey"],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "`UNAUTHENTICATED`: There is no session, or it has ended.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "`CROSS_SITE_REQUEST`: A browser sent this write from another site.\n\n`DEMO_PERSON_FIXED`: The caller is one of the demo people, whose sign-in stays as it is.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "`NOT_FOUND`: This deployment is not the demo, or the caller did not start as a new customer.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "`DEMO_AUTHENTICATOR_SETUP_UNAVAILABLE`: An authenticator app is set up already, or this customer started before the demo could set one up.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "`RATE_LIMITED`: Too many requests. `Retry-After` says when to try again.\n\n`DEMO_ADDRESS_RATE_LIMITED`: Demo mode only: this address has used the write budget of its window. `Retry-After` says when to try again.\n\n`DEMO_SESSION_RATE_LIMITED`: Demo mode only: this session has used the write budget of its window. `Retry-After` says when to try again.\n\n`DEMO_USER_RATE_LIMITED`: Demo mode only: everyone signed in as this person together has used the write budget of its window. `Retry-After` says when to try again.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "`INTERNAL_ERROR`: Something went wrong on the server.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "`SERVICE_UNAVAILABLE`: The demo is being set up: its database is not marked as the demo's yet.\n\n`DATABASE_NOT_CONFIGURED`: This deployment has no database yet.\n\n`AUTH_NOT_CONFIGURED`: The selected auth provider is not wired.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      }
     }
   },
   "components": {
@@ -9239,7 +9351,8 @@
               "DEMO_VISITORS_FULL",
               "DEMO_PERSONA_UNAVAILABLE",
               "DEMO_PERSONA_BUSY",
-              "DEMO_PERSONA_SIGN_IN_FORM"
+              "DEMO_PERSONA_SIGN_IN_FORM",
+              "DEMO_AUTHENTICATOR_SETUP_UNAVAILABLE"
             ],
             "description": "Stable and machine readable. Branch on this."
           },

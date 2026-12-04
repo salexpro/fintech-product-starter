@@ -1,6 +1,6 @@
 import 'server-only'
 
-import { randomBytes, randomInt } from 'node:crypto'
+import { createHmac, randomBytes, randomInt } from 'node:crypto'
 
 import {
   DEMO_ERROR_CODES,
@@ -24,9 +24,8 @@ import { demoMeta } from './meta'
  * A visitor who starts the demo as a new customer of their own: a user
  * with a made-up name and an address under example.org, the customer
  * role and the customer record it opens, no verified identity and no
- * authenticator app. Nobody knows the password, which is random and
- * kept only as Better Auth's hash. The visitor is signed in once, by
- * the server, and gone at the nightly reset with everything else.
+ * authenticator app. The visitor is signed in by the server, and gone
+ * at the nightly reset with everything else.
  */
 export interface NewVisitor {
   id: string
@@ -34,6 +33,28 @@ export interface NewVisitor {
   email: string
   /** For the sign-in that follows, on the server. Never sent anywhere. */
   password: string
+}
+
+/** Whether a user is a visitor who started as a new customer. */
+export const isVisitorId = (userId: string) =>
+  /^visitor_[0-9a-f]{16}$/.test(userId)
+
+/**
+ * The password of a visitor, worked out from their id with the app's
+ * secret. Nobody types it: the server signs the visitor in with it, and
+ * gives it again when they set up an authenticator app, which Better
+ * Auth only starts with the password. It is never stored, only Better
+ * Auth's hash of it, and never sent. Changing the secret changes it,
+ * which signs every visitor out, as it signs out everyone else.
+ */
+export async function visitorPassword(
+  auth: BetterAuth,
+  visitorId: string
+): Promise<string> {
+  const { secret } = await auth.$context
+  return createHmac('sha256', secret)
+    .update(`demo-visitor-password:${visitorId}`)
+    .digest('base64url')
 }
 
 /**
@@ -102,11 +123,12 @@ export function createVisitor(
     }
 
     const tag = randomBytes(8).toString('hex')
+    const id = `visitor_${tag}`
     const visitor: NewVisitor = {
-      id: `visitor_${tag}`,
+      id,
       name: visitorName(randomInt(1000, 10_000)),
       email: visitorEmail(tag),
-      password: randomBytes(24).toString('base64url'),
+      password: await visitorPassword(auth, id),
     }
     await provisionUser(auth, tx, visitor)
     // Opens the customer record and its ledger account as well
@@ -133,4 +155,51 @@ export function createVisitor(
     }
     return visitor
   })
+}
+
+export interface AuthenticatorSetupStart {
+  /** The otpauth:// address, for the QR code. */
+  uri: string
+  /** The same secret as text, for typing into an app by hand. */
+  manualKey: string
+}
+
+/**
+ * Starts setting up an authenticator app for a visitor, through Better
+ * Auth's own server API, with the password worked out above. What
+ * follows is the normal flow: the visitor adds the secret to their own
+ * app and confirms it with a code, which turns it on. A refusal from
+ * Better Auth throws SetupRefusedError.
+ */
+export async function startVisitorAuthenticatorSetup(
+  auth: BetterAuth,
+  visitorId: string,
+  requestHeaders: Headers
+): Promise<AuthenticatorSetupStart> {
+  const password = await visitorPassword(auth, visitorId)
+  let started: unknown
+  try {
+    started = await auth.api.enableTwoFactor({
+      body: { password },
+      headers: requestHeaders,
+    })
+  } catch (error) {
+    const status = (error as { statusCode?: unknown } | null)?.statusCode
+    if (typeof status === 'number' && status >= 400 && status < 500) {
+      throw new SetupRefusedError(status)
+    }
+    throw error
+  }
+  const uri = (started as { totpURI?: unknown }).totpURI
+  if (typeof uri !== 'string') throw new SetupRefusedError(500)
+  return { uri, manualKey: new URL(uri).searchParams.get('secret') ?? '' }
+}
+
+/** Better Auth would not start the setup, with this status. */
+export class SetupRefusedError extends Error {
+  override name = 'SetupRefusedError'
+
+  constructor(public readonly status: number) {
+    super(`Setting up an authenticator app was refused with ${status}`)
+  }
 }

@@ -15,6 +15,7 @@ import {
 import {
   getDemoAuthenticatorContract,
   signInAsPersonaContract,
+  startDemoAuthenticatorSetupContract,
   startDemoVisitorContract,
 } from './demo'
 import {
@@ -179,4 +180,5 @@ export const contracts: readonly RouteContract[] = [
   signInAsPersonaContract,
   startDemoVisitorContract,
   getDemoAuthenticatorContract,
+  startDemoAuthenticatorSetupContract,
 ]

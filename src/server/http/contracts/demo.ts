@@ -2,6 +2,7 @@ import 'server-only'
 
 import { z } from 'zod'
 
+import { DEMO_LIMIT_CODES } from '~domain/demo/limits'
 import { PERSONA_KEYS } from '~domain/demo/personas'
 import {
   DEMO_ERROR_CODES,
@@ -161,6 +162,62 @@ export const startDemoVisitorContract = defineContract({
       status: 429,
       code: DEMO_ERROR_CODES.visitors_full,
       description: 'The demo took as many new customers as it can today.',
+    },
+  ],
+})
+
+export const startDemoAuthenticatorSetupContract = defineContract({
+  operationId: 'startDemoAuthenticatorSetup',
+  method: 'POST',
+  path: '/api/demo/authenticator/setup',
+  summary: 'Start setting up an authenticator app, as a new customer',
+  description:
+    'Demo mode only, for a visitor who started as a new customer. Better Auth starts the setup only with the password, which such a visitor never sees: the server gives it. The answer is the address for the QR code and the same secret as text, for the visitor to add to their own app; the code from that app confirms the setup through the usual endpoint. The demo people keep their sign-in as it is.',
+  tag: 'Demo',
+  auth: 'session',
+  permission: null,
+  stepUp: null,
+  idempotent: false,
+  resource: null,
+  rateLimit: { limit: 10, windowSeconds: 600 },
+  request: {},
+  responses: {
+    200: {
+      description: 'Started. Show the secret, then confirm it with a code.',
+      body: z.object({
+        uri: z.string().meta({
+          description: 'The otpauth:// address, for the QR code.',
+        }),
+        manualKey: z.string().meta({
+          description: 'The same secret as text, for typing into an app.',
+        }),
+      }),
+    },
+  },
+  problems: [
+    fromAnotherSite,
+    {
+      ...notTheDemo,
+      description:
+        'This deployment is not the demo, or the caller did not start as a new customer.',
+    },
+    {
+      status: 403,
+      code: DEMO_LIMIT_CODES.person_fixed,
+      description:
+        'The caller is one of the demo people, whose sign-in stays as it is.',
+    },
+    {
+      status: 409,
+      code: DEMO_ERROR_CODES.setup_unavailable,
+      description:
+        'An authenticator app is set up already, or this customer started before the demo could set one up.',
+    },
+    {
+      status: 503,
+      code: API_ERROR_CODES.service_unavailable,
+      description:
+        "The demo is being set up: its database is not marked as the demo's yet.",
     },
   ],
 })

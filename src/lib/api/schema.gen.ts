@@ -1246,6 +1246,26 @@ export interface paths {
     patch?: never
     trace?: never
   }
+  '/api/demo/authenticator/setup': {
+    parameters: {
+      query?: never
+      header?: never
+      path?: never
+      cookie?: never
+    }
+    get?: never
+    put?: never
+    /**
+     * Start setting up an authenticator app, as a new customer
+     * @description Demo mode only, for a visitor who started as a new customer. Better Auth starts the setup only with the password, which such a visitor never sees: the server gives it. The answer is the address for the QR code and the same secret as text, for the visitor to add to their own app; the code from that app confirms the setup through the usual endpoint. The demo people keep their sign-in as it is.
+     */
+    post: operations['startDemoAuthenticatorSetup']
+    delete?: never
+    options?: never
+    head?: never
+    patch?: never
+    trace?: never
+  }
 }
 export type webhooks = Record<string, never>
 export interface components {
@@ -1514,6 +1534,7 @@ export interface components {
         | 'DEMO_PERSONA_UNAVAILABLE'
         | 'DEMO_PERSONA_BUSY'
         | 'DEMO_PERSONA_SIGN_IN_FORM'
+        | 'DEMO_AUTHENTICATOR_SETUP_UNAVAILABLE'
       /** @description What went wrong, for a person to read. */
       detail?: string
       requestId?: string
@@ -10416,6 +10437,112 @@ export interface operations {
        * @description `DATABASE_NOT_CONFIGURED`: This deployment has no database yet.
        *
        *     `SERVICE_UNAVAILABLE`: The database cannot be reached.
+       *
+       *     `AUTH_NOT_CONFIGURED`: The selected auth provider is not wired.
+       */
+      503: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/problem+json': components['schemas']['Problem']
+        }
+      }
+    }
+  }
+  startDemoAuthenticatorSetup: {
+    parameters: {
+      query?: never
+      header?: never
+      path?: never
+      cookie?: never
+    }
+    requestBody?: never
+    responses: {
+      /** @description Started. Show the secret, then confirm it with a code. */
+      200: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': {
+            /** @description The otpauth:// address, for the QR code. */
+            uri: string
+            /** @description The same secret as text, for typing into an app. */
+            manualKey: string
+          }
+        }
+      }
+      /** @description `UNAUTHENTICATED`: There is no session, or it has ended. */
+      401: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/problem+json': components['schemas']['Problem']
+        }
+      }
+      /**
+       * @description `CROSS_SITE_REQUEST`: A browser sent this write from another site.
+       *
+       *     `DEMO_PERSON_FIXED`: The caller is one of the demo people, whose sign-in stays as it is.
+       */
+      403: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/problem+json': components['schemas']['Problem']
+        }
+      }
+      /** @description `NOT_FOUND`: This deployment is not the demo, or the caller did not start as a new customer. */
+      404: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/problem+json': components['schemas']['Problem']
+        }
+      }
+      /** @description `DEMO_AUTHENTICATOR_SETUP_UNAVAILABLE`: An authenticator app is set up already, or this customer started before the demo could set one up. */
+      409: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/problem+json': components['schemas']['Problem']
+        }
+      }
+      /**
+       * @description `RATE_LIMITED`: Too many requests. `Retry-After` says when to try again.
+       *
+       *     `DEMO_ADDRESS_RATE_LIMITED`: Demo mode only: this address has used the write budget of its window. `Retry-After` says when to try again.
+       *
+       *     `DEMO_SESSION_RATE_LIMITED`: Demo mode only: this session has used the write budget of its window. `Retry-After` says when to try again.
+       *
+       *     `DEMO_USER_RATE_LIMITED`: Demo mode only: everyone signed in as this person together has used the write budget of its window. `Retry-After` says when to try again.
+       */
+      429: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/problem+json': components['schemas']['Problem']
+        }
+      }
+      /** @description `INTERNAL_ERROR`: Something went wrong on the server. */
+      500: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/problem+json': components['schemas']['Problem']
+        }
+      }
+      /**
+       * @description `SERVICE_UNAVAILABLE`: The demo is being set up: its database is not marked as the demo's yet.
+       *
+       *     `DATABASE_NOT_CONFIGURED`: This deployment has no database yet.
        *
        *     `AUTH_NOT_CONFIGURED`: The selected auth provider is not wired.
        */

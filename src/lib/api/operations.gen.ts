@@ -531,6 +531,14 @@ export const operations = {
     stepUp: null,
     idempotent: false,
   },
+  startDemoAuthenticatorSetup: {
+    method: 'POST',
+    path: '/api/demo/authenticator/setup',
+    auth: 'session',
+    permission: null,
+    stepUp: null,
+    idempotent: false,
+  },
 } as const
 
 export type OperationId = keyof typeof operations

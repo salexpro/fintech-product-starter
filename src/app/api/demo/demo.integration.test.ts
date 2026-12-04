@@ -19,10 +19,16 @@ import { IDEMPOTENCY_KEY_HEADER } from '~lib/api/idempotency'
 import { EnvError } from '~lib/env'
 import type { Problem } from '~lib/api/problem'
 import { provisionUser } from '~server/auth/better-auth/provision'
+import {
+  decodeStoredSecret,
+  totpCode,
+  totpStep,
+} from '~server/auth/better-auth/totp'
 import { customerOfUser } from '~server/customers'
 import { withTx } from '~server/db/client'
 import { seedPersonas } from '~server/db/seed'
 import {
+  authAccount,
   authSession,
   authTwoFactor,
   authUser,
@@ -31,7 +37,7 @@ import {
 import { PERSONA_PASSWORD, personaTotpSecret } from '~server/demo/credentials'
 import { markDemoDatabase } from '~server/demo/meta'
 import { createDemoBetterAuth, setDemoAuth } from '~server/demo/sign-in'
-import { visitorCapKeys } from '~server/demo/visitor'
+import { visitorCapKeys, visitorPassword } from '~server/demo/visitor'
 import { windowStart } from '~server/http/rate-limit'
 import { contracts } from '~server/http/contracts'
 import type { RouteContext } from '~server/http/define-route'
@@ -55,6 +61,7 @@ import { GET as listStepUpMethods } from '../v1/step-up/methods/route'
 import { POST as verifyStepUp } from '../v1/step-up/verify/route'
 import { GET as getDemoAuthenticator } from './authenticator/route'
 import { POST as signInAsPersona } from './sign-in/route'
+import { POST as startDemoAuthenticatorSetup } from './authenticator/setup/route'
 import { POST as startDemoVisitor } from './visitors/route'
 
 // The demo's routes, called the way Next.js calls them, on a real
@@ -223,6 +230,11 @@ const routes: Record<
     handler: startDemoVisitor,
     method: 'POST',
     path: '/api/demo/visitors',
+  },
+  startDemoAuthenticatorSetup: {
+    handler: startDemoAuthenticatorSetup,
+    method: 'POST',
+    path: '/api/demo/authenticator/setup',
   },
 }
 
@@ -1015,5 +1027,169 @@ describe('starting as a new customer', () => {
 
     // The persona sign-in still works
     expect((await signIn('jordan', { from })).status).toBe(200)
+  })
+})
+
+describe("a new customer's own authenticator app", () => {
+  const startSetup = (cookie?: string, headers?: Record<string, string>) =>
+    callRoute('startDemoAuthenticatorSetup', { cookie, headers })
+
+  /** A new customer, signed in, in a day nobody has counted yet. */
+  async function newCustomer() {
+    clock = new Date(
+      windowStart(clock, 86_400).getTime() + 86_400_000 + 3_600_000
+    )
+    const response = await callRoute('startDemoVisitor')
+    expect(response.status).toBe(201)
+    const cookie = cookieOf(response)
+    const session = await testAuth.adapter.getSession(new Headers({ cookie }))
+    return { cookie, userId: session!.user.id }
+  }
+
+  const factorOf = (userId: string) =>
+    t.db.select().from(authTwoFactor).where(eq(authTwoFactor.userId, userId))
+
+  it('is set up without a password the visitor never saw, confirmed from their own app, and then passes step-up', async () => {
+    const { cookie, userId } = await newCustomer()
+
+    const started = await startSetup(cookie)
+    expect(started.status).toBe(200)
+    const text = await rawText(started)
+    const password = await visitorPassword(demoInstanceFor(t), userId)
+    expect(text).not.toContain(password)
+    const body = JSON.parse(text) as { uri: string; manualKey: string }
+    expect(Object.keys(body).sort()).toEqual(['manualKey', 'uri'])
+    expect(body.uri).toMatch(/^otpauth:\/\/totp\//)
+    expect(body.manualKey).toBe(new URL(body.uri).searchParams.get('secret'))
+
+    // The password is kept only as Better Auth's hash
+    const [account] = await t.db
+      .select({ password: authAccount.password })
+      .from(authAccount)
+      .where(eq(authAccount.userId, userId))
+    expect(account.password).not.toBe(password)
+    expect(account.password).not.toContain(password)
+
+    // The visitor's own app, holding the key they were shown, and the
+    // usual endpoint that confirms the setup
+    const secret = decodeStoredSecret(`base32:${body.manualKey}`)
+    const confirmed = await callAuth(testAuth, '/two-factor/verify-totp', {
+      cookie,
+      body: { code: await totpCode(secret, totpStep(new Date())) },
+    })
+    expect(confirmed.status).toBe(200)
+    const enrolled = cookiesOf(confirmed, cookie)
+    expect(
+      (await testAuth.adapter.getSession(new Headers({ cookie: enrolled })))
+        ?.user
+    ).toMatchObject({ id: userId, twoFactorEnabled: true })
+
+    // A step-up, with a code from that app
+    clock = new Date(clock.getTime() + 30_000)
+    const verified = await call(
+      verifyStepUp as Handler,
+      'POST',
+      '/api/v1/step-up/verify',
+      {
+        cookie: enrolled,
+        body: {
+          scope: 'withdrawal:create',
+          method: 'totp',
+          code: await totpCode(secret, totpStep(clock)),
+        },
+      }
+    )
+    expect(verified.status).toBe(200)
+
+    // And it is set up once
+    const again = await startSetup(enrolled)
+    expect(again.status).toBe(409)
+    expect((await problemOf(again)).code).toBe(
+      'DEMO_AUTHENTICATOR_SETUP_UNAVAILABLE'
+    )
+  })
+
+  it.each(['sam', 'jordan'])(
+    'refuses %s, one of the demo people, whose sign-in stays as it is',
+    async (key) => {
+      const cookie = cookieOf(await signIn(key))
+      const before = await factorOf(byKey(key).id)
+      const response = await startSetup(cookie)
+      expect(response.status).toBe(403)
+      const problem = await problemOf(response)
+      expect(problem.code).toBe('DEMO_PERSON_FIXED')
+      expect(problem.detail).toMatch(/start as a new customer/)
+      expect(await factorOf(byKey(key).id)).toEqual(before)
+    }
+  )
+
+  it('is not there for a user who did not start as a new customer', async () => {
+    const user = await createTestUser(testAuth, t)
+    const signedIn = await callAuth(testAuth, '/sign-in/email', {
+      body: { email: user.email, password: user.password },
+    })
+    const response = await startSetup(cookiesOf(signedIn))
+    expect(response.status).toBe(404)
+  })
+
+  it('asks for a session', async () => {
+    expect((await startSetup()).status).toBe(401)
+  })
+
+  it("is not there before the database is the demo's", async () => {
+    const unmarked = await createTestDb()
+    const unmarkedAuth = createTestAuth(unmarked)
+    const user = await createTestUser(unmarkedAuth, unmarked)
+    const signedIn = await callAuth(unmarkedAuth, '/sign-in/email', {
+      body: { email: user.email, password: user.password },
+    })
+    setRouteRuntime({
+      ...runtime(),
+      db: unmarked.db,
+      auth: unmarkedAuth.adapter,
+    })
+    setDemoAuth(demoInstanceFor(unmarked))
+    try {
+      const response = await startSetup(cookiesOf(signedIn))
+      expect(response.status).toBe(503)
+      expect((await problemOf(response)).detail).toBe(
+        'The demo is being set up. Try again in a few minutes.'
+      )
+    } finally {
+      setRouteRuntime(runtime())
+      setDemoAuth(demoInstanceFor(t))
+      await unmarked.close()
+    }
+  })
+
+  it.each([
+    ['another site', { 'sec-fetch-site': 'cross-site' }],
+    ['a sibling subdomain', { 'sec-fetch-site': 'same-site' }],
+    [
+      'another origin, by its Origin alone',
+      { origin: 'https://elsewhere.example.org' },
+    ],
+    ['an opaque origin', { origin: 'null' }],
+    [
+      'a form on another site',
+      {
+        'sec-fetch-site': 'cross-site',
+        'content-type': 'application/x-www-form-urlencoded',
+      },
+    ],
+  ])('refuses a request a browser sent from %s', async (_, headers) => {
+    const { cookie, userId } = await newCustomer()
+    const response = await startSetup(cookie, headers)
+    expect(response.status).toBe(403)
+    expect((await problemOf(response)).code).toBe('CROSS_SITE_REQUEST')
+    expect(await factorOf(userId)).toEqual([])
+  })
+
+  it('takes one from the site itself', async () => {
+    const { cookie } = await newCustomer()
+    const response = await startSetup(cookie, {
+      'sec-fetch-site': 'same-origin',
+    })
+    expect(response.status).toBe(200)
   })
 })

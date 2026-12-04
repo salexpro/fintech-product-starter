@@ -37,6 +37,12 @@ export const DEMO_ERROR_CODES = {
    * form. The demo people are entered from the demo page only.
    */
   persona_sign_in_form: 'DEMO_PERSONA_SIGN_IN_FORM',
+  /**
+   * An authenticator app could not be set up for this new customer:
+   * one is set up already, or the customer started before the demo
+   * could do it.
+   */
+  setup_unavailable: 'DEMO_AUTHENTICATOR_SETUP_UNAVAILABLE',
 } as const
 
 /**
