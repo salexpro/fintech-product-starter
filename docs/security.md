@@ -1,0 +1,392 @@
+# Threat model
+
+What can go wrong in this app as it is built, what answers each threat,
+and where that answer is in the code. It is sorted by the six STRIDE
+headings, and ends with what is out of scope and the gaps that are
+known and not closed. To report a problem, see
+[SECURITY.md](../SECURITY.md).
+
+## What is worth protecting
+
+- **Money and its record.** Balances, the ledger that explains them,
+  and the guarantee that a movement happens once and only as its flow
+  allows.
+- **Who may act.** Sessions, second factors, step-up grants and roles.
+- **What staff decide**, and the trail that shows who decided it.
+- **What customers tell the product**: identity answers, bank accounts
+  and addresses.
+- **The deployment's secrets**: `AUTH_SECRET`, `CRON_SECRET`,
+  `DATABASE_URL` and, once wired, provider credentials.
+
+## Where trust changes
+
+| Boundary                 | Who is on the other side             | What the app relies on                                      |
+| ------------------------ | ------------------------------------ | ----------------------------------------------------------- |
+| Browser and app          | Customers, staff, anyone             | A session cookie, a fresh code for sensitive actions        |
+| Scheduler and cron route | The platform's cron, a workflow      | `CRON_SECRET` as a bearer token                             |
+| App and Postgres         | The database, one role               | Constraints and triggers that hold whatever the code does   |
+| App and providers        | Outside services, mocks by default   | Ports, deadlines, idempotency keys, answers read as data    |
+| Staff and customers      | A member of staff who is a customer  | Permissions, a gate per action, own records hidden          |
+| Code and its supply      | Packages, GitHub Actions, committers | Pinned versions, a wait before install, scans before a push |
+
+## Spoofing
+
+- **Someone signs in as another person.** Sign-in is an email, a
+  password of at least 12 characters and, once set up, a code from an
+  authenticator app. Better Auth limits its endpoints per client
+  address, with the counts in Postgres, and counts wrong codes at
+  sign-in. Wrong passwords meet only that limit per address: no account
+  is locked after many of them (see the known gaps). Sign-up is off
+  unless `AUTH_SIGN_UP_ENABLED` turns it on.
+  [Better Auth](auth/better-auth.md),
+  [`auth.ts`](../src/server/auth/better-auth/auth.ts)
+- **A session outlives its owner's intent.** The cookie is HttpOnly and
+  SameSite=Lax, and Secure with a `__Secure-` name when the site is
+  served over HTTPS. Every request reads the session row, with no copy
+  cached in the cookie, so a session that is ended stops at once. A
+  session ends after 12 hours without use.
+- **A stolen session does something sensitive.** A withdrawal, a new
+  address, signing out other sessions, a role change and the riskier
+  ops actions need a step-up grant: a row for one user, one session and
+  one scope, made only by a fresh code. A code works once, and a user
+  has ten tries in ten minutes. A new address also waits out a cool-off,
+  24 hours by default, before money can go to it.
+  [Step-up](step-up.md),
+  [ADR 0009](adr/0009-step-up-grants-on-the-server.md),
+  [the list of addresses](flows/withdrawal.md#the-list-of-addresses)
+- **A stolen session uses the identity provider's own endpoints.**
+  Better Auth registers endpoints that would show the authenticator
+  secret, turn the second factor off or end other sessions with no
+  step-up. The app serves a closed list of five and answers 404 to the
+  rest, and a test asks the installed version for every endpoint it
+  has. Its code check is refused to a signed-in user with an
+  authenticator, so a signed-in session cannot use it to guess codes
+  outside the step-up limit. At sign-in, Better Auth's own limits
+  apply.
+  [ADR 0008](adr/0008-auth-behind-an-adapter.md#only-the-endpoints-the-app-uses-are-served),
+  [`served-endpoints.ts`](../src/server/auth/better-auth/served-endpoints.ts)
+- **Another site makes the browser send a write.** Besides the
+  SameSite cookie, every write route that needs a session refuses a
+  request that the browser marks as cross-site (`Sec-Fetch-Site`, or
+  `Origin` when that is missing) with 403 `CROSS_SITE_REQUEST`. Better
+  Auth checks the origin of its own endpoints against
+  `NEXT_PUBLIC_SITE_URL`.
+  [`define-route.ts`](../src/server/http/define-route.ts)
+- **Someone calls a cron route.** The caller sends `CRON_SECRET` as a
+  bearer token, compared in constant time. Without the setting the
+  routes answer 503 and run nothing.
+  [Routes for schedulers](api.md#routes-for-schedulers),
+  [`cron-auth.ts`](../src/server/http/cron-auth.ts)
+- **A machine credential reaches the console.** A route under
+  `/api/ops/` takes only a person's session, whatever the roles of
+  anything else (`OPS_SESSION_REQUIRED`), and a credential that cannot
+  show a prompt is refused by step-up.
+  [What a request goes through](api.md#what-a-request-goes-through)
+- **In the demo, anyone is anyone.** A visitor becomes a demo person
+  with one click, on purpose. The route takes a person's key and never a
+  credential, gives a real session, is limited per address, and answers
+  404 outside demo mode. A visitor can also start as a new customer of
+  their own, within a cap per address and a cap per day.
+  [The demo page](demo.md#the-demo-page)
+
+## Tampering
+
+- **A request carries more than its contract allows.** Path, query and
+  body are checked against the route's zod contract, a body is at most
+  64 KiB of JSON, and the handler's answer is checked on the way out.
+  Amounts are decimal strings read strictly into `bigint`, never floats.
+  [The API](api.md#what-a-request-goes-through),
+  [ADR 0003](adr/0003-money-as-bigint.md)
+- **A retry or a replay does the work twice.** A write that moves money
+  takes an idempotency key. The answer is stored with the work in one
+  transaction, a second request with the key gets that answer, the
+  record keeps the key under a unique index, and a journal is posted
+  once by its hash. A stored success is not replayed for a record that
+  has failed since. A replay is answered before the step-up check, so a
+  retry of a write that went through gets its answer, and the work does
+  not run again. [ADR 0005](adr/0005-four-layer-idempotency.md)
+- **An action lands on a record that changed.** A row that people act
+  on carries a version that the database moves on every update. A write
+  names the version it was decided on, and an old one is 409
+  `STALE_RECORD`. [Rows that people act on](api.md#rows-that-people-act-on)
+- **A balance goes negative, or a posted entry changes.** Balances
+  move only through journals that balance for each asset. Postgres
+  checks it again: `CHECK` constraints keep each balance at or above its
+  floor, a deferred trigger checks that each journal balances, and
+  triggers refuse an `UPDATE` or `DELETE` of a journal or an entry.
+  These hold for a query typed by hand as well as for the app.
+  [Invariants](ledger.md#invariants)
+- **What the ledger does not refuse.** A balance row changed by hand
+  within its floor: the balances are a cache of the entries, and only
+  `health()`, which compares each balance with the sum of its entries,
+  finds the change. `TRUNCATE` and schema changes, since row triggers do
+  not fire for them. A balanced pair of entries added by hand to an old
+  journal.
+  [What the database does not check](ledger.md#what-the-database-does-not-check)
+- **A record jumps to a state its flow does not allow.** Each flow
+  declares its states and moves as a state machine and asks it before
+  every move, and every move is a row in a log that refuses `UPDATE`
+  and `DELETE`. [`state-machine.ts`](../src/domain/shared/state-machine.ts)
+- **A grant is reused or changed.** A trigger allows one change to a
+  grant, its `consumed_at`, once. A single-use grant is spent in the
+  transaction of the write it unlocks, so of several requests that race
+  for it, one gets through.
+- **Follow-up work is lost or done twice.** An outbox event is written
+  in the transaction of the change that causes it. Its database effects
+  commit with the event marked done, events of one record run in order
+  under a lock, and a call to a provider carries a key made from the
+  record and the step, so a second call is recognised.
+  [ADR 0006](adr/0006-postgres-outbox.md)
+- **A provider's answer is trusted too far.** A provider is reached only
+  through its port. Its failures become a `ProviderError` with a code,
+  and a check that cannot get an answer does not clear a withdrawal: the
+  call is tried again or a hold opens.
+  [Providers](providers/README.md#errors),
+  [screening errors](providers/screening.md#errors)
+- **The page is framed or its content sniffed.** Every response sends
+  `X-Frame-Options: DENY`, `nosniff`, a strict referrer policy, a
+  permissions policy that turns off the camera, the microphone, location
+  and payment, `Cross-Origin-Opener-Policy`, and HSTS for two years.
+  The public pages also send a content security policy that reports
+  violations to `/api/csp-report` and blocks nothing yet (see the known
+  gaps). [`next.config.ts`](../next.config.ts)
+
+### Supply chain
+
+- **A malicious package version.** pnpm installs only versions that have
+  been public for 7 days. A package that runs an install script fails
+  the install until it is on the allow list with a reason, and CI
+  installs from the lockfile as it is.
+  [`pnpm-workspace.yaml`](../pnpm-workspace.yaml)
+- **A changed GitHub Action.** Every action is pinned by commit, and
+  each workflow's token can only read.
+  [The workflows](../.github/workflows)
+- **Something private reaches the public repo.** Before every push, and
+  again in CI, the leak scan checks each commit, tag, path, file and ref
+  name the push would publish against a denylist kept outside the repo,
+  and asks for a review of each new binary. Gitleaks scans for secrets.
+  The scan cannot read text inside compressed files, and a push made
+  with `--no-verify` skips the hook.
+  [`leak-scan.mjs`](../scripts/leak-scan.mjs),
+  [the security workflow](../.github/workflows/security.yml)
+
+## Repudiation
+
+- **A member of staff denies a decision.** Every action in the console
+  writes an audit row in the transaction of the change: who, what,
+  which record, a severity that is higher for the riskier actions, and
+  the note when the action asks for one, chosen from a fixed list.
+  [The ops console](ops.md)
+- **The request id is taken as proof.** A row also keeps the request id,
+  which ties it to the log lines of the same request. Outside demo mode
+  a caller may send its own, so the id helps to read the log and proves
+  nothing about who asked. In demo mode the server always makes its
+  own.
+- **A refusal leaves no trace.** A request refused for want of a
+  step-up still writes its audit row, through a second connection, so
+  the row survives the rollback. Each wrong code is a row too.
+- **The kill switch hides what went through.** `STEP_UP_ENFORCEMENT=off`
+  is an environment setting, not something the app can change. While it
+  is off, every request it lets through writes an audit row at
+  `critical`, the server says so at boot and the console shows a banner.
+  [The kill switch](step-up.md#the-kill-switch)
+- **The log is edited afterwards.** The audit log refuses `UPDATE` and
+  `DELETE`, and a grant row records how and when a code was checked.
+  Work done by a schedule is written with the actor `system`.
+  [`src/server/audit`](../src/server/audit)
+
+## Information disclosure
+
+- **A customer learns why they were held.** The customer's timeline is
+  built from the moves of a record through a function that names what
+  to show, from a short public list of states. A hold reads as in
+  review, never as the rule or the list that caused it, and a test per
+  flow checks that no internal state gets through.
+  [A timeline for the customer](api.md#a-timeline-for-the-customer),
+  [what the customer sees](flows/screening-holds.md#what-the-customer-sees)
+- **A member of staff reads their own records.** They do not exist to
+  them in the console: lists and counts leave them out, and a page or
+  an action about one answers 404 before anything else is said.
+  [What every screen shares](ops.md#what-every-screen-shares),
+  [`own-records.ts`](../src/server/ops/own-records.ts)
+- **A role reads more than it needs.** Permissions are plain data with a
+  test of the whole matrix. A detail page sends postings only to a role
+  that reads the ledger, events only to one that reads the outbox, and
+  the audit trail only to one that reads the audit log.
+  [Who can do what](ops.md#who-can-do-what)
+- **A secret reaches a log, an audit row or a screen.** Audit rows are
+  redacted on the way in. An event's error is shown in words, never as
+  a stack, a query's parameters or a provider's raw answer. A 500 tells
+  the caller nothing and logs the cause with the request id. A setting
+  that stops the boot is named, never printed. Bank accounts are shown
+  masked. [`redact.ts`](../src/domain/audit/redact.ts),
+  [`last-error.ts`](../src/domain/outbox/last-error.ts),
+  [errors](api.md#errors)
+- **The demo people's credentials reach the browser.** They are public
+  on purpose and still kept in a server-only module. ESLint refuses the
+  import from browser code, a test reads the imports of every client
+  module and of `src/lib` and fails if one reaches `src/server`, and the
+  same test checks that the OpenAPI document and the generated client
+  hold none. The build check reads the client bundle and the
+  prerendered pages for them, with demo mode on and off.
+  [The personas](demo.md#the-personas),
+  [`credentials.test.ts`](../src/server/demo/credentials.test.ts)
+- **One visitor reads what another typed.** Demo visitors share the
+  same people and data. Every field a visitor can fill is a choice from
+  a list, a number, or a value that is checked against a pattern or
+  never shown to anyone else, and the guard rails list each one.
+  [Guard rails](demo.md#guard-rails)
+- **Private pages are indexed.** `/app`, `/ops`, `/api` and `/sign-in`
+  answer with `X-Robots-Tag: noindex`, and `robots.txt` asks crawlers to
+  stay out of them and of `/demo`. [Guard rails](demo.md#guard-rails)
+
+### Secrets and the boot
+
+- `validateEnv` checks every setting at boot and stops the app on a bad
+  one, naming the setting and never its value.
+  [`env.ts`](../src/server/env.ts)
+- In production it refuses values that still look like placeholders,
+  the public development `AUTH_SECRET`, and a database without an
+  `AUTH_SECRET`.
+- `AUTH_SECRET` signs the session cookies and encrypts the stored
+  authenticator secrets. Replacing it signs everyone out and makes every
+  authenticator unreadable. [Rotating a secret](runbooks/secret-rotation.md)
+  has the steps for it, `CRON_SECRET` and the database password.
+- Settings are documented by name, never by value.
+
+## Denial of service
+
+- **A flood of requests.** Every route that needs a session has a rate
+  limit per caller and operation, counted in Postgres so every instance
+  shares it. A public route with a limit counts per address. Not every
+  public route has one: `/api/health`, `/api/version` and
+  `/api/openapi.json` have none, and `/api/csp-report`, which is outside
+  `defineRoute`, takes a report of at most 16 KiB and has none either.
+  In demo mode the amounts of deposits, withdrawals, orders and
+  conversions are capped, and a budget of writes per address and per
+  person signed in sits on top.
+  [`rate-limit.ts`](../src/server/http/rate-limit.ts),
+  [guard rails](demo.md#guard-rails)
+- **A large body.** A request body over 64 KiB is refused before it is
+  read in full.
+- **A provider that hangs.** Every call has a deadline per kind, five
+  seconds for screening, after which it counts as a timeout to try
+  again. Calls are made inside the caller's transaction, so a hung
+  vendor holds that transaction and its row locks until the deadline,
+  and no longer.
+  [The deadline](providers/README.md#the-deadline)
+- **Background work crowds out requests.** A run has a time budget, the
+  outbox gets at most part of it, one kick runs at a time in a process,
+  and the mocks use a pool of their own.
+  [ADR 0007](adr/0007-background-work-on-serverless.md)
+- **One bad event blocks everything.** An event that fails every try is
+  marked dead and holds back its own record only. The console shows it,
+  a requeue sends it again, and an emergency stop halts all background
+  work. [The runbook](runbooks/stuck-background-work.md#2-the-emergency-stop)
+
+## Elevation of privilege
+
+- **A customer reaches the console.** The route's permission is checked
+  first on every request, the console's layout reads the session on the
+  server, and a test calls every route as every role. The proxy that
+  sends a visitor without a cookie to sign-in is a shortcut, not the
+  check. [`src/proxy.ts`](../src/proxy.ts),
+  [`permissions.ts`](../src/domain/authz/permissions.ts)
+- **A reviewer acts beyond the role.** Resolving a parked transfer,
+  ending an order at the broker, polling a conversion again, requeueing
+  a dead event and the switches of background work are for admins only.
+  A reviewer decides holds and identity reviews, and releasing a hold,
+  which sends a withdrawal on its way, asks for a fresh code. An auditor
+  holds no write at all. Tests check each of these rules.
+  [Who can do what](ops.md#who-can-do-what)
+- **Someone changes their own access.** A role change needs
+  `ops:roles:assign`, which only admins hold, and a fresh code. An admin
+  cannot remove their own admin role, and every change is audited.
+- **Staff act on their own money.** Each gate of a customer's record
+  keeps an own-record rule as its last, behind the 404 the route answers
+  first. [Gates and actions](ops.md#gates-and-actions)
+- **A step-up check is skipped.** One guard reads grants, and only the
+  route builder calls it, which a test enforces. It fails closed: a
+  grant it cannot read is a 503, never a pass.
+  [`step-up-guard.ts`](../src/server/auth/step-up-guard.ts)
+- **A customer acts without the right to.** Every write that moves
+  money asks one function whether the customer may, inside the write,
+  with the customer row locked, so a restriction that lands at the same
+  moment is seen. [Routes for customers](api.md#routes-for-customers)
+- **A demo feature runs in a real deployment.** Demo mode is off unless
+  `DEMO_MODE` is `on`. Off, every demo route answers 404 and the demo
+  scripts refuse. On, the app refuses to start unless every provider is
+  the mock, sign-in is Better Auth with sign-up off, and the database
+  and the cron secret are set.
+  [When it refuses to start](demo.md#when-it-refuses-to-start)
+- **The demo people reach a real database.** They sign in with public
+  credentials, so they must never exist where real accounts do.
+  `pnpm db:seed` adds them only to a database on this machine or in demo
+  mode, and `pnpm persona:fund`, which posts money with no transfer
+  behind it, runs only under the same rule.
+  [`seed.ts`](../scripts/db/seed.ts),
+  [`persona-fund.ts`](../scripts/dev/persona-fund.ts)
+- **The nightly reset empties the wrong database.** It runs only when
+  demo mode is on and the database holds its `demo_meta` row, both
+  checked in its own transaction. The row is written by
+  `pnpm demo:seed`, which refuses a database that holds anyone but the
+  demo people. [The demo database](demo.md#the-demo-database)
+
+## Out of scope
+
+- Real money and real providers. Every provider in this repo is a mock.
+  A real adapter keeps its own credentials and must keep the promises in
+  [ADR 0011](adr/0011-mock-providers-by-default.md#what-a-real-adapter-must-provide).
+- The hosting platform, the network and the database server: TLS,
+  network floods, backups, encryption at rest, and which privileges the
+  app's database role has.
+- A person's own device and browser, phishing and other social
+  engineering.
+- What a regulator asks of a real product beyond the flows built here.
+  [Onboarding](flows/onboarding.md) lists what a real product has to
+  collect and protect.
+
+## Known gaps
+
+Stated plainly, as they are today:
+
+- **The content security policy only reports.** It covers the public
+  pages and blocks nothing, and `/app` and `/ops` send none yet.
+- **No absolute session lifetime.** A session ends after 12 hours
+  without use, and one in use goes on.
+- **No lockout per account.** Wrong passwords are limited per client
+  address only, so guesses spread over many addresses are not stopped by
+  locking the account.
+- **No account recovery.** There is no password reset, no email check,
+  no backup codes and no passkeys, and a person cannot replace a lost
+  authenticator.
+- **One person decides.** Resolving a parked transfer or ending an order
+  at the broker takes one admin and a code. An admin can give any role,
+  to themselves too.
+- **No reconciliation with outside records.** `health()` checks the
+  ledger against itself, not against the records of the bank, the
+  custodian or the broker.
+- **The database role is trusted.** Row triggers do not stop
+  `TRUNCATE` or a schema change, so the ledger and the audit log are
+  only as safe as the privileges of the role the app connects with. The
+  audit log has no copy outside the database.
+- **Limits per address trust a header.** The client address comes from
+  a header the hosting platform's proxy writes. Behind a proxy that
+  passes the client's own header through, a caller can choose the
+  address and so the bucket its requests count in.
+- **Every refused request still costs the database.** Rate limits are
+  counted in Postgres, and nothing filters a flood before the app.
+- **Nothing pages a person.** A dead event, a `critical` audit row or a
+  ledger that does not balance shows on a screen or in a log. There is
+  no alert and no tracing.
+- **Customer data is stored in plain columns.** Bank account numbers,
+  addresses and identity answers are not encrypted field by field.
+- **Scripts trust the settings they are run with.** The seed and
+  `persona:fund` tell a database on this machine, or the demo's, from
+  `DATABASE_URL` and `DEMO_MODE` as they are given. A remote database
+  reached through a tunnel on this machine looks local to them.
+- **The other identity providers are stubs.** The Auth0 and Clerk
+  adapters refuse every call until they are wired.
+- **Supply chain rules reduce the risk, not remove it.** A version
+  older than 7 days can still be malicious, and package signatures and
+  provenance are not checked.
