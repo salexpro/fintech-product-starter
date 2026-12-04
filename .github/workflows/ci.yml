@@ -266,3 +266,67 @@ jobs:
             playwright-report/
             test-results/
           retention-days: 14
+
+  e2e-demo:
+    name: End-to-end tests in demo mode
+    # The app as the public demo runs it (playwright.demo.config.ts): built
+    # and started with demo mode on and a throwaway AUTH_SECRET, on a
+    # database that is migrated and then built by one call to the reset
+    # route. It builds its own app: demo mode is set at build time.
+    needs: [build]
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    services:
+      postgres:
+        image: postgres:17-alpine
+        env:
+          POSTGRES_USER: acme
+          POSTGRES_PASSWORD: acme
+          POSTGRES_DB: acme
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U acme -d acme"
+          --health-interval 2s
+          --health-timeout 3s
+          --health-retries 30
+    env:
+      E2E_DEMO_DATABASE_URL: postgres://acme:acme@localhost:5432/acme_demo_e2e
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version-file: .nvmrc
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - name: Read the Playwright version
+        id: playwright
+        run: echo "version=$(pnpm exec playwright --version | cut -d ' ' -f 2)" >> "$GITHUB_OUTPUT"
+      - name: Cache the browser
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/.cache/ms-playwright
+          key: playwright-${{ runner.os }}-${{ steps.playwright.outputs.version }}
+      - name: Install the browser
+        run: pnpm exec playwright install --with-deps --only-shell chromium
+      # Demo mode refuses the public development secret. This one is made
+      # for this run alone, hidden in the log, and never kept
+      - name: Make a throwaway AUTH_SECRET
+        run: |
+          secret="$(openssl rand -base64 32)"
+          echo "::add-mask::$secret"
+          echo "E2E_DEMO_AUTH_SECRET=$secret" >> "$GITHUB_ENV"
+      # Builds and starts the app, builds the world through the reset
+      # route, then runs the demo's tests and the smoke tests
+      - name: Run the end-to-end tests in demo mode
+        run: pnpm test:e2e:demo
+      - name: Keep the report, traces and screenshots
+        if: failure()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: e2e-demo-report
+          path: |
+            playwright-report-demo/
+            test-results-demo/
+          retention-days: 14

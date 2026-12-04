@@ -33,6 +33,8 @@ const ci = Boolean(process.env.CI)
 export default defineConfig({
   testDir: './test/e2e',
   testMatch: '**/*.spec.ts',
+  // Demo mode has a run of its own (playwright.demo.config.ts)
+  testIgnore: 'demo/**',
   grep,
   // The credentials come from server modules (test/e2e/tsconfig.json)
   tsconfig: './test/e2e/tsconfig.json',

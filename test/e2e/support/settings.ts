@@ -1,10 +1,13 @@
+import { randomBytes } from 'node:crypto'
+
 /**
  * The settings of an end-to-end run, in one place. The config, the
  * global setup and the tests all read them from here.
  *
  * The defaults run against the Postgres that docker-compose.yml starts.
  * The tests use a database of their own on it, `acme_e2e`, and never
- * touch the database that `pnpm dev` uses.
+ * touch the database that `pnpm dev` uses. The run in demo mode
+ * (playwright.demo.config.ts) has its own, `acme_demo_e2e`.
  */
 
 /**
@@ -105,3 +108,35 @@ function appEnvFor(
 
 export const { remoteBaseUrl, port, baseURL, databaseUrl, grep, appEnv } =
   settingsFrom(process.env)
+
+/**
+ * The settings of the run in demo mode (playwright.demo.config.ts): the
+ * app as the public demo runs it, on a port and a database of its own.
+ * Its database starts empty and migrated, and the world is built by
+ * one call to the reset route, as a new deployment builds it.
+ */
+export function demoSettingsFrom(env: Record<string, string | undefined>) {
+  const port = Number(env.E2E_DEMO_PORT ?? 3101)
+  const baseURL = `http://localhost:${port}`
+  const databaseUrl =
+    env.E2E_DEMO_DATABASE_URL ??
+    'postgres://acme:acme@localhost:5432/acme_demo_e2e'
+  const demoEnv: Record<string, string> = {
+    ...appEnvFor(baseURL, databaseUrl),
+    DEMO_MODE: 'on',
+    // Demo mode refuses the public development secret. This one is
+    // made for the run and kept nowhere, and the tests never need it.
+    AUTH_SECRET:
+      env.E2E_DEMO_AUTH_SECRET || randomBytes(32).toString('base64url'),
+    // The demo's pages are checked here, not its analytics
+    ANALYTICS_ENABLED: 'false',
+  }
+  return { port, baseURL, databaseUrl, appEnv: demoEnv }
+}
+
+// One throwaway secret per run: made by the first process that reads
+// this file, and inherited by every process it starts (the build, the
+// server, the workers), so they all agree on it
+process.env.E2E_DEMO_AUTH_SECRET ||= randomBytes(32).toString('base64url')
+
+export const demo = demoSettingsFrom(process.env)

@@ -47,6 +47,7 @@
     "test:integration": "vitest run --project integration",
     "test:e2e": "playwright test",
     "test:smoke": "playwright test --grep @smoke",
+    "test:e2e:demo": "playwright test --config playwright.demo.config.ts",
     "test:watch": "vitest --project unit --project components",
     "format": "prettier --write .",
     "format:check": "prettier --check .",

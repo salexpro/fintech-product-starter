@@ -1,9 +1,15 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
 
 import { publicEnvSchema } from '~lib/env'
-import { serverEnvSchema } from '~server/env'
+import { demoModeProblems, parseServerEnv, serverEnvSchema } from '~server/env'
 
-import { appEnv, settingsFrom, SMOKE_TAG } from './settings'
+import {
+  appEnv,
+  demo,
+  demoSettingsFrom,
+  settingsFrom,
+  SMOKE_TAG,
+} from './settings'
 
 /** The config as it is read with these variables set. */
 async function configWith(env: Record<string, string>) {
@@ -48,6 +54,31 @@ describe('the settings of the app under test', () => {
     // `next start` sets it, and the database scripts run in development
     const set = new Set([...Object.keys(appEnv), 'NODE_ENV'])
     expect(read.filter((name) => !set.has(name))).toEqual([])
+  })
+
+  it('sets every setting in the demo run too, with demo mode on and a secret of its own', () => {
+    const read = [
+      ...Object.keys(serverEnvSchema.shape),
+      ...Object.keys(publicEnvSchema.shape),
+    ]
+    const set = new Set([...Object.keys(demo.appEnv), 'NODE_ENV'])
+    expect(read.filter((name) => !set.has(name))).toEqual([])
+    expect(demo.appEnv.DEMO_MODE).toBe('on')
+    // What the app checks before it starts in demo mode
+    expect(
+      demoModeProblems(
+        parseServerEnv({ ...demo.appEnv, NODE_ENV: 'production' })
+      )
+    ).toEqual([])
+    expect(demo.appEnv.AUTH_SECRET).not.toBe(appEnv.AUTH_SECRET)
+    expect(demo.appEnv.AUTH_SECRET.length).toBeGreaterThanOrEqual(32)
+    // Its own database, which a reset may drop like the other
+    expect(new URL(demo.appEnv.DATABASE_URL).pathname).toMatch(/_e2e$/)
+    expect(demo.appEnv.DATABASE_URL).not.toBe(appEnv.DATABASE_URL)
+    expect(
+      demoSettingsFrom({ E2E_DEMO_AUTH_SECRET: 'x'.repeat(40) }).appEnv
+        .AUTH_SECRET
+    ).toBe('x'.repeat(40))
   })
 
   it('points the app at its own address and database', () => {
