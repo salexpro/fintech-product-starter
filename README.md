@@ -74,10 +74,10 @@ visitors did as Jordan that day.
 3. **Trade**: buy one share. The order sets aside what it could cost,
    and fills when the mock broker answers.
 4. **Convert** `30.00` dollars to ACUSD. It shows as in progress until
-   the mock chain confirms it.
-5. **Withdraw** `25.00` ACUSD to the address "Watched wallet". It asks
-   for a code first: the dialog offers the demo's, so press **Use this
-   code**, then **Verify**.
+   the mock chain confirms it, about 20 seconds later.
+5. Once it is done, **withdraw** `25.00` ACUSD to the address "Watched
+   wallet". It asks for a code first: the dialog offers the demo's, so
+   press **Use this code**, then **Verify**.
 6. See it held. The withdrawal says it is in review: the mock screening
    watches that address, and Jordan is told no more than that.
 7. Go back to the demo page and **continue as Riley**. `/ops/holds` lists
