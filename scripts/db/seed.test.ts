@@ -5,17 +5,20 @@ import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 
-// `pnpm db:seed --personas` in production, which would put the personas
-// and their public credentials, an ops admin among them, into the
-// database. These runs have no database: a refusal comes before the
-// script looks for one.
+// `pnpm db:seed` adds the demo people, an ops admin among them with
+// public credentials, only to a database on this machine or in demo
+// mode. These runs reach no database: the remote one is under the
+// reserved .invalid name, and the local one is on a port nothing
+// listens on. What matters is what the script decided before that.
 
 const repo = fileURLToPath(new URL('../..', import.meta.url))
 const SCRIPT = join(repo, 'scripts/db/seed.ts')
 const TSX = join(repo, 'node_modules/tsx/dist/cli.mjs')
 
-const REFUSAL =
-  'pnpm db:seed --personas adds the demo personas, whose password and authenticator secrets are public, and in production it runs only in demo mode. Set up a demo deployment with pnpm demo:seed.'
+const REFERENCE_ONLY =
+  'This database is not on this machine and demo mode is off, so the seed writes reference data only. The demo people have a public password, and they are added only to a database on this machine or in demo mode.'
+const REMOTE = 'postgres://acme:acme@db.invalid:5432/acme'
+const LOCAL = 'postgres://acme:acme@127.0.0.1:1/acme'
 
 // A folder with no .env files, so nothing gives the script a setting
 let cwd: string
@@ -24,11 +27,11 @@ beforeAll(() => {
 })
 afterAll(() => rmSync(cwd, { recursive: true, force: true }))
 
-/** Runs the script as `pnpm db:seed` does, in production, with no database. */
-function seed(args: string[], settings: Record<string, string> = {}) {
-  const env: NodeJS.ProcessEnv = { ...process.env, NODE_ENV: 'production' }
+/** Runs the script as `pnpm db:seed` does, with only these settings. */
+function seed(args: string[], settings: Record<string, string>) {
+  const env: NodeJS.ProcessEnv = { ...process.env }
   for (const name of Object.keys(env)) {
-    if (/^(DATABASE_URL|DEMO_MODE|CRON_SECRET|AUTH_.*)$/.test(name)) {
+    if (/^(NODE_ENV|DATABASE_URL|DEMO_MODE|CRON_SECRET|AUTH_.*)$/.test(name)) {
       delete env[name]
     }
   }
@@ -47,28 +50,58 @@ function seed(args: string[], settings: Record<string, string> = {}) {
   return { status: result.status, output: `${result.stdout}${result.stderr}` }
 }
 
-describe('pnpm db:seed --personas in production', () => {
-  it.each([[{}], [{ DEMO_MODE: 'off' }]])(
-    'refuses outside demo mode before it looks for a database, given %j',
-    (settings) => {
-      const { status, output } = seed(['--personas'], settings)
+describe('pnpm db:seed', () => {
+  it.each([
+    ['development', [], {}],
+    ['development', ['--personas'], { DEMO_MODE: 'off' }],
+    ['production', [], {}],
+    ['production', ['--personas'], { DEMO_MODE: 'off' }],
+  ])(
+    'leaves the demo people out of a database elsewhere, in %s, given %j and %j',
+    (nodeEnv, args, settings) => {
+      const { status, output } = seed(args, {
+        NODE_ENV: nodeEnv,
+        DATABASE_URL: REMOTE,
+        ...settings,
+      })
+      // The sentence comes first; the database it then reaches for is
+      // not there
+      expect(output.startsWith(REFERENCE_ONLY)).toBe(true)
+      expect(output).toMatch(/db\.invalid/)
+      expect(output).not.toMatch(/are in place\.|sign in with/)
       expect(status).toBe(1)
-      expect(output.trim()).toBe(REFUSAL)
     },
     60_000
   )
 
-  it('goes on in demo mode, as far as the missing database', () => {
-    const { status, output } = seed(['--personas'], { DEMO_MODE: 'on' })
+  it.each(['development', 'production'])(
+    'goes on with the demo people for a database on this machine, in %s',
+    (nodeEnv) => {
+      const { status, output } = seed([], {
+        NODE_ENV: nodeEnv,
+        DATABASE_URL: LOCAL,
+      })
+      expect(output).not.toContain(REFERENCE_ONLY)
+      expect(output).toMatch(/ECONNREFUSED/)
+      expect(status).toBe(1)
+    },
+    60_000
+  )
+
+  it('goes on with the demo people for a database elsewhere in demo mode', () => {
+    const { status, output } = seed([], {
+      NODE_ENV: 'production',
+      DEMO_MODE: 'on',
+      DATABASE_URL: REMOTE,
+    })
+    expect(output).not.toContain(REFERENCE_ONLY)
+    expect(output).toMatch(/db\.invalid/)
     expect(status).toBe(1)
-    expect(output).not.toContain(REFUSAL)
-    expect(output).toMatch(/DATABASE_URL is not set/)
   }, 60_000)
 
-  it('does not refuse a plain run, which leaves the personas out', () => {
-    const { status, output } = seed([])
+  it('says so when production names no database, before anything else', () => {
+    const { status, output } = seed([], { NODE_ENV: 'production' })
+    expect(output.trim()).toBe('DATABASE_URL is not set')
     expect(status).toBe(1)
-    expect(output).not.toContain(REFUSAL)
-    expect(output).toMatch(/DATABASE_URL is not set/)
   }, 60_000)
 })

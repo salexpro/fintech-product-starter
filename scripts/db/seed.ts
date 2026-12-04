@@ -4,11 +4,14 @@
 // customer. It adds no balances. Run it with: pnpm db:seed
 //
 // The personas have a public password and public authenticator secrets.
-// In production they are left out. --personas adds them there only in
-// demo mode, and a demo deployment is set up with pnpm demo:seed.
+// They are added only to a database on this machine (localhost,
+// 127.0.0.1 or ::1) or in demo mode (src/server/demo/where-people-go.ts).
+// Anywhere else the seed writes the reference data alone. A demo
+// deployment sets itself up through its reset route (docs/deploy.md).
 import '../load-env'
 
 import { PERSONAS } from '~domain/demo/personas'
+import { EnvError } from '~lib/env'
 import { getUserProvisioner } from '~server/auth'
 import { closeDb, getDb } from '~server/db/client'
 import {
@@ -18,45 +21,33 @@ import {
   seedReferenceData,
 } from '~server/db/seed'
 import { PERSONA_PASSWORD } from '~server/demo/credentials'
-import { demoMode } from '~server/demo/mode'
-import { serverEnv } from '~server/env'
-
-/** The script will not go on. The message says why, for a person. */
-class Refusal extends Error {
-  override name = 'Refusal'
-}
+import { demoPeoplePlace } from '~server/demo/where-people-go'
 
 async function main() {
-  const env = serverEnv()
-  const production = env.NODE_ENV === 'production'
-  const askedForPersonas = process.argv.includes('--personas')
   // Before the database is touched: the personas include an ops admin
   // whose credentials anyone can read
-  if (production && askedForPersonas && !demoMode(env)) {
-    throw new Refusal(
-      'pnpm db:seed --personas adds the demo personas, whose password and authenticator secrets are public, and in production it runs only in demo mode. Set up a demo deployment with pnpm demo:seed.'
+  const place = demoPeoplePlace()
+  if (place === null) {
+    console.log(
+      'This database is not on this machine and demo mode is off, so the seed writes reference data only. The demo people have a public password, and they are added only to a database on this machine or in demo mode.'
     )
   }
-  const withPersonas = !production || askedForPersonas
 
   try {
     const db = getDb()
     await seedReferenceData(db)
     console.log('Reference data is in place.')
+    if (place === null) return
 
-    if (!withPersonas) {
+    await seedPersonas(db, getUserProvisioner())
+    await seedPersonaAddresses(db)
+    if (place === 'demo mode') {
+      // The sign-in form refuses them in demo mode: no password to print
       console.log(
-        'Skipped the demo personas: this is production. A demo deployment sets them up with pnpm demo:seed.'
+        'The demo people are in place. In demo mode they are entered from the /demo page.'
       )
       return
     }
-    if (production) {
-      console.warn(
-        'Adding the demo personas in production. Their password and authenticator secrets are public.'
-      )
-    }
-    await seedPersonas(db, getUserProvisioner())
-    await seedPersonaAddresses(db)
     console.log(
       `The demo personas are in place. They all sign in with the password "${PERSONA_PASSWORD}".`
     )
@@ -85,6 +76,6 @@ async function main() {
 }
 
 main().catch((error) => {
-  console.error(error instanceof Refusal ? error.message : error)
+  console.error(error instanceof EnvError ? error.message : error)
   process.exitCode = 1
 })

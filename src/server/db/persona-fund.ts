@@ -25,8 +25,9 @@ import { withTx, type Db } from './client'
  * It posts real journals through the posting templates, so the ledger
  * stays balanced and `health` stays clean. What it skips is everything
  * around them: there is no transfer row, no screening, no provider and
- * no audit trail of a request. That is why it is a development tool
- * and refuses to run in production.
+ * no audit trail of a request. That is why it is a development tool,
+ * and runs only where the demo people may be: a database on this
+ * machine, or the demo's (src/server/demo/where-people-go.ts).
  */
 
 /** The assets this tool can fund. Shares are left out: see the usage. */
@@ -67,8 +68,11 @@ export interface FundPersonaInput {
 }
 
 export interface FundPersonaOptions {
-  /** Whether this is a production environment. The tool then refuses. */
-  production: boolean
+  /**
+   * Whether the database may hold the demo people: it is on this
+   * machine, or demo mode is on. The tool refuses when it is not.
+   */
+  allowed: boolean
 }
 
 export interface FundPersonaResult {
@@ -123,17 +127,17 @@ function readAsset(text: string | undefined): FundableAsset {
   )
 }
 
+/** What the tool says when it will not run against this database. */
+export const PERSONA_FUND_REFUSAL =
+  'persona:fund is a development tool. It posts ledger entries with no transfer behind them, and it runs only against a database on this machine (localhost, 127.0.0.1 or ::1) or in demo mode.'
+
 /**
- * Throws the refusal when this is production. fundPersona calls it
- * first. The script calls it too, before it makes the database handle,
- * which itself fails in production when no database is set.
+ * Throws the refusal when the database may not hold the demo people.
+ * fundPersona calls it first. The script calls it too, before it makes
+ * the database handle.
  */
-export function refuseInProduction(options: FundPersonaOptions): void {
-  if (options.production) {
-    throw new PersonaFundError(
-      'persona:fund is a development tool. It posts ledger entries with no transfer behind them, and it does not run in production.'
-    )
-  }
+export function refuseElsewhere(options: FundPersonaOptions): void {
+  if (!options.allowed) throw new PersonaFundError(PERSONA_FUND_REFUSAL)
 }
 
 /**
@@ -146,8 +150,8 @@ export function refuseInProduction(options: FundPersonaOptions): void {
  *
  * Every run uses a new reference, so running it twice adds twice.
  *
- * It throws PersonaFundError, with a message for a person, when it is
- * asked in production, for a persona that is not known or has no
+ * It throws PersonaFundError, with a message for a person, when the
+ * database may not hold the demo people, for a persona that is not known or has no
  * customer record, or for an amount or asset it cannot read.
  */
 export async function fundPersona(
@@ -156,7 +160,7 @@ export async function fundPersona(
   options: FundPersonaOptions
 ): Promise<FundPersonaResult> {
   // First, and before the database is touched
-  refuseInProduction(options)
+  refuseElsewhere(options)
 
   const key = input.key.toLowerCase()
   const persona = PERSONAS.find((candidate) => candidate.key === key)
