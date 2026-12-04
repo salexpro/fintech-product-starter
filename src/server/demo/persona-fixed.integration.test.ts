@@ -270,7 +270,7 @@ describe('roles in the demo', () => {
   let memory: MemoryAuth
   let admin: string
   const noor = 'world_noor_haddad'
-  const visitor = 'visitor_0123456789abcdef'
+  const visitor = 'visitor_0000000000000001'
 
   beforeAll(async () => {
     memory = createMemoryAuth()

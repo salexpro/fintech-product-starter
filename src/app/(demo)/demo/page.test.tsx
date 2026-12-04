@@ -235,9 +235,9 @@ describe('the demo page', () => {
       status: 'ready',
       session: {
         user: {
-          id: 'visitor_0f3a9c2b11d4e5f6',
+          id: 'visitor_0000000000000001',
           name: 'Visitor 4821',
-          email: 'visitor-0f3a9c2b11d4e5f6@example.org',
+          email: 'visitor-0000000000000001@example.org',
           twoFactorEnabled: false,
         },
       },

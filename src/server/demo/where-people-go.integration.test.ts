@@ -33,7 +33,7 @@ describe('demoDatabaseRefusal', () => {
     await t.db.insert(userRoles).values([
       { userId: 'persona_jordan_lee', role: 'customer' },
       { userId: 'world_noor_haddad', role: 'customer' },
-      { userId: 'visitor_0123456789abcdef', role: 'customer' },
+      { userId: 'visitor_0000000000000001', role: 'customer' },
     ])
     expect(await withTx(t.db, (tx) => demoDatabaseRefusal(tx))).toBeNull()
   })

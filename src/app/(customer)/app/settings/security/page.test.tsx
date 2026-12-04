@@ -48,7 +48,7 @@ describe('the security page, without an authenticator app', () => {
 
   it('starts it without a password for a new customer of the demo', async () => {
     state.demo = true
-    state.userId = 'visitor_0f3a9c2b11d4e5f6'
+    state.userId = 'visitor_0000000000000001'
     render((await SecurityPage())!)
     expect(screen.getByText('the setup without a password')).toBeVisible()
     expect(screen.queryByText('the setup with a password')).toBeNull()

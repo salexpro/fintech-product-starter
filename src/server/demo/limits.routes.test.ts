@@ -121,7 +121,7 @@ const AT_THE_LIMIT: Record<string, unknown> = {
   createDeposit: { amount: '5000.00', fundingSourceId: 'fs_main' },
   createWithdrawal: {
     amount: '2000.000000',
-    destinationId: '0196a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a5b',
+    destinationId: '00000000-0000-7000-8000-000000000001',
   },
   placeOrder: { symbol: 'ACME', side: 'buy', type: 'market', quantity: '25' },
   createConversion: { direction: 'mint', amount: '2000.00' },
@@ -150,7 +150,7 @@ function requestFor(
 ) {
   const path = contract.path.replace(
     /\{([^}]+)\}/g,
-    '0196a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a5b'
+    '00000000-0000-7000-8000-000000000001'
   )
   const headers = new Headers({ 'x-request-id': SENT_REQUEST_ID })
   if (contract.auth === 'session') {
@@ -171,7 +171,7 @@ function requestFor(
   const params = Object.fromEntries(
     pathParamNames(contract.path).map((name) => [
       name,
-      options.params?.[name] ?? '0196a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a5b',
+      options.params?.[name] ?? '00000000-0000-7000-8000-000000000001',
     ])
   )
   return {
@@ -379,7 +379,7 @@ describe('with demo mode on', () => {
     )!
     const { response, code, problem } = await call(contract, {
       amount: '2000.000001',
-      destinationId: '0196a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a5b',
+      destinationId: '00000000-0000-7000-8000-000000000001',
     })
     expect(response.status).toBe(422)
     expect(code).toBe(DEMO_LIMIT_CODES.withdrawal_too_large)

@@ -36,8 +36,8 @@ describe('a visitor', () => {
   })
 
   it('has an address under example.org, which can belong to nobody', () => {
-    expect(visitorEmail('0f3a9c2b11d4e5f6')).toBe(
-      'visitor-0f3a9c2b11d4e5f6@example.org'
+    expect(visitorEmail('0000000000000001')).toBe(
+      'visitor-0000000000000001@example.org'
     )
     for (const tag of ['short', 'UPPERCASE1', 'with space1', 'a@b.org.uk1']) {
       expect(() => visitorEmail(tag)).toThrow(RangeError)

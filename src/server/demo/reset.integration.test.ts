@@ -447,7 +447,7 @@ describe('resetDemo', () => {
   it('empties sessions, visitors and everything they did, and keeps the counters of callers', async () => {
     // A visitor, signed in, with a grant and a stored answer, with an
     // id of the shape the demo gives its visitors
-    const visitorId = 'visitor_4821abcd4821abcd'
+    const visitorId = 'visitor_0000000000004821'
     await t.db.insert(authUser).values({
       id: visitorId,
       name: 'Visitor 4821',
@@ -716,7 +716,7 @@ describe('resetDemo', () => {
     // is a persona or a customer of the world a later version renamed:
     // the demo's ids are known by their namespace
     await t.db.insert(userRoles).values([
-      { userId: 'visitor_0123456789abcdef', role: 'customer' },
+      { userId: 'visitor_0000000000000001', role: 'customer' },
       { userId: 'persona_casey_brook', role: 'customer' },
       { userId: 'world_amara_okafor', role: 'customer' },
     ])
