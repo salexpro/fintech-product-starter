@@ -294,11 +294,11 @@ export function demoModeProblems(env: ServerEnv): string[] {
   // the deployment cannot read, in any NODE_ENV
   if (!env.AUTH_SECRET) {
     problems.push(
-      "AUTH_SECRET is not set. Set the deployment's own: it encrypts the demo people's authenticators."
+      "AUTH_SECRET is not set. Set one of its own: on a deployment, the deployment's setting, and for a database on this machine, a new random one. It encrypts the demo people's authenticators."
     )
   } else if (env.AUTH_SECRET === LOCAL_AUTH_SECRET) {
     problems.push(
-      "AUTH_SECRET is the public development value. Set the deployment's own."
+      "AUTH_SECRET is the public development value. Set one of its own: on a deployment, the deployment's setting, and for a database on this machine, a new random one."
     )
   }
   return problems

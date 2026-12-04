@@ -84,8 +84,8 @@ describe('pnpm demo:reset', () => {
       expect(output.trim()).toBe(
         `Refusing to start in demo mode: ${
           AUTH_SECRET === undefined
-            ? "AUTH_SECRET is not set. Set the deployment's own: it encrypts the demo people's authenticators."
-            : "AUTH_SECRET is the public development value. Set the deployment's own."
+            ? "AUTH_SECRET is not set. Set one of its own: on a deployment, the deployment's setting, and for a database on this machine, a new random one. It encrypts the demo people's authenticators."
+            : "AUTH_SECRET is the public development value. Set one of its own: on a deployment, the deployment's setting, and for a database on this machine, a new random one."
         }`
       )
       expect(output).toContain(problem)

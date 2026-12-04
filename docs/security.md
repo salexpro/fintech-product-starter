@@ -368,7 +368,7 @@ known and not closed. To report a problem, see
   `DEMO_MODE` is `on`. Off, every demo route answers 404 and the demo
   scripts refuse. On, the app refuses to start unless every provider is
   the mock, sign-in is Better Auth with sign-up off, the database and
-  the cron secret are set, and `AUTH_SECRET` is the deployment's own and
+  the cron secret are set, and `AUTH_SECRET` is a value of its own and
   not the public development value.
   [When it refuses to start](demo.md#when-it-refuses-to-start)
 - **The demo people reach a real database.** They sign in with public

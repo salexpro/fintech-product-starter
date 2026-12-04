@@ -512,7 +512,7 @@ describe('validateEnv in demo mode', () => {
     for (const NODE_ENV of ['development', 'test', 'production']) {
       for (const AUTH_SECRET of [undefined, '']) {
         expect(() => validateEnv({ ...demo, NODE_ENV, AUTH_SECRET })).toThrow(
-          /^Refusing to start in demo mode: AUTH_SECRET is not set\. Set the deployment's own/
+          /^Refusing to start in demo mode: AUTH_SECRET is not set\. Set one of its own/
         )
       }
     }
@@ -522,7 +522,7 @@ describe('validateEnv in demo mode', () => {
     const attempt = () =>
       validateEnv({ ...demo, AUTH_SECRET: LOCAL_AUTH_SECRET })
     expect(attempt).toThrow(
-      "Refusing to start in demo mode: AUTH_SECRET is the public development value. Set the deployment's own."
+      "Refusing to start in demo mode: AUTH_SECRET is the public development value. Set one of its own: on a deployment, the deployment's setting, and for a database on this machine, a new random one."
     )
     expect(thrownMessage(attempt)).not.toContain(LOCAL_AUTH_SECRET)
   })
@@ -536,7 +536,7 @@ describe('validateEnv in demo mode', () => {
       })
     expect(attempt).toThrow(EnvError)
     expect(attempt).toThrow(
-      "Refusing to start in demo mode: AUTH_PROVIDER is not better-auth. Set it to better-auth: the demo signs people in through it. AUTH_SIGN_UP_ENABLED is on. Turn it off: visitors use the demo people. DATABASE_URL is not set. Set it to the database of the demo. CRON_SECRET is not set. Set one: background work and the nightly reset need it. AUTH_SECRET is not set. Set the deployment's own: it encrypts the demo people's authenticators."
+      "Refusing to start in demo mode: AUTH_PROVIDER is not better-auth. Set it to better-auth: the demo signs people in through it. AUTH_SIGN_UP_ENABLED is on. Turn it off: visitors use the demo people. DATABASE_URL is not set. Set it to the database of the demo. CRON_SECRET is not set. Set one: background work and the nightly reset need it. AUTH_SECRET is not set. Set one of its own: on a deployment, the deployment's setting, and for a database on this machine, a new random one. It encrypts the demo people's authenticators."
     )
     const withValues = () => validateEnv({ ...demo, AUTH_PROVIDER: 'auth0' })
     expect(thrownMessage(withValues)).not.toMatch(
@@ -610,12 +610,12 @@ describe('demoModeProblems', () => {
 
   it('asks for an AUTH_SECRET that is not the public development value', () => {
     expect(demoModeProblems({ ...demo, AUTH_SECRET: undefined })).toEqual([
-      "AUTH_SECRET is not set. Set the deployment's own: it encrypts the demo people's authenticators.",
+      "AUTH_SECRET is not set. Set one of its own: on a deployment, the deployment's setting, and for a database on this machine, a new random one. It encrypts the demo people's authenticators.",
     ])
     expect(
       demoModeProblems({ ...demo, AUTH_SECRET: LOCAL_AUTH_SECRET })
     ).toEqual([
-      "AUTH_SECRET is the public development value. Set the deployment's own.",
+      "AUTH_SECRET is the public development value. Set one of its own: on a deployment, the deployment's setting, and for a database on this machine, a new random one.",
     ])
   })
 

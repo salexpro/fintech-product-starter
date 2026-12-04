@@ -73,7 +73,7 @@ describe('pnpm demo:seed', () => {
     const { status, output } = demoSeed({ DEMO_MODE: 'on' })
     expect(status).toBe(1)
     expect(output.trim()).toBe(
-      "Refusing to start in demo mode: DATABASE_URL is not set. Set it to the database of the demo. CRON_SECRET is not set. Set one: background work and the nightly reset need it. AUTH_SECRET is not set. Set the deployment's own: it encrypts the demo people's authenticators."
+      "Refusing to start in demo mode: DATABASE_URL is not set. Set it to the database of the demo. CRON_SECRET is not set. Set one: background work and the nightly reset need it. AUTH_SECRET is not set. Set one of its own: on a deployment, the deployment's setting, and for a database on this machine, a new random one. It encrypts the demo people's authenticators."
     )
   }, 60_000)
 

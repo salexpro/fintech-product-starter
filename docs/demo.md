@@ -42,10 +42,13 @@ demo people only. With demo mode on:
 - `DATABASE_URL` is set, to the demo's own database. Demo mode never
   falls back to the local database, in development either.
 - `CRON_SECRET` is set: background work and the nightly reset need it.
-- `AUTH_SECRET` is set, to the deployment's own value and not the
-  public development one, in every environment. It encrypts the demo
-  people's authenticator secrets: a script that wrote them with another
-  would lock them out of the deployment.
+- `AUTH_SECRET` is set, to a value of its own and not the public
+  development one, in every environment: on a deployment, the
+  deployment's setting, and for a database on this machine, a new
+  random one. It encrypts the demo people's authenticator secrets, so
+  the app reads them only with the `AUTH_SECRET` they were written
+  with. A deployment's own never leaves it: its database is set up and
+  reset by its route.
 
 In production the demo also needs what any deployment with a database
 needs: `NEXT_PUBLIC_SITE_URL`, the one address sign-in accepts requests
