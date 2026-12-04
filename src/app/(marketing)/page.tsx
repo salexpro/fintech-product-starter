@@ -7,7 +7,9 @@ import {
   BookCheck,
   Boxes,
   Braces,
+  Building2,
   Coins,
+  Database,
   FileClock,
   FileJson2,
   Fingerprint,
@@ -159,7 +161,7 @@ const authAndApi: Feature[] = [
   },
 ]
 
-const next: Feature[] = [
+const product: Feature[] = [
   {
     icon: <IdCard />,
     title: 'Onboarding',
@@ -173,22 +175,35 @@ const next: Feature[] = [
   {
     icon: <ShieldHalf />,
     title: 'Compliance holds',
-    body: 'Screening can hold a transfer. The customer sees it as processing until a reviewer decides.',
+    body: 'Screening can hold a withdrawal. The customer sees it as in review until a reviewer decides.',
   },
   {
     icon: <ListChecks />,
-    title: 'Ops queues',
+    title: 'Ops console',
     body: 'Review queues and transfer timelines, with the journal postings and the audit trail behind each one.',
   },
+  {
+    icon: <UserRoundCheck />,
+    title: 'A demo you can try',
+    body: `${siteConfig.brand}, a sample money app with cash, a test stablecoin and simulated stocks, all on mock providers.`,
+  },
+]
+
+const next: Feature[] = [
   {
     icon: <Webhook />,
     title: 'Webhooks and API keys',
     body: 'Signed outbound webhooks, and API keys that are shown once and rotated behind step-up.',
   },
   {
-    icon: <UserRoundCheck />,
-    title: 'A demo you can try',
-    body: `${siteConfig.brand}, a sample money app with cash, a test stablecoin and simulated stocks, all on mock providers.`,
+    icon: <Building2 />,
+    title: 'Business onboarding',
+    body: 'Onboarding for companies and the people behind them. Today only people can apply.',
+  },
+  {
+    icon: <Database />,
+    title: 'A TigerBeetle ledger store',
+    body: 'The same journals on a ledger database built for volume, for a product whose business is moving money.',
   },
 ]
 
@@ -296,16 +311,16 @@ export default function HomePage() {
       <section className="mx-auto grid max-w-6xl items-center gap-12 px-4 py-16 sm:px-6 sm:py-24 lg:grid-cols-[1.2fr_1fr]">
         <div className="flex flex-col items-start gap-6">
           <Badge tone="brand">
-            Work in progress: v{siteConfig.version.replace(/\.\d+$/, '')}
+            Version {siteConfig.version.replace(/\.\d+$/, '')}
           </Badge>
           <Typography variant="display" className="max-w-2xl text-balance">
             A Next.js starter for fintech products
           </Typography>
           <Typography variant="body-lg" tone="muted" className="max-w-xl">
             With money movement, compliance and security worked out from the
-            first commit. It is being rebuilt in the open: the foundation, the
-            money core, sign-in and the API are here, and the product flows land
-            next.
+            first commit: onboarding, deposits, withdrawals, orders and
+            conversions on a double-entry ledger, compliance holds and an ops
+            console, on simulated providers until you plug in real ones.
           </Typography>
           <div className="flex flex-wrap gap-3">
             {demo && (
@@ -346,9 +361,15 @@ export default function HomePage() {
             What works today
           </Typography>
           <Typography tone="muted">
-            Sign-in, step-up and a typed API, on top of the money core every
-            flow will run on.
+            The product flows and the console, on sign-in, step-up and a typed
+            API, and on the money core every flow runs on.
           </Typography>
+        </div>
+        <div className="flex flex-col gap-4">
+          <Typography id="product-title" variant="h4" as="p" tone="muted">
+            Product
+          </Typography>
+          <FeatureGrid items={product} labelledBy="product-title" />
         </div>
         <div className="flex flex-col gap-4">
           <Typography id="auth-api-title" variant="h4" as="p" tone="muted">
@@ -380,8 +401,7 @@ export default function HomePage() {
             What comes next
           </Typography>
           <Typography tone="muted">
-            The product built on that core, each part with tests, docs and a
-            screen to try it on.
+            Not built yet. The README lists every gap, stated plainly.
           </Typography>
         </div>
         <FeatureGrid items={next} comingSoon labelledBy="next-title" />
@@ -394,7 +414,7 @@ export default function HomePage() {
         >
           <div className="flex flex-col gap-1">
             <Typography variant="h3" as="h2">
-              Follow the rebuild
+              Read how it was built
             </Typography>
             <Typography tone="muted">
               Every change lands as a small, reviewed commit with a clear
