@@ -36,8 +36,11 @@ Three rules hold the matrix together, and tests check each one:
 - An auditor holds every permission that only reads, and none that
   writes (`WRITE_PERMISSIONS`).
 - An admin holds everything a reviewer holds.
-- The writes that move or return money, and the switches of background
-  work, are for admins only.
+- The writes that move or return money outside a flow, resolving a
+  parked transfer and ending an order at the broker, and the switches
+  of background work, are for admins only. A reviewer's release of a
+  hold sends a withdrawal on within its flow, and asks for a fresh
+  code.
 
 Conversions are read with `ops:orders:read`: one area, two lists.
 
