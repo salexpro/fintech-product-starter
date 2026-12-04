@@ -21,76 +21,136 @@ import { describe, expect, it } from 'vitest'
 
 interface SessionStateRule {
   name: string
-  pattern: RegExp
+  /** A pattern, or a check, over the source without its comments. */
+  test: RegExp | ((code: string) => boolean)
   instead: string
 }
 
 /**
- * A string or an sql`` template whose text starts with a statement:
- * its keyword, then what has to follow for it to be SQL and not a
- * sentence such as "Set up an authenticator app".
+ * A statement in a string or an sql`` template: first in it, or after a
+ * semicolon. Its keyword, then what has to follow for it to be SQL and
+ * not a sentence such as "Set up an authenticator app".
  */
 const statement = (keyword: string, rest: string) =>
-  new RegExp(String.raw`(?:sql\x60|['"\x60])\s*${keyword}\s+${rest}`, 'i')
+  String.raw`(?:sql\x60|['"\x60]|;)\s*${keyword}\s+${rest}`
 
-/** A name, as SQL writes a setting, a channel or a statement. */
+/** A name, as SQL writes a channel or a statement. */
 const NAME = String.raw`(?:"[^"]+"|[a-z_][a-z0-9_.]*)`
+
+/**
+ * The name of a setting: with an underscore or a dot in it, as almost
+ * every one has, or one of the few short ones. "demo" or "it" is not.
+ */
+const SETTING = String.raw`(?:"[^"]+"|[a-z]+[_.][a-z0-9_.]*|timezone|datestyle|intervalstyle|role|jit)`
 
 /** The end of a statement: a semicolon, or the end of the string. */
 const END = String.raw`\s*(?:;|['"\x60]|\$\{)`
 
+const any = (...patterns: string[]) => new RegExp(patterns.join('|'), 'i')
+
+/**
+ * Whether a set_config call has anything but a literal `true` as its
+ * third argument: with `false` it sets the value for the whole session,
+ * and a value that is not written out could be false.
+ */
+function setConfigForSession(code: string): boolean {
+  for (const match of code.matchAll(/\bset_config\s*\(/gi)) {
+    let depth = 1
+    let index = match.index + match[0].length
+    const start = index
+    while (index < code.length && depth > 0) {
+      if (code[index] === '(') depth += 1
+      if (code[index] === ')') depth -= 1
+      index += 1
+    }
+    const args = code.slice(start, index - 1)
+    // Split on the commas at the top level, outside ${...} and (...)
+    const parts: string[] = []
+    let level = 0
+    let current = ''
+    for (const char of args) {
+      if (char === '(' || char === '{') level += 1
+      if (char === ')' || char === '}') level -= 1
+      if (char === ',' && level === 0) {
+        parts.push(current)
+        current = ''
+      } else {
+        current += char
+      }
+    }
+    parts.push(current)
+    if (parts.length !== 3 || !/^\s*true\s*$/i.test(parts[2])) return true
+  }
+  return false
+}
+
 const SESSION_STATE_RULES: readonly SessionStateRule[] = [
   {
     name: 'a session-level advisory lock',
-    pattern: /\bpg_(?:try_)?advisory_(?:lock|unlock)(?:_shared|_all)?\s*\(/i,
+    test: /\bpg_(?:try_)?advisory_(?:lock|unlock)(?:_shared|_all)?\s*\(/i,
     instead: 'pg_advisory_xact_lock, which ends with the transaction',
   },
   {
     name: 'LISTEN or UNLISTEN',
-    pattern: statement('(?:UN)?LISTEN', `(?:\\*|${NAME})${END}`),
+    test: any(statement('(?:UN)?LISTEN', `(?:\\*|${NAME})${END}`)),
     instead: 'a poll, or the outbox',
   },
   {
     name: 'listening for notifications',
-    pattern: /\.on\(\s*['"]notification['"]/,
+    test: /\.on\(\s*['"]notification['"]/,
     instead: 'a poll, or the outbox',
   },
   {
     name: 'SET outside a transaction',
-    pattern: new RegExp(
-      [
+    test: (code) =>
+      any(
         // SET name = value, SET name TO value, SET SESSION ...
         statement(
           'SET',
-          String.raw`(?!LOCAL\b|TRANSACTION\b|CONSTRAINTS\b)(?:SESSION\s+)?(?:${NAME}\s*(?:=|\bTO\b)|TIME\s+ZONE\b|ROLE\b|SCHEMA\b|NAMES\b)`
-        ).source,
-        statement('RESET', `(?:ALL|${NAME})${END}`).source,
-      ].join('|'),
-      'i'
-    ),
+          String.raw`(?!LOCAL\b|TRANSACTION\b|CONSTRAINTS\b)(?:SESSION\s+)?(?:${SETTING}\s*(?:=|\bTO\b)|TIME\s+ZONE\s+\S|ROLE\s+${NAME}${END}|SESSION\s+AUTHORIZATION\b|(?:SCHEMA|NAMES)\s+')`
+        ),
+        statement('RESET', `${SETTING}${END}`),
+        // sql.raw puts the text in as it is, so any SET built with it
+        String.raw`sql\.raw\(\s*['"\x60]\s*(?:SET|RESET)\s+(?!LOCAL\b|TRANSACTION\b|CONSTRAINTS\b)`
+      ).test(code) ||
+      // RESET ALL in capitals: "Reset all" is a button
+      new RegExp(statement('RESET', String.raw`ALL${END}`)).test(code),
     instead: 'SET LOCAL, or set_config(name, value, true), in the transaction',
   },
   {
     name: 'a setting for the whole session',
-    pattern: /\bset_config\s*\([^)]*,\s*false\s*\)/i,
+    test: setConfigForSession,
     instead: 'set_config(name, value, true), which ends with the transaction',
   },
   {
+    name: 'a setting for every session',
+    test: /\boptions\s*:\s*['"\x60]\s*-c\b|[?&]options=(?:-c|%2dc)/i,
+    instead: 'set_config(name, value, true) in the transaction that needs it',
+  },
+  {
     name: 'a temporary table',
-    pattern: /\bCREATE\s+(?:GLOBAL\s+|LOCAL\s+)?TEMP(?:ORARY)?\s+TABLE\b/i,
+    test: any(
+      String.raw`\bCREATE\s+(?:GLOBAL\s+|LOCAL\s+)?TEMP(?:ORARY)?\s+TABLE\b`,
+      // SELECT ... INTO TEMP makes one too
+      String.raw`\bSELECT\b[^'"\x60;]*\bINTO\s+(?:TEMP|TEMPORARY)\s+(?:TABLE\s+)?${NAME}\s+FROM\b`
+    ),
     instead: 'a common table expression, or a real table',
   },
   {
+    name: 'a cursor that outlives its transaction',
+    test: /\bDECLARE\s+\S+[^;'"`]*\bWITH\s+HOLD\b/i,
+    instead: 'a cursor without HOLD, or a page of rows',
+  },
+  {
     name: 'a prepared statement by name',
-    pattern: new RegExp(
-      [
-        statement('PREPARE', String.raw`${NAME}\s*(?:\(|\bAS\b)`).source,
-        statement('EXECUTE', String.raw`${NAME}(?:\s*\(|${END})`).source,
-        statement('DEALLOCATE', String.raw`(?:PREPARE\s+)?(?:ALL|${NAME})`)
-          .source,
-        String.raw`\.prepare\(`,
-      ].join('|'),
-      'i'
+    test: any(
+      statement('PREPARE', String.raw`${NAME}\s*(?:\(|\bAS\b)`),
+      statement('EXECUTE', String.raw`${NAME}(?:\s*\(|${END})`),
+      statement('DEALLOCATE', String.raw`(?:PREPARE\s+)?(?:ALL|${NAME})`),
+      String.raw`\.prepare\(`,
+      // The driver prepares a query config that has a name, and keeps it
+      // on the session
+      String.raw`\.query\(\s*\{[^}]*\bname\s*[,:}]`
     ),
     instead: 'a plain query: the driver sends its parameters with it',
   },
@@ -106,9 +166,9 @@ function withoutComments(source: string): string {
 /** The rules a piece of source breaks. */
 function sessionStateIn(source: string): string[] {
   const code = withoutComments(source)
-  return SESSION_STATE_RULES.filter((rule) => rule.pattern.test(code)).map(
-    (rule) => `${rule.name}: use ${rule.instead}`
-  )
+  return SESSION_STATE_RULES.filter((rule) =>
+    typeof rule.test === 'function' ? rule.test(code) : rule.test.test(code)
+  ).map((rule) => `${rule.name}: use ${rule.instead}`)
 }
 
 const srcDir = fileURLToPath(new URL('../..', import.meta.url))
@@ -177,6 +237,45 @@ describe('the rules', () => {
       "db.select().from(users).prepare('find_user')",
       'a prepared statement by name',
     ],
+    // A named statement, as the driver takes one
+    [
+      "client.query({ name: 'find-user', text: 'SELECT 1', values: [] })",
+      'a prepared statement by name',
+    ],
+    ["pool.query({ text: 'SELECT 1', name })", 'a prepared statement by name'],
+    // A statement that is not the first in its string
+    [
+      "client.query('SELECT 1; SET statement_timeout = 0')",
+      'SET outside a transaction',
+    ],
+    ['sql`SELECT 1;\n  LISTEN outbox_events`', 'LISTEN or UNLISTEN'],
+    ["client.query('BEGIN; COMMIT; RESET ALL')", 'SET outside a transaction'],
+    // set_config with anything but a literal true as its third argument
+    [
+      'sql`SELECT set_config(${name}, ${value}, ${local})`',
+      'a setting for the whole session',
+    ],
+    [
+      "sql`SELECT set_config('search_path', 'app', FALSE)`",
+      'a setting for the whole session',
+    ],
+    ['sql`SELECT id INTO TEMP moves FROM transfers`', 'a temporary table'],
+    [
+      'sql`DECLARE moves CURSOR WITH HOLD FOR SELECT 1`',
+      'a cursor that outlives its transaction',
+    ],
+    [
+      'db.execute(sql.raw(`SET ${setting} = ${value}`))',
+      'SET outside a transaction',
+    ],
+    [
+      "new Pool({ connectionString, options: '-c statement_timeout=5s' })",
+      'a setting for every session',
+    ],
+    [
+      "const url = 'postgres://db/app?options=-c%20search_path%3Dapp'",
+      'a setting for every session',
+    ],
   ])('refuses %s', (source, rule) => {
     expect(sessionStateIn(source).join('\n')).toContain(rule)
   })
@@ -196,6 +295,18 @@ describe('the rules', () => {
     '/* a LISTEN would need a session */',
     'subscribe(listener: () => void)',
     "const label = 'Settings'",
+    // Words, not SQL
+    "label: 'Reset demo'",
+    "title: 'Set role'",
+    "hint: 'Set it to mock.'",
+    "button: 'Reset all'",
+    "summary: 'Set role for Riley'",
+    "description: 'Select it into temporary storage'",
+    "const item = { name: 'Jordan', text: 'Hello' }",
+    // The reset of the demo sets its timeouts for its own transaction
+    "sql`SELECT set_config('statement_timeout', ${String(budgetMs)}, true), set_config('lock_timeout', '5s', true)`",
+    "sql`SELECT set_config('lock_timeout', ${wait}, TRUE)`",
+    'sql`SET LOCAL statement_timeout = 0; SELECT 1`',
   ])('lets %s through', (source) => {
     expect(sessionStateIn(source)).toEqual([])
   })
