@@ -7184,7 +7184,7 @@
             }
           },
           "403": {
-            "description": "`CROSS_SITE_REQUEST`: A browser sent this write from another site.\n\n`OPS_SESSION_REQUIRED`: The credential is not a person's session, such as an API key. The ops console is for people.\n\n`FORBIDDEN`: The caller's role does not hold the permission.\n\n`STEP_UP_REQUIRED`: There is no usable step-up grant. Verify for `scope`, then send the request again with the same key.",
+            "description": "`CROSS_SITE_REQUEST`: A browser sent this write from another site.\n\n`OPS_SESSION_REQUIRED`: The credential is not a person's session, such as an API key. The ops console is for people.\n\n`FORBIDDEN`: The caller's role does not hold the permission.\n\n`STEP_UP_REQUIRED`: There is no usable step-up grant. Verify for `scope`, then send the request again with the same key.\n\n`DEMO_OTHER_TOUR`: Demo mode only: the record was made in another visitor's tour. It can be worked only from the browser that made it.",
             "content": {
               "application/problem+json": {
                 "schema": {
@@ -13825,9 +13825,10 @@
                 "enum": [
                   "OUTBOX_EVENT_NOT_DEAD",
                   "OUTBOX_EVENT_NOT_HANDLED",
-                  "OUTBOX_MANAGE_NOT_PERMITTED"
+                  "OUTBOX_MANAGE_NOT_PERMITTED",
+                  "DEMO_OTHER_TOUR"
                 ],
-                "description": "Why not, as a stable code: OUTBOX_EVENT_NOT_DEAD, OUTBOX_EVENT_NOT_HANDLED or OUTBOX_MANAGE_NOT_PERMITTED."
+                "description": "Why not, as a stable code: OUTBOX_EVENT_NOT_DEAD, OUTBOX_EVENT_NOT_HANDLED, OUTBOX_MANAGE_NOT_PERMITTED or DEMO_OTHER_TOUR."
               },
               "message": {
                 "type": "string",

@@ -2965,13 +2965,14 @@ export interface components {
           /** @constant */
           allowed: false
           /**
-           * @description Why not, as a stable code: OUTBOX_EVENT_NOT_DEAD, OUTBOX_EVENT_NOT_HANDLED or OUTBOX_MANAGE_NOT_PERMITTED.
+           * @description Why not, as a stable code: OUTBOX_EVENT_NOT_DEAD, OUTBOX_EVENT_NOT_HANDLED, OUTBOX_MANAGE_NOT_PERMITTED or DEMO_OTHER_TOUR.
            * @enum {string}
            */
           reason:
             | 'OUTBOX_EVENT_NOT_DEAD'
             | 'OUTBOX_EVENT_NOT_HANDLED'
             | 'OUTBOX_MANAGE_NOT_PERMITTED'
+            | 'DEMO_OTHER_TOUR'
           /** @description The same, in a sentence. */
           message: string
         }
@@ -9207,6 +9208,8 @@ export interface operations {
        *     `FORBIDDEN`: The caller's role does not hold the permission.
        *
        *     `STEP_UP_REQUIRED`: There is no usable step-up grant. Verify for `scope`, then send the request again with the same key.
+       *
+       *     `DEMO_OTHER_TOUR`: Demo mode only: the record was made in another visitor's tour. It can be worked only from the browser that made it.
        */
       403: {
         headers: {

@@ -8,6 +8,7 @@ import {
   conversionOpsGate,
 } from '../conversions/ops-gate'
 import { KYC_GATE_REASONS, kycActionGate } from '../onboarding/ops-gate'
+import { OUTBOX_EVENT_GATE_REASONS, outboxEventGate } from '../outbox/ops-gate'
 import { ORDER_POLLING_MAX_AGE_MS } from '../orders/limits'
 import { ORDER_GATE_REASONS, orderOpsGate } from '../orders/ops-gate'
 import type { Gate } from '../ops/gate'
@@ -23,9 +24,9 @@ import {
   type JourneyCheck,
 } from './journeys'
 
-// Every gate of an ops action on a record a customer makes answers the
-// journey rule the same way: last, after every rule of its own, and
-// only when it is asked.
+// Every gate of an ops action on a record a customer makes, and the
+// requeue of a dead event of one, answers the journey rule the same
+// way: last, after every rule of its own, and only when it is asked.
 
 const NOW = new Date('2026-03-10T12:00:00.000Z')
 const ACTOR = 'user_staff'
@@ -162,6 +163,23 @@ const GATES: GateCase[] = [
         permissions: admin,
         actorId: ACTOR,
         customerUserId: CUSTOMER,
+        journey,
+      }),
+  },
+  {
+    name: 'a dead event of such a record',
+    staff: 'Morgan',
+    reasons: OUTBOX_EVENT_GATE_REASONS,
+    open: (journey) =>
+      outboxEventGate({
+        event: { status: 'dead', handled: true },
+        permissions: admin,
+        journey,
+      }),
+    closed: (journey) =>
+      outboxEventGate({
+        event: { status: 'pending', handled: true },
+        permissions: admin,
         journey,
       }),
   },

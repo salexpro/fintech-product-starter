@@ -72,6 +72,7 @@ describe("the refusal of another visitor's tour", () => {
     'resolveTransfer',
     'cancelOrderAtBroker',
     'pollConversionAgain',
+    'requeueOutboxEvent',
   ]
 
   it('is listed, as demo mode only, on each action that answers with it, and on no other route', () => {

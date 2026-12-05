@@ -1,8 +1,14 @@
 import type { Permission } from '../authz/permissions'
 import {
+  DEMO_JOURNEY_CODES,
+  otherTourMessage,
+  type JourneyCheck,
+} from '../demo/journeys'
+import {
   firstRefusal,
   gateOf,
   needsPermission,
+  needsSameTour,
   needsState,
   type Gate,
   type GateAnswer,
@@ -61,6 +67,8 @@ export const OUTBOX_EVENT_GATE_REASONS = [
   OUTBOX_OPS_ERROR_CODES.event_not_dead,
   OUTBOX_OPS_ERROR_CODES.event_not_handled,
   NOT_PERMITTED,
+  /** In demo mode: its record was made in another visitor's tour. */
+  DEMO_JOURNEY_CODES.other_tour,
 ] as const
 export type OutboxEventGateReason = (typeof OUTBOX_EVENT_GATE_REASONS)[number]
 
@@ -104,6 +112,8 @@ export function outboxGateMessage(
       return 'There is no switch with this name.'
     case 'OUTBOX_MANAGE_NOT_PERMITTED':
       return 'Your role can look at background work but cannot change it.'
+    case 'DEMO_OTHER_TOUR':
+      return otherTourMessage('Morgan')
   }
 }
 
@@ -132,6 +142,11 @@ export interface OutboxEventGateInput {
   event: { status: OutboxStatus; handled: boolean }
   /** What the person's roles allow. */
   permissions: readonly Permission[]
+  /**
+   * In demo mode only: the journey the event's record was made in, and
+   * the caller's (src/domain/demo/journeys.ts).
+   */
+  journey?: JourneyCheck
 }
 
 /**
@@ -142,6 +157,10 @@ export interface OutboxEventGateInput {
  * 2. A handler takes its type. A drain never claims an event without
  *    one, so a requeue would leave it pending for ever.
  * 3. The person holds the permission to manage background work.
+ * 4. In demo mode, the caller's browser holds the journey of the
+ *    event's record: a transfer, an order, a conversion or an identity
+ *    application one visitor made is not requeued by another as
+ *    Morgan. An event of any other record has no journey.
  *
  * An event of the person's own customer records never reaches the
  * gate: the route answers 404 for it first, as for an id that names
@@ -162,6 +181,7 @@ export function outboxEventGate(input: OutboxEventGateInput): OutboxEventGate {
         message: outboxGateMessage('OUTBOX_EVENT_NOT_HANDLED'),
       },
       permissionRule(input.permissions),
+      needsSameTour(input.journey, 'Morgan'),
     ])
   )
 }

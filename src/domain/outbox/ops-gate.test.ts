@@ -31,7 +31,9 @@ import {
 
 // An event of the person's own records is 404 before the gate, and a
 // switch belongs to no customer, so the matrix has no "own customer"
-// side: a state (or a known key) and a role, every pair.
+// side: a state (or a known key) and a role, every pair. The journey
+// rule of demo mode is tested with the other gates' in
+// src/domain/demo/journeys-gates.test.ts.
 
 const KNOWN = knownSwitchKeys(['transfer.created', 'order.created'])
 
@@ -190,6 +192,7 @@ describe('the reasons', () => {
       'OUTBOX_EVENT_NOT_DEAD',
       'OUTBOX_EVENT_NOT_HANDLED',
       'OUTBOX_MANAGE_NOT_PERMITTED',
+      'DEMO_OTHER_TOUR',
     ])
     expect(OUTBOX_SWITCH_GATE_REASONS).toEqual([
       'OUTBOX_SWITCH_UNKNOWN',

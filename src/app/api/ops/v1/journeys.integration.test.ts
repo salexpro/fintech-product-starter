@@ -11,12 +11,14 @@ import {
 } from 'vitest'
 
 import { otherTourMessage, type DemoStaffName } from '~domain/demo/journeys'
+import { DEFAULT_MAX_ATTEMPTS } from '~domain/outbox/events'
 import { IDEMPOTENCY_KEY_HEADER } from '~lib/api/idempotency'
 import type { Problem } from '~lib/api/problem'
 import { withTx } from '~server/db/client'
 import {
   demoJourneys,
   kycApplications,
+  outboxEvents,
   type DemoJourneyRecord,
 } from '~server/db/schema'
 import {
@@ -29,6 +31,9 @@ import { defineContract, problemsOf } from '~server/http/contract'
 import { contracts } from '~server/http/contracts'
 import { defineRoute, type RouteContext } from '~server/http/define-route'
 import { setRouteRuntime } from '~server/http/runtime'
+import { append } from '~server/outbox/append'
+import { outboxHandlers } from '~server/outbox/handlers'
+import { outboxEventVersion } from '~server/outbox/ops-events'
 import { createTestDb, type TestDb } from '~test/setup/test-db'
 import { openTestHold } from '~test/setup/test-hold'
 import { placeTestOrder, submitTestConversion } from '~test/setup/test-orders'
@@ -47,6 +52,8 @@ import { POST as decideKycApplication } from './kyc/applications/[applicationId]
 import { GET as getKycApplication } from './kyc/applications/[applicationId]/route'
 import { POST as cancelOrderAtBroker } from './orders/[orderId]/cancel-at-broker/route'
 import { GET as getOpsOrder } from './orders/[orderId]/route'
+import { POST as requeueOutboxEvent } from './outbox/events/[eventId]/requeue/route'
+import { GET as getOutboxEvent } from './outbox/events/[eventId]/route'
 import { POST as resolveTransfer } from './transfers/[transferId]/resolve/route'
 import { GET as getOpsTransfer } from './transfers/[transferId]/route'
 
@@ -110,6 +117,8 @@ const handlers: Record<string, Handler> = {
   pollConversionAgain,
   getKycApplication,
   decideKycApplication,
+  getOutboxEvent,
+  requeueOutboxEvent,
   testMakeJourneyOrder,
 }
 
@@ -216,6 +225,29 @@ async function applicationInReview(browser: Browser | null) {
   return view.application!
 }
 
+/**
+ * A dead event on a transfer, of a type the app handles and that does
+ * nothing, as the drain leaves an event that used every attempt.
+ */
+async function deadTransferEvent(transferId: string) {
+  const type = 'example.noop'
+  const { eventId } = await append(t.db, {
+    aggregateType: 'transfer',
+    aggregateId: transferId,
+    type,
+    key: 'journey',
+    payload: { transferId },
+  })
+  const maxAttempts =
+    outboxHandlers.optionsOf(type).maxAttempts ?? DEFAULT_MAX_ATTEMPTS
+  const [dead] = await t.db
+    .update(outboxEvents)
+    .set({ status: 'dead', attempts: maxAttempts })
+    .where(eq(outboxEvents.eventId, eventId))
+    .returning()
+  return { event: dead, version: outboxEventVersion(dead, maxAttempts) }
+}
+
 /** One kind of record, the ops action on it, and the read that gates it. */
 interface Kind {
   name: string
@@ -299,6 +331,22 @@ const KINDS: Kind[] = [
           expectedVersion: conversion.version,
           note: 'ISSUER_STILL_WORKING',
         },
+      }
+    },
+  },
+  {
+    name: 'a dead event of a transfer',
+    staff: 'Morgan',
+    read: 'getOutboxEvent',
+    act: 'requeueOutboxEvent',
+    action: 'requeue',
+    make: async (browser) => {
+      const transferId = crypto.randomUUID()
+      await madeBy(browser, 'transfer', transferId)
+      const { event, version } = await deadTransferEvent(transferId)
+      return {
+        params: { eventId: event.eventId },
+        body: { note: 'FIX_RELEASED', expectedVersion: version },
       }
     },
   },

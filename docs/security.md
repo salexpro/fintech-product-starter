@@ -167,9 +167,12 @@ known and not closed. To report a problem, see
   sets. A transfer, order, conversion or identity application a
   customer write makes keeps a hash of the journey of the browser that
   made it, and a hold belongs to the journey of its transfer. An ops
-  action on such a record is open only from a browser that holds the
-  same journey: anyone else sees the record, and the screen and the API
-  refuse with `DEMO_OTHER_TOUR`.
+  action on such a record, and requeueing a dead event of one, is open
+  only from a browser that holds the same journey: anyone else sees the
+  record, and the screen and the API refuse with `DEMO_OTHER_TOUR`. The
+  staff roles of a visitor's new customer stay open: Morgan sets a
+  person's roles as a whole set, so another visitor as Morgan can add a
+  staff role to that new customer, or remove one the visitor added.
   [Each tour belongs to its browser](demo.md#each-tour-belongs-to-its-browser)
 - **A grant is reused or changed.** A trigger allows one change to a
   grant, its `consumed_at`, once. A single-use grant is spent in the

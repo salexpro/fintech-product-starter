@@ -780,6 +780,12 @@ made it."
 | Resolve a parked transfer                 | Morgan   |
 | End an order at the broker                | Morgan   |
 | Poll a conversion again                   | Morgan   |
+| Requeue a dead event of such a record     | Morgan   |
+
+A dead event belongs to the journey of the record it is about, its
+aggregate: a dead event of one visitor's transfer is requeued only from
+that visitor's browser. A hold's decision is an event on the transfer
+it holds.
 
 A record with no journey stays open to every visitor: the demo world's,
 and one made from a browser that holds none. Outside demo mode the
@@ -792,9 +798,11 @@ What it leaves open:
   are there for every visitor to try.
 - What a visitor does as Jordan, every visitor as Jordan sees and can
   act on as Jordan, such as cancelling an open order.
-- Actions on no such record: requeueing a dead event, a switch, which
-  turns itself off within ten minutes, and adding a role to another
-  visitor's new customer as Morgan.
+- Actions on no such record: requeueing a dead event of any other
+  record, a switch, which turns itself off within ten minutes, and the
+  staff roles of a visitor's new customer. Morgan sets a person's roles
+  as a whole set, so another visitor as Morgan can add a staff role to
+  that new customer, or remove one the visitor added.
 
 ### Nothing a visitor types is kept as free text
 
