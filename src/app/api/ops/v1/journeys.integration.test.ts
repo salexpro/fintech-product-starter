@@ -1,4 +1,5 @@
 import { and, eq } from 'drizzle-orm'
+import { Client } from 'pg'
 import { z } from 'zod'
 import {
   afterAll,
@@ -209,6 +210,37 @@ async function madeBy(
     )
   )
 }
+
+/**
+ * The text of every statement sent to the database while `work` runs,
+ * by any connection of this file's pool.
+ */
+async function statementsOf(work: () => Promise<void>): Promise<string[]> {
+  const sent: string[] = []
+  const query = Client.prototype.query
+  const spy = vi.spyOn(Client.prototype, 'query').mockImplementation(function (
+    this: Client,
+    ...args: unknown[]
+  ) {
+    const [first] = args
+    sent.push(
+      typeof first === 'string'
+        ? first
+        : String((first as { text?: unknown } | undefined)?.text ?? '')
+    )
+    return (query as (...rest: unknown[]) => unknown).apply(this, args)
+  } as typeof query)
+  try {
+    await work()
+    return sent
+  } finally {
+    spy.mockRestore()
+  }
+}
+
+/** The statements that read or write the journeys table. */
+const aboutJourneys = (sent: string[]) =>
+  sent.filter((text) => text.includes('demo_journeys'))
 
 const journeysOf = (type: DemoJourneyRecord, id: string) =>
   t.db
@@ -432,9 +464,15 @@ describe.each(KINDS)('with demo mode off, $name', (kind) => {
   it('is worked as before, whatever a browser sends and the table holds', async () => {
     const { params, body } = await kind.make(A)
     demo.on = false
-    expect(await answerFor(kind, params, B)).toEqual({ allowed: true })
-    const done = await call(kind.act, staff, B, { params, body })
-    expect(done.status).toBe(200)
+    const sent = await statementsOf(async () => {
+      expect(await answerFor(kind, params, B)).toEqual({ allowed: true })
+      const done = await call(kind.act, staff, B, { params, body })
+      expect(done.status).toBe(200)
+    })
+    // The screen and the action asked the database, and never the
+    // journeys table, though it holds the record's journey
+    expect(sent.length).toBeGreaterThan(0)
+    expect(aboutJourneys(sent)).toEqual([])
   }, 120_000)
 })
 
@@ -483,12 +521,20 @@ describe('the journey of what a customer write makes', () => {
 
   it('is not kept, and the table not touched, with demo mode off', async () => {
     demo.on = false
-    const response = await call('testMakeJourneyOrder', staff, A, { body: {} })
-    expect(response.status).toBe(201)
-    const { id } = (await response.json()) as { id: string }
-    expect(await journeysOf('order', id)).toEqual([])
-
-    const application = await applicationInReview(A)
-    expect(await journeysOf('kyc_application', application.id)).toEqual([])
+    let order = ''
+    let application = ''
+    const sent = await statementsOf(async () => {
+      const response = await call('testMakeJourneyOrder', staff, A, {
+        body: {},
+      })
+      expect(response.status).toBe(201)
+      order = ((await response.json()) as { id: string }).id
+      application = (await applicationInReview(A)).id
+    })
+    // Neither written nor read while the writes ran
+    expect(sent.length).toBeGreaterThan(0)
+    expect(aboutJourneys(sent)).toEqual([])
+    expect(await journeysOf('order', order)).toEqual([])
+    expect(await journeysOf('kyc_application', application)).toEqual([])
   }, 120_000)
 })
