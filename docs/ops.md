@@ -679,9 +679,11 @@ The gate of both actions is `src/domain/outbox/ops-gate.ts`: the event
 is dead, its type has a handler in this version (a drain never claims
 an event without one, so a requeue would leave it pending for ever:
 409 `OUTBOX_EVENT_NOT_HANDLED`), the key is known, and the person holds
-`ops:outbox:manage`. In demo mode a requeue also needs the caller's
-browser to hold the journey of the event's record, or it is 403
-`DEMO_OTHER_TOUR` ([Each tour belongs to its browser](demo.md#each-tour-belongs-to-its-browser)).
+`ops:outbox:manage`. In demo mode, when the event's record has a
+journey, a requeue also needs the caller's browser to hold it, or it is
+403 `DEMO_OTHER_TOUR` ([Each tour belongs to its browser](demo.md#each-tour-belongs-to-its-browser)).
+An event of a record with no journey, such as one of the demo world's,
+is open to every visitor.
 The notes are fixed lists there too.
 
 ## Ledger
