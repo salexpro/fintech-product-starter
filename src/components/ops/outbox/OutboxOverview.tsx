@@ -10,6 +10,7 @@ import {
   Skeleton,
   type DataTableColumn,
 } from '@acme/ui'
+import { TEXT_LINK } from '~components/ops/text-link'
 import { errorMessage } from '~lib/api/errors'
 import { showsLoadError } from '~lib/api/polling'
 
@@ -130,7 +131,7 @@ export function OutboxOverview() {
                   {waitedFor(data.oldestPending.ageSeconds)}:{' '}
                   <Link
                     href={`/ops/outbox/${data.oldestPending.eventId}`}
-                    className="rounded-control text-brand-fg underline-offset-4 outline-none hover:underline focus-visible:ring-2 focus-visible:ring-ring"
+                    className={TEXT_LINK}
                   >
                     {data.oldestPending.type}
                   </Link>

@@ -149,6 +149,63 @@ async function choose(page: Page, question: string, answer: string) {
 }
 
 /**
+ * Turns the pause of one type of event on or off from the outbox
+ * screen, as it is on screen now: the button, a reason, and a fresh
+ * code when the screen asks for one. Ends once the button has turned
+ * into the other one, which happens only after the server answered.
+ */
+async function setPause(
+  page: Page,
+  who: PersonaKey,
+  type: string,
+  turn: { label: 'Pause' | 'Run again'; title: string; reason: string }
+) {
+  await page
+    .getByRole('button', { name: `${turn.label} ${type}`, exact: true })
+    .click()
+  const confirm = page.getByRole('dialog', { name: turn.title })
+  await choose(page, 'Why', turn.reason)
+  await confirm.getByRole('button', { name: turn.label, exact: true }).click()
+  // The code is asked for unless this page verified a moment ago
+  const verify = page.getByRole('dialog', { name: 'Verify it is you' })
+  const other = page.getByRole('button', {
+    name: `${turn.label === 'Pause' ? 'Run again' : 'Pause'} ${type}`,
+    exact: true,
+  })
+  await expect(verify.or(other).first()).toBeVisible()
+  if (await verify.isVisible()) {
+    await verify
+      .getByRole('textbox', { name: 'Authenticator code' })
+      .fill(await freshCode(who))
+  }
+  await expect(other).toBeVisible()
+}
+
+/**
+ * Pauses the handler of one type of event from the outbox screen, as
+ * an ops admin does. Its events stay pending, in order, until it runs
+ * again. Returns the step that lets it run again, on the same page.
+ */
+export async function pauseEventType(
+  page: Page,
+  who: PersonaKey,
+  type: string
+) {
+  await page.goto('/ops/outbox')
+  await setPause(page, who, type, {
+    label: 'Pause',
+    title: `Pause ${type}?`,
+    reason: 'Planned work on the system',
+  })
+  return () =>
+    setPause(page, who, type, {
+      label: 'Run again',
+      title: `Let ${type} run again?`,
+      reason: 'The planned work is done',
+    })
+}
+
+/**
  * Onboarding as far as a person: the answers sent, and the identity
  * check finished with "Send to a reviewer". Ends once the customer's
  * page says a reviewer has the application.

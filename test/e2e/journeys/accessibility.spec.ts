@@ -6,6 +6,7 @@ import {
   buyAtMarket,
   convertToAcusd,
   depositAndWait,
+  pauseEventType,
   requestDeposit,
   requestWithdrawal,
   sendOnboardingToReviewer,
@@ -152,11 +153,22 @@ for (const { name, viewport } of WIDTHS) {
     })
 
     test('the ops console', async ({ signedIn }) => {
+      // The outbox screen names its oldest pending event in a sentence,
+      // with a link. With transfer.created paused, the deposit's first
+      // event waits, so the screen shows that sentence on every run.
+      const runAgain = await pauseEventType(
+        await signedIn('morgan'),
+        'morgan',
+        'transfer.created'
+      )
       const transferId = await requestDeposit(await signedIn('jordan'), '21.00')
-      await check(await signedIn('morgan'), [
-        ...OPS_PAGES,
-        `/ops/transfers/${transferId}`,
-      ])
+      const morgan = await signedIn('morgan')
+      await morgan.goto('/ops/outbox')
+      await expect(
+        morgan.getByText('The oldest pending event has waited')
+      ).toBeVisible()
+      await check(morgan, [...OPS_PAGES, `/ops/transfers/${transferId}`])
+      await runAgain()
     })
   })
 }
