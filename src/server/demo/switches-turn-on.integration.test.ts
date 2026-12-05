@@ -247,6 +247,32 @@ describe('turning a switch on in demo mode', () => {
     }
   })
 
+  it('lets one of two switches turned on at the same moment through, and refuses the other', async () => {
+    // Two visitors, each in a session of their own, each turning on a
+    // different switch at once: the allowance is one for all of them,
+    // so it is claimed once. Several rounds, so the two requests meet
+    // at the claim in more than one order.
+    for (let round = 0; round < 5; round += 1) {
+      await t.db.delete(systemSwitches)
+      await t.db.delete(rateLimitBuckets)
+      const answers = await Promise.all([
+        set(admins[0], OUTBOX_PAUSED_SWITCH, true),
+        set(admins[1], PAUSED_TYPE, true),
+      ])
+      expect(answers.map((answer) => answer.status).sort()).toEqual([200, 429])
+      const refused = answers.find((answer) => answer.status === 429)
+      expect(refused?.problem?.code).toBe(DEMO_LIMIT_CODES.switch_once_an_hour)
+      expect(Number(refused?.retryAfter)).toBe(
+        DEMO_SWITCH_TURN_ON_EVERY_MS / 1000
+      )
+      const on = [
+        await isSwitchOn(t.db, OUTBOX_PAUSED_SWITCH),
+        await isSwitchOn(t.db, PAUSED_TYPE),
+      ]
+      expect(on.filter(Boolean), `round ${round}`).toHaveLength(1)
+    }
+  })
+
   it('claims no hour for a turn-on refused for another reason', async () => {
     // An old copy, and a note that does not fit turning it on
     const stale = await set(admins[0], OUTBOX_PAUSED_SWITCH, true, {
