@@ -2,6 +2,7 @@ import 'server-only'
 
 import type { z } from 'zod'
 
+import { DEMO_JOURNEY_CODES } from '~domain/demo/journeys'
 import {
   checkDemoConversion,
   checkDemoDeposit,
@@ -128,6 +129,20 @@ export const DEMO_PERSON_GUARDED = [
   'chooseSandboxOutcome',
 ] as const
 
+/**
+ * The ops actions whose gate asks, in demo mode, that the caller's
+ * browser holds the journey the record was made in (needsSameTour in
+ * src/domain/ops/gate.ts), and so can answer 403 DEMO_OTHER_TOUR.
+ */
+export const DEMO_JOURNEY_GATED = [
+  'releaseHold',
+  'rejectHold',
+  'decideKycApplication',
+  'resolveTransfer',
+  'cancelOrderAtBroker',
+  'pollConversionAgain',
+] as const
+
 /** Whether a route changes something, as the write budget counts it. */
 export function countsAsDemoWrite(
   contract: Pick<RouteContract, 'method' | 'auth'>
@@ -244,6 +259,16 @@ export function demoProblemsOf(
       code: DEMO_LIMIT_CODES.person_fixed,
       description:
         'Demo mode only: the change would alter one of the demo people, whom every visitor shares.',
+    })
+  }
+  if (
+    (DEMO_JOURNEY_GATED as readonly string[]).includes(contract.operationId)
+  ) {
+    problems.push({
+      status: 403,
+      code: DEMO_JOURNEY_CODES.other_tour,
+      description:
+        "Demo mode only: the record was made in another visitor's tour. It can be worked only from the browser that made it.",
     })
   }
   if (contract.operationId === 'setOutboxSwitch') {

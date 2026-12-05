@@ -4527,7 +4527,7 @@
             }
           },
           "403": {
-            "description": "`CROSS_SITE_REQUEST`: A browser sent this write from another site.\n\n`OPS_SESSION_REQUIRED`: The credential is not a person's session, such as an API key. The ops console is for people.\n\n`FORBIDDEN`: The caller's role does not hold the permission.",
+            "description": "`CROSS_SITE_REQUEST`: A browser sent this write from another site.\n\n`OPS_SESSION_REQUIRED`: The credential is not a person's session, such as an API key. The ops console is for people.\n\n`FORBIDDEN`: The caller's role does not hold the permission.\n\n`DEMO_OTHER_TOUR`: Demo mode only: the record was made in another visitor's tour. It can be worked only from the browser that made it.",
             "content": {
               "application/problem+json": {
                 "schema": {
@@ -4980,7 +4980,7 @@
             }
           },
           "403": {
-            "description": "`CROSS_SITE_REQUEST`: A browser sent this write from another site.\n\n`OPS_SESSION_REQUIRED`: The credential is not a person's session, such as an API key. The ops console is for people.\n\n`FORBIDDEN`: The caller's role does not hold the permission.\n\n`STEP_UP_REQUIRED`: There is no usable step-up grant. Verify for `scope`, then send the request again with the same key.\n\n`HOLD_OWN_CUSTOMER`: The hold is about the caller's own customer account. Someone else has to decide it.",
+            "description": "`CROSS_SITE_REQUEST`: A browser sent this write from another site.\n\n`OPS_SESSION_REQUIRED`: The credential is not a person's session, such as an API key. The ops console is for people.\n\n`FORBIDDEN`: The caller's role does not hold the permission.\n\n`STEP_UP_REQUIRED`: There is no usable step-up grant. Verify for `scope`, then send the request again with the same key.\n\n`HOLD_OWN_CUSTOMER`: The hold is about the caller's own customer account. Someone else has to decide it.\n\n`DEMO_OTHER_TOUR`: Demo mode only: the record was made in another visitor's tour. It can be worked only from the browser that made it.",
             "content": {
               "application/problem+json": {
                 "schema": {
@@ -5168,7 +5168,7 @@
             }
           },
           "403": {
-            "description": "`CROSS_SITE_REQUEST`: A browser sent this write from another site.\n\n`OPS_SESSION_REQUIRED`: The credential is not a person's session, such as an API key. The ops console is for people.\n\n`FORBIDDEN`: The caller's role does not hold the permission.\n\n`HOLD_OWN_CUSTOMER`: The hold is about the caller's own customer account. Someone else has to decide it.",
+            "description": "`CROSS_SITE_REQUEST`: A browser sent this write from another site.\n\n`OPS_SESSION_REQUIRED`: The credential is not a person's session, such as an API key. The ops console is for people.\n\n`FORBIDDEN`: The caller's role does not hold the permission.\n\n`HOLD_OWN_CUSTOMER`: The hold is about the caller's own customer account. Someone else has to decide it.\n\n`DEMO_OTHER_TOUR`: Demo mode only: the record was made in another visitor's tour. It can be worked only from the browser that made it.",
             "content": {
               "application/problem+json": {
                 "schema": {
@@ -5644,7 +5644,7 @@
             }
           },
           "403": {
-            "description": "`CROSS_SITE_REQUEST`: A browser sent this write from another site.\n\n`OPS_SESSION_REQUIRED`: The credential is not a person's session, such as an API key. The ops console is for people.\n\n`FORBIDDEN`: The caller's role does not hold the permission.\n\n`STEP_UP_REQUIRED`: There is no usable step-up grant. Verify for `scope`, then send the request again with the same key.\n\n`TRANSFER_OWN_CUSTOMER`: The transfer is about the caller's own customer account. Someone else has to resolve it.",
+            "description": "`CROSS_SITE_REQUEST`: A browser sent this write from another site.\n\n`OPS_SESSION_REQUIRED`: The credential is not a person's session, such as an API key. The ops console is for people.\n\n`FORBIDDEN`: The caller's role does not hold the permission.\n\n`STEP_UP_REQUIRED`: There is no usable step-up grant. Verify for `scope`, then send the request again with the same key.\n\n`TRANSFER_OWN_CUSTOMER`: The transfer is about the caller's own customer account. Someone else has to resolve it.\n\n`DEMO_OTHER_TOUR`: Demo mode only: the record was made in another visitor's tour. It can be worked only from the browser that made it.",
             "content": {
               "application/problem+json": {
                 "schema": {
@@ -6138,7 +6138,7 @@
             }
           },
           "403": {
-            "description": "`CROSS_SITE_REQUEST`: A browser sent this write from another site.\n\n`OPS_SESSION_REQUIRED`: The credential is not a person's session, such as an API key. The ops console is for people.\n\n`FORBIDDEN`: The caller's role does not hold the permission.\n\n`STEP_UP_REQUIRED`: There is no usable step-up grant. Verify for `scope`, then send the request again with the same key.",
+            "description": "`CROSS_SITE_REQUEST`: A browser sent this write from another site.\n\n`OPS_SESSION_REQUIRED`: The credential is not a person's session, such as an API key. The ops console is for people.\n\n`FORBIDDEN`: The caller's role does not hold the permission.\n\n`STEP_UP_REQUIRED`: There is no usable step-up grant. Verify for `scope`, then send the request again with the same key.\n\n`DEMO_OTHER_TOUR`: Demo mode only: the record was made in another visitor's tour. It can be worked only from the browser that made it.",
             "content": {
               "application/problem+json": {
                 "schema": {
@@ -6625,7 +6625,7 @@
             }
           },
           "403": {
-            "description": "`CROSS_SITE_REQUEST`: A browser sent this write from another site.\n\n`OPS_SESSION_REQUIRED`: The credential is not a person's session, such as an API key. The ops console is for people.\n\n`FORBIDDEN`: The caller's role does not hold the permission.",
+            "description": "`CROSS_SITE_REQUEST`: A browser sent this write from another site.\n\n`OPS_SESSION_REQUIRED`: The credential is not a person's session, such as an API key. The ops console is for people.\n\n`FORBIDDEN`: The caller's role does not hold the permission.\n\n`DEMO_OTHER_TOUR`: Demo mode only: the record was made in another visitor's tour. It can be worked only from the browser that made it.",
             "content": {
               "application/problem+json": {
                 "schema": {

@@ -62,6 +62,39 @@ describe('the contracts of the app', () => {
   })
 })
 
+describe("the refusal of another visitor's tour", () => {
+  // The ops actions whose gate asks, in demo mode, that the caller's
+  // browser holds the record's journey (needsSameTour)
+  const GATED = [
+    'releaseHold',
+    'rejectHold',
+    'decideKycApplication',
+    'resolveTransfer',
+    'cancelOrderAtBroker',
+    'pollConversionAgain',
+  ]
+
+  it('is listed, as demo mode only, on each action that answers with it, and on no other route', () => {
+    const listing = contracts.filter((contract) =>
+      problemsOf(contract).some((problem) => problem.code === 'DEMO_OTHER_TOUR')
+    )
+    expect(listing.map((contract) => contract.operationId).sort()).toEqual(
+      [...GATED].sort()
+    )
+    for (const contract of listing) {
+      expect(
+        problemsOf(contract).find(
+          (problem) => problem.code === 'DEMO_OTHER_TOUR'
+        ),
+        contract.operationId
+      ).toMatchObject({
+        status: 403,
+        description: expect.stringMatching(/^Demo mode only: /),
+      })
+    }
+  })
+})
+
 describe('the problems a customer route shares', () => {
   it('answer 403 with a code the client knows', () => {
     for (const problem of [

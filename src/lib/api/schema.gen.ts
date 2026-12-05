@@ -7055,6 +7055,8 @@ export interface operations {
        *     `OPS_SESSION_REQUIRED`: The credential is not a person's session, such as an API key. The ops console is for people.
        *
        *     `FORBIDDEN`: The caller's role does not hold the permission.
+       *
+       *     `DEMO_OTHER_TOUR`: Demo mode only: the record was made in another visitor's tour. It can be worked only from the browser that made it.
        */
       403: {
         headers: {
@@ -7426,6 +7428,8 @@ export interface operations {
        *     `STEP_UP_REQUIRED`: There is no usable step-up grant. Verify for `scope`, then send the request again with the same key.
        *
        *     `HOLD_OWN_CUSTOMER`: The hold is about the caller's own customer account. Someone else has to decide it.
+       *
+       *     `DEMO_OTHER_TOUR`: Demo mode only: the record was made in another visitor's tour. It can be worked only from the browser that made it.
        */
       403: {
         headers: {
@@ -7599,6 +7603,8 @@ export interface operations {
        *     `FORBIDDEN`: The caller's role does not hold the permission.
        *
        *     `HOLD_OWN_CUSTOMER`: The hold is about the caller's own customer account. Someone else has to decide it.
+       *
+       *     `DEMO_OTHER_TOUR`: Demo mode only: the record was made in another visitor's tour. It can be worked only from the browser that made it.
        */
       403: {
         headers: {
@@ -7972,6 +7978,8 @@ export interface operations {
        *     `STEP_UP_REQUIRED`: There is no usable step-up grant. Verify for `scope`, then send the request again with the same key.
        *
        *     `TRANSFER_OWN_CUSTOMER`: The transfer is about the caller's own customer account. Someone else has to resolve it.
+       *
+       *     `DEMO_OTHER_TOUR`: Demo mode only: the record was made in another visitor's tour. It can be worked only from the browser that made it.
        */
       403: {
         headers: {
@@ -8360,6 +8368,8 @@ export interface operations {
        *     `FORBIDDEN`: The caller's role does not hold the permission.
        *
        *     `STEP_UP_REQUIRED`: There is no usable step-up grant. Verify for `scope`, then send the request again with the same key.
+       *
+       *     `DEMO_OTHER_TOUR`: Demo mode only: the record was made in another visitor's tour. It can be worked only from the browser that made it.
        */
       403: {
         headers: {
@@ -8743,6 +8753,8 @@ export interface operations {
        *     `OPS_SESSION_REQUIRED`: The credential is not a person's session, such as an API key. The ops console is for people.
        *
        *     `FORBIDDEN`: The caller's role does not hold the permission.
+       *
+       *     `DEMO_OTHER_TOUR`: Demo mode only: the record was made in another visitor's tour. It can be worked only from the browser that made it.
        */
       403: {
         headers: {

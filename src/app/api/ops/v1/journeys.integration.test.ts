@@ -25,7 +25,7 @@ import {
   recordJourney,
 } from '~server/demo/journeys'
 import type { RouteContract } from '~server/http/contract'
-import { defineContract } from '~server/http/contract'
+import { defineContract, problemsOf } from '~server/http/contract'
 import { contracts } from '~server/http/contracts'
 import { defineRoute, type RouteContext } from '~server/http/define-route'
 import { setRouteRuntime } from '~server/http/runtime'
@@ -356,6 +356,12 @@ describe.each(KINDS)('in demo mode, $name', (kind) => {
         detail: otherTourMessage(kind.staff),
       })
     }
+
+    // And the API reference lists the refusal for the action
+    const contract = contracts.find((c) => c.operationId === kind.act)!
+    expect(problemsOf(contract)).toContainEqual(
+      expect.objectContaining({ status: 403, code: 'DEMO_OTHER_TOUR' })
+    )
 
     expect(await answerFor(kind, params, A)).toEqual({ allowed: true })
     const done = await call(kind.act, staff, A, { params, body })
