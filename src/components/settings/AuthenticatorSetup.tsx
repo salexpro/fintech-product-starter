@@ -3,7 +3,7 @@
 import { useQueryClient } from '@tanstack/react-query'
 import { useRouter } from 'next/navigation'
 import { Check, Copy } from 'lucide-react'
-import { useId, useRef, useState, type FormEvent } from 'react'
+import { useEffect, useId, useRef, useState, type FormEvent } from 'react'
 
 import { Button, Field, OTPInput, PasswordInput } from '@acme/ui'
 import { QrCode } from '~components/app/QrCode'
@@ -58,12 +58,25 @@ function SetupKey({ value }: { value: string }) {
   )
 }
 
+/** How a setup starts without the password step. */
+export type StartWithoutPassword = () => Promise<
+  ({ ok: true } & AuthenticatorSetup) | { ok: false; message: string }
+>
+
 /**
  * Sets up an authenticator app: confirm the password, scan the code or
  * type the key, then prove the app works with its first code. The
  * second factor only counts once that code has been accepted.
+ *
+ * `startWithoutPassword` replaces the password step, for someone who
+ * has no password to type: a visitor of the demo who started as a new
+ * customer (src/components/demo/DemoAuthenticatorSetup.tsx).
  */
-export function AuthenticatorSetupFlow() {
+export function AuthenticatorSetupFlow({
+  startWithoutPassword,
+}: {
+  startWithoutPassword?: StartWithoutPassword
+} = {}) {
   const router = useRouter()
   const queryClient = useQueryClient()
   const [step, setStep] = useState<Step>({ name: 'idle' })
@@ -84,7 +97,6 @@ export function AuthenticatorSetupFlow() {
     if (!result.ok) return setError(result.message)
     setPassword('')
     setStep({ name: 'scan', uri: result.uri, manualKey: result.manualKey })
-    requestAnimationFrame(() => codeInput.current?.focus())
   }
 
   const confirm = async (value: string) => {
@@ -108,17 +120,46 @@ export function AuthenticatorSetupFlow() {
     router.refresh()
   }
 
+  const startDirectly = async (begin: StartWithoutPassword) => {
+    if (pending) return
+    setPending(true)
+    setError(null)
+    const result = await begin()
+    setPending(false)
+    if (!result.ok) return setError(result.message)
+    setStep({ name: 'scan', uri: result.uri, manualKey: result.manualKey })
+  }
+
+  // The code field appears once the key is shown, and takes the focus
+  // then, however the setup started
+  const scanning = step.name === 'scan'
+  useEffect(() => {
+    if (scanning) codeInput.current?.focus()
+  }, [scanning])
+
   if (step.name === 'idle') {
     return (
-      <Button
-        onClick={() => {
-          setStep({ name: 'password' })
-          // The field appears because of this click, so it takes the focus
-          requestAnimationFrame(() => passwordInput.current?.focus())
-        }}
-      >
-        Set up an authenticator app
-      </Button>
+      <div className="flex flex-col items-start gap-2">
+        <Button
+          loading={pending}
+          onClick={() => {
+            if (startWithoutPassword) {
+              void startDirectly(startWithoutPassword)
+              return
+            }
+            setStep({ name: 'password' })
+            // The field appears because of this click, so it takes the focus
+            requestAnimationFrame(() => passwordInput.current?.focus())
+          }}
+        >
+          Set up an authenticator app
+        </Button>
+        {error && (
+          <p role="alert" className="text-body-sm text-danger-100">
+            {error}
+          </p>
+        )}
+      </div>
     )
   }
 

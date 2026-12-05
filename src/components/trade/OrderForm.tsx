@@ -28,6 +28,8 @@ import {
   balancesQueryKey,
   balancesQueryOptions,
 } from '~components/balances/balances-query'
+import { useDemoCaps } from '~components/demo/demo-caps'
+import { DEMO_ORDER_HINT } from '~domain/demo/limits'
 import {
   PRICE_SCALE,
   SHARE_SCALE,
@@ -106,6 +108,7 @@ export function OrderForm({ symbol }: { symbol: InstrumentSymbol }) {
   const quote = useQuery(quoteQueryOptions(symbol))
   const balances = useQuery(balancesQueryOptions)
   const trade = useCapability('trade')
+  const demoCaps = useDemoCaps()
   const [values, setValues] = useState<OrderFormValues>(EMPTY)
   // Why the last paste into a field was refused, until the next change
   const [refused, setRefused] = useState<{
@@ -229,7 +232,11 @@ export function OrderForm({ symbol }: { symbol: InstrumentSymbol }) {
         />
       </RadioCardGroup>
 
-      <Field label="Shares" error={errorOf('quantity')}>
+      <Field
+        label="Shares"
+        hint={demoCaps ? DEMO_ORDER_HINT : undefined}
+        error={errorOf('quantity')}
+      >
         <AmountInput
           value={values.quantity}
           onValueChange={(quantity) => change({ quantity })}

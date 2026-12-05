@@ -76,11 +76,12 @@ const nextConfig: NextConfig = {
   async headers() {
     return [
       { source: '/:path*', headers: securityHeaders },
-      // The product, the ops console, the API and sign-in stay out of
-      // search results. robots.txt asks crawlers not to fetch them, and
-      // this covers the ones that find a link anyway.
+      // The product, the ops console, the demo picker, the API and
+      // sign-in stay out of search results. robots.txt asks crawlers
+      // not to fetch them (src/app/robots.ts), and this covers the ones
+      // that find a link anyway.
       {
-        source: '/:area(app|ops|api|sign-in)/:path*',
+        source: '/:area(app|ops|demo|api|sign-in)/:path*',
         headers: [{ key: 'X-Robots-Tag', value: 'noindex, nofollow' }],
       },
       // Marketing pages: everything except the product, the ops console,

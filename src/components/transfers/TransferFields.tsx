@@ -13,6 +13,8 @@ import {
   SelectValue,
   useAnnounce,
 } from '@acme/ui'
+import { useDemoCaps } from '~components/demo/demo-caps'
+import { demoTransferHint } from '~domain/demo/limits'
 import { ASSETS } from '~domain/money/assets'
 import { describeFundingSource } from '~domain/transfers/funding-sources'
 import { limitsHint } from '~domain/transfers/limits'
@@ -54,6 +56,7 @@ export function TransferFields({
   disabled,
 }: TransferFieldsProps) {
   const sources = useQuery(fundingSourcesQueryOptions)
+  const demoCaps = useDemoCaps()
   const accountError =
     errors.fundingSourceId ??
     (sources.isError
@@ -69,7 +72,9 @@ export function TransferFields({
     <div className="flex flex-col gap-5">
       <Field
         label="Amount"
-        hint={limitsHint(kind, 'USD')}
+        hint={
+          demoCaps ? demoTransferHint(kind, 'USD') : limitsHint(kind, 'USD')
+        }
         error={
           amountError ? <span role="alert">{amountError}</span> : undefined
         }

@@ -20,6 +20,7 @@ import type { AuthAdapter } from '~server/auth/adapter'
 import { accessOf } from '~server/authz/roles'
 import type { Tx } from '~server/db/client'
 import { customers, transfers } from '~server/db/schema'
+import { journeyCheckOf, otherTourProblem } from '~server/demo/journeys'
 import { assertFresh } from '~server/http/fresh'
 import { ApiProblem } from '~server/http/problem'
 import { InsufficientFundsError } from '~server/ledger/errors'
@@ -83,6 +84,8 @@ function refusalOf(answer: Exclude<TransferActionAnswer, { allowed: true }>) {
         code: API_ERROR_CODES.forbidden,
         detail: 'Your role does not allow this.',
       })
+    case 'DEMO_OTHER_TOUR':
+      return otherTourProblem(answer.message)
   }
 }
 
@@ -127,7 +130,11 @@ export async function resolveTransferRequest(
 
   assertFresh(transfer.version, input.expectedVersion)
   const { permissions } = await accessOf(tx, input.viewer.id)
-  const viewer = { id: input.viewer.id, permissions }
+  const viewer = {
+    id: input.viewer.id,
+    permissions,
+    journey: input.viewer.journey,
+  }
   const providerMayHave = await parkProviderMayHave(tx, transfer)
   const answer = transferExitAnswer(
     {
@@ -136,6 +143,10 @@ export async function resolveTransferRequest(
       permissions,
       actorId: viewer.id,
       customerUserId: customer.userId,
+      journey: await journeyCheckOf(tx, viewer.journey, {
+        type: 'transfer',
+        id: transfer.id,
+      }),
     },
     input.to
   )

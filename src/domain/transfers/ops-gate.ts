@@ -1,9 +1,15 @@
 import type { Permission } from '../authz/permissions'
 import {
+  DEMO_JOURNEY_CODES,
+  otherTourMessage,
+  type JourneyCheck,
+} from '../demo/journeys'
+import {
   firstRefusal,
   gateOf,
   needsAnotherPerson,
   needsPermission,
+  needsSameTour,
   needsState,
   type Gate,
   type GateAnswer,
@@ -81,6 +87,8 @@ export const TRANSFER_GATE_REASONS = [
   /** The person's role does not let them resolve transfers. */
   'TRANSFER_RESOLVE_NOT_PERMITTED',
   TRANSFER_OPS_ERROR_CODES.own_customer,
+  /** In demo mode: it was made in another visitor's tour. */
+  DEMO_JOURNEY_CODES.other_tour,
 ] as const
 export type TransferGateReason = (typeof TRANSFER_GATE_REASONS)[number]
 
@@ -99,6 +107,7 @@ export const TRANSFER_GATE_MESSAGES: Record<TransferGateReason, string> = {
     'Your role can look at transfers but cannot resolve them.',
   TRANSFER_OWN_CUSTOMER:
     'This transfer is about your own account. Someone else in ops has to resolve it.',
+  DEMO_OTHER_TOUR: otherTourMessage('Morgan'),
 }
 
 export interface TransferGateInput {
@@ -122,6 +131,11 @@ export interface TransferGateInput {
   actorId: string
   /** The user id of the customer the transfer belongs to. */
   customerUserId: string | null
+  /**
+   * In demo mode only: the journey the transfer was made in, and the
+   * caller's (src/domain/demo/journeys.ts).
+   */
+  journey?: JourneyCheck
 }
 
 /**
@@ -223,6 +237,8 @@ function exitAllowed(
  * 4. The person holds the permission to resolve transfers.
  * 5. The person is not the customer the transfer belongs to. Staff can
  *    be customers too, and nobody resolves their own money.
+ * 6. In demo mode, the person's browser made the transfer, or the demo
+ *    world did.
  *
  * Failing a payout the provider may have taken needs a note of its
  * own as well (noteFitsPark), which the request checks.
@@ -261,6 +277,7 @@ export function transferExitAnswer(
       'TRANSFER_OWN_CUSTOMER',
       message('TRANSFER_OWN_CUSTOMER')
     ),
+    needsSameTour(input.journey, 'Morgan'),
   ])
 }
 

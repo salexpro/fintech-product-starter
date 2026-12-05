@@ -1,9 +1,15 @@
 import type { Permission } from '../authz/permissions'
 import {
+  DEMO_JOURNEY_CODES,
+  otherTourMessage,
+  type JourneyCheck,
+} from '../demo/journeys'
+import {
   firstRefusal,
   gateOf,
   needsAnotherPerson,
   needsPermission,
+  needsSameTour,
   needsState,
   type Gate,
   type GateAnswer,
@@ -69,6 +75,8 @@ export const CONVERSION_GATE_REASONS = [
   /** The person's role does not let them act on conversions. */
   'CONVERSION_RESOLVE_NOT_PERMITTED',
   CONVERSION_OPS_ERROR_CODES.own_customer,
+  /** In demo mode: it was made in another visitor's tour. */
+  DEMO_JOURNEY_CODES.other_tour,
 ] as const
 export type ConversionGateReason = (typeof CONVERSION_GATE_REASONS)[number]
 
@@ -113,6 +121,11 @@ export interface ConversionGateInput {
   actorId: string
   /** The user id of the customer the conversion belongs to. */
   customerUserId: string | null
+  /**
+   * In demo mode only: the journey the conversion was made in, and the
+   * caller's (src/domain/demo/journeys.ts).
+   */
+  journey?: JourneyCheck
 }
 
 /**
@@ -177,6 +190,8 @@ export function conversionGateMessage(
       return 'Your role can look at conversions but cannot have them polled again.'
     case 'CONVERSION_OWN_CUSTOMER':
       return 'This conversion is about your own account. Someone else in ops has to poll it again.'
+    case 'DEMO_OTHER_TOUR':
+      return otherTourMessage('Morgan')
   }
 }
 
@@ -198,6 +213,8 @@ export function conversionGateMessage(
  *    says how long that has left.
  * 5. The person holds the permission.
  * 6. The person is not the customer the conversion belongs to.
+ * 7. In demo mode, the person's browser made the conversion, or the
+ *    demo world did.
  */
 export function conversionOpsGate(
   input: ConversionGateInput
@@ -240,6 +257,7 @@ export function conversionOpsGate(
         'CONVERSION_OWN_CUSTOMER',
         message('CONVERSION_OWN_CUSTOMER')
       ),
+      needsSameTour(input.journey, 'Morgan'),
     ])
   )
 }

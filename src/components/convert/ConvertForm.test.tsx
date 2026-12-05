@@ -9,6 +9,7 @@ import {
   capabilitiesFor,
   type EligibilityFacts,
 } from '~domain/eligibility/capabilities'
+import { DemoCapsProvider } from '~components/demo/demo-caps'
 import { IDEMPOTENCY_KEY_HEADER } from '~lib/api/idempotency'
 
 import { ConvertForm } from './ConvertForm'
@@ -38,6 +39,8 @@ function renderForm(
     onCreated?: () => void
     /** Leave the balances out of the cache, for the form to load. */
     noBalances?: boolean
+    /** As the customer area renders it in demo mode. */
+    demoCaps?: boolean
   } = {}
 ) {
   const client = new QueryClient({
@@ -49,7 +52,9 @@ function renderForm(
   if (!options.noBalances) client.setQueryData(balancesQueryKey, balances)
   return render(
     <QueryClientProvider client={client}>
-      <ConvertForm onCreated={options.onCreated ?? (() => {})} />
+      <DemoCapsProvider on={options.demoCaps ?? false}>
+        <ConvertForm onCreated={options.onCreated ?? (() => {})} />
+      </DemoCapsProvider>
     </QueryClientProvider>
   )
 }
@@ -95,6 +100,18 @@ function expectTabsWithPanels() {
 }
 
 describe('ConvertForm', () => {
+  it('names the demo cap in the hint in demo mode, and nothing otherwise', () => {
+    const { unmount } = renderForm({ demoCaps: true })
+    expect(screen.getByLabelText('Amount')).toHaveAccessibleDescription(
+      'One dollar is one ACUSD. Whole cents only. At most $2,000.00 per conversion in the demo.'
+    )
+    unmount()
+    renderForm()
+    expect(screen.getByLabelText('Amount')).toHaveAccessibleDescription(
+      'One dollar is one ACUSD. Whole cents only.'
+    )
+  })
+
   it('renders the panel of each direction under its tab', async () => {
     renderForm()
     expectTabsWithPanels()

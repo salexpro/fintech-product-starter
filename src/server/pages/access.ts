@@ -7,7 +7,7 @@ import { cache } from 'react'
 import type { Permission } from '~domain/authz/permissions'
 import type { Role } from '~domain/authz/roles'
 import type { Me } from '~lib/api/types'
-import { SIGN_IN_PATH } from '~lib/auth/paths'
+import { DEMO_PATH, SIGN_IN_PATH } from '~lib/auth/paths'
 import { EnvError } from '~lib/env'
 import { getAuthAdapter } from '~server/auth'
 import {
@@ -19,6 +19,7 @@ import {
 import { accessOf } from '~server/authz/roles'
 import { getDb, type Db } from '~server/db/client'
 import { isDatabaseUnavailable } from '~server/db/errors'
+import { demoMode } from '~server/demo/mode'
 import { isDatabaseConfigured, serverEnv } from '~server/env'
 
 /** A signed-in person, as the pages see them. */
@@ -109,7 +110,14 @@ export const getPageAccess = cache(async (): Promise<PageAccess> =>
   resolvePageAccess(await headers())
 )
 
-/** Sends a signed-out visitor to sign in, and back to `next` afterwards. */
+/**
+ * Sends a signed-out visitor to sign in, and back to `next` afterwards.
+ *
+ * In demo mode it sends them to the demo page instead, where they pick
+ * who to be, and which tells them that the demo starts fresh every
+ * night: a session the nightly reset ended lands there.
+ */
 export function redirectToSignIn(next: string): never {
-  redirect(`${SIGN_IN_PATH}?next=${encodeURIComponent(next)}`)
+  const to = demoMode() ? DEMO_PATH : SIGN_IN_PATH
+  redirect(`${to}?next=${encodeURIComponent(next)}`)
 }

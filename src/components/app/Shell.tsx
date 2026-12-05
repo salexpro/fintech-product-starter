@@ -2,8 +2,11 @@ import Link from 'next/link'
 import type { ReactNode } from 'react'
 
 import { Avatar, Badge, cn } from '@acme/ui'
+import { DemoAuthenticator } from '~components/demo/DemoAuthenticator'
 import AcmeMark from '~icons/acme-mark.svg'
+import { DEMO_PATH } from '~lib/auth/paths'
 import { siteConfig } from '~lib/site'
+import { demoMode } from '~server/demo/mode'
 
 import { ShellNav, type ShellLink } from './ShellNav'
 import { SignOutButton } from './SignOutButton'
@@ -26,7 +29,9 @@ export interface ShellProps {
 
 /**
  * The frame around the signed-in areas: a bar with the brand, the
- * area's links and the person, and the page under it.
+ * area's links and the person, and the page under it. In demo mode a
+ * demo person with an authenticator app also finds its code at the
+ * bottom (DemoAuthenticator).
  */
 export function Shell({
   home,
@@ -37,7 +42,7 @@ export function Shell({
   children,
 }: ShellProps) {
   return (
-    <div className="flex min-h-dvh flex-col">
+    <div className="flex min-h-frame flex-col">
       <a
         href="#main"
         className="sr-only focus:not-sr-only focus:absolute focus:top-2 focus:left-2 focus:z-50 focus:rounded-control focus:bg-surface focus:px-3 focus:py-2 focus:text-body-sm focus:shadow-raised"
@@ -75,7 +80,7 @@ export function Shell({
                 {user.name}
               </span>
             </span>
-            <SignOutButton />
+            <SignOutButton to={demoMode() ? DEMO_PATH : undefined} />
           </div>
         </div>
       </header>
@@ -94,6 +99,7 @@ export function Shell({
           {children}
         </main>
       )}
+      <DemoAuthenticator />
     </div>
   )
 }

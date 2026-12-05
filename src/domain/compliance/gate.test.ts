@@ -125,6 +125,7 @@ describe('the reasons', () => {
       'HOLD_DECIDED',
       'HOLD_DECIDE_NOT_PERMITTED',
       'HOLD_OWN_CUSTOMER',
+      'DEMO_OTHER_TOUR',
     ])
     for (const reason of HOLD_GATE_REASONS) {
       expect(isReasonCode(reason), reason).toBe(true)

@@ -30,6 +30,14 @@ import {
 import { accessOf } from '~server/authz/roles'
 import { withTx, type Executor, type Tx } from '~server/db/client'
 import {
+  countsAsDemoWrite,
+  demoBodyRefusal,
+  spendDemoWriteBudget,
+} from '~server/demo/limits'
+import { journeyRecordOf, recordJourney } from '~server/demo/journeys'
+import { demoMode } from '~server/demo/mode'
+import { demoPersonRefusal } from '~server/demo/persona-guard'
+import {
   isDatabaseUnavailable,
   isIdempotencyKeyViolation,
 } from '~server/db/errors'
@@ -43,7 +51,7 @@ import { ContractError, isOpsPath, type RouteContract } from './contract'
 import { assertCronCaller } from './cron-auth'
 import { ApiProblem, problemResponse } from './problem'
 import { readBodyText } from './read-body'
-import { clientAddress, hitRateLimit } from './rate-limit'
+import { clientAddressKey, hitRateLimit } from './rate-limit'
 import { getRouteRuntime } from './runtime'
 
 /**
@@ -59,14 +67,21 @@ import { getRouteRuntime } from './runtime'
  *
  *   1. auth          a session, the caller's roles, the permission. Or,
  *                    for a cron route, the scheduler's secret
- *   2. rate limit    per caller and operation
- *   3. the request   path, query and body against the contract
+ *   2. rate limit    per caller and operation: per person, or per
+ *                    session in demo mode. In demo mode a write also
+ *                    spends the demo's budgets per address, session
+ *                    and person (src/server/demo/limits.ts)
+ *   3. the request   path, query and body against the contract, and in
+ *                    demo mode against the demo's caps and what makes
+ *                    a demo person (src/server/demo/persona-guard.ts)
  *   4. replay        a finished request under the same key is answered
  *                    from its record, and nothing below runs
  *   5. step-up       a server-side grant for the scope, spent in the
  *                    transaction of the write
  *   6. the run       the idempotency record, the handler's writes and
- *                    its audit rows commit together or not at all
+ *                    its audit rows commit together or not at all. In
+ *                    demo mode, so does the journey of the record a
+ *                    customer write made (src/server/demo/journeys.ts)
  *
  * Replay comes before step-up on purpose. A retry of a request that
  * already succeeded gets its stored answer, even though the grant that
@@ -435,11 +450,13 @@ function buildRoute<Contract extends RouteContract>(
     contract.idempotent
   const opsRoute = isOpsPath(contract.path)
   const actorType = opsRoute ? 'operator' : 'user'
+  const demoWrite = countsAsDemoWrite(contract)
 
   async function run(
     request: Request,
     context: RouteContext | undefined,
-    requestId: string
+    requestId: string,
+    demo: boolean
   ): Promise<Response> {
     const runtime = getRouteRuntime()
     const now = runtime.now()
@@ -495,11 +512,17 @@ function buildRoute<Contract extends RouteContract>(
     if (contract.rateLimit) {
       // Every scheduler shares one count per operation. It comes after
       // the secret was checked, so a stranger cannot use it up.
+      // In the demo many visitors sign in as one persona, each with a
+      // session of their own: counted by session, one of them cannot
+      // use up a route for the others. An address is read as the
+      // demo's budgets read it: an IPv6 block counts as one.
       const caller = session
-        ? `user:${session.user.id}`
+        ? demo
+          ? `session:${session.id}`
+          : `user:${session.user.id}`
         : isCron
           ? 'cron'
-          : `ip:${clientAddress(request.headers)}`
+          : `ip:${clientAddressKey(request.headers)}`
       const limit = await hitRateLimit(runtime.db, {
         key: `${contract.operationId}:${caller}`,
         rule: contract.rateLimit,
@@ -514,9 +537,30 @@ function buildRoute<Contract extends RouteContract>(
         })
       }
     }
+    // The demo's write budget, on top of the route's own limit. Reads
+    // and the schedulers are never counted.
+    if (demo && demoWrite) {
+      await spendDemoWriteBudget(runtime.db, {
+        headers: request.headers,
+        session,
+        now,
+      })
+    }
 
     // 3. The request
     const input = await readInput(contract, request, context)
+    if (demo && demoWrite) {
+      const refusal =
+        demoBodyRefusal(contract.operationId, input.body) ??
+        (await demoPersonRefusal({
+          operationId: contract.operationId,
+          params: input.params,
+          body: input.body,
+          session,
+          db: runtime.db,
+        }))
+      if (refusal) throw refusal
+    }
 
     /** Steps 5 and 6: the guard, then the handler, on one executor. */
     const work = async (tx: Tx | null) => {
@@ -590,6 +634,12 @@ function buildRoute<Contract extends RouteContract>(
         throw new Error(
           `${contract.operationId} has to return the ${contract.resource} it made`
         )
+      }
+      // In the demo, what a customer write made belongs to the tour of
+      // the browser that made it (src/server/demo/journeys.ts)
+      const journeyRecord = resource ? journeyRecordOf(resource) : null
+      if (demo && !opsRoute && tx && journeyRecord) {
+        await recordJourney(tx, request, journeyRecord)
       }
       return { ...result, body, resource }
     }
@@ -700,9 +750,14 @@ function buildRoute<Contract extends RouteContract>(
     request: Request,
     context: RouteContext
   ): Promise<Response> => {
-    const requestId = requestIdOf(request)
+    let requestId = requestIdOf(request)
     try {
-      return await run(request, context, requestId)
+      const demo = demoMode()
+      // A request id the caller chose is kept in audit rows, which the
+      // ops console shows. In the demo those are read by other
+      // visitors, so the demo always makes its own.
+      if (demo) requestId = crypto.randomUUID()
+      return await run(request, context, requestId, demo)
     } catch (error) {
       return errorResponse(error, contract, requestId)
     }

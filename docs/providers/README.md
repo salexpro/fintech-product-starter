@@ -100,12 +100,12 @@ could reach into it.
 
 ## Where a provider is called
 
-Never from a route handler. A handler runs inside the transaction of
-its write, and a slow or failing vendor would then fail the customer's
-request (see [the API guide](../api.md) and
-[ADR 0006](../adr/0006-postgres-outbox.md)).
-
-A provider is called from background work:
+Mostly from background work. A handler runs inside the transaction of
+its write, and a slow or failing vendor would then hold that
+transaction and fail the customer's request (see
+[the API guide](../api.md) and [ADR 0006](../adr/0006-postgres-outbox.md)).
+So a call that makes a provider act on money or on an identity check is
+made from background work:
 
 - **An outbox handler** makes the first call, such as "submit this
   transfer". The call must be idempotent, because a crash after the
@@ -113,6 +113,21 @@ A provider is called from background work:
   [the idempotency key](#the-idempotency-key-of-a-call).
 - **A sweeper** asks for the status afterwards, until the thing is
   final. See [ADR 0007](../adr/0007-background-work-on-serverless.md).
+
+Two calls are made inside a request, each within its
+[deadline](#the-deadline):
+
+- **Market data**, for the prices the trade screen shows and for the
+  price an order is placed at, which sets how much it locks
+  (`src/server/orders/quotes.ts`, `src/server/orders/place.ts`). It only
+  reads. When it fails or is late, the order is refused as having no
+  price, and nothing is written.
+- **Ending a stuck order at the broker**, from the ops console. An
+  admin asks the broker to cancel inside the route's transaction, and
+  the order takes in the broker's answer then and there
+  (`src/server/orders/ops-cancel.ts`). The call carries the order's own
+  key, the one background work uses for a cancel, so asking twice is
+  one cancel.
 
 ### The idempotency key of a call
 

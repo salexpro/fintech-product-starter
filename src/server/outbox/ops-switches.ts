@@ -16,6 +16,7 @@ import { accessOf } from '~server/authz/roles'
 import type { Executor, Tx } from '~server/db/client'
 import { systemSwitches } from '~server/db/schema'
 import type { outboxSwitchSchema } from '~server/http/contracts/ops-system'
+import { claimDemoSwitchTurnOn } from '~server/demo/switches'
 import { assertFresh } from '~server/http/fresh'
 import { ApiProblem } from '~server/http/problem'
 import { setSwitch } from '~server/system/switches'
@@ -113,6 +114,8 @@ export interface SetSwitchRequest {
   viewer: OpsViewer
   auth: AuthAdapter
   requestId: string
+  /** The time of the request, as the route reads it. */
+  now: Date
   registry?: HandlerRegistry
 }
 
@@ -131,7 +134,9 @@ export interface SetSwitchRequest {
  * 5. Check that the note fits turning the switch on or off
  *    (OUTBOX_SWITCH_NOTES_FOR). A note that does not is a request that
  *    is not valid, 422, as for a transfer.
- * 6. setSwitch writes the switch and an audit row at high severity,
+ * 6. In demo mode, refuse turning on a switch that is on, or that was
+ *    turned on less than an hour ago (claimDemoSwitchTurnOn).
+ * 7. setSwitch writes the switch and an audit row at high severity,
  *    with the note, in this transaction.
  */
 export async function setSwitchRequest(
@@ -173,6 +178,13 @@ export async function setSwitchRequest(
       ],
     })
   }
+
+  await claimDemoSwitchTurnOn(tx, {
+    key: input.key,
+    value: input.value,
+    isOn: row?.value ?? false,
+    now: input.now,
+  })
 
   await setSwitch(tx, {
     key: input.key,

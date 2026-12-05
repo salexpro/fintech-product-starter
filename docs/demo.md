@@ -1,0 +1,1064 @@
+# Demo mode
+
+Demo mode turns a deployment into the public demo: simulated money and
+market data, five made-up people a visitor can be with one click, and a
+database that starts fresh every night. It is one setting, `DEMO_MODE`,
+and it is off unless you turn it on.
+
+This page goes from the setting to the people, the demo page, the world
+and its nightly reset, the guard rails that keep one visitor from
+spoiling the demo for the next, and the tests.
+
+Everything that exists only for the demo asks one function,
+`demoMode()` in `src/server/demo/mode.ts`, and does nothing when it is
+off: a demo route answers 404, a demo script refuses, and the banner
+renders nothing. `GET /api/version` says whether a deployment is the
+demo, in its `demo` field.
+
+While demo mode is on, every page starts with one line: "Simulated
+money and market data. Resets nightly." It sits above the page's own
+header, is in the HTML from the first paint, and cannot be dismissed
+(`src/components/demo/DemoBanner.tsx`).
+
+## The setting
+
+`DEMO_MODE` is `on` or `off`, and `off` when unset. Any other value
+stops the boot.
+
+Set it for the build as well as for the running app. Static pages, such
+as the landing page, are prerendered with the banner or without it, so
+a build made with demo mode off serves them without one.
+
+## What it needs
+
+The demo is open to anyone, so it runs on simulated providers and the
+demo people only. With demo mode on:
+
+- Every provider setting is `mock`, the default: `KYC_PROVIDER`,
+  `SCREENING_PROVIDER`, `RAILS_PROVIDER`, `CUSTODY_PROVIDER`,
+  `ISSUER_PROVIDER`, `BROKER_PROVIDER` and `MARKET_DATA_PROVIDER`.
+- `AUTH_PROVIDER` is `better-auth`, the default.
+- `AUTH_SIGN_UP_ENABLED` is `false`, the default.
+- `DATABASE_URL` is set, to the demo's own database. Demo mode never
+  falls back to the local database, in development either.
+- `CRON_SECRET` is set: background work and the nightly reset need it.
+- `AUTH_SECRET` is set, to a value of its own and not the public
+  development one, in every environment: on a deployment, the
+  deployment's setting, and for a database on this machine, a new
+  random one. It encrypts the demo people's authenticator secrets, so
+  the app reads them only with the `AUTH_SECRET` they were written
+  with. A deployment's own never leaves it: its database is set up and
+  reset by its route.
+
+In production the demo also needs what any deployment with a database
+needs: `NEXT_PUBLIC_SITE_URL`, the one address sign-in accepts requests
+from.
+
+## When it refuses to start
+
+`validateEnv` in `src/server/env.ts` checks the list above at boot
+(`demoModeProblems`). When a setting is wrong, the app stops before it
+serves a request and says which settings to change, all of them at
+once and never with their values:
+
+```text
+Refusing to start in demo mode: AUTH_SIGN_UP_ENABLED is on. Turn it off: visitors use the demo people. CRON_SECRET is not set. Set one: background work and the nightly reset need it.
+```
+
+`pnpm demo:seed` and `pnpm demo:reset` make the same check before they
+touch the database.
+
+## The personas
+
+The five demo people are plain data in `src/domain/demo/personas.ts`:
+who they are, their roles, and what a visitor finds as each of them.
+That file is safe to show in the browser. Their password and
+authenticator secrets are public on purpose and still stay on the
+server, in `src/server/demo/credentials.ts`. A build fails if a client
+component imports that file, ESLint refuses the import from `src/lib`
+and `src/domain`, and a test checks that no module that runs in the
+browser reaches `src/server` at all.
+
+Outside demo mode the personas are for local development only.
+`pnpm db:seed` adds them only to a database on this machine
+(`localhost`, `127.0.0.1` or `::1`, read from `DATABASE_URL`), and
+writes the reference data alone anywhere else. `pnpm persona:fund` runs
+only against such a database (`src/server/demo/where-people-go.ts`).
+The rule reads where the database is, not `NODE_ENV`, so a laptop in
+development pointed at a real database is refused too. In demo mode
+`pnpm db:seed` does not run at all, since a demo database is set up by
+a first build, which has the checks below, and `pnpm persona:fund` runs
+only on a database that is the demo's and holds nobody the demo did not
+make.
+
+## The demo database
+
+The first build sets up the demo's database: the reference data, the
+five personas, the world, and the row in `demo_meta` that makes it the
+demo's. A deployment makes it through its reset route (see the reset,
+below), and a database on this machine through `pnpm demo:seed`. Both
+run in demo mode only, and are safe to run again.
+
+A database becomes the demo's only while it holds nobody but the
+personas, because a demo database is emptied every night.
+`markDemoDatabase` checks `auth_user`, `customers` and `user_roles`
+(`othersInDatabase`), since with a hosted identity provider the users
+live elsewhere and only the last two know them. It locks the three
+tables against writes from the check to the end of its transaction, and
+refuses with `OtherPeopleInDatabaseError`, naming the tables.
+The first build makes the same check before it writes anything. Once
+marked, a database keeps its row, and the demo world adds its own
+people after the mark. So every reset, and every run of
+`pnpm demo:seed`, also checks that the three tables hold only the
+people the demo makes, known by the namespace of their ids
+(`src/server/demo/strangers.ts`): the personas (`persona_` and words),
+the made-up customers of the world (`world_` and words) and the
+visitors who started as new customers (`visitor_` and 16 hex digits).
+No id the identity library makes can fall in them, and a persona
+renamed later still counts. A database that holds anyone else is left
+as it is, with `StrangersInDatabaseError` naming the tables, under the
+same lock. The demo's sign-in and its new customers refuse it too, with
+the reset's answer, so nobody is signed in or added there, and
+`pnpm persona:fund` checks it under the lock and funds in the same
+transaction.
+A former demo database reused for a product is never emptied by a stray
+`DEMO_MODE=on`.
+
+`demo_meta` holds one row at most: the `epoch`, 1 when the database is
+set up and one more after each reset, `seeded_at`, and `reset_at`,
+empty until the first reset. `pnpm db:seed` never writes it. The
+helpers are in `src/server/demo/meta.ts`.
+
+**The rule:** destructive demo work, such as the nightly reset, runs
+only when demo mode is on, the database has its `demo_meta` row, and it
+holds only the demo's people, all checked in the transaction that does
+the work. No one of them alone is enough. A setting can be copied to the wrong deployment, and the
+row is written only on purpose, by a first build in demo mode on a
+database that holds nobody but the personas.
+
+## The demo page
+
+`/demo` is the way in. It lists the five personas in two groups,
+customers and staff, each with who they are, what they start with and
+one button, "Continue as Jordan". One button signs the visitor in as
+that person and opens their home: `/app` for a customer, `/ops` for
+staff. One more card, "Start as a new customer", makes a customer of
+the visitor's own. Below them, "A one-minute tour" follows a withdrawal
+that screening holds, step by step, each step naming who does it and
+linking to its screen:
+
+1. Jordan deposits dollars (`/app/deposit`).
+2. Jordan buys a share (`/app/trade`).
+3. Jordan converts dollars to ACUSD (`/app/convert`).
+4. Jordan withdraws ACUSD to the Watched wallet, which asks for a code,
+   offered in the dialog (`/app/withdraw`).
+5. Jordan sees the withdrawal in review (`/app/transfers`).
+6. Riley releases the hold, with Riley's code (`/ops/holds`).
+7. Riley opens the withdrawal under All and looks at its postings: the
+   lock, and the settlement once the mock chain confirms the send. The
+   page asks again while the transfer moves, so the settlement shows
+   by itself (`/ops/transfers`).
+
+A tour link signs the visitor in as the step's person first when they
+are someone else. A test checks every link against the pages there are.
+
+Sam shows what a customer sees before onboarding. The demo keeps the
+personas as it set them up, so going through onboarding and setting up
+an authenticator app are tried as a new customer, and both cards say
+so.
+
+Someone already signed in is told who they are, and can carry on or
+pick someone else. The page answers 404 outside demo mode, and is not
+indexed. The landing page leads with "Try the demo" in demo mode, and
+is as before without it.
+
+### Signing in as a persona
+
+`POST /api/demo/sign-in` (`signInAsPersona`) takes `{ "persona":
+"jordan" }` and nothing else: any other field is refused, credentials
+included. It checks no password and asks for no second factor: the
+demo's own instance of Better Auth has a server-only endpoint
+(`src/server/auth/better-auth/demo-sessions.ts`) that makes the
+persona's session through the library's internal adapter and sets the
+signed cookie with the library's own helper, as its sign-in does. So
+the session is the one the form would give, nothing else in the app can
+tell, and picking a persona spends no password hash. The library never
+serves that endpoint over HTTP, and it answers for a persona in demo
+mode only.
+
+The new session is made first. The session the visitor had ends only
+once it exists, so a refusal leaves them signed in as they were. Every
+sign-in makes a session of its own: two visitors who pick Jordan are
+two sessions, and one signing out leaves the other signed in.
+
+The demo signs in through an instance of Better Auth of its own, the
+same as the app's but with that endpoint, and without the plugin that
+copies cookies into Next.js's store. The route sends the new session's
+cookie and the browser's journey
+([Each tour belongs to its browser](#each-tour-belongs-to-its-browser)),
+and a refusal sends no cookie at all.
+
+When signing in as a persona does not work, the refusal says why:
+
+| Answer                         | When                                                              |
+| ------------------------------ | ----------------------------------------------------------------- |
+| 409 `DEMO_PERSONA_UNAVAILABLE` | The persona is not as the demo set them up, until it starts fresh |
+| 409 `DEMO_DATABASE_NOT_MARKED` | The database holds people the demo did not make                   |
+| 503 `SERVICE_UNAVAILABLE`      | The personas are not there, for a moment during the reset         |
+
+The `DEMO_PERSONA_UNAVAILABLE` refusal is logged as the event
+`demo.persona.unavailable`, with the reason. The 503 is not: it is the
+reset at work, not a person the demo cannot sign in as. A persona whose
+stored authenticator is not the one the demo gave them under this
+deployment's key, as right after `AUTH_SECRET` was replaced, is refused
+too: the code the demo shows would not pass step-up. A reset through
+the route writes it again.
+
+### Signing in with a password in demo mode
+
+Nobody in the demo signs in with a password. The demo people are
+picked on `/demo`, which signs them in on the server, and a visitor who
+started as a new customer never sees theirs. So in demo mode
+`POST /api/auth/sign-in/email` and `POST /api/auth/two-factor/enable`
+are not served over HTTP (`DEMO_CLOSED_ENDPOINTS` in
+`src/server/auth/better-auth/served-endpoints.ts`), and the sign-in
+page shows only the way to `/demo`. A password check costs a hash,
+even for an address nobody has, so a served form would let anyone
+spend the hosting allowance one check at a time, and would lead to a
+demo person's second factor with their public password. A new customer
+starts an authenticator app through the demo's own route, and confirms
+it with a code as anyone would.
+
+Better Auth's lockout of a second factor is off in demo mode too
+(`secondFactorLockout` in `src/server/auth/better-auth/auth.ts`), for
+everyone, since the library cannot exempt one user. The personas'
+secrets are public, so the lock protects nothing for them, and nobody
+reaches a second factor with a password over HTTP in the demo. With
+demo mode off the form and the lockout are as before.
+
+### The demo authenticator
+
+A demo person with an authenticator app finds its code in a panel at
+the bottom of the app and the ops console: the six digits, the seconds
+left, a copy button, and a line saying a real product would ask your
+own authenticator app. It reads `GET /api/demo/authenticator`
+(`getDemoAuthenticator`), which answers with the code and how long it
+lasts, never the secret, and only for the person signed in. Sam, a new
+customer and anyone else get 404, and no panel.
+
+The panel sits in the flow of the page, at its end, and sticks to the
+bottom of the screen while the page scrolls. It covers none of the
+page: the page ends above it. It stays under the page's menus and
+dialogs.
+
+While the step-up dialog is open, the dialog shows the code itself,
+under its field: the code, its seconds left and "Use this code", which
+puts the code in the field and moves the focus to Verify. It is inside
+the dialog, so it can be read, pressed and reached by keyboard, and
+what it did is said in a polite live region there. The UI kit's
+`StepUpDialog` takes it as `codeHelp`.
+
+The panel and the dialog ask again when the code runs out. They hide
+on a 404 or a 401. On a 429 they say so and ask again after the wait.
+
+A code works once in each session. For a demo person in demo mode, the
+grant keeps the code it came from per session, not per person, so one
+visitor, or a script, cannot spend the codes of every other visitor as
+that person.
+
+### Starting as a new customer
+
+`POST /api/demo/visitors` (`startDemoVisitor`) makes a customer with a
+made-up name, such as "Visitor 4821", an address under `example.org`,
+the customer role and no verified identity or authenticator, and signs
+the visitor in as them at `/app/onboarding`.
+
+The visitor's password is worked out on the server from their id with
+the app's secret. It is never stored, only Better Auth's hash of it, and
+never sent. Nobody types it: the server signs the visitor in with it,
+and gives it again when they set up an authenticator app. Changing the
+secret changes it, which signs every visitor out, as it signs out
+everyone else.
+
+Two caps, in `src/domain/demo/visitors.ts`: one address can start 5 a
+day (`DEMO_VISITOR_LIMIT`), and the demo takes 500 a day
+(`DEMO_VISITORS_FULL`). A day is a UTC day. An address is counted by
+`clientAddressKey`: an IPv6 address by its first 64 bits, so one host
+moving inside its block is one address. The counts are kept in the
+rate limit table under `demo.visitors:`, and a refused request counts
+for nothing. The demo's total is counted last, so the row every visitor
+waits on is not held while a password is hashed. The visitors go at
+the nightly reset. The counts do not, so the caps hold across it.
+
+New customers start only in the demo's own database: until its
+`demo_meta` row exists, the route answers 503, the demo is being set
+up. A visitor in a database that is not marked yet would stop the first
+build from marking it, and every reset after.
+
+A visitor sets up an authenticator app on the Security page as anyone
+would, except that the page skips the password, which they never saw.
+It calls `POST /api/demo/authenticator/setup`
+(`startDemoAuthenticatorSetup`), which gives Better Auth the password
+through its own server API and answers with the QR address and the key.
+The visitor adds the key to their own app and confirms it with a code,
+and can then pass step-up, and withdraw. A demo person is refused there
+with `DEMO_PERSON_FIXED`, and their Security page says to start as a
+new customer.
+
+Morgan, the ops admin, can give a new customer a staff role in
+`/ops/users`. That is left on purpose: it shows roles working, and the
+nightly reset removes the visitor and the role.
+
+### The routes
+
+| Route                                | Who may call it                         | Rate limit                                              |
+| ------------------------------------ | --------------------------------------- | ------------------------------------------------------- |
+| `POST /api/demo/sign-in`             | Anyone                                  | 3 a minute per address                                  |
+| `POST /api/demo/visitors`            | Anyone                                  | 10 a minute per address, and the caps                   |
+| `GET /api/demo/authenticator`        | A demo person with an authenticator app | 300 a minute per session                                |
+| `POST /api/demo/authenticator/setup` | A visitor who started as a new customer | 10 in 10 minutes per session, 5 in all per new customer |
+
+The writes count against the demo's write budget as well (see the
+guard rails below).
+
+Each one is wrapped by `demoOnly` (`src/server/demo/route-guard.ts`).
+Outside demo mode it answers 404 before anything else: no session is
+read, nothing is counted, and the body is not looked at. In demo mode
+it refuses a write a browser sent from another site, by
+`Sec-Fetch-Site`, or by `Origin` when there is no `Sec-Fetch-Site`: a
+sibling subdomain and an opaque `Origin: null` are refused too. A
+request with neither header, as a script sends, has no cookie to abuse
+and goes through.
+
+### After the nightly reset
+
+In demo mode a page that would send a signed-out visitor to `/sign-in`
+sends them to `/demo` instead: the proxy, the layouts of the app and
+the console, and signing out. The proxy, which sees a visitor with no
+cookie, keeps the whole path they were going to. The layouts, which see
+a cookie whose session the reset ended, do not know the path, and keep
+their area's home, `/app` or `/ops`. The page then says in one line
+that the demo starts fresh every night, which is how a session the
+reset ended arrives there. Picking someone
+takes them back where they were going when that person can see it, and
+home otherwise. `/sign-in` still works for anyone who types it.
+
+### Full-screen pages and the banner
+
+A page frame that fills the screen uses `min-h-frame` instead of
+`min-h-dvh`: the sign-in layout, the demo layout, the app shell and the
+full-page notices. With the banner above it, the frame takes the height
+the banner leaves, however many lines it wraps to. Without the banner it
+is the height of the screen, as before.
+
+### Shared personas
+
+Every visitor who picks Jordan is the same Jordan. So:
+
+- What one visitor does as Jordan, every visitor as Jordan sees. What
+  makes Jordan who they are, their roles, their sign-in, their identity
+  checks and the addresses the demo gave them, the demo keeps as it is
+  (see the guard rails below).
+- Each visitor still has a session of their own. The limits count per
+  session, and so does a used step-up code.
+- Riley and Morgan are shared the same way, but a visitor's tour is
+  not. A hold, transfer, order, conversion or identity application a
+  visitor made can be worked as staff only from the browser that made
+  it ([Each tour belongs to its browser](#each-tour-belongs-to-its-browser)).
+
+### Where it lives
+
+| File                                           | What it does                                               |
+| ---------------------------------------------- | ---------------------------------------------------------- |
+| `src/app/(demo)/demo/page.tsx`                 | The page                                                   |
+| `src/components/demo/`                         | Its buttons, the tour, the panel, the dialog's help        |
+| `src/app/api/demo/`                            | The four routes                                            |
+| `src/server/http/contracts/demo.ts`            | Their contracts                                            |
+| `src/server/demo/sign-in.ts`                   | Signing in through Better Auth's server API                |
+| `src/server/auth/better-auth/demo-sessions.ts` | The server-only endpoint that makes a persona's session    |
+| `src/server/demo/authenticator.ts`             | The code of a persona's app                                |
+| `src/server/demo/visitor.ts`                   | A new customer, within the caps, and their password        |
+| `src/server/demo/step-up.ts`                   | A persona's used codes, per session                        |
+| `src/server/demo/journeys.ts`                  | The browser's journey: its cookie, and the records it made |
+| `src/server/demo/route-guard.ts`               | 404 outside demo mode, and the same-site check             |
+| `src/domain/demo/visitors.ts`                  | The caps and the refusal codes                             |
+| `packages/ui/StepUpDialog`                     | The dialog, with `codeHelp` under its field                |
+
+## The demo world and its reset
+
+Every night the demo database is emptied and the same world is built
+again, as of that moment, so the demo always looks recent and nothing a
+visitor did lasts longer than a day. The world is in
+`src/server/demo/world`, the reset in `src/server/demo/reset.ts`, and
+what to do when a reset fails in
+[the runbook](runbooks/demo-reset.md).
+
+### Who is there
+
+- **Jordan Lee** has a verified identity, an authenticator, the two
+  linked bank accounts every demo customer has, and two saved addresses:
+  "Demo wallet", and "Watched wallet", which screening holds a send to.
+  He holds about $940 he can spend, 200 ACUSD, 2 ACME and 10 ORBT. His
+  dollars follow the prices his two buys filled at, so they move by up
+  to about $25 from one night to the next. His history:
+  - deposits of $1,200.00 and $800.00, completed;
+  - a deposit of $250.13 the bank sent back before it arrived. It never
+    showed as completed, and never counted in his balance;
+  - limit buys of 2 ACME and 10 ORBT at the top of their price band,
+    which every price the market reaches meets, both filled;
+  - a limit buy of 4 NOVA below any price the market reaches, open
+    until it expires a day after it was placed. The platform starts the
+    reset at any point in its hour, so in the last hour or so before a
+    reset this order may already show as expired;
+  - $200.00 converted to 200 ACUSD, confirmed;
+  - a withdrawal of $150.00 to savings, completed;
+  - a withdrawal of $90.17 to checking, which the bank was down for on
+    every try. It is parked for a person, and he sees it as processing,
+    with the amount locked.
+- **Sam Patel** has a customer record and nothing else: no verified
+  identity, no authenticator, no money.
+- **Riley Chen, Morgan Diaz and Avery Kim** have their roles and
+  authenticators, and no customer records.
+- **Six made-up customers** give the ops console its work. They have no
+  password and no authenticator, so nobody can sign in as them.
+
+### What waits in the ops console
+
+| Queue                 | Waiting | What it is                                                                                                                    |
+| --------------------- | ------- | ----------------------------------------------------------------------------------------------------------------------------- |
+| Identity reviews      | 1       | Noor Haddad's application, which the check sent to a reviewer                                                                 |
+| Holds                 | 1       | Tomas Varga's withdrawal of $640.66, which screening holds                                                                    |
+| Parked transfers      | 3       | Jordan's $90.17 withdrawal; Priya Nair's deposit of $600.14, sent back after she spent it; Kofi Mensah's send of 120.17 ACUSD |
+| Other stuck transfers | 1       | Ines Moreau's withdrawal of $320.00, held back by its dead event                                                              |
+| Dead outbox events    | 1       | That withdrawal's `transfer.created`, which died while screening was down. Requeue it and the withdrawal goes on              |
+| Stuck orders          | 1       | Elena Ruiz's limit buy of 5 NOVA, placed more than two days before and no longer asked about                                  |
+| Stuck conversions     | 1       | Elena Ruiz's conversion of $250.00, submitted more than a day before and no longer asked about                                |
+| Emergency stop        | Off     |                                                                                                                               |
+
+The console's home shows these counts, and each list shows the same
+records.
+
+### How the world is built
+
+Through the app's own functions, the ones the routes call, with a clock
+the build moves on by hand: a record is created, then the clock moves
+past the mock providers' delay and background work runs, as the tick
+would. So the ledger balances, every record has its timeline and its
+audit rows, and the mock providers hold the records the app handed
+them. The mocks write into the reset's transaction, and only the build
+sees its clock and that transaction (`withRouteRuntime`). Once the
+build is over, the transaction refuses every query from it, so a mock
+call that missed its deadline cannot write later through a connection
+the pool has handed to someone else.
+
+Most of the world happens in the few minutes before the reset. The
+stuck order and the stuck conversion are placed two days and one day
+before, so that by the reset they are past the age at which background
+work asks about them. Two states would take hours of retries, and are
+set the way the integration tests set them: the outbox's retries of the
+two payouts whose provider is down for every try run out (their last
+attempt then parks them for real), and Ines Moreau's event dies.
+
+Rows the database stamps by itself, such as the steps of a timeline,
+the audit log and the outbox events, carry the moment of the reset.
+
+The build checks itself before it commits: the ledger balances, every
+record is in its planned state, the outbox holds nothing unfinished but
+the one dead event, and each queue holds what the table above says. A
+world that comes out differently is not kept.
+
+### The reset
+
+`resetDemo(db, now)` does all of this in one transaction, under a lock
+that makes two resets run one after the other:
+
+1. It refuses, and changes nothing, unless demo mode is on.
+2. On a database that is not marked as the demo's yet, it does the
+   first build: it refuses, and changes nothing, when the database
+   holds anyone who is not a persona (`othersInDatabase`), and
+   otherwise marks it with `markDemoDatabase` and goes on. So a new
+   deployment sets up its own database, and no secret has to leave it.
+3. It refuses, and changes nothing, when the personas'
+   authenticators in the database were written with another
+   `AUTH_SECRET` than the one it runs with. The route is the exception:
+   it runs with the deployment's own secret, the one sign-in reads, so
+   it writes them again and repairs what such a script broke.
+4. It empties every table of the schema but three, which it keeps:
+   `demo_meta`, and the counters of what callers may still do,
+   `rate_limit_buckets` and `auth_rate_limit`, so a reset hands nobody
+   a fresh allowance. A table added later is emptied unless it is named
+   in `KEPT_TABLES`, and a test fails for one that is in the database
+   and in neither list. Sessions and temporary visitors go with the
+   rest.
+5. It writes the reference data, the personas and the world again.
+6. After a reset, it moves the epoch on by one and sets `reset_at`. A
+   first build leaves the epoch at 1.
+
+A failure at any step rolls all of it back, and the old world stays.
+The transaction holds every table while it runs, so it is bounded, for
+itself alone: 15 seconds of waiting for a lock (another reset's
+included: the later one then gives up and says another reset is
+running), 45 seconds for one statement, 30 seconds of silence from the
+client, as from a function that was frozen, and 50 seconds in all where
+Postgres has `transaction_timeout`. A reset takes under a second next
+to its database, whatever the database held, and makes about 2,400
+round trips to it: a few seconds behind a pooler in the same region.
+
+`POST /api/cron/demo-reset` (`runCronDemoReset`) runs it, called like
+the other cron routes with `CRON_SECRET`, and `GET` does the same for
+the platform's scheduler. Outside demo mode both answer 404 before
+anything else. A call skips, and says so, when the world was built
+less than 6 hours ago: long enough that the second call of one night
+skips, and short enough that a world reset by hand during the day is
+reset again the next night. `?force=true` on the `POST` resets anyway.
+It answers with the status, `reset`, `built` or `skipped`, the epoch
+and when the world was built.
+
+### The schedule
+
+The platform runs it once a night, `0 4 * * *` in `vercel.json`. Its
+documentation says the free plan allows 100 cron jobs per project, each
+at most once a day, started at any point within the hour it names: so
+between 04:00 and 04:59 UTC. A run that fails is not retried. The reset
+is a second entry there, next to the daily job, rather than a step of
+the daily job: each has its own function, time limit and log, and a
+failed reset does not stop the clean-up. On a deployment that is not
+the demo the route answers that nightly call with 404: such a
+deployment should remove the entry from `vercel.json`.
+
+`.github/workflows/demo-reset.yml` is the fallback, at 05:30 UTC: it
+calls the route, which skips when the platform's run worked. It runs
+only where the repository variables `SITE_URL` and `DEMO_MODE` (`on`)
+are set, which a fork does not have, and passes without calling when
+the secret `CRON_SECRET` is missing. Run it by hand with "force" to
+reset at once. It fails on any answer but a reset, a first build or a
+skip.
+
+### Setting up and by hand
+
+A new demo sets itself up: deploy it with demo mode on and its own
+database, migrated, then make one call to the route with `force`, or
+run the fallback workflow by hand with "force". That first call marks
+the database and builds the world. The runbook has the steps.
+
+The scripts are for a database on this machine. The deployment never
+needs them, and none of its secrets has to leave it
+([docs/deploy.md](deploy.md)):
+
+- `pnpm demo:seed` sets up a new demo database: reference data and
+  personas, the mark, then the world. On a database that has the world
+  already it changes nothing and says to use `pnpm demo:reset`.
+- `pnpm demo:reset` runs the same reset as the route, whatever the age
+  of the world, and does a first build on a database that is not
+  marked yet.
+
+Both run in demo mode only, with the demo's settings, `AUTH_SECRET`
+among them, and refuse with a sentence otherwise: when a setting is
+missing or wrong, and when their `AUTH_SECRET` cannot read the
+authenticators the database holds. Give them their settings in the
+shell, never in `.env.local`, and give the app the same ones: it reads
+the personas' authenticators with the `AUTH_SECRET` the seed wrote them
+with. On the Postgres of `docker-compose.yml`, in one shell:
+
+```bash
+docker compose exec postgres createdb -U acme acme_demo
+export DEMO_MODE=on \
+  DATABASE_URL=postgres://acme:acme@localhost:5432/acme_demo \
+  CRON_SECRET="$(openssl rand -hex 24)" AUTH_SECRET="$(openssl rand -hex 32)"
+pnpm db:migrate   # the tables first
+pnpm demo:seed    # the mark, the personas and the world
+pnpm dev          # the app, with the same settings
+```
+
+Then open http://localhost:3000/demo.
+
+## Guard rails
+
+The demo is open to anyone. These limits keep it small, shared fairly
+and free of what visitors type. They hold in demo mode only: with it
+off, nothing below runs, and a test sends every route of the app past
+every limit to prove it (`src/server/demo/limits.routes.test.ts`).
+
+### They are on requests, not on services
+
+`defineRoute` applies every limit below to a request as it comes in
+(`src/server/demo/limits.ts`). The services behind the routes never
+ask. The nightly reset builds the demo world by calling those services
+directly, with demo mode on, and is never held back by a cap
+(`src/server/demo/limits-services.integration.test.ts`).
+
+### Amount caps
+
+Smaller than the product's own limits, and enough for the tour. The
+constants are in `src/domain/demo/limits.ts`.
+
+| What         | Most in one request          | Code                        |
+| ------------ | ---------------------------- | --------------------------- |
+| A deposit    | $5,000.00                    | `DEMO_DEPOSIT_TOO_LARGE`    |
+| A withdrawal | $2,000.00, or 2,000.00 ACUSD | `DEMO_WITHDRAWAL_TOO_LARGE` |
+| An order     | 25 shares                    | `DEMO_ORDER_TOO_LARGE`      |
+| A conversion | $2,000.00                    | `DEMO_CONVERSION_TOO_LARGE` |
+
+A request past a cap is answered 422 with its code, a sentence such as
+"In the demo, a deposit is at most $5,000.00.", and the field it is
+about in `errors`, so the form shows it under the field. A request at
+the cap goes through. In demo mode the money forms' hints name the caps
+in place of the product's limits, such as "From $1.00 to $5,000.00 per
+deposit in the demo.", so a visitor reads a cap before meeting it.
+
+### Write budget
+
+Every request through `defineRoute` that changes something counts
+against the budgets below, on top of the route's own rate limit. A
+request from someone signed in counts against all three; a public
+write, such as the demo's own sign-in, against the address alone. Reads
+are never counted, and neither are the scheduled routes under
+`/api/cron`. Better Auth's own endpoints under `/api/auth` are not
+built with `defineRoute` and are not counted here. The code sets their
+limit to 100 requests a minute for each address and path (`rateLimit`
+in `src/server/auth/better-auth/auth.ts`), and Better Auth keeps its
+own stricter rule on the sign-in paths: three in ten seconds.
+
+| Per                 | Writes | In         | Code                         |
+| ------------------- | ------ | ---------- | ---------------------------- |
+| Address             | 60     | 10 minutes | `DEMO_ADDRESS_RATE_LIMITED`  |
+| Address, in a day   | 500    | a UTC day  | `DEMO_ADDRESS_DAILY_LIMITED` |
+| Session (a visitor) | 40     | 10 minutes | `DEMO_SESSION_RATE_LIMITED`  |
+| Person, every visit | 1,000  | 10 minutes | `DEMO_USER_RATE_LIMITED`     |
+
+Every visitor who picks a persona gets a session of their own, so the
+budget that a visitor meets is the one of their session, and one
+visitor cannot spend what the others have. For the same reason, in demo
+mode a route's own rate limit is counted per session, not per person.
+The budget per person is a backstop that keeps the database from
+filling up, far above what visitors reach. The day's budget per address
+keeps one network from filling the queues and Jordan's history for
+everyone after it: sixty writes every ten minutes, all day, would be
+thousands. The tour is about a dozen writes. A spent budget answers 429, with `Retry-After` and
+`retryAfterSeconds` saying when the window ends.
+
+The address is read from `x-forwarded-for`, first entry, then
+`x-real-ip` (`clientAddressKey` in `src/server/http/rate-limit.ts`).
+Vercel's documentation of its request headers says `x-forwarded-for`
+holds the public address of the client and that the platform
+overwrites it, and does not forward one a client sent, to prevent
+spoofing. That is why the app trusts it there. Off that platform it is
+only as good as the proxy in front.
+
+- An IPv6 address counts by its first 64 bits, the block one home or
+  device is usually given. An IPv4 address written as IPv6, in either
+  form, counts as the IPv4 address. A port and brackets are taken off.
+- A request with no address, or something that is not one, counts
+  against a single bucket that all such requests share.
+- **A CDN or another proxy in front of the platform** changes what this
+  sees. The platform then takes the proxy for the client and writes the
+  proxy's address into `x-forwarded-for`, so every visitor behind it
+  shares the proxy's few buckets, and one busy visitor uses up the
+  budget of everyone else behind the same proxy. Keep the demo without
+  one, or raise the budget per address.
+
+The counts live in `rate_limit_buckets`, the table of the route limits.
+The nightly reset keeps that table, so a reset gives nobody a fresh
+allowance.
+
+### What makes a demo person cannot change
+
+The personas are shared by every visitor, so a change to one is a
+change for everyone until the nightly reset. In demo mode these are
+refused with `DEMO_PERSON_FIXED` and a sentence that says why
+(`src/server/demo/persona-guard.ts`, and
+`src/server/auth/better-auth/served-endpoints.ts` for sign-in). A
+visitor who started as a new customer is not a persona, and keeps every
+one of them.
+
+| A visitor as       | Tries to                                               | In demo mode                                                                                             |
+| ------------------ | ------------------------------------------------------ | -------------------------------------------------------------------------------------------------------- |
+| An ops admin       | change a persona's roles                               | refused                                                                                                  |
+| An ops admin       | change the roles of a made-up customer of the world    | refused: their records fill the queues for the next visitor                                              |
+| An ops admin       | take the customer role from anyone                     | refused: their records would be out of reach. Adding a staff role to a new customer still works.         |
+| Any persona        | set up an authenticator, or confirm one                | refused, and told to start as a new customer to try it                                                   |
+| Any persona        | turn the second factor off, or change the password     | not served at all, in any mode: the endpoints are closed                                                 |
+| Anyone             | sign in with a password, a persona's or anyone's       | not served in demo mode: the personas are entered from `/demo` only                                      |
+| Any persona        | sign out the other sessions                            | refused: they are other visitors                                                                         |
+| A customer persona | remove an address the demo world gave them             | refused: the tour needs "Watched wallet". Adding addresses and removing their own additions still works. |
+| A customer persona | save, send or answer the identity checks of onboarding | refused, and told to start as a new customer to go through it                                            |
+| An ops admin       | turn on the emergency stop, or pause a type of event   | allowed for one switch each hour, all switches together, and turned back off on its own (below)          |
+
+An address counts as the world's by what it is: one of the two the
+world gives, by its name and its address (`PERSONA_ADDRESSES` in
+`src/server/db/seed.ts`). In the demo a visitor names an address from a
+list that holds neither name, so one they add is always theirs to
+remove. The linked bank accounts are a fixed list, and no route removes
+one.
+
+Every other write a persona can make was gone through too. These change
+what the next visitor finds, and are left as they are, because they are
+what the demo is for and the nightly reset puts them back:
+
+- spending and moving money: deposits, withdrawals, orders, cancelling
+  an open order (the world's open limit order among them), conversions;
+- adding a withdrawal address, named from the list;
+- working the queues as staff: identity reviews, holds, parked
+  transfers, orders and conversions stuck at a provider, dead events of
+  the outbox;
+- the staff roles of visitors who started as new customers.
+
+The staff people are shared too. A visitor as Riley can reject every
+new hold, and one as Morgan can work every queue empty, until the reset
+builds them again. Only staff of each visitor's own would stop it, and
+the demo keeps one Riley and one Morgan so a visitor can find them.
+
+### Switches turn themselves back off
+
+A visitor as an ops admin can turn on the emergency stop, or pause a
+type of event, and leave. Nothing would settle for anyone until the
+nightly reset. So in demo mode a switch that has been on for ten
+minutes (`DEMO_SWITCH_LIFETIME_MS`) is turned back off by the next
+background run, the scheduled tick or the run after any request, as the
+system, with an audit row whose note is `DEMO_TIME_LIMIT`
+(`src/server/demo/switches.ts`). Every background run does that first,
+so the work a switch holds back never waits on it past its ten minutes.
+
+And a switch cannot be kept on by turning it on again. In demo mode a
+switch that is on cannot be turned on, with `DEMO_SWITCH_ALREADY_ON`,
+and one switch, any of them, can be turned on each hour, by anyone,
+with `DEMO_SWITCH_ONCE_AN_HOUR` and `Retry-After`, counted from the
+moment it was turned on (`DEMO_SWITCH_TURN_ON_EVERY_MS`). The allowance
+is one for all of them: counted per switch, the stop and then a type's
+own pause would hold that type back for twenty minutes. So nothing is
+held back more than ten minutes in any hour. The outbox screen says so
+in one line.
+
+### The staff screens are public in the demo
+
+Anyone can be Morgan or Avery, so everything the ops console shows is
+shown to anyone: the customers, their transfers and the audit log. That
+is why nothing a visitor types is kept as free text (below), and why in
+demo mode the last error of an event that was not a provider's shows
+one fixed sentence instead of its first line (`WITHHELD_LAST_ERROR`):
+a database error can name a host or a role. One thing a visitor does
+type is an ACUSD address, which every visitor acting as staff then
+sees. The demo is for made-up values: an address that belongs to
+someone does not belong in it.
+
+### Each tour belongs to its browser
+
+Every visitor who picks Riley is the same Riley. Without a rule, one
+visitor as Riley could reject the hold another visitor is about to
+release, and one as Morgan resolve another visitor's parked transfer.
+
+So each browser gets a journey: 32 random bytes in an httpOnly,
+SameSite=Lax cookie, `acme.demo_journey`, which `POST /api/demo/sign-in`
+and `POST /api/demo/visitors` set when they succeed. The cookie holds
+the id and an HMAC-SHA256 of it, under a key derived from `AUTH_SECRET`
+with a label of its own, never the secret itself. On HTTPS it is
+Secure, with the `__Host-` prefix: a browser keeps it only when this
+host set it, on the path `/` and with no `Domain`, so a page of a
+sibling subdomain cannot plant one. On a local run over HTTP, as the
+end-to-end tests run, it is neither, since a browser would drop a
+Secure cookie there. A browser keeps its journey when it switches
+person, and a new browser gets a new one. It lasts a week.
+
+The server reads only a value it signed. One of another shape, with no
+signature, or with one that does not match is not read, and signing in
+or starting a new customer replaces it (`src/server/demo/journeys.ts`).
+So a new `AUTH_SECRET` ends every journey: the ops actions on what a
+visitor made before then are open to nobody until the nightly reset.
+
+In demo mode `defineRoute` records the journey of the record a customer
+write makes, in the write's own transaction: a transfer, an order, a
+conversion or an identity application. The table, `demo_journeys`,
+keeps a SHA-256 hash of the journey, never the id, so what it holds is
+no use as a cookie. A hold has no row: it belongs to the journey of the
+transfer it holds.
+
+Every gate of an ops action on such a record asks one more rule, last
+(`needsSameTour` in `src/domain/ops/gate.ts`): the caller's browser
+holds the record's journey. Anyone else, from another browser or from
+one with no journey, still sees the record. Its button is disabled with
+the reason, and the server refuses with 403 `DEMO_OTHER_TOUR` and the
+same sentence, which names who fits the action: "This belongs to
+another visitor's tour; continue as Riley from the same browser that
+made it."
+
+| Action                                    | Who fits |
+| ----------------------------------------- | -------- |
+| Release or reject a hold                  | Riley    |
+| Approve or reject an identity application | Riley    |
+| Resolve a parked transfer                 | Morgan   |
+| End an order at the broker                | Morgan   |
+| Poll a conversion again                   | Morgan   |
+| Requeue a dead event of such a record     | Morgan   |
+
+A dead event belongs to the journey of the record it is about, its
+aggregate: a dead event of one visitor's transfer is requeued only from
+that visitor's browser. A hold's decision is an event on the transfer
+it holds.
+
+A record with no journey stays open to every visitor: the demo world's,
+and one made from a browser that holds none. Outside demo mode the
+cookie is never read or set, and the table is never written or read.
+The nightly reset empties the table with the rest.
+
+What it leaves open:
+
+- The world's records can still be worked by anyone, by design: they
+  are there for every visitor to try.
+- What a visitor does as Jordan, every visitor as Jordan sees and can
+  act on as Jordan, such as cancelling an open order.
+- Actions on no such record: requeueing a dead event of any other
+  record, a switch, which turns itself off within ten minutes, and the
+  staff roles of a visitor's new customer. Morgan sets a person's roles
+  as a whole set, so another visitor as Morgan can add a staff role to
+  that new customer, or remove one the visitor added.
+
+### Nothing a visitor types is kept as free text
+
+Every form and write route that a customer or a visitor can reach, as
+a customer or as one of the staff personas, was gone through for fields
+that are not a choice from a list or a number. Almost everything is a
+choice already: the onboarding answers, the order side and type, the
+conversion direction, and every note and reason in the ops console.
+What is left:
+
+| Where                                        | Field                                      | Why it is safe                                                                                                                                                                                                                                   |
+| -------------------------------------------- | ------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| Add an address (`POST /api/v1/destinations`) | `label`                                    | **Fixed.** In demo mode the name is a choice from a list (`DEMO_DESTINATION_LABELS`), and anything else is refused with `DEMO_LABEL_NOT_OFFERED`. A typed name was kept, and shown to the next visitor as the same persona and in the audit log. |
+| Add an address                               | `address`                                  | `0x` and 40 characters from 0 to 9 and a to f. It cannot carry words. It can be a real wallet's, which staff screens then show: the demo is for made-up values.                                                                                  |
+| Every API request                            | the `x-request-id` header                  | **Fixed.** In demo mode the server ignores it and makes its own. It was kept in audit rows, which the ops console shows.                                                                                                                         |
+| Every write                                  | the `Idempotency-Key` header               | A version 4 or 7 UUID, hexadecimal only.                                                                                                                                                                                                         |
+| Step-up (`POST /api/v1/step-up/verify`)      | `code`                                     | Six digits. Checked, and kept only as the time step it matched.                                                                                                                                                                                  |
+| Deposit, withdrawal, order, conversion       | `amount`, `quantity`, `limitPrice`         | Decimal numbers.                                                                                                                                                                                                                                 |
+| Deposit, withdrawal                          | `fundingSourceId`, `destinationId`         | Must name one of the caller's own accounts or addresses. Looked up, not kept as sent.                                                                                                                                                            |
+| The sandbox of a check                       | the `reference` in the path                | Letters, digits, `_` and `-`, up to 128, and it must name an identity check of the caller's own.                                                                                                                                                 |
+| Ids in paths                                 | `orderId`, `holdId`, `userId` and the rest | Looked up. A switch `key` must be one the app knows.                                                                                                                                                                                             |
+| Sign-in (`POST /api/auth/sign-in/email`)     | `email`, `password`                        | Not served in demo mode. Elsewhere compared with the account, never kept.                                                                                                                                                                        |
+| Second factor                                | `code`                                     | Six digits.                                                                                                                                                                                                                                      |
+| Every sign-in                                | the browser's user agent and address       | Better Auth keeps them on the session row. Nothing in the app shows them, and the nightly reset empties the table.                                                                                                                               |
+| Reports of the content security policy       | the report a browser sends                 | Cut to the directive, the origin and the path, 200 characters each, and written to the platform's log. Never kept in the database or shown.                                                                                                      |
+
+The demo's own routes take a persona's key, a choice, or nothing.
+
+### Search engines
+
+`robots.txt` names the landing page as allowed and asks crawlers to
+stay out of `/app`, `/ops`, `/demo`, `/api` and `/sign-in`. Those paths
+also answer with `X-Robots-Tag: noindex, nofollow` (`next.config.ts`),
+for a crawler that follows a link anyway. The sitemap lists the
+marketing pages, which today is the landing page alone.
+
+### The build check
+
+`pnpm check:build` runs after `next build`, in CI with demo mode off
+and on. It fails when a file the browser loads, or a page prerendered
+at build time, holds the personas' password, an authenticator secret
+(as text or in base32), the start all those secrets share, or a
+persona's email address, and when that output holds a source map or a
+development tool. It names the file and what it found, never the value,
+and when the list of values cannot be read it stops with a fixed
+message. Server code is not checked: the demo's sign-in runs there and
+holds the credentials on purpose. The API reference and the generated
+client are checked by `src/server/demo/credentials.test.ts`.
+
+## End-to-end tests
+
+A browser walks through the app against a production build, in two
+runs. The journeys run as a product would: every provider a mock,
+sign-up off, and demo mode off, signing in through the form. The
+demo's caps and write budgets belong to the demo, and the journeys test
+the product; every amount they move stays under those caps all the
+same. A second run, in demo mode, walks the demo as a visitor meets it
+(below). The tests are in `test/e2e`, run by Playwright in Chromium,
+and set up in `playwright.config.ts` and `playwright.demo.config.ts`.
+
+```bash
+docker compose up -d
+pnpm exec playwright install chromium   # once, and after a Playwright update
+pnpm test:e2e                           # every journey, about four minutes
+pnpm test:smoke                         # the smoke tests only
+pnpm test:e2e:demo                      # demo mode, about a minute with its build
+```
+
+`pnpm test:e2e` builds the app (`next build`), starts it
+(`next start`) on port 3100, and gives it a database of its own,
+`acme_e2e`, next to the one `pnpm dev` uses on the Postgres of
+`docker-compose.yml`. Add `E2E_BUILD=skip` to start the last build
+again without building, or pass a file or a title to run less, as in
+`pnpm test:e2e held-withdrawal`. The files share that one database, so
+they run one at a time: a run with more than one worker stops before
+its first test.
+
+| Setting            | What it does                                                           |
+| ------------------ | ---------------------------------------------------------------------- |
+| `E2E_PORT`         | The port of the app under test. 3100 unless set                        |
+| `E2E_DATABASE_URL` | Its database. The name has to end in `_e2e`, because the tests drop it |
+| `E2E_BUILD`        | `skip` starts the last build of `test/e2e/support/build.ts` again      |
+| `E2E_BASE_URL`     | Runs only the smoke tests, against that address (below)                |
+
+The app's own settings for the run are in `test/e2e/support/settings.ts`.
+Each one is set there, defaults included, so the shell and `.env`
+files cannot change what the tests run against, and a unit test
+(`settings.test.ts`, in `pnpm test`) fails when the app reads a setting
+the list leaves out. Its `CRON_SECRET` and `AUTH_SECRET` are made-up
+values for the local test server.
+
+With `E2E_BASE_URL` set, nothing is built, started or seeded, and the
+config picks the smoke tests alone: every other test signs in, moves
+money and resets a database. Should a filter on the command line pick
+one of them all the same, it stops before it signs in, resets or
+calls the tick, and says why.
+
+### What they cover
+
+Each spec file in `test/e2e/journeys` reads as what a person does and
+sees:
+
+- **Onboarding.** Sam answers the questions, finishes the identity
+  check, which sends it to a reviewer, and waits. Riley approves it.
+  Sam's page learns of it by itself, and Sam can deposit.
+- **A deposit** shows as processing and its money as pending, then as
+  completed, and only then is the money available. The test judges by
+  the order of what it saw (a balance, then the transfer, read one
+  after the other) and not by how fast the bank or the runner is.
+- **A deposit the bank sends back** (cents ending in 13) never shows as
+  completed, on the screen or in any answer the screens were sent, and
+  the balance never includes it.
+- **Buying shares.** A market order fills, each fill costs its shares
+  times its price rounded up to the cent, and the shares and the
+  dollars move by exactly the fills on the order's page.
+- **Converting dollars to ACUSD** is in progress, then done, and both
+  balances are right.
+- **A held withdrawal** (cents ending in 66) asks Jordan for a code, is
+  held by screening, and shows Jordan only that it is in review. Riley
+  releases it behind a code. With nobody watching, the scheduled tick
+  pays it out, and Morgan sees its postings and audit trail. Before
+  each code is typed, the same request sent straight to the API without
+  one is refused with `STEP_UP_REQUIRED` and changes nothing, so the
+  code is the server's rule and not only the screen's.
+- **Two fast clicks** on Deposit, as a double-click and as two clicks
+  in the same frame, make one transfer.
+- **No third party.** Every request the customer pages and the ops
+  console make goes to the app's own host, and none is for analytics.
+  Analytics are on for the run, and the landing page shows that the
+  check would see them. One test also goes from the landing page
+  through sign-in into the app within one page load, with a stand-in
+  for the analytics script that sends views as the real one does, and
+  no view goes out once the address has left the landing page.
+- **Accessibility.** axe finds nothing on the landing page, sign-in and
+  its code step, a missing page, the customer pages and the ops
+  console, an order, a conversion, a hold and an identity application,
+  and the dialogs that ask for a code and confirm an approval, at
+  320 px and at desktop width.
+- **Access.** A customer is refused the console, a reviewer the audit
+  log, and an auditor reads a hold with no button to decide it. Each
+  refusal is checked on the API too.
+
+The smoke tests (`test/e2e/smoke.spec.ts`, tagged `@smoke`) only read:
+the landing page, `/api/health`, `/api/version`, the sign-in page,
+`robots.txt`, and `/demo`, which answers with its heading and a way in
+on a demo and 404 anywhere else. They are safe against production, and
+the landing page's analytics are not loaded, so the check counts no
+visit.
+
+### In demo mode
+
+`pnpm test:e2e:demo` builds and starts the app as the public demo runs
+it: demo mode on, an `AUTH_SECRET` made for the run and kept nowhere,
+on port 3101 and a database of its own, `acme_demo_e2e`
+(`E2E_DEMO_PORT`, `E2E_DEMO_DATABASE_URL`, and `E2E_DEMO_AUTH_SECRET`
+to give the secret). The database is migrated and then built by one
+call to the reset route, as a new deployment builds it: no seed script
+runs (`test/e2e/support/demo-setup.ts`). It runs `test/e2e/demo` and the
+smoke tests:
+
+- picking a person on `/demo` lands in the app, a customer at `/app`
+  and staff at `/ops`, under the banner;
+- the step-up dialog offers the demo's code, and "Use this code" then
+  Verify makes the withdrawal;
+- "Start as a new customer" lands at onboarding, and the visitor sets
+  up an authenticator app with the key the page shows;
+- the sign-in page has no form and points to `/demo`, and the
+  password endpoint answers 404, a demo person's password included;
+- a deposit past its cap is refused under the field, and the hint
+  named the cap first;
+- the 41st write of one visit in ten minutes is refused with the
+  budget's own message, through the API and in the form;
+- a forced reset through the cron route signs the visitor out, and
+  `/demo` says the demo started fresh.
+
+The budgets count per address, and every request of the run comes from
+this machine, so each test sends its own made-up address in
+`x-forwarded-for`, as the platform's proxy would. The test that resets
+runs last.
+
+### How they stay independent and steady
+
+- **A fresh database for each spec file.** The global setup builds a
+  template once per run, the way a local database is built:
+  `pnpm db:migrate`, then `pnpm db:seed`, which adds the reference data
+  and the five personas with no balances, about two seconds. It adds the
+  personas only to a database on this machine, so the run's database
+  has to be on one, and the setup stops with a plain sentence when the
+  personas are missing after the seed. It is not the demo world of `pnpm demo:seed`. Before the
+  first test of each file, the app's database is dropped and copied
+  from the template, which takes about a tenth of a second. The app
+  keeps running and reconnects. So the files share one database and
+  one server, and run one at a time (one worker). A journey that needs
+  money deposits it first, and compares balances before and after
+  rather than assume a starting amount.
+- **Signing in** goes through the real form, with the persona's public
+  password and the code its authenticator app would show, worked out
+  as `pnpm persona:code` does. A persona signs in once per file and
+  later tests reuse the session, because the form takes three tries in
+  ten seconds from one client. A code is typed once, since step-up
+  refuses one it has seen.
+- **Background work** moves as it does in production: the kicks the app
+  makes after a write and while a screen polls, and the tick route,
+  `POST /api/cron/tick` with `CRON_SECRET`, where nobody is watching.
+  No test reaches into the database. The mocks settle in three seconds
+  for the run (`MOCK_SETTLE_SECONDS`).
+- **No sleeps.** A test waits for what the screen says, with a time
+  limit. The one screen that writes ages in words, the console home,
+  is read with the browser's clock frozen.
+- **Retries.** None locally, so a flaky test shows. One in CI, and a
+  test that needed it is named in the job's summary.
+
+### In CI
+
+The `e2e-build` job in `.github/workflows/ci.yml` builds the app once,
+with the settings of the tests (`test/e2e/support/build.ts`), next to
+the build job, and packs it without its cache and source maps (about
+8 MB). The `e2e` job waits for both and runs in three shards, each with
+its own Postgres service and server. A shard unpacks the build and
+starts it with `E2E_BUILD=skip`, and installs the Chromium build that
+the pinned Playwright names, kept in the Actions cache by that
+version. When a shard fails it keeps the HTML report, the traces and
+the screenshots as an artifact for 14 days.
+
+Locally the three shards take about 100, 100 and 35 seconds of tests,
+and one job would take about 235. Each shard also sets itself up
+(install, Postgres, the browser's system libraries) before its tests,
+so three shards cost about two more minutes of runner time than one
+job and finish about two minutes sooner.
+
+The `e2e-demo` job runs `pnpm test:e2e:demo` after the build job, with
+a Postgres service of its own and a throwaway `AUTH_SECRET` it makes,
+hides in the log and keeps nowhere. It builds the app itself, since
+demo mode is set at build time.
+
+After a push to `main`, `.github/workflows/smoke.yml` waits until
+`/api/version` on production names that commit, giving up after 15
+minutes, and then runs the smoke tests against it. The address is the
+repository variable `SITE_URL`, the one the tick workflow uses, or the
+demo's address when it is unset. In a fork it does nothing.
+
+### Adding a journey
+
+Put a spec file in `test/e2e/journeys` and import `test` and `expect`
+from `test/e2e/support/test.ts`, which resets the database for the
+file and gives each test `signedIn(persona)` and `tick()`. The steps
+that several journeys take, such as a deposit, are in
+`test/e2e/support/flows.ts`, and amounts read off the screen are
+compared as exact numbers with `units` in `test/e2e/support/money.ts`.
+Find elements by their role and name, as a person or a screen reader
+would.

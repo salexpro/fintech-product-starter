@@ -1,11 +1,14 @@
+import Link from 'next/link'
 import { redirect } from 'next/navigation'
 
-import { Card, CardDescription, CardHeader, Typography } from '@acme/ui'
+import { Button, Card, CardDescription, CardHeader, Typography } from '@acme/ui'
 import { AreaNotice } from '~components/app/AreaNotice'
 import { SignInForm } from '~components/auth/SignInForm'
 import { safeNextPath } from '~lib/auth/paths'
 import { getMeta } from '~lib/metadata'
+import { DEMO_PATH } from '~lib/auth/paths'
 import { siteConfig } from '~lib/site'
+import { demoMode } from '~server/demo/mode'
 import { serverEnv } from '~server/env'
 import { getPageAccess } from '~server/pages/access'
 
@@ -27,6 +30,27 @@ export default async function SignInPage({
   if (access.status === 'ready') redirect(destination)
   if (access.status === 'not_configured' || access.status === 'unavailable') {
     return <AreaNotice kind={access.status} />
+  }
+
+  // Nobody in the demo signs in with a password: the demo people are
+  // picked on the demo page, and the form's endpoint is not served
+  if (demoMode()) {
+    return (
+      <Card padding="md" className="gap-6">
+        <CardHeader>
+          <Typography variant="h3" as="h1">
+            Sign in to the demo
+          </Typography>
+          <CardDescription>
+            In the demo nobody signs in with a password. Pick a person on the
+            demo page, or start as a new customer there.
+          </CardDescription>
+        </CardHeader>
+        <Button asChild fullWidth>
+          <Link href={DEMO_PATH}>Go to the demo page</Link>
+        </Button>
+      </Card>
+    )
   }
 
   return (

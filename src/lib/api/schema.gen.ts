@@ -1186,6 +1186,110 @@ export interface paths {
     patch?: never
     trace?: never
   }
+  '/api/cron/demo-reset': {
+    parameters: {
+      query?: never
+      header?: never
+      path?: never
+      cookie?: never
+    }
+    /**
+     * Reset the demo, for a scheduler that sends GET
+     * @description The same as the POST without `force`: it skips when the world was built less than 6 hours ago. It exists because the hosting platform calls its cron jobs with GET. It empties the database all the same, so nothing but a scheduler should call it.
+     */
+    get: operations['runCronDemoResetGet']
+    put?: never
+    /**
+     * Reset the demo
+     * @description Empties the demo database and builds the demo world again, in one transaction. On a database that is not marked as the demo's yet and holds nobody but the demo people, it marks it and builds its first world instead. It skips, and says so, when the world was built less than 6 hours ago, unless `force=true`. Two calls at once run one after the other: the second waits up to 15 seconds for the first, then skips if the world is fresh.
+     */
+    post: operations['runCronDemoReset']
+    delete?: never
+    options?: never
+    head?: never
+    patch?: never
+    trace?: never
+  }
+  '/api/demo/sign-in': {
+    parameters: {
+      query?: never
+      header?: never
+      path?: never
+      cookie?: never
+    }
+    get?: never
+    put?: never
+    /**
+     * Sign in as one of the demo people
+     * @description Demo mode only. Signs the caller in as the person named, with a session like the one the sign-in form and the second factor give. The session the caller had ends once the new one exists. It takes the short name and nothing else: the credentials stay on the server. Three a minute from one address: a person picks someone once.
+     */
+    post: operations['signInAsPersona']
+    delete?: never
+    options?: never
+    head?: never
+    patch?: never
+    trace?: never
+  }
+  '/api/demo/visitors': {
+    parameters: {
+      query?: never
+      header?: never
+      path?: never
+      cookie?: never
+    }
+    get?: never
+    put?: never
+    /**
+     * Start the demo as a new customer
+     * @description Demo mode only. Makes a new customer with a made-up name and no verified identity, and signs the caller in as them, ready for onboarding at /app/onboarding. A session the caller already has ends first. It takes no body. An address can start 5 a day, and the demo takes 500 a day. They are gone at the nightly reset.
+     */
+    post: operations['startDemoVisitor']
+    delete?: never
+    options?: never
+    head?: never
+    patch?: never
+    trace?: never
+  }
+  '/api/demo/authenticator': {
+    parameters: {
+      query?: never
+      header?: never
+      path?: never
+      cookie?: never
+    }
+    /**
+     * The code the demo person's authenticator app shows now
+     * @description Demo mode only. For a demo person with an authenticator app: the six-digit code their app would show at this moment, and how long it lasts, so a visitor can try a step-up without an app of their own. Never the secret, and only for the person signed in.
+     */
+    get: operations['getDemoAuthenticator']
+    put?: never
+    post?: never
+    delete?: never
+    options?: never
+    head?: never
+    patch?: never
+    trace?: never
+  }
+  '/api/demo/authenticator/setup': {
+    parameters: {
+      query?: never
+      header?: never
+      path?: never
+      cookie?: never
+    }
+    get?: never
+    put?: never
+    /**
+     * Start setting up an authenticator app, as a new customer
+     * @description Demo mode only, for a visitor who started as a new customer. Better Auth starts the setup only with the password, which such a visitor never sees: the server gives it. The answer is the address for the QR code and the same secret as text, for the visitor to add to their own app; the code from that app confirms the setup through the usual endpoint. The demo people keep their sign-in as it is.
+     */
+    post: operations['startDemoAuthenticatorSetup']
+    delete?: never
+    options?: never
+    head?: never
+    patch?: never
+    trace?: never
+  }
 }
 export type webhooks = Record<string, never>
 export interface components {
@@ -1387,6 +1491,8 @@ export interface components {
         | 'DATABASE_NOT_CONFIGURED'
         | 'AUTH_NOT_CONFIGURED'
         | 'CRON_NOT_CONFIGURED'
+        | 'DEMO_DATABASE_NOT_MARKED'
+        | 'DEMO_RESET_RUNNING'
         | 'SERVICE_UNAVAILABLE'
         | 'INTERNAL_ERROR'
         | 'IDEMPOTENCY_CONFLICT'
@@ -1440,6 +1546,24 @@ export interface components {
         | 'OUTBOX_EVENT_NOT_DEAD'
         | 'OUTBOX_EVENT_NOT_HANDLED'
         | 'OUTBOX_SWITCH_UNKNOWN'
+        | 'DEMO_DEPOSIT_TOO_LARGE'
+        | 'DEMO_WITHDRAWAL_TOO_LARGE'
+        | 'DEMO_ORDER_TOO_LARGE'
+        | 'DEMO_CONVERSION_TOO_LARGE'
+        | 'DEMO_LABEL_NOT_OFFERED'
+        | 'DEMO_PERSON_FIXED'
+        | 'DEMO_SWITCH_ALREADY_ON'
+        | 'DEMO_SWITCH_ONCE_AN_HOUR'
+        | 'DEMO_ADDRESS_RATE_LIMITED'
+        | 'DEMO_ADDRESS_DAILY_LIMITED'
+        | 'DEMO_SESSION_RATE_LIMITED'
+        | 'DEMO_USER_RATE_LIMITED'
+        | 'DEMO_VISITOR_LIMIT'
+        | 'DEMO_VISITORS_FULL'
+        | 'DEMO_PERSONA_UNAVAILABLE'
+        | 'DEMO_AUTHENTICATOR_SETUP_UNAVAILABLE'
+        | 'DEMO_AUTHENTICATOR_SETUP_LIMIT'
+        | 'DEMO_OTHER_TOUR'
       /** @description What went wrong, for a person to read. */
       detail?: string
       requestId?: string
@@ -2001,13 +2125,14 @@ export interface components {
           /** @constant */
           allowed: false
           /**
-           * @description Why not, as a stable code: KYC_APPLICATION_NOT_IN_REVIEW, KYC_DECIDE_NOT_PERMITTED or KYC_OWN_APPLICATION.
+           * @description Why not, as a stable code: KYC_APPLICATION_NOT_IN_REVIEW, KYC_DECIDE_NOT_PERMITTED, KYC_OWN_APPLICATION or DEMO_OTHER_TOUR.
            * @enum {string}
            */
           reason:
             | 'KYC_APPLICATION_NOT_IN_REVIEW'
             | 'KYC_DECIDE_NOT_PERMITTED'
             | 'KYC_OWN_APPLICATION'
+            | 'DEMO_OTHER_TOUR'
           /** @description The same, in a sentence. */
           message: string
         }
@@ -2195,11 +2320,14 @@ export interface components {
           /** @constant */
           allowed: false
           /**
-           * @description Why not, as a stable code: HOLD_DECIDED, HOLD_DECIDE_NOT_PERMITTED or HOLD_OWN_CUSTOMER.
+           * @description Why not, as a stable code: HOLD_DECIDED, HOLD_DECIDE_NOT_PERMITTED, HOLD_OWN_CUSTOMER or DEMO_OTHER_TOUR.
            * @enum {string}
            */
           reason:
-            'HOLD_DECIDED' | 'HOLD_DECIDE_NOT_PERMITTED' | 'HOLD_OWN_CUSTOMER'
+            | 'HOLD_DECIDED'
+            | 'HOLD_DECIDE_NOT_PERMITTED'
+            | 'HOLD_OWN_CUSTOMER'
+            | 'DEMO_OTHER_TOUR'
           /** @description The same, in a sentence. */
           message: string
         }
@@ -2418,7 +2546,7 @@ export interface components {
           /** @constant */
           allowed: false
           /**
-           * @description Why not, as a stable code: TRANSFER_NOT_PARKED, TRANSFER_EXIT_NOT_ALLOWED, TRANSFER_NOT_HANDED_OVER, TRANSFER_RESOLVE_NOT_PERMITTED or TRANSFER_OWN_CUSTOMER.
+           * @description Why not, as a stable code: TRANSFER_NOT_PARKED, TRANSFER_EXIT_NOT_ALLOWED, TRANSFER_NOT_HANDED_OVER, TRANSFER_RESOLVE_NOT_PERMITTED, TRANSFER_OWN_CUSTOMER or DEMO_OTHER_TOUR.
            * @enum {string}
            */
           reason:
@@ -2427,6 +2555,7 @@ export interface components {
             | 'TRANSFER_NOT_HANDED_OVER'
             | 'TRANSFER_RESOLVE_NOT_PERMITTED'
             | 'TRANSFER_OWN_CUSTOMER'
+            | 'DEMO_OTHER_TOUR'
           /** @description The same, in a sentence. */
           message: string
         }
@@ -2562,7 +2691,7 @@ export interface components {
           /** @constant */
           allowed: false
           /**
-           * @description Why not, as a stable code: ORDER_NOT_OPEN, ORDER_NOT_AT_BROKER, ORDER_STILL_POLLED, ORDER_RESOLVE_NOT_PERMITTED or ORDER_OWN_CUSTOMER.
+           * @description Why not, as a stable code: ORDER_NOT_OPEN, ORDER_NOT_AT_BROKER, ORDER_STILL_POLLED, ORDER_RESOLVE_NOT_PERMITTED, ORDER_OWN_CUSTOMER or DEMO_OTHER_TOUR.
            * @enum {string}
            */
           reason:
@@ -2571,6 +2700,7 @@ export interface components {
             | 'ORDER_STILL_POLLED'
             | 'ORDER_RESOLVE_NOT_PERMITTED'
             | 'ORDER_OWN_CUSTOMER'
+            | 'DEMO_OTHER_TOUR'
           /** @description The same, in a sentence. */
           message: string
         }
@@ -2657,7 +2787,7 @@ export interface components {
           /** @constant */
           allowed: false
           /**
-           * @description Why not, as a stable code: CONVERSION_NOT_SUBMITTED, CONVERSION_HELD_BACK, CONVERSION_CHECK_RUNNING, CONVERSION_STILL_POLLED, CONVERSION_RESOLVE_NOT_PERMITTED or CONVERSION_OWN_CUSTOMER.
+           * @description Why not, as a stable code: CONVERSION_NOT_SUBMITTED, CONVERSION_HELD_BACK, CONVERSION_CHECK_RUNNING, CONVERSION_STILL_POLLED, CONVERSION_RESOLVE_NOT_PERMITTED, CONVERSION_OWN_CUSTOMER or DEMO_OTHER_TOUR.
            * @enum {string}
            */
           reason:
@@ -2667,6 +2797,7 @@ export interface components {
             | 'CONVERSION_STILL_POLLED'
             | 'CONVERSION_RESOLVE_NOT_PERMITTED'
             | 'CONVERSION_OWN_CUSTOMER'
+            | 'DEMO_OTHER_TOUR'
           /** @description The same, in a sentence. */
           message: string
         }
@@ -2834,13 +2965,14 @@ export interface components {
           /** @constant */
           allowed: false
           /**
-           * @description Why not, as a stable code: OUTBOX_EVENT_NOT_DEAD, OUTBOX_EVENT_NOT_HANDLED or OUTBOX_MANAGE_NOT_PERMITTED.
+           * @description Why not, as a stable code: OUTBOX_EVENT_NOT_DEAD, OUTBOX_EVENT_NOT_HANDLED, OUTBOX_MANAGE_NOT_PERMITTED or DEMO_OTHER_TOUR.
            * @enum {string}
            */
           reason:
             | 'OUTBOX_EVENT_NOT_DEAD'
             | 'OUTBOX_EVENT_NOT_HANDLED'
             | 'OUTBOX_MANAGE_NOT_PERMITTED'
+            | 'DEMO_OTHER_TOUR'
           /** @description The same, in a sentence. */
           message: string
         }
@@ -3069,6 +3201,24 @@ export interface components {
       /** @description Whether the drain ended because its budget ran out. */
       outOfTime: boolean
     }
+    DemoReset: {
+      /**
+       * @description `reset`: the database was emptied and the demo world built again. `built`: the database was not the demo's yet and held nobody but the demo people, so it was marked as the demo's and its first world built. `skipped`: the world was built less than 6 hours ago, so nothing changed.
+       * @enum {string}
+       */
+      status: 'reset' | 'built' | 'skipped'
+      /** @description The number of the world now: 1 after `pnpm demo:seed`, and one more after each reset. */
+      epoch: number
+      /**
+       * Format: date-time
+       * @description When the world now in place was built: by this reset, or by the one before a skip.
+       */
+      builtAt: string
+      /** @description How long the reset took. Null when it skipped. */
+      durationMs: number | null
+      /** @description What happened, in a sentence. */
+      detail: string
+    }
   }
   responses: never
   parameters: never
@@ -3141,6 +3291,8 @@ export interface operations {
             version: string
             /** @description The git commit of the build, when the host reports it. */
             commit: string | null
+            /** @description Whether this deployment is the public demo, with simulated money and market data and the demo people to sign in as. */
+            demo: boolean
           }
         }
       }
@@ -3385,6 +3537,8 @@ export interface operations {
        * @description `CROSS_SITE_REQUEST`: A browser sent this write from another site.
        *
        *     `STEP_UP_REQUIRED`: There is no usable step-up grant. Verify for `scope`, then send the request again with the same key.
+       *
+       *     `DEMO_PERSON_FIXED`: Demo mode only: the change would alter one of the demo people, whom every visitor shares.
        */
       403: {
         headers: {
@@ -3407,7 +3561,17 @@ export interface operations {
           'application/problem+json': components['schemas']['Problem']
         }
       }
-      /** @description `RATE_LIMITED`: Too many requests. `Retry-After` says when to try again. */
+      /**
+       * @description `RATE_LIMITED`: Too many requests. `Retry-After` says when to try again.
+       *
+       *     `DEMO_ADDRESS_RATE_LIMITED`: Demo mode only: this address has used the write budget of its window. `Retry-After` says when to try again.
+       *
+       *     `DEMO_ADDRESS_DAILY_LIMITED`: Demo mode only: this address has used the write budget of its UTC day. `Retry-After` says when the day ends.
+       *
+       *     `DEMO_SESSION_RATE_LIMITED`: Demo mode only: this session has used the write budget of its window. `Retry-After` says when to try again.
+       *
+       *     `DEMO_USER_RATE_LIMITED`: Demo mode only: everyone signed in as this person together has used the write budget of its window. `Retry-After` says when to try again.
+       */
       429: {
         headers: {
           [name: string]: unknown
@@ -3623,7 +3787,17 @@ export interface operations {
           'application/problem+json': components['schemas']['Problem']
         }
       }
-      /** @description `RATE_LIMITED`: Too many requests. `Retry-After` says when to try again. */
+      /**
+       * @description `RATE_LIMITED`: Too many requests. `Retry-After` says when to try again.
+       *
+       *     `DEMO_ADDRESS_RATE_LIMITED`: Demo mode only: this address has used the write budget of its window. `Retry-After` says when to try again.
+       *
+       *     `DEMO_ADDRESS_DAILY_LIMITED`: Demo mode only: this address has used the write budget of its UTC day. `Retry-After` says when the day ends.
+       *
+       *     `DEMO_SESSION_RATE_LIMITED`: Demo mode only: this session has used the write budget of its window. `Retry-After` says when to try again.
+       *
+       *     `DEMO_USER_RATE_LIMITED`: Demo mode only: everyone signed in as this person together has used the write budget of its window. `Retry-After` says when to try again.
+       */
       429: {
         headers: {
           [name: string]: unknown
@@ -3855,6 +4029,8 @@ export interface operations {
        * @description `CROSS_SITE_REQUEST`: A browser sent this write from another site.
        *
        *     `CUSTOMER_REQUIRED`: The signed-in user has no customer record, as with a member of staff.
+       *
+       *     `DEMO_PERSON_FIXED`: Demo mode only: the change would alter one of the demo people, whom every visitor shares.
        */
       403: {
         headers: {
@@ -3910,7 +4086,17 @@ export interface operations {
           'application/problem+json': components['schemas']['Problem']
         }
       }
-      /** @description `RATE_LIMITED`: Too many requests. `Retry-After` says when to try again. */
+      /**
+       * @description `RATE_LIMITED`: Too many requests. `Retry-After` says when to try again.
+       *
+       *     `DEMO_ADDRESS_RATE_LIMITED`: Demo mode only: this address has used the write budget of its window. `Retry-After` says when to try again.
+       *
+       *     `DEMO_ADDRESS_DAILY_LIMITED`: Demo mode only: this address has used the write budget of its UTC day. `Retry-After` says when the day ends.
+       *
+       *     `DEMO_SESSION_RATE_LIMITED`: Demo mode only: this session has used the write budget of its window. `Retry-After` says when to try again.
+       *
+       *     `DEMO_USER_RATE_LIMITED`: Demo mode only: everyone signed in as this person together has used the write budget of its window. `Retry-After` says when to try again.
+       */
       429: {
         headers: {
           [name: string]: unknown
@@ -3998,6 +4184,8 @@ export interface operations {
        * @description `CROSS_SITE_REQUEST`: A browser sent this write from another site.
        *
        *     `CUSTOMER_REQUIRED`: The signed-in user has no customer record, as with a member of staff.
+       *
+       *     `DEMO_PERSON_FIXED`: Demo mode only: the change would alter one of the demo people, whom every visitor shares.
        */
       403: {
         headers: {
@@ -4059,7 +4247,17 @@ export interface operations {
           'application/problem+json': components['schemas']['Problem']
         }
       }
-      /** @description `RATE_LIMITED`: Too many requests. `Retry-After` says when to try again. */
+      /**
+       * @description `RATE_LIMITED`: Too many requests. `Retry-After` says when to try again.
+       *
+       *     `DEMO_ADDRESS_RATE_LIMITED`: Demo mode only: this address has used the write budget of its window. `Retry-After` says when to try again.
+       *
+       *     `DEMO_ADDRESS_DAILY_LIMITED`: Demo mode only: this address has used the write budget of its UTC day. `Retry-After` says when the day ends.
+       *
+       *     `DEMO_SESSION_RATE_LIMITED`: Demo mode only: this session has used the write budget of its window. `Retry-After` says when to try again.
+       *
+       *     `DEMO_USER_RATE_LIMITED`: Demo mode only: everyone signed in as this person together has used the write budget of its window. `Retry-After` says when to try again.
+       */
       429: {
         headers: {
           [name: string]: unknown
@@ -4158,6 +4356,8 @@ export interface operations {
        * @description `CROSS_SITE_REQUEST`: A browser sent this write from another site.
        *
        *     `CUSTOMER_REQUIRED`: The signed-in user has no customer record, as with a member of staff.
+       *
+       *     `DEMO_PERSON_FIXED`: Demo mode only: the change would alter one of the demo people, whom every visitor shares.
        */
       403: {
         headers: {
@@ -4218,7 +4418,17 @@ export interface operations {
           'application/problem+json': components['schemas']['Problem']
         }
       }
-      /** @description `RATE_LIMITED`: Too many requests. `Retry-After` says when to try again. */
+      /**
+       * @description `RATE_LIMITED`: Too many requests. `Retry-After` says when to try again.
+       *
+       *     `DEMO_ADDRESS_RATE_LIMITED`: Demo mode only: this address has used the write budget of its window. `Retry-After` says when to try again.
+       *
+       *     `DEMO_ADDRESS_DAILY_LIMITED`: Demo mode only: this address has used the write budget of its UTC day. `Retry-After` says when the day ends.
+       *
+       *     `DEMO_SESSION_RATE_LIMITED`: Demo mode only: this session has used the write budget of its window. `Retry-After` says when to try again.
+       *
+       *     `DEMO_USER_RATE_LIMITED`: Demo mode only: everyone signed in as this person together has used the write budget of its window. `Retry-After` says when to try again.
+       */
       429: {
         headers: {
           [name: string]: unknown
@@ -4604,7 +4814,11 @@ export interface operations {
           'application/problem+json': components['schemas']['Problem']
         }
       }
-      /** @description `VALIDATION_FAILED`: A field is missing or wrong. `errors` says which. */
+      /**
+       * @description `VALIDATION_FAILED`: A field is missing or wrong. `errors` says which.
+       *
+       *     `DEMO_ORDER_TOO_LARGE`: Demo mode only: a field goes past what the demo allows. `errors` says which.
+       */
       422: {
         headers: {
           [name: string]: unknown
@@ -4613,7 +4827,17 @@ export interface operations {
           'application/problem+json': components['schemas']['Problem']
         }
       }
-      /** @description `RATE_LIMITED`: Too many requests. `Retry-After` says when to try again. */
+      /**
+       * @description `RATE_LIMITED`: Too many requests. `Retry-After` says when to try again.
+       *
+       *     `DEMO_ADDRESS_RATE_LIMITED`: Demo mode only: this address has used the write budget of its window. `Retry-After` says when to try again.
+       *
+       *     `DEMO_ADDRESS_DAILY_LIMITED`: Demo mode only: this address has used the write budget of its UTC day. `Retry-After` says when the day ends.
+       *
+       *     `DEMO_SESSION_RATE_LIMITED`: Demo mode only: this session has used the write budget of its window. `Retry-After` says when to try again.
+       *
+       *     `DEMO_USER_RATE_LIMITED`: Demo mode only: everyone signed in as this person together has used the write budget of its window. `Retry-After` says when to try again.
+       */
       429: {
         headers: {
           [name: string]: unknown
@@ -4838,7 +5062,17 @@ export interface operations {
           'application/problem+json': components['schemas']['Problem']
         }
       }
-      /** @description `RATE_LIMITED`: Too many requests. `Retry-After` says when to try again. */
+      /**
+       * @description `RATE_LIMITED`: Too many requests. `Retry-After` says when to try again.
+       *
+       *     `DEMO_ADDRESS_RATE_LIMITED`: Demo mode only: this address has used the write budget of its window. `Retry-After` says when to try again.
+       *
+       *     `DEMO_ADDRESS_DAILY_LIMITED`: Demo mode only: this address has used the write budget of its UTC day. `Retry-After` says when the day ends.
+       *
+       *     `DEMO_SESSION_RATE_LIMITED`: Demo mode only: this session has used the write budget of its window. `Retry-After` says when to try again.
+       *
+       *     `DEMO_USER_RATE_LIMITED`: Demo mode only: everyone signed in as this person together has used the write budget of its window. `Retry-After` says when to try again.
+       */
       429: {
         headers: {
           [name: string]: unknown
@@ -5076,7 +5310,11 @@ export interface operations {
           'application/problem+json': components['schemas']['Problem']
         }
       }
-      /** @description `VALIDATION_FAILED`: A field is missing or wrong. `errors` says which. */
+      /**
+       * @description `VALIDATION_FAILED`: A field is missing or wrong. `errors` says which.
+       *
+       *     `DEMO_CONVERSION_TOO_LARGE`: Demo mode only: a field goes past what the demo allows. `errors` says which.
+       */
       422: {
         headers: {
           [name: string]: unknown
@@ -5085,7 +5323,17 @@ export interface operations {
           'application/problem+json': components['schemas']['Problem']
         }
       }
-      /** @description `RATE_LIMITED`: Too many requests. `Retry-After` says when to try again. */
+      /**
+       * @description `RATE_LIMITED`: Too many requests. `Retry-After` says when to try again.
+       *
+       *     `DEMO_ADDRESS_RATE_LIMITED`: Demo mode only: this address has used the write budget of its window. `Retry-After` says when to try again.
+       *
+       *     `DEMO_ADDRESS_DAILY_LIMITED`: Demo mode only: this address has used the write budget of its UTC day. `Retry-After` says when the day ends.
+       *
+       *     `DEMO_SESSION_RATE_LIMITED`: Demo mode only: this session has used the write budget of its window. `Retry-After` says when to try again.
+       *
+       *     `DEMO_USER_RATE_LIMITED`: Demo mode only: everyone signed in as this person together has used the write budget of its window. `Retry-After` says when to try again.
+       */
       429: {
         headers: {
           [name: string]: unknown
@@ -5395,7 +5643,11 @@ export interface operations {
           'application/problem+json': components['schemas']['Problem']
         }
       }
-      /** @description `VALIDATION_FAILED`: A field is missing or wrong. `errors` says which. */
+      /**
+       * @description `VALIDATION_FAILED`: A field is missing or wrong. `errors` says which.
+       *
+       *     `DEMO_DEPOSIT_TOO_LARGE`: Demo mode only: a field goes past what the demo allows. `errors` says which.
+       */
       422: {
         headers: {
           [name: string]: unknown
@@ -5404,7 +5656,17 @@ export interface operations {
           'application/problem+json': components['schemas']['Problem']
         }
       }
-      /** @description `RATE_LIMITED`: Too many requests. `Retry-After` says when to try again. */
+      /**
+       * @description `RATE_LIMITED`: Too many requests. `Retry-After` says when to try again.
+       *
+       *     `DEMO_ADDRESS_RATE_LIMITED`: Demo mode only: this address has used the write budget of its window. `Retry-After` says when to try again.
+       *
+       *     `DEMO_ADDRESS_DAILY_LIMITED`: Demo mode only: this address has used the write budget of its UTC day. `Retry-After` says when the day ends.
+       *
+       *     `DEMO_SESSION_RATE_LIMITED`: Demo mode only: this session has used the write budget of its window. `Retry-After` says when to try again.
+       *
+       *     `DEMO_USER_RATE_LIMITED`: Demo mode only: everyone signed in as this person together has used the write budget of its window. `Retry-After` says when to try again.
+       */
       429: {
         headers: {
           [name: string]: unknown
@@ -5565,7 +5827,11 @@ export interface operations {
           'application/problem+json': components['schemas']['Problem']
         }
       }
-      /** @description `VALIDATION_FAILED`: A field is missing or wrong. `errors` says which. */
+      /**
+       * @description `VALIDATION_FAILED`: A field is missing or wrong. `errors` says which.
+       *
+       *     `DEMO_WITHDRAWAL_TOO_LARGE`: Demo mode only: a field goes past what the demo allows. `errors` says which.
+       */
       422: {
         headers: {
           [name: string]: unknown
@@ -5574,7 +5840,17 @@ export interface operations {
           'application/problem+json': components['schemas']['Problem']
         }
       }
-      /** @description `RATE_LIMITED`: Too many requests. `Retry-After` says when to try again. */
+      /**
+       * @description `RATE_LIMITED`: Too many requests. `Retry-After` says when to try again.
+       *
+       *     `DEMO_ADDRESS_RATE_LIMITED`: Demo mode only: this address has used the write budget of its window. `Retry-After` says when to try again.
+       *
+       *     `DEMO_ADDRESS_DAILY_LIMITED`: Demo mode only: this address has used the write budget of its UTC day. `Retry-After` says when the day ends.
+       *
+       *     `DEMO_SESSION_RATE_LIMITED`: Demo mode only: this session has used the write budget of its window. `Retry-After` says when to try again.
+       *
+       *     `DEMO_USER_RATE_LIMITED`: Demo mode only: everyone signed in as this person together has used the write budget of its window. `Retry-After` says when to try again.
+       */
       429: {
         headers: {
           [name: string]: unknown
@@ -5983,7 +6259,11 @@ export interface operations {
           'application/problem+json': components['schemas']['Problem']
         }
       }
-      /** @description `VALIDATION_FAILED`: A field is missing or wrong. `errors` says which. */
+      /**
+       * @description `VALIDATION_FAILED`: A field is missing or wrong. `errors` says which.
+       *
+       *     `DEMO_LABEL_NOT_OFFERED`: Demo mode only: a field goes past what the demo allows. `errors` says which.
+       */
       422: {
         headers: {
           [name: string]: unknown
@@ -5992,7 +6272,17 @@ export interface operations {
           'application/problem+json': components['schemas']['Problem']
         }
       }
-      /** @description `RATE_LIMITED`: Too many requests. `Retry-After` says when to try again. */
+      /**
+       * @description `RATE_LIMITED`: Too many requests. `Retry-After` says when to try again.
+       *
+       *     `DEMO_ADDRESS_RATE_LIMITED`: Demo mode only: this address has used the write budget of its window. `Retry-After` says when to try again.
+       *
+       *     `DEMO_ADDRESS_DAILY_LIMITED`: Demo mode only: this address has used the write budget of its UTC day. `Retry-After` says when the day ends.
+       *
+       *     `DEMO_SESSION_RATE_LIMITED`: Demo mode only: this session has used the write budget of its window. `Retry-After` says when to try again.
+       *
+       *     `DEMO_USER_RATE_LIMITED`: Demo mode only: everyone signed in as this person together has used the write budget of its window. `Retry-After` says when to try again.
+       */
       429: {
         headers: {
           [name: string]: unknown
@@ -6080,6 +6370,8 @@ export interface operations {
        * @description `CROSS_SITE_REQUEST`: A browser sent this write from another site.
        *
        *     `CUSTOMER_REQUIRED`: The signed-in user has no customer record, as with a member of staff.
+       *
+       *     `DEMO_PERSON_FIXED`: Demo mode only: the change would alter one of the demo people, whom every visitor shares.
        */
       403: {
         headers: {
@@ -6120,7 +6412,17 @@ export interface operations {
           'application/problem+json': components['schemas']['Problem']
         }
       }
-      /** @description `RATE_LIMITED`: Too many requests. `Retry-After` says when to try again. */
+      /**
+       * @description `RATE_LIMITED`: Too many requests. `Retry-After` says when to try again.
+       *
+       *     `DEMO_ADDRESS_RATE_LIMITED`: Demo mode only: this address has used the write budget of its window. `Retry-After` says when to try again.
+       *
+       *     `DEMO_ADDRESS_DAILY_LIMITED`: Demo mode only: this address has used the write budget of its UTC day. `Retry-After` says when the day ends.
+       *
+       *     `DEMO_SESSION_RATE_LIMITED`: Demo mode only: this session has used the write budget of its window. `Retry-After` says when to try again.
+       *
+       *     `DEMO_USER_RATE_LIMITED`: Demo mode only: everyone signed in as this person together has used the write budget of its window. `Retry-After` says when to try again.
+       */
       429: {
         headers: {
           [name: string]: unknown
@@ -6373,6 +6675,8 @@ export interface operations {
        *     `FORBIDDEN`: The caller's role does not hold the permission.
        *
        *     `STEP_UP_REQUIRED`: There is no usable step-up grant. Verify for `scope`, then send the request again with the same key.
+       *
+       *     `DEMO_PERSON_FIXED`: Demo mode only: the change would alter one of the demo people, whom every visitor shares.
        */
       403: {
         headers: {
@@ -6433,7 +6737,17 @@ export interface operations {
           'application/problem+json': components['schemas']['Problem']
         }
       }
-      /** @description `RATE_LIMITED`: Too many requests. `Retry-After` says when to try again. */
+      /**
+       * @description `RATE_LIMITED`: Too many requests. `Retry-After` says when to try again.
+       *
+       *     `DEMO_ADDRESS_RATE_LIMITED`: Demo mode only: this address has used the write budget of its window. `Retry-After` says when to try again.
+       *
+       *     `DEMO_ADDRESS_DAILY_LIMITED`: Demo mode only: this address has used the write budget of its UTC day. `Retry-After` says when the day ends.
+       *
+       *     `DEMO_SESSION_RATE_LIMITED`: Demo mode only: this session has used the write budget of its window. `Retry-After` says when to try again.
+       *
+       *     `DEMO_USER_RATE_LIMITED`: Demo mode only: everyone signed in as this person together has used the write budget of its window. `Retry-After` says when to try again.
+       */
       429: {
         headers: {
           [name: string]: unknown
@@ -6742,6 +7056,8 @@ export interface operations {
        *     `OPS_SESSION_REQUIRED`: The credential is not a person's session, such as an API key. The ops console is for people.
        *
        *     `FORBIDDEN`: The caller's role does not hold the permission.
+       *
+       *     `DEMO_OTHER_TOUR`: Demo mode only: the record was made in another visitor's tour. It can be worked only from the browser that made it.
        */
       403: {
         headers: {
@@ -6804,7 +7120,17 @@ export interface operations {
           'application/problem+json': components['schemas']['Problem']
         }
       }
-      /** @description `RATE_LIMITED`: Too many requests. `Retry-After` says when to try again. */
+      /**
+       * @description `RATE_LIMITED`: Too many requests. `Retry-After` says when to try again.
+       *
+       *     `DEMO_ADDRESS_RATE_LIMITED`: Demo mode only: this address has used the write budget of its window. `Retry-After` says when to try again.
+       *
+       *     `DEMO_ADDRESS_DAILY_LIMITED`: Demo mode only: this address has used the write budget of its UTC day. `Retry-After` says when the day ends.
+       *
+       *     `DEMO_SESSION_RATE_LIMITED`: Demo mode only: this session has used the write budget of its window. `Retry-After` says when to try again.
+       *
+       *     `DEMO_USER_RATE_LIMITED`: Demo mode only: everyone signed in as this person together has used the write budget of its window. `Retry-After` says when to try again.
+       */
       429: {
         headers: {
           [name: string]: unknown
@@ -7103,6 +7429,8 @@ export interface operations {
        *     `STEP_UP_REQUIRED`: There is no usable step-up grant. Verify for `scope`, then send the request again with the same key.
        *
        *     `HOLD_OWN_CUSTOMER`: The hold is about the caller's own customer account. Someone else has to decide it.
+       *
+       *     `DEMO_OTHER_TOUR`: Demo mode only: the record was made in another visitor's tour. It can be worked only from the browser that made it.
        */
       403: {
         headers: {
@@ -7165,7 +7493,17 @@ export interface operations {
           'application/problem+json': components['schemas']['Problem']
         }
       }
-      /** @description `RATE_LIMITED`: Too many requests. `Retry-After` says when to try again. */
+      /**
+       * @description `RATE_LIMITED`: Too many requests. `Retry-After` says when to try again.
+       *
+       *     `DEMO_ADDRESS_RATE_LIMITED`: Demo mode only: this address has used the write budget of its window. `Retry-After` says when to try again.
+       *
+       *     `DEMO_ADDRESS_DAILY_LIMITED`: Demo mode only: this address has used the write budget of its UTC day. `Retry-After` says when the day ends.
+       *
+       *     `DEMO_SESSION_RATE_LIMITED`: Demo mode only: this session has used the write budget of its window. `Retry-After` says when to try again.
+       *
+       *     `DEMO_USER_RATE_LIMITED`: Demo mode only: everyone signed in as this person together has used the write budget of its window. `Retry-After` says when to try again.
+       */
       429: {
         headers: {
           [name: string]: unknown
@@ -7266,6 +7604,8 @@ export interface operations {
        *     `FORBIDDEN`: The caller's role does not hold the permission.
        *
        *     `HOLD_OWN_CUSTOMER`: The hold is about the caller's own customer account. Someone else has to decide it.
+       *
+       *     `DEMO_OTHER_TOUR`: Demo mode only: the record was made in another visitor's tour. It can be worked only from the browser that made it.
        */
       403: {
         headers: {
@@ -7328,7 +7668,17 @@ export interface operations {
           'application/problem+json': components['schemas']['Problem']
         }
       }
-      /** @description `RATE_LIMITED`: Too many requests. `Retry-After` says when to try again. */
+      /**
+       * @description `RATE_LIMITED`: Too many requests. `Retry-After` says when to try again.
+       *
+       *     `DEMO_ADDRESS_RATE_LIMITED`: Demo mode only: this address has used the write budget of its window. `Retry-After` says when to try again.
+       *
+       *     `DEMO_ADDRESS_DAILY_LIMITED`: Demo mode only: this address has used the write budget of its UTC day. `Retry-After` says when the day ends.
+       *
+       *     `DEMO_SESSION_RATE_LIMITED`: Demo mode only: this session has used the write budget of its window. `Retry-After` says when to try again.
+       *
+       *     `DEMO_USER_RATE_LIMITED`: Demo mode only: everyone signed in as this person together has used the write budget of its window. `Retry-After` says when to try again.
+       */
       429: {
         headers: {
           [name: string]: unknown
@@ -7629,6 +7979,8 @@ export interface operations {
        *     `STEP_UP_REQUIRED`: There is no usable step-up grant. Verify for `scope`, then send the request again with the same key.
        *
        *     `TRANSFER_OWN_CUSTOMER`: The transfer is about the caller's own customer account. Someone else has to resolve it.
+       *
+       *     `DEMO_OTHER_TOUR`: Demo mode only: the record was made in another visitor's tour. It can be worked only from the browser that made it.
        */
       403: {
         headers: {
@@ -7699,7 +8051,17 @@ export interface operations {
           'application/problem+json': components['schemas']['Problem']
         }
       }
-      /** @description `RATE_LIMITED`: Too many requests. `Retry-After` says when to try again. */
+      /**
+       * @description `RATE_LIMITED`: Too many requests. `Retry-After` says when to try again.
+       *
+       *     `DEMO_ADDRESS_RATE_LIMITED`: Demo mode only: this address has used the write budget of its window. `Retry-After` says when to try again.
+       *
+       *     `DEMO_ADDRESS_DAILY_LIMITED`: Demo mode only: this address has used the write budget of its UTC day. `Retry-After` says when the day ends.
+       *
+       *     `DEMO_SESSION_RATE_LIMITED`: Demo mode only: this session has used the write budget of its window. `Retry-After` says when to try again.
+       *
+       *     `DEMO_USER_RATE_LIMITED`: Demo mode only: everyone signed in as this person together has used the write budget of its window. `Retry-After` says when to try again.
+       */
       429: {
         headers: {
           [name: string]: unknown
@@ -8007,6 +8369,8 @@ export interface operations {
        *     `FORBIDDEN`: The caller's role does not hold the permission.
        *
        *     `STEP_UP_REQUIRED`: There is no usable step-up grant. Verify for `scope`, then send the request again with the same key.
+       *
+       *     `DEMO_OTHER_TOUR`: Demo mode only: the record was made in another visitor's tour. It can be worked only from the browser that made it.
        */
       403: {
         headers: {
@@ -8073,7 +8437,17 @@ export interface operations {
           'application/problem+json': components['schemas']['Problem']
         }
       }
-      /** @description `RATE_LIMITED`: Too many requests. `Retry-After` says when to try again. */
+      /**
+       * @description `RATE_LIMITED`: Too many requests. `Retry-After` says when to try again.
+       *
+       *     `DEMO_ADDRESS_RATE_LIMITED`: Demo mode only: this address has used the write budget of its window. `Retry-After` says when to try again.
+       *
+       *     `DEMO_ADDRESS_DAILY_LIMITED`: Demo mode only: this address has used the write budget of its UTC day. `Retry-After` says when the day ends.
+       *
+       *     `DEMO_SESSION_RATE_LIMITED`: Demo mode only: this session has used the write budget of its window. `Retry-After` says when to try again.
+       *
+       *     `DEMO_USER_RATE_LIMITED`: Demo mode only: everyone signed in as this person together has used the write budget of its window. `Retry-After` says when to try again.
+       */
       429: {
         headers: {
           [name: string]: unknown
@@ -8380,6 +8754,8 @@ export interface operations {
        *     `OPS_SESSION_REQUIRED`: The credential is not a person's session, such as an API key. The ops console is for people.
        *
        *     `FORBIDDEN`: The caller's role does not hold the permission.
+       *
+       *     `DEMO_OTHER_TOUR`: Demo mode only: the record was made in another visitor's tour. It can be worked only from the browser that made it.
        */
       403: {
         headers: {
@@ -8448,7 +8824,17 @@ export interface operations {
           'application/problem+json': components['schemas']['Problem']
         }
       }
-      /** @description `RATE_LIMITED`: Too many requests. `Retry-After` says when to try again. */
+      /**
+       * @description `RATE_LIMITED`: Too many requests. `Retry-After` says when to try again.
+       *
+       *     `DEMO_ADDRESS_RATE_LIMITED`: Demo mode only: this address has used the write budget of its window. `Retry-After` says when to try again.
+       *
+       *     `DEMO_ADDRESS_DAILY_LIMITED`: Demo mode only: this address has used the write budget of its UTC day. `Retry-After` says when the day ends.
+       *
+       *     `DEMO_SESSION_RATE_LIMITED`: Demo mode only: this session has used the write budget of its window. `Retry-After` says when to try again.
+       *
+       *     `DEMO_USER_RATE_LIMITED`: Demo mode only: everyone signed in as this person together has used the write budget of its window. `Retry-After` says when to try again.
+       */
       429: {
         headers: {
           [name: string]: unknown
@@ -8822,6 +9208,8 @@ export interface operations {
        *     `FORBIDDEN`: The caller's role does not hold the permission.
        *
        *     `STEP_UP_REQUIRED`: There is no usable step-up grant. Verify for `scope`, then send the request again with the same key.
+       *
+       *     `DEMO_OTHER_TOUR`: Demo mode only: the record was made in another visitor's tour. It can be worked only from the browser that made it.
        */
       403: {
         headers: {
@@ -8886,7 +9274,17 @@ export interface operations {
           'application/problem+json': components['schemas']['Problem']
         }
       }
-      /** @description `RATE_LIMITED`: Too many requests. `Retry-After` says when to try again. */
+      /**
+       * @description `RATE_LIMITED`: Too many requests. `Retry-After` says when to try again.
+       *
+       *     `DEMO_ADDRESS_RATE_LIMITED`: Demo mode only: this address has used the write budget of its window. `Retry-After` says when to try again.
+       *
+       *     `DEMO_ADDRESS_DAILY_LIMITED`: Demo mode only: this address has used the write budget of its UTC day. `Retry-After` says when the day ends.
+       *
+       *     `DEMO_SESSION_RATE_LIMITED`: Demo mode only: this session has used the write budget of its window. `Retry-After` says when to try again.
+       *
+       *     `DEMO_USER_RATE_LIMITED`: Demo mode only: everyone signed in as this person together has used the write budget of its window. `Retry-After` says when to try again.
+       */
       429: {
         headers: {
           [name: string]: unknown
@@ -9092,6 +9490,8 @@ export interface operations {
        *     `IDEMPOTENCY_IN_PROGRESS`: The first request with this key is still running.
        *
        *     `STALE_RECORD`: The record changed since it was loaded. Nothing was changed. Load it again and decide again.
+       *
+       *     `DEMO_SWITCH_ALREADY_ON`: Demo mode only: the switch is on already, and cannot be turned on again while it is.
        */
       409: {
         headers: {
@@ -9128,7 +9528,19 @@ export interface operations {
           'application/problem+json': components['schemas']['Problem']
         }
       }
-      /** @description `RATE_LIMITED`: Too many requests. `Retry-After` says when to try again. */
+      /**
+       * @description `RATE_LIMITED`: Too many requests. `Retry-After` says when to try again.
+       *
+       *     `DEMO_ADDRESS_RATE_LIMITED`: Demo mode only: this address has used the write budget of its window. `Retry-After` says when to try again.
+       *
+       *     `DEMO_ADDRESS_DAILY_LIMITED`: Demo mode only: this address has used the write budget of its UTC day. `Retry-After` says when the day ends.
+       *
+       *     `DEMO_SESSION_RATE_LIMITED`: Demo mode only: this session has used the write budget of its window. `Retry-After` says when to try again.
+       *
+       *     `DEMO_USER_RATE_LIMITED`: Demo mode only: everyone signed in as this person together has used the write budget of its window. `Retry-After` says when to try again.
+       *
+       *     `DEMO_SWITCH_ONCE_AN_HOUR`: Demo mode only: anyone turned a switch on less than an hour ago. `Retry-After` says when one can be again.
+       */
       429: {
         headers: {
           [name: string]: unknown
@@ -9849,6 +10261,604 @@ export interface operations {
        *     `DATABASE_NOT_CONFIGURED`: This deployment has no database yet.
        *
        *     `SERVICE_UNAVAILABLE`: The database cannot be reached.
+       */
+      503: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/problem+json': components['schemas']['Problem']
+        }
+      }
+    }
+  }
+  runCronDemoResetGet: {
+    parameters: {
+      query?: never
+      header?: never
+      path?: never
+      cookie?: never
+    }
+    requestBody?: never
+    responses: {
+      /** @description What the call did: a reset, or a skip. */
+      200: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['DemoReset']
+        }
+      }
+      /** @description `UNAUTHENTICATED`: The bearer token is missing or is not the CRON_SECRET. */
+      401: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/problem+json': components['schemas']['Problem']
+        }
+      }
+      /** @description `NOT_FOUND`: Demo mode is off. Outside the demo this route does not exist, whoever asks. */
+      404: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/problem+json': components['schemas']['Problem']
+        }
+      }
+      /**
+       * @description `DEMO_RESET_RUNNING`: Another reset is running, and held the demo for longer than this one would wait. Try again in a minute.
+       *
+       *     `DEMO_DATABASE_NOT_MARKED`: The database holds people the demo did not make: one that is not marked as the demo database, or a marked one that now serves someone else. The reset neither marks it nor empties it.
+       */
+      409: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/problem+json': components['schemas']['Problem']
+        }
+      }
+      /** @description `RATE_LIMITED`: Too many requests. `Retry-After` says when to try again. */
+      429: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/problem+json': components['schemas']['Problem']
+        }
+      }
+      /** @description `INTERNAL_ERROR`: Something went wrong on the server. */
+      500: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/problem+json': components['schemas']['Problem']
+        }
+      }
+      /**
+       * @description `CRON_NOT_CONFIGURED`: This deployment has no CRON_SECRET, so its scheduled routes are off.
+       *
+       *     `DATABASE_NOT_CONFIGURED`: This deployment has no database yet.
+       *
+       *     `SERVICE_UNAVAILABLE`: The database cannot be reached.
+       */
+      503: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/problem+json': components['schemas']['Problem']
+        }
+      }
+    }
+  }
+  runCronDemoReset: {
+    parameters: {
+      query?: {
+        /** @description `true` resets even when the world is less than 6 hours old. */
+        force?: 'true' | 'false'
+      }
+      header?: never
+      path?: never
+      cookie?: never
+    }
+    requestBody?: never
+    responses: {
+      /** @description What the call did: a reset, or a skip. */
+      200: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['DemoReset']
+        }
+      }
+      /** @description `UNAUTHENTICATED`: The bearer token is missing or is not the CRON_SECRET. */
+      401: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/problem+json': components['schemas']['Problem']
+        }
+      }
+      /** @description `NOT_FOUND`: Demo mode is off. Outside the demo this route does not exist, whoever asks. */
+      404: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/problem+json': components['schemas']['Problem']
+        }
+      }
+      /**
+       * @description `DEMO_RESET_RUNNING`: Another reset is running, and held the demo for longer than this one would wait. Try again in a minute.
+       *
+       *     `DEMO_DATABASE_NOT_MARKED`: The database holds people the demo did not make: one that is not marked as the demo database, or a marked one that now serves someone else. The reset neither marks it nor empties it.
+       */
+      409: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/problem+json': components['schemas']['Problem']
+        }
+      }
+      /** @description `VALIDATION_FAILED`: A field is missing or wrong. `errors` says which. */
+      422: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/problem+json': components['schemas']['Problem']
+        }
+      }
+      /** @description `RATE_LIMITED`: Too many requests. `Retry-After` says when to try again. */
+      429: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/problem+json': components['schemas']['Problem']
+        }
+      }
+      /** @description `INTERNAL_ERROR`: Something went wrong on the server. */
+      500: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/problem+json': components['schemas']['Problem']
+        }
+      }
+      /**
+       * @description `CRON_NOT_CONFIGURED`: This deployment has no CRON_SECRET, so its scheduled routes are off.
+       *
+       *     `DATABASE_NOT_CONFIGURED`: This deployment has no database yet.
+       *
+       *     `SERVICE_UNAVAILABLE`: The database cannot be reached.
+       */
+      503: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/problem+json': components['schemas']['Problem']
+        }
+      }
+    }
+  }
+  signInAsPersona: {
+    parameters: {
+      query?: never
+      header?: never
+      path?: never
+      cookie?: never
+    }
+    requestBody: {
+      content: {
+        'application/json': {
+          /**
+           * @description The short name of a demo person.
+           * @enum {string}
+           */
+          persona: 'jordan' | 'sam' | 'riley' | 'morgan' | 'avery'
+        }
+      }
+    }
+    responses: {
+      /** @description Signed in. The response sets the session cookie. */
+      200: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': {
+            /**
+             * @description The short name of a demo person.
+             * @enum {string}
+             */
+            persona: 'jordan' | 'sam' | 'riley' | 'morgan' | 'avery'
+            name: string
+          }
+        }
+      }
+      /** @description `INVALID_JSON`: The body is not valid JSON. */
+      400: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/problem+json': components['schemas']['Problem']
+        }
+      }
+      /** @description `CROSS_SITE_REQUEST`: A browser sent this from another site. */
+      403: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/problem+json': components['schemas']['Problem']
+        }
+      }
+      /** @description `NOT_FOUND`: This deployment is not the demo. */
+      404: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/problem+json': components['schemas']['Problem']
+        }
+      }
+      /**
+       * @description `DEMO_PERSONA_UNAVAILABLE`: The person is not as the demo set them up, so the demo cannot sign in as them until it starts fresh.
+       *
+       *     `DEMO_DATABASE_NOT_MARKED`: The database holds people the demo did not make, as a former demo database that serves a product does, so the demo signs nobody in and adds nobody.
+       */
+      409: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/problem+json': components['schemas']['Problem']
+        }
+      }
+      /** @description `PAYLOAD_TOO_LARGE`: The body is larger than 64 KiB. */
+      413: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/problem+json': components['schemas']['Problem']
+        }
+      }
+      /** @description `UNSUPPORTED_MEDIA_TYPE`: The body is not application/json. */
+      415: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/problem+json': components['schemas']['Problem']
+        }
+      }
+      /** @description `VALIDATION_FAILED`: A field is missing or wrong. `errors` says which. */
+      422: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/problem+json': components['schemas']['Problem']
+        }
+      }
+      /**
+       * @description `RATE_LIMITED`: Too many requests. `Retry-After` says when to try again.
+       *
+       *     `DEMO_ADDRESS_RATE_LIMITED`: Demo mode only: this address has used the write budget of its window. `Retry-After` says when to try again.
+       *
+       *     `DEMO_ADDRESS_DAILY_LIMITED`: Demo mode only: this address has used the write budget of its UTC day. `Retry-After` says when the day ends.
+       */
+      429: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/problem+json': components['schemas']['Problem']
+        }
+      }
+      /** @description `INTERNAL_ERROR`: Something went wrong on the server. */
+      500: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/problem+json': components['schemas']['Problem']
+        }
+      }
+      /**
+       * @description `SERVICE_UNAVAILABLE`: The demo people are not there, as for a moment during the nightly reset.
+       *
+       *     `DATABASE_NOT_CONFIGURED`: This deployment has no database yet.
+       */
+      503: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/problem+json': components['schemas']['Problem']
+        }
+      }
+    }
+  }
+  startDemoVisitor: {
+    parameters: {
+      query?: never
+      header?: never
+      path?: never
+      cookie?: never
+    }
+    requestBody?: never
+    responses: {
+      /** @description Started and signed in. The response sets the session cookie. */
+      201: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': {
+            name: string
+          }
+        }
+      }
+      /** @description `CROSS_SITE_REQUEST`: A browser sent this from another site. */
+      403: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/problem+json': components['schemas']['Problem']
+        }
+      }
+      /** @description `NOT_FOUND`: This deployment is not the demo. */
+      404: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/problem+json': components['schemas']['Problem']
+        }
+      }
+      /** @description `DEMO_DATABASE_NOT_MARKED`: The database holds people the demo did not make, as a former demo database that serves a product does, so the demo signs nobody in and adds nobody. */
+      409: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/problem+json': components['schemas']['Problem']
+        }
+      }
+      /**
+       * @description `RATE_LIMITED`: Too many requests. `Retry-After` says when to try again.
+       *
+       *     `DEMO_VISITOR_LIMIT`: This address started as many new customers as it can today.
+       *
+       *     `DEMO_VISITORS_FULL`: The demo took as many new customers as it can today.
+       *
+       *     `DEMO_ADDRESS_RATE_LIMITED`: Demo mode only: this address has used the write budget of its window. `Retry-After` says when to try again.
+       *
+       *     `DEMO_ADDRESS_DAILY_LIMITED`: Demo mode only: this address has used the write budget of its UTC day. `Retry-After` says when the day ends.
+       */
+      429: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/problem+json': components['schemas']['Problem']
+        }
+      }
+      /** @description `INTERNAL_ERROR`: Something went wrong on the server. */
+      500: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/problem+json': components['schemas']['Problem']
+        }
+      }
+      /**
+       * @description `SERVICE_UNAVAILABLE`: The demo is being set up: its database is not marked as the demo's yet.
+       *
+       *     `DATABASE_NOT_CONFIGURED`: This deployment has no database yet.
+       */
+      503: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/problem+json': components['schemas']['Problem']
+        }
+      }
+    }
+  }
+  getDemoAuthenticator: {
+    parameters: {
+      query?: never
+      header?: never
+      path?: never
+      cookie?: never
+    }
+    requestBody?: never
+    responses: {
+      /** @description The code of this moment. */
+      200: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': {
+            code: string
+            /** @description Whole seconds until the next code. */
+            secondsLeft: number
+            /** @description How long each code is shown, in seconds. */
+            period: number
+          }
+        }
+      }
+      /** @description `UNAUTHENTICATED`: There is no session, or it has ended. */
+      401: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/problem+json': components['schemas']['Problem']
+        }
+      }
+      /** @description `NOT_FOUND`: This deployment is not the demo, or the caller is not a demo person with an authenticator app. */
+      404: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/problem+json': components['schemas']['Problem']
+        }
+      }
+      /** @description `RATE_LIMITED`: Too many requests. `Retry-After` says when to try again. */
+      429: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/problem+json': components['schemas']['Problem']
+        }
+      }
+      /** @description `INTERNAL_ERROR`: Something went wrong on the server. */
+      500: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/problem+json': components['schemas']['Problem']
+        }
+      }
+      /**
+       * @description `DATABASE_NOT_CONFIGURED`: This deployment has no database yet.
+       *
+       *     `SERVICE_UNAVAILABLE`: The database cannot be reached.
+       *
+       *     `AUTH_NOT_CONFIGURED`: The selected auth provider is not wired.
+       */
+      503: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/problem+json': components['schemas']['Problem']
+        }
+      }
+    }
+  }
+  startDemoAuthenticatorSetup: {
+    parameters: {
+      query?: never
+      header?: never
+      path?: never
+      cookie?: never
+    }
+    requestBody?: never
+    responses: {
+      /** @description Started. Show the secret, then confirm it with a code. */
+      200: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': {
+            /** @description The otpauth:// address, for the QR code. */
+            uri: string
+            /** @description The same secret as text, for typing into an app. */
+            manualKey: string
+          }
+        }
+      }
+      /** @description `UNAUTHENTICATED`: There is no session, or it has ended. */
+      401: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/problem+json': components['schemas']['Problem']
+        }
+      }
+      /**
+       * @description `CROSS_SITE_REQUEST`: A browser sent this write from another site.
+       *
+       *     `DEMO_PERSON_FIXED`: The caller is one of the demo people, whose sign-in stays as it is.
+       */
+      403: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/problem+json': components['schemas']['Problem']
+        }
+      }
+      /** @description `NOT_FOUND`: This deployment is not the demo, or the caller did not start as a new customer. */
+      404: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/problem+json': components['schemas']['Problem']
+        }
+      }
+      /** @description `DEMO_AUTHENTICATOR_SETUP_UNAVAILABLE`: An authenticator app is set up already, or this customer started before the demo could set one up. */
+      409: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/problem+json': components['schemas']['Problem']
+        }
+      }
+      /**
+       * @description `RATE_LIMITED`: Too many requests. `Retry-After` says when to try again.
+       *
+       *     `DEMO_AUTHENTICATOR_SETUP_LIMIT`: This new customer started setting up an app as often as one can. Each start checks a password, which the demo bounds per visitor.
+       *
+       *     `DEMO_ADDRESS_RATE_LIMITED`: Demo mode only: this address has used the write budget of its window. `Retry-After` says when to try again.
+       *
+       *     `DEMO_ADDRESS_DAILY_LIMITED`: Demo mode only: this address has used the write budget of its UTC day. `Retry-After` says when the day ends.
+       *
+       *     `DEMO_SESSION_RATE_LIMITED`: Demo mode only: this session has used the write budget of its window. `Retry-After` says when to try again.
+       *
+       *     `DEMO_USER_RATE_LIMITED`: Demo mode only: everyone signed in as this person together has used the write budget of its window. `Retry-After` says when to try again.
+       */
+      429: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/problem+json': components['schemas']['Problem']
+        }
+      }
+      /** @description `INTERNAL_ERROR`: Something went wrong on the server. */
+      500: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/problem+json': components['schemas']['Problem']
+        }
+      }
+      /**
+       * @description `SERVICE_UNAVAILABLE`: The demo is being set up: its database is not marked as the demo's yet.
+       *
+       *     `DATABASE_NOT_CONFIGURED`: This deployment has no database yet.
+       *
+       *     `AUTH_NOT_CONFIGURED`: The selected auth provider is not wired.
        */
       503: {
         headers: {

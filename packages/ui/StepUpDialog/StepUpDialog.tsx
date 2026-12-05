@@ -23,6 +23,15 @@ import { Field } from '../Field'
 import { LoadingSpinner } from '../LoadingSpinner'
 import { OTPInput } from '../OTPInput'
 
+/** What `codeHelp` can do with the dialog's code field. */
+export interface StepUpCodeField {
+  /**
+   * Puts a code in the field and moves the focus to Verify. Nothing is
+   * sent until the person presses it.
+   */
+  fill: (code: string) => void
+}
+
 export interface StepUpDialogProps {
   open: boolean
   onOpenChange: (open: boolean) => void
@@ -45,9 +54,28 @@ export interface StepUpDialogProps {
   /** Shown instead of the field when the state is `unavailable`. */
   unavailable?: ReactNode
   codeLength?: number
+  /**
+   * Shown under the code field, inside the dialog, to help the person
+   * get their code: for one, the demo's stand-in for an authenticator
+   * app. It can put a code in the field with `fill`. Being inside the
+   * dialog, it can be read, pressed and reached by keyboard while the
+   * dialog keeps everything else out of reach.
+   */
+  codeHelp?: (field: StepUpCodeField) => ReactNode
   codeLabel?: ReactNode
   verifyLabel?: string
   cancelLabel?: string
+}
+
+/** The caller's help under the field, given what it can do with it. */
+function CodeHelp({
+  render,
+  fill,
+}: {
+  render: (field: StepUpCodeField) => ReactNode
+  fill: StepUpCodeField['fill']
+}) {
+  return <>{render({ fill })}</>
 }
 
 const defaultError = () =>
@@ -71,6 +99,7 @@ export function StepUpDialog({
   describeError = defaultError,
   unavailable = 'Set up an authenticator app first. You can do that in your security settings.',
   codeLength = 6,
+  codeHelp,
   codeLabel = 'Authenticator code',
   verifyLabel = 'Verify',
   cancelLabel = 'Cancel',
@@ -79,6 +108,10 @@ export function StepUpDialog({
   const [pending, setPending] = useState(false)
   const [error, setError] = useState<ReactNode>(null)
   const input = useRef<HTMLInputElement>(null)
+  const verifyButton = useRef<HTMLButtonElement>(null)
+  // Set by `fill`: Verify takes the focus once the code is in, and so
+  // is enabled
+  const focusVerify = useRef(false)
 
   // The dialog can open before it knows how the person can verify. The
   // code field takes the focus when it appears, not the Cancel button
@@ -86,6 +119,20 @@ export function StepUpDialog({
   useEffect(() => {
     if (open && state === 'ready') input.current?.focus()
   }, [open, state])
+
+  useEffect(() => {
+    if (!focusVerify.current || code.length !== codeLength) return
+    focusVerify.current = false
+    verifyButton.current?.focus()
+  }, [code, codeLength])
+
+  const fill = (value: string) => {
+    if (pending) return
+    const digits = value.replace(/\D/g, '').slice(0, codeLength)
+    focusVerify.current = digits.length === codeLength
+    setCode(digits)
+    setError(null)
+  }
 
   const changeOpen = (next: boolean) => {
     if (pending) return
@@ -174,6 +221,9 @@ export function StepUpDialog({
                 />
               </Field>
             )}
+            {state === 'ready' && codeHelp && (
+              <CodeHelp render={codeHelp} fill={fill} />
+            )}
           </DialogBody>
           <DialogFooter>
             <Button
@@ -185,6 +235,7 @@ export function StepUpDialog({
             </Button>
             {state !== 'unavailable' && (
               <Button
+                ref={verifyButton}
                 type="submit"
                 loading={pending}
                 disabled={state !== 'ready' || code.length !== codeLength}

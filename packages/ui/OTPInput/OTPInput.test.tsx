@@ -133,3 +133,35 @@ describe('the boxes on a narrow screen', () => {
     expect(wrapper.className).toContain('max-w-full')
   })
 })
+
+describe('OTPInput, as focus leaves it', () => {
+  it('hides the caret and keeps it in place, so a dialog keeps the focus moving on', async () => {
+    const user = userEvent.setup()
+    render(
+      <>
+        <Code />
+        <button type="button">Next</button>
+      </>
+    )
+    await user.click(input())
+    const caret = document.querySelector('[data-caret]')
+    expect(caret).not.toBeNull()
+    expect(caret).not.toHaveClass('invisible')
+
+    // Removed, it made a dialog's focus trap take the focus to the
+    // dialog itself instead of the next button
+    const removed = vi.fn()
+    const observer = new MutationObserver((records) => {
+      if (records.some((record) => record.removedNodes.length > 0)) removed()
+    })
+    observer.observe(document.body, { childList: true, subtree: true })
+    await user.tab()
+    await Promise.resolve()
+    observer.disconnect()
+
+    expect(screen.getByRole('button', { name: 'Next' })).toHaveFocus()
+    expect(document.querySelector('[data-caret]')).toBe(caret)
+    expect(caret).toHaveClass('invisible')
+    expect(removed).not.toHaveBeenCalled()
+  })
+})

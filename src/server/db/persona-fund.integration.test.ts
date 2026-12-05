@@ -1,6 +1,7 @@
 import { eq, like } from 'drizzle-orm'
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 
+import { PERSONAS } from '~domain/demo/personas'
 import { customerAccountCode } from '~domain/ledger/accounts'
 import { provisionUser } from '~server/auth/better-auth/provision'
 import { customerOfUser } from '~server/customers/customers'
@@ -11,12 +12,13 @@ import { createTestDb, type TestDb } from '~test/setup/test-db'
 
 import {
   fundPersona,
+  PERSONA_FUND_REFUSAL,
   PERSONA_FUND_USAGE,
   PersonaFundError,
   type FundPersonaInput,
 } from './persona-fund'
 import { ledgerJournals } from './schema'
-import { PERSONAS, seedPersonas } from './seed'
+import { seedPersonas } from './seed'
 
 let t: TestDb
 /** A database with the reference data and no personas. */
@@ -37,7 +39,7 @@ afterAll(async () => {
 })
 
 const fund = (input: FundPersonaInput) =>
-  fundPersona(t.db, input, { production: false })
+  fundPersona(t.db, input, { allowed: true })
 
 const customerIdOf = async (key: string) => {
   const persona = PERSONAS.find((candidate) => candidate.key === key)!
@@ -252,7 +254,7 @@ describe('fundPersona', () => {
         fundPersona(
           empty.db,
           { key: 'jordan', amount: '100' },
-          { production: false }
+          { allowed: true }
         )
       )
     ).toBe(
@@ -260,7 +262,7 @@ describe('fundPersona', () => {
     )
   })
 
-  it('refuses to run in production, before it reads anything', async () => {
+  it('refuses a database that may not hold the demo people, before it reads anything', async () => {
     const before = await journalCount()
     const usdBefore = await figuresOf('jordan', 'USD')
     // A database that fails the test if it is touched at all
@@ -280,10 +282,9 @@ describe('fundPersona', () => {
       { key: 'riley', amount: 'ten', asset: 'ACME' },
     ]) {
       const message = await refusal(
-        fundPersona(untouchable, input, { production: true })
+        fundPersona(untouchable, input, { allowed: false })
       )
-      expect(message).toMatch(/development tool/)
-      expect(message).toMatch(/does not run in production/)
+      expect(message).toBe(PERSONA_FUND_REFUSAL)
     }
     expect(await journalCount()).toBe(before)
     expect(await figuresOf('jordan', 'USD')).toEqual(usdBefore)

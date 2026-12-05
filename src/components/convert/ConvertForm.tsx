@@ -33,6 +33,8 @@ import {
   conversionButtonView,
   type ConversionDirection,
 } from '~domain/conversions/conversion'
+import { useDemoCaps } from '~components/demo/demo-caps'
+import { DEMO_CONVERSION_HINT } from '~domain/demo/limits'
 import { ASSETS } from '~domain/money/assets'
 import { api } from '~lib/api/client'
 import { errorMessage, isApiError } from '~lib/api/errors'
@@ -84,6 +86,7 @@ export function ConvertForm({
   // Why the last paste was refused, until the next change
   const [refused, setRefused] = useState<string | null>(null)
   const announce = useAnnounce()
+  const demoCaps = useDemoCaps()
   const form = useRef<HTMLFormElement>(null)
   const focusAfter = useFocusAfter()
 
@@ -167,7 +170,9 @@ export function ConvertForm({
     <>
       <Field
         label="Amount"
-        hint="One dollar is one ACUSD. Whole cents only."
+        hint={`One dollar is one ACUSD. Whole cents only.${
+          demoCaps ? ` ${DEMO_CONVERSION_HINT}` : ''
+        }`}
         error={fieldErrors.amount ?? refused ?? undefined}
       >
         <AmountInput

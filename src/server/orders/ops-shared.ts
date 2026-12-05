@@ -9,6 +9,7 @@ import { API_ERROR_CODES } from '~lib/api/problem'
 import type { AuthAdapter } from '~server/auth/adapter'
 import type { Executor } from '~server/db/client'
 import { customers, outboxEvents } from '~server/db/schema'
+import { type JourneyCaller } from '~server/demo/journeys'
 import type { opsRecordEventSchema } from '~server/http/contracts/ops-orders'
 import { decodeCursor, encodeCursor } from '~server/http/cursor'
 import { ApiProblem } from '~server/http/problem'
@@ -25,6 +26,8 @@ import { noUnfinishedEvent } from '~server/work/unfinished'
 export interface OpsViewer {
   id: string
   permissions: readonly Permission[]
+  /** In demo mode, the journey of the caller's browser. */
+  journey?: JourneyCaller | null
 }
 
 export type OpsRecordEvent = z.input<typeof opsRecordEventSchema>

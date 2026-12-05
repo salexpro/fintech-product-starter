@@ -22,6 +22,7 @@ import type { TimelineDescription } from '~domain/shared/timeline'
 import type { AuthAdapter } from '~server/auth/adapter'
 import type { Executor } from '~server/db/client'
 import { orders } from '~server/db/schema'
+import { journeyCheckOf } from '~server/demo/journeys'
 import type {
   OpsListView,
   opsOrderSchema,
@@ -365,6 +366,10 @@ export async function opsOrderView(
       permissions: viewer.permissions,
       actorId: viewer.id,
       customerUserId: customer.userId,
+      journey: await journeyCheckOf(db, viewer.journey, {
+        type: 'order',
+        id: order.id,
+      }),
     }),
   }
 }

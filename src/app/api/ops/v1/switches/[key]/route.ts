@@ -22,6 +22,7 @@ export const PUT = defineRoute(setOutboxSwitchContract)(async ({
   auth,
   body,
   db,
+  now,
   params,
   permissions,
   requestId,
@@ -37,6 +38,7 @@ export const PUT = defineRoute(setOutboxSwitchContract)(async ({
     viewer: { id: session.user.id, permissions },
     auth,
     requestId,
+    now,
   })
   // Turned off, the work that waited can go on at once
   if (!set.on) kickBackgroundWork()

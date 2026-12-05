@@ -4,3 +4,29 @@
 /* Generate the classes the UI kit uses, but not the ones only its stories use */
 @source '../../packages/ui';
 @source not '../../packages/ui/**/*.stories.tsx';
+
+/*
+ * A page frame that fills the screen: the sign-in pages, the app shell
+ * and the full-page notices. Use it instead of min-h-dvh on the outer
+ * element of a page.
+ *
+ * In demo mode a banner sits above every page (DemoBanner). The body
+ * then becomes a column, and a frame right under it takes the height
+ * the banner leaves, however many lines the banner wraps to. Without
+ * the banner nothing changes: the frame is the height of the screen.
+ */
+@utility min-h-frame {
+  min-height: 100dvh;
+
+  body:has(> [data-demo-banner]) > & {
+    min-height: auto;
+    flex-grow: 1;
+  }
+}
+
+@layer base {
+  body:has(> [data-demo-banner]) {
+    display: flex;
+    flex-direction: column;
+  }
+}

@@ -203,9 +203,10 @@ export function EventsList({
         {dead
           ? 'A dead event holds back the ones after it. Requeue it from the '
           : 'Payloads and errors are in the '}
+        {/* Underlined: in a sentence, colour alone does not mark a link */}
         <Link
           href="/ops/outbox"
-          className="rounded-control text-brand-fg underline-offset-4 outline-none hover:underline focus-visible:ring-2 focus-visible:ring-ring"
+          className="rounded-control text-brand-fg underline underline-offset-4 outline-none hover:no-underline focus-visible:ring-2 focus-visible:ring-ring"
         >
           outbox
         </Link>

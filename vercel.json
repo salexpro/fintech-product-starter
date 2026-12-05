@@ -1,9 +1,14 @@
 {
   "$schema": "https://openapi.vercel.sh/vercel.json",
+  "buildCommand": "pnpm build && pnpm deploy:migrate",
   "crons": [
     {
       "path": "/api/cron/daily",
       "schedule": "17 4 * * *"
+    },
+    {
+      "path": "/api/cron/demo-reset",
+      "schedule": "0 4 * * *"
     }
   ]
 }

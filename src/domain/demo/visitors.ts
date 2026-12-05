@@ -1,0 +1,65 @@
+/**
+ * Visitors who start the demo as a new customer of their own, instead
+ * of as one of the personas. Each one is a real user of the demo's
+ * database, made up on the spot, and gone at the nightly reset.
+ */
+
+/** How many new customers one address may start in a day. */
+export const VISITORS_PER_ADDRESS_PER_DAY = 5
+
+/** How many new customers the whole demo takes in a day. */
+export const VISITORS_PER_DAY = 500
+
+/** The days the caps count in: whole UTC days. */
+export const VISITOR_CAP_WINDOW_SECONDS = 24 * 60 * 60
+
+/**
+ * How many times one new customer may start setting up an authenticator
+ * app, in all. Each start checks their password on the server, which
+ * costs a hash: this bounds it per visitor, as the caps above bound the
+ * visitors per address.
+ */
+export const AUTHENTICATOR_SETUPS_PER_VISITOR = 5
+
+/** Where a new customer lands: the first step of onboarding. */
+export const VISITOR_START_PATH = '/app/onboarding'
+
+/** Why the demo did not let a visitor in. */
+export const DEMO_ERROR_CODES = {
+  /** This address started as many new customers as it may today. */
+  visitor_limit: 'DEMO_VISITOR_LIMIT',
+  /** The demo took as many new customers as it takes today. */
+  visitors_full: 'DEMO_VISITORS_FULL',
+  /**
+   * The persona is not as the demo set them up, so the demo cannot sign
+   * in as them, until the nightly reset puts them back.
+   */
+  persona_unavailable: 'DEMO_PERSONA_UNAVAILABLE',
+  /**
+   * An authenticator app could not be set up for this new customer:
+   * one is set up already, or the customer started before the demo
+   * could do it.
+   */
+  setup_unavailable: 'DEMO_AUTHENTICATOR_SETUP_UNAVAILABLE',
+  /** This new customer started setting up an app as often as they can. */
+  setup_limit: 'DEMO_AUTHENTICATOR_SETUP_LIMIT',
+} as const
+
+/** "Visitor 4821": a name that is plainly made up, from a number. */
+export function visitorName(number: number): string {
+  if (!Number.isInteger(number) || number < 1000 || number > 9999) {
+    throw new RangeError('A visitor number has four digits')
+  }
+  return `Visitor ${number}`
+}
+
+/**
+ * The address of a visitor, under example.org, which can never belong
+ * to anyone. `tag` keeps it unique: lowercase letters and digits.
+ */
+export function visitorEmail(tag: string): string {
+  if (!/^[a-z0-9]{8,32}$/.test(tag)) {
+    throw new RangeError('A visitor tag is 8 to 32 lowercase letters or digits')
+  }
+  return `visitor-${tag}@example.org`
+}

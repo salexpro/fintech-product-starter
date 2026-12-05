@@ -1,4 +1,5 @@
 import type { Tx } from '~server/db/client'
+import { journeyCallerOf } from '~server/demo/journeys'
 import { requeueOutboxEventContract } from '~server/http/contracts'
 import { defineRoute } from '~server/http/define-route'
 import { requeueEventRequest } from '~server/outbox/ops-events'
@@ -10,6 +11,7 @@ export const POST = defineRoute(requeueOutboxEventContract)(async ({
   db,
   params,
   permissions,
+  request,
   requestId,
   session,
 }) => {
@@ -18,7 +20,11 @@ export const POST = defineRoute(requeueOutboxEventContract)(async ({
     eventId: params.eventId,
     expectedVersion: body.expectedVersion,
     note: body.note,
-    viewer: { id: session.user.id, permissions },
+    viewer: {
+      id: session.user.id,
+      permissions,
+      journey: journeyCallerOf(request),
+    },
     auth,
     requestId,
   })

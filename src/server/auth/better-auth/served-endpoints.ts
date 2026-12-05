@@ -7,7 +7,13 @@ import {
   getSessionFromCtx,
 } from 'better-auth/api'
 
+import { DEMO_LIMIT_CODES } from '~domain/demo/limits'
+import {
+  DEMO_PERSON_FIXED_COPY,
+  isDemoPersonaId,
+} from '~domain/demo/person-fixed'
 import { API_ERROR_CODES } from '~lib/api/problem'
+import { demoMode } from '~server/demo/mode'
 import { problemResponse } from '~server/http/problem'
 
 /**
@@ -43,7 +49,23 @@ export const SERVED_ENDPOINTS: readonly string[] = [
 /** Served only while sign-up is turned on. */
 export const SIGN_UP_ENDPOINT = 'POST /sign-up/email'
 
+/**
+ * Not served over HTTP in demo mode. Nobody in the demo signs in with a
+ * password: the demo people are entered from the demo page, which
+ * signs them in through the server API, and a visitor who started as a
+ * new customer never saw theirs. Served, the password form would let
+ * anyone spend the hosting allowance one password hash at a time, and
+ * reach a demo person's second factor with their public password. A
+ * new customer starts an authenticator app through the demo's own
+ * route, which calls Better Auth on the server.
+ */
+export const DEMO_CLOSED_ENDPOINTS: readonly string[] = [
+  'POST /sign-in/email',
+  'POST /two-factor/enable',
+]
+
 const VERIFY_TOTP_PATH = '/two-factor/verify-totp'
+const ENABLE_PATH = '/two-factor/enable'
 
 export const SECOND_FACTOR_ALREADY_SET_UP = 'SECOND_FACTOR_ALREADY_SET_UP'
 
@@ -76,7 +98,13 @@ export function servedEndpoints(options: {
       const path = pathname.startsWith(options.basePath)
         ? pathname.slice(options.basePath.length)
         : pathname
-      if (served.has(`${request.method} ${path}`)) return
+      const endpoint = `${request.method} ${path}`
+      if (
+        served.has(endpoint) &&
+        !(demoMode() && DEMO_CLOSED_ENDPOINTS.includes(endpoint))
+      ) {
+        return
+      }
 
       return {
         response: problemResponse({
@@ -89,6 +117,24 @@ export function servedEndpoints(options: {
 
     hooks: {
       before: [
+        {
+          // A demo person is shared by every visitor. One who set up an
+          // authenticator would lock the others out of that person
+          // until the nightly reset. Signing in with the persona's own
+          // code has no session yet, and is not refused.
+          matcher: (context) =>
+            context.path === ENABLE_PATH || context.path === VERIFY_TOTP_PATH,
+          handler: createAuthMiddleware(async (context) => {
+            if (!demoMode()) return
+            const session = await getSessionFromCtx(context)
+            if (session && isDemoPersonaId(session.user.id)) {
+              throw new APIError('FORBIDDEN', {
+                code: DEMO_LIMIT_CODES.person_fixed,
+                message: DEMO_PERSON_FIXED_COPY.signIn,
+              })
+            }
+          }),
+        },
         {
           matcher: (context) => context.path === VERIFY_TOTP_PATH,
           handler: createAuthMiddleware(async (context) => {

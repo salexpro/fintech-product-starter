@@ -15,6 +15,7 @@ import type { AuthAdapter } from '~server/auth/adapter'
 import { accessOf } from '~server/authz/roles'
 import type { Tx } from '~server/db/client'
 import { conversions } from '~server/db/schema'
+import { journeyCheckOf, otherTourProblem } from '~server/demo/journeys'
 import { assertFresh } from '~server/http/fresh'
 import { ApiProblem } from '~server/http/problem'
 import {
@@ -69,6 +70,8 @@ function refusalOf(answer: Exclude<ConversionOpsAnswer, { allowed: true }>) {
         code: CONVERSION_OPS_ERROR_CODES.own_customer,
         detail: answer.message,
       })
+    case 'DEMO_OTHER_TOUR':
+      return otherTourProblem(answer.message)
     case 'CONVERSION_RESOLVE_NOT_PERMITTED':
       return new ApiProblem({
         status: 403,
@@ -129,7 +132,11 @@ export async function pollConversionAgainRequest(
   assertFresh(conversion.version, input.expectedVersion)
 
   const { permissions } = await accessOf(tx, input.viewer.id)
-  const viewer = { id: input.viewer.id, permissions }
+  const viewer = {
+    id: input.viewer.id,
+    permissions,
+    journey: input.viewer.journey,
+  }
   // Under the row's lock, so no sweeper appends a poll meanwhile
   const events = await eventFlagsOf(tx, {
     table: conversions,
@@ -144,6 +151,10 @@ export async function pollConversionAgainRequest(
     permissions,
     actorId: viewer.id,
     customerUserId: customer.userId,
+    journey: await journeyCheckOf(tx, viewer.journey, {
+      type: 'conversion',
+      id: conversion.id,
+    }),
   }).pollAgain
   if (!answer.allowed) throw refusalOf(answer)
 

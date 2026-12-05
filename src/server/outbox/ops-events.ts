@@ -6,6 +6,12 @@ import type { z } from 'zod'
 import { retryWindowMs } from '~domain/outbox/backoff'
 import { lastErrorInWords } from '~domain/outbox/last-error'
 import {
+  journeyCheckOf,
+  journeyRecordOf,
+  type JourneyCaller,
+} from '~server/demo/journeys'
+import { demoMode } from '~server/demo/mode'
+import {
   DEFAULT_MAX_ATTEMPTS,
   OUTBOX_STATUSES,
   type OutboxStatus,
@@ -342,6 +348,33 @@ export function eventOr404<T>(event: T | null): T {
   return event
 }
 
+/** The person asking about an event, as its gate needs them. */
+export interface OutboxEventViewer extends OpsViewer {
+  /** In demo mode, the journey of the caller's browser. */
+  journey?: JourneyCaller | null
+}
+
+/**
+ * In demo mode, the journey of the event's record and the caller's. The
+ * record is the event's aggregate when it is a kind a customer write
+ * makes: a transfer, an order, a conversion or an identity application.
+ * A hold's decision is an event on its subject, so it is asked about
+ * the subject. An event of any other record has no journey.
+ */
+async function eventJourney(
+  db: Executor,
+  event: OutboxEventRow,
+  viewer: OutboxEventViewer
+) {
+  if (!viewer.journey) return undefined
+  const record = journeyRecordOf({
+    type: event.aggregateType,
+    id: event.aggregateId,
+  })
+  if (record === null) return { record: null, caller: viewer.journey.journey }
+  return journeyCheckOf(db, viewer.journey, record)
+}
+
 /**
  * Everything the detail screen shows of an event, and whether this
  * viewer may requeue it now. The error is `last_error` in the words a
@@ -353,7 +386,7 @@ export async function eventView(
   db: Executor,
   input: {
     event: OutboxEventRow
-    viewer: OpsViewer
+    viewer: OutboxEventViewer
     auth: AuthAdapter
     registry?: HandlerRegistry
   }
@@ -369,7 +402,9 @@ export async function eventView(
     requeues: event.requeues,
     claimedAt: event.claimedAt?.toISOString() ?? null,
     startedAt: event.startedAt?.toISOString() ?? null,
-    lastError: lastErrorInWords(event.lastError),
+    // In the demo anyone can be staff: a database error's own words stay
+    // in the log
+    lastError: lastErrorInWords(event.lastError, { withhold: demoMode() }),
     payloadIds: payloadIdsOf(event.payload),
     retryWindow: {
       shortestMinutes: Math.floor(window.shortestMs / 60_000),
@@ -379,6 +414,7 @@ export async function eventView(
     actions: outboxEventGate({
       event: { status: event.status, handled },
       permissions: viewer.permissions,
+      journey: await eventJourney(db, event, viewer),
     }),
     // When it died and who requeued it, for a role that reads the log
     auditTrail: await auditTrail(db, {
@@ -395,7 +431,7 @@ export interface RequeueRequest {
   eventId: string
   expectedVersion: number
   note: OutboxRequeueNote
-  viewer: OpsViewer
+  viewer: OutboxEventViewer
   auth: AuthAdapter
   requestId: string
 }
@@ -412,7 +448,8 @@ export interface RequeueRequest {
  * 3. Ask the gate, with the person's roles read again in this
  *    transaction. An event that is not dead is 409
  *    OUTBOX_EVENT_NOT_DEAD, and one whose type has no handler in this
- *    version is 409 OUTBOX_EVENT_NOT_HANDLED.
+ *    version is 409 OUTBOX_EVENT_NOT_HANDLED. In demo mode, an event
+ *    of a record another browser's tour made is 403 DEMO_OTHER_TOUR.
  * 4. requeueDead puts it back with fresh attempts and writes the audit
  *    row at high severity, with the note, in this transaction.
  *
@@ -430,13 +467,18 @@ export async function requeueEventRequest(
   )
 
   const { permissions } = await accessOf(tx, input.viewer.id)
-  const viewer = { id: input.viewer.id, permissions }
+  const viewer = {
+    id: input.viewer.id,
+    permissions,
+    journey: input.viewer.journey,
+  }
   const answer = outboxEventGate({
     event: {
       status: event.status,
       handled: registry.get(event.type) !== undefined,
     },
     permissions,
+    journey: await eventJourney(tx, event, viewer),
   }).requeue
   if (!answer.allowed) throw outboxRefusal(answer)
 

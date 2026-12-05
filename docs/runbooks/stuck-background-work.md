@@ -39,12 +39,16 @@ there, or to see what one run did.
 
 ### Ask a run what it did
 
-The tick route runs background work once and answers with counts:
+The tick route runs background work once and answers with counts. On a
+deployment, run the Tick workflow by hand in the repository's Actions:
+its log shows the answer, and the deployment's secret never leaves
+GitHub. On this machine, call it with the `CRON_SECRET` of your own
+`.env.local`:
 
 ```bash
 curl --request POST \
   --header "Authorization: Bearer $CRON_SECRET" \
-  https://app.example.org/api/cron/tick
+  http://localhost:3000/api/cron/tick
 ```
 
 ```json

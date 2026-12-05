@@ -1,0 +1,41 @@
+import { demoOnly, givesJourney } from '~server/demo/route-guard'
+import {
+  demoAuth,
+  endSessionOf,
+  signInWithPassword,
+} from '~server/demo/sign-in'
+import { refuseStrangers } from '~server/demo/strangers'
+import { createVisitor, refuseUntilTheDemoIsSetUp } from '~server/demo/visitor'
+import { startDemoVisitorContract } from '~server/http/contracts'
+import { defineRoute } from '~server/http/define-route'
+import { clientAddressKey } from '~server/http/rate-limit'
+import { getRouteRuntime } from '~server/http/runtime'
+
+export const POST = demoOnly(
+  givesJourney(
+    defineRoute(startDemoVisitorContract)(async ({ request, now, db }) => {
+      await refuseUntilTheDemoIsSetUp(db)
+      // A database that serves other people is not the demo's
+      await refuseStrangers(db)
+      const betterAuth = demoAuth()
+      // On a transaction of its own, which commits before the sign-in
+      // below can find the new user (see createVisitor)
+      const visitor = await createVisitor(getRouteRuntime().db, betterAuth, {
+        addressKey: clientAddressKey(request.headers),
+        now,
+      })
+      const { sessionCookie } = await signInWithPassword(
+        betterAuth,
+        { email: visitor.email, password: visitor.password },
+        request.headers
+      )
+      // Once the new session exists, as for a persona
+      await endSessionOf(betterAuth, request.headers)
+      return {
+        status: 201,
+        body: { name: visitor.name },
+        headers: { 'set-cookie': sessionCookie },
+      }
+    })
+  )
+)

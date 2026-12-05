@@ -1,4 +1,11 @@
 import type { Permission } from '../authz/permissions'
+import {
+  DEMO_JOURNEY_CODES,
+  isSameTour,
+  otherTourMessage,
+  type DemoStaffName,
+  type JourneyCheck,
+} from '../demo/journeys'
 
 /**
  * Whether a person may take an action on a record of the ops console,
@@ -21,6 +28,9 @@ import type { Permission } from '../authz/permissions'
  * share: the person holds the permission, the record is in a state the
  * action accepts, and the person is not the customer the record belongs
  * to. A gate adds rules of its own between them where it needs to.
+ *
+ * In demo mode a gate on a record a customer made asks one more rule,
+ * last: the caller's browser made the record (src/domain/demo/journeys.ts).
  */
 
 /** The answer for one action. */
@@ -152,5 +162,25 @@ export function needsAnotherPerson<Reason extends string>(
     passes: !isOwnRecord(input.actorId, input.ownerUserId),
     reason,
     message,
+  }
+}
+
+/** The reason of the journey rule, the same in every gate that asks it. */
+export type OtherTourReason = typeof DEMO_JOURNEY_CODES.other_tour
+
+/**
+ * The rule that, in demo mode, the caller's browser holds the journey
+ * the record was made in. It passes outside demo mode, where there is
+ * no check, and for a record with no journey. The sentence names the
+ * staff person whose role fits the action.
+ */
+export function needsSameTour(
+  journey: JourneyCheck | undefined,
+  staff: DemoStaffName
+): GateRule<OtherTourReason> {
+  return {
+    passes: isSameTour(journey),
+    reason: DEMO_JOURNEY_CODES.other_tour,
+    message: otherTourMessage(staff),
   }
 }

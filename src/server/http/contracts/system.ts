@@ -61,6 +61,10 @@ export const getVersionContract = defineContract({
         commit: z.string().nullable().meta({
           description: 'The git commit of the build, when the host reports it.',
         }),
+        demo: z.boolean().meta({
+          description:
+            'Whether this deployment is the public demo, with simulated money and market data and the demo people to sign in as.',
+        }),
       }),
     },
   },

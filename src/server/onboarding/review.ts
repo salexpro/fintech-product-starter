@@ -19,6 +19,11 @@ import { accessOf } from '~server/authz/roles'
 import { verifyCustomer } from '~server/customers/changes'
 import type { Executor, Tx } from '~server/db/client'
 import { customers, kycApplications } from '~server/db/schema'
+import {
+  journeyCheckOf,
+  otherTourProblem,
+  type JourneyCaller,
+} from '~server/demo/journeys'
 import { decodeCursor, encodeCursor } from '~server/http/cursor'
 import type { RouteAuditEntry } from '~server/http/define-route'
 import { assertFresh } from '~server/http/fresh'
@@ -200,6 +205,8 @@ export interface DecideInput {
   expectedVersion: number
   /** The member of staff who decides. */
   reviewerId: string
+  /** In demo mode, the journey of the reviewer's browser. */
+  journey?: JourneyCaller | null
   audit: (entry: RouteAuditEntry) => Promise<unknown>
   /**
    * Writes an audit row outside the transaction, for a refusal: the row
@@ -249,6 +256,8 @@ async function refusalOf(
         after: { reason: ONBOARDING_ERROR_CODES.own_application },
       })
       return notFound()
+    case 'DEMO_OTHER_TOUR':
+      return otherTourProblem(answer.message)
   }
 }
 
@@ -307,6 +316,10 @@ export async function decideApplication(
     permissions,
     actorId: input.reviewerId,
     applicantUserId: owner.userId,
+    journey: await journeyCheckOf(tx, input.journey, {
+      type: 'kyc_application',
+      id: application.id,
+    }),
   })[input.decision.decision]
   if (!answer.allowed) throw await refusalOf(answer, input, application.id)
 

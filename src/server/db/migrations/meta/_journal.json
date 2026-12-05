@@ -344,6 +344,20 @@
       "when": 1796321670094,
       "tag": "0048_ops_transfers_parked_at_milliseconds",
       "breakpoints": true
+    },
+    {
+      "idx": 49,
+      "version": "7",
+      "when": 1796323833951,
+      "tag": "0049_demo_meta",
+      "breakpoints": true
+    },
+    {
+      "idx": 50,
+      "version": "7",
+      "when": 1796428799883,
+      "tag": "0050_demo_journeys",
+      "breakpoints": true
     }
   ]
 }

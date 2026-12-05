@@ -6,6 +6,7 @@ import { useState, type ReactNode } from 'react'
 import { LiveRegion } from '@acme/ui'
 import { StepUpProvider } from '~components/auth/StepUpProvider'
 import { meQueryKey } from '~components/auth/use-me'
+import { DemoCapsProvider } from '~components/demo/demo-caps'
 import { createQueryClient } from '~lib/api/query-policy'
 import type { Me } from '~lib/api/types'
 
@@ -16,10 +17,16 @@ import type { Me } from '~lib/api/types'
  */
 export function AppProviders({
   me,
+  demoCodes = false,
+  demoCaps = false,
   children,
 }: {
   /** Read on the server for this request. */
   me: Me
+  /** The demo's authenticator in the step-up dialog (StepUpProvider). */
+  demoCodes?: boolean
+  /** The demo's caps in the money forms' hints (DemoCapsProvider). */
+  demoCaps?: boolean
   children: ReactNode
 }) {
   const [queryClient] = useState(() => {
@@ -31,7 +38,9 @@ export function AppProviders({
   return (
     <QueryClientProvider client={queryClient}>
       <LiveRegion>
-        <StepUpProvider>{children}</StepUpProvider>
+        <StepUpProvider demoCodes={demoCodes}>
+          <DemoCapsProvider on={demoCaps}>{children}</DemoCapsProvider>
+        </StepUpProvider>
       </LiveRegion>
     </QueryClientProvider>
   )

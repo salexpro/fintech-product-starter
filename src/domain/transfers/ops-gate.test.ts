@@ -265,6 +265,7 @@ describe('the reasons', () => {
       'TRANSFER_NOT_HANDED_OVER',
       'TRANSFER_RESOLVE_NOT_PERMITTED',
       'TRANSFER_OWN_CUSTOMER',
+      'DEMO_OTHER_TOUR',
     ])
     for (const reason of TRANSFER_GATE_REASONS) {
       expect(isReasonCode(reason), reason).toBe(true)

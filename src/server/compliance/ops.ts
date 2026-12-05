@@ -42,6 +42,11 @@ import type {
 } from '~server/http/contracts/holds'
 import { decodeCursor, encodeCursor } from '~server/http/cursor'
 import { assertFresh } from '~server/http/fresh'
+import {
+  journeyCheckOf,
+  otherTourProblem,
+  type JourneyCaller,
+} from '~server/demo/journeys'
 import { ApiProblem } from '~server/http/problem'
 import { timelineOf, toTimeline } from '~server/transitions'
 
@@ -67,6 +72,16 @@ export type HoldBody = z.input<typeof holdSchema>
 export interface HoldViewer {
   id: string
   permissions: readonly Permission[]
+  /** In demo mode, the journey of the caller's browser. */
+  journey?: JourneyCaller | null
+}
+
+/** In demo mode, the journey of the hold's subject and the caller's. */
+function holdJourney(db: Executor, hold: ScreeningHold, viewer: HoldViewer) {
+  return journeyCheckOf(db, viewer.journey, {
+    type: hold.subjectType,
+    id: hold.subjectId,
+  })
 }
 
 export const HOLD_PAGE_SIZE = 25
@@ -358,6 +373,7 @@ export async function holdView(
       permissions: viewer.permissions,
       actorId: viewer.id,
       customerUserId: customer.userId,
+      journey: await holdJourney(db, hold, viewer),
     }),
     auditTrail: await auditTrail(db, {
       targetType: 'screening_hold',
@@ -401,6 +417,8 @@ function refusalOf(answer: Exclude<HoldActionAnswer, { allowed: true }>) {
         code: API_ERROR_CODES.forbidden,
         detail: 'Your role does not allow this.',
       })
+    case 'DEMO_OTHER_TOUR':
+      return otherTourProblem(answer.message)
   }
 }
 
@@ -427,7 +445,8 @@ export interface DecideRequest {
  * 3. Ask the action gate, with the person's roles read again in this
  *    transaction: the permission was checked before it began, and a
  *    role taken away since is seen here. A decided hold is 409
- *    HOLD_DECIDED.
+ *    HOLD_DECIDED. In demo mode, a hold of another visitor's tour is
+ *    403 DEMO_OTHER_TOUR.
  * 4. Decide: the state, the transitions log, an audit row at high
  *    severity and the event for the flow, all in this transaction.
  *
@@ -449,12 +468,17 @@ export async function decideHoldRequest(
 
   assertFresh(hold.version, input.expectedVersion)
   const { permissions } = await accessOf(tx, input.viewer.id)
-  const viewer = { id: input.viewer.id, permissions }
+  const viewer = {
+    id: input.viewer.id,
+    permissions,
+    journey: input.viewer.journey,
+  }
   const answer = holdActionGate({
     hold,
     permissions,
     actorId: viewer.id,
     customerUserId: customer.userId,
+    journey: await holdJourney(tx, hold, viewer),
   })[input.action]
   if (!answer.allowed) throw refusalOf(answer)
 

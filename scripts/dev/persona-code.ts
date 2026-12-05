@@ -4,16 +4,17 @@
 //   pnpm persona:code jordan
 //
 // It works because the personas' secrets are public (see
-// src/server/db/seed.ts), which is also why it refuses to run in
-// production.
+// src/server/demo/credentials.ts), which is also why it refuses to run
+// in production.
 import '../load-env'
 
+import { PERSONAS } from '~domain/demo/personas'
 import {
   TOTP_PERIOD_SECONDS,
   totpCode,
   totpStep,
 } from '~server/auth/better-auth/totp'
-import { PERSONAS, personaTotpSecret } from '~server/db/seed'
+import { personaTotpSecret } from '~server/demo/credentials'
 import { serverEnv } from '~server/env'
 
 async function main() {

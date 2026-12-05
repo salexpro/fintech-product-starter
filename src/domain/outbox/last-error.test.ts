@@ -1,12 +1,31 @@
 import { describe, expect, it } from 'vitest'
 
-import { lastErrorInWords, MAX_LAST_ERROR_LENGTH } from './last-error'
+import {
+  lastErrorInWords,
+  MAX_LAST_ERROR_LENGTH,
+  WITHHELD_LAST_ERROR,
+} from './last-error'
 
 // The drain writes an event's last error as the chain of causes, root
 // first (describeError in src/server/outbox/drain.ts). These are the
 // shapes it writes.
 
 describe('lastErrorInWords', () => {
+  it("holds back the words of an error that is not a provider's when asked, as the demo asks", () => {
+    const text =
+      'error: password authentication failed for user "app_role" on host db.internal [28P01]'
+    expect(lastErrorInWords(text, { withhold: true })).toBe(WITHHELD_LAST_ERROR)
+    expect(lastErrorInWords(text)).toMatch(/^error: password authentication/)
+    // A provider's failure is a plain sentence either way
+    expect(
+      lastErrorInWords('ProviderError: down [ECONNREFUSED]', {
+        provider: 'rails',
+        withhold: true,
+      })
+    ).toBe('The call to the bank failed (connection refused).')
+    expect(lastErrorInWords(null, { withhold: true })).toBeNull()
+  })
+
   it('says a provider call failed, and never what the provider said', () => {
     const text = 'ProviderError: The mock bank is down'
     expect(lastErrorInWords(text)).toBe('The call to the provider failed.')

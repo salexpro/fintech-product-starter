@@ -2,6 +2,9 @@ import { HOLD_ERROR_CODES } from '~domain/compliance/holds'
 import { CONVERSION_ERROR_CODES } from '~domain/conversions/conversion'
 import { CONVERSION_OPS_ERROR_CODES } from '~domain/conversions/ops-gate'
 import { CUSTOMER_STATUS_ERROR_CODES } from '~domain/customers/status-change'
+import { DEMO_JOURNEY_CODES } from '~domain/demo/journeys'
+import { DEMO_LIMIT_CODES } from '~domain/demo/limits'
+import { DEMO_ERROR_CODES } from '~domain/demo/visitors'
 import { INELIGIBLE_REASONS } from '~domain/eligibility/capabilities'
 import { IDEMPOTENCY_ERROR_CODES } from '~domain/idempotency/outcome'
 import { MARKET_ERROR_CODES } from '~domain/market/quote'
@@ -60,6 +63,10 @@ export const API_ERROR_CODES = {
   auth_not_configured: 'AUTH_NOT_CONFIGURED',
   /** This deployment has no CRON_SECRET, so its scheduled routes are off. */
   cron_not_configured: 'CRON_NOT_CONFIGURED',
+  /** Demo mode is on, and the database is not marked as the demo's. */
+  demo_database_not_marked: 'DEMO_DATABASE_NOT_MARKED',
+  /** Another reset of the demo is running. Try again in a minute. */
+  demo_reset_running: 'DEMO_RESET_RUNNING',
   /** Something the request needs is down. Try again later. */
   service_unavailable: 'SERVICE_UNAVAILABLE',
   internal_error: 'INTERNAL_ERROR',
@@ -86,6 +93,10 @@ export const PROBLEM_CODES = [
   ...Object.values(ORDER_BROKER_ERROR_CODES),
   ...Object.values(CONVERSION_OPS_ERROR_CODES),
   ...Object.values(OUTBOX_OPS_ERROR_CODES),
+  // The public demo's limits, answered in demo mode only
+  ...Object.values(DEMO_LIMIT_CODES),
+  ...Object.values(DEMO_ERROR_CODES),
+  ...Object.values(DEMO_JOURNEY_CODES),
 ] as const
 export type ProblemCode = (typeof PROBLEM_CODES)[number]
 

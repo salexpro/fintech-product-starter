@@ -1,0 +1,89 @@
+name: Smoke
+
+# After a push to main, waits until production serves that commit, then
+# runs the smoke tests against it (test/e2e/smoke.spec.ts). They only
+# read: the landing page, /api/health, /api/version, sign-in,
+# robots.txt, and /demo, which answers on the demo and is 404 anywhere
+# else.
+#
+# The address is the repository variable SITE_URL, the one the tick
+# workflow calls, and the demo's own address when it is unset. A fork
+# has no deployment of this repo to check, so there the job is skipped.
+#
+# The wait reads the commit from /api/version, which the hosting
+# platform fills in at build time. It gives up after 15 minutes and
+# says so: a deployment that failed or never started.
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+# A newer push makes the check of an older one pointless
+concurrency:
+  group: smoke-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  SITE_URL: ${{ vars.SITE_URL || 'https://fintech-starter.salex.pro' }}
+
+jobs:
+  smoke:
+    name: Smoke tests against production
+    if: ${{ !github.event.repository.fork }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - name: Wait for the deployment of this commit
+        run: |
+          site="${SITE_URL%/}"
+          deadline=$((SECONDS + 15 * 60))
+          while true; do
+            served=$(curl --silent --show-error --max-time 10 \
+              "$site/api/version" | jq -r '.commit // empty' 2>/dev/null || true)
+            if [ "$served" = "$GITHUB_SHA" ]; then
+              echo "$site serves $GITHUB_SHA"
+              break
+            fi
+            if [ "$SECONDS" -ge "$deadline" ]; then
+              echo "::error::$site did not serve commit $GITHUB_SHA within 15 minutes (it serves ${served:-no commit}). Check the deployment, then run this workflow again."
+              exit 1
+            fi
+            sleep 20
+          done
+
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version-file: .nvmrc
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - name: Read the Playwright version
+        id: playwright
+        run: echo "version=$(pnpm exec playwright --version | cut -d ' ' -f 2)" >> "$GITHUB_OUTPUT"
+      - name: Cache the browser
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/.cache/ms-playwright
+          key: playwright-${{ runner.os }}-${{ steps.playwright.outputs.version }}
+      - name: Install the browser
+        run: pnpm exec playwright install --with-deps --only-shell chromium
+
+      - name: Run the smoke tests
+        env:
+          E2E_BASE_URL: ${{ env.SITE_URL }}
+        run: pnpm test:smoke
+
+      - name: Keep the report, traces and screenshots
+        if: failure()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: smoke-report
+          path: |
+            playwright-report/
+            test-results/
+          retention-days: 14

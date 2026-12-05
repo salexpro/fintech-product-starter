@@ -8,6 +8,7 @@ import {
 import { API_ERROR_CODES } from '~lib/api/problem'
 import type { AuthAdapter } from '~server/auth/adapter'
 import type { Executor } from '~server/db/client'
+import { otherTourProblem } from '~server/demo/journeys'
 import { ApiProblem } from '~server/http/problem'
 import { usersById } from '~server/ops/people'
 
@@ -50,6 +51,8 @@ export function outboxRefusal(answer: {
         code: API_ERROR_CODES.forbidden,
         detail: 'Your role does not allow this.',
       })
+    case 'DEMO_OTHER_TOUR':
+      return otherTourProblem(answer.message)
   }
 }
 

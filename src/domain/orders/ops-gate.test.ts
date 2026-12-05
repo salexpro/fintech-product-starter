@@ -249,6 +249,7 @@ describe('the reasons and the notes', () => {
       'ORDER_STILL_POLLED',
       'ORDER_RESOLVE_NOT_PERMITTED',
       'ORDER_OWN_CUSTOMER',
+      'DEMO_OTHER_TOUR',
     ])
     for (const reason of ORDER_GATE_REASONS) {
       expect(isReasonCode(reason), reason).toBe(true)

@@ -160,8 +160,19 @@ export function OTPInput({
               })}
             >
               {digits[index]}
-              {active && digits.length < length && (
-                <span className="h-1/2 w-px bg-fg motion-safe:animate-pulse" />
+              {/* The caret of the box the next digit goes into. It is
+                  hidden on blur, not removed: a node removed while the
+                  focus moves on makes a dialog's focus trap take the
+                  focus back to the dialog itself, and Tab from this
+                  field would never reach the buttons. */}
+              {index === activeIndex && digits.length < length && (
+                <span
+                  data-caret
+                  className={cn(
+                    'h-1/2 w-px bg-fg motion-safe:animate-pulse',
+                    !active && 'invisible'
+                  )}
+                />
               )}
             </span>
           )

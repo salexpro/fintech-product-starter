@@ -2,10 +2,12 @@ import { and, count, eq, inArray } from 'drizzle-orm'
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 
 import { ROLES } from '~domain/authz/roles'
+import { PERSONAS } from '~domain/demo/personas'
 import { customerAccountCode } from '~domain/ledger/accounts'
 import { provisionUser } from '~server/auth/better-auth/provision'
 import { rolesOf } from '~server/authz/roles'
 import { verifyCustomer } from '~server/customers/changes'
+import { PERSONA_PASSWORD, personaTotpSecret } from '~server/demo/credentials'
 import { capabilitiesOf } from '~server/eligibility/capabilities'
 import { watchedCounterparty } from '~server/providers/screening/mock'
 import {
@@ -29,14 +31,7 @@ import {
   userRoles,
   withdrawalDestinations,
 } from './schema'
-import {
-  PERSONA_ADDRESSES,
-  PERSONA_PASSWORD,
-  PERSONAS,
-  personaTotpSecret,
-  seedPersonaAddresses,
-  seedPersonas,
-} from './seed'
+import { PERSONA_ADDRESSES, seedPersonaAddresses, seedPersonas } from './seed'
 
 let t: TestDb
 let testAuth: TestAuth

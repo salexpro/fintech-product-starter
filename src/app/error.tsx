@@ -12,11 +12,16 @@ export default function Error({
   reset: () => void
 }) {
   return (
-    <main className="grid min-h-dvh place-items-center px-4">
+    <main className="grid min-h-frame place-items-center px-4">
       <EmptyState
         role="alert"
         icon={<CircleAlert className="text-danger-100" />}
-        title="Something went wrong"
+        title={
+          // All the page holds, so its title is the page's heading
+          <span role="heading" aria-level={1}>
+            Something went wrong
+          </span>
+        }
         description={
           error.digest
             ? `Try again in a moment. If it keeps happening, quote this reference: ${error.digest}`

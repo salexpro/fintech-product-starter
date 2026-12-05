@@ -189,9 +189,9 @@ The new failure cases, and what handles each:
 
 ## What TigerBeetle needs to run
 
-- **Linux in production.** TigerBeetle's site says it is
-  production-ready on Linux, and the release notes of 0.17.4 set the
-  minimum kernel to 5.11. Use the macOS and Windows builds for
+- **Linux in production.** TigerBeetle's site names Linux as the
+  platform to run it on in production, and the release notes of 0.17.4
+  set the minimum kernel to 5.11. Use the macOS and Windows builds for
   development.
 - **Six replicas.** That is the usual production cluster, each replica
   on its own machine and disk. The Start page runs a single replica,

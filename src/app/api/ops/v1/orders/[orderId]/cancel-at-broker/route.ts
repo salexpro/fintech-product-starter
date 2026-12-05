@@ -1,4 +1,5 @@
 import type { Tx } from '~server/db/client'
+import { journeyCallerOf } from '~server/demo/journeys'
 import { cancelOrderAtBrokerContract } from '~server/http/contracts'
 import { defineRoute } from '~server/http/define-route'
 import { cancelOrderAtBrokerRequest } from '~server/orders/ops-cancel'
@@ -11,6 +12,7 @@ export const POST = defineRoute(cancelOrderAtBrokerContract)(async ({
   now,
   params,
   permissions,
+  request,
   requestId,
   session,
 }) => {
@@ -19,7 +21,11 @@ export const POST = defineRoute(cancelOrderAtBrokerContract)(async ({
     orderId: params.orderId,
     expectedVersion: body.expectedVersion,
     note: body.note,
-    viewer: { id: session.user.id, permissions },
+    viewer: {
+      id: session.user.id,
+      permissions,
+      journey: journeyCallerOf(request),
+    },
     auth,
     now,
     requestId,
