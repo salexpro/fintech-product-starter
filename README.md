@@ -65,7 +65,8 @@ now. A real product asks your own authenticator app.
 
 On the [demo](https://fintech-starter.salex.pro/demo). Each step brings
 in what the next one spends, so the tour works whatever earlier
-visitors did as Jordan that day.
+visitors did as Jordan that day. Take every step in one browser: what
+you make there, only that browser can work as staff.
 
 1. Choose **Continue as Jordan**.
 2. **Deposit** `200.00` dollars from a linked account. It shows as

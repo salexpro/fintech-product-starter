@@ -161,6 +161,16 @@ known and not closed. To report a problem, see
   switch, any of them, can be turned on each hour, so nothing is held
   back more than ten minutes in any hour.
   [What makes a demo person cannot change](demo.md#what-makes-a-demo-person-cannot-change)
+- **A visitor works another visitor's tour as shared staff.** Every
+  visitor who picks Riley is the same Riley. In demo mode each browser
+  holds a journey, a random id in an httpOnly cookie only the server
+  sets. A transfer, order, conversion or identity application a
+  customer write makes keeps a hash of the journey of the browser that
+  made it, and a hold belongs to the journey of its transfer. An ops
+  action on such a record is open only from a browser that holds the
+  same journey: anyone else sees the record, and the screen and the API
+  refuse with `DEMO_OTHER_TOUR`.
+  [Each tour belongs to its browser](demo.md#each-tour-belongs-to-its-browser)
 - **A grant is reused or changed.** A trigger allows one change to a
   grant, its `consumed_at`, once. A single-use grant is spent in the
   transaction of the write it unlocks, so of several requests that race
@@ -451,10 +461,11 @@ Stated plainly, as they are today:
   writes, or the 500 new customers of a day. One IPv6 block counts as
   one address, and a holder of a large range has many. Each lasts only
   while someone keeps at it, and the nightly reset ends it.
-- **The staff people are shared.** One visitor as Riley can reject every
-  new hold, and one as Morgan can work every queue empty, until the
-  reset builds them again. Only staff of each visitor's own would stop
-  it.
+- **The world's records are open to every visitor.** A visitor's own
+  records can be worked only from their browser, but the ones the demo
+  world made carry no journey, by design. One visitor as Riley or
+  Morgan can decide or resolve all of them, until the reset builds them
+  again.
 - **The free plan can pause the demo.** A project on the hosting
   platform's free plan can be paused when it uses up its allowance for
   the month, by visitors or by a flood. The demo is then down until the

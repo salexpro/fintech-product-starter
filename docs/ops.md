@@ -114,7 +114,10 @@ fails after a click. Both read the same function.
 A gate is a list of rules, checked in order. The first that does not
 pass is the answer. The shared helpers cover the usual three: the
 person holds the permission, the record is in a state the action
-accepts, and the person is not the customer the record belongs to.
+accepts, and the person is not the customer the record belongs to. In
+demo mode a gate on a record a customer made asks one more, last: the
+caller's browser made it (`needsSameTour`, see
+[docs/demo.md](demo.md#each-tour-belongs-to-its-browser)).
 
 The examples below use an invented record, a voucher, which the
 product does not have, so they stay true whatever an area names its
@@ -364,11 +367,12 @@ it did before it had pages, and the screen asks for 25.
 
 **The gate** is `kycActionGate` in `src/domain/onboarding/ops-gate.ts`:
 
-| Code                            | When                                  | The API answers |
-| ------------------------------- | ------------------------------------- | --------------- |
-| `KYC_APPLICATION_NOT_IN_REVIEW` | The application does not wait for one | 409             |
-| `KYC_DECIDE_NOT_PERMITTED`      | The role cannot decide applications   | 403 `FORBIDDEN` |
-| `KYC_OWN_APPLICATION`           | The application is the person's own   | 404 `NOT_FOUND` |
+| Code                            | When                                         | The API answers |
+| ------------------------------- | -------------------------------------------- | --------------- |
+| `KYC_APPLICATION_NOT_IN_REVIEW` | The application does not wait for one        | 409             |
+| `KYC_DECIDE_NOT_PERMITTED`      | The role cannot decide applications          | 403 `FORBIDDEN` |
+| `KYC_OWN_APPLICATION`           | The application is the person's own          | 404 `NOT_FOUND` |
+| `DEMO_OTHER_TOUR`               | In demo mode, another visitor's tour made it | 403             |
 
 A decision locks the row first. An application of the person's own is
 then 404, as for an id that does not exist, before anything else is
@@ -455,6 +459,7 @@ answers for every state a parked transfer could go to, in this order:
 | `TRANSFER_EXIT_NOT_ALLOWED`      | 409    | The machine does not allow that way out from its state |
 | `TRANSFER_NOT_HANDED_OVER`       | 409    | Settling a payout the provider never received          |
 | `TRANSFER_RESOLVE_NOT_PERMITTED` | 403    | The role cannot resolve transfers (`FORBIDDEN`)        |
+| `DEMO_OTHER_TOUR`                | 403    | In demo mode, another visitor's tour made it           |
 
 A payout parked on its way to the provider (`submitting`) never reached
 it when the park says the provider cannot have it, or when it was
@@ -463,8 +468,9 @@ it over (`neverHandedOver`). Settling it would post a payout that never
 went out, so only Carry on and Mark failed are open.
 
 The gate also refuses a transfer of the caller's own customer account
-(`TRANSFER_OWN_CUSTOMER`), as a last rule. The route never gets that far
-with one: it answers 404 first, as for a transfer that does not exist.
+(`TRANSFER_OWN_CUSTOMER`), just before the demo's rule. The route never
+gets that far with one: it answers 404 first, as for a transfer that
+does not exist.
 
 `POST /api/ops/v1/transfers/{id}/resolve` locks the row, checks
 `expectedVersion`, asks the gate with the caller's roles read again, and
@@ -538,6 +544,7 @@ order's later events back, so an event appended now would never run.
 | `ORDER_STILL_POLLED`          | 409             | The sweeper still asks. The message says how long  |
 | `ORDER_RESOLVE_NOT_PERMITTED` | 403 `FORBIDDEN` | The role cannot end orders                         |
 | `ORDER_OWN_CUSTOMER`          | 404 first       | The order is about the person's own account        |
+| `DEMO_OTHER_TOUR`             | 403             | In demo mode, another visitor's tour made it       |
 
 An answer to the cancel that is not final can be what the broker said
 to an earlier cancel under the same key, so the request then asks the
@@ -589,6 +596,7 @@ the customer sees, is left alone.
 | `CONVERSION_STILL_POLLED`          | 409             | The sweeper still asks. The message says how long       |
 | `CONVERSION_RESOLVE_NOT_PERMITTED` | 403 `FORBIDDEN` | The role cannot act on conversions                      |
 | `CONVERSION_OWN_CUSTOMER`          | 404 first       | The conversion is about the person's own account        |
+| `DEMO_OTHER_TOUR`                  | 403             | In demo mode, another visitor's tour made it            |
 
 The outbox handles the events of a conversion one at a time, so a
 poll queued behind a dead event would never run, and one queued behind

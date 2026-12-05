@@ -194,7 +194,9 @@ two sessions, and one signing out leaves the other signed in.
 The demo signs in through an instance of Better Auth of its own, the
 same as the app's but with that endpoint, and without the plugin that
 copies cookies into Next.js's store. The route sends the new session's
-cookie and nothing else, and a refusal sends no cookie at all.
+cookie and the browser's journey
+([Each tour belongs to its browser](#each-tour-belongs-to-its-browser)),
+and a refusal sends no cookie at all.
 
 When signing in as a persona does not work, the refusal says why:
 
@@ -359,23 +361,28 @@ Every visitor who picks Jordan is the same Jordan. So:
   (see the guard rails below).
 - Each visitor still has a session of their own. The limits count per
   session, and so does a used step-up code.
+- Riley and Morgan are shared the same way, but a visitor's tour is
+  not. A hold, transfer, order, conversion or identity application a
+  visitor made can be worked as staff only from the browser that made
+  it ([Each tour belongs to its browser](#each-tour-belongs-to-its-browser)).
 
 ### Where it lives
 
-| File                                           | What it does                                            |
-| ---------------------------------------------- | ------------------------------------------------------- |
-| `src/app/(demo)/demo/page.tsx`                 | The page                                                |
-| `src/components/demo/`                         | Its buttons, the tour, the panel, the dialog's help     |
-| `src/app/api/demo/`                            | The four routes                                         |
-| `src/server/http/contracts/demo.ts`            | Their contracts                                         |
-| `src/server/demo/sign-in.ts`                   | Signing in through Better Auth's server API             |
-| `src/server/auth/better-auth/demo-sessions.ts` | The server-only endpoint that makes a persona's session |
-| `src/server/demo/authenticator.ts`             | The code of a persona's app                             |
-| `src/server/demo/visitor.ts`                   | A new customer, within the caps, and their password     |
-| `src/server/demo/step-up.ts`                   | A persona's used codes, per session                     |
-| `src/server/demo/route-guard.ts`               | 404 outside demo mode, and the same-site check          |
-| `src/domain/demo/visitors.ts`                  | The caps and the refusal codes                          |
-| `packages/ui/StepUpDialog`                     | The dialog, with `codeHelp` under its field             |
+| File                                           | What it does                                               |
+| ---------------------------------------------- | ---------------------------------------------------------- |
+| `src/app/(demo)/demo/page.tsx`                 | The page                                                   |
+| `src/components/demo/`                         | Its buttons, the tour, the panel, the dialog's help        |
+| `src/app/api/demo/`                            | The four routes                                            |
+| `src/server/http/contracts/demo.ts`            | Their contracts                                            |
+| `src/server/demo/sign-in.ts`                   | Signing in through Better Auth's server API                |
+| `src/server/auth/better-auth/demo-sessions.ts` | The server-only endpoint that makes a persona's session    |
+| `src/server/demo/authenticator.ts`             | The code of a persona's app                                |
+| `src/server/demo/visitor.ts`                   | A new customer, within the caps, and their password        |
+| `src/server/demo/step-up.ts`                   | A persona's used codes, per session                        |
+| `src/server/demo/journeys.ts`                  | The browser's journey: its cookie, and the records it made |
+| `src/server/demo/route-guard.ts`               | 404 outside demo mode, and the same-site check             |
+| `src/domain/demo/visitors.ts`                  | The caps and the refusal codes                             |
+| `packages/ui/StepUpDialog`                     | The dialog, with `codeHelp` under its field                |
 
 ## The demo world and its reset
 
@@ -733,6 +740,61 @@ a database error can name a host or a role. One thing a visitor does
 type is an ACUSD address, which every visitor acting as staff then
 sees. The demo is for made-up values: an address that belongs to
 someone does not belong in it.
+
+### Each tour belongs to its browser
+
+Every visitor who picks Riley is the same Riley. Without a rule, one
+visitor as Riley could reject the hold another visitor is about to
+release, and one as Morgan resolve another visitor's parked transfer.
+
+So each browser gets a journey: 32 random bytes in an httpOnly,
+SameSite=Lax cookie, `acme.demo_journey`, which `POST /api/demo/sign-in`
+and `POST /api/demo/visitors` set when they succeed. On HTTPS it is
+Secure, with the `__Secure-` prefix, as the session cookie is. On a
+local run over HTTP, as the end-to-end tests run, it is not, since a
+browser would drop a Secure cookie there. A browser keeps its journey
+when it switches person, and a new browser gets a new one. It lasts a
+week. Only the server sets it, and a value of another shape is not read
+(`src/server/demo/journeys.ts`).
+
+In demo mode `defineRoute` records the journey of the record a customer
+write makes, in the write's own transaction: a transfer, an order, a
+conversion or an identity application. The table, `demo_journeys`,
+keeps a SHA-256 hash of the journey, never the id, so what it holds is
+no use as a cookie. A hold has no row: it belongs to the journey of the
+transfer it holds.
+
+Every gate of an ops action on such a record asks one more rule, last
+(`needsSameTour` in `src/domain/ops/gate.ts`): the caller's browser
+holds the record's journey. Anyone else, from another browser or from
+one with no journey, still sees the record. Its button is disabled with
+the reason, and the server refuses with 403 `DEMO_OTHER_TOUR` and the
+same sentence, which names who fits the action: "This belongs to
+another visitor's tour; continue as Riley from the same browser that
+made it."
+
+| Action                                    | Who fits |
+| ----------------------------------------- | -------- |
+| Release or reject a hold                  | Riley    |
+| Approve or reject an identity application | Riley    |
+| Resolve a parked transfer                 | Morgan   |
+| End an order at the broker                | Morgan   |
+| Poll a conversion again                   | Morgan   |
+
+A record with no journey stays open to every visitor: the demo world's,
+and one made from a browser that holds none. Outside demo mode the
+cookie is never read or set, and the table is never written or read.
+The nightly reset empties the table with the rest.
+
+What it leaves open:
+
+- The world's records can still be worked by anyone, by design: they
+  are there for every visitor to try.
+- What a visitor does as Jordan, every visitor as Jordan sees and can
+  act on as Jordan, such as cancelling an open order.
+- Actions on no such record: requeueing a dead event, a switch, which
+  turns itself off within ten minutes, and adding a role to another
+  visitor's new customer as Morgan.
 
 ### Nothing a visitor types is kept as free text
 

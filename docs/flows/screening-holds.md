@@ -248,11 +248,12 @@ open and, if not, a code and a sentence. The server asks it before a
 decision, and the detail screen shows its answer, so a button is
 disabled with the same reason the server would give.
 
-| Code                        | When                                     | The API answers |
-| --------------------------- | ---------------------------------------- | --------------- |
-| `HOLD_DECIDED`              | The hold was released or rejected        | 409             |
-| `HOLD_DECIDE_NOT_PERMITTED` | The role cannot decide holds             | 403 `FORBIDDEN` |
-| `HOLD_OWN_CUSTOMER`         | The hold is about the person's own money | 403             |
+| Code                        | When                                                   | The API answers |
+| --------------------------- | ------------------------------------------------------ | --------------- |
+| `HOLD_DECIDED`              | The hold was released or rejected                      | 409             |
+| `HOLD_DECIDE_NOT_PERMITTED` | The role cannot decide holds                           | 403 `FORBIDDEN` |
+| `HOLD_OWN_CUSTOMER`         | The hold is about the person's own money               | 403             |
+| `DEMO_OTHER_TOUR`           | In demo mode, another visitor's tour made its transfer | 403             |
 
 ### A decision, step by step
 
