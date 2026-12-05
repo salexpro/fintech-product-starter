@@ -11,6 +11,7 @@ import { randomUUID } from 'node:crypto'
 import { otherTourMessage } from '~domain/demo/journeys'
 import { DEMO_BUDGET_COPY, DEMO_WRITE_BUDGET } from '~domain/demo/limits'
 import { SIGNED_OUT_LINE } from '~components/demo/landing'
+import { SESSION_COOKIE_NAMES } from '~lib/auth/session-cookie'
 import { totpCode, totpStep } from '~server/auth/better-auth/totp'
 import { PERSONA_PASSWORD } from '~server/demo/credentials'
 
@@ -24,21 +25,32 @@ import { cronSecret } from '../support/settings'
  * reset route (playwright.demo.config.ts). Nothing here signs in
  * through the form or reads the database: a visitor has neither.
  *
- * The demo counts writes per network address, and every request here
- * comes from this machine. Each test sends its own made-up address in
- * x-forwarded-for, as the platform's proxy would, so that the budget
- * one test spends is not another's. The addresses are from the range
- * kept for documentation, which no real network uses.
+ * The demo counts writes and sign-ins per network address, and every
+ * request here comes from this machine. Each visitor sends its own
+ * made-up address in x-forwarded-for, as the platform's proxy would, so
+ * that the budget one test spends is not another's. The addresses are
+ * IPv6, from the range kept for documentation, which no real network
+ * uses.
+ *
+ * An address is used once in a run. The counts outlive a test, and a
+ * reset keeps them, so a retry that came back to an address an earlier
+ * test used could find its sign-ins spent. A retry runs in a new worker
+ * and the counter below starts again there, so the worker's index is
+ * part of the address. Both go in the first 64 bits, which is what the
+ * limits count an IPv6 address by.
  */
 
-let lastAddress = 0
+let lastVisitor = 0
 const opened: BrowserContext[] = []
 
 /** A browser window with an address of its own. */
 async function visitor(browser: Browser): Promise<BrowserContext> {
-  lastAddress += 1
+  lastVisitor += 1
+  const worker = test.info().workerIndex.toString(16)
   const context = await browser.newContext({
-    extraHTTPHeaders: { 'x-forwarded-for': `198.51.100.${lastAddress}` },
+    extraHTTPHeaders: {
+      'x-forwarded-for': `2001:db8:${worker}:${lastVisitor.toString(16)}::1`,
+    },
   })
   opened.push(context)
   return context
@@ -261,8 +273,15 @@ test.describe('the demo', () => {
     browser,
     request,
   }) => {
-    const page = await (await visitor(browser)).newPage()
-    await continueAs(page, 'Jordan')
+    const context = await visitor(browser)
+    const signedIn = await context.newPage()
+    await continueAs(signedIn, 'Jordan')
+    // No page of the app stays open through the reset. An open page
+    // asks the server again by itself, as the demo authenticator panel
+    // does every 30 seconds. After the reset that request finds no
+    // session, and the auth provider clears the cookie, so the visit
+    // below would meet the proxy and not the layout.
+    await signedIn.close()
 
     const reset = await request.post('/api/cron/demo-reset?force=true', {
       headers: { authorization: `Bearer ${cronSecret}` },
@@ -270,9 +289,16 @@ test.describe('the demo', () => {
     expect(reset.status(), await reset.text()).toBe(200)
     expect(((await reset.json()) as { status: string }).status).toBe('reset')
 
-    // The session the visitor held is gone with the old world. The
-    // area's layout sends them to /demo, with its own start as where
-    // they were going.
+    // The session the visitor held is gone with the old world, and the
+    // browser still holds its cookie. The area's layout sends them to
+    // /demo, with its own start as where they were going.
+    const cookies = await context.cookies()
+    expect(
+      cookies.some(({ name }) =>
+        (SESSION_COOKIE_NAMES as readonly string[]).includes(name)
+      )
+    ).toBe(true)
+    const page = await context.newPage()
     await page.goto('/app/transfers')
     await expect(page).toHaveURL(/\/demo\?next=%2Fapp$/)
     await expect(page.getByText(SIGNED_OUT_LINE)).toBeVisible()
