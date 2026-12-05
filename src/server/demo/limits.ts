@@ -133,7 +133,9 @@ export const DEMO_PERSON_GUARDED = [
  * The ops actions whose gate asks, in demo mode, that the caller's
  * browser holds the journey the record was made in (needsSameTour in
  * src/domain/ops/gate.ts), and so can answer 403 DEMO_OTHER_TOUR. The
- * requeue of a dead event asks it of the event's record.
+ * requeue of a dead event asks it of the event's record. A test reads
+ * the same set from the code and fails when this list differs
+ * (journey-gated.test.ts).
  */
 export const DEMO_JOURNEY_GATED = [
   'releaseHold',

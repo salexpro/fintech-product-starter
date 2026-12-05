@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest'
 
 import { PROBLEM_CODES } from '~lib/api/problem'
+import { scanJourneyGates } from '~test/support/journey-gates'
 
 import { problemsOf } from '../contract'
 import { contracts } from './index'
@@ -64,16 +65,9 @@ describe('the contracts of the app', () => {
 
 describe("the refusal of another visitor's tour", () => {
   // The ops actions whose gate asks, in demo mode, that the caller's
-  // browser holds the record's journey (needsSameTour)
-  const GATED = [
-    'releaseHold',
-    'rejectHold',
-    'decideKycApplication',
-    'resolveTransfer',
-    'cancelOrderAtBroker',
-    'pollConversionAgain',
-    'requeueOutboxEvent',
-  ]
+  // browser holds the record's journey (needsSameTour), read from the
+  // code
+  const GATED = scanJourneyGates().operations
 
   it('is listed, as demo mode only, on each action that answers with it, and on no other route', () => {
     const listing = contracts.filter((contract) =>
