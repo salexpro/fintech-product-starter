@@ -31,6 +31,7 @@ import {
   authUser,
   conversions,
   customers,
+  demoJourneys,
   demoMetaTable,
   idempotencyRecords,
   kycApplications,
@@ -444,7 +445,7 @@ describe('resetDemo', () => {
     )
   }, 120_000)
 
-  it('empties sessions, visitors and everything they did, and keeps the counters of callers', async () => {
+  it('empties sessions, visitors, everything they did and its journeys, and keeps the counters of callers', async () => {
     // A visitor, signed in, with a grant and a stored answer, with an
     // id of the shape the demo gives its visitors
     const visitorId = 'visitor_0000000000004821'
@@ -480,6 +481,12 @@ describe('resetDemo', () => {
       requestHash: 'a'.repeat(64),
       expiresAt: later(1),
     })
+    // The journey of a transfer a visitor's browser made
+    await t.db.insert(demoJourneys).values({
+      recordType: 'transfer',
+      recordId: crypto.randomUUID(),
+      journey: 'j'.repeat(43),
+    })
     await t.db.insert(rateLimitBuckets).values({
       key: 'createDeposit:ip:203.0.113.7',
       windowStart: now,
@@ -495,6 +502,7 @@ describe('resetDemo', () => {
     expect(await t.db.select().from(authSession)).toEqual([])
     expect(await t.db.select().from(stepUpGrants)).toEqual([])
     expect(await t.db.select().from(idempotencyRecords)).toEqual([])
+    expect(await t.db.select().from(demoJourneys)).toEqual([])
     expect(
       await t.db.select().from(userRoles).where(eq(userRoles.userId, visitorId))
     ).toEqual([])
@@ -974,6 +982,7 @@ describe('the tables a reset empties', () => {
         'auth_user',
         'auth_session',
         'audit_log',
+        'demo_journeys',
         'ledger_entries',
         'mock_provider_records',
         'outbox_events',
