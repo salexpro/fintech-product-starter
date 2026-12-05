@@ -1,4 +1,5 @@
 import type { Tx } from '~server/db/client'
+import { journeyCallerOf } from '~server/demo/journeys'
 import { decideKycApplicationContract } from '~server/http/contracts'
 import { defineRoute } from '~server/http/define-route'
 import { decideApplication } from '~server/onboarding/review'
@@ -9,6 +10,7 @@ export const POST = defineRoute(decideKycApplicationContract)(async ({
   session,
   params,
   permissions,
+  request,
   body,
   db,
   audit,
@@ -26,6 +28,7 @@ export const POST = defineRoute(decideKycApplicationContract)(async ({
         : { decision: 'reject', reason: body.reason },
     expectedVersion: body.expectedVersion,
     reviewerId: session.user.id,
+    journey: journeyCallerOf(request),
     audit,
     auditNow,
     requestId,
@@ -38,7 +41,11 @@ export const POST = defineRoute(decideKycApplicationContract)(async ({
     body: await staffApplicationDetail(tx, {
       found: decided,
       auth,
-      viewer: { id: session.user.id, permissions },
+      viewer: {
+        id: session.user.id,
+        permissions,
+        journey: journeyCallerOf(request),
+      },
     }),
   }
 })

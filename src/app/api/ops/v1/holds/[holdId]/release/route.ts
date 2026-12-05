@@ -1,5 +1,6 @@
 import { decideHoldRequest } from '~server/compliance/ops'
 import type { Tx } from '~server/db/client'
+import { journeyCallerOf } from '~server/demo/journeys'
 import { releaseHoldContract } from '~server/http/contracts'
 import { defineRoute } from '~server/http/define-route'
 import { kickBackgroundWork } from '~server/work/kick'
@@ -11,6 +12,7 @@ export const POST = defineRoute(releaseHoldContract)(async ({
   now,
   params,
   permissions,
+  request,
   requestId,
   session,
 }) => {
@@ -20,7 +22,11 @@ export const POST = defineRoute(releaseHoldContract)(async ({
     action: 'release',
     expectedVersion: body.expectedVersion,
     note: null,
-    viewer: { id: session.user.id, permissions },
+    viewer: {
+      id: session.user.id,
+      permissions,
+      journey: journeyCallerOf(request),
+    },
     auth,
     now,
     requestId,

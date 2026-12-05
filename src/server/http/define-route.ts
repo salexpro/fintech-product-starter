@@ -34,6 +34,7 @@ import {
   demoBodyRefusal,
   spendDemoWriteBudget,
 } from '~server/demo/limits'
+import { journeyRecordOf, recordJourney } from '~server/demo/journeys'
 import { demoMode } from '~server/demo/mode'
 import { demoPersonRefusal } from '~server/demo/persona-guard'
 import {
@@ -78,7 +79,9 @@ import { getRouteRuntime } from './runtime'
  *   5. step-up       a server-side grant for the scope, spent in the
  *                    transaction of the write
  *   6. the run       the idempotency record, the handler's writes and
- *                    its audit rows commit together or not at all
+ *                    its audit rows commit together or not at all. In
+ *                    demo mode, so does the journey of the record a
+ *                    customer write made (src/server/demo/journeys.ts)
  *
  * Replay comes before step-up on purpose. A retry of a request that
  * already succeeded gets its stored answer, even though the grant that
@@ -631,6 +634,12 @@ function buildRoute<Contract extends RouteContract>(
         throw new Error(
           `${contract.operationId} has to return the ${contract.resource} it made`
         )
+      }
+      // In the demo, what a customer write made belongs to the tour of
+      // the browser that made it (src/server/demo/journeys.ts)
+      const journeyRecord = resource ? journeyRecordOf(resource) : null
+      if (demo && !opsRoute && tx && journeyRecord) {
+        await recordJourney(tx, request, journeyRecord)
       }
       return { ...result, body, resource }
     }

@@ -1,9 +1,15 @@
 import type { Permission } from '../authz/permissions'
 import {
+  DEMO_JOURNEY_CODES,
+  otherTourMessage,
+  type JourneyCheck,
+} from '../demo/journeys'
+import {
   firstRefusal,
   gateOf,
   needsAnotherPerson,
   needsPermission,
+  needsSameTour,
   needsState,
   type Gate,
   type GateAnswer,
@@ -43,6 +49,8 @@ export const KYC_GATE_REASONS = [
   'KYC_DECIDE_NOT_PERMITTED',
   /** The application is the person's own. */
   ONBOARDING_ERROR_CODES.own_application,
+  /** In demo mode: it was made in another visitor's tour. */
+  DEMO_JOURNEY_CODES.other_tour,
 ] as const
 export type KycGateReason = (typeof KYC_GATE_REASONS)[number]
 
@@ -59,6 +67,11 @@ export interface KycGateInput {
   actorId: string
   /** The user id of the customer who applied. */
   applicantUserId: string
+  /**
+   * In demo mode only: the journey the application was made in, and the
+   * caller's (src/domain/demo/journeys.ts).
+   */
+  journey?: JourneyCheck
 }
 
 /** Why an application that is not in review cannot be decided. */
@@ -86,6 +99,8 @@ export function kycGateMessage(
       return 'Your role can look at identity reviews but cannot decide them.'
     case 'KYC_OWN_APPLICATION':
       return 'This application is your own. Someone else in ops has to decide it.'
+    case 'DEMO_OTHER_TOUR':
+      return otherTourMessage('Riley')
   }
 }
 
@@ -100,6 +115,8 @@ export function kycGateMessage(
  * 2. The person holds the permission to decide applications.
  * 3. The person is not the customer who applied. Staff can be customers
  *    too, and nobody decides their own identity check.
+ * 4. In demo mode, the person's browser made the application, or the
+ *    demo world did.
  *
  * Approve and reject answer the same today. They are asked one by one,
  * so that a rule for one of them only has a place to go.
@@ -125,6 +142,7 @@ export function kycActionGate(input: KycGateInput): KycActionGate {
         'KYC_OWN_APPLICATION',
         message('KYC_OWN_APPLICATION')
       ),
+      needsSameTour(input.journey, 'Riley'),
     ])
   )
 }

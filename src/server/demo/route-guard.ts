@@ -10,6 +10,7 @@ import {
 } from '~server/http/define-route'
 import { problemResponse } from '~server/http/problem'
 
+import { journeyCookie, journeyIdOf, newJourneyId } from './journeys'
 import { demoMode } from './mode'
 
 /**
@@ -64,6 +65,34 @@ export function demoOnly<Contract extends RouteContract>(
  * what defineRoute answers with, so a 404 from here reads like any
  * other.
  */
+/**
+ * For the demo page's routes that sign a browser in or start a new
+ * customer: once the route has answered with a success, the browser
+ * gets a journey of its own (src/server/demo/journeys.ts). A browser that
+ * holds one keeps it, so switching person stays in the same tour. A
+ * refusal sets nothing. Asked in demo mode only, inside demoOnly.
+ */
+export function givesJourney<Contract extends RouteContract>(
+  route: DefinedRoute<Contract>
+): DefinedRoute<Contract> {
+  const contract = route[ROUTE_CONTRACT]
+  const given = async (request: Request, context: RouteContext) => {
+    const response = await route(request, context)
+    if (!demoMode() || !response.ok) return response
+    const headers = new Headers(response.headers)
+    headers.append(
+      'set-cookie',
+      journeyCookie(journeyIdOf(request) ?? newJourneyId())
+    )
+    return new Response(response.body, {
+      status: response.status,
+      statusText: response.statusText,
+      headers,
+    })
+  }
+  return Object.assign(given, { [ROUTE_CONTRACT]: contract } as const)
+}
+
 function callerRequestId(request: Request): string {
   const given = request.headers.get('x-request-id')
   return given && /^[A-Za-z0-9_.-]{8,64}$/.test(given)

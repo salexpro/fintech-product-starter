@@ -5,6 +5,7 @@ import type { z } from 'zod'
 
 import type { Permission } from '~domain/authz/permissions'
 import { lastErrorInWords } from '~domain/outbox/last-error'
+import { journeyCheckOf, type JourneyCaller } from '~server/demo/journeys'
 import { demoMode } from '~server/demo/mode'
 import type { ProviderKind } from '~domain/providers/kinds'
 import { holdOpsCopy } from '~domain/compliance/hold-copy'
@@ -75,6 +76,8 @@ export type OpsTransferBody = z.input<typeof opsTransferSchema>
 export interface OpsTransferViewer {
   id: string
   permissions: readonly Permission[]
+  /** In demo mode, the journey of the caller's browser. */
+  journey?: JourneyCaller | null
 }
 
 export const OPS_TRANSFER_PAGE_SIZE = 25
@@ -610,6 +613,10 @@ export async function opsTransferView(
       permissions: viewer.permissions,
       actorId: viewer.id,
       customerUserId: customer.userId,
+      journey: await journeyCheckOf(tx, viewer.journey, {
+        type: 'transfer',
+        id: transfer.id,
+      }),
     }),
   }
 }

@@ -38,6 +38,7 @@ import {
   userRoles,
 } from '~server/db/schema'
 import { PERSONA_PASSWORD, personaTotpSecret } from '~server/demo/credentials'
+import { journeyCookieName } from '~server/demo/journeys'
 import { markDemoDatabase } from '~server/demo/meta'
 import { createDemoBetterAuth, setDemoAuth } from '~server/demo/sign-in'
 import { visitorCapKeys, visitorPassword } from '~server/demo/visitor'
@@ -219,6 +220,15 @@ const problemOf = async (response: Response) =>
 
 /** The session cookie a response sets, as a Cookie request header. */
 const cookieOf = (response: Response) => cookiesOf(response)
+
+/** The journey id a response gives the browser, or null when it gives none. */
+function journeyOf(response: Response): string | null {
+  const name = `${journeyCookieName()}=`
+  const cookie = response.headers
+    .getSetCookie()
+    .find((value) => value.startsWith(name))
+  return cookie ? cookie.slice(name.length).split(';')[0] : null
+}
 
 /** Every value that must never reach a browser. */
 const SECRETS = [
@@ -424,6 +434,61 @@ describe('signing in as a persona', () => {
     expect(
       (await testAuth.adapter.getSession(new Headers({ cookie })))?.user.id
     ).toBe(byKey('riley').id)
+  })
+
+  it('gives the browser a journey of its own, only the server can read, beside the session', async () => {
+    const response = await signIn('riley')
+    expect(response.status).toBe(200)
+    const journey = response.headers
+      .getSetCookie()
+      .find((value) => value.startsWith(`${journeyCookieName()}=`))
+    // Over plain HTTP, as the tests run, it is not Secure, as the
+    // session is not: a browser would drop a Secure cookie there
+    expect(journey).toMatch(
+      /^acme\.demo_journey=[A-Za-z0-9_-]{43}; Path=\/; Max-Age=\d+; HttpOnly; SameSite=Lax$/
+    )
+    expect(
+      (
+        await testAuth.adapter.getSession(
+          new Headers({ cookie: cookieOf(response) })
+        )
+      )?.user.id
+    ).toBe(byKey('riley').id)
+  })
+
+  it('keeps the journey when the browser switches person, and gives a new browser a new one', async () => {
+    const first = await signIn('jordan')
+    const journey = journeyOf(first)
+    expect(journey).not.toBeNull()
+
+    const second = await signIn('riley', { cookie: cookieOf(first) })
+    expect(second.status).toBe(200)
+    expect(journeyOf(second)).toBe(journey)
+
+    const elsewhere = await signIn('riley')
+    expect(journeyOf(elsewhere)).not.toBeNull()
+    expect(journeyOf(elsewhere)).not.toBe(journey)
+  })
+
+  it('gives a new journey for a value the server never set', async () => {
+    const response = await signIn('riley', {
+      cookie: `${journeyCookieName()}=chosen-by-the-visitor`,
+    })
+    expect(response.status).toBe(200)
+    expect(journeyOf(response)).toMatch(/^[A-Za-z0-9_-]{43}$/)
+  })
+
+  it('gives no journey when it refuses', async () => {
+    const response = await signIn('mallory')
+    expect(response.status).toBe(422)
+    expect(journeyOf(response)).toBeNull()
+  })
+
+  it('gives no journey outside demo mode', async () => {
+    demo.on = false
+    const response = await signIn('riley')
+    expect(response.status).toBe(404)
+    expect(response.headers.getSetCookie()).toEqual([])
   })
 
   it('refuses a name that is not a persona', async () => {
@@ -994,6 +1059,22 @@ describe('starting as a new customer', () => {
       }
     )
     expect(saved.status).toBe(200)
+  })
+
+  it('gives the browser a journey, or keeps the one it holds', async () => {
+    const response = await start()
+    expect(response.status).toBe(201)
+    const journey = journeyOf(response)
+    expect(journey).toMatch(/^[A-Za-z0-9_-]{43}$/)
+
+    const persona = await signIn('riley', { cookie: cookieOf(response) })
+    expect(journeyOf(persona)).toBe(journey)
+
+    const again = await start({
+      cookie: cookiesOf(persona, cookieOf(response)),
+    })
+    expect(again.status).toBe(201)
+    expect(journeyOf(again)).toBe(journey)
   })
 
   it('replaces the session the visitor had', async () => {

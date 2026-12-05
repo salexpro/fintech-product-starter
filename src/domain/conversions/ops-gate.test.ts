@@ -254,6 +254,7 @@ describe('the reasons and the notes', () => {
       'CONVERSION_STILL_POLLED',
       'CONVERSION_RESOLVE_NOT_PERMITTED',
       'CONVERSION_OWN_CUSTOMER',
+      'DEMO_OTHER_TOUR',
     ])
     for (const reason of CONVERSION_GATE_REASONS) {
       expect(isReasonCode(reason), reason).toBe(true)

@@ -129,6 +129,7 @@ describe('the reasons', () => {
       'KYC_APPLICATION_NOT_IN_REVIEW',
       'KYC_DECIDE_NOT_PERMITTED',
       'KYC_OWN_APPLICATION',
+      'DEMO_OTHER_TOUR',
     ])
     for (const reason of KYC_GATE_REASONS) {
       expect(isReasonCode(reason), reason).toBe(true)

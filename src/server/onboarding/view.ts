@@ -19,6 +19,7 @@ import type { AuthAdapter, AuthUser } from '~server/auth/adapter'
 import type { Customer } from '~server/customers/customers'
 import type { Db, Executor } from '~server/db/client'
 import { readSnapshot } from '~server/db/snapshot'
+import { journeyCheckOf, type JourneyCaller } from '~server/demo/journeys'
 import { auditTrail, type AuditTrail } from '~server/ops/audit-trail'
 import { usersById } from '~server/ops/people'
 import {
@@ -213,6 +214,8 @@ export interface StaffApplicationDetail {
 export interface StaffViewer {
   id: string
   permissions: readonly Permission[]
+  /** In demo mode, the journey of the caller's browser. */
+  journey?: JourneyCaller | null
 }
 
 export function staffApplicationView(
@@ -309,6 +312,10 @@ export async function staffApplicationDetail(
       permissions: viewer.permissions,
       actorId: viewer.id,
       applicantUserId: found.userId,
+      journey: await journeyCheckOf(db, viewer.journey, {
+        type: 'kyc_application',
+        id: found.application.id,
+      }),
     }),
     auditTrail: await auditTrail(db, {
       targetType: 'kyc_application',

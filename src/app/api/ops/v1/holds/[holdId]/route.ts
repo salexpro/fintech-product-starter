@@ -1,6 +1,7 @@
 import { findHoldFor, holdOr404, holdView } from '~server/compliance/ops'
 import type { Db } from '~server/db/client'
 import { readSnapshot } from '~server/db/snapshot'
+import { journeyCallerOf } from '~server/demo/journeys'
 import { getHoldContract } from '~server/http/contracts'
 import { defineRoute } from '~server/http/define-route'
 
@@ -9,6 +10,7 @@ export const GET = defineRoute(getHoldContract)(async ({
   db,
   params,
   permissions,
+  request,
   session,
 }) => {
   // The hold, its customer and its moves at one moment, so the card
@@ -22,7 +24,11 @@ export const GET = defineRoute(getHoldContract)(async ({
     return holdView(tx, {
       hold,
       auth,
-      viewer: { id: session.user.id, permissions },
+      viewer: {
+        id: session.user.id,
+        permissions,
+        journey: journeyCallerOf(request),
+      },
     })
   })
   return { status: 200, body }

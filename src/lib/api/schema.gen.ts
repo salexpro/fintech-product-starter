@@ -1563,6 +1563,7 @@ export interface components {
         | 'DEMO_PERSONA_UNAVAILABLE'
         | 'DEMO_AUTHENTICATOR_SETUP_UNAVAILABLE'
         | 'DEMO_AUTHENTICATOR_SETUP_LIMIT'
+        | 'DEMO_OTHER_TOUR'
       /** @description What went wrong, for a person to read. */
       detail?: string
       requestId?: string
@@ -2124,13 +2125,14 @@ export interface components {
           /** @constant */
           allowed: false
           /**
-           * @description Why not, as a stable code: KYC_APPLICATION_NOT_IN_REVIEW, KYC_DECIDE_NOT_PERMITTED or KYC_OWN_APPLICATION.
+           * @description Why not, as a stable code: KYC_APPLICATION_NOT_IN_REVIEW, KYC_DECIDE_NOT_PERMITTED, KYC_OWN_APPLICATION or DEMO_OTHER_TOUR.
            * @enum {string}
            */
           reason:
             | 'KYC_APPLICATION_NOT_IN_REVIEW'
             | 'KYC_DECIDE_NOT_PERMITTED'
             | 'KYC_OWN_APPLICATION'
+            | 'DEMO_OTHER_TOUR'
           /** @description The same, in a sentence. */
           message: string
         }
@@ -2318,11 +2320,14 @@ export interface components {
           /** @constant */
           allowed: false
           /**
-           * @description Why not, as a stable code: HOLD_DECIDED, HOLD_DECIDE_NOT_PERMITTED or HOLD_OWN_CUSTOMER.
+           * @description Why not, as a stable code: HOLD_DECIDED, HOLD_DECIDE_NOT_PERMITTED, HOLD_OWN_CUSTOMER or DEMO_OTHER_TOUR.
            * @enum {string}
            */
           reason:
-            'HOLD_DECIDED' | 'HOLD_DECIDE_NOT_PERMITTED' | 'HOLD_OWN_CUSTOMER'
+            | 'HOLD_DECIDED'
+            | 'HOLD_DECIDE_NOT_PERMITTED'
+            | 'HOLD_OWN_CUSTOMER'
+            | 'DEMO_OTHER_TOUR'
           /** @description The same, in a sentence. */
           message: string
         }
@@ -2541,7 +2546,7 @@ export interface components {
           /** @constant */
           allowed: false
           /**
-           * @description Why not, as a stable code: TRANSFER_NOT_PARKED, TRANSFER_EXIT_NOT_ALLOWED, TRANSFER_NOT_HANDED_OVER, TRANSFER_RESOLVE_NOT_PERMITTED or TRANSFER_OWN_CUSTOMER.
+           * @description Why not, as a stable code: TRANSFER_NOT_PARKED, TRANSFER_EXIT_NOT_ALLOWED, TRANSFER_NOT_HANDED_OVER, TRANSFER_RESOLVE_NOT_PERMITTED, TRANSFER_OWN_CUSTOMER or DEMO_OTHER_TOUR.
            * @enum {string}
            */
           reason:
@@ -2550,6 +2555,7 @@ export interface components {
             | 'TRANSFER_NOT_HANDED_OVER'
             | 'TRANSFER_RESOLVE_NOT_PERMITTED'
             | 'TRANSFER_OWN_CUSTOMER'
+            | 'DEMO_OTHER_TOUR'
           /** @description The same, in a sentence. */
           message: string
         }
@@ -2685,7 +2691,7 @@ export interface components {
           /** @constant */
           allowed: false
           /**
-           * @description Why not, as a stable code: ORDER_NOT_OPEN, ORDER_NOT_AT_BROKER, ORDER_STILL_POLLED, ORDER_RESOLVE_NOT_PERMITTED or ORDER_OWN_CUSTOMER.
+           * @description Why not, as a stable code: ORDER_NOT_OPEN, ORDER_NOT_AT_BROKER, ORDER_STILL_POLLED, ORDER_RESOLVE_NOT_PERMITTED, ORDER_OWN_CUSTOMER or DEMO_OTHER_TOUR.
            * @enum {string}
            */
           reason:
@@ -2694,6 +2700,7 @@ export interface components {
             | 'ORDER_STILL_POLLED'
             | 'ORDER_RESOLVE_NOT_PERMITTED'
             | 'ORDER_OWN_CUSTOMER'
+            | 'DEMO_OTHER_TOUR'
           /** @description The same, in a sentence. */
           message: string
         }
@@ -2780,7 +2787,7 @@ export interface components {
           /** @constant */
           allowed: false
           /**
-           * @description Why not, as a stable code: CONVERSION_NOT_SUBMITTED, CONVERSION_HELD_BACK, CONVERSION_CHECK_RUNNING, CONVERSION_STILL_POLLED, CONVERSION_RESOLVE_NOT_PERMITTED or CONVERSION_OWN_CUSTOMER.
+           * @description Why not, as a stable code: CONVERSION_NOT_SUBMITTED, CONVERSION_HELD_BACK, CONVERSION_CHECK_RUNNING, CONVERSION_STILL_POLLED, CONVERSION_RESOLVE_NOT_PERMITTED, CONVERSION_OWN_CUSTOMER or DEMO_OTHER_TOUR.
            * @enum {string}
            */
           reason:
@@ -2790,6 +2797,7 @@ export interface components {
             | 'CONVERSION_STILL_POLLED'
             | 'CONVERSION_RESOLVE_NOT_PERMITTED'
             | 'CONVERSION_OWN_CUSTOMER'
+            | 'DEMO_OTHER_TOUR'
           /** @description The same, in a sentence. */
           message: string
         }

@@ -1,4 +1,5 @@
 import type { Tx } from '~server/db/client'
+import { journeyCallerOf } from '~server/demo/journeys'
 import { resolveTransferContract } from '~server/http/contracts'
 import { defineRoute } from '~server/http/define-route'
 import { resolveTransferRequest } from '~server/transfers/ops-resolve'
@@ -11,6 +12,7 @@ export const POST = defineRoute(resolveTransferContract)(async ({
   now,
   params,
   permissions,
+  request,
   requestId,
   session,
 }) => {
@@ -20,7 +22,11 @@ export const POST = defineRoute(resolveTransferContract)(async ({
     to: body.to,
     note: body.note,
     expectedVersion: body.expectedVersion,
-    viewer: { id: session.user.id, permissions },
+    viewer: {
+      id: session.user.id,
+      permissions,
+      journey: journeyCallerOf(request),
+    },
     auth,
     now,
     requestId,

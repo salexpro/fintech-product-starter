@@ -1,6 +1,7 @@
 import { API_ERROR_CODES } from '~lib/api/problem'
 import type { Db } from '~server/db/client'
 import { readSnapshot } from '~server/db/snapshot'
+import { journeyCallerOf } from '~server/demo/journeys'
 import { getKycApplicationContract } from '~server/http/contracts'
 import { defineRoute } from '~server/http/define-route'
 import { ApiProblem } from '~server/http/problem'
@@ -11,6 +12,7 @@ export const GET = defineRoute(getKycApplicationContract)(async ({
   auth,
   params,
   permissions,
+  request,
   db,
   session,
 }) => {
@@ -34,7 +36,11 @@ export const GET = defineRoute(getKycApplicationContract)(async ({
     return staffApplicationDetail(tx, {
       found,
       auth,
-      viewer: { id: session.user.id, permissions },
+      viewer: {
+        id: session.user.id,
+        permissions,
+        journey: journeyCallerOf(request),
+      },
     })
   })
   return { status: 200, body }

@@ -14,6 +14,7 @@ import type { AuthAdapter } from '~server/auth/adapter'
 import { accessOf } from '~server/authz/roles'
 import type { Tx } from '~server/db/client'
 import { orders } from '~server/db/schema'
+import { journeyCheckOf, otherTourProblem } from '~server/demo/journeys'
 import { assertFresh } from '~server/http/fresh'
 import { ApiProblem } from '~server/http/problem'
 import { getRouteRuntime } from '~server/http/runtime'
@@ -77,6 +78,8 @@ function refusalOf(answer: Exclude<OrderOpsAnswer, { allowed: true }>) {
         code: ORDER_OPS_ERROR_CODES.own_customer,
         detail: answer.message,
       })
+    case 'DEMO_OTHER_TOUR':
+      return otherTourProblem(answer.message)
     case 'ORDER_RESOLVE_NOT_PERMITTED':
       return new ApiProblem({
         status: 403,
@@ -194,7 +197,11 @@ export async function cancelOrderAtBrokerRequest(
   assertFresh(order.version, input.expectedVersion)
 
   const { permissions } = await accessOf(tx, input.viewer.id)
-  const viewer = { id: input.viewer.id, permissions }
+  const viewer = {
+    id: input.viewer.id,
+    permissions,
+    journey: input.viewer.journey,
+  }
   // Under the row's lock, so no sweeper appends to the order meanwhile
   const events = await eventFlagsOf(tx, {
     table: orders,
@@ -209,6 +216,10 @@ export async function cancelOrderAtBrokerRequest(
     permissions,
     actorId: viewer.id,
     customerUserId: customer.userId,
+    journey: await journeyCheckOf(tx, viewer.journey, {
+      type: 'order',
+      id: order.id,
+    }),
   }).cancelAtBroker
   if (!answer.allowed) throw refusalOf(answer)
 

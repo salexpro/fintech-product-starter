@@ -1,9 +1,15 @@
 import type { Permission } from '../authz/permissions'
 import {
+  DEMO_JOURNEY_CODES,
+  otherTourMessage,
+  type JourneyCheck,
+} from '../demo/journeys'
+import {
   firstRefusal,
   gateOf,
   needsAnotherPerson,
   needsPermission,
+  needsSameTour,
   needsState,
   type Gate,
   type GateAnswer,
@@ -42,6 +48,8 @@ export const HOLD_GATE_REASONS = [
   'HOLD_DECIDE_NOT_PERMITTED',
   /** The hold is about the person's own customer account. */
   HOLD_ERROR_CODES.own_customer,
+  /** In demo mode: the hold's transfer was made in another visitor's tour. */
+  DEMO_JOURNEY_CODES.other_tour,
 ] as const
 export type HoldGateReason = (typeof HOLD_GATE_REASONS)[number]
 
@@ -58,6 +66,11 @@ export interface HoldGateInput {
   actorId: string
   /** The user id of the customer the hold is about. */
   customerUserId: string
+  /**
+   * In demo mode only: the journey of the hold's transfer, and the
+   * caller's (src/domain/demo/journeys.ts).
+   */
+  journey?: JourneyCheck
 }
 
 const DECIDED_MESSAGES: Record<Exclude<HoldState, 'open'>, string> = {
@@ -79,6 +92,8 @@ export function holdGateMessage(
       return 'Your role can look at holds but cannot decide them.'
     case 'HOLD_OWN_CUSTOMER':
       return 'This hold is about your own account. Someone else in ops has to decide it.'
+    case 'DEMO_OTHER_TOUR':
+      return otherTourMessage('Riley')
   }
 }
 
@@ -91,6 +106,8 @@ export function holdGateMessage(
  * 2. The person holds the permission to decide holds.
  * 3. The person is not the customer the hold is about. Staff can be
  *    customers too, and nobody decides a review of their own money.
+ * 4. In demo mode, the person's browser made the hold's transfer, or
+ *    the demo world did.
  *
  * Release and reject answer the same today. They are asked one by one,
  * so that a rule for one of them only, such as a limit on who may
@@ -117,6 +134,7 @@ export function holdActionGate(input: HoldGateInput): HoldActionGate {
         'HOLD_OWN_CUSTOMER',
         message('HOLD_OWN_CUSTOMER')
       ),
+      needsSameTour(input.journey, 'Riley'),
     ])
   )
 }

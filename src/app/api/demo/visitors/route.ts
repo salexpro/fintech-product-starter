@@ -1,4 +1,4 @@
-import { demoOnly } from '~server/demo/route-guard'
+import { demoOnly, givesJourney } from '~server/demo/route-guard'
 import {
   demoAuth,
   endSessionOf,
@@ -12,28 +12,30 @@ import { clientAddressKey } from '~server/http/rate-limit'
 import { getRouteRuntime } from '~server/http/runtime'
 
 export const POST = demoOnly(
-  defineRoute(startDemoVisitorContract)(async ({ request, now, db }) => {
-    await refuseUntilTheDemoIsSetUp(db)
-    // A database that serves other people is not the demo's
-    await refuseStrangers(db)
-    const betterAuth = demoAuth()
-    // On a transaction of its own, which commits before the sign-in
-    // below can find the new user (see createVisitor)
-    const visitor = await createVisitor(getRouteRuntime().db, betterAuth, {
-      addressKey: clientAddressKey(request.headers),
-      now,
+  givesJourney(
+    defineRoute(startDemoVisitorContract)(async ({ request, now, db }) => {
+      await refuseUntilTheDemoIsSetUp(db)
+      // A database that serves other people is not the demo's
+      await refuseStrangers(db)
+      const betterAuth = demoAuth()
+      // On a transaction of its own, which commits before the sign-in
+      // below can find the new user (see createVisitor)
+      const visitor = await createVisitor(getRouteRuntime().db, betterAuth, {
+        addressKey: clientAddressKey(request.headers),
+        now,
+      })
+      const { sessionCookie } = await signInWithPassword(
+        betterAuth,
+        { email: visitor.email, password: visitor.password },
+        request.headers
+      )
+      // Once the new session exists, as for a persona
+      await endSessionOf(betterAuth, request.headers)
+      return {
+        status: 201,
+        body: { name: visitor.name },
+        headers: { 'set-cookie': sessionCookie },
+      }
     })
-    const { sessionCookie } = await signInWithPassword(
-      betterAuth,
-      { email: visitor.email, password: visitor.password },
-      request.headers
-    )
-    // Once the new session exists, as for a persona
-    await endSessionOf(betterAuth, request.headers)
-    return {
-      status: 201,
-      body: { name: visitor.name },
-      headers: { 'set-cookie': sessionCookie },
-    }
-  })
+  )
 )

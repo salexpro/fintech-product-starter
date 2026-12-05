@@ -1,5 +1,6 @@
 import type { Db } from '~server/db/client'
 import { readSnapshot } from '~server/db/snapshot'
+import { journeyCallerOf } from '~server/demo/journeys'
 import { getOpsTransferContract } from '~server/http/contracts'
 import { defineRoute } from '~server/http/define-route'
 import {
@@ -15,6 +16,7 @@ export const GET = defineRoute(getOpsTransferContract)(async ({
   db,
   params,
   permissions,
+  request,
   session,
 }) => {
   // The transfer, its customer, its moves, journals and events at one
@@ -29,7 +31,11 @@ export const GET = defineRoute(getOpsTransferContract)(async ({
       body: await opsTransferView(tx, {
         transfer,
         auth,
-        viewer: { id: session.user.id, permissions },
+        viewer: {
+          id: session.user.id,
+          permissions,
+          journey: journeyCallerOf(request),
+        },
       }),
       moving: isMovingByItself(transfer),
     }

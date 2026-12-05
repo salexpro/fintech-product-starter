@@ -9565,7 +9565,8 @@
               "DEMO_VISITORS_FULL",
               "DEMO_PERSONA_UNAVAILABLE",
               "DEMO_AUTHENTICATOR_SETUP_UNAVAILABLE",
-              "DEMO_AUTHENTICATOR_SETUP_LIMIT"
+              "DEMO_AUTHENTICATOR_SETUP_LIMIT",
+              "DEMO_OTHER_TOUR"
             ],
             "description": "Stable and machine readable. Branch on this."
           },
@@ -11064,9 +11065,10 @@
                 "enum": [
                   "KYC_APPLICATION_NOT_IN_REVIEW",
                   "KYC_DECIDE_NOT_PERMITTED",
-                  "KYC_OWN_APPLICATION"
+                  "KYC_OWN_APPLICATION",
+                  "DEMO_OTHER_TOUR"
                 ],
-                "description": "Why not, as a stable code: KYC_APPLICATION_NOT_IN_REVIEW, KYC_DECIDE_NOT_PERMITTED or KYC_OWN_APPLICATION."
+                "description": "Why not, as a stable code: KYC_APPLICATION_NOT_IN_REVIEW, KYC_DECIDE_NOT_PERMITTED, KYC_OWN_APPLICATION or DEMO_OTHER_TOUR."
               },
               "message": {
                 "type": "string",
@@ -11600,9 +11602,10 @@
                 "enum": [
                   "HOLD_DECIDED",
                   "HOLD_DECIDE_NOT_PERMITTED",
-                  "HOLD_OWN_CUSTOMER"
+                  "HOLD_OWN_CUSTOMER",
+                  "DEMO_OTHER_TOUR"
                 ],
-                "description": "Why not, as a stable code: HOLD_DECIDED, HOLD_DECIDE_NOT_PERMITTED or HOLD_OWN_CUSTOMER."
+                "description": "Why not, as a stable code: HOLD_DECIDED, HOLD_DECIDE_NOT_PERMITTED, HOLD_OWN_CUSTOMER or DEMO_OTHER_TOUR."
               },
               "message": {
                 "type": "string",
@@ -12386,9 +12389,10 @@
                   "TRANSFER_EXIT_NOT_ALLOWED",
                   "TRANSFER_NOT_HANDED_OVER",
                   "TRANSFER_RESOLVE_NOT_PERMITTED",
-                  "TRANSFER_OWN_CUSTOMER"
+                  "TRANSFER_OWN_CUSTOMER",
+                  "DEMO_OTHER_TOUR"
                 ],
-                "description": "Why not, as a stable code: TRANSFER_NOT_PARKED, TRANSFER_EXIT_NOT_ALLOWED, TRANSFER_NOT_HANDED_OVER, TRANSFER_RESOLVE_NOT_PERMITTED or TRANSFER_OWN_CUSTOMER."
+                "description": "Why not, as a stable code: TRANSFER_NOT_PARKED, TRANSFER_EXIT_NOT_ALLOWED, TRANSFER_NOT_HANDED_OVER, TRANSFER_RESOLVE_NOT_PERMITTED, TRANSFER_OWN_CUSTOMER or DEMO_OTHER_TOUR."
               },
               "message": {
                 "type": "string",
@@ -12893,9 +12897,10 @@
                   "ORDER_NOT_AT_BROKER",
                   "ORDER_STILL_POLLED",
                   "ORDER_RESOLVE_NOT_PERMITTED",
-                  "ORDER_OWN_CUSTOMER"
+                  "ORDER_OWN_CUSTOMER",
+                  "DEMO_OTHER_TOUR"
                 ],
-                "description": "Why not, as a stable code: ORDER_NOT_OPEN, ORDER_NOT_AT_BROKER, ORDER_STILL_POLLED, ORDER_RESOLVE_NOT_PERMITTED or ORDER_OWN_CUSTOMER."
+                "description": "Why not, as a stable code: ORDER_NOT_OPEN, ORDER_NOT_AT_BROKER, ORDER_STILL_POLLED, ORDER_RESOLVE_NOT_PERMITTED, ORDER_OWN_CUSTOMER or DEMO_OTHER_TOUR."
               },
               "message": {
                 "type": "string",
@@ -13240,9 +13245,10 @@
                   "CONVERSION_CHECK_RUNNING",
                   "CONVERSION_STILL_POLLED",
                   "CONVERSION_RESOLVE_NOT_PERMITTED",
-                  "CONVERSION_OWN_CUSTOMER"
+                  "CONVERSION_OWN_CUSTOMER",
+                  "DEMO_OTHER_TOUR"
                 ],
-                "description": "Why not, as a stable code: CONVERSION_NOT_SUBMITTED, CONVERSION_HELD_BACK, CONVERSION_CHECK_RUNNING, CONVERSION_STILL_POLLED, CONVERSION_RESOLVE_NOT_PERMITTED or CONVERSION_OWN_CUSTOMER."
+                "description": "Why not, as a stable code: CONVERSION_NOT_SUBMITTED, CONVERSION_HELD_BACK, CONVERSION_CHECK_RUNNING, CONVERSION_STILL_POLLED, CONVERSION_RESOLVE_NOT_PERMITTED, CONVERSION_OWN_CUSTOMER or DEMO_OTHER_TOUR."
               },
               "message": {
                 "type": "string",

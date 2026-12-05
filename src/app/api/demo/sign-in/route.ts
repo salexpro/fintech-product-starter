@@ -3,7 +3,7 @@ import { DEMO_ERROR_CODES } from '~domain/demo/visitors'
 import { API_ERROR_CODES } from '~lib/api/problem'
 import { storedTotpSecretIs } from '~server/auth/better-auth/provision'
 import { personaAuthenticatorReadable } from '~server/demo/authenticator-key'
-import { demoOnly } from '~server/demo/route-guard'
+import { demoOnly, givesJourney } from '~server/demo/route-guard'
 import { refuseStrangers } from '~server/demo/strangers'
 import {
   demoAuth,
@@ -41,63 +41,68 @@ function unavailable(
 }
 
 export const POST = demoOnly(
-  defineRoute(signInAsPersonaContract)(
-    async ({ request, requestId, body, auth, db }) => {
-      // The contract let through a known key only
-      const persona = personaByKey(body.persona)!
-      const user = await auth.users.find(db, persona.id)
-      if (!user) {
-        throw new ApiProblem({
-          status: 503,
-          code: API_ERROR_CODES.service_unavailable,
-          detail: 'The demo is being set up again. Try in a minute.',
-          retryAfterSeconds: 30,
-        })
-      }
-      // A database that serves other people is not the demo's
-      await refuseStrangers(db)
-      if (user.twoFactorEnabled !== persona.authenticator) {
-        throw unavailable(persona, 'their second factor changed', requestId)
-      }
-      const betterAuth = demoAuth()
-      // The codes the demo shows must pass their step-up. An
-      // authenticator this deployment's key cannot read, as right after
-      // AUTH_SECRET was replaced, or one the demo did not give them, is
-      // refused until the next reset through the route writes it again.
-      if (
-        persona.authenticator &&
-        !(await personaAuthenticatorReadable(db, persona, (stored, expected) =>
-          storedTotpSecretIs(betterAuth, stored, expected)
-        ))
-      ) {
-        throw unavailable(
-          persona,
-          'their authenticator is not the one the demo gave them, under this AUTH_SECRET',
-          requestId
-        )
-      }
-
-      // The new session first. The visitor's own ends only once it
-      // exists, so a refusal leaves them as they were.
-      let sessionCookie: string
-      try {
-        ;({ sessionCookie } = await signInAsPersona(
-          betterAuth,
-          persona,
-          request.headers
-        ))
-      } catch (error) {
-        if (error instanceof SignInRefusedError) {
-          throw unavailable(persona, error.reason, requestId)
+  givesJourney(
+    defineRoute(signInAsPersonaContract)(
+      async ({ request, requestId, body, auth, db }) => {
+        // The contract let through a known key only
+        const persona = personaByKey(body.persona)!
+        const user = await auth.users.find(db, persona.id)
+        if (!user) {
+          throw new ApiProblem({
+            status: 503,
+            code: API_ERROR_CODES.service_unavailable,
+            detail: 'The demo is being set up again. Try in a minute.',
+            retryAfterSeconds: 30,
+          })
         }
-        throw error
+        // A database that serves other people is not the demo's
+        await refuseStrangers(db)
+        if (user.twoFactorEnabled !== persona.authenticator) {
+          throw unavailable(persona, 'their second factor changed', requestId)
+        }
+        const betterAuth = demoAuth()
+        // The codes the demo shows must pass their step-up. An
+        // authenticator this deployment's key cannot read, as right after
+        // AUTH_SECRET was replaced, or one the demo did not give them, is
+        // refused until the next reset through the route writes it again.
+        if (
+          persona.authenticator &&
+          !(await personaAuthenticatorReadable(
+            db,
+            persona,
+            (stored, expected) =>
+              storedTotpSecretIs(betterAuth, stored, expected)
+          ))
+        ) {
+          throw unavailable(
+            persona,
+            'their authenticator is not the one the demo gave them, under this AUTH_SECRET',
+            requestId
+          )
+        }
+
+        // The new session first. The visitor's own ends only once it
+        // exists, so a refusal leaves them as they were.
+        let sessionCookie: string
+        try {
+          ;({ sessionCookie } = await signInAsPersona(
+            betterAuth,
+            persona,
+            request.headers
+          ))
+        } catch (error) {
+          if (error instanceof SignInRefusedError) {
+            throw unavailable(persona, error.reason, requestId)
+          }
+          throw error
+        }
+        await endSessionOf(betterAuth, request.headers)
+        return {
+          status: 200,
+          body: { persona: persona.key, name: persona.name },
+          headers: { 'set-cookie': sessionCookie },
+        }
       }
-      await endSessionOf(betterAuth, request.headers)
-      return {
-        status: 200,
-        body: { persona: persona.key, name: persona.name },
-        headers: { 'set-cookie': sessionCookie },
-      }
-    }
+    )
   )
 )
