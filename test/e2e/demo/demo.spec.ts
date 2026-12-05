@@ -8,11 +8,13 @@ import {
 } from '@playwright/test'
 import { randomUUID } from 'node:crypto'
 
+import { otherTourMessage } from '~domain/demo/journeys'
 import { DEMO_BUDGET_COPY, DEMO_WRITE_BUDGET } from '~domain/demo/limits'
 import { SIGNED_OUT_LINE } from '~components/demo/landing'
 import { totpCode, totpStep } from '~server/auth/better-auth/totp'
 import { PERSONA_PASSWORD } from '~server/demo/credentials'
 
+import { BACKGROUND, statusOf } from '../support/flows'
 import { persona } from '../support/personas'
 import { cronSecret } from '../support/settings'
 
@@ -208,6 +210,53 @@ test.describe('the demo', () => {
   })
 
   // Last: it builds the world again for everyone
+  test("keeps each visitor's tour to their browser: another visitor as Riley cannot release its hold", async ({
+    browser,
+  }) => {
+    const mine = await (await visitor(browser)).newPage()
+    const theirs = await (await visitor(browser)).newPage()
+
+    // As Jordan, a withdrawal the mock screening holds: cents that end
+    // in 66 (docs/providers/screening.md)
+    await continueAs(mine, 'Jordan')
+    await mine.goto('/app/withdraw')
+    await mine.getByRole('textbox', { name: 'Amount' }).fill('1.66')
+    await mine.getByRole('combobox', { name: 'To' }).click()
+    await mine.getByRole('option', { name: /^Everyday checking/ }).click()
+    await mine.getByRole('button', { name: 'Withdraw', exact: true }).click()
+    const sending = mine.getByRole('dialog', { name: 'Verify it is you' })
+    await sending.getByRole('button', { name: 'Use this code' }).click()
+    await sending.getByRole('button', { name: 'Verify', exact: true }).click()
+    await expect(mine).toHaveURL(/\/app\/transfers\/[\w-]+$/)
+    const transferId = new URL(mine.url()).pathname.split('/').at(-1)
+    await expect(statusOf(mine)).toHaveText('In review', BACKGROUND)
+
+    // The same browser goes on as Riley and finds the hold
+    await continueAs(mine, 'Riley')
+    await mine.goto(`/ops/transfers/${transferId}`)
+    await mine.getByRole('link', { name: 'Open the hold' }).click()
+    await expect(mine).toHaveURL(/\/ops\/holds\/[\w-]+$/)
+    const hold = new URL(mine.url()).pathname
+
+    // Another visitor, as Riley in a browser of their own, sees the hold
+    // and why they cannot decide it. The world's hold stays open to them.
+    await continueAs(theirs, 'Riley')
+    await theirs.goto(hold)
+    await expect(theirs.getByRole('button', { name: 'Release' })).toBeDisabled()
+    await expect(theirs.getByText(otherTourMessage('Riley'))).toBeVisible()
+    await theirs.goto('/ops/holds')
+    await theirs.getByRole('link', { name: '$640.66', exact: true }).click()
+    await expect(theirs.getByRole('button', { name: 'Release' })).toBeEnabled()
+
+    // The browser that made it releases it
+    await mine.reload()
+    await mine.getByRole('button', { name: 'Release' }).click()
+    const releasing = mine.getByRole('dialog', { name: 'Verify it is you' })
+    await releasing.getByRole('button', { name: 'Use this code' }).click()
+    await releasing.getByRole('button', { name: 'Verify', exact: true }).click()
+    await expect(statusOf(mine)).toHaveText('Released', BACKGROUND)
+  })
+
   test('signs a visitor out on a reset, and /demo says the demo started fresh', async ({
     browser,
     request,
