@@ -24,6 +24,7 @@ import { ActionsSection } from '~components/ops/ActionsSection'
 import { AuditTrail } from '~components/ops/AuditTrail'
 import { formatTime } from '~components/ops/holds/holds-query'
 import { opsAction, OpsActions } from '~components/ops/OpsAction'
+import { TEXT_LINK } from '~components/ops/text-link'
 import { api } from '~lib/api/client'
 import { errorMessage, isApiError } from '~lib/api/errors'
 import { showsLoadError } from '~lib/api/polling'
@@ -182,7 +183,7 @@ function EventView({ event }: { event: OutboxEvent }) {
                 <span className="[overflow-wrap:anywhere]">
                   {aggregateLabel(aggregate.type)}{' '}
                   {aggregate.opsPath ? (
-                    <Link href={aggregate.opsPath} className={LINK}>
+                    <Link href={aggregate.opsPath} className={TEXT_LINK}>
                       {aggregate.id}
                     </Link>
                   ) : (

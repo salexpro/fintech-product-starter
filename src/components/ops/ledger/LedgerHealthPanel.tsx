@@ -12,6 +12,7 @@ import {
   Skeleton,
   type DataTableColumn,
 } from '@acme/ui'
+import { TEXT_LINK } from '~components/ops/text-link'
 import { errorMessage } from '~lib/api/errors'
 import { showsLoadError } from '~lib/api/polling'
 
@@ -144,7 +145,7 @@ export function LedgerHealthPanel() {
                   <li key={`${row.journalId}:${row.asset}`}>
                     <Link
                       href={`/ops/ledger/${row.journalId}`}
-                      className={LINK}
+                      className={TEXT_LINK}
                     >
                       {row.journalId}
                     </Link>{' '}

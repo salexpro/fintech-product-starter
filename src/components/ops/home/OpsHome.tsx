@@ -15,6 +15,7 @@ import {
   Typography,
 } from '@acme/ui'
 import { formatTime } from '~components/ops/holds/holds-query'
+import { TEXT_LINK } from '~components/ops/text-link'
 import { errorMessage } from '~lib/api/errors'
 import { showsLoadError } from '~lib/api/polling'
 
@@ -259,10 +260,7 @@ export function OpsHome({ now }: { now?: () => Date } = {}) {
             stop={overview.data.emergencyStop}
             link={
               overview.data.outbox ? (
-                <Link
-                  href="/ops/outbox"
-                  className="rounded-control text-brand-fg underline-offset-4 outline-none hover:underline focus-visible:ring-2 focus-visible:ring-ring"
-                >
+                <Link href="/ops/outbox" className={TEXT_LINK}>
                   Open the outbox
                 </Link>
               ) : null

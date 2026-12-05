@@ -15,6 +15,7 @@ import {
   type DataTableLinkProps,
 } from '@acme/ui'
 import { ASSETS, isAssetCode } from '~domain/money/assets'
+import { TEXT_LINK } from '~components/ops/text-link'
 import type { components } from '~lib/api/schema.gen'
 
 /**
@@ -203,11 +204,7 @@ export function EventsList({
         {dead
           ? 'A dead event holds back the ones after it. Requeue it from the '
           : 'Payloads and errors are in the '}
-        {/* Underlined: in a sentence, colour alone does not mark a link */}
-        <Link
-          href="/ops/outbox"
-          className="rounded-control text-brand-fg underline underline-offset-4 outline-none hover:no-underline focus-visible:ring-2 focus-visible:ring-ring"
-        >
+        <Link href="/ops/outbox" className={TEXT_LINK}>
           outbox
         </Link>
         .

@@ -8,6 +8,7 @@ import {
   SEVERITY_BADGES,
 } from '~components/ops/audit/audit-query'
 import { formatTime } from '~components/ops/holds/holds-query'
+import { TEXT_LINK } from '~components/ops/text-link'
 import type { components } from '~lib/api/schema.gen'
 
 export type AuditTrailData = components['schemas']['AuditTrail']
@@ -81,7 +82,7 @@ function AuditTrailRow({ entry }: { entry: Entry }) {
       <p className="text-body-sm [overflow-wrap:anywhere] text-fg">
         <Link
           href={`/ops/audit/${entry.id}`}
-          className="rounded-control font-medium text-brand-fg underline-offset-4 outline-none hover:underline focus-visible:ring-2 focus-visible:ring-ring"
+          className={`font-medium ${TEXT_LINK}`}
         >
           {actionWords(entry.action)}
         </Link>{' '}
