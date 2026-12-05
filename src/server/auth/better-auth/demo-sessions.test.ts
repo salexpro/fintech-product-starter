@@ -14,6 +14,8 @@ import { DEMO_CLOSED_ENDPOINTS, SERVED_ENDPOINTS } from './served-endpoints'
 const ORIGIN = 'http://localhost:3000'
 const PATH = '/demo/create-session'
 const persona = PERSONAS[0]
+/** A user who is in the database and is not a persona: a new customer. */
+const VISITOR_ID = 'visitor_0000000000000001'
 
 /**
  * The library with the demo's endpoint and nothing of the app around it:
@@ -27,6 +29,14 @@ function libraryOnly() {
         id: persona.id,
         email: persona.email,
         name: persona.name,
+        emailVerified: true,
+        createdAt: new Date(),
+        updatedAt: new Date(),
+      },
+      {
+        id: VISITOR_ID,
+        email: `${VISITOR_ID}@example.org`,
+        name: 'A new customer',
         emailVerified: true,
         createdAt: new Date(),
         updatedAt: new Date(),
@@ -91,10 +101,17 @@ describe("the demo's session maker", () => {
     expect(made.headers.getSetCookie().join('\n')).toMatch(/session_token=/)
   })
 
-  it('makes none for an id that is not a persona, or outside demo mode', async () => {
+  it('makes none for a user who is not a persona, or outside demo mode', async () => {
     const { auth, tables } = libraryOnly()
     const make = (userId: string) =>
       auth.api.createDemoSession({ body: { userId }, headers: new Headers() })
+    // A real user, so the library would find them: only the check that
+    // the id is a persona's refuses
+    expect(tables.user.map((user) => user.id)).toContain(VISITOR_ID)
+    await expect(make(VISITOR_ID)).rejects.toMatchObject({
+      statusCode: 404,
+    })
+    expect(tables.session).toEqual([])
     await expect(make('someone_else')).rejects.toMatchObject({
       statusCode: 404,
     })

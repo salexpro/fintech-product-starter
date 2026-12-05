@@ -646,9 +646,13 @@ describe('signing in as a persona', () => {
           body: { userId },
           headers: new Headers(),
         })
-      await expect(make('world_test_four')).rejects.toMatchObject({
+      // A customer of the world, in the database, so the library would
+      // find them: only the check that the id is a persona's refuses
+      const customer = await createTestUser(testAuth, t, { id: otherId() })
+      await expect(make(customer.id)).rejects.toMatchObject({
         statusCode: 404,
       })
+      expect(await sessionsOf(customer.id)).toEqual([])
       demo.on = false
       try {
         await expect(make(byKey('morgan').id)).rejects.toMatchObject({
