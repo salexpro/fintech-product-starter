@@ -14,7 +14,8 @@ import { serverEnvSchema } from '~server/env'
 // an underscore, has to be something the repository knows: a problem
 // code the API has (PROBLEM_CODES), the name of an exported constant, a
 // setting the code reads, a reason or state the code writes as a string,
-// or one of the few words on the list below.
+// or one of the few words on the list below. Test and spec files do not
+// count.
 
 const repo = fileURLToPath(new URL('..', import.meta.url))
 
@@ -64,23 +65,39 @@ const NOT_IN_THE_CODE = [
   'LEDGER_STORE',
 ]
 
-const KNOWN = new Set<string>([
-  ...PROBLEM_CODES,
-  ...Object.keys(serverEnvSchema.shape),
-  ...Object.keys(publicEnvSchema.shape),
-  ...NOT_IN_THE_CODE,
-  ...CODE.flatMap((path) => {
-    const text = read(path)
-    return [
-      // Exported constants
-      ...all(text, /export const ([A-Z][A-Z0-9_]+)/g),
-      // Settings, as the code, the tests and the workflows read them
-      ...all(text, /\b(?:env|vars|secrets)\.([A-Z][A-Z0-9_]+)/g),
-      // Reasons, states and other codes the code writes as strings
-      ...all(text, /'([A-Z][A-Z0-9_]+)'/g),
-    ]
-  }),
-])
+/**
+ * A test or a spec file. What it names is no evidence the app has it:
+ * a test can name a code the app does not have, as this file does.
+ */
+const isTestFile = (path: string) => /\.(test|spec)\.[cm]?[jt]sx?$/.test(path)
+
+/** The names in capitals a file of the repository holds, none for a test. */
+function namesHeldBy(path: string, text: string): string[] {
+  if (isTestFile(path)) return []
+  return [
+    // Exported constants
+    ...all(text, /export const ([A-Z][A-Z0-9_]+)/g),
+    // Settings, as the code, the test helpers and the workflows read them
+    ...all(text, /\b(?:env|vars|secrets)\.([A-Z][A-Z0-9_]+)/g),
+    // Reasons, states and other codes the code writes as strings
+    ...all(text, /'([A-Z][A-Z0-9_]+)'/g),
+  ]
+}
+
+/** Every name the docs may give, from these files of the repository. */
+function knownNamesOf(
+  files: readonly { path: string; text: string }[]
+): Set<string> {
+  return new Set<string>([
+    ...PROBLEM_CODES,
+    ...Object.keys(serverEnvSchema.shape),
+    ...Object.keys(publicEnvSchema.shape),
+    ...NOT_IN_THE_CODE,
+    ...files.flatMap(({ path, text }) => namesHeldBy(path, text)),
+  ])
+}
+
+const KNOWN = knownNamesOf(CODE.map((path) => ({ path, text: read(path) })))
 
 /** Every name in capitals the docs put in backticks that is not known. */
 function unknownNamesIn(
@@ -122,6 +139,37 @@ describe('the names in capitals the docs give', () => {
       'example.md:2 STALE_RECORDS',
       'example.md:3 DEMO_PERSON_SIGN_IN_FORM',
       'example.md:4 FORBIDEN',
+    ])
+  })
+
+  it('takes no code from a test or a spec, which may name a code the app never answers with', () => {
+    const known = knownNamesOf([
+      {
+        path: 'src/server/example.ts',
+        text: "return { status: 409, code: 'EXAMPLE_IN_THE_APP' }",
+      },
+      {
+        path: 'src/server/example.test.ts',
+        text: "expect(problem.code).toBe('EXAMPLE_ONLY_IN_A_TEST')",
+      },
+      {
+        path: 'test/e2e/example.spec.ts',
+        text: "export const EXAMPLE_ONLY_IN_A_SPEC = 'EXAMPLE_ONLY_IN_A_SPEC'",
+      },
+    ])
+    expect(
+      unknownNamesIn(
+        [
+          'Refused with `EXAMPLE_IN_THE_APP`.',
+          'Refused with `EXAMPLE_ONLY_IN_A_TEST`.',
+          'Refused with `EXAMPLE_ONLY_IN_A_SPEC`.',
+        ].join('\n'),
+        'example.md',
+        known
+      )
+    ).toEqual([
+      'example.md:2 EXAMPLE_ONLY_IN_A_TEST',
+      'example.md:3 EXAMPLE_ONLY_IN_A_SPEC',
     ])
   })
 })
