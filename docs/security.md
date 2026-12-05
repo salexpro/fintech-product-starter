@@ -163,10 +163,13 @@ known and not closed. To report a problem, see
   [What makes a demo person cannot change](demo.md#what-makes-a-demo-person-cannot-change)
 - **A visitor works another visitor's tour as shared staff.** Every
   visitor who picks Riley is the same Riley. In demo mode each browser
-  holds a journey, a random id in an httpOnly cookie only the server
-  sets. A transfer, order, conversion or identity application a
-  customer write makes keeps a hash of the journey of the browser that
-  made it, and a hold belongs to the journey of its transfer. An ops
+  holds a journey: a random id in an httpOnly cookie, beside an HMAC of
+  it under a key derived from `AUTH_SECRET`. The server reads only a
+  value it signed, and on HTTPS the cookie has the `__Host-` prefix, so
+  a page of a sibling subdomain cannot plant one. A transfer, order,
+  conversion or identity application a customer write makes keeps a
+  hash of the journey of the browser that made it, and a hold belongs
+  to the journey of its transfer. An ops
   action on such a record, and requeueing a dead event of one, is open
   only from a browser that holds the same journey: anyone else sees the
   record, and the screen and the API refuse with `DEMO_OTHER_TOUR`. The

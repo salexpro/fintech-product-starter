@@ -23,6 +23,7 @@ import {
 } from '~server/db/schema'
 import {
   journeyCookieName,
+  journeyCookieValue,
   journeyHash,
   recordJourney,
 } from '~server/demo/journeys'
@@ -79,7 +80,9 @@ interface Browser {
 const A: Browser = { id: 'a'.repeat(43) }
 const B: Browser = { id: 'b'.repeat(43) }
 
-const cookieOf = (browser: Browser) => `${journeyCookieName()}=${browser.id}`
+/** The journey cookie the server gave this browser. */
+const cookieOf = (browser: Browser) =>
+  `${journeyCookieName()}=${journeyCookieValue(browser.id)}`
 
 /** A write route that makes an order, as a customer write would. */
 const testOrderContract = defineContract({

@@ -1,6 +1,12 @@
 import 'server-only'
 
-import { createHash, randomBytes } from 'node:crypto'
+import {
+  createHash,
+  createHmac,
+  hkdfSync,
+  randomBytes,
+  timingSafeEqual,
+} from 'node:crypto'
 
 import { and, eq } from 'drizzle-orm'
 
@@ -13,6 +19,7 @@ import {
   demoJourneys,
   type DemoJourneyRecord,
 } from '~server/db/schema'
+import { authSecret } from '~server/env'
 import { ApiProblem } from '~server/http/problem'
 
 import { demoMode } from './mode'
@@ -20,24 +27,39 @@ import { demoMode } from './mode'
 /**
  * Each visitor's tour belongs to their browser (src/domain/demo/journeys.ts).
  *
- * The browser holds its journey in an httpOnly cookie that only the
- * server sets, when the demo page signs it in or starts a new customer.
+ * The browser holds its journey in an httpOnly cookie that the server
+ * gives it when the demo page signs it in or starts a new customer.
  * The id is 32 random bytes, so nobody reaches another visitor's
  * records by guessing it. The database keeps a hash of it, never the
  * id, so what it holds is no use as a cookie.
+ *
+ * A browser can be made to hold a cookie the server did not give it:
+ * on HTTPS a page of a sibling subdomain can set a cookie for the
+ * whole domain, and a person can set any cookie in their own browser.
+ * So the cookie holds the id and an HMAC of it, and the server reads
+ * only a value it signed. On HTTPS its name has the __Host- prefix,
+ * which a browser keeps only when this host set it, Secure, on the
+ * path /, with no Domain.
  *
  * Everything here is asked in demo mode only: outside it the cookie is
  * never read or set, and the table is never written or read.
  */
 
-/** The cookie's name, with the __Secure- prefix on HTTPS, as the session's. */
+/** The cookie's name, before the __Host- prefix it has on HTTPS. */
 const COOKIE_NAME = `${SESSION_COOKIE_PREFIX}.demo_journey`
 
 /** How long the browser keeps it: longer than any session it outlives. */
 export const JOURNEY_COOKIE_SECONDS = 7 * 24 * 60 * 60
 
-/** 32 random bytes, in base64url. */
-const JOURNEY_ID = /^[A-Za-z0-9_-]{43}$/
+/** The id, 32 random bytes, and its HMAC, 32 bytes, each in base64url. */
+const JOURNEY_VALUE = /^([A-Za-z0-9_-]{43})\.([A-Za-z0-9_-]{43})$/
+
+/**
+ * What the key that signs the cookie is derived with, from AUTH_SECRET.
+ * A key of its own: a signature made with it is no use anywhere else,
+ * and nothing else signed with AUTH_SECRET passes for one.
+ */
+const SIGNING_KEY_LABEL = 'acme demo journey cookie'
 
 /**
  * Whether the site is served over HTTPS. The cookie is Secure there, as
@@ -50,7 +72,7 @@ function onHttps(): boolean {
 
 /** The name the journey is read and written under on this site. */
 export function journeyCookieName(): string {
-  return onHttps() ? `__Secure-${COOKIE_NAME}` : COOKIE_NAME
+  return onHttps() ? `__Host-${COOKIE_NAME}` : COOKIE_NAME
 }
 
 /** A new journey id, for a browser that has none. */
@@ -58,17 +80,37 @@ export function newJourneyId(): string {
   return randomBytes(32).toString('base64url')
 }
 
+/** The HMAC of a journey id, under the key derived for the cookie. */
+function signatureOf(id: string): string {
+  const key = Buffer.from(
+    hkdfSync('sha256', authSecret(), '', SIGNING_KEY_LABEL, 32)
+  )
+  return createHmac('sha256', key).update(id).digest('base64url')
+}
+
+/** What the cookie holds for this journey: its id and the id's HMAC. */
+export function journeyCookieValue(id: string): string {
+  return `${id}.${signatureOf(id)}`
+}
+
 /**
  * The journey id the request's browser holds, or null when it holds
- * none or one of a shape the server never sets.
+ * none, or a value the server did not sign: of another shape, with no
+ * signature, or with one that does not match.
  */
 export function journeyIdOf(request: Request): string | null {
   const name = journeyCookieName()
   for (const pair of (request.headers.get('cookie') ?? '').split(';')) {
     const at = pair.indexOf('=')
     if (at === -1 || pair.slice(0, at).trim() !== name) continue
-    const value = pair.slice(at + 1).trim()
-    if (JOURNEY_ID.test(value)) return value
+    const match = JOURNEY_VALUE.exec(pair.slice(at + 1).trim())
+    if (!match) continue
+    const [, id, signature] = match
+    // The same length, so the comparison takes the same time whatever
+    // the signature holds
+    if (timingSafeEqual(Buffer.from(signature), Buffer.from(signatureOf(id)))) {
+      return id
+    }
   }
   return null
 }
@@ -76,7 +118,7 @@ export function journeyIdOf(request: Request): string | null {
 /** The Set-Cookie value that gives the browser this journey. */
 export function journeyCookie(id: string): string {
   return [
-    `${journeyCookieName()}=${id}`,
+    `${journeyCookieName()}=${journeyCookieValue(id)}`,
     'Path=/',
     `Max-Age=${JOURNEY_COOKIE_SECONDS}`,
     'HttpOnly',

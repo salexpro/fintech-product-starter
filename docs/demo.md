@@ -749,13 +749,21 @@ release, and one as Morgan resolve another visitor's parked transfer.
 
 So each browser gets a journey: 32 random bytes in an httpOnly,
 SameSite=Lax cookie, `acme.demo_journey`, which `POST /api/demo/sign-in`
-and `POST /api/demo/visitors` set when they succeed. On HTTPS it is
-Secure, with the `__Secure-` prefix, as the session cookie is. On a
-local run over HTTP, as the end-to-end tests run, it is not, since a
-browser would drop a Secure cookie there. A browser keeps its journey
-when it switches person, and a new browser gets a new one. It lasts a
-week. Only the server sets it, and a value of another shape is not read
-(`src/server/demo/journeys.ts`).
+and `POST /api/demo/visitors` set when they succeed. The cookie holds
+the id and an HMAC-SHA256 of it, under a key derived from `AUTH_SECRET`
+with a label of its own, never the secret itself. On HTTPS it is
+Secure, with the `__Host-` prefix: a browser keeps it only when this
+host set it, on the path `/` and with no `Domain`, so a page of a
+sibling subdomain cannot plant one. On a local run over HTTP, as the
+end-to-end tests run, it is neither, since a browser would drop a
+Secure cookie there. A browser keeps its journey when it switches
+person, and a new browser gets a new one. It lasts a week.
+
+The server reads only a value it signed. One of another shape, with no
+signature, or with one that does not match is not read, and signing in
+or starting a new customer replaces it (`src/server/demo/journeys.ts`).
+So a new `AUTH_SECRET` ends every journey: the ops actions on what a
+visitor made before then are open to nobody until the nightly reset.
 
 In demo mode `defineRoute` records the journey of the record a customer
 write makes, in the write's own transaction: a transfer, an order, a

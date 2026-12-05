@@ -38,7 +38,7 @@ import {
   userRoles,
 } from '~server/db/schema'
 import { PERSONA_PASSWORD, personaTotpSecret } from '~server/demo/credentials'
-import { journeyCookieName } from '~server/demo/journeys'
+import { journeyCookieName, journeyCookieValue } from '~server/demo/journeys'
 import { markDemoDatabase } from '~server/demo/meta'
 import { createDemoBetterAuth, setDemoAuth } from '~server/demo/sign-in'
 import { visitorCapKeys, visitorPassword } from '~server/demo/visitor'
@@ -221,7 +221,10 @@ const problemOf = async (response: Response) =>
 /** The session cookie a response sets, as a Cookie request header. */
 const cookieOf = (response: Response) => cookiesOf(response)
 
-/** The journey id a response gives the browser, or null when it gives none. */
+/** What the journey cookie holds: the id, and the server's HMAC of it. */
+const SIGNED_JOURNEY = /^[A-Za-z0-9_-]{43}\.[A-Za-z0-9_-]{43}$/
+
+/** The journey a response gives the browser, or null when it gives none. */
 function journeyOf(response: Response): string | null {
   const name = `${journeyCookieName()}=`
   const cookie = response.headers
@@ -445,7 +448,7 @@ describe('signing in as a persona', () => {
     // Over plain HTTP, as the tests run, it is not Secure, as the
     // session is not: a browser would drop a Secure cookie there
     expect(journey).toMatch(
-      /^acme\.demo_journey=[A-Za-z0-9_-]{43}; Path=\/; Max-Age=\d+; HttpOnly; SameSite=Lax$/
+      /^acme\.demo_journey=[A-Za-z0-9_-]{43}\.[A-Za-z0-9_-]{43}; Path=\/; Max-Age=\d+; HttpOnly; SameSite=Lax$/
     )
     expect(
       (
@@ -475,7 +478,30 @@ describe('signing in as a persona', () => {
       cookie: `${journeyCookieName()}=chosen-by-the-visitor`,
     })
     expect(response.status).toBe(200)
-    expect(journeyOf(response)).toMatch(/^[A-Za-z0-9_-]{43}$/)
+    expect(journeyOf(response)).toMatch(SIGNED_JOURNEY)
+  })
+
+  it('replaces a journey the server did not sign, whatever its shape', async () => {
+    // Plainly fake ids of the right shape: one with no signature, as a
+    // sibling subdomain could plant, and one with another id's
+    const id = 'p'.repeat(43)
+    const signatureOfAnother = journeyCookieValue('q'.repeat(43)).split('.')[1]
+    for (const planted of [id, `${id}.${signatureOfAnother}`]) {
+      const response = await signIn('riley', {
+        cookie: `${journeyCookieName()}=${planted}`,
+      })
+      expect(response.status).toBe(200)
+      const given = journeyOf(response)
+      expect(given).toMatch(SIGNED_JOURNEY)
+      expect(given?.startsWith(`${id}.`)).toBe(false)
+    }
+
+    // One the server signed is kept
+    const signed = journeyCookieValue(id)
+    const kept = await signIn('riley', {
+      cookie: `${journeyCookieName()}=${signed}`,
+    })
+    expect(journeyOf(kept)).toBe(signed)
   })
 
   it('gives no journey when it refuses', async () => {
@@ -1069,7 +1095,7 @@ describe('starting as a new customer', () => {
     const response = await start()
     expect(response.status).toBe(201)
     const journey = journeyOf(response)
-    expect(journey).toMatch(/^[A-Za-z0-9_-]{43}$/)
+    expect(journey).toMatch(SIGNED_JOURNEY)
 
     const persona = await signIn('riley', { cookie: cookieOf(response) })
     expect(journeyOf(persona)).toBe(journey)
