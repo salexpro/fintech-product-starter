@@ -337,7 +337,7 @@ describe('KycDetail: what a reviewer reads', () => {
     const trail = screen.getByRole('region', { name: 'Audit trail' })
     expect(
       within(trail).getByRole('link', {
-        name: 'Onboarding application submitted',
+        name: 'Identity application submitted',
       })
     ).toBeVisible()
     expect(within(trail).getByText(/by Sam Patel/)).toBeVisible()

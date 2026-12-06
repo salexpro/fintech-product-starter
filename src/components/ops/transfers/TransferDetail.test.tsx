@@ -379,7 +379,7 @@ describe('TransferDetail: what it shows', () => {
       screen.getByRole('table', { name: 'The lines of withdrawal locked' })
     ).toHaveTextContent(/The customer.*Available.*\$40\.17/)
     expect(
-      screen.getByRole('link', { name: 'Transfers transfer parked' })
+      screen.getByRole('link', { name: 'Transfer parked' })
     ).toHaveAttribute('href', '/ops/audit/7')
     expect(screen.getByText('transfer.cleared')).toBeVisible()
   })
@@ -405,7 +405,7 @@ describe('TransferDetail: what it shows', () => {
     expect(
       screen.getByText('Your role does not read the audit log.')
     ).toBeVisible()
-    expect(screen.queryByText('Transfers transfer parked')).toBeNull()
+    expect(screen.queryByText('Transfer parked')).toBeNull()
   })
 
   it('warns before a payout goes back to a customer who cannot be paid', () => {

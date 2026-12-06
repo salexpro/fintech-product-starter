@@ -142,7 +142,7 @@ describe('AuditList', () => {
         nextCursor: null,
       }
       renderWith(<AuditList />)
-      await screen.findByText('Outbox event dead')
+      await screen.findByText('Outbox event marked dead')
 
       await userEvent.click(screen.getByRole('combobox', { name: label }))
       await userEvent.click(await screen.findByRole('option', { name: option }))
@@ -185,7 +185,7 @@ describe('AuditList', () => {
       nextCursor: null,
     }
     renderWith(<AuditList />)
-    await screen.findByText('Outbox event dead')
+    await screen.findByText('Outbox event marked dead')
     await userEvent.type(
       screen.getByRole('textbox', { name: 'Record id' }),
       `${EVENT_ID}{Enter}`

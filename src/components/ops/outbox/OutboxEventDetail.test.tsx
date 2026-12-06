@@ -350,7 +350,7 @@ describe('OutboxEventDetail: the audit trail', () => {
     })
     const trail = screen.getByRole('region', { name: 'Audit trail' })
     expect(
-      within(trail).getByRole('link', { name: 'Outbox event dead' })
+      within(trail).getByRole('link', { name: 'Outbox event marked dead' })
     ).toHaveAttribute('href', '/ops/audit/41')
     expect(within(trail).getByText('Status')).toBeVisible()
     expect(within(trail).getByText('dead')).toBeVisible()

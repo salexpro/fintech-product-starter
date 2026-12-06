@@ -280,7 +280,7 @@ describe('HoldDetail: the audit trail', () => {
     )
     const section = screen.getByRole('region', { name: 'Audit trail' })
     expect(
-      within(section).getByRole('link', { name: 'Compliance hold opened' })
+      within(section).getByRole('link', { name: 'Hold opened' })
     ).toHaveAttribute('href', '/ops/audit/7')
     expect(within(section).getByText(/by the system/)).toBeVisible()
     expect(within(section).getByText('Medium')).toBeVisible()

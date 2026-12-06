@@ -27,9 +27,14 @@ describe('AuditTrail', () => {
     render(<AuditTrail trail={{ entries: [entry()], truncated: false }} />)
     const trail = region()
     expect(
-      within(trail).getByRole('link', { name: 'Transfers transfer unparked' })
+      within(trail).getByRole('link', { name: 'Transfer unparked' })
     ).toHaveAttribute('href', '/ops/audit/12')
     expect(within(trail).getByText(/by Morgan Diaz/)).toBeVisible()
+    // One plain line: the thing is named once
+    expect(
+      within(trail).getByRole('link', { name: 'Transfer unparked' })
+        .parentElement
+    ).toHaveTextContent(/^Transfer unparked by Morgan Diaz$/)
     expect(within(trail).getByText('High')).toBeVisible()
     expect(within(trail).getByText('parked to failed')).toBeVisible()
     // A first value is shown alone

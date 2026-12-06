@@ -2,7 +2,7 @@
 
 import { queryOptions } from '@tanstack/react-query'
 
-import type { AuditSeverity } from '~domain/audit/types'
+import type { AuditAction, AuditSeverity } from '~domain/audit/types'
 import { $api, api } from '~lib/api/client'
 import { readPolicy } from '~lib/api/query-policy'
 import type { components, operations } from '~lib/api/schema.gen'
@@ -63,9 +63,77 @@ export const auditEntryQueryOptions = (auditId: string) =>
     readPolicy('getAuditEntry')
   )
 
-/** An action in words: outbox.event.requeued is "Outbox event requeued". */
+/**
+ * Each action in words. A trail line adds who did it: "Transfer created
+ * by Jordan Lee", "Hold released by Riley Chen". So each one names the
+ * thing once and says what happened to it, and reads with "by" and a
+ * name after it. Every action of the code is here, so a new one cannot
+ * be shown without words of its own.
+ */
+const ACTION_WORDS = {
+  'auth.sessions.revoked': 'Other sessions signed out',
+  'auth.step_up.bypassed': 'Request without step-up',
+  'auth.step_up.failed': 'Step-up failed',
+  'auth.step_up.verified': 'Step-up passed',
+  'authz.roles.changed': 'Roles changed',
+  'compliance.hold.opened': 'Hold opened',
+  'compliance.hold.rejected': 'Hold rejected',
+  'compliance.hold.released': 'Hold released',
+  'conversions.conversion.confirmed': 'Conversion confirmed',
+  'conversions.conversion.failed': 'Conversion failed',
+  'conversions.conversion.polling_restarted':
+    'Checks with the issuer restarted',
+  'conversions.conversion.requested': 'Conversion requested',
+  'conversions.conversion.submitted': 'Conversion sent to the issuer',
+  'customers.customer.status_changed': 'Customer status changed',
+  'customers.customer.verified': 'Customer verified',
+  'ledger.account.opened': 'Ledger account opened',
+  'ledger.journal.posted': 'Journal posted',
+  'ledger.journal.reverted': 'Journal reverted',
+  'onboarding.application.decided': 'Identity application decided',
+  'onboarding.application.decision_refused':
+    'Refused decision on own application',
+  'onboarding.application.saved': 'Identity application saved',
+  'onboarding.application.started': 'Identity application started',
+  'onboarding.application.submitted': 'Identity application submitted',
+  'onboarding.sandbox.outcome_chosen': 'Mock identity check result chosen',
+  'orders.order.broker_cancel_sent': 'Cancellation sent to the broker',
+  'orders.order.cancel_requested': 'Order cancellation requested',
+  'orders.order.cancelled': 'Order cancelled',
+  'orders.order.expired': 'Order expired',
+  'orders.order.filled': 'Order filled',
+  'orders.order.partially_filled': 'Order partly filled',
+  'orders.order.placed': 'Order placed',
+  'orders.order.rejected': 'Order rejected',
+  'orders.order.submitted': 'Order sent to the broker',
+  'outbox.event.dead': 'Outbox event marked dead',
+  'outbox.event.requeued': 'Outbox event requeued',
+  'system.switch.changed': 'System switch changed',
+  'transfers.destination.added': 'Withdrawal address added',
+  'transfers.destination.removed': 'Withdrawal address removed',
+  'transfers.transfer.created': 'Transfer created',
+  'transfers.transfer.parked': 'Transfer parked',
+  'transfers.transfer.status_unreadable': 'Transfer status could not be read',
+  'transfers.transfer.unparked': 'Transfer unparked',
+} as const satisfies Record<AuditAction, string>
+
+const isKnownAction = (action: string): action is AuditAction =>
+  Object.hasOwn(ACTION_WORDS, action)
+
+/**
+ * An action in words: transfers.transfer.created is "Transfer created".
+ * The database takes any text as an action, so a row from before an
+ * action was renamed still reads: its parts become words, without an
+ * area that only repeats the thing after it.
+ */
 export function actionWords(action: string): string {
-  const words = action.replace(/[._]+/g, ' ').trim()
+  if (isKnownAction(action)) return ACTION_WORDS[action]
+  const parts = action.split('.').filter(Boolean)
+  const [area, thing] = parts
+  if (parts.length > 2 && (area === thing || area === `${thing}s`)) {
+    parts.shift()
+  }
+  const words = parts.join(' ').replace(/_+/g, ' ').trim()
   return words.charAt(0).toUpperCase() + words.slice(1)
 }
 
