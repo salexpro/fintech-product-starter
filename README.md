@@ -81,9 +81,10 @@ you make there, only that browser can work as staff.
    press **Use this code**, then **Verify**.
 6. See it held. The withdrawal says it is in review: the mock screening
    watches that address, and Jordan is told no more than that.
-7. Go back to the demo page and **continue as Riley**. `/ops/holds` lists
-   the hold of 25.00 ACUSD. Open it and press **Release**, which asks for
-   Riley's code, offered the same way. The send goes out.
+7. Press **Switch person** in the banner at the top of the page, then
+   **continue as Riley**. `/ops/holds` lists the hold of 25.00 ACUSD.
+   Open it and press **Release**, which asks for Riley's code, offered
+   the same way. The send goes out.
 8. Still as Riley, find the withdrawal under **All** at `/ops/transfers`,
    the newest first. Its postings show the lock and, once the mock chain
    confirms the send about 20 seconds later, the settlement. The page

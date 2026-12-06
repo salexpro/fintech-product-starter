@@ -1,0 +1,38 @@
+'use client'
+
+import Link from 'next/link'
+import { usePathname } from 'next/navigation'
+
+import { DEMO_PATH } from '~lib/auth/paths'
+
+/** The areas a visitor is in as one of the demo people. */
+const AREAS = ['/app', '/ops']
+
+const inArea = (pathname: string | null) =>
+  pathname !== null &&
+  AREAS.some((area) => pathname === area || pathname.startsWith(`${area}/`))
+
+/**
+ * The banner's way back to /demo, to go on as someone else, as the
+ * tour does when Riley takes over from Jordan. It shows in the app and
+ * the console only: on the landing and sign-in pages nobody is in as a
+ * person, and /demo is where it leads. It is underlined, as a link in
+ * running text must not rely on colour.
+ */
+export function SwitchPersonLink() {
+  const pathname = usePathname()
+  if (!inArea(pathname)) return null
+  return (
+    <>
+      {' '}
+      <Link
+        href={DEMO_PATH}
+        // Picked rarely: no need to ask the server for /demo on every page
+        prefetch={false}
+        className="rounded-sm whitespace-nowrap underline underline-offset-2 outline-none hover:no-underline focus-visible:ring-2 focus-visible:ring-fg-inverse"
+      >
+        Switch person
+      </Link>
+    </>
+  )
+}

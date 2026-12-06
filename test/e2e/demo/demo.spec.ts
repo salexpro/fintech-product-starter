@@ -63,6 +63,23 @@ test.afterEach(async () => {
 /** Picks a person on /demo and waits until the app has taken them in. */
 async function continueAs(page: Page, firstName: string) {
   await page.goto('/demo')
+  await pick(page, firstName)
+}
+
+/**
+ * Goes back to /demo by the banner's link, as the README's tour says,
+ * and goes on as someone else.
+ */
+async function switchTo(page: Page, firstName: string) {
+  await page
+    .getByRole('complementary', { name: 'Demo' })
+    .getByRole('link', { name: 'Switch person' })
+    .click()
+  await expect(page).toHaveURL(/\/demo$/)
+  await pick(page, firstName)
+}
+
+async function pick(page: Page, firstName: string) {
   await page
     .getByRole('button', { name: `Continue as ${firstName}`, exact: true })
     .click()
@@ -88,9 +105,14 @@ test.describe('the demo', () => {
       page.getByRole('heading', { level: 1, name: 'Hello, Jordan' })
     ).toBeVisible()
 
-    // Staff land in the console
-    await continueAs(page, 'Riley')
+    // Staff land in the console, where the banner still leads back
+    await switchTo(page, 'Riley')
     await expect(page).toHaveURL(/\/ops$/)
+    await expect(
+      page
+        .getByRole('complementary', { name: 'Demo' })
+        .getByRole('link', { name: 'Switch person' })
+    ).toBeVisible()
   })
 
   test('offers the code inside the step-up dialog, and the code passes', async ({
@@ -243,8 +265,9 @@ test.describe('the demo', () => {
     const transferId = new URL(mine.url()).pathname.split('/').at(-1)
     await expect(statusOf(mine)).toHaveText('In review', BACKGROUND)
 
-    // The same browser goes on as Riley and finds the hold
-    await continueAs(mine, 'Riley')
+    // The same browser goes on as Riley, by the banner's link, and
+    // finds the hold
+    await switchTo(mine, 'Riley')
     await mine.goto(`/ops/transfers/${transferId}`)
     await mine.getByRole('link', { name: 'Open the hold' }).click()
     await expect(mine).toHaveURL(/\/ops\/holds\/[\w-]+$/)

@@ -1,14 +1,18 @@
 import { render, screen } from '@testing-library/react'
+import userEvent from '@testing-library/user-event'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 
 const demo = vi.hoisted(() => ({ on: false }))
+const route = vi.hoisted(() => ({ pathname: '/app' }))
 
 vi.mock('~server/demo/mode', () => ({ demoMode: () => demo.on }))
+vi.mock('next/navigation', () => ({ usePathname: () => route.pathname }))
 
 import { DEMO_BANNER_TEXT, DemoBanner } from './DemoBanner'
 
 beforeEach(() => {
   demo.on = false
+  route.pathname = '/app'
 })
 
 describe('DemoBanner', () => {
@@ -36,8 +40,51 @@ describe('DemoBanner', () => {
     demo.on = true
     render(<DemoBanner />)
     expect(screen.queryByRole('button')).toBeNull()
-    expect(screen.queryByRole('link')).toBeNull()
+    // Its one link leads to /demo, and the banner stays
+    expect(screen.getAllByRole('link')).toHaveLength(1)
   })
+
+  it.each(['/app', '/app/transfers/tr_1', '/ops', '/ops/holds'])(
+    'links to /demo to switch person, on %s',
+    (pathname) => {
+      demo.on = true
+      route.pathname = pathname
+      render(<DemoBanner />)
+      const banner = screen.getByRole('complementary', { name: 'Demo' })
+      const link = screen.getByRole('link', { name: 'Switch person' })
+      expect(banner).toContainElement(link)
+      expect(link).toHaveAttribute('href', '/demo')
+      expect(link).toBeVisible()
+    }
+  )
+
+  it('underlines the link, which sits in running text', () => {
+    demo.on = true
+    render(<DemoBanner />)
+    const link = screen.getByRole('link', { name: 'Switch person' })
+    expect(link.className).toMatch(/(^|\s)underline(\s|$)/)
+    // Never broken between its two words on a narrow screen
+    expect(link.className).toMatch(/(^|\s)whitespace-nowrap(\s|$)/)
+  })
+
+  it('can be reached with the keyboard', async () => {
+    demo.on = true
+    const user = userEvent.setup()
+    render(<DemoBanner />)
+    await user.tab()
+    expect(screen.getByRole('link', { name: 'Switch person' })).toHaveFocus()
+  })
+
+  it.each(['/', '/demo', '/sign-in', '/application'])(
+    'has no link on %s, where nobody is in the app as a person',
+    (pathname) => {
+      demo.on = true
+      route.pathname = pathname
+      render(<DemoBanner />)
+      expect(screen.getByText(DEMO_BANNER_TEXT)).toBeVisible()
+      expect(screen.queryByRole('link')).toBeNull()
+    }
+  )
 
   it('stays in the flow of the page, so it never covers the header below it', () => {
     demo.on = true
@@ -54,9 +101,14 @@ describe('DemoBanner', () => {
     )
   })
 
-  it('renders nothing outside demo mode', () => {
-    const { container } = render(<DemoBanner />)
-    expect(container).toBeEmptyDOMElement()
-    expect(screen.queryByText(DEMO_BANNER_TEXT)).toBeNull()
-  })
+  it.each(['/app', '/ops', '/'])(
+    'renders nothing outside demo mode, on %s',
+    (pathname) => {
+      route.pathname = pathname
+      const { container } = render(<DemoBanner />)
+      expect(container).toBeEmptyDOMElement()
+      expect(screen.queryByText(DEMO_BANNER_TEXT)).toBeNull()
+      expect(screen.queryByRole('link', { name: 'Switch person' })).toBeNull()
+    }
+  )
 })

@@ -18,7 +18,10 @@ demo, in its `demo` field.
 While demo mode is on, every page starts with one line: "Simulated
 money and market data. Resets nightly." It sits above the page's own
 header, is in the HTML from the first paint, and cannot be dismissed
-(`src/components/demo/DemoBanner.tsx`).
+(`src/components/demo/DemoBanner.tsx`). In the app and the console,
+`/app` and `/ops`, the line ends with a link to `/demo`, "Switch
+person", where the visitor picks someone else to go on as. Other
+pages, `/demo` among them, leave it out.
 
 ## The setting
 
@@ -972,7 +975,8 @@ runs (`test/e2e/support/demo-setup.ts`). It runs `test/e2e/demo` and the
 smoke tests:
 
 - picking a person on `/demo` lands in the app, a customer at `/app`
-  and staff at `/ops`, under the banner;
+  and staff at `/ops`, under the banner, and its "Switch person" link
+  leads back to `/demo`, which the tour takes to go on as Riley;
 - the step-up dialog offers the demo's code, and "Use this code" then
   Verify makes the withdrawal;
 - "Start as a new customer" lands at onboarding, and the visitor sets

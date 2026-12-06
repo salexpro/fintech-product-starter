@@ -1,5 +1,7 @@
 import { demoMode } from '~server/demo/mode'
 
+import { SwitchPersonLink } from './SwitchPersonLink'
+
 /** What the banner says. */
 export const DEMO_BANNER_TEXT =
   'Simulated money and market data. Resets nightly.'
@@ -11,6 +13,9 @@ export const DEMO_BANNER_TEXT =
  * moves when it shows and it covers nothing. A sticky header scrolls
  * past it and sticks as before. It is not an alert and cannot be
  * dismissed.
+ *
+ * In the app and the console it ends with a link to /demo, "Switch
+ * person", which is how a visitor goes on as someone else.
  *
  * Being in the flow, it would make a page that fills the screen taller
  * than the screen by its height. `data-demo-banner` is what the
@@ -28,7 +33,10 @@ export function DemoBanner() {
       data-demo-banner
       className="bg-surface-inverse px-3 py-1.5 text-center text-caption text-fg-inverse"
     >
-      <p>{DEMO_BANNER_TEXT}</p>
+      <p>
+        {DEMO_BANNER_TEXT}
+        <SwitchPersonLink />
+      </p>
     </aside>
   )
 }
