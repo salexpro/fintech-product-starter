@@ -114,6 +114,7 @@ catalogs:
 
 overrides:
   basic-ftp@<6.2.4: ^6.2.4
+  cross-spawn@<7.1.1: ^7.1.1
   esbuild@<0.25.0: ^0.25.12
   fast-xml-parser@<5.12.0: ^5.12.0
   glob@>=9.0.0 <14.0.2: ^14.0.2
@@ -3944,8 +3945,8 @@ packages:
     resolution: {integrity: sha512-piICUB6ei4IlTv1+653yq5+KoqfBYmj9bw6LqXoOneTMDXk5nM1qt12mFW1caG3LlJXEKW1Bp0WggEmIfQB34g==}
     engines: {node: '>= 14'}
 
-  cross-spawn@7.0.6:
-    resolution: {integrity: sha512-uV2QOWP2nWzsy2aMp8aRibhi9dlzF5Hgh5SHaB9OiTGEyDTiJJyx0uy51QXdyWbtAHNua4XJzUKca3OzKUd3vA==}
+  cross-spawn@7.1.2:
+    resolution: {integrity: sha512-8BPK2r+sKWC8sDinRwLwrFMq2lXTBBwzYYEB9LiCznfMurOi4FOvQflq3XOLGG+HPdMSVpe+k/s96+AtDEOgPg==}
     engines: {node: '>= 8'}
 
   css-select@5.2.2:
@@ -8224,7 +8225,7 @@ snapshots:
     dependencies:
       '@percy/cli-command': 1.33.1(typescript@6.0.3)
       '@percy/logger': 1.33.1
-      cross-spawn: 7.0.6
+      cross-spawn: 7.1.2
       which: 2.0.2
     transitivePeerDependencies:
       - bufferutil
@@ -8311,7 +8312,7 @@ snapshots:
       adm-zip: 0.6.1
       busboy: 1.6.0
       content-disposition: 0.5.4
-      cross-spawn: 7.0.6
+      cross-spawn: 7.1.2
       fast-glob: 3.3.1
       fast-xml-parser: 5.12.1
       micromatch: 4.0.8
@@ -8359,7 +8360,7 @@ snapshots:
       '@percy/cli-command': 1.33.1(typescript@6.0.3)
       '@percy/config': 1.33.1(typescript@6.0.3)
       axios: 1.20.0
-      cross-spawn: 7.0.6
+      cross-spawn: 7.1.2
       glob-to-regexp: 0.4.1
       qs: 6.17.1
       react-router-dom: 7.18.6(react-dom@19.3.1(react@19.3.1))(react@19.3.1)
@@ -10024,7 +10025,7 @@ snapshots:
       crc-32: 1.2.2
       readable-stream: 4.8.0
 
-  cross-spawn@7.0.6:
+  cross-spawn@7.1.2:
     dependencies:
       path-key: 3.1.1
       shebang-command: 2.0.0
@@ -10528,7 +10529,7 @@ snapshots:
       '@humanwhocodes/retry': 0.4.3
       '@types/estree': 1.0.10
       ajv: 6.15.0
-      cross-spawn: 7.0.6
+      cross-spawn: 7.1.2
       debug: 4.4.3(supports-color@10.2.2)
       escape-string-regexp: 4.0.0
       eslint-scope: 9.1.2
