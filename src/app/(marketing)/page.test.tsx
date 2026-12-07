@@ -23,6 +23,16 @@ describe('the landing page', () => {
     )
   })
 
+  it('keeps each amount of the activity card on one line with its currency', () => {
+    render(<HomePage />)
+    for (const amount of ['+1,200.00 USD', '−250.00 USD', '−480.00 ACUSD']) {
+      // A narrow phone wraps the description beside it instead
+      const row = screen.getByText(amount).closest('div')
+      expect(row?.className).toMatch(/(^|\s)\[&>dd\]:shrink-0(\s|$)/)
+      expect(row?.className).toMatch(/(^|\s)\[&>dd\]:whitespace-nowrap(\s|$)/)
+    }
+  })
+
   it('is as it was outside demo mode: no demo, and the repository first', () => {
     const { container } = render(<HomePage />)
     expect(screen.queryByRole('link', { name: 'Try the demo' })).toBeNull()

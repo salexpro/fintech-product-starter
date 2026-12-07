@@ -256,6 +256,13 @@ function FeatureGrid({
   )
 }
 
+/**
+ * A row of the card keeps its amount whole, the currency on the same
+ * line, at the width it needs: on a narrow phone the description beside
+ * it wraps instead.
+ */
+const AMOUNT_ROW = '[&>dd]:shrink-0 [&>dd]:whitespace-nowrap'
+
 function ActivityPreview() {
   const minus = '−'
   return (
@@ -276,6 +283,7 @@ function ActivityPreview() {
           }
           value={<span className="text-positive">+1,200.00 USD</span>}
           numeric
+          className={AMOUNT_ROW}
         />
         <InfoRow
           label={
@@ -286,6 +294,7 @@ function ActivityPreview() {
           }
           value={`${minus}250.00 USD`}
           numeric
+          className={AMOUNT_ROW}
         />
         <InfoRow
           label={
@@ -296,6 +305,7 @@ function ActivityPreview() {
           }
           value={`${minus}480.00 ACUSD`}
           numeric
+          className={AMOUNT_ROW}
         />
       </InfoList>
     </Card>
