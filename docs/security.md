@@ -214,9 +214,11 @@ known and not closed. To report a problem, see
 - **Something private reaches the public repo.** Before every push, and
   again in CI, the leak scan checks each commit, tag, path, file and ref
   name the push would publish against a denylist kept outside the repo,
-  and asks for a review of each new binary. Gitleaks scans for secrets.
-  The scan cannot read text inside compressed files, and a push made
-  with `--no-verify` skips the hook.
+  and asks for a review of each new binary. Gitleaks scans for secrets;
+  a finding that is not one goes into
+  [`.gitleaksignore`](../.gitleaksignore) by its fingerprint, with the
+  reason beside it. The scan cannot read text inside compressed files,
+  and a push made with `--no-verify` skips the hook.
   [`leak-scan.mjs`](../scripts/leak-scan.mjs),
   [the security workflow](../.github/workflows/security.yml)
 

@@ -1,0 +1,10 @@
+# Findings the weekly history scan may skip, one fingerprint a line.
+#
+# 9b2525c: made-up inputs of the visitor password test that looked
+# random. e9e9fc1 replaced them with plainly fake values, so only the
+# history holds them. They were never secrets of any deployment.
+9b2525c61dee428af07703059461c6bd6f82d2c0:src/server/demo/visitor.test.ts:generic-api-key:15
+9b2525c61dee428af07703059461c6bd6f82d2c0:src/server/demo/visitor.test.ts:generic-api-key:16
+9b2525c61dee428af07703059461c6bd6f82d2c0:src/server/demo/visitor.test.ts:generic-api-key:21
+9b2525c61dee428af07703059461c6bd6f82d2c0:src/server/demo/visitor.test.ts:generic-api-key:22
+9b2525c61dee428af07703059461c6bd6f82d2c0:src/server/demo/visitor.test.ts:generic-api-key:34
