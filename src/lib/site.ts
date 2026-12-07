@@ -3,7 +3,7 @@ import { publicEnv } from './public-env'
 export const siteConfig = {
   name: 'Fintech Product Starter',
   /** The release this code belongs to. A test keeps it equal to package.json. */
-  version: '1.0.0',
+  version: '1.0.1',
   /** The placeholder brand of the demo product. Rename it when you clone. */
   brand: 'Acme',
   description:
