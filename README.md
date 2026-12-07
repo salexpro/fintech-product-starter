@@ -88,9 +88,9 @@ you make there, only that browser can work as staff.
 8. Still as Riley, find the withdrawal under **All** at `/ops/transfers`,
    the newest first. Its postings show the lock and, once the mock chain
    confirms the send about 20 seconds later, the settlement. The page
-   updates by itself. **Continue as Morgan** to see its audit trail too,
-   which a reviewer does not read, and the hold's, which shows Riley's
-   release.
+   updates by itself. Press **Switch person** again and **continue as
+   Morgan** to see its audit trail too, which a reviewer does not read,
+   and the hold's, which shows Riley's release.
 
 ## How it is built
 
