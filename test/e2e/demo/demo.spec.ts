@@ -1,3 +1,4 @@
+import AxeBuilder from '@axe-core/playwright'
 import { base32 } from '@better-auth/utils/base32'
 import {
   expect,
@@ -19,6 +20,7 @@ import { SESSION_COOKIE_NAMES } from '~lib/auth/session-cookie'
 import { totpCode, totpStep } from '~server/auth/better-auth/totp'
 import { PERSONA_PASSWORD } from '~server/demo/credentials'
 
+import { AXE_RULES } from '../support/axe'
 import { BACKGROUND, statusOf } from '../support/flows'
 import { persona } from '../support/personas'
 import { cronSecret } from '../support/settings'
@@ -117,6 +119,45 @@ test.describe('the demo', () => {
         .getByRole('complementary', { name: 'Demo' })
         .getByRole('link', { name: 'Switch person' })
     ).toBeVisible()
+  })
+
+  test("starts a page with the skip link, ahead of the banner's own link", async ({
+    browser,
+  }) => {
+    const page = await (await visitor(browser)).newPage()
+    await continueAs(page, 'Morgan')
+    // A fresh load, so the Tab key starts from the top of the page
+    await page.goto('/ops/users')
+    await expect(
+      page.getByRole('heading', { level: 1, name: 'Users' })
+    ).toBeVisible()
+    await page.waitForLoadState('networkidle')
+    await expect(page.locator('[aria-busy="true"]')).toHaveCount(0)
+
+    // The banner and the authenticator bar are on the page in demo mode
+    // only, and the journeys run without them, so the checks run here
+    // too. One rule is left to the journeys. The bar sticks to the
+    // bottom of the window, and axe measures the checkboxes behind it
+    // as the bar cuts them. The same ones pass with nothing over them.
+    const { violations } = await new AxeBuilder({ page })
+      .withTags(AXE_RULES)
+      .disableRules(['target-size'])
+      .analyze()
+    expect(
+      violations.flatMap((violation) =>
+        violation.nodes.map(
+          (node) =>
+            `${violation.id}: ${violation.help} at ${node.target.join(' ')}`
+        )
+      )
+    ).toEqual([])
+
+    await page.keyboard.press('Tab')
+    const skip = page.getByRole('link', { name: 'Skip to the content' })
+    await expect(skip).toBeFocused()
+    await expect(skip).toBeVisible()
+    await page.keyboard.press('Enter')
+    await expect(page).toHaveURL(/\/ops\/users#main$/)
   })
 
   test('offers the code inside the step-up dialog, and the code passes', async ({

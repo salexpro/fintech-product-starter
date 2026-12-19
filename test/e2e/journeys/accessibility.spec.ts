@@ -1,6 +1,7 @@
 import AxeBuilder from '@axe-core/playwright'
 import type { Page } from '@playwright/test'
 
+import { AXE_RULES } from '../support/axe'
 import {
   BACKGROUND,
   buyAtMarket,
@@ -26,16 +27,6 @@ const WIDTHS = [
   { name: 'phone', viewport: { width: 320, height: 640 } },
   { name: 'desktop', viewport: { width: 1280, height: 800 } },
 ] as const
-
-/** Every rule axe has for WCAG 2.2 at levels A and AA, and its best practices. */
-const RULES = [
-  'wcag2a',
-  'wcag2aa',
-  'wcag21a',
-  'wcag21aa',
-  'wcag22aa',
-  'best-practice',
-]
 
 /**
  * Opens each page, waits for its content, and runs the checks on it.
@@ -75,7 +66,7 @@ async function expectNoViolations(page: Page, what: string) {
       )
   )
   const { violations, passes } = await new AxeBuilder({ page })
-    .withTags(RULES)
+    .withTags(AXE_RULES)
     .analyze()
   // The rules ran on the page, and not on an empty document
   expect(passes.length).toBeGreaterThan(0)

@@ -5,7 +5,7 @@ import { Button, EmptyState } from '@acme/ui'
 
 export default function NotFound() {
   return (
-    <main className="grid min-h-frame place-items-center px-4">
+    <main id="main" className="grid min-h-frame place-items-center px-4">
       <EmptyState
         icon={<MapPinOff />}
         title={

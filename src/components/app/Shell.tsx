@@ -43,12 +43,6 @@ export function Shell({
 }: ShellProps) {
   return (
     <div className="flex min-h-frame flex-col">
-      <a
-        href="#main"
-        className="sr-only focus:not-sr-only focus:absolute focus:top-2 focus:left-2 focus:z-50 focus:rounded-control focus:bg-surface focus:px-3 focus:py-2 focus:text-body-sm focus:shadow-raised"
-      >
-        Skip to the content
-      </a>
       <header className="border-b border-border bg-surface">
         {/* On a phone the links move to a row of their own */}
         <div

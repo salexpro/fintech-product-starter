@@ -12,7 +12,7 @@ export default function Error({
   reset: () => void
 }) {
   return (
-    <main className="grid min-h-frame place-items-center px-4">
+    <main id="main" className="grid min-h-frame place-items-center px-4">
       <EmptyState
         role="alert"
         icon={<CircleAlert className="text-danger-100" />}

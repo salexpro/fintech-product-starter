@@ -2,6 +2,7 @@ import type { Metadata, Viewport } from 'next'
 import { Geist, Geist_Mono } from 'next/font/google'
 import type { ReactNode } from 'react'
 
+import { SkipLink } from '~components/app/SkipLink'
 import { DemoBanner } from '~components/demo/DemoBanner'
 import { getMeta } from '~lib/metadata'
 import { siteConfig } from '~lib/site'
@@ -41,6 +42,7 @@ export default function RootLayout({ children }: { children: ReactNode }) {
   return (
     <html lang="en" className={`${geistSans.variable} ${geistMono.variable}`}>
       <body className="min-h-dvh">
+        <SkipLink />
         <DemoBanner />
         {children}
       </body>
