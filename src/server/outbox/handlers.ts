@@ -62,8 +62,10 @@ export interface HandlerOptions {
    * Which drain runs it. `main`, the default, is the drain every run of
    * background work starts with. A handler that waits on a system
    * outside this one, such as a webhook to another company's server,
-   * goes in a lane of its own, so a slow one never holds up money
-   * (OUTBOX_LANES).
+   * goes in a lane of its own, drained after the money's work, so the
+   * money's events never queue behind it (OUTBOX_LANES). Its call still
+   * holds its transaction open, so a slow one can delay the next run
+   * by as long as the call may take (ADR 0015).
    */
   lane?: OutboxLane
 }

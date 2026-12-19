@@ -38,8 +38,10 @@ that matter for money:
   late.
 - **Each try is an outbox event, in a lane of its own.** The tries run
   in the outbox's `deliveries` lane, which the webhook sweeper drains
-  after the money's own work, with what is left of the run. A slow
-  endpoint holds up other webhooks, never a transfer. The emergency
+  after the money's own work, with what is left of the run. No transfer
+  waits for a webhook to commit, and a webhook never undoes one. The
+  call is made inside the try's transaction, though, so a slow endpoint
+  can still delay other work (see the consequences). The emergency
   stop and the pause of `integrations.deliver` stop them like any
   other work.
 - **Retries with a growing wait.** Eight tries over about a day and a
@@ -123,6 +125,15 @@ that matter for money:
   that forwards to a private one cannot be told apart. A deployment
   that needs more sends webhooks through an egress proxy with its own
   allow list ([threat model](../security.md)).
+- **A slow endpoint can delay other work, by up to its deadline.** A
+  try makes its call inside the transaction of its outbox event, which
+  holds a database connection, the event's row lock and the delivery's
+  for up to the five seconds of the deadline. One kick of background
+  work runs at a time in a process, so the next one, the money's work
+  with it, waits that long. The lane is first in, first out, so an
+  endpoint that hangs makes the webhooks of the others behind it wait,
+  and spends five seconds of its run on each try. A person pauses a
+  hanging endpoint early ([runbook](../runbooks/stuck-background-work.md#5-a-webhook-endpoint-that-keeps-failing)).
 - **A try waits for a run of background work.** On a quiet deployment
   that is the tick, every 15 minutes, so the first waits are longer
   than the table says.

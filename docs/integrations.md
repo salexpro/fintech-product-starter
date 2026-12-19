@@ -182,6 +182,15 @@ is due: after a request, or from the scheduled tick every 15 minutes
 ([ADR 0007](adr/0007-background-work-on-serverless.md)), so on a quiet
 deployment a short wait can last until the next tick.
 
+A try makes its call inside the transaction of its outbox event, and
+keeps that event and the delivery locked until the call ends: five
+seconds at most. One run of background work goes at a time in a
+process, and the tries are taken oldest first. So a call can delay the
+next run, the money's work with it, by up to its five seconds, and an
+endpoint that hangs slows the webhooks of every other endpoint behind
+it. No transfer waits for a webhook to commit. Pause an endpoint that
+hangs early ([the runbook](runbooks/stuck-background-work.md#5-a-webhook-endpoint-that-keeps-failing)).
+
 After the eighth failure the delivery is `failed`, and waits for a
 person. **Send again** in the console starts a new round of eight with
 the same `webhook-id`. Each try is recorded with its time, how long it

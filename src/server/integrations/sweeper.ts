@@ -24,8 +24,10 @@ const BATCH = 20
  *    other sweepers queue a poll: one outbox event keyed by its send,
  *    for an active endpoint, and only while no try of it is queued.
  * 2. Drains the outbox's `deliveries` lane with what is left of its
- *    share of the run, so the calls to other systems never hold up a
- *    transfer, and a slow endpoint holds up only other webhooks.
+ *    share of the run, after the money's own events. A call still
+ *    holds its transaction for up to its deadline, so a slow endpoint
+ *    delays the webhooks behind it in the lane, and the next run of
+ *    background work in this process (ADR 0015).
  *
  * It is the last sweeper, so it gets what the others left. The
  * emergency stop and the switch of `integrations.deliver` stop it as

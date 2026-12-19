@@ -412,11 +412,19 @@ known and not closed. To report a problem, see
   marked dead and holds back its own record only. The console shows it,
   a requeue sends it again, and an emergency stop halts all background
   work. [The runbook](runbooks/stuck-background-work.md#2-the-emergency-stop)
-- **A slow or dead endpoint holds up money.** Webhook tries run in an
-  outbox lane of their own, after the money's work and with what is
-  left of the run. One try waits five seconds at most. At most ten
-  endpoints are active, which bounds what one event sets off.
-  [ADR 0015](adr/0015-outbound-webhooks.md)
+- **A slow or dead endpoint holds up other work.** Webhook tries run
+  in an outbox lane of their own, after the money's work and with what
+  is left of the run, and no transfer waits for one to commit. But a
+  try makes its call inside its event's transaction, holding a
+  database connection and two row locks for up to the five second
+  deadline, and one kick runs at a time in a process. So each try of an
+  endpoint that hangs can delay the next run of background work, the
+  money's included, by up to five seconds, and the lane is first in,
+  first out, so the webhooks of other endpoints wait behind it. At most
+  ten endpoints are active, which bounds what one event sets off, and
+  the runbook says to pause a hanging endpoint early.
+  [ADR 0015](adr/0015-outbound-webhooks.md),
+  [the runbook](runbooks/stuck-background-work.md#5-a-webhook-endpoint-that-keeps-failing)
 - **A key floods the partner API.** Each key has 120 requests a minute
   for each route, and its last use is written at most once a minute.
 

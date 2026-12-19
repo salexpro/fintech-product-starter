@@ -643,10 +643,14 @@ and the try runs again ([a dead event](#3-a-dead-event)).
    of the last try. An error status or a timeout is theirs to fix. An
    address that is not public means the URL leads inside a network:
    ask whether it changed, and do not try to make it pass.
-3. **Pause the endpoint** if it will be down for more than a day, so
-   its deliveries stop using the run's share of background work. While
-   it is paused, no delivery is made for new events, and the ones that
-   wait stay waiting.
+3. **Pause the endpoint early if it hangs**, with "No answer in time"
+   on its tries. Each such try holds a database connection and two row
+   locks for its five seconds, delays the next run of background work,
+   the money's included, by as long, and keeps the webhooks of other
+   endpoints waiting behind it. An endpoint that answers at once with
+   an error costs little: pause it if it will be down for more than a
+   day. While it is paused, no delivery is made for new events, and the
+   ones that wait stay waiting.
 4. **When it is fixed**, resume it: the deliveries that waited go out
    on the next run. Press **Send again** on each failed delivery that
    the other system still needs. It keeps the same `webhook-id`, so a
