@@ -97,6 +97,8 @@ export const AGGREGATE_LABELS: Record<string, string> = {
   screening_hold: 'Hold',
   kyc_application: 'Identity review',
   customer: 'Customer',
+  announcement: 'Announcement',
+  webhook_delivery: 'Webhook delivery',
 }
 
 /** A record's kind in words, or the kind as it is. */

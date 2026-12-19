@@ -25,7 +25,7 @@ describe('the ops nav', () => {
       ['/ops/kyc', '/ops/holds', '/ops/transfers'],
       ['/ops/orders', '/ops/conversions'],
       ['/ops/outbox', '/ops/ledger', '/ops/audit'],
-      ['/ops/users'],
+      ['/ops/users', '/ops/integrations'],
     ])
   })
 
@@ -48,8 +48,10 @@ describe('the ops nav', () => {
     )
     expect(linksOf('ops_admin')).toEqual(all)
     expect(linksOf('auditor')).toEqual(all)
+    // Neither the log of what staff did nor other systems' access is a
+    // reviewer's work
     expect(linksOf('ops_reviewer')).toEqual(
-      all.filter((label) => label !== 'Audit log')
+      all.filter((label) => label !== 'Audit log' && label !== 'Integrations')
     )
     expect(linksOf('customer')).toEqual([])
   })

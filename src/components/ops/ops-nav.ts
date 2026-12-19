@@ -60,6 +60,11 @@ export const OPS_NAV: readonly OpsNavGroup[] = [
     label: 'Admin',
     links: [
       { href: '/ops/users', label: 'Users', permission: 'ops:users:read' },
+      {
+        href: '/ops/integrations',
+        label: 'Integrations',
+        permission: 'ops:integrations:read',
+      },
     ],
   },
 ]
