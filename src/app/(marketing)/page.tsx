@@ -22,7 +22,6 @@ import {
   LogIn,
   Palette,
   Repeat,
-  ScrollText,
   Send,
   ShieldCheck,
   ShieldHalf,
@@ -131,7 +130,7 @@ const authAndApi: Feature[] = [
   {
     icon: <LogIn />,
     title: 'Sign-in behind an adapter',
-    body: 'Email, password and an authenticator app, on Better Auth by default. Auth0 and Clerk plug in behind the same interface.',
+    body: 'Email, password and an authenticator app, on Better Auth. Adapters for Auth0 and Clerk are started, with a guide to wire each one.',
   },
   {
     icon: <Fingerprint />,
@@ -404,7 +403,7 @@ export default function HomePage() {
       <section
         id="next"
         aria-labelledby="next-title"
-        className="mx-auto flex max-w-6xl scroll-mt-20 flex-col gap-8 px-4 py-16 sm:px-6"
+        className="mx-auto flex max-w-6xl scroll-mt-20 flex-col gap-8 px-4 pt-16 pb-24 sm:px-6"
       >
         <div className="flex max-w-2xl flex-col gap-3">
           <Typography id="next-title" variant="h2" as="h2">
@@ -415,29 +414,6 @@ export default function HomePage() {
           </Typography>
         </div>
         <FeatureGrid items={next} comingSoon labelledBy="next-title" />
-      </section>
-
-      <section className="mx-auto max-w-6xl px-4 pt-8 pb-24 sm:px-6">
-        <Card
-          variant="muted"
-          className="items-start gap-4 sm:flex-row sm:items-center sm:justify-between"
-        >
-          <div className="flex flex-col gap-1">
-            <Typography variant="h3" as="h2">
-              Read how it was built
-            </Typography>
-            <Typography tone="muted">
-              Every change lands as a small, reviewed commit with a clear
-              message.
-            </Typography>
-          </div>
-          <Button asChild variant="primary">
-            <a href={siteConfig.repoUrl} target="_blank" rel="noreferrer">
-              <ScrollText aria-hidden />
-              Read the history
-            </a>
-          </Button>
-        </Card>
       </section>
     </>
   )
