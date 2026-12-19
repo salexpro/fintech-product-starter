@@ -606,7 +606,19 @@ describe('a webhook endpoint', () => {
       },
       attempts: [{ outcome: 'http_status', statusCode: 500 }],
       sink: null,
+      // A path or a query can hold a token: the URL without them
+      endpoint: { url: 'https://hooks.example.org/…' },
     })
+    const urlAs = async (who: Person) => {
+      const response = await call(
+        getWebhookEndpoint,
+        `/api/ops/v1/webhooks/${endpoint.id}`,
+        { cookie: who.cookie, params: { endpointId: endpoint.id } }
+      )
+      return ((await response.json()) as { url: string }).url
+    }
+    expect(await urlAs(auditor)).toBe('https://hooks.example.org/…')
+    expect(await urlAs(admin)).toBe('https://hooks.example.org/in')
 
     answer = { outcome: 'delivered', statusCode: 200, durationMs: 4 }
     const again = await call(

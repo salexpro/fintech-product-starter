@@ -3475,6 +3475,7 @@ export interface components {
     WebhookEndpoint: {
       /** Format: uuid */
       id: string
+      /** @description The whole URL for a viewer who manages integrations. For one who only reads them, its path and query are shown as `/…`, since either can hold a token. */
       url: string
       eventTypes: (
         'transfer.settled' | 'transfer.failed' | 'transfer.returned'
@@ -3626,6 +3627,7 @@ export interface components {
       endpoint: {
         /** Format: uuid */
         id: string
+        /** @description The whole URL for a viewer who manages integrations. For one who only reads them, its path and query are shown as `/…`, since either can hold a token. */
         url: string
         /** @enum {string} */
         status: 'active' | 'paused'
@@ -11549,6 +11551,7 @@ export interface operations {
             endpoint: {
               /** Format: uuid */
               id: string
+              /** @description The whole URL for a viewer who manages integrations. For one who only reads them, its path and query are shown as `/…`, since either can hold a token. */
               url: string
               eventTypes: (
                 'transfer.settled' | 'transfer.failed' | 'transfer.returned'
@@ -11731,6 +11734,7 @@ export interface operations {
           'application/json': {
             /** Format: uuid */
             id: string
+            /** @description The whole URL for a viewer who manages integrations. For one who only reads them, its path and query are shown as `/…`, since either can hold a token. */
             url: string
             eventTypes: (
               'transfer.settled' | 'transfer.failed' | 'transfer.returned'

@@ -82,6 +82,9 @@ database that leaks must not hand over working keys.
 
 - A key that leaks works from anywhere until it is revoked or expires.
   There is no list of allowed addresses and no mutual TLS.
+- A key outlives the admin who made it. Nothing revokes or flags it when
+  that admin loses the role or leaves: the console shows who made each
+  key, and a person has to revoke the ones that should go.
 - A key reads every customer's transfers. There are no tenants, and
   keys for customers or outside partners would need an owner on every
   record a key reads.

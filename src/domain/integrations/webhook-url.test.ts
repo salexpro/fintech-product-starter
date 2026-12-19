@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 
-import { checkWebhookUrl } from './webhook-url'
+import { checkWebhookUrl, maskedWebhookUrl } from './webhook-url'
 
 describe('checkWebhookUrl', () => {
   it.each([
@@ -27,5 +27,17 @@ describe('checkWebhookUrl', () => {
     [`https://hooks.example.org/${'a'.repeat(2_000)}`, 'TOO_LONG'],
   ])('refuses %j as %s', (text, reason) => {
     expect(checkWebhookUrl(text)).toMatchObject({ ok: false, reason })
+  })
+})
+
+describe('maskedWebhookUrl', () => {
+  it.each([
+    ['https://hooks.example.org/in?token=abc', 'https://hooks.example.org/…'],
+    ['https://hooks.example.org/a/b', 'https://hooks.example.org/…'],
+    ['https://hooks.example.org/?token=abc', 'https://hooks.example.org/…'],
+    ['https://hooks.example.org:8443/in', 'https://hooks.example.org:8443/…'],
+    ['https://hooks.example.org/', 'https://hooks.example.org/'],
+  ])('shows %j as %j', (url, shown) => {
+    expect(maskedWebhookUrl(url)).toBe(shown)
   })
 })

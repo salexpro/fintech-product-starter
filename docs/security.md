@@ -341,6 +341,10 @@ known and not closed. To report a problem, see
   the type, the state, the amount and the time, nothing more, so one
   sent to the wrong place says little.
   [The partner API](integrations.md#the-partner-api)
+- **A webhook URL holds a token.** The audit log keeps an endpoint's
+  host only, and the console shows the whole URL to those who manage
+  integrations. Those who only read them see `/…` in place of its path
+  and query.
 - **The console reads a page through an endpoint.** A try records a
   short reason, the status and the time taken. What the endpoint
   answered is read up to 16 KB and thrown away, never kept or shown, so
@@ -496,7 +500,8 @@ known and not closed. To report a problem, see
   made to the address that was checked, no redirect followed, and one
   deadline. It is checked on every try, not once when the URL is saved,
   and unit tests cover a name that resolves to a private address and
-  the odd ways an address can be written.
+  the odd ways an address can be written. What it does not stop is
+  under [known gaps](#known-gaps).
   [`send.ts`](../src/server/integrations/send.ts),
   [`addresses.ts`](../src/server/integrations/addresses.ts)
 - **A visitor to the demo sends webhooks out.** In demo mode the URL is
@@ -583,18 +588,31 @@ Stated plainly, as they are today:
 - **An API key works from anywhere, for every customer.** A key is not
   tied to an address or a client certificate, and it reads every
   customer's transfers: there are no tenants. A read by a key is not in
-  the audit log, only in the platform's log of requests.
+  the audit log, only in the platform's log of requests. A key also
+  outlives the admin who made it: nothing revokes or flags it when that
+  admin loses the role.
 - **The webhook guard has limits.** Any port is allowed, and a public
   address that forwards to a private one, such as an open proxy, cannot
-  be told apart. A deployment that needs more sends webhooks through an
-  egress proxy with an allow list of its own.
+  be told apart. Every IPv6 global unicast address passes, so in a
+  deployment whose own network uses such addresses, the hosts beside
+  the app can be reached through a webhook. A deployment that needs
+  more sends webhooks through an egress proxy with an allow list of its
+  own.
+- **A try tells whether an inside name resolves.** Its outcome says
+  whether the name in the URL resolved from where the app runs, though
+  nothing is sent to a name that is not public. An admin can type names
+  to learn which exist inside, and every member of staff who reads the
+  area sees the answers.
 - **Signing secrets live with the app.** They are decrypted in the app
   to sign, with a key derived from `AUTH_SECRET`, so whoever holds the
   database and that secret can sign webhooks. A replaced `AUTH_SECRET`
   stops every endpoint until it gets a new secret.
 - **A webhook can arrive twice, and out of order.** Delivery is at
-  least once, and each delivery is retried apart. A receiver that does
-  not skip a `webhook-id` it has seen can act twice.
+  least once, and each delivery is retried apart. Send again asks for
+  no fresh code, works on a delivered webhook too and can be repeated
+  once each round ends, always with the same `webhook-id`. A receiver
+  that does not skip a `webhook-id` it has seen can book a transfer
+  twice.
 - **The other identity providers are stubs.** The Auth0 and Clerk
   adapters refuse every call until they are wired.
 - **Supply chain rules reduce the risk, not remove it.** A version

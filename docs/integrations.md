@@ -193,9 +193,12 @@ hangs early ([the runbook](runbooks/stuck-background-work.md#5-a-webhook-endpoin
 
 After the eighth failure the delivery is `failed`, and waits for a
 person. **Send again** in the console starts a new round of eight with
-the same `webhook-id`. Each try is recorded with its time, how long it
-took, the status code and a short reason, never what the endpoint
-answered.
+the same `webhook-id` and the same body. It asks for no fresh code,
+works on a delivery that was delivered too, and can be pressed again
+each time a round has ended. So a receiver must skip a `webhook-id` it
+has seen, or it may book the same transfer twice. Each try is recorded
+with its time, how long it took, the status code and a short reason,
+never what the endpoint answered.
 
 Some things a receiver should not count on:
 
@@ -250,7 +253,17 @@ network:
 
 The address is checked at every try, not when the endpoint is saved: a
 name can lead somewhere else tomorrow. A refused try records "The URL
-leads to an address that is not public. Nothing was sent". In demo mode
+leads to an address that is not public. Nothing was sent".
+
+The guard has limits. Any port is allowed. Every IPv6 global unicast
+address passes, so in a deployment whose own network uses such
+addresses, the hosts beside the app can be reached. A public address
+that forwards to a private one cannot be told apart. And the outcome of
+a try says whether a name resolves from where the app runs ("did not
+resolve" against "not public"), though nothing is sent to it, so staff
+who read the area can learn which inside names exist. A deployment that
+needs more sends webhooks through an egress proxy with an allow list of
+its own ([threat model](security.md#known-gaps)). In demo mode
 no webhook leaves the app at all ([demo mode](demo.md#webhooks-go-to-a-sink-inside-the-app)).
 
 ## Rotation

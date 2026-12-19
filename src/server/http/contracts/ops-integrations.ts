@@ -303,10 +303,16 @@ const eventTypesSchema = z
     message: 'Name each event once.',
   })
 
+/** An endpoint's URL, which a viewer who only reads sees cut short. */
+const endpointUrlSchema = z.string().meta({
+  description:
+    'The whole URL for a viewer who manages integrations. For one who only reads them, its path and query are shown as `/…`, since either can hold a token.',
+})
+
 export const webhookEndpointSchema = z
   .object({
     id: z.uuid(),
-    url: z.string(),
+    url: endpointUrlSchema,
     eventTypes: z.array(z.enum(WEBHOOK_EVENT_TYPES)),
     status: z.enum(WEBHOOK_ENDPOINT_STATUSES),
     createdBy: personSchema,
@@ -537,7 +543,7 @@ export const webhookDeliverySchema = webhookDeliverySummarySchema
   .extend({
     endpoint: z.object({
       id: z.uuid(),
-      url: z.string(),
+      url: endpointUrlSchema,
       status: z.enum(WEBHOOK_ENDPOINT_STATUSES),
     }),
     attempts: z.array(attemptSchema).meta({

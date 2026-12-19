@@ -21,7 +21,10 @@ import {
   webhookEndpointGate,
   type IntegrationGateReason,
 } from '~domain/integrations/gate'
-import { checkWebhookUrl } from '~domain/integrations/webhook-url'
+import {
+  checkWebhookUrl,
+  maskedWebhookUrl,
+} from '~domain/integrations/webhook-url'
 import {
   deliveryEvent,
   MAX_ACTIVE_WEBHOOK_ENDPOINTS,
@@ -413,6 +416,15 @@ export async function revokeApiKey(
 
 type EndpointRow = typeof webhookEndpoints.$inferSelect
 
+/**
+ * An endpoint's URL as the viewer may see it: whole for one who manages
+ * integrations, without its path and query for one who only reads them.
+ */
+const urlFor = (viewer: OpsViewer, url: string) =>
+  viewer.permissions.includes('ops:integrations:manage')
+    ? url
+    : maskedWebhookUrl(url)
+
 /** The endpoints as the console shows them, without their gate (keyFacts). */
 async function endpointFacts(
   db: Executor,
@@ -453,7 +465,7 @@ async function endpointFacts(
   )
   return rows.map((row) => ({
     id: row.id,
-    url: row.url,
+    url: urlFor(input.viewer, row.url),
     eventTypes: row.eventTypes,
     status: row.status,
     createdBy: { id: row.createdBy, name: names.get(row.createdBy) ?? null },
@@ -927,7 +939,11 @@ async function deliveryView(
     : null
   return {
     ...deliverySummary(delivery, event, attempts.at(-1)),
-    endpoint: { id: endpoint.id, url: endpoint.url, status: endpoint.status },
+    endpoint: {
+      id: endpoint.id,
+      url: urlFor(viewer, endpoint.url),
+      status: endpoint.status,
+    },
     attempts: attempts.map(attemptView),
     sink:
       sink?.map((receipt) => ({

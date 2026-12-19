@@ -778,14 +778,18 @@ them they have no access, and its routes answer 403.
   24 hours) and a fresh code, or revokes it, which needs no code and
   cannot be undone.
 - `/ops/integrations/webhooks/{endpointId}` shows an endpoint: its URL,
-  event types, status and the end of a secret's overlap. An admin
+  event types, status and the end of a secret's overlap. The URL is
+  whole for an admin. An auditor sees `/…` in place of its path and
+  query, which can hold a token, here, in the list and on a delivery. An admin
   pauses and resumes it, or gives it a new secret with an overlap and a
   fresh code. Below, its deliveries, newest first, filtered by state in
   the URL: waiting, delivered or failed.
 - `/ops/integrations/deliveries/{deliveryId}` shows a delivery: the
   event it tells, every try with its outcome, status code and time
   taken, and the audit trail. **Send again** starts a new round of
-  tries with the same `webhook-id`. In demo mode it also shows what the
+  tries with the same `webhook-id`. It asks for no fresh code, and can
+  be pressed again once each round ends, on a delivered webhook too, so
+  a receiver has to skip an id it has seen. In demo mode it also shows what the
   demo's sink received ([demo mode](demo.md#webhooks-go-to-a-sink-inside-the-app)).
 
 The gates (`src/domain/integrations/gate.ts`) give the reason for each

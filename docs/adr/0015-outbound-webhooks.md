@@ -106,7 +106,11 @@ that matter for money:
 - **At least once, not exactly once.** The call happens before the
   try's transaction commits. If the worker stops in between, the outbox
   runs the try again and the receiver gets the same webhook twice, with
-  the same `webhook-id`. Receivers must skip an id they have seen.
+  the same `webhook-id`. Send again repeats one on purpose: it asks for
+  no fresh code, works on a delivered webhook too, and can be pressed
+  again once each round ends, always with the same `webhook-id`.
+  Receivers must skip an id they have seen, or they may book a transfer
+  twice.
 - **No order.** A `transfer.returned` can arrive before the
   `transfer.settled` of the same transfer.
 - **A paused endpoint misses events.** No delivery is made for it while
@@ -122,9 +126,16 @@ that matter for money:
   its deliveries is tried eight times, and the runbook says what a
   person does ([runbook](../runbooks/stuck-background-work.md#5-a-webhook-endpoint-that-keeps-failing)).
 - **The guard has limits.** Any port is allowed, and a public address
-  that forwards to a private one cannot be told apart. A deployment
-  that needs more sends webhooks through an egress proxy with its own
-  allow list ([threat model](../security.md)).
+  that forwards to a private one cannot be told apart. Every IPv6
+  global unicast address passes, so in a deployment whose own network
+  uses such addresses the hosts beside the app can be reached. The
+  outcome of a try says whether a name resolves from inside, though
+  nothing is sent to it, and staff who read the area see it. A
+  deployment that needs more sends webhooks through an egress proxy
+  with its own allow list ([threat model](../security.md#known-gaps)).
+- **The URL is shown whole to admins only.** The audit log keeps the
+  host, since a path or a query can hold a token, and an auditor sees
+  the URL with `/…` in place of both.
 - **A slow endpoint can delay other work, by up to its deadline.** A
   try makes its call inside the transaction of its outbox event, which
   holds a database connection, the event's row lock and the delivery's

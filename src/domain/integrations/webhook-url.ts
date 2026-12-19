@@ -50,3 +50,13 @@ export function checkWebhookUrl(text: string): WebhookUrlCheck {
   if (url.hash !== '') return refuse('HAS_FRAGMENT')
   return { ok: true, url: url.href }
 }
+
+/**
+ * A URL as shown to someone who reads the area and cannot manage it:
+ * its scheme, host and port, and `/…` in place of any path or query,
+ * since either can hold a token. The audit log keeps the host alone.
+ */
+export function maskedWebhookUrl(url: string): string {
+  const { protocol, host, pathname, search } = new URL(url)
+  return `${protocol}//${host}/${pathname === '/' && !search ? '' : '…'}`
+}
