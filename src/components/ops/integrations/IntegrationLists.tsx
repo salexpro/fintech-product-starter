@@ -42,7 +42,11 @@ const keyColumns: DataTableColumn<ApiKey>[] = [
   },
 ]
 
-/** The keys, newest first. Each row opens the key. */
+/**
+ * The keys, newest first. Each row opens the key. The newest 25 only:
+ * this page holds two lists, and a list keeps its page in the URL's one
+ * `cursor`, so neither has a pager (docs/ops.md).
+ */
 export function ApiKeysList() {
   const keys = useQuery(apiKeysQueryOptions())
   return (
@@ -71,7 +75,8 @@ export function ApiKeysList() {
       />
       {keys.data?.nextCursor && (
         <p className="px-4 pb-4 text-body-sm text-fg-muted sm:px-6">
-          The newest 25 keys are shown.
+          The newest 25 keys are shown. An older one is linked from its rows in
+          the audit log.
         </p>
       )}
     </>
@@ -138,7 +143,8 @@ export function WebhookEndpointsList() {
       />
       {endpoints.data?.nextCursor && (
         <p className="px-4 pb-4 text-body-sm text-fg-muted sm:px-6">
-          The newest 25 endpoints are shown.
+          The newest 25 endpoints are shown. An older one is linked from its
+          rows in the audit log.
         </p>
       )}
     </>

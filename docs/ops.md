@@ -761,7 +761,10 @@ reviewers do not see the area: it is not in their nav, its page tells
 them they have no access, and its routes answer 403.
 
 - The page lists the keys and the endpoints, newest first, each with a
-  form to make a new one for an admin. Making either asks for a fresh
+  form to make a new one for an admin. Each list shows its newest 25
+  and has no pager, since the page holds two lists and a list keeps its
+  page in the URL's one `cursor`. Past 25 the list says so, and an
+  older key or endpoint is opened from its rows on `/ops/audit`. Making either asks for a fresh
   code. Its secret is shown once, under the form, from the answer that
   made it, with a button to copy it. It is held in the page's state
   only, and kept in no query, URL or storage. A rotation's write drops
