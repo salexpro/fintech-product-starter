@@ -34,7 +34,7 @@ describe('the landing page', () => {
     }
   })
 
-  it('ends on the public demo with who built it, what they do and how to reach them', () => {
+  it('names on the public demo who built it, what they do and how to reach them', () => {
     demo.on = true
     render(<HomePage />)
     const { author } = siteConfig

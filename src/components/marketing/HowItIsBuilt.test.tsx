@@ -53,12 +53,48 @@ describe('what it handles and the part for engineers, on the landing page', () =
       const row = screen.getByText(problem).closest('div')!
       expect(within(row).getByText(answer)).toBeVisible()
       for (const { label, path } of links) {
-        expect(within(row).getByRole('link', { name: label })).toHaveAttribute(
-          'href',
-          inRepo(path)
-        )
+        // Named with its problem, so a list of the page's links tells them apart
+        expect(
+          within(row).getByRole('link', { name: `${label}: ${problem}` })
+        ).toHaveAttribute('href', inRepo(path))
       }
     }
+  })
+
+  it('gives every link a name of its own', () => {
+    render(<WhatItHandles />)
+    const names = screen
+      .getAllByRole('link')
+      .map((link) => link.getAttribute('aria-label') ?? link.textContent)
+    expect(new Set(names).size).toBe(names.length)
+  })
+
+  it('claims a check on every change only for what CI checks', () => {
+    const claim = 'A check on every change fails when the two disagree.'
+    expect(HARD_PROBLEMS.some(({ answer }) => answer.includes(claim))).toBe(
+      true
+    )
+    expect(readFileSync(inRoot('.github/workflows/ci.yml'), 'utf8')).toContain(
+      'pnpm api:check'
+    )
+  })
+
+  it('says that the database does not check everything, and where the list is', () => {
+    render(<ForEngineers />)
+    const heading = 'What the database does not check'
+    expect(
+      screen.getByRole('link', { name: 'what the database does not check' })
+    ).toHaveAttribute(
+      'href',
+      `${inRepo('docs/ledger.md')}#what-the-database-does-not-check`
+    )
+    expect(readFileSync(inRoot('docs/ledger.md'), 'utf8')).toContain(
+      `### ${heading}\n`
+    )
+    // The heading above the rules claims no more than that
+    expect(
+      screen.queryByRole('heading', { name: /whatever the app does/i })
+    ).toBeNull()
   })
 
   it('shows each rule beside its lines and a link to their file', () => {

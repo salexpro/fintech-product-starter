@@ -95,7 +95,7 @@ const authAndApi: Feature[] = [
   },
   {
     title: 'OpenAPI and a typed client',
-    body: 'The API document and the client types are generated from the contracts. The build fails when they fall behind.',
+    body: 'The API document and the client types are generated from the contracts. A check on every change fails when they fall behind.',
   },
   {
     title: 'Errors and limits',
@@ -236,7 +236,7 @@ export default function HomePage() {
 
       <WhatItHandles />
 
-      {/* On the public demo only: a clone has an author of its own */}
+      {/* In demo mode only. A clone that runs a demo names its own author */}
       {demo && <AuthorCard />}
 
       <ForEngineers />

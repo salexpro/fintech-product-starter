@@ -67,7 +67,7 @@ export const HARD_PROBLEMS: readonly HardProblem[] = [
   {
     problem: 'Other software reads your product wrongly',
     answer:
-      'What other software can ask of the product is described in one place, and the description is made from the code. The build fails when the two disagree.',
+      'What other software can ask of the product is described in one place, and the description is made from the code. A check on every change fails when the two disagree.',
     links: [
       {
         label: 'How it works',
@@ -103,7 +103,7 @@ export const DATABASE_RULES: readonly DatabaseRule[] = [
   FOR EACH ROW EXECUTE FUNCTION ledger_assert_journal_balanced();`,
   },
   {
-    rule: 'A posted entry cannot be changed or deleted',
+    rule: 'A posted entry cannot be updated or deleted',
     file: 'src/server/db/migrations/0002_ledger_guards.sql',
     code: `CREATE TRIGGER ledger_entries_append_only
   BEFORE UPDATE OR DELETE ON ledger_entries
@@ -155,6 +155,8 @@ export function WhatItHandles() {
                     target="_blank"
                     rel="noreferrer"
                     className={linkClass}
+                    // Seven links share a label: each is named with its problem
+                    aria-label={`${link.label}: ${item.problem}`}
                   >
                     {link.label}
                     <ArrowUpRight aria-hidden />
@@ -194,11 +196,20 @@ export function ForEngineers() {
       <div className="flex flex-col gap-5">
         <div className="flex max-w-2xl flex-col gap-2">
           <Typography variant="h3" as="h3">
-            Held by the database, whatever the app does
+            Held by the database, not only by the code
           </Typography>
           <Typography tone="muted">
             Three rules as they stand in the repository. Tests try to break each
-            one against a real Postgres.
+            one against a real Postgres. The ledger guide also lists{' '}
+            <a
+              href={`${inRepo('docs/ledger.md')}#what-the-database-does-not-check`}
+              target="_blank"
+              rel="noreferrer"
+              className="rounded-sm text-brand-fg underline underline-offset-4 outline-none hover:no-underline focus-visible:ring-2 focus-visible:ring-ring"
+            >
+              what the database does not check
+            </a>
+            .
           </Typography>
         </div>
         <ul className="border-b border-border">
