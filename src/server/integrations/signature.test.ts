@@ -1,3 +1,5 @@
+import * as crypto from 'node:crypto'
+import { readFileSync } from 'node:fs'
 import { describe, expect, it } from 'vitest'
 
 import {
@@ -120,5 +122,105 @@ describe('verifyWebhook', () => {
     ['a time that is not one', withHeaders({ 'webhook-timestamp': '1e9' })],
   ])('refuses %s', (_, changed) => {
     expect(verifyWebhook(changed)).toBe(false)
+  })
+})
+
+type DocVerify = (
+  secret: string,
+  headers: Record<string, string>,
+  rawBody: string,
+  now?: number
+) => boolean
+
+/**
+ * The check docs/integrations.md gives a receiver to copy, taken from
+ * the page as it is, so the page cannot drift from the signer.
+ */
+function verifyFromDocs(): DocVerify {
+  const page = readFileSync(
+    new URL('../../../docs/integrations.md', import.meta.url),
+    'utf8'
+  )
+  const block = /<!-- verify-webhook -->\s*```js\n([\s\S]*?)```/.exec(page)
+  if (!block)
+    throw new Error('docs/integrations.md has no verify-webhook block')
+  const body = block[1]
+    .replace(
+      "import { createHmac, timingSafeEqual } from 'node:crypto'",
+      'const { createHmac, timingSafeEqual } = crypto'
+    )
+    .replace('export function', 'function')
+  return new Function('crypto', `${body}\nreturn verifyWebhook`)(
+    crypto
+  ) as DocVerify
+}
+
+describe('the check in docs/integrations.md', () => {
+  const verify = verifyFromDocs()
+  const headers = (signature: string, timestamp = VECTOR.timestamp) => ({
+    'webhook-id': VECTOR.id,
+    'webhook-timestamp': String(timestamp),
+    'webhook-signature': signature,
+  })
+  const ms = (seconds: number) => seconds * 1000
+
+  it('accepts what the app signs, with one secret and with two', () => {
+    const secret = newWebhookSecret()
+    const old = newWebhookSecret()
+    const now = 1_766_000_000
+    const body = '{"id":"evt","type":"transfer.settled"}'
+    for (const secrets of [[secret], [secret, old], [old, secret]]) {
+      const signature = signWebhook({
+        id: VECTOR.id,
+        timestamp: now,
+        body,
+        secrets,
+      })
+      expect(verify(secret, headers(signature, now), body, ms(now + 5))).toBe(
+        true
+      )
+    }
+  })
+
+  it('accepts the published vector', () => {
+    expect(
+      verify(
+        VECTOR.secret,
+        headers(VECTOR.signature),
+        VECTOR.body,
+        ms(VECTOR.timestamp + 10)
+      )
+    ).toBe(true)
+  })
+
+  it.each([
+    ['another body', VECTOR.body.replace('2432232314', '2432232315'), 10],
+    ['an old time', VECTOR.body, 301],
+    ['a time to come', VECTOR.body, -301],
+  ])('refuses %s', (_, body, seconds) => {
+    expect(
+      verify(
+        VECTOR.secret,
+        headers(VECTOR.signature),
+        body,
+        ms(VECTOR.timestamp + seconds)
+      )
+    ).toBe(false)
+  })
+
+  it('refuses another secret, and a header that is not a signature', () => {
+    const now = ms(VECTOR.timestamp + 10)
+    expect(
+      verify(newWebhookSecret(), headers(VECTOR.signature), VECTOR.body, now)
+    ).toBe(false)
+    expect(verify(VECTOR.secret, headers('v1,'), VECTOR.body, now)).toBe(false)
+    expect(
+      verify(
+        VECTOR.secret,
+        headers(VECTOR.signature.replace('v1,', 'v2,')),
+        VECTOR.body,
+        now
+      )
+    ).toBe(false)
   })
 })
