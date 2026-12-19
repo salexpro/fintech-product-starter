@@ -23,13 +23,12 @@ describe('the landing page', () => {
     )
   })
 
-  it('keeps each amount of the activity card on one line with its currency', () => {
-    render(<HomePage />)
-    for (const amount of ['+1,200.00 USD', '−250.00 USD', '−480.00 ACUSD']) {
-      // A narrow phone wraps the description beside it instead
-      const row = screen.getByText(amount).closest('div')
-      expect(row?.className).toMatch(/(^|\s)\[&>dd\]:shrink-0(\s|$)/)
-      expect(row?.className).toMatch(/(^|\s)\[&>dd\]:whitespace-nowrap(\s|$)/)
+  it('shows the product at work in a film, in demo mode and out of it', () => {
+    for (const on of [false, true]) {
+      demo.on = on
+      const { unmount } = render(<HomePage />)
+      expect(screen.getByLabelText('The demo at work').tagName).toBe('VIDEO')
+      unmount()
     }
   })
 

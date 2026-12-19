@@ -38,11 +38,9 @@ import {
   CardDescription,
   CardHeader,
   CardTitle,
-  InfoList,
-  InfoRow,
-  StatusPill,
   Typography,
 } from '@acme/ui'
+import { HeroFilm } from '~components/marketing/HeroFilm'
 import { DEMO_PATH } from '~lib/auth/paths'
 import { getMeta } from '~lib/metadata'
 import { siteConfig } from '~lib/site'
@@ -255,62 +253,6 @@ function FeatureGrid({
   )
 }
 
-/**
- * A row of the card keeps its amount whole, the currency on the same
- * line, at the width it needs: on a narrow phone the description beside
- * it wraps instead.
- */
-const AMOUNT_ROW = '[&>dd]:shrink-0 [&>dd]:whitespace-nowrap'
-
-function ActivityPreview() {
-  const minus = '−'
-  return (
-    <Card className="w-full max-w-md" padding="md">
-      <CardHeader>
-        <CardTitle as="h2">Recent activity</CardTitle>
-        <CardDescription>
-          Each line shows what the server knows, never more.
-        </CardDescription>
-      </CardHeader>
-      <InfoList>
-        <InfoRow
-          label={
-            <span className="flex flex-col items-start gap-1">
-              <span className="text-fg">Deposit from checking</span>
-              <StatusPill status="settled" />
-            </span>
-          }
-          value={<span className="text-positive">+1,200.00 USD</span>}
-          numeric
-          className={AMOUNT_ROW}
-        />
-        <InfoRow
-          label={
-            <span className="flex flex-col items-start gap-1">
-              <span className="text-fg">Withdrawal to savings</span>
-              <StatusPill status="processing" />
-            </span>
-          }
-          value={`${minus}250.00 USD`}
-          numeric
-          className={AMOUNT_ROW}
-        />
-        <InfoRow
-          label={
-            <span className="flex flex-col items-start gap-1">
-              <span className="text-fg">Withdrawal to a new address</span>
-              <StatusPill status="held" />
-            </span>
-          }
-          value={`${minus}480.00 ACUSD`}
-          numeric
-          className={AMOUNT_ROW}
-        />
-      </InfoList>
-    </Card>
-  )
-}
-
 export default function HomePage() {
   // The public demo leads with a way in. Prerendered, so the setting is
   // read at build time, as for the banner.
@@ -356,7 +298,7 @@ export default function HomePage() {
           </Typography>
         </div>
         <div className="flex justify-center lg:justify-end">
-          <ActivityPreview />
+          <HeroFilm />
         </div>
       </section>
 
