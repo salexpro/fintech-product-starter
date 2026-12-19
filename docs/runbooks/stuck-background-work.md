@@ -493,7 +493,9 @@ on top.
    Failing a payout the provider took pays the customer twice, so the
    console then fails it only with the note "Confirmed with the
    provider". A payout that never reached the provider cannot be
-   marked settled.
+   marked settled. A deposit parked at `created` that the bank did take
+   cannot be booked from the console: do not mark it failed until the
+   customer has the money, credited or sent back.
 3. **For a withdrawal that goes back to the payout, check the
    customer.** The page says whether they can be paid right now. If
    not, carrying on parks it again with `CUSTOMER_NOT_PAYABLE` and sends

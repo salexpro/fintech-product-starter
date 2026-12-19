@@ -18,7 +18,7 @@ ledger says so ([ADR 0012](../adr/0012-no-optimistic-ui-for-money.md)).
 stateDiagram-v2
     [*] --> created: POST /api/v1/deposits
     created --> submitted: the bank takes it
-    created --> failed: the bank refuses it
+    created --> failed: the bank refuses the first try
     submitted --> pending: the bank says it is on its way
     submitted --> settled
     pending --> settled: the money arrived
@@ -28,7 +28,7 @@ stateDiagram-v2
     pending --> failed
     settled --> returned: sent back after it settled
     settled --> parked: sent back, and the money was spent
-    created --> parked: the retry lane ran out
+    created --> parked: the retries ran out, or one was refused
     submitted --> parked
     pending --> parked
 ```
@@ -86,6 +86,11 @@ anew, under a key of the new round, and the bank is asked again under
 the idempotency key of the step, `deposit:<transferId>`. A bank that
 took the deposit the first time answers with that same record, so
 nothing is pulled in twice.
+
+One case has no good way out yet. When the bank says it did take a
+deposit parked at `created`, and refuses it again under its key, the
+console cannot book it: from there it goes back or it fails. The money
+has to be credited or sent back outside the console.
 
 ## The request
 

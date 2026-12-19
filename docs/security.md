@@ -491,12 +491,13 @@ Stated plainly, as they are today:
   `DATABASE_URL`, and demo mode from `DEMO_MODE`, as they are given. A
   remote database reached through a tunnel on this machine looks local
   to them, outside demo mode.
-- **Orders and conversions trust the provider's idempotency.** A
-  transfer refused on a retry is parked for a person, since an earlier
-  try may have gone through. An order or a conversion has no such state
-  yet: it ends, and its money is given back. That is right only with a
-  broker and an issuer that answer a repeated key as they did the first
-  time.
+- **A retry is only as safe as the provider's idempotency.** Every call
+  that moves money carries a key, and a provider that answers a
+  repeated key as it did the first time acts once. One that does not
+  can act twice. A transfer refused on a retry is parked for a person.
+  A transfer whose retry is taken and later fails still gives the money
+  back, though the first try may have gone through. So does an order or
+  a conversion refused on a retry.
 - **The other identity providers are stubs.** The Auth0 and Clerk
   adapters refuse every call until they are wired.
 - **Supply chain rules reduce the risk, not remove it.** A version

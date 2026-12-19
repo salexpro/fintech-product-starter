@@ -57,6 +57,7 @@ import {
 } from '~server/outbox/handlers'
 import { requeueDead } from '~server/outbox/requeue'
 import { ProviderError } from '~server/providers/errors'
+import { custodyProvider } from '~server/providers/custody'
 import { railsProvider } from '~server/providers/rails'
 import { setSwitch } from '~server/system/switches'
 import { timelineOf } from '~server/transitions/record'
@@ -115,6 +116,7 @@ afterAll(async () => {
 beforeEach(() => {
   overrideScreening(undefined)
   railsProvider.override(undefined)
+  custodyProvider.override(undefined)
 })
 
 /** Nothing out of balance, and no customer below zero. */
@@ -2347,6 +2349,32 @@ describe('the provider key of a hand-over', () => {
     })
   }
 
+  /** Screens and clears a withdrawal, and holds its payout back. */
+  async function clearedOnly(transferId: string) {
+    const paused = handlerPausedSwitch('transfer.cleared')
+    await setSwitch(t.db, { key: paused, value: true, actor: morgan })
+    await workOnce()
+    await setSwitch(t.db, { key: paused, value: false, actor: morgan })
+    expect((await rowOf(transferId)).state).toBe('submitting')
+  }
+
+  /** A bank that refuses every payout for good. */
+  function refuseEveryPayout() {
+    const bank = railsProvider.get()
+    railsProvider.override({
+      submitDeposit: (input) => bank.submitDeposit(input),
+      submitPayout: () =>
+        Promise.reject(
+          new ProviderError({
+            code: 'PROVIDER_REJECTED',
+            retryable: false,
+            provider: 'rails',
+          })
+        ),
+      getTransfer: (reference, now) => bank.getTransfer(reference, now),
+    })
+  }
+
   /** One run of background work whose transfer handlers try once. */
   const workOnce = () =>
     runBackgroundWork(t.db, {
@@ -2431,12 +2459,7 @@ describe('the provider key of a hand-over', () => {
     const customer = await createTestCustomer(t)
     await fundTestCustomer(t, customer.id, 100_00n)
     const created = await withdraw(customer.id, 45_00n)
-    // Payouts wait while it is screened and cleared
-    const paused = handlerPausedSwitch('transfer.cleared')
-    await setSwitch(t.db, { key: paused, value: true, actor: morgan })
-    await workOnce()
-    await setSwitch(t.db, { key: paused, value: false, actor: morgan })
-    expect((await rowOf(created.id)).state).toBe('submitting')
+    await clearedOnly(created.id)
 
     // The bank took the payout, and the event died without parking the
     // transfer, as after a worker lost on the last attempt
@@ -2565,6 +2588,98 @@ describe('the provider key of a hand-over', () => {
       state: 'parked',
       failureReason: TRANSFER_REASONS.refused_on_retry,
     })
+  })
+
+  it('parks a payout refused after its dead hand-over was requeued', async () => {
+    const customer = await createTestCustomer(t)
+    await fundTestCustomer(t, customer.id, 100_00n)
+    const created = await withdraw(customer.id, 41_00n)
+    await clearedOnly(created.id)
+
+    // The event died after a try that may have reached the bank
+    const [cleared] = (await eventsOf(created.id)).filter(
+      (event) => event.type === 'transfer.cleared'
+    )
+    await t.db
+      .update(outboxEvents)
+      .set({ status: 'dead', attempts: DEFAULT_MAX_ATTEMPTS })
+      .where(eq(outboxEvents.eventId, cleared.eventId))
+    refuseEveryPayout()
+    await requeueDead(t.db, { eventId: cleared.eventId, actor: morgan })
+    await work()
+
+    // Its first run after the requeue is attempt 1
+    expect(await rowOf(created.id)).toMatchObject({
+      state: 'parked',
+      failureReason: TRANSFER_REASONS.refused_on_retry,
+    })
+    expect((await usdOf(customer.id)).locked).toBe(41_00n)
+  })
+
+  it('gives the money back when a payout parked before any try is refused on its first', async () => {
+    const customer = await createTestCustomer(t)
+    await fundTestCustomer(t, customer.id, 100_00n)
+    const created = await withdraw(customer.id, 42_00n)
+    await clearedOnly(created.id)
+    const setStatus = (status: 'active' | 'restricted') =>
+      t.db
+        .update(customers)
+        .set({ status })
+        .where(eq(customers.id, customer.id))
+    await setStatus('restricted')
+    await workOnce()
+    expect(await rowOf(created.id)).toMatchObject({
+      state: 'parked',
+      failureReason: TRANSFER_REASONS.customer_not_payable,
+    })
+
+    // The customer can be paid again, and the bank refuses. No try came
+    // before this one, so the refusal is final
+    await setStatus('active')
+    refuseEveryPayout()
+    await resume(created.id)
+    await workOnce()
+    expect(await rowOf(created.id)).toMatchObject({
+      state: 'failed',
+      failureReason: 'PROVIDER_REJECTED',
+    })
+    expect(await usdOf(customer.id)).toEqual({
+      available: 100_00n,
+      pending: 0n,
+      locked: 0n,
+    })
+  })
+
+  it('parks a send on chain the custodian refuses on a retry', async () => {
+    const customer = await createTestCustomer(t)
+    await fundAcusd(customer.id, 50_00n)
+    const destination = await anAddress(customer.id)
+    const { transfer } = await sendTo(customer.id, destination.id, 21_000000n)
+    const custodian = custodyProvider.get()
+    let tries = 0
+    custodyProvider.override({
+      send: async (input) => {
+        tries += 1
+        if (tries === 1) await custodian.send(input)
+        throw new ProviderError({
+          code: tries === 1 ? 'PROVIDER_TIMEOUT' : 'PROVIDER_REJECTED',
+          retryable: tries === 1,
+          provider: 'custody',
+        })
+      },
+      getSend: (reference, now) => custodian.getSend(reference, now),
+    })
+
+    const parked = await driveUntil(
+      transfer.id,
+      ({ state }) => !['created', 'submitting'].includes(state)
+    )
+    expect(parked).toMatchObject({
+      state: 'parked',
+      parkedFrom: 'submitting',
+      failureReason: TRANSFER_REASONS.refused_on_retry,
+    })
+    expect((await acusdOf(customer.id)).locked).toBe(21_000000n)
   })
 
   it('resumes a withdrawal parked at the payout under the same key, and pays out once', async () => {

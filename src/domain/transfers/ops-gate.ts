@@ -349,7 +349,7 @@ const RESUME_LINES: Record<
 > = {
   deposit: {
     created:
-      'Carry on from the step it stopped at: the bank is asked to take it again, under the same key, so it acts once.',
+      'Carry on from the step it stopped at: the bank is asked to take it again, under the same key. A bank that honours the key acts once.',
     submitted:
       'Carry on from the step it stopped at: the bank is asked where it stands again, with a fresh set of checks.',
     pending:
@@ -361,7 +361,7 @@ const RESUME_LINES: Record<
     created:
       'Carry on from the step it stopped at: it is screened again, and paid out if screening clears it.',
     submitting:
-      'Carry on from the step it stopped at: the payout is sent again, under the same key, so it goes out once.',
+      'Carry on from the step it stopped at: the payout is sent again, under the same key. A provider that honours the key pays it once.',
     submitted:
       'Carry on from the step it stopped at: the provider is asked where the payout stands again.',
   },

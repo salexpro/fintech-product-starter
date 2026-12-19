@@ -175,7 +175,7 @@ function Provider({ transfer }: { transfer: OpsTransfer }) {
           transfer.providerReference ? (
             <Code>{transfer.providerReference}</Code>
           ) : (
-            'None: the provider never took it'
+            'None: the provider never gave one'
           )
         }
       />
