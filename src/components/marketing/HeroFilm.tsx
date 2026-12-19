@@ -15,6 +15,9 @@ export const HERO_FILM = {
 export const HERO_FILM_CAPTION =
   'A 30 second film of the demo, without sound. Screening holds a withdrawal, a reviewer releases it, and the record shows every step down to the ledger postings.'
 
+/** The share of the film that has to be on screen for it to play. */
+const SHOWN = 0.25
+
 /**
  * The film on the landing page: the product at work, in place of a
  * drawing of it.
@@ -52,15 +55,20 @@ export function HeroFilm() {
     const watcher =
       'IntersectionObserver' in window
         ? new IntersectionObserver(
-            ([entry]) => {
-              if (entry?.isIntersecting) {
+            (entries) => {
+              // Several readings can arrive at once: the newest counts.
+              // The share is read itself, as browsers differ on when
+              // they call a film that is partly on screen intersecting.
+              const entry = entries.at(-1)
+              if (!entry) return
+              if (entry.intersectionRatio >= SHOWN) {
                 if (!stoppedByPerson) play()
               } else if (!film.paused) {
                 pausing = true
                 film.pause()
               }
             },
-            { threshold: 0.25 }
+            { threshold: SHOWN }
           )
         : null
     if (watcher) watcher.observe(film)

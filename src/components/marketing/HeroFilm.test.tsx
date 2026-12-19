@@ -5,7 +5,12 @@ import { afterEach, describe, expect, it, vi } from 'vitest'
 
 import { HERO_FILM, HERO_FILM_CAPTION, HeroFilm } from './HeroFilm'
 
-type Watch = (entries: { isIntersecting: boolean }[]) => void
+/** How much of the film is on screen, as the browser reports it. */
+type Reading = { intersectionRatio: number }
+type Watch = (entries: Reading[]) => void
+
+const onScreen: Reading = { intersectionRatio: 1 }
+const offScreen: Reading = { intersectionRatio: 0 }
 
 /** A stand-in for the browser's own watcher, which the test turns. */
 function watchers() {
@@ -31,8 +36,18 @@ const lessMotion = (asked: boolean) =>
 function film() {
   render(<HeroFilm />)
   const video = screen.getByLabelText<HTMLVideoElement>('The demo at work')
-  const play = vi.spyOn(video, 'play').mockResolvedValue()
-  const pause = vi.spyOn(video, 'pause').mockImplementation(() => undefined)
+  // As a browser does it: the film knows whether it plays, and says
+  // so when it is stopped
+  let paused = true
+  Object.defineProperty(video, 'paused', { get: () => paused })
+  const play = vi.spyOn(video, 'play').mockImplementation(() => {
+    paused = false
+    return Promise.resolve()
+  })
+  const pause = vi.spyOn(video, 'pause').mockImplementation(() => {
+    paused = true
+    video.dispatchEvent(new Event('pause'))
+  })
   return { video, play, pause }
 }
 
@@ -62,14 +77,37 @@ describe('the film on the landing page', () => {
   it('plays while it is on screen, and stops when it leaves', () => {
     lessMotion(false)
     const [watch] = [watchers()]
-    const { video, play, pause } = film()
+    const { play, pause } = film()
     expect(play).not.toHaveBeenCalled()
 
-    watch[0]([{ isIntersecting: true }])
+    watch[0]([onScreen])
     expect(play).toHaveBeenCalledTimes(1)
 
-    Object.defineProperty(video, 'paused', { value: false, configurable: true })
-    watch[0]([{ isIntersecting: false }])
+    watch[0]([offScreen])
+    expect(pause).toHaveBeenCalledTimes(1)
+  })
+
+  it("plays again when it comes back: its own stop is not a person's", () => {
+    lessMotion(false)
+    const watch = watchers()
+    const { play, pause } = film()
+    watch[0]([onScreen])
+    watch[0]([offScreen])
+    expect(pause).toHaveBeenCalledTimes(1)
+    watch[0]([onScreen])
+    expect(play).toHaveBeenCalledTimes(2)
+  })
+
+  it('counts as on screen from a quarter of it, and goes by the newest reading', () => {
+    lessMotion(false)
+    const watch = watchers()
+    const { play, pause } = film()
+    watch[0]([{ intersectionRatio: 0.1 }])
+    expect(play).not.toHaveBeenCalled()
+    // Several readings can arrive at once, oldest first
+    watch[0]([offScreen, { intersectionRatio: 0.25 }])
+    expect(play).toHaveBeenCalledTimes(1)
+    watch[0]([onScreen, { intersectionRatio: 0.2 }])
     expect(pause).toHaveBeenCalledTimes(1)
   })
 
@@ -77,12 +115,12 @@ describe('the film on the landing page', () => {
     lessMotion(false)
     const watch = watchers()
     const { video, play } = film()
-    watch[0]([{ isIntersecting: true }])
+    watch[0]([onScreen])
     expect(play).toHaveBeenCalledTimes(1)
 
     // The person presses pause on the controls
     video.dispatchEvent(new Event('pause'))
-    watch[0]([{ isIntersecting: true }])
+    watch[0]([onScreen])
     expect(play).toHaveBeenCalledTimes(1)
   })
 
