@@ -70,19 +70,23 @@ export const DELIVERY_AGGREGATE = 'webhook_delivery'
  * then left settled, appends nothing. The id is also the event's id in
  * the partner API and its `webhook-id`.
  *
+ * `occurredAt` is when the move happened, on the app's clock. It is the
+ * event's time, and its `timestamp` in a webhook.
+ *
  * Its aggregate is not the transfer's, so it never holds back the
  * transfer's own events, nor waits for them.
  */
 export function announcementEvent(
   transferId: string,
-  type: WebhookEventType
+  type: WebhookEventType,
+  occurredAt: Date
 ): OutboxEventInput {
   return {
     aggregateType: ANNOUNCEMENT_AGGREGATE,
     aggregateId: transferId,
     type: INTEGRATION_OUTBOX.announce,
     key: type,
-    payload: { type },
+    payload: { type, occurredAt: occurredAt.toISOString() },
   }
 }
 

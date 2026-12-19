@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest'
 
 import { TRANSFER_STATES } from '../transfers/states'
 import {
+  announcementEvent,
   MAX_WEBHOOK_TRIES,
   transferEventTypeOf,
   WEBHOOK_EVENT_TYPES,
@@ -99,5 +100,21 @@ describe('webhookBody', () => {
       },
     })
     expect(WEBHOOK_EVENT_TYPES).toHaveLength(3)
+  })
+})
+
+describe('announcementEvent', () => {
+  it('carries when the transfer ended, and is keyed by the transfer and type only', () => {
+    const at = new Date('2026-03-02T10:00:00.000Z')
+    expect(announcementEvent('t-1', 'transfer.failed', at)).toEqual({
+      aggregateType: 'announcement',
+      aggregateId: 't-1',
+      type: 'integrations.announce',
+      key: 'transfer.failed',
+      payload: {
+        type: 'transfer.failed',
+        occurredAt: '2026-03-02T10:00:00.000Z',
+      },
+    })
   })
 })

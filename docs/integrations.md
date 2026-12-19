@@ -94,7 +94,11 @@ with a key, so a body that ends up in the wrong place says little:
 ```
 
 The same event, with the same `id`, is what the partner API's events
-list shows.
+list shows. Its `timestamp` is when the transfer reached the state,
+taken from the app's clock in the transaction of the move. It is not
+when the event was published or sent, so it is the same on every try
+and on Send again, and never later than the first try. The
+`webhook-timestamp` header is the time of the try.
 
 ### Headers and the signature
 

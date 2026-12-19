@@ -153,6 +153,8 @@ describe('a transfer that ends', () => {
       .from(integrationEvents)
       .where(eq(integrationEvents.transferId, transfer.id))
     expect(event).toMatchObject({ type: 'transfer.failed', state: 'failed' })
+    // When the move happened on the app's clock, not when it was told
+    expect(event.occurredAt).toEqual(clock)
 
     expect(calls).toHaveLength(1)
     const [call] = calls

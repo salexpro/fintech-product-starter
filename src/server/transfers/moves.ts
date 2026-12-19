@@ -35,6 +35,7 @@ import { TRANSFER_AGGREGATE } from '~domain/transfers/transfer'
 import { writeAudit } from '~server/audit/write'
 import type { Tx } from '~server/db/client'
 import { ledgerJournals, transfers } from '~server/db/schema'
+import { getRouteRuntime } from '~server/http/runtime'
 import { InsufficientFundsError } from '~server/ledger/errors'
 import { post } from '~server/ledger/post'
 import { append } from '~server/outbox/append'
@@ -179,7 +180,12 @@ export async function moveTransfer(
   })
 
   const told = transferEventTypeOf(moved)
-  if (told) await append(tx, announcementEvent(moved.id, told))
+  if (told) {
+    // Dated by the app's clock at the move, the clock a test or the
+    // demo world moves, not by when the outbox row was written
+    const at = getRouteRuntime().now()
+    await append(tx, announcementEvent(moved.id, told, at))
+  }
   return moved
 }
 

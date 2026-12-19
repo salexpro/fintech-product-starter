@@ -1,6 +1,6 @@
 import 'server-only'
 
-import { asc, count, eq, ne } from 'drizzle-orm'
+import { asc, count, eq, min, ne, sql } from 'drizzle-orm'
 
 import { PERSONAS, personaByKey } from '~domain/demo/personas'
 import { permissionsFor } from '~domain/authz/permissions'
@@ -9,9 +9,11 @@ import type { Executor } from '~server/db/client'
 import {
   conversions,
   customers,
+  integrationEvents,
   kycApplications,
   orders,
   outboxEvents,
+  webhookAttempts,
   webhookDeliveries,
   screeningHolds,
   transfers,
@@ -271,6 +273,27 @@ export async function checkWorld(
   ) {
     problems.push(
       `The webhook deliveries are ${JSON.stringify(deliveries)}, not all delivered with one on its second try.`
+    )
+  }
+
+  // An event's time is when its transfer ended, on the world's clock,
+  // so it is never after the first try that told it
+  const late = await db
+    .select({ id: integrationEvents.id })
+    .from(integrationEvents)
+    .innerJoin(
+      webhookDeliveries,
+      eq(webhookDeliveries.eventId, integrationEvents.id)
+    )
+    .innerJoin(
+      webhookAttempts,
+      eq(webhookAttempts.deliveryId, webhookDeliveries.id)
+    )
+    .groupBy(integrationEvents.id)
+    .having(sql`${integrationEvents.occurredAt} > ${min(webhookAttempts.at)}`)
+  if (late.length > 0) {
+    problems.push(
+      `${late.length} webhook event(s) are dated after their first try.`
     )
   }
 

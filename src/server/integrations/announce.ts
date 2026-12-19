@@ -46,6 +46,16 @@ function typeOf(payload: Record<string, unknown>): WebhookEventType {
   return type as WebhookEventType
 }
 
+/**
+ * When the move happened, on the app's clock, as moveTransfer wrote it.
+ * An announcement appended before it did so is dated by its outbox row.
+ */
+function occurredAtOf(event: OutboxEvent): Date {
+  const { occurredAt } = event.payload
+  const at = typeof occurredAt === 'string' ? new Date(occurredAt) : null
+  return at && !Number.isNaN(at.getTime()) ? at : event.createdAt
+}
+
 export async function announce(tx: Tx, event: OutboxEvent): Promise<void> {
   const type = typeOf(event.payload)
   await tx.execute(
@@ -72,8 +82,8 @@ export async function announce(tx: Tx, event: OutboxEvent): Promise<void> {
       state: STATE_OF_EVENT[type],
       amount: transfer.amount,
       asset: transfer.asset as AssetCode,
-      // When the move committed, not when this runs
-      occurredAt: event.createdAt,
+      // When the move happened, not when this runs
+      occurredAt: occurredAtOf(event),
     })
     .onConflictDoNothing()
     .returning({ id: integrationEvents.id })
