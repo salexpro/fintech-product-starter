@@ -10,12 +10,14 @@ import {
 } from 'vitest'
 
 import {
+  ANNOUNCEMENT_AGGREGATE,
   DELIVERY_AGGREGATE,
   MAX_WEBHOOK_TRIES,
   WEBHOOK_RETRY_WAITS_MS,
 } from '~domain/integrations/webhooks'
 import { DEFAULT_MAX_ATTEMPTS } from '~domain/outbox/events'
 import { TRANSFER_REASONS } from '~domain/transfers/reasons'
+import { TRANSFER_AGGREGATE } from '~domain/transfers/transfer'
 import { withTx } from '~server/db/client'
 import {
   demoWebhookReceipts,
@@ -33,20 +35,25 @@ import { createTestCustomer } from '~test/setup/test-customer'
 import { createTestDb, type TestDb } from '~test/setup/test-db'
 
 import { sealSecret } from './secret-box'
-import type { SendResult, WebhookMessage } from './send'
+import {
+  WEBHOOK_TIMEOUT_MS,
+  type SendResult,
+  type WebhookMessage,
+} from './send'
 import { newWebhookSecret, verifyWebhook } from './signature'
 
 // The call to the other system is the one thing replaced: what it
 // answers is up to each test. In demo mode it must never be made.
 const calls: WebhookMessage[] = []
-let answer: () => SendResult = () => ok
+let answer: () => SendResult | Promise<SendResult> = () => ok
 const ok: SendResult = { outcome: 'delivered', statusCode: 204, durationMs: 7 }
 const down: SendResult = {
   outcome: 'http_status',
   statusCode: 503,
   durationMs: 9,
 }
-vi.mock('./send', () => ({
+vi.mock('./send', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('./send')>()),
   sendWebhook: async (message: WebhookMessage) => {
     calls.push(message)
     return answer()
@@ -135,6 +142,22 @@ const deliveriesOf = (endpointId: string) =>
     .from(webhookDeliveries)
     .where(eq(webhookDeliveries.endpointId, endpointId))
 
+const eventsOf = (aggregateType: string, aggregateId: string) =>
+  t.db
+    .select({
+      type: outboxEvents.type,
+      status: outboxEvents.status,
+      attempts: outboxEvents.attempts,
+    })
+    .from(outboxEvents)
+    .where(
+      and(
+        eq(outboxEvents.aggregateType, aggregateType),
+        eq(outboxEvents.aggregateId, aggregateId)
+      )
+    )
+    .orderBy(asc(outboxEvents.id))
+
 const attemptsOf = (deliveryId: string) =>
   t.db
     .select()
@@ -220,19 +243,29 @@ describe('a transfer that ends', () => {
   })
 
   it('keeps the outbox of the transfer free of webhooks', async () => {
-    await addEndpoint()
+    const endpoint = await addEndpoint()
     const transfer = await failedDeposit()
     answer = () => down
     await work()
-    const events = await t.db
-      .select({ type: outboxEvents.type, status: outboxEvents.status })
-      .from(outboxEvents)
-      .where(eq(outboxEvents.aggregateId, transfer.id))
-    // The announcement is done, and it is not the transfer's own
-    expect(events).toContainEqual({
-      type: 'integrations.announce',
-      status: 'done',
-    })
+
+    // The transfer's own events are done, and none of them is a webhook's
+    const own = await eventsOf(TRANSFER_AGGREGATE, transfer.id)
+    expect(own.length).toBeGreaterThan(0)
+    expect(own.filter((event) => event.status !== 'done')).toEqual([])
+    expect(
+      own.filter((event) => event.type.startsWith('integrations.'))
+    ).toEqual([])
+    // The announcement is under an aggregate of its own, and done
+    expect(await eventsOf(ANNOUNCEMENT_AGGREGATE, transfer.id)).toEqual([
+      { type: 'integrations.announce', status: 'done', attempts: 1 },
+    ])
+    // The try ran under its delivery, in its lane, and failed there
+    // without failing the event
+    const [delivery] = await deliveriesOf(endpoint.id)
+    expect(delivery).toMatchObject({ state: 'waiting', tries: 1 })
+    expect(await eventsOf(DELIVERY_AGGREGATE, delivery.id)).toEqual([
+      { type: 'integrations.deliver', status: 'done', attempts: 1 },
+    ])
   })
 })
 
@@ -405,6 +438,102 @@ describe('a try that an error in the app stops', () => {
       { status: 'done', attempts: DEFAULT_MAX_ATTEMPTS },
     ])
   })
+})
+
+describe('an endpoint that breaks or hangs', () => {
+  /** Everything the run did went through: no event dead, no sweeper failed. */
+  const allWent = (run: Awaited<ReturnType<typeof work>>) => {
+    expect(run.outbox.dead).toBe(0)
+    expect(run.failed).toBe(0)
+    expect(run.sweepers.filter((sweeper) => sweeper.status !== 'done')).toEqual(
+      []
+    )
+  }
+
+  /** Every event of the transfer's own and of its announcement is done. */
+  async function expectToldAndDone(transferId: string) {
+    const own = await eventsOf(TRANSFER_AGGREGATE, transferId)
+    expect(own.length).toBeGreaterThan(0)
+    expect(own.filter((event) => event.status !== 'done')).toEqual([])
+    expect(await eventsOf(ANNOUNCEMENT_AGGREGATE, transferId)).toEqual([
+      expect.objectContaining({ status: 'done' }),
+    ])
+  }
+
+  it("lets the transfer's work finish when its sender throws, and runs its try again", async () => {
+    const endpoint = await addEndpoint()
+    answer = () => {
+      throw new Error('The sender broke')
+    }
+    const first = await failedDeposit()
+    allWent(await work())
+    await expectToldAndDone(first.id)
+    const [waiting] = await deliveriesOf(endpoint.id)
+    expect(waiting).toMatchObject({ state: 'waiting', tries: 0 })
+    expect(await eventsOf(DELIVERY_AGGREGATE, waiting.id)).toEqual([
+      expect.objectContaining({ status: 'pending', attempts: 1 }),
+    ])
+
+    // The next transfer to end goes through the main drain as ever
+    const second = await failedDeposit()
+    allWent(await work())
+    await expectToldAndDone(second.id)
+    expect(await deliveriesOf(endpoint.id)).toHaveLength(2)
+
+    // Once the outbox's wait has run out, each try runs again
+    answer = () => ok
+    await t.db
+      .update(outboxEvents)
+      .set({ nextAttemptAt: sql`now()` })
+      .where(
+        and(
+          eq(outboxEvents.aggregateType, DELIVERY_AGGREGATE),
+          eq(outboxEvents.status, 'pending')
+        )
+      )
+    await work()
+    expect(
+      (await deliveriesOf(endpoint.id)).map((delivery) => delivery.state)
+    ).toEqual(['delivered', 'delivered'])
+  })
+
+  it(
+    "lets the transfer's work finish when its sender hangs until the deadline, and tries again on time",
+    async () => {
+      const endpoint = await addEndpoint()
+      answer = async () => {
+        await new Promise((resolve) => setTimeout(resolve, WEBHOOK_TIMEOUT_MS))
+        return {
+          outcome: 'timeout',
+          statusCode: null,
+          durationMs: WEBHOOK_TIMEOUT_MS,
+        }
+      }
+      const transfer = await failedDeposit()
+      allWent(await work())
+      await expectToldAndDone(transfer.id)
+      let [delivery] = await deliveriesOf(endpoint.id)
+      expect(delivery).toMatchObject({ state: 'waiting', tries: 1 })
+      expect(await attemptsOf(delivery.id)).toEqual([
+        expect.objectContaining({ outcome: 'timeout' }),
+      ])
+      expect(delivery.nextAttemptAt!.getTime()).toBeGreaterThanOrEqual(
+        clock.getTime() + WEBHOOK_RETRY_WAITS_MS[0]
+      )
+
+      // Not before its wait, and then on the next run after it
+      answer = () => ok
+      advance(WEBHOOK_RETRY_WAITS_MS[0] / 2)
+      await work()
+      expect(calls).toHaveLength(1)
+      advance(WEBHOOK_RETRY_WAITS_MS[0])
+      await work()
+      ;[delivery] = await deliveriesOf(endpoint.id)
+      expect(delivery).toMatchObject({ state: 'delivered', tries: 2 })
+      expect(calls).toHaveLength(2)
+    },
+    WEBHOOK_TIMEOUT_MS * 4
+  )
 })
 
 describe('a rotation', () => {
