@@ -485,7 +485,7 @@ on top.
    from which state, and since when. The timeline shows the moves
    before it, and the events show the last error in words.
 2. **Find out what happened outside.** Ask the provider about the
-   transfer, by the reference on the page, or, when it never took it,
+   transfer, by the reference on the page, or, when there is none,
    by the key it is asked under (`deposit:<id>` or `payout:<id>`, shown
    as "Asked under"). A payout parked at `submitting` whose page says
    the provider may have taken it needs that answer first: settle it if
@@ -493,9 +493,12 @@ on top.
    Failing a payout the provider took pays the customer twice, so the
    console then fails it only with the note "Confirmed with the
    provider". A payout that never reached the provider cannot be
-   marked settled. A deposit parked at `created` that the bank did take
-   cannot be booked from the console: do not mark it failed until the
-   customer has the money, credited or sent back.
+   marked settled. A deposit parked at `created` because the
+   retries ran out is carried on, also when the bank took it: the bank
+   answers with the same record. One parked with `REFUSED_ON_RETRY`
+   that the bank did take cannot be booked from the console. Do not
+   mark it failed until the customer has the money, credited or sent
+   back.
 3. **For a withdrawal that goes back to the payout, check the
    customer.** The page says whether they can be paid right now. If
    not, carrying on parks it again with `CUSTOMER_NOT_PAYABLE` and sends

@@ -39,7 +39,7 @@ stateDiagram-v2
     submitted --> returned: sent back before it settled
     settled --> returned: sent back after it settled
     created --> parked: the retry lane ran out
-    submitting --> parked: the retries ran out, or one was refused
+    submitting --> parked: the retries ran out, one was refused, or the customer cannot be paid
     submitted --> parked
     parked --> settled: a person learns the bank paid it
 ```
