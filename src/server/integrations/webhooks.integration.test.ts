@@ -28,11 +28,9 @@ import {
   webhookEndpoints,
 } from '~server/db/schema'
 import { setRouteRuntime } from '~server/http/runtime'
-import { drain } from '~server/outbox/drain'
-import { outboxHandlers } from '~server/outbox/handlers'
 import { createDeposit } from '~server/transfers/create'
 import { failTransfer, lockTransfer } from '~server/transfers/moves'
-import { runBackgroundWork } from '~server/work'
+import { createSweeperRegistry, runBackgroundWork } from '~server/work'
 import { createTestCustomer } from '~test/setup/test-customer'
 import { createTestDb, type TestDb } from '~test/setup/test-db'
 
@@ -462,18 +460,20 @@ describe('an endpoint that breaks or hangs', () => {
     ])
   }
 
-  it("never calls another system from the drain of the money's own work", async () => {
+  it("sends no webhook from the drain a run starts with, which takes the money's own work", async () => {
     const endpoint = await addEndpoint()
     const transfer = await failedDeposit()
-    // The drain a run starts with, which takes the main lane only
-    const run = await drain(t.db, {
+    // A run as the app starts it, without the sweepers that come after
+    // its drain. The webhook sweeper is one of them, so whatever is
+    // sent here was sent by the drain.
+    const run = await runBackgroundWork(t.db, {
       budgetMs: 20_000,
-      batchSize: 20,
       workerId: `test:${crypto.randomUUID()}`,
-      handlers: outboxHandlers,
-      lane: 'main',
+      now: () => clock,
+      sweepers: createSweeperRegistry(),
     })
-    expect(run.dead).toBe(0)
+    expect(run.outbox.dead).toBe(0)
+    expect(run.sweepers).toEqual([])
     await expectToldAndDone(transfer.id)
 
     // The delivery is queued for its own lane, and nobody was called
