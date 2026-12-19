@@ -41,7 +41,7 @@ describe('the one-minute tour', () => {
     }
   )
 
-  it('goes deposit, share, conversion, withdrawal, review, release, postings', () => {
+  it('goes deposit, share, conversion, withdrawal, review, release, postings, webhook', () => {
     expect(TOUR.map((step) => [step.persona, step.href])).toEqual([
       ['jordan', '/app/deposit'],
       ['jordan', '/app/trade'],
@@ -50,6 +50,7 @@ describe('the one-minute tour', () => {
       ['jordan', '/app/transfers'],
       ['riley', '/ops/holds'],
       ['riley', '/ops/transfers'],
+      ['morgan', '/ops/integrations'],
     ])
   })
 

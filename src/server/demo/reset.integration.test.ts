@@ -11,6 +11,7 @@ import {
 } from 'vitest'
 
 import { permissionsFor } from '~domain/authz/permissions'
+import { DEMO_WEBHOOK_URL } from '~domain/demo/limits'
 import { PERSONAS, personaByKey } from '~domain/demo/personas'
 import { createBetterAuth } from '~server/auth/better-auth/auth'
 import {
@@ -27,12 +28,15 @@ import {
   type Tx,
 } from '~server/db/client'
 import {
+  apiKeys,
+  apiKeyUses,
   authSession,
   authUser,
   conversions,
   customers,
   demoJourneys,
   demoMetaTable,
+  demoWebhookReceipts,
   idempotencyRecords,
   kycApplications,
   mockProviderRecords,
@@ -43,6 +47,8 @@ import {
   stepUpGrants,
   transfers,
   userRoles,
+  webhookDeliveries,
+  webhookEndpoints,
   withdrawalDestinations,
 } from '~server/db/schema'
 import { PERSONA_ADDRESSES } from '~server/db/seed'
@@ -513,6 +519,64 @@ describe('resetDemo', () => {
         .from(rateLimitBuckets)
         .where(eq(rateLimitBuckets.key, 'createDeposit:ip:203.0.113.7'))
     ).toEqual([{ count: 3 }])
+  }, 120_000)
+
+  it("empties every visitor's keys and endpoints, and starts again with the world's one endpoint", async () => {
+    await reset()
+    // A key and an endpoint a visitor made as Morgan, from their browser
+    const [key] = await t.db
+      .insert(apiKeys)
+      .values({
+        name: 'Data pipeline',
+        prefix: 'ak_visitor0key1',
+        secretHash: 'b'.repeat(64),
+        scopes: ['events:read'],
+        createdBy: morgan.id,
+      })
+      .returning()
+    await t.db.insert(apiKeyUses).values({ keyId: key.id, lastUsedAt: now })
+    const [endpoint] = await t.db
+      .insert(webhookEndpoints)
+      .values({
+        url: DEMO_WEBHOOK_URL,
+        eventTypes: ['transfer.settled'],
+        secretBox: 'sealed',
+        createdBy: morgan.id,
+      })
+      .returning()
+    await t.db.insert(demoJourneys).values([
+      { recordType: 'api_key', recordId: key.id, journey: 'k'.repeat(43) },
+      {
+        recordType: 'webhook_endpoint',
+        recordId: endpoint.id,
+        journey: 'k'.repeat(43),
+      },
+    ])
+
+    await reset()
+
+    expect(await t.db.select().from(apiKeys)).toEqual([])
+    expect(await t.db.select().from(apiKeyUses)).toEqual([])
+    expect(await t.db.select().from(demoJourneys)).toEqual([])
+    const endpoints = await t.db.select().from(webhookEndpoints)
+    expect(endpoints).toHaveLength(1)
+    expect(endpoints[0]).toMatchObject({
+      url: DEMO_WEBHOOK_URL,
+      status: 'active',
+      createdBy: morgan.id,
+    })
+    expect(endpoints[0].id).not.toBe(endpoint.id)
+    // What the sink holds is the new world's, one receipt for each try
+    const deliveries = await t.db.select().from(webhookDeliveries)
+    expect(deliveries.length).toBeGreaterThanOrEqual(3)
+    expect(
+      deliveries.every((delivery) => delivery.endpointId === endpoints[0].id)
+    ).toBe(true)
+    const receipts = await t.db.select().from(demoWebhookReceipts)
+    expect(receipts).toHaveLength(
+      deliveries.reduce((sum, delivery) => sum + delivery.tries, 0)
+    )
+    expect(receipts.every((receipt) => receipt.signatureChecked)).toBe(true)
   }, 120_000)
 
   it('runs two resets at once one after the other: the second finds the world fresh and skips', async () => {

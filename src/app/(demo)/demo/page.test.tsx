@@ -143,7 +143,7 @@ describe('the demo page', () => {
     const tour = section('A one-minute tour')
     const steps = within(tour).getAllByRole('listitem')
     expect(within(tour).getByRole('list').tagName).toBe('OL')
-    expect(steps).toHaveLength(7)
+    expect(steps).toHaveLength(8)
     expect(steps[0]).toHaveTextContent('Jordan: Deposit dollars')
     expect(
       within(steps[0]).getByRole('link', { name: 'Deposit, as Jordan' })
@@ -156,6 +156,10 @@ describe('the demo page', () => {
     expect(
       within(steps[6]).getByRole('link', { name: 'Transfers in ops, as Riley' })
     ).toHaveAttribute('href', '/ops/transfers')
+    expect(steps[7]).toHaveTextContent('Morgan: Continue as Morgan')
+    expect(
+      within(steps[7]).getByRole('link', { name: 'Integrations, as Morgan' })
+    ).toHaveAttribute('href', '/ops/integrations')
   })
 
   it('ends with who built it and the way to them, for a visitor back between people', async () => {

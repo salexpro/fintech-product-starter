@@ -9,7 +9,11 @@ import {
 import { randomUUID } from 'node:crypto'
 
 import { otherTourMessage } from '~domain/demo/journeys'
-import { DEMO_BUDGET_COPY, DEMO_WRITE_BUDGET } from '~domain/demo/limits'
+import {
+  DEMO_BUDGET_COPY,
+  DEMO_WEBHOOK_URL,
+  DEMO_WRITE_BUDGET,
+} from '~domain/demo/limits'
 import { SIGNED_OUT_LINE } from '~components/demo/landing'
 import { SESSION_COOKIE_NAMES } from '~lib/auth/session-cookie'
 import { totpCode, totpStep } from '~server/auth/better-auth/totp'
@@ -290,6 +294,63 @@ test.describe('the demo', () => {
     await releasing.getByRole('button', { name: 'Use this code' }).click()
     await releasing.getByRole('button', { name: 'Verify', exact: true }).click()
     await expect(statusOf(mine)).toHaveText('Released', BACKGROUND)
+  })
+
+  test("shows the world's webhook endpoint, a retry, and what the sink received with its signature checked", async ({
+    browser,
+  }) => {
+    const page = await (await visitor(browser)).newPage()
+    await continueAs(page, 'Morgan')
+    await page.goto('/ops/integrations')
+
+    // In the demo the URL of a new endpoint is the sink's, and fixed
+    await expect(page.getByRole('textbox', { name: 'URL' })).toHaveValue(
+      DEMO_WEBHOOK_URL
+    )
+    await expect(page.getByRole('textbox', { name: 'URL' })).not.toBeEditable()
+
+    await page
+      .getByRole('table', { name: 'Webhook endpoints, newest first' })
+      .getByRole('link', { name: DEMO_WEBHOOK_URL })
+      .click()
+    await expect(
+      page.getByRole('heading', { level: 1, name: 'webhook-sink.example.org' })
+    ).toBeVisible()
+
+    // Every delivery of the world got through, a returned deposit's on
+    // its second try, after the sink's 503
+    const deliveries = page.getByRole('table', {
+      name: 'Deliveries, newest first',
+    })
+    const delivered = deliveries
+      .getByRole('row')
+      .filter({ hasText: 'Delivered' })
+    await expect(delivered.first()).toBeVisible()
+    expect(await delivered.count()).toBeGreaterThanOrEqual(3)
+    await deliveries
+      .getByRole('row')
+      .filter({ hasText: '2 of 8' })
+      .first()
+      .getByRole('link', { name: 'A transfer was returned' })
+      .click()
+
+    await expect(
+      page.getByText('The endpoint answered with an error (503)')
+    ).toBeVisible()
+    await expect(page.getByText('Delivered (200)')).toBeVisible()
+    await expect(
+      page.getByRole('heading', { name: "What the demo's sink received" })
+    ).toBeVisible()
+    await expect(
+      page.getByText('Signature checked', { exact: true })
+    ).toHaveCount(2)
+    await expect(
+      page.getByText(/^The sink answered 503, as it does/)
+    ).toBeVisible()
+    await expect(page.getByText('The sink answered 200.')).toBeVisible()
+    await expect(
+      page.getByText('"type":"transfer.returned"').first()
+    ).toBeVisible()
   })
 
   test('signs a visitor out on a reset, and /demo says the demo started fresh', async ({

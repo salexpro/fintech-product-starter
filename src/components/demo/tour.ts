@@ -3,8 +3,9 @@ import type { PersonaKey } from '~domain/demo/personas'
 /**
  * The one-minute tour on the demo page: a withdrawal that screening
  * holds, from the deposit before it to the postings after a person in
- * ops released it. Each step names who does it and the screen it
- * happens on. A test checks every screen against the pages there are.
+ * ops released it, and the webhook that told another system it was
+ * done. Each step names who does it and the screen it happens on. A
+ * test checks every screen against the pages there are.
  */
 export interface TourStep {
   persona: PersonaKey
@@ -57,5 +58,11 @@ export const TOUR: readonly TourStep[] = [
     what: 'Open the withdrawal under All and look at its postings: the lock, and the settlement once the mock chain confirms the send.',
     screen: 'Transfers in ops',
     href: '/ops/transfers',
+  },
+  {
+    persona: 'morgan',
+    what: 'Continue as Morgan, open the webhook endpoint the demo starts with, then its newest delivery: the signed message that told another system the withdrawal settled, and a line saying the sink inside the demo checked its signature.',
+    screen: 'Integrations',
+    href: '/ops/integrations',
   },
 ]

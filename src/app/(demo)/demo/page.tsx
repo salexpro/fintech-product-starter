@@ -170,7 +170,8 @@ export default async function DemoPage({
           </Typography>
           <Typography tone="muted">
             A withdrawal that screening holds for review, from the deposit
-            before it to the postings after it is released.
+            before it to the postings after it is released, and the webhook that
+            tells another system it is done.
           </Typography>
         </div>
         <ol className="flex flex-col gap-3">

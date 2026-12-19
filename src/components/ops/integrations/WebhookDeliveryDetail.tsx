@@ -171,10 +171,12 @@ function DeliveryView({ delivery }: { delivery: WebhookDelivery }) {
             <ol className="flex flex-col gap-4">
               {delivery.sink.map((receipt) => (
                 <li key={receipt.receivedAt} className="flex flex-col gap-1.5">
-                  <p className="text-body-sm text-fg">
+                  <p className="text-body-sm font-medium text-fg">
                     {receipt.signatureChecked
-                      ? 'Signature checked: it matches the secret.'
-                      : 'Signature checked: it does not match.'}{' '}
+                      ? 'Signature checked'
+                      : 'Signature does not match'}
+                  </p>
+                  <p className="text-body-sm text-fg">
                     The sink answered {receipt.answered}
                     {receipt.answered === 503
                       ? ', as it does to the first try of every returned transfer, to show a retry'
