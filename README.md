@@ -4,6 +4,12 @@ A Next.js starter for a money product: a double-entry ledger, idempotent
 writes, compliance holds, step-up checks and an ops console, on
 simulated providers until you plug in real ones.
 
+[![Three screens of the demo. The customer sees a withdrawal in review, a reviewer releases it, and the record shows its ledger postings.](docs/images/held-withdrawal.jpg)](https://fintech-starter.salex.pro)
+
+The same story as a
+[30 second film](https://fintech-starter.salex.pro/film/held-withdrawal.mp4),
+or take the steps yourself in the demo.
+
 ## Try the demo
 
 **[fintech-starter.salex.pro/demo](https://fintech-starter.salex.pro/demo)**:
