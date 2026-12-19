@@ -30,6 +30,12 @@ export const TRANSFER_REASONS = {
    */
   provider_retries_exhausted: 'PROVIDER_RETRIES_EXHAUSTED',
   /**
+   * The provider refused the hand-over for good, but not on its first
+   * try. An earlier try may have reached it, so nothing is undone and
+   * a person asks the provider first.
+   */
+  refused_on_retry: 'REFUSED_ON_RETRY',
+  /**
    * The provider reported the transfer failed, with no reason or one
    * this list does not know.
    */

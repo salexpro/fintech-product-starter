@@ -2323,6 +2323,30 @@ describe('the provider key of a hand-over', () => {
     })
   }
 
+  /**
+   * A bank that takes the first hand-over and loses the answer, and
+   * refuses every later one for good. It breaks the promise a repeated
+   * key is given, as a bank that knows no idempotency keys would.
+   */
+  function bankTakesThenRefuses() {
+    const bank = railsProvider.get()
+    let tries = 0
+    const answer = async <T>(submit: () => Promise<T>): Promise<T> => {
+      tries += 1
+      if (tries === 1) await submit()
+      throw new ProviderError({
+        code: tries === 1 ? 'PROVIDER_TIMEOUT' : 'PROVIDER_REJECTED',
+        retryable: tries === 1,
+        provider: 'rails',
+      })
+    }
+    railsProvider.override({
+      submitDeposit: (input) => answer(() => bank.submitDeposit(input)),
+      submitPayout: (input) => answer(() => bank.submitPayout(input)),
+      getTransfer: (reference, now) => bank.getTransfer(reference, now),
+    })
+  }
+
   /** One run of background work whose transfer handlers try once. */
   const workOnce = () =>
     runBackgroundWork(t.db, {
@@ -2451,6 +2475,95 @@ describe('the provider key of a hand-over', () => {
     ).toMatchObject({
       toState: 'parked',
       detail: expect.objectContaining({ providerMayHave: true }),
+    })
+  })
+
+  it('parks a payout refused on a retry, and never gives the money back by itself', async () => {
+    const customer = await createTestCustomer(t)
+    await fundTestCustomer(t, customer.id, 100_00n)
+    const created = await withdraw(customer.id, 36_00n)
+    bankTakesThenRefuses()
+
+    const parked = await driveUntil(
+      created.id,
+      (transfer) => !['created', 'submitting'].includes(transfer.state)
+    )
+    // The bank has the payout from the first try
+    expect(await bankRecordsOf(created.id)).toHaveLength(1)
+    expect(parked).toMatchObject({
+      state: 'parked',
+      parkedFrom: 'submitting',
+      failureReason: TRANSFER_REASONS.refused_on_retry,
+    })
+    expect(
+      (await timelineOf(t.db, 'transfer', created.id)).at(-1)
+    ).toMatchObject({
+      toState: 'parked',
+      detail: expect.objectContaining({
+        code: 'PROVIDER_REJECTED',
+        providerMayHave: true,
+      }),
+    })
+    expect(await usdOf(customer.id)).toEqual({
+      available: 64_00n,
+      pending: 0n,
+      locked: 36_00n,
+    })
+    expect(await journalsOf(created.id)).toEqual(['withdrawal.locked'])
+    expect(transferView(parked)).toMatchObject({
+      state: 'processing',
+      final: false,
+    })
+  })
+
+  it('parks a resumed payout again when the bank refuses it on the first try of its new event', async () => {
+    const customer = await createTestCustomer(t)
+    await fundTestCustomer(t, customer.id, 100_00n)
+    const created = await withdraw(customer.id, 37_00n)
+    bankTakesThenRefuses()
+    await workOnce() // screened and cleared
+    await workOnce() // the bank takes the payout, and its answer is lost
+    expect((await rowOf(created.id)).state).toBe('parked')
+
+    await resume(created.id)
+    await workOnce()
+    expect(await rowOf(created.id)).toMatchObject({
+      state: 'parked',
+      failureReason: TRANSFER_REASONS.refused_on_retry,
+    })
+    expect((await usdOf(customer.id)).locked).toBe(37_00n)
+  })
+
+  it('parks a deposit refused on a retry, since the bank may have taken the money', async () => {
+    const customer = await createTestCustomer(t)
+    const created = await deposit(customer.id, 38_00n)
+    bankTakesThenRefuses()
+
+    const parked = await driveUntil(
+      created.id,
+      (transfer) => transfer.state !== 'created'
+    )
+    expect(await bankRecordsOf(created.id)).toHaveLength(1)
+    expect(parked).toMatchObject({
+      state: 'parked',
+      parkedFrom: 'created',
+      failureReason: TRANSFER_REASONS.refused_on_retry,
+    })
+    expect(await journalsOf(created.id)).toEqual([])
+  })
+
+  it('parks a resumed deposit again when the bank refuses it on the first try of its new event', async () => {
+    const customer = await createTestCustomer(t)
+    const created = await deposit(customer.id, 39_00n)
+    bankTakesThenRefuses()
+    await workOnce() // the bank takes the deposit, and its answer is lost
+    expect((await rowOf(created.id)).state).toBe('parked')
+
+    await resume(created.id)
+    await workOnce()
+    expect(await rowOf(created.id)).toMatchObject({
+      state: 'parked',
+      failureReason: TRANSFER_REASONS.refused_on_retry,
     })
   })
 

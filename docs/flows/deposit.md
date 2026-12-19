@@ -122,7 +122,8 @@ step, since an event can be delivered again.
 
 - **`transfer.created`** hands the deposit to the bank, moves it to
   `submitted` and posts `deposit.initiated`, in one transaction. A
-  refusal that will not change fails the transfer. The idempotency key
+  refusal that will not change fails the transfer, or parks it when an
+  earlier try may have reached the bank. The idempotency key
   names the transfer and the step, `deposit:<transferId>`
   (`providerKey`), and never the event: a retry, a requeue or a resume
   under a fresh event reaches the bank's same record, and the bank
@@ -213,7 +214,7 @@ such a rule would show its worth.
 ## The retry lane
 
 A bank that is down is not a reason to give up, and not a reason to
-keep a customer waiting with no one watching. The lane has three exits:
+keep a customer waiting with no one watching. The lane has four exits:
 
 1. **A retryable failure keeps the transfer where it is.** The handler
    throws, and the outbox tries again with a growing wait.
@@ -226,7 +227,10 @@ keep a customer waiting with no one watching. The lane has three exits:
    withdrawal whose screening is down on every attempt has its
    `transfer.created` event die, stays `created` with the money locked,
    and is counted as stuck until a person requeues the event.
-3. **After 40 status checks without an answer** the transfer is parked
+3. **A refusal on any try but the first parks the transfer** with
+   `REFUSED_ON_RETRY`. An earlier try may have reached the bank, so a
+   person asks it before the deposit is ended.
+4. **After 40 status checks without an answer** the transfer is parked
    with `STATUS_CHECKS_EXHAUSTED`.
 
 Under those, a transfer whose event died for any other reason stays

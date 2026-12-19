@@ -514,6 +514,11 @@ const PARK_REASON_COPY: Readonly<Record<string, ParkReasonCopy>> = {
     meaning:
       'Every try to hand it over failed in a way worth trying again. The provider may still have acted on it, so ask it first.',
   },
+  [TRANSFER_REASONS.refused_on_retry]: {
+    label: 'Refused after an earlier try',
+    meaning:
+      'The provider refused it, but an earlier try may have reached it. Ask the provider whether it holds this transfer before you end it.',
+  },
   [TRANSFER_REASONS.status_checks_exhausted]: {
     label: 'No final answer',
     meaning: `The provider was asked ${MAX_STATUS_CHECKS} times where it stands and never said how it ended.`,
@@ -557,6 +562,8 @@ const REASON_LABELS: Readonly<Record<string, string>> = {
     PARK_REASON_COPY[TRANSFER_REASONS.status_unreadable].label,
   [TRANSFER_REASONS.provider_retries_exhausted]:
     PARK_REASON_COPY[TRANSFER_REASONS.provider_retries_exhausted].label,
+  [TRANSFER_REASONS.refused_on_retry]:
+    PARK_REASON_COPY[TRANSFER_REASONS.refused_on_retry].label,
   [TRANSFER_REASONS.provider_failed]: 'The provider reported it failed',
   [TRANSFER_REASONS.send_failed_on_network]: 'The send failed on the network',
   [TRANSFER_REASONS.screening_released]: 'Released after a review',

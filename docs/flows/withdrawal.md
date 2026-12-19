@@ -33,7 +33,7 @@ stateDiagram-v2
     held --> rejected: a person rejects it
     held --> failed: the address was removed
     submitting --> submitted: the bank takes the payout
-    submitting --> failed: the bank refuses it
+    submitting --> failed: the bank refuses the first try
     submitted --> settled: the money left
     submitted --> failed
     submitted --> returned: sent back before it settled
@@ -205,6 +205,12 @@ the transfer is parked with `PROVIDER_RETRIES_EXHAUSTED`, and the
 amount stays locked: the bank may still have taken the payout, and
 giving the money back on a guess could pay it out twice. The customer
 keeps seeing "processing" until a person has looked.
+
+A payout the bank refuses on its first try fails, and the amount is
+given back. A refusal on a later try is parked with `REFUSED_ON_RETRY`
+instead: the first try may have reached the bank and its answer got
+lost. A bank that honours the idempotency key never refuses a payout it
+took, but one that does not could, and the money would go out twice.
 
 A person takes it out of `parked` as for a deposit, from the ops
 console ([leaving parked](deposit.md#leaving-parked)):

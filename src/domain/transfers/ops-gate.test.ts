@@ -367,6 +367,7 @@ describe('the words for a reason', () => {
   it('say why a transfer was parked, for every reason it is parked with', () => {
     for (const reason of [
       TRANSFER_REASONS.provider_retries_exhausted,
+      TRANSFER_REASONS.refused_on_retry,
       TRANSFER_REASONS.status_checks_exhausted,
       TRANSFER_REASONS.status_unreadable,
       TRANSFER_REASONS.late_return_uncovered,
@@ -435,6 +436,7 @@ describe('a payout the provider never received', () => {
     [TRANSFER_REASONS.customer_not_payable, true],
     [TRANSFER_REASONS.provider_retries_exhausted, true],
     [TRANSFER_REASONS.provider_retries_exhausted, null],
+    [TRANSFER_REASONS.refused_on_retry, true],
   ] as const)(
     'can be marked settled when parked with %s and providerMayHave %s',
     (reason, providerMayHave) => {

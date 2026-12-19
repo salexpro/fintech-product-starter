@@ -81,7 +81,9 @@ import { providerOf } from './provider'
  *    `transfer.created` event die, and stays `created` with its money
  *    locked until a person requeues the event. The status sweeper
  *    counts it as stuck. An error that is final ends the transfer,
- *    with its journals undone in the same transaction.
+ *    with its journals undone in the same transaction, unless an
+ *    earlier try may have reached the bank or the custodian
+ *    (mayBeAtProvider). Then the transfer is parked too.
  */
 
 /** The app's clock, the one a test moves. Providers are handed its reading. */
@@ -177,6 +179,28 @@ async function anEarlierParkSaysProviderMayHave(
   })
 }
 
+/**
+ * Whether the provider may already have this transfer from an earlier
+ * hand-over: true when this is a retry, when the event was requeued
+ * after it died (its tries before then may have reached the provider,
+ * and a requeue starts the count again), or when a person resumed the
+ * transfer after a park that came after a try. A deposit is parked at
+ * its hand-over only after one. A payout can be parked before any try,
+ * when its customer was not payable, and its parks say which it was.
+ */
+async function mayBeAtProvider(
+  tx: Tx,
+  transfer: Transfer,
+  event: OutboxEvent
+): Promise<boolean> {
+  if (event.attempt > 1 || event.requeues > 0) return true
+  if (transfer.resumes === 0) return false
+  return (
+    transfer.kind === 'deposit' ||
+    (await anEarlierParkSaysProviderMayHave(tx, transfer))
+  )
+}
+
 /** The transfer of an event, locked. An event without one is a bug, and is retried. */
 async function lockedTransferOf(tx: Tx, event: OutboxEvent): Promise<Transfer> {
   const transfer = await lockTransfer(tx, event.aggregateId)
@@ -200,6 +224,13 @@ export const handOverKey = (transfer: Transfer): string =>
  * or a withdrawal that was cleared. The key of the step is the
  * idempotency key (handOverKey), so the provider takes the transfer
  * once however often, and under whichever event, this runs.
+ *
+ * A refusal ends the transfer only when no earlier try can have
+ * reached the provider. A provider that honours the key answers a
+ * repeat as it did the first time, so it never refuses what it took.
+ * One that does not may refuse a retry of a payout it made, and giving
+ * the money back then would pay it twice. So a refusal on a retry
+ * parks the transfer, and a person asks the provider.
  */
 async function submitToProvider(
   tx: Tx,
@@ -219,6 +250,19 @@ async function submitToProvider(
     const failure = classifyProviderError(error)
     if (failure.retryable) {
       return retryOrPark(tx, transfer, event, run, error)
+    }
+    if (await mayBeAtProvider(tx, transfer, event)) {
+      await parkTransfer(tx, transfer, {
+        now,
+        reason: TRANSFER_REASONS.refused_on_retry,
+        detail: {
+          code: failure.code,
+          message: failure.message,
+          attempts: event.attempt,
+          ...(transfer.kind === 'withdrawal' ? { providerMayHave: true } : {}),
+        },
+      })
+      return
     }
     await failTransfer(tx, transfer, {
       to: 'failed',
@@ -378,14 +422,11 @@ export const onTransferCreated: TransferHandler = async (tx, event, run) => {
  * paid: the payout is parked again and nothing goes to the provider. It
  * is never failed. This may be a retry, and the provider may have taken
  * the payout on an earlier try, so only a person can end it. The park
- * says so in `providerMayHave`: true when this is a retry, when the
- * event was requeued after it died (its tries before then may have
- * reached the provider, and a requeue starts the count again), or when
- * an earlier park of the payout said the provider may have it. A payout
- * resumed after a park that came before any try (the customer was
- * already not payable) is still one the provider never had. A person
- * who sees it true asks the provider under the payout's key before
- * choosing between settling and failing.
+ * says so in `providerMayHave` (mayBeAtProvider). A payout resumed
+ * after a park that came before any try (the customer was already not
+ * payable) is still one the provider never had. A person who sees it
+ * true asks the provider under the payout's key before choosing
+ * between settling and failing.
  */
 export const onTransferCleared: TransferHandler = async (tx, event, run) => {
   const transfer = await lockedTransferOf(tx, event)
@@ -397,11 +438,7 @@ export const onTransferCleared: TransferHandler = async (tx, event, run) => {
       reason: TRANSFER_REASONS.customer_not_payable,
       detail: {
         because: blocked,
-        providerMayHave:
-          event.attempt > 1 ||
-          event.requeues > 0 ||
-          (transfer.resumes > 0 &&
-            (await anEarlierParkSaysProviderMayHave(tx, transfer))),
+        providerMayHave: await mayBeAtProvider(tx, transfer, event),
       },
     })
     return

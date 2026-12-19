@@ -468,7 +468,8 @@ SELECT t.id, t.kind, t.state, t.completed_at, e.event_id, e.type
 ### A parked transfer
 
 A transfer is parked, with its money still locked, after an hour or two
-of any provider outage (`PROVIDER_RETRIES_EXHAUSTED`), after 40 status
+of any provider outage (`PROVIDER_RETRIES_EXHAUSTED`), when the
+provider refuses it on a retry (`REFUSED_ON_RETRY`), after 40 status
 checks without a final answer (`STATUS_CHECKS_EXHAUSTED`), on an answer
 that cannot be read (`STATUS_UNREADABLE`), on a late return the
 customer cannot cover (`LATE_RETURN_UNCOVERED`), and when a held
