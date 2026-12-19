@@ -15,8 +15,15 @@ export const siteConfig = {
    */
   author: {
     name: 'Alex',
+    pitch: 'Want this built into your product?',
     about:
-      'A product engineer who takes fintech products from idea to production. Contacts and a link to book a call are on the site.',
+      'I am a product engineer, and this starter is how I begin a fintech product. I can build yours on it, lead a small team, or review your architecture and code.',
+    helps: [
+      'Launching an MVP that will not need a rewrite',
+      'Bringing a slow or fragile platform back under control',
+      'Owning onboarding, payments and security, compliance included',
+    ],
+    callUrl: 'https://calendly.com/salexpro',
     url: 'https://salex.pro',
   },
   /** The published Storybook of the UI kit (packages/ui). */
