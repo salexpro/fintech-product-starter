@@ -101,6 +101,9 @@ const outcomeOfStatus = (status: number): WebhookOutcome =>
       ? 'redirect'
       : 'http_status'
 
+/** A status code as HTTP has them. A server can still send another. */
+const isHttpStatus = (status: number) => status >= 100 && status <= 599
+
 const TLS_CODES =
   /^(ERR_TLS|ERR_SSL|EPROTO|CERT_|UNABLE_TO_|SELF_SIGNED|DEPTH_ZERO|HOSTNAME_MISMATCH|INVALID_CA|PATH_LENGTH)/
 
@@ -225,7 +228,9 @@ export async function sendWebhook(
       options.request ?? httpsRequest,
       deadline.signal
     )
-    return result(outcomeOfStatus(status), status)
+    // An answer with a status HTTP does not have is still a failure,
+    // with no code to keep: a try stores 100 to 599 and nothing else
+    return result(outcomeOfStatus(status), isHttpStatus(status) ? status : null)
   } catch (error) {
     return result(
       deadline.signal.aborted ? 'timeout' : outcomeOfError(error),

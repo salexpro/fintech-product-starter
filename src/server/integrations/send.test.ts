@@ -197,6 +197,20 @@ describe('the call', () => {
     }
   )
 
+  it.each([600, 999])(
+    'takes %i, a status HTTP does not have, for a failure with no code to keep',
+    async (status) => {
+      const port = await listen((_, res) => res.writeHead(status).end('no'))
+      const result = await sendWebhook(
+        { url: `https://hooks.invalid:${port}/`, ...message },
+        toThisMachine
+      )
+      // The column of a try takes 100 to 599. A code outside it would
+      // make recording the try fail, and the webhook go out again
+      expect(result).toMatchObject({ outcome: 'http_status', statusCode: null })
+    }
+  )
+
   it('gives up on a server that does not answer', async () => {
     const port = await listen(() => {})
     const result = await sendWebhook(
