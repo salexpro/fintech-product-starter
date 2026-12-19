@@ -80,8 +80,11 @@ const PUBLIC_PATHS = [
   '/icon.svg',
   '/favicon.ico',
   // The share image, as the build names it
-  '/opengraph-image-pwu6ef',
-  '/opengraph-image-pwu6ef?be8eb5f57108b406',
+  '/opengraph-image-pwu6ef.png',
+  '/opengraph-image-pwu6ef.png?opengraph-image.14w84k3-6ok0g.png',
+  // The film of the landing page and its still
+  '/film/held-withdrawal.mp4',
+  '/film/held-withdrawal.jpg',
   '/sitemap.xml',
   '/robots.txt',
   // Paths that only start with the same letters as a private one
