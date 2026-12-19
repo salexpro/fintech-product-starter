@@ -27,8 +27,12 @@ request that fails a step is answered there and goes no further.
 | 6. The handler | Runs. Its answer is checked against the contract too                      | What the handler throws |
 
 A route of the ops console (under `/api/ops/`) also refuses, in step 1,
-a credential that is not a person's session, such as an API key from a
-later adapter: 403 `OPS_SESSION_REQUIRED`, whatever its roles.
+a credential that is not a person's session: 403
+`OPS_SESSION_REQUIRED`, whatever its roles.
+
+A route of the partner API (under `/api/partner/`) reads an API key in
+step 1 instead of a session, and nothing else. See
+[Routes for other systems](#routes-for-other-systems).
 
 A route for a scheduler has another first step. It reads no session and
 checks the caller's bearer token against `CRON_SECRET`, in constant
@@ -408,6 +412,44 @@ cron, a workflow, or `curl` in a runbook. Their contracts say
 - Audit rows written through `audit` carry the actor `system` and the
   trigger `schedule`.
 - In the API reference these operations show bearer auth.
+
+## Routes for other systems
+
+The partner API, under `/api/partner/v1`, is what another system of the
+business reads with an API key: an accounting system, a data pipeline.
+What it answers, the keys and the webhooks that go with it are in
+[integrations.md](integrations.md), and the reasons in
+[ADR 0014](adr/0014-api-keys.md). Its contracts say
+`auth: 'api_key'` and name a `keyScope`.
+
+- The caller sends `Authorization: Bearer <key>`. Nothing else is read:
+  a session cookie sent along opens nothing, and so does a key in the
+  query string. A key that is missing, unknown, wrong, revoked or
+  expired is a 401 `UNAUTHENTICATED`, in the same words each time. A
+  key without the route's scope is a 403 `FORBIDDEN`.
+- `defineRoute` checks the contract when it is defined: a route under
+  `/api/partner/` must take a key and name its scope, no other route
+  may take one, and such a route must be a `GET`. A contract that
+  breaks one of these fails at once, in every test that loads it.
+- The rate limit is counted for each key and route, 120 a minute.
+- There is no permission, no step-up and no idempotency key. The routes
+  only read, and they write nothing but the time a key was last used,
+  at most once a minute.
+- A transfer is answered as its customer sees it, through the same
+  view as the customer's own routes, so a compliance fact cannot leak
+  through a key.
+- In the API reference these operations are under the tag Partner, and
+  show bearer auth.
+
+| Route                                        | Operation              | Scope            |
+| -------------------------------------------- | ---------------------- | ---------------- |
+| `GET /api/partner/v1/transfers`              | `listPartnerTransfers` | `transfers:read` |
+| `GET /api/partner/v1/transfers/{transferId}` | `getPartnerTransfer`   | `transfers:read` |
+| `GET /api/partner/v1/events`                 | `listPartnerEvents`    | `events:read`    |
+
+The keys themselves are made, rotated and revoked through the ops
+routes under `/api/ops/v1/api-keys`, by an admin
+([the ops console](ops.md#integrations)).
 
 ## Routes that are not built this way
 

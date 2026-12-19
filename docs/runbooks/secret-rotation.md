@@ -24,6 +24,10 @@ Better Auth uses it for two things:
   the backup codes next to them. The app's own step-up check decrypts
   them with the same key (`src/server/auth/better-auth/adapter.ts`).
 
+The app derives one more key from it, under a label of its own: the
+key that **encrypts the signing secret of every webhook endpoint**
+(`src/server/integrations/secret-box.ts`).
+
 ### What a rotation does
 
 - **Everyone is signed out**, at once, whichever way you rotate. Their
@@ -33,11 +37,20 @@ Better Auth uses it for two things:
   the new one. Each person would have to set up their authenticator
   app again, and until then they cannot pass a second factor, at
   sign-in or for step-up.
+- **Webhooks stop going out** if the old secret is simply replaced.
+  Each try fails with "The signing secret could not be read" and sends
+  nothing. An admin gives each endpoint a new secret, with no overlap,
+  in `/ops/integrations`, and hands it to the receiver. Deliveries that
+  failed meanwhile can be sent again
+  ([the runbook](stuck-background-work.md#5-a-webhook-endpoint-that-keeps-failing)).
+  The app reads `AUTH_SECRET` itself for this key, so a rotation with
+  versions (below), which keeps `AUTH_SECRET`, leaves webhooks working.
 
-In the demo the second point does not matter for long: the nightly
-reset empties the database and writes the personas' authenticator
-secrets again, with the new value. With real people it matters a great
-deal, so a real product rotates with versions (below).
+In the demo the second and third points do not matter for long: the
+nightly reset empties the database, writes the personas' authenticator
+secrets again with the new value, and gives the world's webhook
+endpoint a new secret. With real people it matters a great deal, so a
+real product rotates with versions (below).
 
 ### Steps, for the demo
 

@@ -27,7 +27,7 @@ only: the demo has no password sign-in.
 | Jordan Lee  | Customer, verified     | Dollars, ACUSD and shares to spend, with a history of deposits, orders and withdrawals |
 | Sam Patel   | Customer, not verified | What a customer sees before onboarding, with no verified identity and no authenticator |
 | Riley Chen  | Ops reviewer           | An identity application and a held withdrawal, each waiting for a decision             |
-| Morgan Diaz | Ops admin              | The whole console: parked transfers, stuck work, a dead outbox event and user roles    |
+| Morgan Diaz | Ops admin              | The whole console: parked transfers, stuck work, a dead outbox event, roles, webhooks  |
 | Avery Kim   | Auditor                | Every queue, the ledger and the audit log, to read and never to change                 |
 
 You can also start as a new customer of your own, go through
@@ -70,6 +70,11 @@ now. A real product asks your own authenticator app.
   the change that causes it, retried, then marked dead for a person. The
   console shows what is stuck and has an emergency stop, and a runbook
   says what to do. [Runbook](docs/runbooks/stuck-background-work.md)
+- **Telling another system what happened.** Webhooks are signed by the
+  Standard Webhooks spec, retried from the outbox and sent only to
+  public addresses, and a read-only partner API with scoped, hashed API
+  keys lets a system catch up on what it missed.
+  [Integrations](docs/integrations.md)
 
 ## A one-minute tour
 
@@ -101,6 +106,11 @@ you make there, only that browser can work as staff.
    updates by itself. Press **Switch person** again and **continue as
    Morgan** to see its audit trail too, which a reviewer does not read,
    and the hold's, which shows Riley's release.
+9. As Morgan, open **Integrations** at `/ops/integrations` and the
+   webhook endpoint the demo starts with. Once the send is confirmed,
+   its newest delivery is the withdrawal's `transfer.settled`: open it
+   to see each try, the signed body the demo's sink received and the
+   line **Signature checked**. In the demo no webhook leaves the app.
 
 ## How it is built
 
@@ -328,6 +338,8 @@ every push.
   [screening holds](docs/flows/screening-holds.md),
   [orders](docs/flows/orders.md) and
   [conversion](docs/flows/conversion.md).
+- [Integrations](docs/integrations.md): API keys, the partner API,
+  webhooks, how to check a signature, and rotation.
 - [The ops console](docs/ops.md): who can do what, every route, gates
   and actions, and how to add a screen.
 - [Demo mode](docs/demo.md) and [deploying the demo](docs/deploy.md).
@@ -352,17 +364,18 @@ every push.
   [0010 OpenAPI from zod contracts](docs/adr/0010-openapi-from-zod-contracts.md),
   [0011 mock providers by default](docs/adr/0011-mock-providers-by-default.md),
   [0012 no optimistic UI for money](docs/adr/0012-no-optimistic-ui-for-money.md),
-  [0013 the ledger store](docs/adr/0013-ledger-store.md).
+  [0013 the ledger store](docs/adr/0013-ledger-store.md),
+  [0014 API keys](docs/adr/0014-api-keys.md),
+  [0015 outbound webhooks](docs/adr/0015-outbound-webhooks.md).
 
 ## Not built yet
 
 - Onboarding for businesses. Only people can apply.
 - The Travel Rule. A send of ACUSD carries no data about who sends it
   or who receives it.
-- Outbound webhooks. Nothing tells another system that a record changed.
-  Providers are polled for status, not called back.
-- A partner API with API keys. The API serves the product's own
-  screens. Step-up scopes for API keys exist, and no route uses them.
+- Inbound webhooks. Providers are polled for status, not called back.
+- Webhooks and partner routes for anything but transfers, and a
+  partner API that writes ([what integrations leave out](docs/integrations.md#what-it-leaves-out)).
 - Passkeys, backup codes, password reset and email verification.
 - Reconciliation with the records of the bank, the custodian and the
   broker. Only the ledger's check against itself, `health()`, exists.

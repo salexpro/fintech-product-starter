@@ -612,3 +612,42 @@ A move that the table does not allow throws and writes nothing.
   the next run once its claim is two minutes old. If it stays, a
   connection is holding its row lock: look for a long transaction in
   `pg_stat_activity`.
+
+## 5. A webhook endpoint that keeps failing
+
+A webhook is never dead in the outbox: each try is its own event, and
+a delivery that ran out of tries is `failed` on its endpoint, not in
+the dead list. Nothing about money waits on it. What waits is the other
+system, which hears nothing new.
+
+1. **Look.** `/ops/integrations` lists each endpoint with how many of
+   its deliveries wait and how many failed. Open the endpoint, filter
+   its deliveries by Failed, and open one. Its tries say what went
+   wrong, in a short reason: an error status from the endpoint, no
+   answer in five seconds, a redirect, a name that does not resolve, an
+   address that is not public, a certificate, or a secret that could
+   not be read. The log of each failed try is the line
+   `webhook.delivery.failed`, with the delivery and endpoint ids, never
+   the URL.
+2. **Tell the owner of the other system**, with the reason and the time
+   of the last try. An error status or a timeout is theirs to fix. An
+   address that is not public means the URL leads inside a network:
+   ask whether it changed, and do not try to make it pass.
+3. **Pause the endpoint** if it will be down for more than a day, so
+   its deliveries stop using the run's share of background work. While
+   it is paused, no delivery is made for new events, and the ones that
+   wait stay waiting.
+4. **When it is fixed**, resume it: the deliveries that waited go out
+   on the next run. Press **Send again** on each failed delivery that
+   the other system still needs. It keeps the same `webhook-id`, so a
+   receiver that got it after all skips it.
+5. **For the events in between**, the other system reads the partner
+   API's events list from the last cursor it stored
+   ([catching up](../integrations.md#catching-up-by-the-events-list)).
+   That covers what was published while the endpoint was paused, which
+   Send again cannot.
+
+When every try of every endpoint fails with "The signing secret could
+not be read", `AUTH_SECRET` was replaced. Rotate each endpoint's
+secret, with no overlap, and give the new one to its receiver
+([rotating a secret](secret-rotation.md#auth_secret)).

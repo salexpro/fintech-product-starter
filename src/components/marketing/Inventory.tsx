@@ -91,14 +91,15 @@ export const NOT_BUILT: readonly Gap[] = [
     readme: 'The Travel Rule',
   },
   {
-    gap: 'Outbound webhooks',
-    detail: 'Nothing tells another system that a record changed.',
-    readme: 'Outbound webhooks',
+    gap: 'Inbound webhooks',
+    detail: 'Providers are polled for status, not called back.',
+    readme: 'Inbound webhooks',
   },
   {
-    gap: 'A partner API with API keys',
-    detail: "The API serves the product's own screens.",
-    readme: 'A partner API with API keys',
+    gap: 'More for other systems',
+    detail:
+      'Webhooks and partner routes for anything but transfers, and a partner API that writes.',
+    readme: 'Webhooks and partner routes for anything but transfers',
   },
   {
     gap: 'Passkeys, backup codes, password reset and email verification',

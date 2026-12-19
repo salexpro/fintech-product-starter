@@ -149,8 +149,9 @@ one button, "Continue as Jordan". One button signs the visitor in as
 that person and opens their home: `/app` for a customer, `/ops` for
 staff. One more card, "Start as a new customer", makes a customer of
 the visitor's own. Below them, "A one-minute tour" follows a withdrawal
-that screening holds, step by step, each step naming who does it and
-linking to its screen:
+that screening holds, and the webhook that tells another system it is
+done, step by step, each step naming who does it and linking to its
+screen:
 
 1. Jordan deposits dollars (`/app/deposit`).
 2. Jordan buys a share (`/app/trade`).
@@ -163,6 +164,10 @@ linking to its screen:
    lock, and the settlement once the mock chain confirms the send. The
    page asks again while the transfer moves, so the settlement shows
    by itself (`/ops/transfers`).
+8. Morgan opens the webhook endpoint the demo starts with, and its
+   newest delivery: the signed `transfer.settled` of the withdrawal,
+   what the sink inside the demo received, and "Signature checked"
+   (`/ops/integrations`, and [below](#webhooks-go-to-a-sink-inside-the-app)).
 
 A tour link signs the visitor in as the step's person first when they
 are someone else. A test checks every link against the pages there are.
@@ -373,21 +378,22 @@ Every visitor who picks Jordan is the same Jordan. So:
 
 ### Where it lives
 
-| File                                           | What it does                                               |
-| ---------------------------------------------- | ---------------------------------------------------------- |
-| `src/app/(demo)/demo/page.tsx`                 | The page                                                   |
-| `src/components/demo/`                         | Its buttons, the tour, the panel, the dialog's help        |
-| `src/app/api/demo/`                            | The four routes                                            |
-| `src/server/http/contracts/demo.ts`            | Their contracts                                            |
-| `src/server/demo/sign-in.ts`                   | Signing in through Better Auth's server API                |
-| `src/server/auth/better-auth/demo-sessions.ts` | The server-only endpoint that makes a persona's session    |
-| `src/server/demo/authenticator.ts`             | The code of a persona's app                                |
-| `src/server/demo/visitor.ts`                   | A new customer, within the caps, and their password        |
-| `src/server/demo/step-up.ts`                   | A persona's used codes, per session                        |
-| `src/server/demo/journeys.ts`                  | The browser's journey: its cookie, and the records it made |
-| `src/server/demo/route-guard.ts`               | 404 outside demo mode, and the same-site check             |
-| `src/domain/demo/visitors.ts`                  | The caps and the refusal codes                             |
-| `packages/ui/StepUpDialog`                     | The dialog, with `codeHelp` under its field                |
+| File                                           | What it does                                                |
+| ---------------------------------------------- | ----------------------------------------------------------- |
+| `src/app/(demo)/demo/page.tsx`                 | The page                                                    |
+| `src/components/demo/`                         | Its buttons, the tour, the panel, the dialog's help         |
+| `src/app/api/demo/`                            | The four routes                                             |
+| `src/server/http/contracts/demo.ts`            | Their contracts                                             |
+| `src/server/demo/sign-in.ts`                   | Signing in through Better Auth's server API                 |
+| `src/server/auth/better-auth/demo-sessions.ts` | The server-only endpoint that makes a persona's session     |
+| `src/server/demo/authenticator.ts`             | The code of a persona's app                                 |
+| `src/server/demo/visitor.ts`                   | A new customer, within the caps, and their password         |
+| `src/server/demo/step-up.ts`                   | A persona's used codes, per session                         |
+| `src/server/demo/journeys.ts`                  | The browser's journey: its cookie, and the records it made  |
+| `src/server/demo/route-guard.ts`               | 404 outside demo mode, and the same-site check              |
+| `src/server/demo/webhook-sink.ts`              | Where every webhook goes in demo mode, and what it received |
+| `src/domain/demo/visitors.ts`                  | The caps and the refusal codes                              |
+| `packages/ui/StepUpDialog`                     | The dialog, with `codeHelp` under its field                 |
 
 ## The demo world and its reset
 
@@ -442,6 +448,15 @@ what to do when a reset fails in
 
 The console's home shows these counts, and each list shows the same
 records.
+
+Under Integrations (`/ops/integrations`) there is no API key and one
+webhook endpoint, which Morgan Diaz added a few minutes before the
+reset: every event type, to the sink inside the app. It has a delivery
+for each transfer of the world that settled, failed or was returned
+after it was added, all delivered. The returned deposits' deliveries
+each took a second try, since the sink answers the first try of every
+`transfer.returned` with a 503. The build's check fails a world whose
+deliveries came out otherwise.
 
 ### How the world is built
 
@@ -776,7 +791,9 @@ write makes, in the write's own transaction: a transfer, an order, a
 conversion or an identity application. The table, `demo_journeys`,
 keeps a SHA-256 hash of the journey, never the id, so what it holds is
 no use as a cookie. A hold has no row: it belongs to the journey of the
-transfer it holds.
+transfer it holds. The integrations service records the journey of an
+API key and of a webhook endpoint a visitor makes in the console, the
+same way, and a delivery belongs to the journey of its endpoint.
 
 Every gate of an ops action on such a record asks one more rule, last
 (`needsSameTour` in `src/domain/ops/gate.ts`): the caller's browser
@@ -787,14 +804,17 @@ same sentence, which names who fits the action: "This belongs to
 another visitor's tour; continue as Riley from the same browser that
 made it."
 
-| Action                                    | Who fits |
-| ----------------------------------------- | -------- |
-| Release or reject a hold                  | Riley    |
-| Approve or reject an identity application | Riley    |
-| Resolve a parked transfer                 | Morgan   |
-| End an order at the broker                | Morgan   |
-| Poll a conversion again                   | Morgan   |
-| Requeue a dead event of such a record     | Morgan   |
+| Action                                         | Who fits |
+| ---------------------------------------------- | -------- |
+| Release or reject a hold                       | Riley    |
+| Approve or reject an identity application      | Riley    |
+| Resolve a parked transfer                      | Morgan   |
+| End an order at the broker                     | Morgan   |
+| Poll a conversion again                        | Morgan   |
+| Requeue a dead event of such a record          | Morgan   |
+| Rotate or revoke an API key                    | Morgan   |
+| Pause, resume or give an endpoint a new secret | Morgan   |
+| Send a webhook delivery again                  | Morgan   |
 
 A dead event belongs to the journey of the record it is about, its
 aggregate: a dead event of one visitor's transfer is requeued only from
@@ -817,6 +837,55 @@ What it leaves open:
   staff roles of a visitor's new customer. Morgan sets a person's roles
   as a whole set, so another visitor as Morgan can add a staff role to
   that new customer, or remove one the visitor added.
+- The world's webhook endpoint, like the world's other records. A
+  visitor can pause it, and then no webhook is made for it until
+  someone resumes it: the transfers that end meanwhile are in the
+  partner API's events list, and never delivered. The tour's last step
+  then finds no new delivery. Anyone can resume it.
+- At most ten endpoints are active at once, in the demo as anywhere
+  (`MAX_ACTIVE_WEBHOOK_ENDPOINTS`). A visitor who makes nine of their
+  own fills them, and only that visitor's browser can pause one, so
+  until the nightly reset nobody else can add an endpoint without
+  pausing the world's. It costs that visitor about a dozen writes of
+  their budget, and it takes from the others the making of an endpoint,
+  not the world's endpoint and its deliveries.
+
+### Webhooks go to a sink inside the app
+
+In demo mode no webhook leaves the app, whatever an admin types. Two
+things hold it:
+
+- **The URL is fixed.** An endpoint can have one URL,
+  `https://webhook-sink.example.org/demo` (`DEMO_WEBHOOK_URL`), and
+  anything else is refused with `DEMO_WEBHOOK_URL_FIXED` under the
+  field. The form shows that URL and cannot be changed. The address is
+  a made-up one under `example.org`, so a visitor sees what a real one
+  looks like.
+- **The sender never calls out.** Each try of a delivery is signed as
+  anywhere else, and then, in demo mode, handed to the sink
+  (`src/server/demo/webhook-sink.ts`) in place of the network call,
+  whatever URL the endpoint holds. An endpoint written into the
+  database by hand still sends nothing out.
+
+The sink does what a receiver should. It checks the signature with its
+copy of the endpoint's secret, answers 401 when that fails and 200 when
+it holds, and keeps what it received in `demo_webhook_receipts`, in the
+transaction of the try. To show a retry, it answers 503 to the first
+try of every `transfer.returned` and takes the next one, about a minute
+later. The page of a delivery shows each try and, under "What the
+demo's sink received", each receipt: "Signature checked", the status
+the sink answered and the body. Outside demo mode the table is never
+written and the section is not shown.
+
+A visitor as Morgan can make an endpoint of their own, see its signing
+secret once, rotate it, pause and resume it, and send a delivery again.
+Making a key or an endpoint, or a new secret for either, asks for a
+code, which the dialog offers as for any other step-up. An API key
+made in the demo opens the partner API of the demo, which serves the
+same made-up records the console shows. The nightly reset empties the
+keys, the endpoints, their deliveries and the sink's receipts with
+everything else, and builds the world's endpoint again with a new
+secret.
 
 ### Nothing a visitor types is kept as free text
 
@@ -827,21 +896,23 @@ choice already: the onboarding answers, the order side and type, the
 conversion direction, and every note and reason in the ops console.
 What is left:
 
-| Where                                        | Field                                      | Why it is safe                                                                                                                                                                                                                                   |
-| -------------------------------------------- | ------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| Add an address (`POST /api/v1/destinations`) | `label`                                    | **Fixed.** In demo mode the name is a choice from a list (`DEMO_DESTINATION_LABELS`), and anything else is refused with `DEMO_LABEL_NOT_OFFERED`. A typed name was kept, and shown to the next visitor as the same persona and in the audit log. |
-| Add an address                               | `address`                                  | `0x` and 40 characters from 0 to 9 and a to f. It cannot carry words. It can be a real wallet's, which staff screens then show: the demo is for made-up values.                                                                                  |
-| Every API request                            | the `x-request-id` header                  | **Fixed.** In demo mode the server ignores it and makes its own. It was kept in audit rows, which the ops console shows.                                                                                                                         |
-| Every write                                  | the `Idempotency-Key` header               | A version 4 or 7 UUID, hexadecimal only.                                                                                                                                                                                                         |
-| Step-up (`POST /api/v1/step-up/verify`)      | `code`                                     | Six digits. Checked, and kept only as the time step it matched.                                                                                                                                                                                  |
-| Deposit, withdrawal, order, conversion       | `amount`, `quantity`, `limitPrice`         | Decimal numbers.                                                                                                                                                                                                                                 |
-| Deposit, withdrawal                          | `fundingSourceId`, `destinationId`         | Must name one of the caller's own accounts or addresses. Looked up, not kept as sent.                                                                                                                                                            |
-| The sandbox of a check                       | the `reference` in the path                | Letters, digits, `_` and `-`, up to 128, and it must name an identity check of the caller's own.                                                                                                                                                 |
-| Ids in paths                                 | `orderId`, `holdId`, `userId` and the rest | Looked up. A switch `key` must be one the app knows.                                                                                                                                                                                             |
-| Sign-in (`POST /api/auth/sign-in/email`)     | `email`, `password`                        | Not served in demo mode. Elsewhere compared with the account, never kept.                                                                                                                                                                        |
-| Second factor                                | `code`                                     | Six digits.                                                                                                                                                                                                                                      |
-| Every sign-in                                | the browser's user agent and address       | Better Auth keeps them on the session row. Nothing in the app shows them, and the nightly reset empties the table.                                                                                                                               |
-| Reports of the content security policy       | the report a browser sends                 | Cut to the directive, the origin and the path, 200 characters each, and written to the platform's log. Never kept in the database or shown.                                                                                                      |
+| Where                                         | Field                                      | Why it is safe                                                                                                                                                                                                                                   |
+| --------------------------------------------- | ------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| Add an address (`POST /api/v1/destinations`)  | `label`                                    | **Fixed.** In demo mode the name is a choice from a list (`DEMO_DESTINATION_LABELS`), and anything else is refused with `DEMO_LABEL_NOT_OFFERED`. A typed name was kept, and shown to the next visitor as the same persona and in the audit log. |
+| Make an API key (`POST /api/ops/v1/api-keys`) | `name`                                     | **Fixed.** In demo mode the name is a choice from a list (`DEMO_API_KEY_NAMES`), and anything else is refused with `DEMO_LABEL_NOT_OFFERED`. The console and the audit log show it to every visitor.                                             |
+| Add a webhook endpoint                        | `url`                                      | **Fixed.** In demo mode it is `DEMO_WEBHOOK_URL`, and anything else is refused with `DEMO_WEBHOOK_URL_FIXED` ([above](#webhooks-go-to-a-sink-inside-the-app)).                                                                                   |
+| Add an address                                | `address`                                  | `0x` and 40 characters from 0 to 9 and a to f. It cannot carry words. It can be a real wallet's, which staff screens then show: the demo is for made-up values.                                                                                  |
+| Every API request                             | the `x-request-id` header                  | **Fixed.** In demo mode the server ignores it and makes its own. It was kept in audit rows, which the ops console shows.                                                                                                                         |
+| Every write                                   | the `Idempotency-Key` header               | A version 4 or 7 UUID, hexadecimal only.                                                                                                                                                                                                         |
+| Step-up (`POST /api/v1/step-up/verify`)       | `code`                                     | Six digits. Checked, and kept only as the time step it matched.                                                                                                                                                                                  |
+| Deposit, withdrawal, order, conversion        | `amount`, `quantity`, `limitPrice`         | Decimal numbers.                                                                                                                                                                                                                                 |
+| Deposit, withdrawal                           | `fundingSourceId`, `destinationId`         | Must name one of the caller's own accounts or addresses. Looked up, not kept as sent.                                                                                                                                                            |
+| The sandbox of a check                        | the `reference` in the path                | Letters, digits, `_` and `-`, up to 128, and it must name an identity check of the caller's own.                                                                                                                                                 |
+| Ids in paths                                  | `orderId`, `holdId`, `userId` and the rest | Looked up. A switch `key` must be one the app knows.                                                                                                                                                                                             |
+| Sign-in (`POST /api/auth/sign-in/email`)      | `email`, `password`                        | Not served in demo mode. Elsewhere compared with the account, never kept.                                                                                                                                                                        |
+| Second factor                                 | `code`                                     | Six digits.                                                                                                                                                                                                                                      |
+| Every sign-in                                 | the browser's user agent and address       | Better Auth keeps them on the session row. Nothing in the app shows them, and the nightly reset empties the table.                                                                                                                               |
+| Reports of the content security policy        | the report a browser sends                 | Cut to the directive, the origin and the path, 200 characters each, and written to the platform's log. Never kept in the database or shown.                                                                                                      |
 
 The demo's own routes take a persona's key, a choice, or nothing.
 
@@ -958,6 +1029,13 @@ sees:
 - **Access.** A customer is refused the console, a reviewer the audit
   log, and an auditor reads a hold with no button to decide it. Each
   refusal is checked on the API too.
+- **Integrations.** Morgan makes an API key behind a code and sees its
+  secret once. The key reads the partner API, is refused a scope it was
+  not given and an ops route, and its secret is gone once the page is
+  left. Morgan revokes it with no code, and it is refused at once. He
+  adds a webhook endpoint behind another code and sees its signing
+  secret once. Riley finds no Integrations in the nav, a notice on the
+  page and 403 from its routes.
 
 The smoke tests (`test/e2e/smoke.spec.ts`, tagged `@smoke`) only read:
 the landing page, `/api/health`, `/api/version`, the sign-in page,
@@ -990,6 +1068,10 @@ smoke tests:
   named the cap first;
 - the 41st write of one visit in ten minutes is refused with the
   budget's own message, through the API and in the form;
+- Morgan finds the webhook endpoint the world starts with, its
+  deliveries all delivered and one on its second try, and on that
+  delivery the 503 and then the 200 the sink answered, each with
+  "Signature checked";
 - a forced reset through the cron route signs the visitor out, and
   `/demo` says the demo started fresh.
 

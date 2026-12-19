@@ -15,6 +15,9 @@ known and not closed. To report a problem, see
 - **What staff decide**, and the trail that shows who decided it.
 - **What customers tell the product**: identity answers, bank accounts
   and addresses.
+- **What other systems of the business are trusted with**: API keys,
+  which read every customer's transfers, and the signing secrets of
+  webhook endpoints, which make a webhook look genuine.
 - **The deployment's secrets**: `AUTH_SECRET`, `CRON_SECRET`,
   `DATABASE_URL`, `DATABASE_URL_UNPOOLED` and, once wired, provider
   credentials, and the repository's secrets: `CRON_SECRET` again, for
@@ -22,14 +25,16 @@ known and not closed. To report a problem, see
 
 ## Where trust changes
 
-| Boundary                 | Who is on the other side             | What the app relies on                                      |
-| ------------------------ | ------------------------------------ | ----------------------------------------------------------- |
-| Browser and app          | Customers, staff, anyone             | A session cookie, a fresh code for sensitive actions        |
-| Scheduler and cron route | The platform's cron, a workflow      | `CRON_SECRET` as a bearer token                             |
-| App and Postgres         | The database, one role               | Constraints and triggers that hold whatever the code does   |
-| App and providers        | Outside services, mocks by default   | Ports, deadlines, idempotency keys, answers read as data    |
-| Staff and customers      | A member of staff who is a customer  | Permissions, a gate per action, own records hidden          |
-| Code and its supply      | Packages, GitHub Actions, committers | Pinned versions, a wait before install, scans before a push |
+| Boundary                          | Who is on the other side             | What the app relies on                                      |
+| --------------------------------- | ------------------------------------ | ----------------------------------------------------------- |
+| Browser and app                   | Customers, staff, anyone             | A session cookie, a fresh code for sensitive actions        |
+| Scheduler and cron route          | The platform's cron, a workflow      | `CRON_SECRET` as a bearer token                             |
+| Other systems and the partner API | The business's own systems           | An API key with scopes, on read-only routes of their own    |
+| App and a webhook endpoint        | A URL an admin typed                 | A signature, and a guard on where the call may go           |
+| App and Postgres                  | The database, one role               | Constraints and triggers that hold whatever the code does   |
+| App and providers                 | Outside services, mocks by default   | Ports, deadlines, idempotency keys, answers read as data    |
+| Staff and customers               | A member of staff who is a customer  | Permissions, a gate per action, own records hidden          |
+| Code and its supply               | Packages, GitHub Actions, committers | Pinned versions, a wait before install, scans before a push |
 
 ## Spoofing
 
@@ -109,6 +114,25 @@ known and not closed. To report a problem, see
   server signs the visitor in with it, and gives it to Better Auth again
   when the visitor sets up an authenticator app.
   [Starting as a new customer](demo.md#starting-as-a-new-customer)
+- **A leaked API key reads transfers.** A key opens the three read-only
+  routes under `/api/partner` and nothing else, and only for the scopes
+  it holds. It is kept as a SHA-256 hash and shown once, so a copy of
+  the database opens nothing. It expires after the days chosen, and a
+  revocation stops it on the next request, with no code asked first.
+  [ADR 0014](adr/0014-api-keys.md)
+- **A key and a session cross over.** `defineRoute` refuses, when a
+  contract is defined, a route under `/api/partner` that takes anything
+  but a key, and a key on any other route. A partner route reads the
+  `Authorization` header only, so a session cookie sent along opens
+  nothing there, and an ops route refuses a credential that is not a
+  person's session. [`contract.ts`](../src/server/http/contract.ts)
+- **Someone guesses a key or times the check.** The secret is 32 random
+  bytes. The hash is compared in constant time, an unknown prefix is
+  compared against a fixed hash, and every refusal reads the same.
+- **Someone forges a webhook.** Each one is signed with the endpoint's
+  secret by the Standard Webhooks spec, tested against the spec's own
+  vector, and [integrations.md](integrations.md#checking-a-signature-in-node)
+  gives the receiver the check.
 
 ## Tampering
 
@@ -200,6 +224,11 @@ known and not closed. To report a problem, see
   The public pages also send a content security policy that reports
   violations to `/api/csp-report` and blocks nothing yet (see the known
   gaps). [`next.config.ts`](../next.config.ts)
+- **A webhook is caught and sent again, or changed on the way.** The
+  signature covers the id, the timestamp and the body, so a changed
+  body fails the check, and a receiver refuses a timestamp more than
+  five minutes away. A repeat inside those minutes has a `webhook-id`
+  the receiver has seen. [Webhooks](integrations.md#webhooks)
 
 ### Supply chain
 
@@ -246,6 +275,12 @@ known and not closed. To report a problem, see
   `DELETE`, and a grant row records how and when a code was checked.
   Work done by a schedule is written with the actor `system`.
   [`src/server/audit`](../src/server/audit)
+- **Who opened a door for another system.** Making, rotating and
+  revoking a key, and adding an endpoint or giving it a new secret, are
+  audited with high severity and the person who did it. Pausing and
+  resuming an endpoint and sending a delivery again are audited too. A
+  row holds the key's prefix or the endpoint's host, never a secret or
+  a whole URL. A read by a key is not audited (see the known gaps).
 
 ## Information disclosure
 
@@ -300,6 +335,21 @@ known and not closed. To report a problem, see
 - **Private pages are indexed.** `/app`, `/ops`, `/api` and `/sign-in`
   answer with `X-Robots-Tag: noindex`, and `robots.txt` asks crawlers to
   stay out of them and of `/demo`. [Guard rails](demo.md#guard-rails)
+- **The partner API or a webhook says too much.** A transfer is read in
+  the view its customer sees, so a held one is `in_review` and nothing
+  says why. A test holds the partner API to that. A webhook carries ids,
+  the type, the state, the amount and the time, nothing more, so one
+  sent to the wrong place says little.
+  [The partner API](integrations.md#the-partner-api)
+- **The console reads a page through an endpoint.** A try records a
+  short reason, the status and the time taken. What the endpoint
+  answered is read up to 16 KB and thrown away, never kept or shown, so
+  a URL that leads to an inside page shows nothing of it.
+- **A secret is shown again.** A new key or signing secret is in the
+  first answer only. The idempotency record keeps null in its place, so
+  a replay does not hold it, and the console keeps it in no query, URL
+  or storage. Signing secrets are kept encrypted with AES-256-GCM, under
+  a key derived from `AUTH_SECRET` and bound to the endpoint's id.
 
 ### Secrets and the boot
 
@@ -360,6 +410,13 @@ known and not closed. To report a problem, see
   marked dead and holds back its own record only. The console shows it,
   a requeue sends it again, and an emergency stop halts all background
   work. [The runbook](runbooks/stuck-background-work.md#2-the-emergency-stop)
+- **A slow or dead endpoint holds up money.** Webhook tries run in an
+  outbox lane of their own, after the money's work and with what is
+  left of the run. One try waits five seconds at most. At most ten
+  endpoints are active, which bounds what one event sets off.
+  [ADR 0015](adr/0015-outbound-webhooks.md)
+- **A key floods the partner API.** Each key has 120 requests a minute
+  for each route, and its last use is written at most once a minute.
 
 ## Elevation of privilege
 
@@ -421,6 +478,21 @@ known and not closed. To report a problem, see
   script or a production secret on a laptop.
   [The demo database](demo.md#the-demo-database),
   [the reset](demo.md#the-reset)
+- **A webhook URL points the app at its own network.** An admin types
+  the URL, and the app calls it from inside. One function makes that
+  call: https only, the name resolved once and every address checked to
+  be public (no private, loopback, link-local, metadata, shared,
+  multicast or reserved range, no IPv4 written as IPv6), the connection
+  made to the address that was checked, no redirect followed, and one
+  deadline. It is checked on every try, not once when the URL is saved,
+  and unit tests cover a name that resolves to a private address and
+  the odd ways an address can be written.
+  [`send.ts`](../src/server/integrations/send.ts),
+  [`addresses.ts`](../src/server/integrations/addresses.ts)
+- **A visitor to the demo sends webhooks out.** In demo mode the URL is
+  fixed and every try goes to a sink inside the app, whatever an
+  endpoint holds.
+  [Demo mode](demo.md#webhooks-go-to-a-sink-inside-the-app)
 
 ## Out of scope
 
@@ -498,6 +570,21 @@ Stated plainly, as they are today:
   A transfer whose retry is taken and later fails still gives the money
   back, though the first try may have gone through. So does an order or
   a conversion refused on a retry.
+- **An API key works from anywhere, for every customer.** A key is not
+  tied to an address or a client certificate, and it reads every
+  customer's transfers: there are no tenants. A read by a key is not in
+  the audit log, only in the platform's log of requests.
+- **The webhook guard has limits.** Any port is allowed, and a public
+  address that forwards to a private one, such as an open proxy, cannot
+  be told apart. A deployment that needs more sends webhooks through an
+  egress proxy with an allow list of its own.
+- **Signing secrets live with the app.** They are decrypted in the app
+  to sign, with a key derived from `AUTH_SECRET`, so whoever holds the
+  database and that secret can sign webhooks. A replaced `AUTH_SECRET`
+  stops every endpoint until it gets a new secret.
+- **A webhook can arrive twice, and out of order.** Delivery is at
+  least once, and each delivery is retried apart. A receiver that does
+  not skip a `webhook-id` it has seen can act twice.
 - **The other identity providers are stubs.** The Auth0 and Clerk
   adapters refuse every call until they are wired.
 - **Supply chain rules reduce the risk, not remove it.** A version
