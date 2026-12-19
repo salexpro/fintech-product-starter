@@ -33,6 +33,7 @@ From `src/domain/step-up/policy.ts`:
 | `ops:transfer:resolve` | 300 seconds   | One write, then it is spent |
 | `ops:order:resolve`    | 300 seconds   | One write, then it is spent |
 | `ops:outbox:requeue`   | 600 seconds   | Every write in the window   |
+| `webhook:manage`       | 300 seconds   | Every write in the window   |
 
 Resolving a parked transfer and ending an order at the broker move or
 return money outside a flow, so each one has its own verification, as

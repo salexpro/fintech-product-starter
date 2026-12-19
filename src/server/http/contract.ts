@@ -3,6 +3,7 @@ import 'server-only'
 import type { z } from 'zod'
 
 import type { Permission } from '~domain/authz/permissions'
+import type { ApiKeyScope } from '~domain/integrations/api-keys'
 import type { StepUpScope } from '~domain/step-up/policy'
 import type { ProblemCode } from '~lib/api/problem'
 import { demoProblemsOf } from '~server/demo/limits'
@@ -25,6 +26,13 @@ export const ROUTE_AUTH_KINDS = [
    * 503 and runs nothing.
    */
   'cron',
+  /**
+   * Another system of the business, with an API key as a bearer token
+   * (src/server/integrations/api-keys.ts). Only the partner API under
+   * /api/partner takes one, and it takes nothing else: no session, no
+   * cookie. It only reads.
+   */
+  'api_key',
 ] as const
 export type RouteAuth = (typeof ROUTE_AUTH_KINDS)[number]
 
@@ -81,6 +89,11 @@ export interface RouteContract<
   auth: Auth
   /** The permission the caller's roles must hold, if any. */
   permission: Permission | null
+  /**
+   * The scope the API key must hold. Set on a route with `auth:
+   * 'api_key'`, and only there.
+   */
+  keyScope?: ApiKeyScope
   /** The step-up scope a fresh grant is needed for, if any. */
   stepUp: StepUpScope | null
   /** Whether the route takes an Idempotency-Key and runs its work once. */
@@ -172,6 +185,23 @@ export function defineContract<
     'resource must be a name in snake_case'
   )
 
+  const partner = isPartnerPath(path)
+  check(
+    contract,
+    partner === (contract.auth === 'api_key'),
+    'a route under /api/partner takes an API key, and only such a route does'
+  )
+  check(
+    contract,
+    (contract.auth === 'api_key') === (contract.keyScope !== undefined),
+    'a route that takes an API key names the scope it needs, and no other route does'
+  )
+  check(
+    contract,
+    contract.auth !== 'api_key' || method === 'GET',
+    'the partner API only reads'
+  )
+
   if (contract.auth !== 'session') {
     check(
       contract,
@@ -196,6 +226,9 @@ export function defineContract<
 const describe = {
   unauthenticated: 'There is no session, or it has ended.',
   cronUnauthenticated: 'The bearer token is missing or is not the CRON_SECRET.',
+  keyUnauthenticated:
+    'The API key is missing, unknown, revoked or expired. Every one of these reads the same.',
+  keyScope: 'The API key does not hold the scope this route needs.',
   cronNotConfigured:
     'This deployment has no CRON_SECRET, so its scheduled routes are off.',
   forbidden: "The caller's role does not hold the permission.",
@@ -228,6 +261,9 @@ const describe = {
 /** Whether a path is one of the ops console's routes. */
 export const isOpsPath = (path: string) => path.startsWith('/api/ops/')
 
+/** Whether a path is one of the partner API's routes, which take a key. */
+export const isPartnerPath = (path: string) => path.startsWith('/api/partner/')
+
 /**
  * Every problem a route can answer with: the ones its settings imply
  * and the ones it lists itself. The OpenAPI document is built from
@@ -237,9 +273,14 @@ export function problemsOf(contract: RouteContract): RouteProblem[] {
   const { request } = contract
   const session = contract.auth === 'session'
   const cron = contract.auth === 'cron'
+  const keyed = contract.auth === 'api_key'
   const hasInput = Boolean(request.params ?? request.query ?? request.body)
   const usesDatabase =
-    session || cron || contract.rateLimit !== null || contract.idempotent
+    session ||
+    cron ||
+    keyed ||
+    contract.rateLimit !== null ||
+    contract.idempotent
   const problems: (RouteProblem | false)[] = [
     session && {
       status: 401,
@@ -250,6 +291,16 @@ export function problemsOf(contract: RouteContract): RouteProblem[] {
       status: 401,
       code: 'UNAUTHENTICATED',
       description: describe.cronUnauthenticated,
+    },
+    keyed && {
+      status: 401,
+      code: 'UNAUTHENTICATED',
+      description: describe.keyUnauthenticated,
+    },
+    keyed && {
+      status: 403,
+      code: 'FORBIDDEN',
+      description: describe.keyScope,
     },
     cron && {
       status: 503,

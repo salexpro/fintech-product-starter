@@ -40,6 +40,10 @@ export const PERMISSIONS = [
   'ops:ledger:read',
   /** See the audit log. */
   'ops:audit:read',
+  /** See API keys, webhook endpoints and their deliveries. Never a secret. */
+  'ops:integrations:read',
+  /** Make, rotate and revoke keys, and set up where webhooks go. */
+  'ops:integrations:manage',
 ] as const
 export type Permission = (typeof PERMISSIONS)[number]
 
@@ -51,6 +55,7 @@ export const WRITE_PERMISSIONS: readonly Permission[] = [
   'ops:transfers:resolve',
   'ops:orders:resolve',
   'ops:outbox:manage',
+  'ops:integrations:manage',
 ]
 
 /**
@@ -60,7 +65,7 @@ export const WRITE_PERMISSIONS: readonly Permission[] = [
  *
  * - A reviewer works the queues: reads everything a decision needs and
  *   decides identity checks and holds. The audit log is not one of
- *   those things.
+ *   those things, and neither are the integrations.
  * - An admin can do everything, including the actions that move or
  *   return money outside a flow and the switches of background work.
  * - An auditor reads everything and changes nothing.
@@ -95,6 +100,8 @@ export const ROLE_PERMISSIONS: Record<Role, readonly Permission[]> = {
     'ops:outbox:manage',
     'ops:ledger:read',
     'ops:audit:read',
+    'ops:integrations:read',
+    'ops:integrations:manage',
   ],
   auditor: [
     'ops:console:access',
@@ -106,6 +113,7 @@ export const ROLE_PERMISSIONS: Record<Role, readonly Permission[]> = {
     'ops:outbox:read',
     'ops:ledger:read',
     'ops:audit:read',
+    'ops:integrations:read',
   ],
 }
 

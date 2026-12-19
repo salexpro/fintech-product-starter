@@ -18,6 +18,7 @@ export const STEP_UP_SCOPES = [
   'ops:transfer:resolve',
   'ops:order:resolve',
   'ops:outbox:requeue',
+  'webhook:manage',
 ] as const
 export type StepUpScope = (typeof STEP_UP_SCOPES)[number]
 
@@ -37,7 +38,8 @@ export interface StepUpRule {
  * or return money outside a flow, resolving a parked transfer and
  * ending an order at the broker, get the same rule. Settings and the
  * other ops actions come in groups, so one verification covers a short
- * session of them.
+ * session of them. Adding a webhook endpoint, or a new secret for one,
+ * decides where facts about money are sent, so it asks for a code too.
  */
 export const STEP_UP_POLICY: Record<StepUpScope, StepUpRule> = {
   'withdrawal:create': { windowSeconds: 300, singleUse: true },
@@ -51,6 +53,7 @@ export const STEP_UP_POLICY: Record<StepUpScope, StepUpRule> = {
   'ops:transfer:resolve': { windowSeconds: 300, singleUse: true },
   'ops:order:resolve': { windowSeconds: 300, singleUse: true },
   'ops:outbox:requeue': { windowSeconds: 600, singleUse: false },
+  'webhook:manage': { windowSeconds: 300, singleUse: false },
 }
 
 /** What the person is told they are verifying for. */
@@ -66,6 +69,7 @@ export const STEP_UP_SCOPE_LABELS: Record<StepUpScope, string> = {
   'ops:transfer:resolve': 'resolve a transfer',
   'ops:order:resolve': 'end an order at the broker',
   'ops:outbox:requeue': 'requeue an outbox event',
+  'webhook:manage': 'set up where webhooks go',
 }
 
 /** How a second factor can be proven. Also a CHECK on `step_up_grants`. */

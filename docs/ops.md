@@ -13,23 +13,25 @@ data in `src/domain/authz/permissions.ts`, and
 `src/domain/authz/authz.test.ts` spells it out, so a change to one has
 to change the other.
 
-| Permission              | Customer | Reviewer | Admin | Auditor | Why                                                                |
-| ----------------------- | -------- | -------- | ----- | ------- | ------------------------------------------------------------------ |
-| `ops:console:access`    | No       | Yes      | Yes   | Yes     | The console is for staff only                                      |
-| `ops:users:read`        | No       | Yes      | Yes   | Yes     | Staff need to know who holds which role                            |
-| `ops:roles:assign`      | No       | No       | Yes   | No      | A role change can grant every other permission                     |
-| `ops:kyc:read`          | No       | Yes      | Yes   | Yes     | Identity reviews are a queue that reviewers work                   |
-| `ops:kyc:decide`        | No       | Yes      | Yes   | No      | Deciding an identity check is a reviewer's daily work              |
-| `ops:holds:read`        | No       | Yes      | Yes   | Yes     | Screening holds are a queue that reviewers work                    |
-| `ops:holds:decide`      | No       | Yes      | Yes   | No      | Releasing or rejecting a hold is a reviewer's daily work           |
-| `ops:transfers:read`    | No       | Yes      | Yes   | Yes     | A reviewer needs a transfer's story to decide a hold on it         |
-| `ops:transfers:resolve` | No       | No       | Yes   | No      | Resolving a parked transfer moves or returns money outside a flow  |
-| `ops:orders:read`       | No       | Yes      | Yes   | Yes     | Orders, fills and conversions explain a customer's balances        |
-| `ops:orders:resolve`    | No       | No       | Yes   | No      | Ending an order at the broker releases money it locked             |
-| `ops:outbox:read`       | No       | Yes      | Yes   | Yes     | A stuck record is often explained by a failed event                |
-| `ops:outbox:manage`     | No       | No       | Yes   | No      | A requeue or a switch changes what background work does for all    |
-| `ops:ledger:read`       | No       | Yes      | Yes   | Yes     | The journals are the final word on what money moved                |
-| `ops:audit:read`        | No       | No       | Yes   | Yes     | The log shows what every member of staff did, reviewers among them |
+| Permission                | Customer | Reviewer | Admin | Auditor | Why                                                                |
+| ------------------------- | -------- | -------- | ----- | ------- | ------------------------------------------------------------------ |
+| `ops:console:access`      | No       | Yes      | Yes   | Yes     | The console is for staff only                                      |
+| `ops:users:read`          | No       | Yes      | Yes   | Yes     | Staff need to know who holds which role                            |
+| `ops:roles:assign`        | No       | No       | Yes   | No      | A role change can grant every other permission                     |
+| `ops:kyc:read`            | No       | Yes      | Yes   | Yes     | Identity reviews are a queue that reviewers work                   |
+| `ops:kyc:decide`          | No       | Yes      | Yes   | No      | Deciding an identity check is a reviewer's daily work              |
+| `ops:holds:read`          | No       | Yes      | Yes   | Yes     | Screening holds are a queue that reviewers work                    |
+| `ops:holds:decide`        | No       | Yes      | Yes   | No      | Releasing or rejecting a hold is a reviewer's daily work           |
+| `ops:transfers:read`      | No       | Yes      | Yes   | Yes     | A reviewer needs a transfer's story to decide a hold on it         |
+| `ops:transfers:resolve`   | No       | No       | Yes   | No      | Resolving a parked transfer moves or returns money outside a flow  |
+| `ops:orders:read`         | No       | Yes      | Yes   | Yes     | Orders, fills and conversions explain a customer's balances        |
+| `ops:orders:resolve`      | No       | No       | Yes   | No      | Ending an order at the broker releases money it locked             |
+| `ops:outbox:read`         | No       | Yes      | Yes   | Yes     | A stuck record is often explained by a failed event                |
+| `ops:outbox:manage`       | No       | No       | Yes   | No      | A requeue or a switch changes what background work does for all    |
+| `ops:ledger:read`         | No       | Yes      | Yes   | Yes     | The journals are the final word on what money moved                |
+| `ops:audit:read`          | No       | No       | Yes   | Yes     | The log shows what every member of staff did, reviewers among them |
+| `ops:integrations:read`   | No       | No       | Yes   | Yes     | Keys and webhooks are about other systems, not a reviewer's queues |
+| `ops:integrations:manage` | No       | No       | Yes   | No      | A key reads every transfer, and an endpoint decides where facts go |
 
 Three rules hold the matrix together, and tests check each one:
 
@@ -47,14 +49,17 @@ Conversions are read with `ops:orders:read`: one area, two lists.
 The console's actions that ask for a fresh code (see
 [step-up.md](step-up.md)):
 
-| Scope                  | Lasts | Covers    | For                                |
-| ---------------------- | ----- | --------- | ---------------------------------- |
-| `ops:hold:release`     | 600 s | Many      | Releasing a screening hold         |
-| `ops:role:assign`      | 600 s | Many      | Changing a user's roles            |
-| `ops:transfer:resolve` | 300 s | One write | Resolving a parked transfer        |
-| `ops:order:resolve`    | 300 s | One write | Ending an order at the broker      |
-| `ops:outbox:requeue`   | 600 s | Many      | Requeueing a dead event            |
-| `ops:outbox:switch`    | 600 s | Many      | Turning an outbox switch on or off |
+| Scope                  | Lasts | Covers    | For                                                |
+| ---------------------- | ----- | --------- | -------------------------------------------------- |
+| `ops:hold:release`     | 600 s | Many      | Releasing a screening hold                         |
+| `ops:role:assign`      | 600 s | Many      | Changing a user's roles                            |
+| `ops:transfer:resolve` | 300 s | One write | Resolving a parked transfer                        |
+| `ops:order:resolve`    | 300 s | One write | Ending an order at the broker                      |
+| `ops:outbox:requeue`   | 600 s | Many      | Requeueing a dead event                            |
+| `ops:outbox:switch`    | 600 s | Many      | Turning an outbox switch on or off                 |
+| `api_key:create`       | 300 s | Many      | Making an API key                                  |
+| `api_key:rotate`       | 300 s | Many      | Rotating the secret of an API key                  |
+| `webhook:manage`       | 300 s | Many      | Adding a webhook endpoint, or a new secret for one |
 
 A permission says who may try. A gate says whether this person may
 do it to this record now.

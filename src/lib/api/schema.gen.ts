@@ -1310,6 +1310,7 @@ export interface components {
       | 'ops:transfer:resolve'
       | 'ops:order:resolve'
       | 'ops:outbox:requeue'
+      | 'webhook:manage'
     /** @description What the person has answered so far. A draft may be partial: an answer left out or null is a question not answered yet. After the application was sent, every answer of the first form is needed. */
     OnboardingDraftInput: {
       residenceCountry?:
@@ -1609,6 +1610,8 @@ export interface components {
       | 'ops:outbox:manage'
       | 'ops:ledger:read'
       | 'ops:audit:read'
+      | 'ops:integrations:read'
+      | 'ops:integrations:manage'
     Capabilities: {
       deposit: components['schemas']['Capability']
       withdraw: components['schemas']['Capability']

@@ -38,6 +38,7 @@ describe('the step-up policy', () => {
     ['ops:transfer:resolve', 300, true],
     ['ops:order:resolve', 300, true],
     ['ops:outbox:requeue', 600, false],
+    ['webhook:manage', 300, false],
   ])('%s lasts %i seconds, single use: %s', (scope, seconds, singleUse) => {
     expect(STEP_UP_POLICY[scope]).toEqual({
       windowSeconds: seconds,

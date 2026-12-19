@@ -9212,7 +9212,8 @@
           "ops:outbox:switch",
           "ops:transfer:resolve",
           "ops:order:resolve",
-          "ops:outbox:requeue"
+          "ops:outbox:requeue",
+          "webhook:manage"
         ],
         "description": "What a step-up verification is for."
       },
@@ -9651,7 +9652,9 @@
           "ops:outbox:read",
           "ops:outbox:manage",
           "ops:ledger:read",
-          "ops:audit:read"
+          "ops:audit:read",
+          "ops:integrations:read",
+          "ops:integrations:manage"
         ],
         "description": "Something a role allows, as area:thing:verb."
       },
@@ -14502,6 +14505,11 @@
         "type": "http",
         "scheme": "bearer",
         "description": "For schedulers only: the deployment's CRON_SECRET as a bearer token. A deployment without the secret answers 503 on these routes."
+      },
+      "apiKey": {
+        "type": "http",
+        "scheme": "bearer",
+        "description": "For the partner API only: an API key made in the ops console, as a bearer token. It opens no other route, and no session opens a partner route."
       }
     }
   }

@@ -14,11 +14,13 @@ import { problemSchema } from '~server/http/contracts/shared'
 
 const SESSION_SCHEME = 'session'
 const CRON_SCHEME = 'cron'
+const API_KEY_SCHEME = 'apiKey'
 
 /** Which security scheme an operation asks for, if any. */
 function securityOf(contract: RouteContract) {
   if (contract.auth === 'session') return [{ [SESSION_SCHEME]: [] }]
   if (contract.auth === 'cron') return [{ [CRON_SCHEME]: [] }]
+  if (contract.auth === 'api_key') return [{ [API_KEY_SCHEME]: [] }]
   return []
 }
 
@@ -132,6 +134,12 @@ export function buildOpenApiDocument(contracts: readonly RouteContract[]) {
           scheme: 'bearer',
           description:
             "For schedulers only: the deployment's CRON_SECRET as a bearer token. A deployment without the secret answers 503 on these routes.",
+        },
+        [API_KEY_SCHEME]: {
+          type: 'http',
+          scheme: 'bearer',
+          description:
+            'For the partner API only: an API key made in the ops console, as a bearer token. It opens no other route, and no session opens a partner route.',
         },
       },
     },

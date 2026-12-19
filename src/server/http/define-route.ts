@@ -28,6 +28,10 @@ import {
   StepUpUnavailableError,
 } from '~server/auth/step-up-guard'
 import { accessOf } from '~server/authz/roles'
+import {
+  authenticateApiKey,
+  type ApiKeyCaller,
+} from '~server/integrations/api-keys'
 import { withTx, type Executor, type Tx } from '~server/db/client'
 import {
   countsAsDemoWrite,
@@ -66,7 +70,8 @@ import { getRouteRuntime } from './runtime'
  * it, in one order for every route:
  *
  *   1. auth          a session, the caller's roles, the permission. Or,
- *                    for a cron route, the scheduler's secret
+ *                    for a cron route, the scheduler's secret, and for
+ *                    a partner route, an API key and its scope
  *   2. rate limit    per caller and operation: per person, or per
  *                    session in demo mode. In demo mode a write also
  *                    spends the demo's budgets per address, session
@@ -120,6 +125,12 @@ export type RouteResult<Contract extends RouteContract> = {
     status: Status
     body: z.input<Contract['responses'][Status]['body']>
     headers?: Record<string, string>
+    /**
+     * Fields of the body that are sent in this answer and kept nowhere,
+     * such as a new secret. The body holds each as null, and that is
+     * what the idempotency record stores and a replay answers with.
+     */
+    once?: Record<string, string>
   } & ResourceOf<Contract>
 }[keyof Contract['responses'] & number]
 
@@ -146,6 +157,8 @@ export interface RouteInput<Contract extends RouteContract> {
   session: Contract['auth'] extends 'session' ? AuthSession : AuthSession | null
   /** What the caller authenticated with. */
   credentialKind: CredentialKind
+  /** The key of a partner route. Null on every other route. */
+  apiKey: Contract['auth'] extends 'api_key' ? ApiKeyCaller : null
   roles: Role[]
   permissions: Permission[]
   /** The identity provider, for the few routes that are about it. */
@@ -443,9 +456,11 @@ function buildRoute<Contract extends RouteContract>(
   const stepUpGuard = contract.stepUp ? requireStepUp(contract.stepUp) : null
   const isWrite = contract.method !== 'GET'
   const isCron = contract.auth === 'cron'
+  const isKeyed = contract.auth === 'api_key'
   const needsDatabase =
     contract.auth === 'session' ||
     isCron ||
+    isKeyed ||
     contract.rateLimit !== null ||
     contract.idempotent
   const opsRoute = isOpsPath(contract.path)
@@ -472,6 +487,7 @@ function buildRoute<Contract extends RouteContract>(
     // 1. Auth
     let session: AuthSession | null = null
     let credentialKind: CredentialKind = 'session'
+    let apiKey: ApiKeyCaller | null = null
     let roles: Role[] = []
     let permissions: Permission[] = []
     if (contract.auth === 'session') {
@@ -506,6 +522,18 @@ function buildRoute<Contract extends RouteContract>(
       // A scheduler, not a person: no session, no roles, and no
       // same-site check, which is about cookies (see cron-auth.ts)
       assertCronCaller(request, runtime.cronSecret)
+    } else if (isKeyed) {
+      // Another system: its key and nothing else. A session cookie sent
+      // along is not read, so a person's session never opens this.
+      apiKey = await authenticateApiKey(runtime.db, request.headers, now)
+      credentialKind = 'api_key'
+      if (!contract.keyScope || !apiKey.scopes.includes(contract.keyScope)) {
+        throw new ApiProblem({
+          status: 403,
+          code: API_ERROR_CODES.forbidden,
+          detail: `This API key does not hold the scope ${contract.keyScope}.`,
+        })
+      }
     }
 
     // 2. Rate limit
@@ -516,13 +544,15 @@ function buildRoute<Contract extends RouteContract>(
       // session of their own: counted by session, one of them cannot
       // use up a route for the others. An address is read as the
       // demo's budgets read it: an IPv6 block counts as one.
-      const caller = session
-        ? demo
-          ? `session:${session.id}`
-          : `user:${session.user.id}`
-        : isCron
-          ? 'cron'
-          : `ip:${clientAddressKey(request.headers)}`
+      const caller = apiKey
+        ? `key:${apiKey.id}`
+        : session
+          ? demo
+            ? `session:${session.id}`
+            : `user:${session.user.id}`
+          : isCron
+            ? 'cron'
+            : `ip:${clientAddressKey(request.headers)}`
       const limit = await hitRateLimit(runtime.db, {
         key: `${contract.operationId}:${caller}`,
         rule: contract.rateLimit,
@@ -590,17 +620,24 @@ function buildRoute<Contract extends RouteContract>(
             trigger: 'schedule',
             requestId,
           } as const)
-        : ({
-            actor: { type: actorType, id: session?.user.id },
-            trigger: 'api',
-            requestId,
-          } as const)
+        : apiKey
+          ? ({
+              actor: { type: 'api_key', id: apiKey.id },
+              trigger: 'api',
+              requestId,
+            } as const)
+          : ({
+              actor: { type: actorType, id: session?.user.id },
+              trigger: 'api',
+              requestId,
+            } as const)
       const result = await handler({
         request,
         requestId,
         now,
         session: session as RouteInput<Contract>['session'],
         credentialKind,
+        apiKey: apiKey as RouteInput<Contract>['apiKey'],
         roles,
         permissions,
         // Read on use, like `db` below
@@ -641,7 +678,20 @@ function buildRoute<Contract extends RouteContract>(
       if (demo && !opsRoute && tx && journeyRecord) {
         await recordJourney(tx, request, journeyRecord)
       }
+      const { once } = result as { once?: Record<string, string> }
+      if (once) shownOnce = { status: result.status, fields: once }
       return { ...result, body, resource }
+    }
+
+    // What the first answer adds to the body it stores (RouteResult.once)
+    let shownOnce: { status: number; fields: Record<string, string> } | null =
+      null
+    const withOnce = (status: number, body: unknown): unknown => {
+      if (!shownOnce || typeof body !== 'object' || body === null) return body
+      return contract.responses[status].body.parse({
+        ...body,
+        ...shownOnce.fields,
+      })
     }
 
     // 4 to 6, for a route that takes an idempotency key
@@ -701,7 +751,7 @@ function buildRoute<Contract extends RouteContract>(
         case 'execute':
           return jsonResponse(
             outcome.response.status,
-            outcome.response.body,
+            withOnce(outcome.response.status, outcome.response.body),
             requestId
           )
         case 'replay':
@@ -743,7 +793,12 @@ function buildRoute<Contract extends RouteContract>(
       (isWrite && !isCron) || stepUpGuard
         ? await withTx(runtime.db, (tx) => work(tx))
         : await work(null)
-    return jsonResponse(result.status, result.body, requestId, result.headers)
+    return jsonResponse(
+      result.status,
+      withOnce(result.status, result.body),
+      requestId,
+      result.headers
+    )
   }
 
   const route = async (

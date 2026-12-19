@@ -6,6 +6,7 @@ import {
   pgTable,
   primaryKey,
   text,
+  uuid,
 } from 'drizzle-orm/pg-core'
 
 import { oneOf, timestamptz } from './columns'
@@ -43,6 +44,9 @@ export const DEMO_JOURNEY_RECORDS = [
   'order',
   'conversion',
   'kyc_application',
+  // Made by a member of staff on the integrations screens
+  'api_key',
+  'webhook_endpoint',
 ] as const
 export type DemoJourneyRecord = (typeof DEMO_JOURNEY_RECORDS)[number]
 
@@ -74,6 +78,32 @@ export const demoJourneys = pgTable(
     check(
       'demo_journeys_record_type_check',
       oneOf(table.recordType, DEMO_JOURNEY_RECORDS)
+    ),
+  ]
+)
+
+/**
+ * What the demo's webhook sink received (src/server/demo/webhook-sink.ts).
+ * In demo mode every delivery goes there, inside the app, and never to
+ * the address an endpoint names. A row keeps the body, which is the
+ * thin event and nothing else, and whether its signature checked out.
+ */
+export const demoWebhookReceipts = pgTable(
+  'demo_webhook_receipts',
+  {
+    id: uuid('id').primaryKey().defaultRandom(),
+    deliveryId: uuid('delivery_id').notNull(),
+    webhookId: text('webhook_id').notNull(),
+    signatureChecked: boolean('signature_checked').notNull(),
+    /** The status the sink answered with. */
+    answered: integer('answered').notNull(),
+    body: text('body').notNull(),
+    receivedAt: timestamptz('received_at').notNull(),
+  },
+  (table) => [
+    check(
+      'demo_webhook_receipts_body_check',
+      sql`char_length(${table.body}) <= 4096`
     ),
   ]
 )
