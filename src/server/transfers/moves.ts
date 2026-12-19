@@ -12,6 +12,10 @@ import {
   withdrawalSettled,
   type Template,
 } from '~domain/ledger/templates'
+import {
+  announcementEvent,
+  transferEventTypeOf,
+} from '~domain/integrations/webhooks'
 import type { OutboxEventInput } from '~domain/outbox/events'
 import {
   transferClearedEvent,
@@ -115,6 +119,10 @@ export interface MoveInput {
  * A move to `parked` remembers the state it came from in
  * `parked_from`, and a move out of `parked` clears it. Where a parked
  * transfer may go is unparkTransfer's to check.
+ *
+ * A move to a state a customer sees as an end (settled, failed or
+ * returned) also tells the systems listening (announcementEvent): in
+ * this transaction, so they are told if and only if the move happened.
  */
 export async function moveTransfer(
   tx: Tx,
@@ -169,6 +177,9 @@ export async function moveTransfer(
     actor: input.actor ?? SYSTEM_ACTOR,
     requestId: input.requestId,
   })
+
+  const told = transferEventTypeOf(moved)
+  if (told) await append(tx, announcementEvent(moved.id, told))
   return moved
 }
 

@@ -27,6 +27,10 @@ export const stepUpRoutes = {
   },
   '/api/ops/v1/outbox/events/{eventId}/requeue': { post: 'ops:outbox:requeue' },
   '/api/ops/v1/switches/{key}': { put: 'ops:outbox:switch' },
+  '/api/ops/v1/api-keys': { post: 'api_key:create' },
+  '/api/ops/v1/api-keys/{keyId}/rotate': { post: 'api_key:rotate' },
+  '/api/ops/v1/webhooks': { post: 'webhook:manage' },
+  '/api/ops/v1/webhooks/{endpointId}/rotate-secret': { post: 'webhook:manage' },
 } as const satisfies Partial<
   Record<keyof paths, Partial<Record<Method, StepUpScope>>>
 >

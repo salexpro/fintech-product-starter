@@ -46,6 +46,12 @@ export const AUDIT_SUMMARY_FIELDS = {
   attempts: 'Attempts',
   revoked: 'Sessions ended',
   customerId: 'Customer',
+  keyName: 'Key',
+  prefix: 'Prefix',
+  scopes: 'Scopes',
+  overlap: 'Old secret',
+  host: 'Host',
+  eventTypes: 'Events',
 } as const satisfies Record<string, string>
 
 export type AuditSummaryField = keyof typeof AUDIT_SUMMARY_FIELDS

@@ -4,10 +4,12 @@ import type { z } from 'zod'
 
 import { DEMO_JOURNEY_CODES } from '~domain/demo/journeys'
 import {
+  checkDemoApiKeyName,
   checkDemoConversion,
   checkDemoDeposit,
   checkDemoDestinationLabel,
   checkDemoOrder,
+  checkDemoWebhookUrl,
   checkDemoWithdrawal,
   DEMO_BUDGET_COPY,
   DEMO_DAILY_WRITE_BUDGET,
@@ -21,6 +23,10 @@ import { MoneyError, parseDecimal } from '~domain/money/decimal'
 import type { Executor } from '~server/db/client'
 import type { RouteContract, RouteProblem } from '~server/http/contract'
 import type { createConversionContract } from '~server/http/contracts/conversions'
+import type {
+  createApiKeyContract,
+  createWebhookEndpointContract,
+} from '~server/http/contracts/ops-integrations'
 import type { placeOrderContract } from '~server/http/contracts/orders'
 import type {
   addDestinationContract,
@@ -77,6 +83,10 @@ const BODY_CHECKS = {
     checkDemoConversion(body.amount),
   addDestination: (body: BodyOf<typeof addDestinationContract>) =>
     checkDemoDestinationLabel(body.label),
+  createApiKey: (body: BodyOf<typeof createApiKeyContract>) =>
+    checkDemoApiKeyName(body.name),
+  createWebhookEndpoint: (body: BodyOf<typeof createWebhookEndpointContract>) =>
+    checkDemoWebhookUrl(body.url),
 } as const
 
 export type DemoCheckedOperation = keyof typeof BODY_CHECKS
@@ -90,6 +100,8 @@ export const DEMO_CHECKED_OPERATIONS: Readonly<
   placeOrder: DEMO_LIMIT_CODES.order_too_large,
   createConversion: DEMO_LIMIT_CODES.conversion_too_large,
   addDestination: DEMO_LIMIT_CODES.label_not_offered,
+  createApiKey: DEMO_LIMIT_CODES.label_not_offered,
+  createWebhookEndpoint: DEMO_LIMIT_CODES.webhook_url_fixed,
 }
 
 const isChecked = (operationId: string): operationId is DemoCheckedOperation =>
@@ -145,6 +157,11 @@ export const DEMO_JOURNEY_GATED = [
   'cancelOrderAtBroker',
   'pollConversionAgain',
   'requeueOutboxEvent',
+  'rotateApiKey',
+  'revokeApiKey',
+  'rotateWebhookSecret',
+  'setWebhookEndpointStatus',
+  'sendWebhookAgain',
 ] as const
 
 /** Whether a route changes something, as the write budget counts it. */

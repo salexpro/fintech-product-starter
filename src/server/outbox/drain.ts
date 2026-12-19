@@ -29,7 +29,12 @@ import { withTx, type Db, type Tx } from '~server/db/client'
 import { outboxEvents } from '~server/db/schema'
 import { switchesOn } from '~server/system/switches'
 
-import type { HandlerRegistry, OutboxEvent } from './handlers'
+import {
+  laneOf,
+  type HandlerRegistry,
+  type OutboxEvent,
+  type OutboxLane,
+} from './handlers'
 
 export interface DrainOptions {
   /** Stop starting new work after this long. */
@@ -44,6 +49,11 @@ export interface DrainOptions {
    */
   workerId: string
   handlers: HandlerRegistry
+  /**
+   * Only the types registered in this lane. Every type when left out,
+   * as a test or a script drains.
+   */
+  lane?: OutboxLane
   /**
    * Handler runs before an event is marked dead, for the types whose
    * registration does not set its own. DEFAULT_MAX_ATTEMPTS when left
@@ -515,7 +525,13 @@ export async function drain(
     outOfTime: false,
   }
 
-  const allTypes = options.handlers.types()
+  const allTypes = options.handlers
+    .types()
+    .filter(
+      (type) =>
+        options.lane === undefined ||
+        laneOf(options.handlers, type) === options.lane
+    )
   const switchKeys = [
     OUTBOX_PAUSED_SWITCH,
     ...allTypes.map(handlerPausedSwitch),

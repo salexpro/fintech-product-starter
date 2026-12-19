@@ -154,6 +154,9 @@ export async function runBackgroundWork(
     batchSize: options.batchSize ?? DEFAULT_BATCH_SIZE,
     workerId: options.workerId,
     handlers: options.handlers ?? outboxHandlers,
+    // Webhooks wait on other systems, so the webhook sweeper drains
+    // them after the rest, with its own share (src/server/integrations)
+    lane: 'main',
   })
 
   const runs: SweeperRun[] = []

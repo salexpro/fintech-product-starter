@@ -14,6 +14,11 @@ const OPS_PAGES: Readonly<Record<string, string>> = {
   kyc_application: '/ops/kyc',
   outbox_event: '/ops/outbox',
   ledger_journal: '/ops/ledger',
+  api_key: '/ops/integrations/keys',
+  webhook_endpoint: '/ops/integrations/webhooks',
+  webhook_delivery: '/ops/integrations/deliveries',
+  // An announcement is named by the transfer it tells about
+  announcement: '/ops/transfers',
 }
 
 /** Every record with a page has a UUID for its id. */

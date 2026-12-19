@@ -2,6 +2,7 @@ import 'server-only'
 
 import { registerConversionHandlers } from '~server/conversions/handlers'
 import type { Tx } from '~server/db/client'
+import { registerIntegrationHandlers } from '~server/integrations/handlers'
 import { askForResult, openCheck } from '~server/onboarding/checks'
 import { APPLICATION_EVENTS } from '~server/onboarding/events'
 import { registerOrderHandlers } from '~server/orders/handlers'
@@ -57,7 +58,27 @@ export interface HandlerOptions {
    * number gives.
    */
   maxAttempts?: number
+  /**
+   * Which drain runs it. `main`, the default, is the drain every run of
+   * background work starts with. A handler that waits on a system
+   * outside this one, such as a webhook to another company's server,
+   * goes in a lane of its own, so a slow one never holds up money
+   * (OUTBOX_LANES).
+   */
+  lane?: OutboxLane
 }
+
+/**
+ * The drains of the outbox. `deliveries` is drained by the webhook
+ * sweeper with its share of a run, after the money's own work
+ * (src/server/integrations/sweeper.ts).
+ */
+export const OUTBOX_LANES = ['main', 'deliveries'] as const
+export type OutboxLane = (typeof OUTBOX_LANES)[number]
+
+/** The lane a type was registered in. */
+export const laneOf = (registry: HandlerRegistry, type: string): OutboxLane =>
+  registry.optionsOf(type).lane ?? 'main'
 
 export interface HandlerRegistry {
   /** Adds the handler for an event type. One handler per type. */
@@ -118,3 +139,7 @@ registerConversionHandlers(outboxHandlers)
 
 // Deposits and withdrawals: src/server/transfers/handlers.ts
 registerTransferHandlers(outboxHandlers)
+
+// What other systems are told, and the webhooks that tell them:
+// src/server/integrations/handlers.ts
+registerIntegrationHandlers(outboxHandlers)

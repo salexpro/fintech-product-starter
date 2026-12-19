@@ -114,6 +114,21 @@ const OVER_THE_LIMIT: Record<string, { body: unknown; field: string }> = {
     },
     field: 'label',
   },
+  createApiKey: {
+    body: {
+      name: 'Anything a visitor types',
+      scopes: ['events:read'],
+      expiresInDays: 30,
+    },
+    field: 'name',
+  },
+  createWebhookEndpoint: {
+    body: {
+      url: 'https://hooks.example.org/in',
+      eventTypes: ['transfer.settled'],
+    },
+    field: 'url',
+  },
 }
 
 /** The same requests at the limit exactly, which the demo lets through. */
@@ -128,6 +143,15 @@ const AT_THE_LIMIT: Record<string, unknown> = {
   addDestination: {
     label: 'My wallet',
     address: '0x600d000000000000000000000000000000000002',
+  },
+  createApiKey: {
+    name: 'Data pipeline',
+    scopes: ['events:read'],
+    expiresInDays: 30,
+  },
+  createWebhookEndpoint: {
+    url: 'https://webhook-sink.example.org/demo',
+    eventTypes: ['transfer.settled'],
   },
 }
 

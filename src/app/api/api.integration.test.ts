@@ -22,22 +22,28 @@ import { IDEMPOTENCY_KEY_HEADER } from '~lib/api/idempotency'
 import type { Problem } from '~lib/api/problem'
 import { EnvError } from '~lib/env'
 import { stepUpRoutes } from '~lib/api/step-up-routes.gen'
+import type { ApiKeyScope } from '~domain/integrations/api-keys'
 import { issueGrant } from '~server/auth/step-up-grants'
 import { lockRoleChanges, rolesOf, setRoles } from '~server/authz/roles'
 import { customerOfUser } from '~server/customers'
 import { withTx } from '~server/db/client'
 import {
+  apiKeys,
   auditLog,
   authSession,
   customers,
   outboxEvents,
   stepUpGrants,
   userRoles,
+  webhookEndpoints,
 } from '~server/db/schema'
 import type { RouteContract } from '~server/http/contract'
 import { contracts } from '~server/http/contracts'
 import type { RouteContext } from '~server/http/define-route'
 import { setRouteRuntime } from '~server/http/runtime'
+import { hashApiKeySecret, newApiKey } from '~server/integrations/api-keys'
+import { sealSecret } from '~server/integrations/secret-box'
+import { newWebhookSecret } from '~server/integrations/signature'
 import { post } from '~server/ledger/post'
 import { append } from '~server/outbox/append'
 import { outboxHandlers } from '~server/outbox/handlers'
@@ -118,6 +124,26 @@ import { GET as getTransfer } from './v1/transfers/[transferId]/route'
 import { GET as listTransfers } from './v1/transfers/route'
 import { POST as createWithdrawal } from './v1/withdrawals/route'
 import { GET as getVersion } from './version/route'
+import {
+  GET as listApiKeys,
+  POST as createApiKey,
+} from './ops/v1/api-keys/route'
+import { GET as getApiKey } from './ops/v1/api-keys/[keyId]/route'
+import { POST as rotateApiKey } from './ops/v1/api-keys/[keyId]/rotate/route'
+import { POST as revokeApiKey } from './ops/v1/api-keys/[keyId]/revoke/route'
+import {
+  GET as listWebhookEndpoints,
+  POST as createWebhookEndpoint,
+} from './ops/v1/webhooks/route'
+import { GET as getWebhookEndpoint } from './ops/v1/webhooks/[endpointId]/route'
+import { POST as rotateWebhookSecret } from './ops/v1/webhooks/[endpointId]/rotate-secret/route'
+import { POST as setWebhookEndpointStatus } from './ops/v1/webhooks/[endpointId]/status/route'
+import { GET as listWebhookDeliveries } from './ops/v1/webhooks/[endpointId]/deliveries/route'
+import { GET as getWebhookDelivery } from './ops/v1/webhook-deliveries/[deliveryId]/route'
+import { POST as sendWebhookAgain } from './ops/v1/webhook-deliveries/[deliveryId]/send-again/route'
+import { GET as listPartnerEvents } from './partner/v1/events/route'
+import { GET as getPartnerTransfer } from './partner/v1/transfers/[transferId]/route'
+import { GET as listPartnerTransfers } from './partner/v1/transfers/route'
 
 // The routes of the app, called the way Next.js calls them, on a real
 // database and with real Better Auth sessions.
@@ -185,6 +211,22 @@ const handlers: Record<string, Handler> = {
   listDestinations,
   addDestination,
   removeDestination,
+  listApiKeys,
+  getApiKey,
+  createApiKey,
+  rotateApiKey,
+  revokeApiKey,
+  listWebhookEndpoints,
+  getWebhookEndpoint,
+  createWebhookEndpoint,
+  rotateWebhookSecret,
+  setWebhookEndpointStatus,
+  listWebhookDeliveries,
+  getWebhookDelivery,
+  sendWebhookAgain,
+  listPartnerTransfers,
+  getPartnerTransfer,
+  listPartnerEvents,
 }
 
 let t: TestDb
@@ -279,6 +321,54 @@ const nextDeadEvent = () => {
   if (!eventId) throw new Error('Kill more events for the samples')
   return eventId
 }
+// API keys and webhook endpoints for the samples that act on one, one
+// per call. The endpoints that are paused by a sample start active, and
+// the others start paused, so the active ones stay few.
+const keysToAct: string[] = []
+const endpointsToRotate: string[] = []
+const endpointsToPause: string[] = []
+let partnerKey = ''
+beforeAll(async () => {
+  const makeKey = async (scopes: ApiKeyScope[]) => {
+    const key = newApiKey()
+    const [row] = await t.db
+      .insert(apiKeys)
+      .values({
+        name: 'Sample',
+        prefix: key.prefix,
+        secretHash: hashApiKeySecret(key.secret),
+        scopes,
+        createdBy: 'test',
+      })
+      .returning()
+    return { id: row.id, text: key.text }
+  }
+  for (let i = 0; i < 40; i += 1) {
+    keysToAct.push((await makeKey(['transfers:read'])).id)
+  }
+  partnerKey = (await makeKey(['transfers:read', 'events:read'])).text
+  const makeEndpoint = async (status: 'active' | 'paused') => {
+    const id = crypto.randomUUID()
+    await t.db.insert(webhookEndpoints).values({
+      id,
+      url: 'https://hooks.example.org/in',
+      eventTypes: ['transfer.settled'],
+      secretBox: sealSecret(newWebhookSecret(), id),
+      status,
+      createdBy: 'test',
+    })
+    return id
+  }
+  for (let i = 0; i < 20; i += 1) {
+    endpointsToRotate.push(await makeEndpoint('paused'))
+  }
+  // Few: each call that is let through pauses one, and the step-up
+  // test needs room under the limit of active endpoints to add one
+  for (let i = 0; i < 8; i += 1) {
+    endpointsToPause.push(await makeEndpoint('active'))
+  }
+})
+
 const unsetSwitches = outboxHandlers.types().map(handlerPausedSwitch)
 const nextUnsetSwitch = () => {
   const key = unsetSwitches.shift()
@@ -323,6 +413,8 @@ async function person(roles: Role[] = [], name?: string): Promise<Person> {
 
 interface CallOptions {
   cookie?: string
+  /** An Authorization header, as another system sends its key. */
+  bearer?: string
   params?: Record<string, string>
   body?: unknown
   key?: string
@@ -338,6 +430,7 @@ function call(operationId: string, options: CallOptions = {}) {
   )
   const headers = new Headers({ origin: TEST_ORIGIN })
   if (options.cookie) headers.set('cookie', options.cookie)
+  if (options.bearer) headers.set('authorization', `Bearer ${options.bearer}`)
   if (options.body !== undefined)
     headers.set('content-type', 'application/json')
   if (contract.idempotent) {
@@ -555,6 +648,65 @@ const samples: Record<string, (target: Person) => Sample> = {
     params: { destinationId: '00000000-0000-4000-8000-000000000000' },
     alsoAccept: [404],
   }),
+  listApiKeys: () => ({}),
+  getApiKey: () => ({
+    params: { keyId: crypto.randomUUID() },
+    alsoAccept: [404],
+  }),
+  createApiKey: () => ({
+    body: {
+      name: 'Ledger sync',
+      scopes: ['transfers:read'],
+      expiresInDays: 90,
+    },
+  }),
+  rotateApiKey: () => ({
+    params: { keyId: nextOf(keysToAct, 'keys') },
+    body: { expectedVersion: 1, overlap: '1h' },
+  }),
+  revokeApiKey: () => ({
+    params: { keyId: nextOf(keysToAct, 'keys') },
+    body: { expectedVersion: 1 },
+  }),
+  listWebhookEndpoints: () => ({}),
+  getWebhookEndpoint: () => ({
+    params: { endpointId: crypto.randomUUID() },
+    alsoAccept: [404],
+  }),
+  createWebhookEndpoint: () => ({
+    body: {
+      url: 'https://hooks.example.org/payments',
+      eventTypes: ['transfer.settled'],
+    },
+  }),
+  rotateWebhookSecret: () => ({
+    params: { endpointId: nextOf(endpointsToRotate, 'endpoints') },
+    body: { expectedVersion: 1, overlap: 'none' },
+  }),
+  setWebhookEndpointStatus: () => ({
+    params: { endpointId: nextOf(endpointsToPause, 'endpoints') },
+    body: { expectedVersion: 1, status: 'paused' },
+  }),
+  listWebhookDeliveries: () => ({
+    params: { endpointId: crypto.randomUUID() },
+    alsoAccept: [404],
+  }),
+  getWebhookDelivery: () => ({
+    params: { deliveryId: crypto.randomUUID() },
+    alsoAccept: [404],
+  }),
+  sendWebhookAgain: () => ({
+    params: { deliveryId: crypto.randomUUID() },
+    body: { expectedVersion: 1 },
+    alsoAccept: [404],
+  }),
+}
+
+/** A valid request for each route of the partner API. */
+const partnerSamples: Record<string, () => CallOptions> = {
+  listPartnerTransfers: () => ({}),
+  getPartnerTransfer: () => ({ params: { transferId: readTransferId } }),
+  listPartnerEvents: () => ({}),
 }
 
 /** The status a contract answers with when it succeeds. */
@@ -691,6 +843,55 @@ describe('every route that needs a session', () => {
         operationId,
         requestOf(samples[operationId](target))
       )
+      expect(response.status).toBe(401)
+      expect((await problemOf(response)).code).toBe('UNAUTHENTICATED')
+    }
+  )
+})
+
+const keyedContracts = contracts.filter(
+  (contract) => contract.auth === 'api_key'
+)
+
+describe('API keys and sessions stay apart', () => {
+  it('has a sample for every partner route', () => {
+    expect(Object.keys(partnerSamples).sort()).toEqual(
+      keyedContracts.map((contract) => contract.operationId).sort()
+    )
+  })
+
+  it.each(keyedContracts.map((contract) => contract.operationId))(
+    '%s answers to a key with its scope',
+    async (operationId) => {
+      const response = await call(operationId, {
+        ...partnerSamples[operationId](),
+        bearer: partnerKey,
+      })
+      expect(response.status).toBe(200)
+    }
+  )
+
+  it.each(keyedContracts.map((contract) => contract.operationId))(
+    "%s answers 401 to a session, an admin's too",
+    async (operationId) => {
+      const admin = await person(['ops_admin'])
+      const response = await call(operationId, {
+        ...partnerSamples[operationId](),
+        cookie: admin.cookie,
+      })
+      expect(response.status).toBe(401)
+      expect((await problemOf(response)).code).toBe('UNAUTHENTICATED')
+    }
+  )
+
+  it.each(sessionContracts.map((contract) => contract.operationId))(
+    '%s answers 401 to an API key',
+    async (operationId) => {
+      const target = await person()
+      const response = await call(operationId, {
+        ...requestOf(samples[operationId](target)),
+        bearer: partnerKey,
+      })
       expect(response.status).toBe(401)
       expect((await problemOf(response)).code).toBe('UNAUTHENTICATED')
     }
@@ -870,14 +1071,25 @@ describe('step-up: contracts, allowlist and routes agree', () => {
       const allowlist = stepUpRoutes as Record<string, Record<string, string>>
       expect(allowlist[contract.path]?.[method]).toBe(problem.scope)
 
-      // A grant for any other scope changes nothing
-      for (const other of stepUpContracts) {
-        if (other.stepUp === contract.stepUp) continue
-        await verify(caller, other.stepUp!)
+      // A grant for any other scope changes nothing. A person can verify
+      // ten times in ten minutes, and there are more scopes than that,
+      // so the clock moves on past the window between batches.
+      const others = new Set(
+        stepUpContracts
+          .map((other) => other.stepUp!)
+          .filter((scope) => scope !== contract.stepUp)
+      )
+      let verified = 0
+      for (const scope of [...others, contract.stepUp!]) {
+        if (verified > 0 && verified % 9 === 0) {
+          clock = new Date(clock.getTime() + 10 * 60_000)
+        }
+        verified += 1
+        await verify(caller, scope)
+        if (scope === contract.stepUp) break
         expect((await call(operationId, request)).status).toBe(403)
       }
 
-      await verify(caller, contract.stepUp!)
       const passed = await call(operationId, request)
       expect(passed.status).toBe(successOf(contract))
     }
@@ -930,6 +1142,8 @@ describe('GET /api/v1/me', () => {
         'ops:outbox:manage',
         'ops:ledger:read',
         'ops:audit:read',
+        'ops:integrations:read',
+        'ops:integrations:manage',
       ],
       credentialKind: 'session',
       sessionExpiresAt: expect.stringMatching(/^\d{4}-\d{2}-\d{2}T/),

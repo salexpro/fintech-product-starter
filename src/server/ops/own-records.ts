@@ -7,6 +7,7 @@ import {
   auditLog,
   conversions,
   customers,
+  integrationEvents,
   kycApplications,
   ledgerAccounts,
   ledgerEntries,
@@ -15,6 +16,7 @@ import {
   outboxEvents,
   screeningHolds,
   transfers,
+  webhookDeliveries,
   withdrawalDestinations,
 } from '~server/db/schema'
 
@@ -30,8 +32,8 @@ import {
  * A record is the person's own when it belongs to the customer record
  * of their user: the customer record itself, its transfers, orders,
  * conversions, identity applications, screening holds and withdrawal
- * addresses, its ledger account, and every journal with an entry on
- * that account.
+ * addresses, its ledger account, every journal with an entry on that
+ * account, and the webhook deliveries that tell about its transfers.
  *
  * Each condition reads the person's customer id once, as a scalar
  * subquery that depends on nothing in the row (an InitPlan), and the
@@ -101,6 +103,11 @@ function recordsOfCustomer(customerId: SQL): SQL {
     union all ${ofCustomer('kyc_application', kycApplications, kycApplications.customerId)}
     union all ${ofCustomer('screening_hold', screeningHolds, screeningHolds.customerId)}
     union all ${ofCustomer('withdrawal_destination', withdrawalDestinations, withdrawalDestinations.customerId)}
+    union all ${ofCustomer('announcement', transfers, transfers.customerId)}
+    union all select 'webhook_delivery'::text, ${webhookDeliveries.id}::text
+                from ${webhookDeliveries}
+                join ${integrationEvents} on ${integrationEvents.id} = ${webhookDeliveries.eventId}
+               where ${integrationEvents.customerId} = ${customerId}
     union all select 'ledger_account'::text, ${ledgerAccounts.id}::text
                 from ${ledgerAccounts}
                where ${ledgerAccounts.code} = ${accountCode}
@@ -114,7 +121,8 @@ function recordsOfCustomer(customerId: SQL): SQL {
 /**
  * The condition "this outbox event is not about a record of the person
  * asking", by the record its aggregate names: the events of their own
- * transfers, orders, conversions, identity applications and holds.
+ * transfers, orders, conversions, identity applications and holds, and
+ * the announcements and webhook deliveries about their transfers.
  */
 export function eventNotAboutViewer(viewerId: string): SQL {
   return keepUnless(

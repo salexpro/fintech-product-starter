@@ -64,6 +64,14 @@ export const AUDIT_ACTIONS = [
   'conversions.conversion.submitted',
   'customers.customer.status_changed',
   'customers.customer.verified',
+  'integrations.api_key.created',
+  'integrations.api_key.revoked',
+  'integrations.api_key.rotated',
+  'integrations.webhook_delivery.sent_again',
+  'integrations.webhook_endpoint.created',
+  'integrations.webhook_endpoint.paused',
+  'integrations.webhook_endpoint.resumed',
+  'integrations.webhook_endpoint.secret_rotated',
   'ledger.account.opened',
   'ledger.journal.posted',
   'ledger.journal.reverted',
@@ -96,6 +104,7 @@ export type AuditAction = (typeof AUDIT_ACTIONS)[number]
 
 /** The kind of record the action touched. */
 export const AUDIT_ENTITY_TYPES = [
+  'api_key',
   'api_operation',
   'conversion',
   'customer',
@@ -109,6 +118,8 @@ export const AUDIT_ENTITY_TYPES = [
   'system_switch',
   'transfer',
   'user',
+  'webhook_delivery',
+  'webhook_endpoint',
   'withdrawal_destination',
 ] as const
 export type AuditEntityType = (typeof AUDIT_ENTITY_TYPES)[number]

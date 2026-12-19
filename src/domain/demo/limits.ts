@@ -47,6 +47,26 @@ export const DEMO_DESTINATION_LABELS = [
 ] as const
 export type DemoDestinationLabel = (typeof DEMO_DESTINATION_LABELS)[number]
 
+/**
+ * The names an API key can have in the demo. Like an address's name, a
+ * key's name is shown to every visitor and kept in the audit log, so a
+ * visitor picks one instead of typing one.
+ */
+export const DEMO_API_KEY_NAMES = [
+  'Accounting system',
+  'Data pipeline',
+  'Support tool',
+] as const
+
+/**
+ * The one URL a webhook endpoint can have in the demo. Nothing is sent
+ * there or anywhere else outside the app: in demo mode every delivery
+ * goes to the sink inside it (src/server/demo/webhook-sink.ts). The
+ * address is a made-up one, so a visitor sees what a real one looks
+ * like.
+ */
+export const DEMO_WEBHOOK_URL = 'https://webhook-sink.example.org/demo'
+
 /** A count of requests in a window, as the rate limits take it. */
 export interface DemoBudget {
   /** Writes allowed in one window. */
@@ -91,6 +111,7 @@ export const DEMO_LIMIT_CODES = {
   order_too_large: 'DEMO_ORDER_TOO_LARGE',
   conversion_too_large: 'DEMO_CONVERSION_TOO_LARGE',
   label_not_offered: 'DEMO_LABEL_NOT_OFFERED',
+  webhook_url_fixed: 'DEMO_WEBHOOK_URL_FIXED',
   person_fixed: 'DEMO_PERSON_FIXED',
   switch_already_on: 'DEMO_SWITCH_ALREADY_ON',
   switch_once_an_hour: 'DEMO_SWITCH_ONCE_AN_HOUR',
@@ -176,6 +197,27 @@ export function checkDemoDestinationLabel(label: string): DemoCheck {
     code: DEMO_LIMIT_CODES.label_not_offered,
     field: 'label',
     message: `In the demo, choose a name from the list: ${DEMO_DESTINATION_LABELS.join(', ')}.`,
+  })
+}
+
+/** Whether a name for an API key is one the demo offers. */
+export function checkDemoApiKeyName(name: string): DemoCheck {
+  const offered: readonly string[] = DEMO_API_KEY_NAMES
+  if (offered.includes(name.trim())) return OK
+  return refuse({
+    code: DEMO_LIMIT_CODES.label_not_offered,
+    field: 'name',
+    message: `In the demo, choose a name from the list: ${DEMO_API_KEY_NAMES.join(', ')}.`,
+  })
+}
+
+/** Whether a webhook URL is the demo's sink. */
+export function checkDemoWebhookUrl(url: string): DemoCheck {
+  if (url.trim() === DEMO_WEBHOOK_URL) return OK
+  return refuse({
+    code: DEMO_LIMIT_CODES.webhook_url_fixed,
+    field: 'url',
+    message: `In the demo, webhooks go to a sink inside the app, at ${DEMO_WEBHOOK_URL}, and nowhere else.`,
   })
 }
 

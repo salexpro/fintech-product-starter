@@ -1,3 +1,4 @@
+import type { OutboxEventInput } from '../outbox/events'
 import {
   displayStateOf,
   type DisplayFacts,
@@ -41,6 +42,62 @@ export function transferEventTypeOf(
   facts: DisplayFacts
 ): WebhookEventType | null {
   return TYPE_OF[displayStateOf(facts)] ?? null
+}
+
+/** The state each event tells, as a customer is shown it. */
+export const STATE_OF_EVENT: Record<WebhookEventType, TransferDisplayState> = {
+  'transfer.settled': 'completed',
+  'transfer.failed': 'failed',
+  'transfer.returned': 'returned',
+}
+
+/** The outbox events of this module, and the records they are about. */
+export const INTEGRATION_OUTBOX = {
+  /** A transfer reached a state another system is told about. */
+  announce: 'integrations.announce',
+  /** A delivery is due for a try. */
+  deliver: 'integrations.deliver',
+} as const
+
+/** The aggregate of an announcement: the transfer, by its id. */
+export const ANNOUNCEMENT_AGGREGATE = 'announcement'
+export const DELIVERY_AGGREGATE = 'webhook_delivery'
+
+/**
+ * The outbox event that tells other systems a transfer reached `type`.
+ * One per transfer and type: the id is derived from both, so a second
+ * move to the same end, such as a settled deposit that was parked and
+ * then left settled, appends nothing. The id is also the event's id in
+ * the partner API and its `webhook-id`.
+ *
+ * Its aggregate is not the transfer's, so it never holds back the
+ * transfer's own events, nor waits for them.
+ */
+export function announcementEvent(
+  transferId: string,
+  type: WebhookEventType
+): OutboxEventInput {
+  return {
+    aggregateType: ANNOUNCEMENT_AGGREGATE,
+    aggregateId: transferId,
+    type: INTEGRATION_OUTBOX.announce,
+    key: type,
+    payload: { type },
+  }
+}
+
+/** The outbox event of the `send`th try queued for a delivery. */
+export function deliveryEvent(
+  deliveryId: string,
+  send: number
+): OutboxEventInput {
+  return {
+    aggregateType: DELIVERY_AGGREGATE,
+    aggregateId: deliveryId,
+    type: INTEGRATION_OUTBOX.deliver,
+    key: `send:${send}`,
+    payload: { deliveryId, send },
+  }
 }
 
 export const WEBHOOK_ENDPOINT_STATUSES = ['active', 'paused'] as const

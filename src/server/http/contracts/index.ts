@@ -93,6 +93,26 @@ import {
   listTransfersContract,
   removeDestinationContract,
 } from './transfers'
+import {
+  getPartnerTransferContract,
+  listPartnerEventsContract,
+  listPartnerTransfersContract,
+} from './partner'
+import {
+  createApiKeyContract,
+  createWebhookEndpointContract,
+  getApiKeyContract,
+  getWebhookDeliveryContract,
+  getWebhookEndpointContract,
+  listApiKeysContract,
+  listWebhookDeliveriesContract,
+  listWebhookEndpointsContract,
+  revokeApiKeyContract,
+  rotateApiKeyContract,
+  rotateWebhookSecretContract,
+  sendWebhookAgainContract,
+  setWebhookEndpointStatusContract,
+} from './ops-integrations'
 
 export * from './balances'
 export * from './conversions'
@@ -104,11 +124,13 @@ export * from './market'
 export * from './me'
 export * from './onboarding'
 export * from './ops'
+export * from './ops-integrations'
 export * from './ops-transfers'
 export * from './ops-orders'
 export * from './ops-system'
 export * from './ops-overview'
 export * from './orders'
+export * from './partner'
 export * from './step-up'
 export * from './system'
 export * from './transfers'
@@ -179,6 +201,22 @@ export const contracts: readonly RouteContract[] = [
   getJournalContract,
   listAuditEntriesContract,
   getAuditEntryContract,
+  listApiKeysContract,
+  getApiKeyContract,
+  createApiKeyContract,
+  rotateApiKeyContract,
+  revokeApiKeyContract,
+  listWebhookEndpointsContract,
+  getWebhookEndpointContract,
+  createWebhookEndpointContract,
+  rotateWebhookSecretContract,
+  setWebhookEndpointStatusContract,
+  listWebhookDeliveriesContract,
+  getWebhookDeliveryContract,
+  sendWebhookAgainContract,
+  listPartnerTransfersContract,
+  getPartnerTransferContract,
+  listPartnerEventsContract,
   runCronTickContract,
   runCronDailyContract,
   runCronDailyGetContract,

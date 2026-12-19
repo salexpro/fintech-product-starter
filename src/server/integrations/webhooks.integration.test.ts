@@ -1,0 +1,375 @@
+import { asc, eq } from 'drizzle-orm'
+import {
+  afterAll,
+  beforeAll,
+  beforeEach,
+  describe,
+  expect,
+  it,
+  vi,
+} from 'vitest'
+
+import {
+  MAX_WEBHOOK_TRIES,
+  WEBHOOK_RETRY_WAITS_MS,
+} from '~domain/integrations/webhooks'
+import { TRANSFER_REASONS } from '~domain/transfers/reasons'
+import { withTx } from '~server/db/client'
+import {
+  demoWebhookReceipts,
+  integrationEvents,
+  outboxEvents,
+  webhookAttempts,
+  webhookDeliveries,
+  webhookEndpoints,
+} from '~server/db/schema'
+import { setRouteRuntime } from '~server/http/runtime'
+import { createDeposit } from '~server/transfers/create'
+import { failTransfer, lockTransfer } from '~server/transfers/moves'
+import { runBackgroundWork } from '~server/work'
+import { createTestCustomer } from '~test/setup/test-customer'
+import { createTestDb, type TestDb } from '~test/setup/test-db'
+
+import { sealSecret } from './secret-box'
+import type { SendResult, WebhookMessage } from './send'
+import { newWebhookSecret, verifyWebhook } from './signature'
+
+// The call to the other system is the one thing replaced: what it
+// answers is up to each test. In demo mode it must never be made.
+const calls: WebhookMessage[] = []
+let answer: () => SendResult = () => ok
+const ok: SendResult = { outcome: 'delivered', statusCode: 204, durationMs: 7 }
+const down: SendResult = {
+  outcome: 'http_status',
+  statusCode: 503,
+  durationMs: 9,
+}
+vi.mock('./send', () => ({
+  sendWebhook: async (message: WebhookMessage) => {
+    calls.push(message)
+    return answer()
+  },
+}))
+const demo = { on: false }
+vi.mock('~server/demo/mode', () => ({ demoMode: () => demo.on }))
+
+let t: TestDb
+let clock = new Date('2026-03-02T10:00:00.000Z')
+const advance = (ms: number) => {
+  clock = new Date(clock.getTime() + ms)
+}
+
+beforeAll(async () => {
+  t = await createTestDb()
+  setRouteRuntime({ databaseConfigured: true, db: t.db, now: () => clock })
+})
+
+afterAll(async () => {
+  setRouteRuntime(undefined)
+  await t.close()
+})
+
+beforeEach(async () => {
+  calls.length = 0
+  answer = () => ok
+  demo.on = false
+  // Every endpoint of an earlier test is paused, so each starts alone
+  await t.db.update(webhookEndpoints).set({ status: 'paused' })
+})
+
+const work = () =>
+  runBackgroundWork(t.db, {
+    budgetMs: 20_000,
+    workerId: `test:${crypto.randomUUID()}`,
+    now: () => clock,
+  })
+
+async function addEndpoint(
+  options: {
+    types?: ('transfer.settled' | 'transfer.failed' | 'transfer.returned')[]
+    previous?: { secret: string; until: Date }
+  } = {}
+) {
+  const id = crypto.randomUUID()
+  const secret = newWebhookSecret()
+  await t.db.insert(webhookEndpoints).values({
+    id,
+    url: 'https://hooks.example.org/in',
+    eventTypes: options.types ?? ['transfer.failed'],
+    secretBox: sealSecret(secret, id),
+    previousSecretBox: options.previous
+      ? sealSecret(options.previous.secret, id)
+      : null,
+    previousSecretUntil: options.previous?.until ?? null,
+    createdBy: 'staff-1',
+  })
+  return { id, secret }
+}
+
+/** A deposit that the bank refused: it fails, and is told as failed. */
+async function failedDeposit(cents = 123_45n) {
+  const customer = await createTestCustomer(t)
+  return withTx(t.db, async (tx) => {
+    const { transfer } = await createDeposit(tx, {
+      customerId: customer.id,
+      amount: cents,
+      fundingSourceId: 'fs_demo_checking',
+      actor: { type: 'system' },
+      trigger: 'system',
+      now: clock,
+    })
+    const locked = await lockTransfer(tx, transfer.id)
+    return failTransfer(tx, locked!, {
+      to: 'failed',
+      reason: TRANSFER_REASONS.provider_failed,
+      now: clock,
+    })
+  })
+}
+
+const deliveriesOf = (endpointId: string) =>
+  t.db
+    .select()
+    .from(webhookDeliveries)
+    .where(eq(webhookDeliveries.endpointId, endpointId))
+
+const attemptsOf = (deliveryId: string) =>
+  t.db
+    .select()
+    .from(webhookAttempts)
+    .where(eq(webhookAttempts.deliveryId, deliveryId))
+    .orderBy(asc(webhookAttempts.id))
+
+describe('a transfer that ends', () => {
+  it('is published once, with the state a customer sees, and sent signed', async () => {
+    const endpoint = await addEndpoint()
+    const transfer = await failedDeposit(123_45n)
+    await work()
+
+    const [event] = await t.db
+      .select()
+      .from(integrationEvents)
+      .where(eq(integrationEvents.transferId, transfer.id))
+    expect(event).toMatchObject({ type: 'transfer.failed', state: 'failed' })
+
+    expect(calls).toHaveLength(1)
+    const [call] = calls
+    expect(JSON.parse(call.body)).toEqual({
+      id: event.id,
+      type: 'transfer.failed',
+      timestamp: event.occurredAt.toISOString(),
+      data: {
+        transferId: transfer.id,
+        customerId: transfer.customerId,
+        state: 'failed',
+        amount: '123.45',
+        currency: 'USD',
+      },
+    })
+    expect(call.headers['webhook-id']).toBe(event.id)
+    expect(call.headers['webhook-timestamp']).toBe(
+      String(Math.floor(clock.getTime() / 1000))
+    )
+    expect(
+      verifyWebhook({
+        secret: endpoint.secret,
+        headers: call.headers,
+        body: call.body,
+        now: clock,
+      })
+    ).toBe(true)
+
+    const [delivery] = await deliveriesOf(endpoint.id)
+    expect(delivery).toMatchObject({ state: 'delivered', tries: 1 })
+    const attempts = await attemptsOf(delivery.id)
+    expect(attempts).toEqual([
+      expect.objectContaining({
+        outcome: 'delivered',
+        statusCode: 204,
+        durationMs: 7,
+        twoSignatures: false,
+      }),
+    ])
+
+    // Run again: nothing more is sent
+    await work()
+    expect(calls).toHaveLength(1)
+  })
+
+  it('sends nothing to an endpoint that did not ask for the type', async () => {
+    const endpoint = await addEndpoint({ types: ['transfer.settled'] })
+    await failedDeposit()
+    await work()
+    expect(calls).toHaveLength(0)
+    expect(await deliveriesOf(endpoint.id)).toEqual([])
+  })
+
+  it('makes no delivery for a paused endpoint', async () => {
+    const endpoint = await addEndpoint()
+    await t.db
+      .update(webhookEndpoints)
+      .set({ status: 'paused' })
+      .where(eq(webhookEndpoints.id, endpoint.id))
+    await failedDeposit()
+    await work()
+    expect(await deliveriesOf(endpoint.id)).toEqual([])
+  })
+
+  it('keeps the outbox of the transfer free of webhooks', async () => {
+    await addEndpoint()
+    const transfer = await failedDeposit()
+    answer = () => down
+    await work()
+    const events = await t.db
+      .select({ type: outboxEvents.type, status: outboxEvents.status })
+      .from(outboxEvents)
+      .where(eq(outboxEvents.aggregateId, transfer.id))
+    // The announcement is done, and it is not the transfer's own
+    expect(events).toContainEqual({
+      type: 'integrations.announce',
+      status: 'done',
+    })
+  })
+})
+
+describe('a delivery that fails', () => {
+  it('is tried again after a growing wait, then given up', async () => {
+    const endpoint = await addEndpoint()
+    await failedDeposit()
+    answer = () => down
+    await work()
+    let [delivery] = await deliveriesOf(endpoint.id)
+    expect(delivery).toMatchObject({ state: 'waiting', tries: 1 })
+    expect(delivery.nextAttemptAt!.getTime()).toBeGreaterThanOrEqual(
+      clock.getTime() + WEBHOOK_RETRY_WAITS_MS[0]
+    )
+
+    // Not due yet: nothing goes out
+    advance(WEBHOOK_RETRY_WAITS_MS[0] / 2)
+    await work()
+    expect(calls).toHaveLength(1)
+
+    for (const wait of WEBHOOK_RETRY_WAITS_MS) {
+      advance(wait * 1.1 + 1_000)
+      await work()
+    }
+    ;[delivery] = await deliveriesOf(endpoint.id)
+    expect(calls).toHaveLength(MAX_WEBHOOK_TRIES)
+    expect(delivery).toMatchObject({
+      state: 'failed',
+      tries: MAX_WEBHOOK_TRIES,
+      nextAttemptAt: null,
+    })
+    expect(await attemptsOf(delivery.id)).toHaveLength(MAX_WEBHOOK_TRIES)
+
+    // And after the last try, nothing more
+    advance(48 * 60 * 60_000)
+    await work()
+    expect(calls).toHaveLength(MAX_WEBHOOK_TRIES)
+    // Every try carried the same id, for the receiver to tell a repeat
+    expect(new Set(calls.map((call) => call.headers['webhook-id'])).size).toBe(
+      1
+    )
+  })
+
+  it('waits while its endpoint is paused, and goes once it is resumed', async () => {
+    const endpoint = await addEndpoint()
+    await failedDeposit()
+    answer = () => down
+    await work()
+    await t.db
+      .update(webhookEndpoints)
+      .set({ status: 'paused' })
+      .where(eq(webhookEndpoints.id, endpoint.id))
+    answer = () => ok
+    advance(60 * 60_000)
+    await work()
+    expect(calls).toHaveLength(1)
+
+    await t.db
+      .update(webhookEndpoints)
+      .set({ status: 'active' })
+      .where(eq(webhookEndpoints.id, endpoint.id))
+    await work()
+    expect(calls).toHaveLength(2)
+    const [delivery] = await deliveriesOf(endpoint.id)
+    expect(delivery).toMatchObject({ state: 'delivered', tries: 2 })
+  })
+
+  it('records a secret that does not open, and sends nothing', async () => {
+    const endpoint = await addEndpoint()
+    await t.db
+      .update(webhookEndpoints)
+      .set({ secretBox: sealSecret('x', endpoint.id, 'another root secret') })
+      .where(eq(webhookEndpoints.id, endpoint.id))
+    await failedDeposit()
+    await work()
+    expect(calls).toHaveLength(0)
+    const [delivery] = await deliveriesOf(endpoint.id)
+    expect(await attemptsOf(delivery.id)).toEqual([
+      expect.objectContaining({
+        outcome: 'secret_unreadable',
+        statusCode: null,
+      }),
+    ])
+  })
+})
+
+describe('a rotation', () => {
+  it('signs with both secrets during the overlap, and with one after', async () => {
+    const old = newWebhookSecret()
+    const endpoint = await addEndpoint({
+      previous: { secret: old, until: new Date(clock.getTime() + 60_000) },
+    })
+    await failedDeposit()
+    await work()
+    const [first] = calls
+    expect(first.headers['webhook-signature'].split(' ')).toHaveLength(2)
+    for (const secret of [endpoint.secret, old]) {
+      expect(
+        verifyWebhook({
+          secret,
+          headers: first.headers,
+          body: first.body,
+          now: clock,
+        })
+      ).toBe(true)
+    }
+
+    advance(120_000)
+    await failedDeposit()
+    await work()
+    const second = calls[1]
+    expect(second.headers['webhook-signature'].split(' ')).toHaveLength(1)
+    expect(
+      verifyWebhook({
+        secret: old,
+        headers: second.headers,
+        body: second.body,
+        now: clock,
+      })
+    ).toBe(false)
+  })
+})
+
+describe('in demo mode', () => {
+  it('goes to the sink inside the app, never out, whatever the URL', async () => {
+    demo.on = true
+    const endpoint = await addEndpoint({ types: ['transfer.failed'] })
+    await t.db
+      .update(webhookEndpoints)
+      .set({ url: 'https://169.254.169.254/latest/meta-data/' })
+      .where(eq(webhookEndpoints.id, endpoint.id))
+    await failedDeposit()
+    await work()
+    expect(calls).toHaveLength(0)
+    const [delivery] = await deliveriesOf(endpoint.id)
+    expect(delivery.state).toBe('delivered')
+    const [receipt] = await t.db
+      .select()
+      .from(demoWebhookReceipts)
+      .where(eq(demoWebhookReceipts.deliveryId, delivery.id))
+    expect(receipt).toMatchObject({ signatureChecked: true, answered: 200 })
+    expect(JSON.parse(receipt.body)).toMatchObject({ type: 'transfer.failed' })
+  })
+})

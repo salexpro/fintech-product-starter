@@ -245,11 +245,18 @@ const journalsOf = async (transferId: string) =>
       .orderBy(ledgerJournals.postedAt, ledgerJournals.kind)
   ).map((row) => row.kind)
 
+// The transfer's own events. What other systems are told about it is
+// an announcement of its own (src/server/integrations)
 const eventsOf = (transferId: string) =>
   t.db
     .select()
     .from(outboxEvents)
-    .where(eq(outboxEvents.aggregateId, transferId))
+    .where(
+      and(
+        eq(outboxEvents.aggregateType, 'transfer'),
+        eq(outboxEvents.aggregateId, transferId)
+      )
+    )
     .orderBy(outboxEvents.id)
 
 async function deposit(customerId: string, cents: bigint) {

@@ -49,6 +49,7 @@ const ACTOR_OPTIONS = [
 
 /** The kinds of record the log names, in words. */
 export const TARGET_LABELS: Record<AuditEntityType, string> = {
+  api_key: 'API key',
   api_operation: 'API operation',
   conversion: 'Conversion',
   customer: 'Customer',
@@ -62,6 +63,8 @@ export const TARGET_LABELS: Record<AuditEntityType, string> = {
   system_switch: 'Switch',
   transfer: 'Transfer',
   user: 'User',
+  webhook_delivery: 'Webhook delivery',
+  webhook_endpoint: 'Webhook endpoint',
   withdrawal_destination: 'Withdrawal address',
 }
 

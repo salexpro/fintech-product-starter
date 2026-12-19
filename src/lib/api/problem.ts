@@ -6,6 +6,7 @@ import { DEMO_JOURNEY_CODES } from '~domain/demo/journeys'
 import { DEMO_LIMIT_CODES } from '~domain/demo/limits'
 import { DEMO_ERROR_CODES } from '~domain/demo/visitors'
 import { INELIGIBLE_REASONS } from '~domain/eligibility/capabilities'
+import { INTEGRATION_ERROR_CODES } from '~domain/integrations/gate'
 import { IDEMPOTENCY_ERROR_CODES } from '~domain/idempotency/outcome'
 import { MARKET_ERROR_CODES } from '~domain/market/quote'
 import { ONBOARDING_ERROR_CODES } from '~domain/onboarding/errors'
@@ -93,6 +94,7 @@ export const PROBLEM_CODES = [
   ...Object.values(ORDER_BROKER_ERROR_CODES),
   ...Object.values(CONVERSION_OPS_ERROR_CODES),
   ...Object.values(OUTBOX_OPS_ERROR_CODES),
+  ...Object.values(INTEGRATION_ERROR_CODES),
   // The public demo's limits, answered in demo mode only
   ...Object.values(DEMO_LIMIT_CODES),
   ...Object.values(DEMO_ERROR_CODES),
