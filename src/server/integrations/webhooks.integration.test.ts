@@ -28,6 +28,8 @@ import {
   webhookEndpoints,
 } from '~server/db/schema'
 import { setRouteRuntime } from '~server/http/runtime'
+import { drain } from '~server/outbox/drain'
+import { outboxHandlers } from '~server/outbox/handlers'
 import { createDeposit } from '~server/transfers/create'
 import { failTransfer, lockTransfer } from '~server/transfers/moves'
 import { runBackgroundWork } from '~server/work'
@@ -459,6 +461,29 @@ describe('an endpoint that breaks or hangs', () => {
       expect.objectContaining({ status: 'done' }),
     ])
   }
+
+  it("never calls another system from the drain of the money's own work", async () => {
+    const endpoint = await addEndpoint()
+    const transfer = await failedDeposit()
+    // The drain a run starts with, which takes the main lane only
+    const run = await drain(t.db, {
+      budgetMs: 20_000,
+      batchSize: 20,
+      workerId: `test:${crypto.randomUUID()}`,
+      handlers: outboxHandlers,
+      lane: 'main',
+    })
+    expect(run.dead).toBe(0)
+    await expectToldAndDone(transfer.id)
+
+    // The delivery is queued for its own lane, and nobody was called
+    const [delivery] = await deliveriesOf(endpoint.id)
+    expect(delivery).toMatchObject({ state: 'waiting', tries: 0 })
+    expect(await eventsOf(DELIVERY_AGGREGATE, delivery.id)).toEqual([
+      expect.objectContaining({ status: 'pending', attempts: 0 }),
+    ])
+    expect(calls).toEqual([])
+  })
 
   it("lets the transfer's work finish when its sender throws, and runs its try again", async () => {
     const endpoint = await addEndpoint()
