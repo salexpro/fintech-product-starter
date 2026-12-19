@@ -129,6 +129,13 @@ export interface OpsActionSpec<Note extends string = string, Result = unknown> {
    * again.
    */
   onDone?(result: Result): void | Promise<void>
+  /**
+   * The answer holds a secret that is shown once. React Query keeps a
+   * write's answer in its mutation cache for minutes, so this write is
+   * kept for no time (gcTime 0) and reset once `onDone` has taken the
+   * answer: it is then dropped at once.
+   */
+  answerHoldsSecret?: boolean
   /** What to say once the server has answered. */
   success: string
 }
@@ -384,6 +391,7 @@ function OpsActionControl({
 
   const write = useMutation({
     ...writePolicy(action.operationId, group.record.id),
+    ...(action.answerHoldsSecret ? { gcTime: 0 } : {}),
     mutationFn: (body: WriteBody) =>
       sendWrite({
         keys,
@@ -426,6 +434,7 @@ function OpsActionControl({
       const result = await write.mutateAsync(body)
       if (action.onDone) await action.onDone(result)
       else await group.refetch()
+      if (action.answerHoldsSecret) write.reset()
       group.notify({ tone: 'success', text: action.success })
       group.watch(action.id)
     } catch (error) {

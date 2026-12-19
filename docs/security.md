@@ -347,9 +347,11 @@ known and not closed. To report a problem, see
   a URL that leads to an inside page shows nothing of it.
 - **A secret is shown again.** A new key or signing secret is in the
   first answer only. The idempotency record keeps null in its place, so
-  a replay does not hold it, and the console keeps it in no query, URL
-  or storage. Signing secrets are kept encrypted with AES-256-GCM, under
-  a key derived from `AUTH_SECRET` and bound to the endpoint's id.
+  a replay does not hold it. The console holds it in the page's state
+  only, in no query, URL or storage, and a rotation's answer leaves
+  React Query's mutation cache as soon as it is shown. Signing secrets
+  are kept encrypted with AES-256-GCM, under a key derived from
+  `AUTH_SECRET` and bound to the endpoint's id.
 
 ### Secrets and the boot
 

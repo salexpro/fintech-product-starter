@@ -3,9 +3,12 @@
 import { CopyableField } from '@acme/ui'
 
 /**
- * A new secret, shown once. It lives in this component's props only:
- * not in the URL, not in storage, and not in any query the page reads
- * again. Leaving the page loses it, and the server keeps no copy.
+ * A new secret, shown once. It is held in the state of the page that
+ * shows it and passed here: not in the URL, not in storage, and not in
+ * any query. A form that makes a key or an endpoint keeps the answer in
+ * its own state only, and a rotation drops its answer from React
+ * Query's mutation cache once it is taken (answerHoldsSecret in
+ * OpsAction). Leaving the page loses it, and the server keeps no copy.
  */
 export function SecretOnce({
   label,

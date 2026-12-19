@@ -925,3 +925,58 @@ describe('OpsAction: step-up enforced', () => {
     expect(send).not.toHaveBeenCalled()
   })
 })
+
+describe('OpsAction: an answer that holds a secret', () => {
+  it('leaves no copy of it in the mutation cache once it is handled', async () => {
+    const client = new QueryClient()
+    client.setQueryData(meQueryKey, me(['ops_admin']))
+    const shown = vi.fn()
+    render(
+      <QueryClientProvider client={client}>
+        <OpsActions
+          record={RECORD}
+          refetch={async () => undefined}
+          permission="ops:integrations:manage"
+          actions={[
+            opsAction({
+              id: 'rotate',
+              label: 'Rotate secret',
+              gate: allowed,
+              operationId: 'rotateWebhookSecret',
+              answerHoldsSecret: true,
+              send: async () => ({ secret: 'whsec_shown_once' }),
+              onDone: (result) => shown(result.secret),
+              success: 'Rotated.',
+            }),
+            opsAction({
+              id: 'pause',
+              label: 'Pause',
+              gate: allowed,
+              operationId: 'setWebhookEndpointStatus',
+              send: async () => ({ status: 'paused' }),
+              onDone: () => {},
+              success: 'Paused.',
+            }),
+          ]}
+        />
+      </QueryClientProvider>
+    )
+    const answers = () =>
+      client
+        .getMutationCache()
+        .getAll()
+        .map((mutation) => mutation.state.data)
+
+    await userEvent.click(screen.getByRole('button', { name: 'Rotate secret' }))
+    expect(await screen.findByText('Rotated.')).toBeVisible()
+    expect(shown).toHaveBeenCalledWith('whsec_shown_once')
+    await waitFor(() =>
+      expect(answers()).not.toContainEqual({ secret: 'whsec_shown_once' })
+    )
+
+    // An answer with no secret stays, as React Query keeps any other
+    await userEvent.click(screen.getByRole('button', { name: 'Pause' }))
+    expect(await screen.findByText('Paused.')).toBeVisible()
+    expect(answers()).toContainEqual({ status: 'paused' })
+  })
+})

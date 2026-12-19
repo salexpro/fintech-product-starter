@@ -159,6 +159,7 @@ function EndpointActions({
             if (!data) throw new Error('No answer')
             return data
           },
+          answerHoldsSecret: true,
           onDone: async (result) => {
             onSecret(result.secret)
             await done(result.endpoint)

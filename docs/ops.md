@@ -763,9 +763,12 @@ them they have no access, and its routes answer 403.
 - The page lists the keys and the endpoints, newest first, each with a
   form to make a new one for an admin. Making either asks for a fresh
   code. Its secret is shown once, under the form, from the answer that
-  made it, with a button to copy it. It is kept in no query, URL or
-  storage, so leaving the page loses it, and an answer replayed for the
-  same `Idempotency-Key` holds null in its place.
+  made it, with a button to copy it. It is held in the page's state
+  only, and kept in no query, URL or storage. A rotation's write drops
+  its answer from React Query's mutation cache as soon as it is shown,
+  instead of keeping it there for minutes. Leaving the page loses it,
+  and an answer replayed for the same `Idempotency-Key` holds null in
+  its place.
 - `/ops/integrations/keys/{keyId}` shows a key: its prefix, scopes,
   state, who made it, when it was last used and when it expires. An
   admin rotates it, with the overlap from a fixed list (none, one hour,
