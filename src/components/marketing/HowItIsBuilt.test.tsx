@@ -5,15 +5,16 @@ import { describe, expect, it } from 'vitest'
 
 import {
   DATABASE_RULES,
+  ForEngineers,
   HARD_PROBLEMS,
-  HowItIsBuilt,
   inRepo,
+  WhatItHandles,
 } from './HowItIsBuilt'
 
 // Tests run from the root of the repository
 const inRoot = (path: string) => join(process.cwd(), path)
 
-describe('how it is built, on the landing page', () => {
+describe('what it handles and the part for engineers, on the landing page', () => {
   it('sends each answer to a doc that is in the repository', () => {
     for (const { problem, links } of HARD_PROBLEMS) {
       expect(links.length, problem).toBeGreaterThan(0)
@@ -37,8 +38,17 @@ describe('how it is built, on the landing page', () => {
     }
   })
 
+  it('answers each problem in words for someone who does not read code', () => {
+    // The plain part of the page: no name of a technique, a tool or a table
+    const jargon =
+      /idempoten|ledger|journal|outbox|postgres|openapi|contract|adapter|\bport\b|\bapi\b|index|transaction|step-up/i
+    for (const { problem, answer } of HARD_PROBLEMS) {
+      expect(`${problem} ${answer}`, problem).not.toMatch(jargon)
+    }
+  })
+
   it('lists every problem with its answer and its links', () => {
-    render(<HowItIsBuilt />)
+    render(<WhatItHandles />)
     for (const { problem, answer, links } of HARD_PROBLEMS) {
       const row = screen.getByText(problem).closest('div')!
       expect(within(row).getByText(answer)).toBeVisible()
@@ -52,7 +62,7 @@ describe('how it is built, on the landing page', () => {
   })
 
   it('shows each rule beside its lines and a link to their file', () => {
-    render(<HowItIsBuilt />)
+    render(<ForEngineers />)
     for (const { rule, file, code } of DATABASE_RULES) {
       const row = screen.getByText(rule).closest('li')!
       expect(row.querySelector('code')?.textContent).toBe(code)

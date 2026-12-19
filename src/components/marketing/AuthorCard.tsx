@@ -4,8 +4,9 @@ import { Badge, Button, Typography } from '@acme/ui'
 import { siteConfig } from '~lib/site'
 
 /**
- * The last thing on the landing page of the public demo: who built the
- * starter, what they do for a product, and how to reach them. The words
+ * On the landing page of the public demo, after the part in plain
+ * words and before the part for engineers: who built the starter, what
+ * they do for a product, and how to reach them. The words
  * are in siteConfig, and the page shows this in demo mode only, so a
  * clone carries no author but its own.
  */
@@ -14,7 +15,7 @@ export function AuthorCard() {
   return (
     <section
       aria-labelledby="author-title"
-      className="mx-auto max-w-6xl px-4 pt-8 pb-24 sm:px-6"
+      className="mx-auto max-w-6xl px-4 py-8 sm:px-6"
     >
       <div className="relative grid gap-10 overflow-hidden rounded-card border border-brand/50 bg-surface p-6 shadow-card sm:p-10 lg:grid-cols-[1.15fr_1fr] lg:items-center">
         <div

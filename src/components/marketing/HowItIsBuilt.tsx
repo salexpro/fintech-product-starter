@@ -18,12 +18,12 @@ export interface HardProblem {
 
 export const HARD_PROBLEMS: readonly HardProblem[] = [
   {
-    problem: 'A customer clicks twice, or a retry repeats the request',
+    problem: 'A customer clicks twice, or a request is sent again',
     answer:
-      'The work runs once. Every money write carries an idempotency key, the record keeps it under a unique index, and the ledger posts each journal once.',
+      'The money moves once. Every request carries an id of its own, and a repeat is recognised and answered with the first result.',
     links: [
       {
-        label: 'The decision',
+        label: 'How it works',
         path: 'docs/adr/0005-four-layer-idempotency.md',
       },
     ],
@@ -31,48 +31,49 @@ export const HARD_PROBLEMS: readonly HardProblem[] = [
   {
     problem: 'A bug would take a balance below zero',
     answer:
-      'Postgres refuses it. Balances move only through balanced journals, and the database rejects a customer balance below zero or a change to a posted entry, even from a query typed by hand.',
-    links: [{ label: 'The ledger', path: 'docs/ledger.md' }],
+      'The database itself refuses it. Money moves only as a matched pair of entries, and a customer balance below zero is rejected even when the app asks for it.',
+    links: [{ label: 'How it works', path: 'docs/ledger.md' }],
   },
   {
     problem: 'A withdrawal looks wrong',
     answer:
-      'Screening checks every withdrawal. A flagged one waits for a person in the ops console with its money locked, and the customer is told only that it is in review.',
-    links: [
-      { label: 'Screening holds', path: 'docs/flows/screening-holds.md' },
-    ],
+      'It is checked before it leaves. A flagged one waits for a person on your team with its money set aside, and the customer is told only that it is in review.',
+    links: [{ label: 'How it works', path: 'docs/flows/screening-holds.md' }],
   },
   {
-    problem: 'Someone else gets hold of a signed-in session',
+    problem: 'Someone else gets into a signed-in account',
     answer:
-      'Withdrawals, new addresses and the riskier ops actions ask for a fresh code. The grant is kept on the server for one session and one scope, and a withdrawal spends it with the write.',
-    links: [{ label: 'Step-up', path: 'docs/step-up.md' }],
+      "Taking money out, adding an address to send to and the riskier staff actions each ask for a fresh code from the person's authenticator app.",
+    links: [{ label: 'How it works', path: 'docs/step-up.md' }],
   },
   {
     problem: 'The bank is down, or answers late',
     answer:
-      'Follow-up work is saved in the same transaction as the change that causes it, then retried. When the tries run out it is parked for a person, with the money still set aside. Nothing is undone on a guess.',
+      'Nothing is lost and nothing is guessed. The step is tried again, and if it keeps failing it waits for a person on your team, with the money still set aside.',
     links: [
-      { label: 'The decision', path: 'docs/adr/0006-postgres-outbox.md' },
-      { label: 'The runbook', path: 'docs/runbooks/stuck-background-work.md' },
-    ],
-  },
-  {
-    problem: 'The API and its docs drift apart',
-    answer:
-      'Each route is built from one contract. The OpenAPI document and the typed client are generated from the contracts, and the build fails when they fall behind.',
-    links: [
+      { label: 'How it works', path: 'docs/adr/0006-postgres-outbox.md' },
       {
-        label: 'The decision',
-        path: 'docs/adr/0010-openapi-from-zod-contracts.md',
+        label: 'What staff do',
+        path: 'docs/runbooks/stuck-background-work.md',
       },
     ],
   },
   {
-    problem: 'A vendor has to be replaced',
+    problem: 'A bank or another vendor has to be replaced',
     answer:
-      'Identity checks, screening, the bank, custody, the issuer and the broker sit behind ports, with a mock as the default. Sign-in sits behind an adapter.',
-    links: [{ label: 'Providers', path: 'docs/providers/README.md' }],
+      'The bank, the identity check, screening and the rest each plug in behind one fixed shape, so one can be swapped without rebuilding the product. Each comes with a stand-in to build against.',
+    links: [{ label: 'How it works', path: 'docs/providers/README.md' }],
+  },
+  {
+    problem: 'Other software reads your product wrongly',
+    answer:
+      'What other software can ask of the product is described in one place, and the description is made from the code. The build fails when the two disagree.',
+    links: [
+      {
+        label: 'How it works',
+        path: 'docs/adr/0010-openapi-from-zod-contracts.md',
+      },
+    ],
   },
 ]
 
@@ -114,26 +115,26 @@ const linkClass =
   'inline-flex items-center gap-1 rounded-sm text-label text-brand-fg underline-offset-4 outline-none hover:underline focus-visible:ring-2 focus-visible:ring-ring [&_svg]:size-4'
 
 /**
- * The part of the landing page for someone who wants to know how the
- * thing is made, not how it looks: what goes wrong with money and what
- * stops it here, each with the place to read on, and three rules as
- * the database holds them, in the lines of the repository.
+ * What goes wrong with money and what happens here in each case, in
+ * words for someone who runs the product and does not read code. Each
+ * row links to where an engineer reads on. It also says that the look
+ * is a placeholder, so a reader weighs what is underneath.
  */
-export function HowItIsBuilt() {
+export function WhatItHandles() {
   return (
     <section
-      id="built"
-      aria-labelledby="built-title"
+      id="handles"
+      aria-labelledby="handles-title"
       className="mx-auto flex max-w-6xl scroll-mt-20 flex-col gap-10 px-4 py-16 sm:px-6"
     >
       <div className="flex max-w-2xl flex-col gap-3">
-        <Typography id="built-title" variant="h2" as="h2">
-          How it is built
+        <Typography id="handles-title" variant="h2" as="h2">
+          What it handles
         </Typography>
         <Typography tone="muted">
-          The screens are a plain base, made to be restyled with your brand.
-          What is worth a close look is underneath: what goes wrong with money,
-          and what stops it here.
+          A money product goes wrong in a few known ways. Here is what happens
+          in each, from the first day. The screens are a plain base, made to be
+          restyled with your brand: what matters is underneath.
         </Typography>
       </div>
 
@@ -145,7 +146,7 @@ export function HowItIsBuilt() {
           >
             <dt className="text-h4 text-fg">{item.problem}</dt>
             <dd className="flex flex-col gap-2">
-              <p className="text-body text-fg-muted">{item.answer}</p>
+              <p className="text-body-lg text-fg-muted">{item.answer}</p>
               <p className="flex flex-wrap gap-x-5 gap-y-1">
                 {item.links.map((link) => (
                   <a
@@ -164,6 +165,31 @@ export function HowItIsBuilt() {
           </div>
         ))}
       </dl>
+    </section>
+  )
+}
+
+/**
+ * Where the page turns to the reader who does read code: a heading
+ * that says so, and three rules as the database holds them, in the
+ * lines of the repository. The lists of what works follow it.
+ */
+export function ForEngineers() {
+  return (
+    <section
+      id="engineers"
+      aria-labelledby="engineers-title"
+      className="mx-auto flex max-w-6xl scroll-mt-20 flex-col gap-10 px-4 py-16 sm:px-6"
+    >
+      <div className="flex max-w-2xl flex-col gap-3">
+        <Typography id="engineers-title" variant="h2" as="h2">
+          For engineers
+        </Typography>
+        <Typography tone="muted">
+          The rest of this page is the detail: three rules as the database holds
+          them, every part that works today, and what is not built yet.
+        </Typography>
+      </div>
 
       <div className="flex flex-col gap-5">
         <div className="flex max-w-2xl flex-col gap-2">

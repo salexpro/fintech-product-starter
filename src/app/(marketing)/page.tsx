@@ -4,7 +4,7 @@ import { ArrowRight, ArrowUpRight } from 'lucide-react'
 import { Badge, Button, Typography } from '@acme/ui'
 import { AuthorCard } from '~components/marketing/AuthorCard'
 import { HeroFilm } from '~components/marketing/HeroFilm'
-import { HowItIsBuilt } from '~components/marketing/HowItIsBuilt'
+import { ForEngineers, WhatItHandles } from '~components/marketing/HowItIsBuilt'
 import { DEMO_PATH } from '~lib/auth/paths'
 import { getMeta } from '~lib/metadata'
 import { siteConfig } from '~lib/site'
@@ -200,10 +200,10 @@ export default function HomePage() {
             A Next.js starter for fintech products
           </Typography>
           <Typography variant="body-lg" tone="muted" className="max-w-xl">
-            With money movement, compliance and security worked out from the
-            first commit: onboarding, deposits, withdrawals, orders and
-            conversions on a double-entry ledger, compliance holds and an ops
-            console, on simulated providers until you plug in real ones.
+            A working money app to build your product on. Customers sign up and
+            prove who they are, move money in and out, trade and convert, and
+            your team reviews whatever needs a person. The parts that usually go
+            wrong are already handled.
           </Typography>
           <div className="flex flex-wrap gap-3">
             {demo && (
@@ -221,7 +221,7 @@ export default function HomePage() {
               </a>
             </Button>
             <Button asChild size="lg" variant="outline">
-              <a href="#next">See what is coming</a>
+              <a href="#handles">See what it handles</a>
             </Button>
           </div>
           <Typography variant="body-sm" tone="subtle">
@@ -234,7 +234,12 @@ export default function HomePage() {
         </div>
       </section>
 
-      <HowItIsBuilt />
+      <WhatItHandles />
+
+      {/* On the public demo only: a clone has an author of its own */}
+      {demo && <AuthorCard />}
+
+      <ForEngineers />
 
       <section
         id="today"
@@ -279,7 +284,7 @@ export default function HomePage() {
       <section
         id="next"
         aria-labelledby="next-title"
-        className={`mx-auto flex max-w-6xl scroll-mt-20 flex-col gap-8 px-4 pt-16 sm:px-6 ${demo ? 'pb-16' : 'pb-24'}`}
+        className="mx-auto flex max-w-6xl scroll-mt-20 flex-col gap-8 px-4 pt-16 pb-24 sm:px-6"
       >
         <div className="flex max-w-2xl flex-col gap-3">
           <Typography id="next-title" variant="h2" as="h2">
@@ -291,9 +296,6 @@ export default function HomePage() {
         </div>
         <FeatureGrid items={next} comingSoon labelledBy="next-title" />
       </section>
-
-      {/* On the public demo only: a clone has an author of its own */}
-      {demo && <AuthorCard />}
     </>
   )
 }

@@ -65,6 +65,21 @@ describe('the landing page', () => {
     expect(screen.queryByText(/^Version \d/)).toBeNull()
   })
 
+  it('puts the pitch after the part in plain words and before the part for engineers', () => {
+    demo.on = true
+    render(<HomePage />)
+    const order = screen
+      .getAllByRole('heading', { level: 2 })
+      .map((heading) => heading.textContent)
+    expect(order).toEqual([
+      'What it handles',
+      siteConfig.author.pitch,
+      'For engineers',
+      'What works today',
+      'What comes next',
+    ])
+  })
+
   it('is as it was outside demo mode: no demo, and the repository first', () => {
     const { container } = render(<HomePage />)
     expect(screen.queryByRole('link', { name: 'Try the demo' })).toBeNull()

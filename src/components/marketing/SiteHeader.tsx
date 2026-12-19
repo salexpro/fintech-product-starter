@@ -23,7 +23,7 @@ export function SiteHeader() {
             size="sm"
             className="hidden sm:inline-flex"
           >
-            <a href="#built">How it is built</a>
+            <a href="#handles">What it handles</a>
           </Button>
           <Button
             asChild
@@ -31,7 +31,7 @@ export function SiteHeader() {
             size="sm"
             className="hidden md:inline-flex"
           >
-            <a href="#today">What works today</a>
+            <a href="#engineers">For engineers</a>
           </Button>
           <Button
             asChild
