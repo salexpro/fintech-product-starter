@@ -163,6 +163,10 @@ export const integrationEvents = pgTable(
       table.transferId,
       table.type
     ),
+    // The events of one customer, then their deliveries by the index
+    // on event_id: the records the console keeps from a member of staff
+    // who is that customer (src/server/ops/own-records.ts)
+    index('integration_events_customer_idx').on(table.customerId),
   ]
 )
 
@@ -267,6 +271,9 @@ export const webhookDeliveries = pgTable(
       table.endpointId,
       table.eventId
     ),
+    // The deliveries of one event, which the unique index above, led by
+    // the endpoint, does not find (src/server/ops/own-records.ts)
+    index('webhook_deliveries_event_idx').on(table.eventId),
     index('webhook_deliveries_endpoint_idx').on(
       table.endpointId,
       table.createdAt.desc(),
