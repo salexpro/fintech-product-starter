@@ -10,7 +10,11 @@ import {
   type OtherTourReason,
 } from '../ops/gate'
 import type { ApiKeyState } from './api-keys'
-import type { WebhookDeliveryState, WebhookEndpointStatus } from './webhooks'
+import {
+  MAX_ACTIVE_WEBHOOK_ENDPOINTS,
+  type WebhookDeliveryState,
+  type WebhookEndpointStatus,
+} from './webhooks'
 
 /**
  * What a member of staff may do with a key, an endpoint and a delivery
@@ -33,6 +37,7 @@ export const INTEGRATION_GATE_REASONS = [
   INTEGRATION_ERROR_CODES.key_not_active,
   INTEGRATION_ERROR_CODES.endpoint_active,
   INTEGRATION_ERROR_CODES.endpoint_paused,
+  INTEGRATION_ERROR_CODES.endpoint_limit,
   INTEGRATION_ERROR_CODES.delivery_waiting,
   MANAGE,
   'DEMO_OTHER_TOUR',
@@ -83,7 +88,11 @@ export const WEBHOOK_ENDPOINT_ACTIONS = [
 ] as const
 
 export function webhookEndpointGate(
-  input: Caller & { status: WebhookEndpointStatus }
+  input: Caller & {
+    status: WebhookEndpointStatus
+    /** How many endpoints are active now, across the app. */
+    activeEndpoints: number
+  }
 ) {
   const { status } = input
   return gateOf(WEBHOOK_ENDPOINT_ACTIONS, (action) =>
@@ -98,12 +107,22 @@ export function webhookEndpointGate(
         INTEGRATION_ERROR_CODES.endpoint_active,
         'This endpoint is active already.'
       ),
+      {
+        passes:
+          action !== 'resume' ||
+          input.activeEndpoints < MAX_ACTIVE_WEBHOOK_ENDPOINTS,
+        reason: INTEGRATION_ERROR_CODES.endpoint_limit,
+        message: endpointLimitMessage,
+      },
       ...callerRules(input),
     ])
   )
 }
 
 const ALL: readonly WebhookEndpointStatus[] = ['active', 'paused']
+
+/** Why one more endpoint cannot be active, made or resumed. */
+export const endpointLimitMessage = `${MAX_ACTIVE_WEBHOOK_ENDPOINTS} endpoints are active, the most there can be. Pause one first.`
 
 export const WEBHOOK_DELIVERY_ACTIONS = ['sendAgain'] as const
 

@@ -1,4 +1,4 @@
-import { eq, sql } from 'drizzle-orm'
+import { eq, inArray, sql } from 'drizzle-orm'
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest'
 
 import type { Role } from '~domain/authz/roles'
@@ -46,6 +46,8 @@ import { POST as sendWebhookAgain } from '../ops/v1/webhook-deliveries/[delivery
 import { GET as getWebhookDelivery } from '../ops/v1/webhook-deliveries/[deliveryId]/route'
 import { GET as listWebhookDeliveries } from '../ops/v1/webhooks/[endpointId]/deliveries/route'
 import { POST as rotateWebhookSecret } from '../ops/v1/webhooks/[endpointId]/rotate-secret/route'
+import { GET as getWebhookEndpoint } from '../ops/v1/webhooks/[endpointId]/route'
+import { POST as setWebhookEndpointStatus } from '../ops/v1/webhooks/[endpointId]/status/route'
 import { POST as createWebhookEndpoint } from '../ops/v1/webhooks/route'
 import { GET as listPartnerEvents } from './v1/events/route'
 import { GET as getPartnerTransfer } from './v1/transfers/[transferId]/route'
@@ -699,6 +701,76 @@ describe('a webhook endpoint', () => {
         now: clock,
       })
     ).toBe(true)
+  })
+
+  it('says why a paused endpoint cannot be resumed while ten are active, and refuses it', async () => {
+    const [paused] = await t.db
+      .insert(webhookEndpoints)
+      .values({
+        url: 'https://hooks.example.org/waiting-for-room',
+        eventTypes: ['transfer.settled'],
+        secretBox: 'v1.unused',
+        status: 'paused',
+        createdBy: admin.id,
+      })
+      .returning()
+    const [{ active }] = await t.db
+      .select({ active: sql<number>`count(*)::int` })
+      .from(webhookEndpoints)
+      .where(eq(webhookEndpoints.status, 'active'))
+    const filler = await t.db
+      .insert(webhookEndpoints)
+      .values(
+        Array.from({ length: Math.max(0, 10 - active) }, (_, i) => ({
+          url: `https://hooks.example.org/filler-${i}`,
+          eventTypes: ['transfer.settled' as const],
+          secretBox: 'v1.unused',
+          createdBy: admin.id,
+        }))
+      )
+      .returning({ id: webhookEndpoints.id })
+
+    try {
+      const read = await call(
+        getWebhookEndpoint,
+        `/api/ops/v1/webhooks/${paused.id}`,
+        { cookie: admin.cookie, params: { endpointId: paused.id } }
+      )
+      expect(await read.json()).toMatchObject({
+        actions: {
+          resume: {
+            allowed: false,
+            reason: 'WEBHOOK_ENDPOINT_LIMIT',
+            message:
+              '10 endpoints are active, the most there can be. Pause one first.',
+          },
+          pause: { allowed: false, reason: 'WEBHOOK_ENDPOINT_PAUSED' },
+        },
+      })
+
+      const resumed = await call(
+        setWebhookEndpointStatus,
+        `/api/ops/v1/webhooks/${paused.id}/status`,
+        {
+          cookie: admin.cookie,
+          params: { endpointId: paused.id },
+          body: { expectedVersion: paused.version, status: 'active' },
+        }
+      )
+      expect(resumed.status).toBe(409)
+      expect((await problemOf(resumed)).code).toBe('WEBHOOK_ENDPOINT_LIMIT')
+    } finally {
+      // Room again for the tests after this one
+      await t.db
+        .update(webhookEndpoints)
+        .set({ status: 'paused' })
+        .where(
+          inArray(
+            webhookEndpoints.id,
+            filler.map((row) => row.id)
+          )
+        )
+    }
   })
 
   it("hides a delivery about the viewer's own transfer", async () => {

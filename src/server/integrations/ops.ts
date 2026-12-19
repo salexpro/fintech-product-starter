@@ -15,6 +15,7 @@ import {
 } from '~domain/integrations/api-keys'
 import {
   apiKeyGate,
+  endpointLimitMessage,
   INTEGRATION_ERROR_CODES,
   webhookDeliveryGate,
   webhookEndpointGate,
@@ -477,11 +478,13 @@ async function endpointViews(
   input: { viewer: OpsViewer; auth: AuthAdapter; now: Date }
 ) {
   const facts = await endpointFacts(db, rows, input)
+  const activeEndpoints = await activeEndpointCount(db)
   return Promise.all(
     facts.map(async (endpoint) => ({
       ...endpoint,
       actions: webhookEndpointGate({
         status: endpoint.status,
+        activeEndpoints,
         permissions: input.viewer.permissions,
         journey: await journeyCheckOf(db, input.viewer.journey, {
           type: 'webhook_endpoint',
@@ -557,23 +560,33 @@ export async function getWebhookEndpoint(
   }
 }
 
-/**
- * Waits for any other change to which endpoints are active, then
- * refuses one more when as many are active as can be.
- */
-async function assertRoomForActive(tx: Tx) {
-  await tx.execute(
-    sql`SELECT pg_advisory_xact_lock(hashtextextended('webhook_endpoints:active', 0))`
-  )
-  const [{ active }] = await tx
+/** How many endpoints are active now. */
+async function activeEndpointCount(db: Executor): Promise<number> {
+  const [{ active }] = await db
     .select({ active: count() })
     .from(webhookEndpoints)
     .where(eq(webhookEndpoints.status, 'active'))
-  if (active >= MAX_ACTIVE_WEBHOOK_ENDPOINTS) {
+  return active
+}
+
+/**
+ * Waits for any other change to which endpoints are active, then counts
+ * them. The lock is held to the commit, so the count stays true for it.
+ */
+async function lockedActiveCount(tx: Tx): Promise<number> {
+  await tx.execute(
+    sql`SELECT pg_advisory_xact_lock(hashtextextended('webhook_endpoints:active', 0))`
+  )
+  return activeEndpointCount(tx)
+}
+
+/** Refuses one more active endpoint when as many are active as can be. */
+async function assertRoomForActive(tx: Tx) {
+  if ((await lockedActiveCount(tx)) >= MAX_ACTIVE_WEBHOOK_ENDPOINTS) {
     throw new ApiProblem({
       status: 409,
       code: INTEGRATION_ERROR_CODES.endpoint_limit,
-      detail: `${MAX_ACTIVE_WEBHOOK_ENDPOINTS} endpoints are active, the most there can be. Pause one first.`,
+      detail: endpointLimitMessage,
     })
   }
 }
@@ -657,6 +670,12 @@ async function endpointAnswer(
 ) {
   const answer = webhookEndpointGate({
     status: row.status,
+    // A resume counts under the lock, so two cannot both take the last
+    // place
+    activeEndpoints:
+      action === 'resume'
+        ? await lockedActiveCount(tx)
+        : await activeEndpointCount(tx),
     permissions: viewer.permissions,
     journey: await journeyCheckOf(tx, viewer.journey, {
       type: 'webhook_endpoint',
@@ -730,7 +749,6 @@ export async function setWebhookEndpointStatus(
   const viewer = await freshViewer(tx, input.viewer)
   const resume = input.status === 'active'
   await endpointAnswer(tx, row, viewer, resume ? 'resume' : 'pause')
-  if (resume) await assertRoomForActive(tx)
 
   const [updated] = await tx
     .update(webhookEndpoints)

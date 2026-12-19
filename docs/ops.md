@@ -785,12 +785,12 @@ them they have no access, and its routes answer 403.
 The gates (`src/domain/integrations/gate.ts`) give the reason for each
 disabled action: a key that is revoked or expired, an endpoint that is
 paused or active already, a delivery that is waiting already, or one
-whose endpoint is paused. At most ten endpoints are active at once,
-and an eleventh, made or resumed, is refused with
-`WEBHOOK_ENDPOINT_LIMIT`. Every write locks its row, compares the
-version the person looked at, and writes an audit row with the key's
-prefix or the endpoint's host, never a secret or a whole URL: a URL's
-path or query can hold a token.
+whose endpoint is paused. At most ten endpoints are active at once.
+While ten are, Resume is disabled and says so, and the server refuses
+a resume or a new endpoint with `WEBHOOK_ENDPOINT_LIMIT`. Every write
+locks its row, compares the version the person looked at, and writes
+an audit row with the key's prefix or the endpoint's host, never a
+secret or a whole URL: a URL's path or query can hold a token.
 
 A delivery about a person's own transfer is one of their own records,
 so a member of staff who is also a customer does not see it.

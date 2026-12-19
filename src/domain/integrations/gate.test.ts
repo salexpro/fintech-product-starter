@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest'
 
 import { permissionsFor } from '../authz/permissions'
 import { apiKeyGate, webhookDeliveryGate, webhookEndpointGate } from './gate'
+import { MAX_ACTIVE_WEBHOOK_ENDPOINTS } from './webhooks'
 
 const admin = permissionsFor(['ops_admin'])
 const auditor = permissionsFor(['auditor'])
@@ -42,11 +43,21 @@ describe('apiKeyGate', () => {
 })
 
 describe('webhookEndpointGate', () => {
+  const room = { activeEndpoints: 1 }
+
   it('pauses an active endpoint and resumes a paused one', () => {
-    const active = webhookEndpointGate({ status: 'active', permissions: admin })
+    const active = webhookEndpointGate({
+      ...room,
+      status: 'active',
+      permissions: admin,
+    })
     expect(active.pause).toEqual({ allowed: true })
     expect(active.resume).toMatchObject({ reason: 'WEBHOOK_ENDPOINT_ACTIVE' })
-    const paused = webhookEndpointGate({ status: 'paused', permissions: admin })
+    const paused = webhookEndpointGate({
+      ...room,
+      status: 'paused',
+      permissions: admin,
+    })
     expect(paused.resume).toEqual({ allowed: true })
     expect(paused.pause).toMatchObject({ reason: 'WEBHOOK_ENDPOINT_PAUSED' })
     // A leaked secret has to be replaceable whether or not it is in use
@@ -55,9 +66,35 @@ describe('webhookEndpointGate', () => {
   })
 
   it('lets an auditor look and change nothing', () => {
-    const gate = webhookEndpointGate({ status: 'active', permissions: auditor })
+    const gate = webhookEndpointGate({
+      ...room,
+      status: 'active',
+      permissions: auditor,
+    })
     expect(gate.pause.allowed).toBe(false)
     expect(gate.rotateSecret.allowed).toBe(false)
+  })
+
+  it('resumes none while as many are active as can be, and says so', () => {
+    const full = webhookEndpointGate({
+      activeEndpoints: MAX_ACTIVE_WEBHOOK_ENDPOINTS,
+      status: 'paused',
+      permissions: admin,
+    })
+    expect(full.resume).toEqual({
+      allowed: false,
+      reason: 'WEBHOOK_ENDPOINT_LIMIT',
+      message: `${MAX_ACTIVE_WEBHOOK_ENDPOINTS} endpoints are active, the most there can be. Pause one first.`,
+    })
+    // The rest is not held up by it
+    expect(full.rotateSecret).toEqual({ allowed: true })
+    expect(
+      webhookEndpointGate({
+        activeEndpoints: MAX_ACTIVE_WEBHOOK_ENDPOINTS - 1,
+        status: 'paused',
+        permissions: admin,
+      }).resume
+    ).toEqual({ allowed: true })
   })
 })
 

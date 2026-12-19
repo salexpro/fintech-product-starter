@@ -3458,13 +3458,14 @@ export interface components {
           /** @constant */
           allowed: false
           /**
-           * @description Why not, as a stable code: API_KEY_NOT_ACTIVE, WEBHOOK_ENDPOINT_ACTIVE, WEBHOOK_ENDPOINT_PAUSED, WEBHOOK_DELIVERY_WAITING, INTEGRATIONS_MANAGE_NOT_PERMITTED or DEMO_OTHER_TOUR.
+           * @description Why not, as a stable code: API_KEY_NOT_ACTIVE, WEBHOOK_ENDPOINT_ACTIVE, WEBHOOK_ENDPOINT_PAUSED, WEBHOOK_ENDPOINT_LIMIT, WEBHOOK_DELIVERY_WAITING, INTEGRATIONS_MANAGE_NOT_PERMITTED or DEMO_OTHER_TOUR.
            * @enum {string}
            */
           reason:
             | 'API_KEY_NOT_ACTIVE'
             | 'WEBHOOK_ENDPOINT_ACTIVE'
             | 'WEBHOOK_ENDPOINT_PAUSED'
+            | 'WEBHOOK_ENDPOINT_LIMIT'
             | 'WEBHOOK_DELIVERY_WAITING'
             | 'INTEGRATIONS_MANAGE_NOT_PERMITTED'
             | 'DEMO_OTHER_TOUR'
@@ -3511,13 +3512,14 @@ export interface components {
           /** @constant */
           allowed: false
           /**
-           * @description Why not, as a stable code: API_KEY_NOT_ACTIVE, WEBHOOK_ENDPOINT_ACTIVE, WEBHOOK_ENDPOINT_PAUSED, WEBHOOK_DELIVERY_WAITING, INTEGRATIONS_MANAGE_NOT_PERMITTED or DEMO_OTHER_TOUR.
+           * @description Why not, as a stable code: API_KEY_NOT_ACTIVE, WEBHOOK_ENDPOINT_ACTIVE, WEBHOOK_ENDPOINT_PAUSED, WEBHOOK_ENDPOINT_LIMIT, WEBHOOK_DELIVERY_WAITING, INTEGRATIONS_MANAGE_NOT_PERMITTED or DEMO_OTHER_TOUR.
            * @enum {string}
            */
           reason:
             | 'API_KEY_NOT_ACTIVE'
             | 'WEBHOOK_ENDPOINT_ACTIVE'
             | 'WEBHOOK_ENDPOINT_PAUSED'
+            | 'WEBHOOK_ENDPOINT_LIMIT'
             | 'WEBHOOK_DELIVERY_WAITING'
             | 'INTEGRATIONS_MANAGE_NOT_PERMITTED'
             | 'DEMO_OTHER_TOUR'
@@ -3677,13 +3679,14 @@ export interface components {
           /** @constant */
           allowed: false
           /**
-           * @description Why not, as a stable code: API_KEY_NOT_ACTIVE, WEBHOOK_ENDPOINT_ACTIVE, WEBHOOK_ENDPOINT_PAUSED, WEBHOOK_DELIVERY_WAITING, INTEGRATIONS_MANAGE_NOT_PERMITTED or DEMO_OTHER_TOUR.
+           * @description Why not, as a stable code: API_KEY_NOT_ACTIVE, WEBHOOK_ENDPOINT_ACTIVE, WEBHOOK_ENDPOINT_PAUSED, WEBHOOK_ENDPOINT_LIMIT, WEBHOOK_DELIVERY_WAITING, INTEGRATIONS_MANAGE_NOT_PERMITTED or DEMO_OTHER_TOUR.
            * @enum {string}
            */
           reason:
             | 'API_KEY_NOT_ACTIVE'
             | 'WEBHOOK_ENDPOINT_ACTIVE'
             | 'WEBHOOK_ENDPOINT_PAUSED'
+            | 'WEBHOOK_ENDPOINT_LIMIT'
             | 'WEBHOOK_DELIVERY_WAITING'
             | 'INTEGRATIONS_MANAGE_NOT_PERMITTED'
             | 'DEMO_OTHER_TOUR'
