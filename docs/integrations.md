@@ -258,7 +258,10 @@ encrypted with a key derived from `AUTH_SECRET`
 secret itself. Replacing `AUTH_SECRET` leaves them unreadable: each try
 then fails with "The signing secret could not be read" and sends
 nothing, until the endpoint's secret is rotated
-([rotating a secret](runbooks/secret-rotation.md#auth_secret)).
+([rotating a secret](runbooks/secret-rotation.md#auth_secret)). That
+rotation keeps no overlap, whichever was chosen: the old secret no
+longer opens, so it cannot sign, and each webhook carries the new
+secret's signature only.
 
 ## When an endpoint fails
 

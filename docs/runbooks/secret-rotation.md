@@ -39,9 +39,11 @@ key that **encrypts the signing secret of every webhook endpoint**
   sign-in or for step-up.
 - **Webhooks stop going out** if the old secret is simply replaced.
   Each try fails with "The signing secret could not be read" and sends
-  nothing. An admin gives each endpoint a new secret, with no overlap,
-  in `/ops/integrations`, and hands it to the receiver. Deliveries that
-  failed meanwhile can be sent again
+  nothing. An admin gives each endpoint a new secret in
+  `/ops/integrations`, and hands it to the receiver. The old secret no
+  longer opens, so the rotation keeps no overlap whichever is chosen,
+  and the next webhook is signed with the new secret alone. Deliveries
+  that failed meanwhile can be sent again
   ([the runbook](stuck-background-work.md#5-a-webhook-endpoint-that-keeps-failing)).
   The app reads `AUTH_SECRET` itself for this key, so a rotation with
   versions (below), which keeps `AUTH_SECRET`, leaves webhooks working.

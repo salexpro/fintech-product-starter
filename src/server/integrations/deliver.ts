@@ -21,7 +21,7 @@ import { receiveInSink } from '~server/demo/webhook-sink'
 import { getRouteRuntime } from '~server/http/runtime'
 import type { OutboxEvent } from '~server/outbox/handlers'
 
-import { openSecret, SecretBoxError } from './secret-box'
+import { openSecret, openSecretOrNull, SecretBoxError } from './secret-box'
 import { sendWebhook, type SendResult } from './send'
 import { signWebhook } from './signature'
 
@@ -35,7 +35,8 @@ import { signWebhook } from './signature'
  *    keeps waiting, and the sweeper queues it once the endpoint is
  *    active again.
  * 3. Build the body from the event, sign it with the endpoint's secret,
- *    and with the one before it while a rotation's overlap lasts.
+ *    and with the one before it while a rotation's overlap lasts and
+ *    that one still opens.
  * 4. Send it (send.ts). In demo mode it goes to the sink inside the
  *    app instead, whatever the endpoint's URL says.
  * 5. Record the try, and either end the delivery or set when the next
@@ -59,7 +60,12 @@ function payloadOf(payload: Record<string, unknown>) {
 
 type Endpoint = typeof webhookEndpoints.$inferSelect
 
-/** The secrets to sign with now: the endpoint's, and the old one in its overlap. */
+/**
+ * The secrets to sign with now: the endpoint's, and the old one in its
+ * overlap. Throws SecretBoxError when the endpoint's own does not open.
+ * An old one that does not open, sealed before AUTH_SECRET was
+ * replaced, is left out, so the webhook goes out with the new one.
+ */
 export function signingSecretsOf(endpoint: Endpoint, now: Date): string[] {
   const secrets = [openSecret(endpoint.secretBox, endpoint.id)]
   if (
@@ -67,7 +73,8 @@ export function signingSecretsOf(endpoint: Endpoint, now: Date): string[] {
     endpoint.previousSecretUntil &&
     endpoint.previousSecretUntil.getTime() > now.getTime()
   ) {
-    secrets.push(openSecret(endpoint.previousSecretBox, endpoint.id))
+    const previous = openSecretOrNull(endpoint.previousSecretBox, endpoint.id)
+    if (previous !== null) secrets.push(previous)
   }
   return secrets
 }

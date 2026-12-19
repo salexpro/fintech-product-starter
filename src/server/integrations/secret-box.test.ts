@@ -1,6 +1,11 @@
 import { describe, expect, it } from 'vitest'
 
-import { openSecret, sealSecret, SecretBoxError } from './secret-box'
+import {
+  openSecret,
+  openSecretOrNull,
+  sealSecret,
+  SecretBoxError,
+} from './secret-box'
 
 describe('the secret box', () => {
   it('opens what it sealed, for the same record', () => {
@@ -23,6 +28,14 @@ describe('the secret box', () => {
     expect(() => openSecret(box, 'e', 'second deployment secret')).toThrow(
       SecretBoxError
     )
+  })
+
+  it('answers null instead of throwing, when asked to', () => {
+    const box = sealSecret('a signing secret', 'e', 'first deployment secret')
+    expect(openSecretOrNull(box, 'e', 'first deployment secret')).toBe(
+      'a signing secret'
+    )
+    expect(openSecretOrNull(box, 'e', 'second deployment secret')).toBeNull()
   })
 
   it.each(['', 'v1', 'v1.a.b.c', 'v2.a.b.c'])('does not open %j', (box) => {

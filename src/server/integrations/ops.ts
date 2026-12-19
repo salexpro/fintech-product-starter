@@ -67,7 +67,7 @@ import { append } from '~server/outbox/append'
 import { namesOf } from '~server/outbox/ops-shared'
 
 import { hashApiKeySecret, newApiKey } from './api-keys'
-import { sealSecret } from './secret-box'
+import { openSecretOrNull, sealSecret } from './secret-box'
 import { newWebhookSecret } from './signature'
 
 /**
@@ -669,7 +669,7 @@ async function endpointAnswer(
 /**
  * Gives an endpoint a new signing secret. During the overlap every
  * webhook is signed with both, so the receiver can move to the new one
- * when it is ready.
+ * when it is ready. An old secret that no longer opens gets no overlap.
  */
 export async function rotateWebhookSecret(
   tx: Tx,
@@ -685,7 +685,10 @@ export async function rotateWebhookSecret(
   await endpointAnswer(tx, row, viewer, 'rotateSecret')
 
   const secret = newWebhookSecret()
-  const until = overlapEnd(input.overlap, input.now)
+  // An old secret that no longer opens, after AUTH_SECRET was replaced,
+  // could sign nothing, so there is no overlap to keep it for
+  const oldOpens = openSecretOrNull(row.secretBox, row.id) !== null
+  const until = oldOpens ? overlapEnd(input.overlap, input.now) : null
   const [updated] = await tx
     .update(webhookEndpoints)
     .set({

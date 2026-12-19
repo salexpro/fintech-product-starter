@@ -110,6 +110,9 @@ that matter for money:
 - **A new `AUTH_SECRET` leaves the signing secrets unreadable.** Tries
   then fail without sending, until each endpoint gets a new secret
   ([rotating a secret](../runbooks/secret-rotation.md#auth_secret)).
+  That rotation keeps no overlap, whichever was chosen, since the old
+  secret no longer opens. An old secret that does not open is never
+  signed with: the webhook goes out with the new one alone.
 - **An endpoint that always fails is not paused by the app.** Each of
   its deliveries is tried eight times, and the runbook says what a
   person does ([runbook](../runbooks/stuck-background-work.md#5-a-webhook-endpoint-that-keeps-failing)).

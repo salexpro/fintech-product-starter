@@ -21,7 +21,9 @@ import {
 } from '~server/db/schema'
 import type { RouteContext } from '~server/http/define-route'
 import { setRouteRuntime } from '~server/http/runtime'
+import { sealSecret } from '~server/integrations/secret-box'
 import type { SendResult, WebhookMessage } from '~server/integrations/send'
+import { verifyWebhook } from '~server/integrations/signature'
 import { createDeposit } from '~server/transfers/create'
 import { failTransfer, lockTransfer } from '~server/transfers/moves'
 import { runBackgroundWork } from '~server/work'
@@ -43,6 +45,7 @@ import { POST as createApiKey } from '../ops/v1/api-keys/route'
 import { POST as sendWebhookAgain } from '../ops/v1/webhook-deliveries/[deliveryId]/send-again/route'
 import { GET as getWebhookDelivery } from '../ops/v1/webhook-deliveries/[deliveryId]/route'
 import { GET as listWebhookDeliveries } from '../ops/v1/webhooks/[endpointId]/deliveries/route'
+import { POST as rotateWebhookSecret } from '../ops/v1/webhooks/[endpointId]/rotate-secret/route'
 import { POST as createWebhookEndpoint } from '../ops/v1/webhooks/route'
 import { GET as listPartnerEvents } from './v1/events/route'
 import { GET as getPartnerTransfer } from './v1/transfers/[transferId]/route'
@@ -637,6 +640,65 @@ describe('a webhook endpoint', () => {
       }
     )
     expect((await problemOf(stale)).code).toBe('STALE_RECORD')
+  })
+
+  it('takes a new secret after AUTH_SECRET changed, with no overlap for the old', async () => {
+    const url = 'https://hooks.example.org/after-a-new-auth-secret'
+    await grant(admin, 'webhook:manage')
+    const made = await call(createWebhookEndpoint, '/api/ops/v1/webhooks', {
+      cookie: admin.cookie,
+      body: { url, eventTypes: ['transfer.failed'] },
+    })
+    const { endpoint } = (await made.json()) as { endpoint: { id: string } }
+    // Sealed before AUTH_SECRET was replaced: it no longer opens
+    const [replaced] = await t.db
+      .update(webhookEndpoints)
+      .set({
+        secretBox: sealSecret('whsec_old', endpoint.id, 'an earlier root'),
+      })
+      .where(eq(webhookEndpoints.id, endpoint.id))
+      .returning()
+
+    await grant(admin, 'webhook:manage')
+    const rotated = await call(
+      rotateWebhookSecret,
+      `/api/ops/v1/webhooks/${endpoint.id}/rotate-secret`,
+      {
+        cookie: admin.cookie,
+        params: { endpointId: endpoint.id },
+        body: { expectedVersion: replaced.version, overlap: '24h' },
+      }
+    )
+    expect(rotated.status).toBe(200)
+    const { endpoint: after, secret } = (await rotated.json()) as {
+      endpoint: { previousSecretUntil: string | null }
+      secret: string
+    }
+    expect(after.previousSecretUntil).toBeNull()
+    const [row] = await t.db
+      .select()
+      .from(webhookEndpoints)
+      .where(eq(webhookEndpoints.id, endpoint.id))
+    expect(row).toMatchObject({
+      previousSecretBox: null,
+      previousSecretUntil: null,
+    })
+
+    calls.length = 0
+    answer = { outcome: 'delivered', statusCode: 200, durationMs: 4 }
+    await failedDeposit()
+    await work()
+    const sent = calls.filter((message) => message.url === url)
+    expect(sent).toHaveLength(1)
+    expect(sent[0].headers['webhook-signature'].split(' ')).toHaveLength(1)
+    expect(
+      verifyWebhook({
+        secret,
+        headers: sent[0].headers,
+        body: sent[0].body,
+        now: clock,
+      })
+    ).toBe(true)
   })
 
   it("hides a delivery about the viewer's own transfer", async () => {

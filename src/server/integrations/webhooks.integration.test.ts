@@ -350,6 +350,41 @@ describe('a rotation', () => {
       })
     ).toBe(false)
   })
+
+  it('signs with the new secret alone when the old one no longer opens', async () => {
+    // The old secret was sealed before AUTH_SECRET was replaced
+    const endpoint = await addEndpoint()
+    await t.db
+      .update(webhookEndpoints)
+      .set({
+        previousSecretBox: sealSecret(
+          newWebhookSecret(),
+          endpoint.id,
+          'an earlier root secret'
+        ),
+        previousSecretUntil: new Date(clock.getTime() + 60_000),
+      })
+      .where(eq(webhookEndpoints.id, endpoint.id))
+    await failedDeposit()
+    await work()
+
+    expect(calls).toHaveLength(1)
+    const [call] = calls
+    expect(call.headers['webhook-signature'].split(' ')).toHaveLength(1)
+    expect(
+      verifyWebhook({
+        secret: endpoint.secret,
+        headers: call.headers,
+        body: call.body,
+        now: clock,
+      })
+    ).toBe(true)
+    const [delivery] = await deliveriesOf(endpoint.id)
+    expect(delivery.state).toBe('delivered')
+    expect(await attemptsOf(delivery.id)).toEqual([
+      expect.objectContaining({ outcome: 'delivered', twoSignatures: false }),
+    ])
+  })
 })
 
 describe('in demo mode', () => {

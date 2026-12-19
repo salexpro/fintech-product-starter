@@ -21,7 +21,9 @@ import { authSecret } from '~server/env'
  *
  * A new AUTH_SECRET leaves every box closed. Deliveries then fail with
  * `secret_unreadable` until the endpoint's secret is rotated
- * (docs/runbooks/secret-rotation.md).
+ * (docs/runbooks/secret-rotation.md). An old secret kept for a
+ * rotation's overlap that does not open is left out: the webhook is
+ * signed with the new one alone.
  */
 const KEY_LABEL = 'acme webhook signing secrets'
 const VERSION = 'v1'
@@ -81,5 +83,19 @@ export function openSecret(
     )
   } catch {
     throw new SecretBoxError('The sealed secret does not open with this key')
+  }
+}
+
+/** Opens a box made for this record, or answers null when it does not open. */
+export function openSecretOrNull(
+  box: string,
+  recordId: string,
+  root: string = authSecret()
+): string | null {
+  try {
+    return openSecret(box, recordId, root)
+  } catch (error) {
+    if (error instanceof SecretBoxError) return null
+    throw error
   }
 }
