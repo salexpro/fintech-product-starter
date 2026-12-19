@@ -257,6 +257,7 @@ export default function HomePage() {
   // The public demo leads with a way in. Prerendered, so the setting is
   // read at build time, as for the banner.
   const demo = demoMode()
+  const { author } = siteConfig
   return (
     <>
       <section className="mx-auto grid max-w-6xl items-center gap-12 px-4 py-16 sm:px-6 sm:py-24 lg:grid-cols-[1.2fr_1fr]">
@@ -345,7 +346,7 @@ export default function HomePage() {
       <section
         id="next"
         aria-labelledby="next-title"
-        className="mx-auto flex max-w-6xl scroll-mt-20 flex-col gap-8 px-4 pt-16 pb-24 sm:px-6"
+        className={`mx-auto flex max-w-6xl scroll-mt-20 flex-col gap-8 px-4 pt-16 sm:px-6 ${demo ? 'pb-16' : 'pb-24'}`}
       >
         <div className="flex max-w-2xl flex-col gap-3">
           <Typography id="next-title" variant="h2" as="h2">
@@ -357,6 +358,30 @@ export default function HomePage() {
         </div>
         <FeatureGrid items={next} comingSoon labelledBy="next-title" />
       </section>
+
+      {/* On the public demo only: a clone has an author of its own */}
+      {demo && (
+        <section className="mx-auto max-w-6xl px-4 pt-8 pb-24 sm:px-6">
+          <Card
+            variant="muted"
+            className="items-start gap-4 sm:flex-row sm:items-center sm:justify-between"
+          >
+            <div className="flex max-w-2xl flex-col gap-1">
+              <Typography variant="h3" as="h2">
+                Built by {author.name}
+              </Typography>
+              <Typography tone="muted">{author.about}</Typography>
+            </div>
+            <Button asChild variant="primary">
+              {/* In this tab and with the referrer, so the author's site sees who came from here */}
+              <a href={author.url}>
+                {author.url.replace('https://', '')}
+                <ArrowUpRight aria-hidden />
+              </a>
+            </Button>
+          </Card>
+        </section>
+      )}
     </>
   )
 }
