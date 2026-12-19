@@ -47,7 +47,9 @@ describe('the film on the landing page', () => {
     expect(video.loop).toBe(true)
     expect(video.controls).toBe(true)
     expect(video).toHaveAttribute('playsinline')
+    // In words for a screen reader, and not shown: the film has captions
     expect(video).toHaveAccessibleDescription(HERO_FILM_CAPTION)
+    expect(screen.getByText(HERO_FILM_CAPTION)).toHaveClass('sr-only')
   })
 
   it('names files that are in public', () => {

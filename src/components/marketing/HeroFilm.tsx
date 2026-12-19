@@ -8,7 +8,10 @@ export const HERO_FILM = {
   poster: '/film/held-withdrawal.jpg',
 } as const
 
-/** What the film shows, for those who cannot or do not watch it. */
+/**
+ * What the film shows, for a screen reader. The film carries its own
+ * captions, so the page does not show these words.
+ */
 export const HERO_FILM_CAPTION =
   'A 30 second film of the demo, without sound. Screening holds a withdrawal, a reviewer releases it, and the record shows every step down to the ledger postings.'
 
@@ -19,7 +22,8 @@ export const HERO_FILM_CAPTION =
  * It plays by itself only while it is on screen, and never for someone
  * who asked their device for less motion: they get the still and the
  * controls. The controls are always there, so anyone can stop it, and
- * a film a person stopped stays stopped.
+ * a film a person stopped stays stopped. A screen reader gets what it
+ * shows in words.
  */
 export function HeroFilm() {
   const video = useRef<HTMLVideoElement>(null)
@@ -70,7 +74,7 @@ export function HeroFilm() {
   }, [])
 
   return (
-    <figure className="flex w-full max-w-[30rem] flex-col gap-3">
+    <figure className="w-full max-w-[30rem]">
       <video
         ref={video}
         className="aspect-square w-full rounded-card border border-border bg-surface"
@@ -86,10 +90,7 @@ export function HeroFilm() {
         aria-label="The demo at work"
         aria-describedby="hero-film-caption"
       />
-      <figcaption
-        id="hero-film-caption"
-        className="text-body-sm text-fg-subtle"
-      >
+      <figcaption id="hero-film-caption" className="sr-only">
         {HERO_FILM_CAPTION}
       </figcaption>
     </figure>
