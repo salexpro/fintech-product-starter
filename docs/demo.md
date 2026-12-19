@@ -506,8 +506,9 @@ included: the later one then gives up and says another reset is
 running), 45 seconds for one statement, 30 seconds of silence from the
 client, as from a function that was frozen, and 50 seconds in all where
 Postgres has `transaction_timeout`. A reset takes under a second next
-to its database, whatever the database held, and makes about 2,400
-round trips to it: a few seconds behind a pooler in the same region.
+to its database, whatever the database held, and makes under 3,000
+round trips to it, which a test holds it to: a few seconds behind a
+pooler in the same region.
 
 `POST /api/cron/demo-reset` (`runCronDemoReset`) runs it, called like
 the other cron routes with `CRON_SECRET`, and `GET` does the same for

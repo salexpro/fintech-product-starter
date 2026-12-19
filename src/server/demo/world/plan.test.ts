@@ -54,8 +54,8 @@ describe('worldTimeline', () => {
     (settle) => {
       const step = worldStepMs(settle)
       const { longAgo, dayAgo, recent } = worldTimeline(now, step)
-      // The last of the three rounds after the start ends before now
-      expect(recent.getTime() + 3 * step).toBeLessThan(now.getTime())
+      // The last of the five rounds after the start ends before now
+      expect(recent.getTime() + 5 * step).toBeLessThan(now.getTime())
       expect(longAgo < dayAgo && dayAgo < recent).toBe(true)
       // The stuck order is placed a round after stretch A starts, and
       // is past its polling age at every round of stretch C

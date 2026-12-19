@@ -1,13 +1,18 @@
 import 'server-only'
 
 import { CONVERSION_POLLING_MAX_AGE_MS } from '~domain/conversions/conversion'
+import { DEMO_WEBHOOK_URL } from '~domain/demo/limits'
 import { personaByKey } from '~domain/demo/personas'
+import { WEBHOOK_EVENT_TYPES } from '~domain/integrations/webhooks'
 import { ORDER_POLLING_MAX_AGE_MS } from '~domain/orders/limits'
 import { TRANSFER_EVENTS } from '~domain/transfers/events'
 import { TRANSFER_AGGREGATE } from '~domain/transfers/transfer'
 import { writeAudit } from '~server/audit/write'
 import type { Customer } from '~server/customers/customers'
 import type { Tx } from '~server/db/client'
+import { webhookEndpoints } from '~server/db/schema'
+import { sealSecret } from '~server/integrations/secret-box'
+import { newWebhookSecret } from '~server/integrations/signature'
 import { applicationById } from '~server/onboarding/applications'
 import { submitApplication } from '~server/onboarding/customer'
 import { queueCheckNow } from '~server/onboarding/sweeper'
@@ -93,7 +98,7 @@ export interface WorldTimeline {
 }
 
 /** Rounds of stretch C after its start. */
-const RECENT_ROUNDS = 3
+const RECENT_ROUNDS = 5
 
 const HOUR = 60 * 60 * 1000
 
@@ -161,6 +166,8 @@ export function buildDemoWorld(
     await dayAgo(world, people)
 
     world.clock.moveTo(timeline.recent)
+    // Told about everything from here on
+    await openSink(world)
     await recent(world, people, kofiWallet)
 
     if (world.clock.now.getTime() > input.now.getTime()) {
@@ -298,6 +305,31 @@ async function recent(world: World, people: People, kofiWallet: string) {
 
   // Round 3. Nothing new: the last answers come in.
   await nextRound(world)
+
+  // Two rounds on, at once. The sink answered the first try of each
+  // returned deposit with a 503, and the second try, a minute or so
+  // later, gets through. One run of background work for both rounds
+  // keeps the reset's round trips down.
+  world.clock.advance(2 * world.stepMs)
+  await runWork(world)
+}
+
+/**
+ * The webhook endpoint the demo starts with, as Morgan Diaz added it:
+ * every event, to the sink inside the app (src/server/demo/webhook-sink.ts).
+ * Its secret is made here and kept only in its sealed form, as the
+ * sink's copy.
+ */
+async function openSink(world: World) {
+  const id = crypto.randomUUID()
+  await world.tx.insert(webhookEndpoints).values({
+    id,
+    url: DEMO_WEBHOOK_URL,
+    eventTypes: [...WEBHOOK_EVENT_TYPES],
+    secretBox: sealSecret(newWebhookSecret(), id),
+    createdBy: personaByKey('morgan')!.id,
+    createdAt: world.clock.now,
+  })
 }
 
 /**

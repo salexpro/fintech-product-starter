@@ -12,6 +12,7 @@ import {
   kycApplications,
   orders,
   outboxEvents,
+  webhookDeliveries,
   screeningHolds,
   transfers,
 } from '~server/db/schema'
@@ -255,6 +256,21 @@ export async function checkWorld(
   ) {
     problems.push(
       `The outbox holds ${JSON.stringify(unfinished)} unfinished, not one dead transfer.created.`
+    )
+  }
+
+  // The endpoint has its deliveries, all through, and the returned
+  // deposit's took a second try (src/server/demo/webhook-sink.ts)
+  const deliveries = await db
+    .select({ state: webhookDeliveries.state, tries: webhookDeliveries.tries })
+    .from(webhookDeliveries)
+  if (
+    deliveries.length < 3 ||
+    deliveries.some((delivery) => delivery.state !== 'delivered') ||
+    !deliveries.some((delivery) => delivery.tries === 2)
+  ) {
+    problems.push(
+      `The webhook deliveries are ${JSON.stringify(deliveries)}, not all delivered with one on its second try.`
     )
   }
 
