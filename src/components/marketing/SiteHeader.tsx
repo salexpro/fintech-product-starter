@@ -23,13 +23,21 @@ export function SiteHeader() {
             size="sm"
             className="hidden sm:inline-flex"
           >
+            <a href="#built">How it is built</a>
+          </Button>
+          <Button
+            asChild
+            variant="ghost"
+            size="sm"
+            className="hidden md:inline-flex"
+          >
             <a href="#today">What works today</a>
           </Button>
           <Button
             asChild
             variant="ghost"
             size="sm"
-            className="hidden sm:inline-flex"
+            className="hidden lg:inline-flex"
           >
             <a href="#next">What comes next</a>
           </Button>
@@ -37,7 +45,7 @@ export function SiteHeader() {
             asChild
             variant="ghost"
             size="sm"
-            className="hidden md:inline-flex"
+            className="hidden lg:inline-flex"
           >
             <a href={siteConfig.storybookUrl} target="_blank" rel="noreferrer">
               Component library
