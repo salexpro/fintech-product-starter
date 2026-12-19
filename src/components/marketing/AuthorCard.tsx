@@ -7,8 +7,8 @@ import { siteConfig } from '~lib/site'
  * On the landing page of the public demo, after the part in plain
  * words and before the part for engineers: who built the starter, what
  * they do for a product, and how to reach them. The words
- * are in siteConfig, and the page shows this in demo mode only, so a
- * clone carries no author but its own.
+ * are in siteConfig, and the page shows this in demo mode only. A
+ * clone that runs a demo of its own changes them to its own author.
  */
 export function AuthorCard() {
   const { author } = siteConfig

@@ -237,7 +237,13 @@ against it.
    work. Changing later means changing every flow at once.
 2. **Rename the product.** `siteConfig` in
    [`src/lib/site.ts`](src/lib/site.ts) holds the name, the brand, the
-   addresses and the author the landing page names. The UI kit and the tokens are `@acme/ui` and
+   addresses and the author the landing page names in demo mode. Three
+   pictures show Acme under this starter's name, and no script makes
+   them, so replace them with your own: the share image
+   [`opengraph-image.png`](<src/app/(marketing)/opengraph-image.png>)
+   with its alt text next to it, the film and its still in
+   [`public/film`](public/film), and the picture at the top of this
+   README. The UI kit and the tokens are `@acme/ui` and
    `@acme/design-tokens`, and the made-up assets are in
    [`src/domain/money/assets.ts`](src/domain/money/assets.ts).
 3. **Replace a mock provider with a real one.** Write an adapter behind

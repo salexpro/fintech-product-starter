@@ -10,8 +10,9 @@ export const siteConfig = {
     'A Next.js starter for fintech products, with money movement, compliance and security worked out from the first commit.',
   repoUrl: 'https://github.com/salexpro/fintech-product-starter',
   /**
-   * Who built it. The landing page names them on the public demo only.
-   * Yours when you clone.
+   * Who built it. The landing page names them in demo mode only.
+   * Change it to yourself when you clone, or a demo of yours names
+   * the wrong person.
    */
   author: {
     name: 'Alex',

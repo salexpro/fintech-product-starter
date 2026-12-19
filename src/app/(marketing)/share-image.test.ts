@@ -10,8 +10,10 @@ import { describe, expect, it } from 'vitest'
 // folders above it. So an image file only reaches the pages in its own
 // folder, and a marketing page in a new folder needs one of its own.
 //
-// It is a picture of the product, made from screens of the demo. When
-// the screens it shows change, make it again.
+// It is a picture of the product with the starter's name drawn into
+// it, made by hand from screens of the demo: no script makes it. When
+// the screens it shows change, make it again. A clone replaces it with
+// a picture of its own, 1200 by 630 (README, "Using it as a starter").
 const file = (name: string) =>
   readFileSync(new URL(`./${name}`, import.meta.url))
 
@@ -22,7 +24,8 @@ describe('the share image', () => {
     // The PNG header stores the width and height at bytes 16 and 20
     expect(bytes.readUInt32BE(16)).toBe(1200)
     expect(bytes.readUInt32BE(20)).toBe(630)
-    // The strictest preview asks for less than 600 KB
+    // The strictest preview asks for less than 600 KB. Half of that
+    // leaves room, and keeps the page that links it light.
     expect(bytes.length).toBeLessThan(300_000)
   })
 
