@@ -54,6 +54,17 @@ describe('the landing page', () => {
     expect(site).not.toHaveAttribute('target')
   })
 
+  it('opens with the headline, and no version number above it', () => {
+    render(<HomePage />)
+    expect(
+      screen.getByRole('heading', {
+        level: 1,
+        name: 'A Next.js starter for fintech products',
+      })
+    ).toBeVisible()
+    expect(screen.queryByText(/^Version \d/)).toBeNull()
+  })
+
   it('is as it was outside demo mode: no demo, and the repository first', () => {
     const { container } = render(<HomePage />)
     expect(screen.queryByRole('link', { name: 'Try the demo' })).toBeNull()

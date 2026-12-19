@@ -196,9 +196,6 @@ export default function HomePage() {
     <>
       <section className="mx-auto grid max-w-6xl items-center gap-12 px-4 py-16 sm:px-6 sm:py-24 lg:grid-cols-[1.2fr_1fr]">
         <div className="flex flex-col items-start gap-6">
-          <Badge tone="brand">
-            Version {siteConfig.version.replace(/\.\d+$/, '')}
-          </Badge>
           <Typography variant="display" className="max-w-2xl text-balance">
             A Next.js starter for fintech products
           </Typography>
