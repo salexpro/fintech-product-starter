@@ -3563,6 +3563,7 @@ export interface components {
           | 'connection'
           | 'url_refused'
           | 'secret_unreadable'
+          | 'app_error'
         statusCode: number | null
         durationMs: number
         twoSignatures: boolean
@@ -3611,6 +3612,7 @@ export interface components {
           | 'connection'
           | 'url_refused'
           | 'secret_unreadable'
+          | 'app_error'
         statusCode: number | null
         durationMs: number
         twoSignatures: boolean
@@ -3640,6 +3642,7 @@ export interface components {
           | 'connection'
           | 'url_refused'
           | 'secret_unreadable'
+          | 'app_error'
         statusCode: number | null
         durationMs: number
         twoSignatures: boolean

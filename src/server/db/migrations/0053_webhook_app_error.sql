@@ -1,0 +1,2 @@
+ALTER TABLE "webhook_attempts" DROP CONSTRAINT "webhook_attempts_outcome_check";--> statement-breakpoint
+ALTER TABLE "webhook_attempts" ADD CONSTRAINT "webhook_attempts_outcome_check" CHECK ("webhook_attempts"."outcome" in ('delivered', 'http_status', 'redirect', 'timeout', 'name_not_found', 'address_refused', 'tls', 'connection', 'url_refused', 'secret_unreadable', 'app_error'));

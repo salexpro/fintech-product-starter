@@ -615,18 +615,28 @@ A move that the table does not allow throws and writes nothing.
 
 ## 5. A webhook endpoint that keeps failing
 
-A webhook is never dead in the outbox: each try is its own event, and
-a delivery that ran out of tries is `failed` on its endpoint, not in
-the dead list. Nothing about money waits on it. What waits is the other
-system, which hears nothing new.
+Each try of a webhook is its own outbox event, and a delivery that ran
+out of tries is `failed` on its endpoint, not in the dead list. A try
+that an error in the app stops, a bug or the database, is run again by
+the outbox, and its last attempt counts it as a failed try ("An error
+in this app stopped the try") instead of dying, so the delivery goes on
+by its own schedule. Nothing about money waits on it. What waits is
+the other system, which hears nothing new.
+
+One case still leaves a try dead in the outbox: a worker that stopped
+while it ran the event's last attempt. The event is then taken back as
+dead, and its delivery stays `waiting` behind it, which Send again
+refuses as waiting already. Requeue the event on `/ops/outbox`
+(filter by the type `integrations.deliver` and paste the delivery's id),
+and the try runs again ([a dead event](#3-a-dead-event)).
 
 1. **Look.** `/ops/integrations` lists each endpoint with how many of
    its deliveries wait and how many failed. Open the endpoint, filter
    its deliveries by Failed, and open one. Its tries say what went
    wrong, in a short reason: an error status from the endpoint, no
    answer in five seconds, a redirect, a name that does not resolve, an
-   address that is not public, a certificate, or a secret that could
-   not be read. The log of each failed try is the line
+   address that is not public, a certificate, a secret that could not
+   be read, or an error in this app. The log of each failed try is the line
    `webhook.delivery.failed`, with the delivery and endpoint ids, never
    the URL.
 2. **Tell the owner of the other system**, with the reason and the time

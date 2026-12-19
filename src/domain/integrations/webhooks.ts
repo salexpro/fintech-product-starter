@@ -140,6 +140,12 @@ export const WEBHOOK_OUTCOMES = [
   'url_refused',
   /** The signing secret could not be read. Nothing was sent. */
   'secret_unreadable',
+  /**
+   * An error in this app stopped the try on every attempt the outbox
+   * made at it, and the last one counted it as failed. It may have been
+   * sent, since the error can come after the call.
+   */
+  'app_error',
 ] as const
 export type WebhookOutcome = (typeof WEBHOOK_OUTCOMES)[number]
 
@@ -156,6 +162,7 @@ export const WEBHOOK_OUTCOME_LABELS: Record<WebhookOutcome, string> = {
   url_refused: 'The URL is not one this app sends to. Nothing was sent',
   secret_unreadable:
     'The signing secret could not be read. Rotate it. Nothing was sent',
+  app_error: 'An error in this app stopped the try. It may have been sent',
 }
 
 const MINUTE_MS = 60_000

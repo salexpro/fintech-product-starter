@@ -43,6 +43,11 @@ import { signWebhook } from './signature'
  *    one is due. After the last try it is `failed`, and waits for a
  *    person to send it again.
  *
+ * Anything else that throws, a bug or the database, fails the outbox's
+ * attempt, and the outbox runs it again. Its last attempt records a
+ * failed try with the outcome `app_error` instead of throwing, so the
+ * event ends done, and the delivery goes on by its own schedule.
+ *
  * The call happens before the transaction commits. If the worker stops
  * in between, the outbox runs the event again and the endpoint may get
  * the same webhook twice: the same `webhook-id`, which is what a
@@ -79,16 +84,58 @@ export function signingSecretsOf(endpoint: Endpoint, now: Date): string[] {
   return secrets
 }
 
-export async function deliver(tx: Tx, event: OutboxEvent): Promise<void> {
+/** What a delivery handler knows of the outbox run it is in. */
+export interface DeliveryRun {
+  /**
+   * The attempts the outbox makes at the event before it marks it
+   * dead, read from the registry (registerIntegrationHandlers).
+   */
+  maxAttempts: number
+}
+
+/** The delivery an event's try is for, locked, while that try is still its turn. */
+async function lockDelivery(tx: Tx, event: OutboxEvent) {
   const { deliveryId, send } = payloadOf(event.payload)
   const [delivery] = await tx
     .select()
     .from(webhookDeliveries)
     .where(eq(webhookDeliveries.id, deliveryId))
     .for('update')
-  if (!delivery || delivery.state !== 'waiting' || delivery.sends !== send) {
-    return
+  return delivery?.state === 'waiting' && delivery.sends === send
+    ? delivery
+    : null
+}
+
+type Delivery = typeof webhookDeliveries.$inferSelect
+
+export async function deliver(
+  tx: Tx,
+  event: OutboxEvent,
+  run: DeliveryRun
+): Promise<void> {
+  try {
+    // A savepoint of its own: after a failed statement in it, this
+    // transaction can still record the try
+    await tx.transaction((inner) => tryDelivery(inner, event))
+  } catch (error) {
+    // Thrown, the outbox runs it again later. On its last attempt the
+    // try is counted as failed instead, so the delivery goes on by its
+    // own schedule and never waits behind a dead event
+    if (event.attempt < run.maxAttempts) throw error
+    const delivery = await lockDelivery(tx, event)
+    if (!delivery) return
+    await recordTry(tx, delivery, {
+      result: { outcome: 'app_error', statusCode: null, durationMs: 0 },
+      twoSignatures: false,
+      error,
+    })
   }
+}
+
+async function tryDelivery(tx: Tx, event: OutboxEvent): Promise<void> {
+  const delivery = await lockDelivery(tx, event)
+  if (!delivery) return
+  const deliveryId = delivery.id
   const [endpoint] = await tx
     .select()
     .from(webhookEndpoints)
@@ -99,8 +146,7 @@ export async function deliver(tx: Tx, event: OutboxEvent): Promise<void> {
     .from(integrationEvents)
     .where(eq(integrationEvents.id, delivery.eventId))
 
-  const runtime = getRouteRuntime()
-  const now = runtime.now()
+  const now = getRouteRuntime().now()
   const body = JSON.stringify(
     webhookBody({
       ...record,
@@ -144,15 +190,30 @@ export async function deliver(tx: Tx, event: OutboxEvent): Promise<void> {
         })
       : await sendWebhook({ url: endpoint.url, headers, body })
   }
+  await recordTry(tx, delivery, {
+    result,
+    twoSignatures: secrets.length === 2,
+  })
+}
 
-  const at = runtime.now()
+/**
+ * Records a try, and either ends the delivery or sets when the next
+ * one is due. After the last try it is `failed`, and waits for a person.
+ */
+async function recordTry(
+  tx: Tx,
+  delivery: Delivery,
+  input: { result: SendResult; twoSignatures: boolean; error?: unknown }
+): Promise<void> {
+  const { result } = input
+  const at = getRouteRuntime().now()
   const tries = delivery.tries + 1
   await tx.insert(webhookAttempts).values({
-    deliveryId,
+    deliveryId: delivery.id,
     outcome: result.outcome,
     statusCode: result.statusCode,
     durationMs: result.durationMs,
-    twoSignatures: secrets.length === 2,
+    twoSignatures: input.twoSignatures,
     at,
   })
   const wait =
@@ -173,19 +234,27 @@ export async function deliver(tx: Tx, event: OutboxEvent): Promise<void> {
       nextAttemptAt: ended ? null : new Date(at.getTime() + (wait ?? 0)),
       finishedAt: ended ? at : null,
     })
-    .where(eq(webhookDeliveries.id, deliveryId))
+    .where(eq(webhookDeliveries.id, delivery.id))
 
   if (result.outcome !== 'delivered') {
     // The endpoint by its id: a URL can hold a token in its query
     console.warn(
       JSON.stringify({
         event: 'webhook.delivery.failed',
-        deliveryId,
-        endpointId: endpoint.id,
+        deliveryId: delivery.id,
+        endpointId: delivery.endpointId,
         outcome: result.outcome,
         statusCode: result.statusCode,
         tries,
         given_up: ended,
+        // Its name only. Each earlier attempt logged the whole error as
+        // `outbox.handler.failed`
+        ...(input.error === undefined
+          ? {}
+          : {
+              error:
+                input.error instanceof Error ? input.error.name : 'unknown',
+            }),
       })
     )
   }

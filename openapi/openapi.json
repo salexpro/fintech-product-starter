@@ -17650,7 +17650,8 @@
                       "tls",
                       "connection",
                       "url_refused",
-                      "secret_unreadable"
+                      "secret_unreadable",
+                      "app_error"
                     ]
                   },
                   "statusCode": {
@@ -17813,7 +17814,8 @@
                       "tls",
                       "connection",
                       "url_refused",
-                      "secret_unreadable"
+                      "secret_unreadable",
+                      "app_error"
                     ]
                   },
                   "statusCode": {
@@ -17897,7 +17899,8 @@
                     "tls",
                     "connection",
                     "url_refused",
-                    "secret_unreadable"
+                    "secret_unreadable",
+                    "app_error"
                   ]
                 },
                 "statusCode": {

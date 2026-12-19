@@ -48,7 +48,10 @@ that matter for money:
   `webhook-id` ([integrations.md](../integrations.md#retries)). Each
   try records its outcome as a short reason, the status code and the
   time taken, never the answer's body: a URL could lead to a page a
-  person should not read through the console.
+  person should not read through the console. A try that throws, a bug
+  or the database, is run again by the outbox, and its last attempt
+  counts it as a failed try (`app_error`) instead of dying, so a
+  delivery goes on by its own schedule.
 - **Signed by the Standard Webhooks spec.** HMAC-SHA256 over the id,
   the timestamp and the body, in the `webhook-id`, `webhook-timestamp`
   and `webhook-signature` headers. The test signs the vector the spec's

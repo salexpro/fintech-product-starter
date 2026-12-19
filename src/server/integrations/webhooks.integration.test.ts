@@ -1,4 +1,4 @@
-import { asc, eq } from 'drizzle-orm'
+import { and, asc, eq, sql } from 'drizzle-orm'
 import {
   afterAll,
   beforeAll,
@@ -10,9 +10,11 @@ import {
 } from 'vitest'
 
 import {
+  DELIVERY_AGGREGATE,
   MAX_WEBHOOK_TRIES,
   WEBHOOK_RETRY_WAITS_MS,
 } from '~domain/integrations/webhooks'
+import { DEFAULT_MAX_ATTEMPTS } from '~domain/outbox/events'
 import { TRANSFER_REASONS } from '~domain/transfers/reasons'
 import { withTx } from '~server/db/client'
 import {
@@ -311,6 +313,94 @@ describe('a delivery that fails', () => {
         outcome: 'secret_unreadable',
         statusCode: null,
       }),
+    ])
+  })
+})
+
+const eventsOfDelivery = (deliveryId: string) =>
+  t.db
+    .select({ status: outboxEvents.status, attempts: outboxEvents.attempts })
+    .from(outboxEvents)
+    .where(
+      and(
+        eq(outboxEvents.aggregateType, DELIVERY_AGGREGATE),
+        eq(outboxEvents.aggregateId, deliveryId)
+      )
+    )
+
+/** Makes the next run of the delivery's try the outbox's last attempt. */
+const lastAttemptNext = (deliveryId: string) =>
+  t.db
+    .update(outboxEvents)
+    .set({ attempts: DEFAULT_MAX_ATTEMPTS - 1, nextAttemptAt: sql`now()` })
+    .where(
+      and(
+        eq(outboxEvents.aggregateType, DELIVERY_AGGREGATE),
+        eq(outboxEvents.aggregateId, deliveryId),
+        eq(outboxEvents.status, 'pending')
+      )
+    )
+
+describe('a try that an error in the app stops', () => {
+  const broken = () => {
+    throw new Error('The sender broke')
+  }
+
+  it('is retried by the outbox, then counted as a failed try, and the next goes on time', async () => {
+    const endpoint = await addEndpoint()
+    await failedDeposit()
+    answer = broken
+    await work()
+    let [delivery] = await deliveriesOf(endpoint.id)
+    expect(delivery).toMatchObject({ state: 'waiting', tries: 0 })
+    expect(await eventsOfDelivery(delivery.id)).toEqual([
+      { status: 'pending', attempts: 1 },
+    ])
+
+    // On the outbox's last attempt the try is recorded, and the event
+    // ends done instead of dead
+    await lastAttemptNext(delivery.id)
+    await work()
+    ;[delivery] = await deliveriesOf(endpoint.id)
+    expect(delivery).toMatchObject({ state: 'waiting', tries: 1 })
+    expect(delivery.nextAttemptAt!.getTime()).toBeGreaterThanOrEqual(
+      clock.getTime() + WEBHOOK_RETRY_WAITS_MS[0]
+    )
+    expect(await attemptsOf(delivery.id)).toEqual([
+      expect.objectContaining({ outcome: 'app_error', statusCode: null }),
+    ])
+    expect(await eventsOfDelivery(delivery.id)).toEqual([
+      { status: 'done', attempts: DEFAULT_MAX_ATTEMPTS },
+    ])
+
+    // The next try goes out on the delivery's own schedule
+    answer = () => ok
+    advance(WEBHOOK_RETRY_WAITS_MS[0] * 1.1 + 1_000)
+    await work()
+    ;[delivery] = await deliveriesOf(endpoint.id)
+    expect(delivery).toMatchObject({ state: 'delivered', tries: 2 })
+  })
+
+  it('ends the delivery failed when it was the last try, so it can be sent again', async () => {
+    const endpoint = await addEndpoint()
+    await failedDeposit()
+    answer = broken
+    await work()
+    const [waiting] = await deliveriesOf(endpoint.id)
+    await t.db
+      .update(webhookDeliveries)
+      .set({ tries: MAX_WEBHOOK_TRIES - 1 })
+      .where(eq(webhookDeliveries.id, waiting.id))
+    await lastAttemptNext(waiting.id)
+    await work()
+    const [delivery] = await deliveriesOf(endpoint.id)
+    expect(delivery).toMatchObject({
+      state: 'failed',
+      tries: MAX_WEBHOOK_TRIES,
+      nextAttemptAt: null,
+    })
+    expect(await eventsOfDelivery(delivery.id)).toEqual([
+      { status: 'done', attempts: DEFAULT_MAX_ATTEMPTS },
     ])
   })
 })
