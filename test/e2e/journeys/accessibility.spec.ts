@@ -124,6 +124,7 @@ const OPS_PAGES = [
   '/ops/ledger',
   '/ops/audit',
   '/ops/users',
+  '/ops/integrations',
 ]
 
 for (const { name, viewport } of WIDTHS) {
