@@ -196,9 +196,10 @@ person. **Send again** in the console starts a new round of eight with
 the same `webhook-id` and the same body. It asks for no fresh code,
 works on a delivery that was delivered too, and can be pressed again
 each time a round has ended. So a receiver must skip a `webhook-id` it
-has seen, or it may book the same transfer twice. Each try is recorded
-with its time, how long it took, the status code and a short reason,
-never what the endpoint answered.
+has seen, or it may book the same transfer twice. Each try that ends
+is recorded with its time, how long it took, the status code and a
+short reason, never what the endpoint answered. A worker that stops in
+the middle of a try leaves no record of it, and the try is made again.
 
 Some things a receiver should not count on:
 
