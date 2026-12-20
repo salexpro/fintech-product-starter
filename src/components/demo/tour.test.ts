@@ -102,7 +102,26 @@ describe('the tour on the demo page', () => {
     expect(what('/ops/integrations')).not.toMatch(/newest/)
   })
 
-  it('says how long it takes, honestly', () => {
-    expect(TOUR_TITLE).toBe('A five-minute tour')
+  it('says how long it takes, and not less than its steps and waits add up to', () => {
+    const minutes = { three: 3, four: 4, five: 5, six: 6, seven: 7, eight: 8 }
+    const named = /^A (\w+)-minute tour$/.exec(TOUR_TITLE)?.[1] as
+      keyof typeof minutes | undefined
+    expect(named && minutes[named], TOUR_TITLE).toBeDefined()
+    // Each wait the steps name, and about 25 seconds to read a step and
+    // do it, as a first visit went
+    const waits = TOUR.reduce(
+      (total, step) =>
+        total + (step.what.match(/about 20 seconds/g) ?? []).length,
+      0
+    )
+    const seconds = waits * 20 + TOUR.length * 25
+    expect(minutes[named!] * 60).toBeGreaterThanOrEqual(seconds)
+  })
+
+  it("tells the visitor's own hold from another visitor's of the same amount", () => {
+    const riley = TOUR.find((step) => step.href === '/ops/holds')!
+    // Every tour withdraws the same amount, so the amount is not enough
+    expect(riley.what).toMatch(/made a moment ago/)
+    expect(riley.what).toMatch(/cannot be released from your browser/)
   })
 })

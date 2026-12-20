@@ -94,7 +94,10 @@ export function RoleEditor({
   const busy = form.status === 'verifying' || form.status === 'submitting'
   // A staff role they do not hold yet, for someone with no second
   // factor: the console's actions that ask for a code stay closed to them
+  // While the kill switch is on nothing asks for a code, and the
+  // console's own banner says so: the warning would not be true then
   const staffWithoutCode =
+    (me.data?.stepUpEnforced ?? true) &&
     !user.twoFactorEnabled &&
     chosen.some((role) => role !== 'customer' && !user.roles.includes(role))
   const unchanged = inOrder(chosen).join() === inOrder(user.roles).join()

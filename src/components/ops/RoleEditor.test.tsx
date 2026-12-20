@@ -11,10 +11,11 @@ vi.mock('~lib/api/client', async (importOriginal) => ({
   ...(await importOriginal<typeof import('~lib/api/client')>()),
   api: { POST: post },
 }))
-// No grant is asked for: the kill switch is on in this test
+// No grant is asked for unless a test says so: the kill switch is on
+const stepUp = vi.hoisted(() => ({ enforced: false }))
 vi.mock('~components/auth/use-me', () => ({
   meQueryKey: ['me'],
-  useMe: () => ({ data: { stepUpEnforced: false } }),
+  useMe: () => ({ data: { stepUpEnforced: stepUp.enforced } }),
 }))
 
 import { RoleEditor } from './RoleEditor'
@@ -39,6 +40,7 @@ function renderEditor(roles: Role[], twoFactorEnabled = true) {
 }
 
 beforeEach(() => {
+  stepUp.enforced = false
   saved.mockReset()
   post.mockReset()
   post.mockResolvedValue({ data: { ok: true } })
@@ -109,6 +111,7 @@ describe('RoleEditor', () => {
   })
 
   it('warns before a staff role goes to someone with no second factor', async () => {
+    stepUp.enforced = true
     const user = userEvent.setup()
     renderEditor(['customer'], false)
     const warning =
@@ -125,7 +128,16 @@ describe('RoleEditor', () => {
     expect(screen.queryByText(warning)).toBeNull()
   })
 
+  it('does not warn while codes are switched off, when no action asks for one', async () => {
+    // stepUp.enforced is false: the kill switch is on
+    const user = userEvent.setup()
+    renderEditor(['customer'], false)
+    await user.click(screen.getByRole('checkbox', { name: 'Ops reviewer' }))
+    expect(screen.queryByText(/has no second factor/)).toBeNull()
+  })
+
   it('says nothing of a second factor to someone who has one, or who only becomes a customer', async () => {
+    stepUp.enforced = true
     const user = userEvent.setup()
     const { unmount } = renderEditor(['customer'])
     await user.click(screen.getByRole('checkbox', { name: 'Ops admin' }))

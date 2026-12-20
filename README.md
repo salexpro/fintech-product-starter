@@ -100,8 +100,10 @@ browser can work as staff.
    watches that address, and Jordan is told no more than that.
 7. Press **Switch person** in the banner at the top of the page, then
    **continue as Riley**. `/ops/holds` lists the hold of 25.00 ACUSD.
-   Open it and press **Release**, which asks for Riley's code, offered
-   the same way. The send goes out.
+   Yours is the one made a moment ago: another visitor's of the same
+   amount cannot be released from your browser. Open it and press
+   **Release**, which asks for Riley's code, offered the same way. The
+   send goes out.
 8. Still as Riley, find the withdrawal under **All** at `/ops/transfers`,
    the newest first. Its postings show the lock and, once the mock chain
    confirms the send about 20 seconds later, the settlement. The page

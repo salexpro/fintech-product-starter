@@ -21,7 +21,10 @@ export interface TourStep {
   href: string
 }
 
-/** How long a first visit takes, waits included. A test keeps it honest. */
+/**
+ * How long a first visit takes, waits included. A test adds up the
+ * steps and the waits they name, and fails when the title says less.
+ */
 export const TOUR_TITLE = 'A five-minute tour'
 
 export const TOUR: readonly TourStep[] = [
@@ -57,7 +60,7 @@ export const TOUR: readonly TourStep[] = [
   },
   {
     persona: 'riley',
-    what: "Continue as Riley, open the hold of 25.00 ACUSD and release it, with Riley's code, offered the same way.",
+    what: "Continue as Riley and open your hold of 25.00 ACUSD, the one made a moment ago: another visitor's cannot be released from your browser. Release it, with Riley's code, offered the same way.",
     screen: 'Holds',
     href: '/ops/holds',
   },

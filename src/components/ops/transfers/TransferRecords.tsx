@@ -178,7 +178,8 @@ export function TransferEvents({ events }: { events: OpsTransfer['events'] }) {
       />
       {events.some((event) => event.status === 'dead') && (
         <Typography variant="body-sm" tone="muted">
-          A dead event holds back the ones after it. Open it to requeue it.
+          A dead event holds back the ones after it. Its page in the outbox says
+          what went wrong, and an ops admin can requeue it there.
         </Typography>
       )}
     </div>

@@ -441,7 +441,7 @@ describe('TransferDetail: what it shows', () => {
     ).toHaveAttribute('href', '/ops/outbox/13')
     expect(
       screen.getByText(
-        'A dead event holds back the ones after it. Open it to requeue it.'
+        'A dead event holds back the ones after it. Its page in the outbox says what went wrong, and an ops admin can requeue it there.'
       )
     ).toBeVisible()
   })
