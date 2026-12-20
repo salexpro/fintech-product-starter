@@ -21,13 +21,13 @@ export const siteConfig = {
       'a product engineer in Lisbon. 15 years of taking products from idea to production, lately in fintech.',
     pitch: 'Want this built into your product?',
     about: [
-      'I am a product engineer based in Lisbon, working with teams around the globe. For 15 years I have taken products from idea to production, lately in fintech: recent projects span traditional finance and digital assets, from stock trading to stablecoins.',
+      'I am a product engineer based in Lisbon, working with teams around the globe. For 15 years I have taken products from idea to production, lately in fintech.',
       'This starter is how I begin a fintech product. I can build yours on it, bring these patterns into a product you already run, lead a small team, or review your architecture and code.',
     ],
     helps: [
       'Launching an MVP that will not need a rewrite',
       'Bringing a slow or fragile platform back under control',
-      'Owning onboarding, payments and security, with the compliance flows: identity checks, transaction screening and the Travel Rule',
+      'Owning onboarding, payments and security, with the compliance flows: identity checks and transaction screening',
     ],
     stack:
       'Mostly TypeScript: React, Vue and Nuxt, React Native, Node.js, PostgreSQL, AWS.',
