@@ -1,7 +1,7 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { render, screen, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
-import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
 import type { ApiBalance } from '~lib/api/types'
 
@@ -201,5 +201,52 @@ describe('BalancesCard', () => {
     const request = fetchMock.mock.calls[0][0] as Request
     expect(new URL(request.url).pathname).toBe('/api/v1/balances')
     expect(request.method).toBe('GET')
+  })
+
+  describe('while money is on its way', () => {
+    const answer = (balances: ApiBalance[]) =>
+      Promise.resolve(
+        new Response(JSON.stringify({ balances }), {
+          status: 200,
+          headers: { 'content-type': 'application/json' },
+        })
+      )
+    const settled: ApiBalance[] = [
+      { asset: usd, available: '1359.50', pending: '0.00', locked: '0.00' },
+    ]
+    const pending: ApiBalance[] = [
+      { asset: usd, available: '1234.50', pending: '125.00', locked: '0.00' },
+    ]
+
+    beforeEach(() => vi.useFakeTimers({ shouldAdvanceTime: true }))
+    afterEach(() => vi.useRealTimers())
+
+    it('asks again by itself, and shows the money once it has arrived', async () => {
+      fetchMock.mockImplementation(() => answer(settled))
+      renderCard(pending)
+      expect(fetchMock).not.toHaveBeenCalled()
+      // A deposit settles in the background: no reload, no press
+      await vi.advanceTimersByTimeAsync(2_100)
+      expect(fetchMock).toHaveBeenCalledTimes(1)
+      expect(await screen.findByText('$1,359.50')).toBeVisible()
+      // Nothing is on its way now, so it stops asking
+      await vi.advanceTimersByTimeAsync(120_000)
+      expect(fetchMock).toHaveBeenCalledTimes(1)
+    })
+
+    it('asks again while an amount is set aside for a request, too', async () => {
+      fetchMock.mockImplementation(() => answer(settled))
+      renderCard([
+        { asset: usd, available: '100.00', pending: '0.00', locked: '25.00' },
+      ])
+      await vi.advanceTimersByTimeAsync(2_100)
+      expect(fetchMock).toHaveBeenCalledTimes(1)
+    })
+
+    it('does not ask again when every balance is at rest', async () => {
+      renderCard(settled)
+      await vi.advanceTimersByTimeAsync(120_000)
+      expect(fetchMock).not.toHaveBeenCalled()
+    })
   })
 })

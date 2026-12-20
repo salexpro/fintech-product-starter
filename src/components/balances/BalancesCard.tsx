@@ -2,6 +2,7 @@
 
 import { useQuery } from '@tanstack/react-query'
 import { Wallet } from 'lucide-react'
+import { useRef } from 'react'
 
 import {
   AmountDisplay,
@@ -16,9 +17,10 @@ import {
 } from '@acme/ui'
 import { ASSETS, isAssetCode } from '~domain/money/assets'
 import { errorMessage } from '~lib/api/errors'
+import { pollInterval, stopOnClientError } from '~lib/api/polling'
 import type { ApiAsset, ApiBalance } from '~lib/api/types'
 
-import { balancesQueryOptions } from './balances-query'
+import { balancesQueryOptions, hasMoneyMoving } from './balances-query'
 
 const heading =
   'px-4 py-2.5 text-caption font-medium whitespace-nowrap text-fg-muted'
@@ -117,9 +119,35 @@ function BalanceRow({ balance }: { balance: ApiBalance }) {
  * What the customer holds, by asset, read from the ledger through the
  * typed client. Every number on it is one the server sent: there is no
  * total worked out in the browser and nothing shown before it is true.
+ * While money is on its way it asks the server again by itself.
  */
 export function BalancesCard() {
-  const balances = useQuery(balancesQueryOptions)
+  // Since when money has been on its way, for the pace of asking again
+  const movingSince = useRef<number | null>(null)
+  const balances = useQuery({
+    ...balancesQueryOptions,
+    // A deposit that settles or a withdrawal that leaves changes these
+    // numbers in the background. While something is on its way or set
+    // aside, the card asks again by itself, at the pace every other
+    // waiting screen uses, and stops once every balance is at rest.
+    refetchInterval: (query) => {
+      const rows = query.state.data?.balances
+      if (
+        !rows ||
+        !hasMoneyMoving(rows) ||
+        stopOnClientError(query.state.error)
+      ) {
+        movingSince.current = null
+        return false
+      }
+      movingSince.current ??= Date.now()
+      return pollInterval({
+        isFinal: false,
+        lastChangedAt: movingSince.current,
+        now: Date.now(),
+      })
+    },
+  })
   const rows = balances.data?.balances ?? []
 
   return (
