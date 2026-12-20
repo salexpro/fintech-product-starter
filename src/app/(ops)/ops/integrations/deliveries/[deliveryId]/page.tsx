@@ -23,7 +23,7 @@ export default async function Page({
   const access = await getPageAccess()
   if (access.status !== 'ready') return null
   if (!access.permissions.includes('ops:integrations:read')) {
-    return <AreaNotice kind="forbidden" />
+    return <AreaNotice kind="no_permission" />
   }
   return <WebhookDeliveryDetail deliveryId={deliveryId} />
 }

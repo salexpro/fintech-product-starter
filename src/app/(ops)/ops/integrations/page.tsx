@@ -21,7 +21,7 @@ export default async function IntegrationsPage() {
   const access = await getPageAccess()
   if (access.status !== 'ready') return null
   if (!access.permissions.includes('ops:integrations:read')) {
-    return <AreaNotice kind="forbidden" />
+    return <AreaNotice kind="no_permission" />
   }
   const canManage = access.permissions.includes('ops:integrations:manage')
   const demo = demoMode()

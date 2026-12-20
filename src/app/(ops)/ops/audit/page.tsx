@@ -15,7 +15,7 @@ export default async function AuditPage() {
   if (access.status !== 'ready') return null
   // Opening the console is one permission, reading the log is another
   if (!access.permissions.includes('ops:audit:read')) {
-    return <AreaNotice kind="forbidden" />
+    return <AreaNotice kind="no_permission" />
   }
 
   return (

@@ -15,7 +15,7 @@ export default async function UsersPage() {
   if (access.status !== 'ready') return null
   // Opening the console is one permission, reading users is another
   if (!access.permissions.includes('ops:users:read')) {
-    return <AreaNotice kind="forbidden" />
+    return <AreaNotice kind="no_permission" />
   }
   const canAssign = access.permissions.includes('ops:roles:assign')
 

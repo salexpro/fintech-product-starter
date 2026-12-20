@@ -15,6 +15,8 @@ import { expect, test } from '../support/test'
  */
 
 const NO_ACCESS = 'You do not have access to this area'
+/** What staff read on a page of the console their role does not open. */
+const NOT_FOR_ROLE = 'Your role does not open this page'
 
 /** An API call refused for the role, and not for any other reason. */
 async function expectForbidden(response: APIResponse) {
@@ -54,7 +56,11 @@ test('a reviewer cannot open the audit log', async ({ signedIn }) => {
   await expect(console.getByRole('link', { name: 'Audit log' })).toHaveCount(0)
 
   await riley.goto('/ops/audit')
-  await expect(riley.getByText(NO_ACCESS)).toBeVisible()
+  await expect(riley.getByText(NOT_FOR_ROLE)).toBeVisible()
+  // Staff stay in the console: the way on leads back to it
+  await expect(
+    riley.getByRole('link', { name: 'Back to the console' })
+  ).toHaveAttribute('href', '/ops')
   await expect(riley.getByRole('heading', { name: 'Audit log' })).toHaveCount(0)
   await expectAccessible(riley)
 

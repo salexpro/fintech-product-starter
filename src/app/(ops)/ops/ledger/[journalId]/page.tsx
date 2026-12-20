@@ -23,7 +23,7 @@ export default async function JournalPage({
   const access = await getPageAccess()
   if (access.status !== 'ready') return null
   if (!access.permissions.includes('ops:ledger:read')) {
-    return <AreaNotice kind="forbidden" />
+    return <AreaNotice kind="no_permission" />
   }
   return <JournalDetail journalId={journalId.toLowerCase()} />
 }

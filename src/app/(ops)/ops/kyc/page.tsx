@@ -15,7 +15,7 @@ export default async function IdentityReviewsPage() {
   if (access.status !== 'ready') return null
   // Opening the console is one permission, reading reviews is another
   if (!access.permissions.includes('ops:kyc:read')) {
-    return <AreaNotice kind="forbidden" />
+    return <AreaNotice kind="no_permission" />
   }
   const canDecide = access.permissions.includes('ops:kyc:decide')
 

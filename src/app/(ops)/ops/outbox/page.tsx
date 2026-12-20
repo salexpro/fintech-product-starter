@@ -18,7 +18,7 @@ export default async function OutboxPage() {
   if (access.status !== 'ready') return null
   // Opening the console is one permission, reading the outbox is another
   if (!access.permissions.includes('ops:outbox:read')) {
-    return <AreaNotice kind="forbidden" />
+    return <AreaNotice kind="no_permission" />
   }
   const canManage = access.permissions.includes('ops:outbox:manage')
 

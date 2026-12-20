@@ -131,7 +131,7 @@ test('a reviewer does not see the integrations area', async ({ signedIn }) => {
 
   await riley.goto('/ops/integrations')
   await expect(
-    riley.getByText('You do not have access to this area')
+    riley.getByText('Your role does not open this page')
   ).toBeVisible()
   await expect(
     riley.getByRole('heading', { name: 'Integrations' })

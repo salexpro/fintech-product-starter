@@ -16,7 +16,7 @@ export default async function LedgerPage() {
   if (access.status !== 'ready') return null
   // Opening the console is one permission, reading the ledger is another
   if (!access.permissions.includes('ops:ledger:read')) {
-    return <AreaNotice kind="forbidden" />
+    return <AreaNotice kind="no_permission" />
   }
 
   return (

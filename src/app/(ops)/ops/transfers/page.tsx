@@ -15,7 +15,7 @@ export default async function TransfersPage() {
   if (access.status !== 'ready') return null
   // Opening the console is one permission, reading transfers is another
   if (!access.permissions.includes('ops:transfers:read')) {
-    return <AreaNotice kind="forbidden" />
+    return <AreaNotice kind="no_permission" />
   }
   const canResolve = access.permissions.includes('ops:transfers:resolve')
 

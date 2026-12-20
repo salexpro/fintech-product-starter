@@ -15,7 +15,7 @@ export default async function HoldsPage() {
   if (access.status !== 'ready') return null
   // Opening the console is one permission, reading holds is another
   if (!access.permissions.includes('ops:holds:read')) {
-    return <AreaNotice kind="forbidden" />
+    return <AreaNotice kind="no_permission" />
   }
   const canDecide = access.permissions.includes('ops:holds:decide')
 

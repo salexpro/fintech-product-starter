@@ -17,7 +17,7 @@ export default async function OrdersPage() {
   if (access.status !== 'ready') return null
   // Opening the console is one permission, reading orders is another
   if (!access.permissions.includes('ops:orders:read')) {
-    return <AreaNotice kind="forbidden" />
+    return <AreaNotice kind="no_permission" />
   }
   const canEnd = access.permissions.includes('ops:orders:resolve')
 

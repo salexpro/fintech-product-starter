@@ -23,7 +23,7 @@ export default async function HoldPage({
   const access = await getPageAccess()
   if (access.status !== 'ready') return null
   if (!access.permissions.includes('ops:holds:read')) {
-    return <AreaNotice kind="forbidden" />
+    return <AreaNotice kind="no_permission" />
   }
   return <HoldDetail holdId={holdId} />
 }

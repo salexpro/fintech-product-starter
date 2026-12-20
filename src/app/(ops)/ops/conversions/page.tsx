@@ -17,7 +17,7 @@ export default async function ConversionsPage() {
   if (access.status !== 'ready') return null
   // Conversions are read with the orders permission: one area
   if (!access.permissions.includes('ops:orders:read')) {
-    return <AreaNotice kind="forbidden" />
+    return <AreaNotice kind="no_permission" />
   }
   const canPoll = access.permissions.includes('ops:orders:resolve')
 

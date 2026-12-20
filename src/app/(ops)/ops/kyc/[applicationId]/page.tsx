@@ -24,7 +24,7 @@ export default async function IdentityReviewPage({
   const access = await getPageAccess()
   if (access.status !== 'ready') return null
   if (!access.permissions.includes('ops:kyc:read')) {
-    return <AreaNotice kind="forbidden" />
+    return <AreaNotice kind="no_permission" />
   }
   return <KycDetail applicationId={applicationId} />
 }
