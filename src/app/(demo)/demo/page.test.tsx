@@ -155,6 +155,14 @@ describe('the demo page', () => {
     expect(screen.queryByText(/nothing you do reaches anyone/)).toBeNull()
   })
 
+  it('says of the staff that what they start with is shared, and may be decided already', async () => {
+    await renderPage()
+    expect(section('Staff')).toHaveTextContent(
+      'What each of them starts with is shared by every visitor, so an earlier one may have decided it already. The tour brings a hold of your own.'
+    )
+    expect(section('Customers')).not.toHaveTextContent(/decided it already/)
+  })
+
   it('has a tour, each step naming who does it and linking to the screen', async () => {
     await renderPage()
     const tour = section(TOUR_TITLE)

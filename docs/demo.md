@@ -836,7 +836,12 @@ The nightly reset empties the table with the rest.
 What it leaves open:
 
 - The world's records can still be worked by anyone, by design: they
-  are there for every visitor to try.
+  are there for every visitor to try. Each exists once, so after one
+  visitor has decided a hold or an application the next finds that
+  queue empty until the nightly reset. The demo page says so under
+  "Staff", and the console says it above its queues with the way to a
+  case of one's own (`src/components/demo/DemoQueueNote.tsx`): the
+  tour for a hold, a new customer for an application.
 - What a visitor does as Jordan, every visitor as Jordan sees and can
   act on as Jordan, such as cancelling an open order.
 - Actions on no such record: requeueing a dead event of any other

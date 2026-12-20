@@ -1,5 +1,6 @@
 import { Typography } from '@acme/ui'
 import { AreaNotice } from '~components/app/AreaNotice'
+import { DemoQueueNote } from '~components/demo/DemoQueueNote'
 import { HoldsQueue } from '~components/ops/holds/HoldsQueue'
 import { getMeta } from '~lib/metadata'
 import { getPageAccess } from '~server/pages/access'
@@ -31,6 +32,7 @@ export default async function HoldsPage() {
             : 'Movements of money that a check flagged, and what was decided. Your role can read them and cannot decide them.'}
         </Typography>
       </div>
+      <DemoQueueNote queue="holds" />
       <HoldsQueue />
     </div>
   )

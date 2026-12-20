@@ -1,4 +1,5 @@
 import { Typography } from '@acme/ui'
+import { DemoQueueNote } from '~components/demo/DemoQueueNote'
 import { OpsHome } from '~components/ops/home/OpsHome'
 import { getMeta } from '~lib/metadata'
 
@@ -25,6 +26,7 @@ export default function OpsHomePage() {
           whether background work runs.
         </Typography>
       </div>
+      <DemoQueueNote queue="home" />
       <OpsHome />
     </div>
   )

@@ -1,5 +1,6 @@
 import { Typography } from '@acme/ui'
 import { AreaNotice } from '~components/app/AreaNotice'
+import { DemoQueueNote } from '~components/demo/DemoQueueNote'
 import { KycQueue } from '~components/ops/kyc/KycQueue'
 import { getMeta } from '~lib/metadata'
 import { getPageAccess } from '~server/pages/access'
@@ -31,6 +32,7 @@ export default async function IdentityReviewsPage() {
             : 'Identity checks the provider could not decide, and what was decided. Your role can read them and cannot decide them.'}
         </Typography>
       </div>
+      <DemoQueueNote queue="identity" />
       <KycQueue />
     </div>
   )

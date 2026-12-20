@@ -204,6 +204,7 @@ export default async function DemoPage({
       <PersonaGroup
         id="staff"
         title="Staff"
+        note="What each of them starts with is shared by every visitor, so an earlier one may have decided it already. The tour brings a hold of your own."
         personas={PERSONAS.filter((persona) => !isCustomer(persona))}
         signedInAs={signedInAs}
         goingTo={goingTo}
@@ -221,10 +222,13 @@ function PersonaGroup({
   personas,
   signedInAs,
   goingTo,
+  note,
   children,
 }: {
   id: string
   title: string
+  /** One line under the title, about the whole group. */
+  note?: string
   personas: readonly Persona[]
   signedInAs: PersonaKey | null
   goingTo: string | null
@@ -232,9 +236,12 @@ function PersonaGroup({
 }) {
   return (
     <section aria-labelledby={`${id}-title`} className="flex flex-col gap-4">
-      <Typography id={`${id}-title`} variant="h2" as="h2">
-        {title}
-      </Typography>
+      <div className="flex max-w-2xl flex-col gap-2">
+        <Typography id={`${id}-title`} variant="h2" as="h2">
+          {title}
+        </Typography>
+        {note && <Typography tone="muted">{note}</Typography>}
+      </div>
       <ul className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
         {personas.map((persona) => {
           const firstName = firstNameOf(persona.name)
