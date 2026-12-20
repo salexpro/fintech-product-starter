@@ -245,7 +245,9 @@ describe('GET /api/ops/v1/ledger/journals', () => {
     expect(settled).toMatchObject({
       reference: expect.stringContaining(customer.id),
       reversesJournalId: null,
-      amounts: [{ asset: 'USD', amount: '200.00' }],
+      // A deposit of 100.00: the journal posts it to two pairs of
+      // accounts, and the list shows it once
+      amounts: [{ asset: 'USD', amount: '100.00' }],
     })
   })
 

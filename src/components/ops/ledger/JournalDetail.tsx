@@ -21,7 +21,8 @@ import { formatTime } from '~components/ops/holds/holds-query'
 import { errorMessage, isApiError } from '~lib/api/errors'
 import { showsLoadError } from '~lib/api/polling'
 
-import { amountText, journalQueryOptions, type Journal } from './ledger-query'
+import { LedgerAmount } from './LedgerAmount'
+import { journalQueryOptions, type Journal } from './ledger-query'
 
 type Entry = Journal['entries'][number]
 
@@ -60,7 +61,7 @@ const entryColumns: DataTableColumn<Entry>[] = [
     id: 'amount',
     header: 'Amount',
     numeric: true,
-    cell: (entry) => amountText(entry.amount, entry.asset),
+    cell: (entry) => <LedgerAmount amount={entry.amount} asset={entry.asset} />,
   },
 ]
 

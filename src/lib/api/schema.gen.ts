@@ -3291,7 +3291,7 @@ export interface components {
       postedAt: string
       memo: string | null
       reversesJournalId: string | null
-      /** @description What it moved per asset: its debits, which equal its credits. */
+      /** @description What it moved per asset: its largest posting. A journal that posts one amount to two pairs of accounts shows it once. The journal itself has every posting. */
       amounts: {
         asset: string
         amount: components['schemas']['Amount']

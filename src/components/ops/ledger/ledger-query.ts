@@ -74,7 +74,3 @@ export const JOURNAL_KIND_OPTIONS = [
     label: kind,
   })),
 ]
-
-/** An amount and its asset, for staff: 250.00 USD. */
-export const amountText = (amount: string, asset: string) =>
-  `${amount} ${asset}`

@@ -128,8 +128,8 @@ describe('LedgerHealthPanel', () => {
     renderWith(<LedgerHealthPanel />)
     expect(await screen.findByText('Not balanced')).toBeVisible()
     const table = screen.getByRole('table')
-    expect(within(table).getByText('250.01 USD')).toBeVisible()
-    expect(within(table).getByText('250.00 USD')).toBeVisible()
+    expect(within(table).getByText('$250.01')).toBeVisible()
+    expect(within(table).getByText('$250.00')).toBeVisible()
     expect(within(table).getByRole('link', { name: CUSTOMER })).toHaveAttribute(
       'href',
       `/ops/ledger?account=${encodeURIComponent(CUSTOMER)}`
@@ -149,9 +149,45 @@ describe('LedgerHealthPanel', () => {
 describe('JournalsList', () => {
   it('lists journals with what each moved, linking to each', async () => {
     renderWith(<JournalsList />)
-    expect(await screen.findByText('100.00 USD')).toBeVisible()
+    expect(await screen.findByText('$100.00')).toBeVisible()
     const links = within(screen.getByRole('table')).getAllByRole('link')
     expect(links[0]).toHaveAttribute('href', `/ops/ledger/${journal(1).id}`)
+  })
+
+  it('shows amounts as the rest of the console does: grouped, with the decimals the asset shows', async () => {
+    responses['/api/ops/v1/ledger/journals?'] = {
+      status: 200,
+      body: {
+        journals: [
+          { ...journal(1), amounts: [{ asset: 'USD', amount: '1800.00' }] },
+          {
+            ...journal(2, 'withdrawal.settled'),
+            amounts: [{ asset: 'ACUSD', amount: '25.000000' }],
+          },
+          {
+            ...journal(3, 'trade.buy.filled'),
+            // A fill moves shares and dollars: one amount an asset
+            amounts: [
+              { asset: 'ACME', amount: '2.000000' },
+              { asset: 'USD', amount: '250.63' },
+            ],
+          },
+          {
+            ...journal(4, 'withdrawal.locked'),
+            // Never rounded: every decimal the ledger holds
+            amounts: [{ asset: 'ACUSD', amount: '0.000001' }],
+          },
+        ],
+        nextCursor: null,
+      },
+    }
+    renderWith(<JournalsList />)
+    const table = within(await screen.findByRole('table'))
+    expect(table.getByText('$1,800.00')).toBeVisible()
+    expect(table.getByText('25.00 ACUSD')).toBeVisible()
+    expect(table.getByText('2 ACME')).toBeVisible()
+    expect(table.getByText('$250.63')).toBeVisible()
+    expect(table.getByText('0.000001 ACUSD')).toBeVisible()
   })
 
   it('keeps the kind in the URL and asks the server for it', async () => {
@@ -160,7 +196,7 @@ describe('JournalsList', () => {
       body: { journals: [], nextCursor: null },
     }
     renderWith(<JournalsList />)
-    await screen.findByText('100.00 USD')
+    await screen.findByText('$100.00')
 
     await userEvent.click(screen.getByRole('combobox', { name: 'Kind' }))
     await userEvent.click(
@@ -180,11 +216,11 @@ describe('JournalsList', () => {
     fakeBrowser.reset('/ops/ledger', `account=${encodeURIComponent(CUSTOMER)}`)
     renderWith(<JournalsList />)
 
-    expect(await screen.findByText('300.00 USD')).toBeVisible()
+    expect(await screen.findByText('$300.00')).toBeVisible()
     expect(screen.getByText(CUSTOMER)).toBeVisible()
     await userEvent.click(screen.getByRole('button', { name: 'Every account' }))
     expect(fakeBrowser.search).toBe('')
-    expect(await screen.findByText('100.00 USD')).toBeVisible()
+    expect(await screen.findByText('$100.00')).toBeVisible()
   })
 
   it('says nothing was posted when the ledger is empty', async () => {
@@ -209,12 +245,12 @@ describe('JournalsList', () => {
       body: { journals: [journal(4)], nextCursor: null },
     }
     renderWith(<JournalsList />)
-    await screen.findByText('100.00 USD')
+    await screen.findByText('$100.00')
     await userEvent.type(
       screen.getByRole('textbox', { name: 'Reference' }),
       'ref-1{Enter}'
     )
-    expect(await screen.findByText('400.00 USD')).toBeVisible()
+    expect(await screen.findByText('$400.00')).toBeVisible()
     act(() => fakeBrowser.back())
     await waitFor(() =>
       expect(screen.getByRole('textbox', { name: 'Reference' })).toHaveValue('')
@@ -273,7 +309,7 @@ describe('JournalDetail', () => {
     ).toBeVisible()
     const table = screen.getByRole('table')
     expect(within(table).getByText('Cash at the partner bank')).toBeVisible()
-    expect(within(table).getAllByText('42.50 USD')).toHaveLength(2)
+    expect(within(table).getAllByText('$42.50')).toHaveLength(2)
     expect(within(table).getAllByRole('link')[0]).toHaveAttribute(
       'href',
       '/ops/ledger?account=plat%3Abank'

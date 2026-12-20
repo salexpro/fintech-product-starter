@@ -4,7 +4,13 @@ import { useQuery, useQueryClient } from '@tanstack/react-query'
 import Link from 'next/link'
 import { useId } from 'react'
 
-import { InfoList, InfoRow, StatusPill, Typography } from '@acme/ui'
+import {
+  AmountDisplay,
+  InfoList,
+  InfoRow,
+  StatusPill,
+  Typography,
+} from '@acme/ui'
 import {
   WEBHOOK_EVENT_LABELS,
   WEBHOOK_OUTCOME_LABELS,
@@ -12,7 +18,12 @@ import {
 import { ActionsSection } from '~components/ops/ActionsSection'
 import { AuditTrail } from '~components/ops/AuditTrail'
 import { opsAction, OpsActions } from '~components/ops/OpsAction'
-import { formatTime, Id, Section } from '~components/ops/orders/record-parts'
+import {
+  amountDisplayOf,
+  formatTime,
+  Id,
+  Section,
+} from '~components/ops/orders/record-parts'
 import { TEXT_LINK } from '~components/ops/text-link'
 import { api } from '~lib/api/client'
 
@@ -66,7 +77,12 @@ function DeliveryView({ delivery }: { delivery: WebhookDelivery }) {
             <InfoRow
               label="Amount"
               numeric
-              value={`${delivery.event.amount} ${delivery.event.currency}`}
+              value={
+                <AmountDisplay
+                  value={delivery.event.amount}
+                  {...amountDisplayOf(delivery.event.currency)}
+                />
+              }
             />
             <InfoRow
               label="Transfer"

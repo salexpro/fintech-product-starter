@@ -220,7 +220,9 @@ export async function listJournals(
     .limit(input.limit + 1)
   const page = rows.slice(0, input.limit)
 
-  // What each journal moved: its debits per asset
+  // What each journal moved, per asset: its largest posting. A journal
+  // can post one amount to two pairs of accounts, as a settled deposit
+  // does, and the sum of its debits would count that amount twice.
   const totals =
     page.length === 0
       ? []
@@ -229,7 +231,7 @@ export async function listJournals(
             journalId: ledgerEntries.journalId,
             asset: ledgerEntries.asset,
             scale: assets.scale,
-            amount: sql<string>`sum(${ledgerEntries.amount})::text`,
+            amount: sql<string>`max(${ledgerEntries.amount})::text`,
           })
           .from(ledgerEntries)
           .innerJoin(assets, eq(assets.code, ledgerEntries.asset))

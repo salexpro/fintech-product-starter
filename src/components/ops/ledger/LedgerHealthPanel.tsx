@@ -16,11 +16,8 @@ import { TEXT_LINK } from '~components/ops/text-link'
 import { errorMessage } from '~lib/api/errors'
 import { showsLoadError } from '~lib/api/polling'
 
-import {
-  amountText,
-  ledgerHealthQueryOptions,
-  type LedgerHealth,
-} from './ledger-query'
+import { ledgerHealthQueryOptions, type LedgerHealth } from './ledger-query'
+import { LedgerAmount } from './LedgerAmount'
 
 type Mismatch = LedgerHealth['balanceMismatches'][number]
 
@@ -49,13 +46,13 @@ const mismatchColumns: DataTableColumn<Mismatch>[] = [
     id: 'cached',
     header: 'In the cache',
     numeric: true,
-    cell: (row) => amountText(row.cached, row.asset),
+    cell: (row) => <LedgerAmount amount={row.cached} asset={row.asset} />,
   },
   {
     id: 'entries',
     header: 'In the entries',
     numeric: true,
-    cell: (row) => amountText(row.entries, row.asset),
+    cell: (row) => <LedgerAmount amount={row.entries} asset={row.asset} />,
   },
 ]
 
@@ -128,7 +125,8 @@ export function LedgerHealthPanel() {
                 {data.assetImbalances.map((row) => (
                   <li key={row.asset}>
                     Every {row.asset} entry together comes to{' '}
-                    {amountText(row.net, row.asset)}, not zero.
+                    <LedgerAmount amount={row.net} asset={row.asset} />, not
+                    zero.
                   </li>
                 ))}
               </ul>
@@ -149,7 +147,8 @@ export function LedgerHealthPanel() {
                     >
                       {row.journalId}
                     </Link>{' '}
-                    is off by {amountText(row.net, row.asset)}.
+                    is off by{' '}
+                    <LedgerAmount amount={row.net} asset={row.asset} />.
                   </li>
                 ))}
               </ul>

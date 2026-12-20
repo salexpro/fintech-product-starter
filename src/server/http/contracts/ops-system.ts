@@ -533,7 +533,7 @@ export const journalSummarySchema = z
       .array(z.object({ asset: z.string(), amount: decimalAmountSchema }))
       .meta({
         description:
-          'What it moved per asset: its debits, which equal its credits.',
+          'What it moved per asset: its largest posting. A journal that posts one amount to two pairs of accounts shows it once. The journal itself has every posting.',
       }),
   })
   .meta({ id: 'JournalSummary', description: 'A journal, as a list shows it.' })

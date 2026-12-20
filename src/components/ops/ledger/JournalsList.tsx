@@ -20,12 +20,12 @@ import { showsLoadError } from '~lib/api/polling'
 import { defineUrlState, useUrlState } from '~lib/url-state'
 
 import {
-  amountText,
   JOURNAL_KIND_OPTIONS,
   journalsQueryOptions,
   type JournalSummary,
   type JournalsQuery,
 } from './ledger-query'
+import { LedgerAmount } from './LedgerAmount'
 
 const ANY = 'any'
 
@@ -70,10 +70,14 @@ const columns: DataTableColumn<JournalSummary>[] = [
     id: 'moved',
     header: 'Moved',
     numeric: true,
-    cell: (journal) =>
-      journal.amounts
-        .map(({ amount, asset }) => amountText(amount, asset))
-        .join(', '),
+    cell: (journal) => (
+      // One amount an asset: a fill moves shares and dollars
+      <span className="inline-flex flex-wrap justify-end gap-x-2">
+        {journal.amounts.map(({ amount, asset }) => (
+          <LedgerAmount key={asset} amount={amount} asset={asset} />
+        ))}
+      </span>
+    ),
   },
   {
     id: 'reference',
