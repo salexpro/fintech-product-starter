@@ -143,15 +143,12 @@ database that holds nobody but the personas.
 
 ## The demo page
 
-`/demo` is the way in. It lists the five personas in two groups,
-customers and staff, each with who they are, what they start with and
-one button, "Continue as Jordan". One button signs the visitor in as
-that person and opens their home: `/app` for a customer, `/ops` for
-staff. One more card, "Start as a new customer", makes a customer of
-the visitor's own. Below them, "A one-minute tour" follows a withdrawal
-that screening holds, and the webhook that tells another system it is
-done, step by step, each step naming who does it and linking to its
-screen:
+`/demo` is the way in. It opens with "A five-minute tour", which
+follows a withdrawal that screening holds, and the webhook that tells
+another system it is done, step by step. Each step names who does it,
+what to enter and how long a wait takes, and links to its screen. The
+tour comes first because it is the one path a first visit can follow
+from end to end:
 
 1. Jordan deposits dollars (`/app/deposit`).
 2. Jordan buys a share (`/app/trade`).
@@ -164,10 +161,20 @@ screen:
    lock, and the settlement once the mock chain confirms the send. The
    page asks again while the transfer moves, so the settlement shows
    by itself (`/ops/transfers`).
-8. Morgan opens the webhook endpoint the demo starts with, and its
-   newest delivery: the signed `transfer.settled` of the withdrawal,
+8. Morgan opens the webhook endpoint the demo starts with, and the
+   delivery of the withdrawal's amount: the signed `transfer.settled`,
    what the sink inside the demo received, and "Signature checked"
    (`/ops/integrations`, and [below](#webhooks-go-to-a-sink-inside-the-app)).
+   The list shows each delivery's amount and time, since other
+   visitors' deliveries are in it too.
+
+After the tour come the five personas in two groups, customers and
+staff, each with who they are, what they start with and one button,
+"Continue as Jordan". One button signs the visitor in as that person
+and opens their home: `/app` for a customer, `/ops` for staff. One more
+card, "Start as a new customer", makes a customer of the visitor's
+own. The page says that the people are shared, so a visitor may see
+moves that are not theirs.
 
 A tour link signs the visitor in as the step's person first when they
 are someone else. A test checks every link against the pages there are.

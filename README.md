@@ -76,12 +76,14 @@ now. A real product asks your own authenticator app.
   keys lets a system catch up on what it missed.
   [Integrations](docs/integrations.md)
 
-## A one-minute tour
+## A five-minute tour
 
-On the [demo](https://fintech-starter.salex.pro/demo). Each step brings
-in what the next one spends, so the tour works whatever earlier
-visitors did as Jordan that day. Take every step in one browser: what
-you make there, only that browser can work as staff.
+On the [demo](https://fintech-starter.salex.pro/demo), where the same
+steps are the first thing on the page. Five minutes, three waits of
+about 20 seconds included. Each step brings in what the next one
+spends, so the tour works whatever earlier visitors did as Jordan that
+day. Take every step in one browser: what you make there, only that
+browser can work as staff.
 
 1. Choose **Continue as Jordan**.
 2. **Deposit** `200.00` dollars from a linked account. It shows as
@@ -108,9 +110,11 @@ you make there, only that browser can work as staff.
    and the hold's, which shows Riley's release.
 9. As Morgan, open **Integrations** at `/ops/integrations` and the
    webhook endpoint the demo starts with. Once the send is confirmed,
-   its newest delivery is the withdrawal's `transfer.settled`: open it
-   to see each try, the signed body the demo's sink received and the
-   line **Signature checked**. In the demo no webhook leaves the app.
+   the list has the withdrawal's `transfer.settled`, a delivery of
+   25.00 ACUSD: open it to see each try, the signed body the demo's
+   sink received and the line **Signature checked**. Other visitors'
+   deliveries are in the same list, so go by the amount and the time.
+   In the demo no webhook leaves the app.
 
 ## How it is built
 

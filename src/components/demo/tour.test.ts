@@ -6,7 +6,7 @@ import { describe, expect, it } from 'vitest'
 import { personaByKey } from '~domain/demo/personas'
 
 import { landingFor } from './landing'
-import { TOUR } from './tour'
+import { TOUR, TOUR_TITLE } from './tour'
 
 const appDir = fileURLToPath(new URL('../../app', import.meta.url))
 
@@ -25,7 +25,7 @@ function pagePaths(dir: string): string[] {
 
 const pages = pagePaths(appDir)
 
-describe('the one-minute tour', () => {
+describe('the tour on the demo page', () => {
   it('finds the pages there are', () => {
     expect(pages).toContain('/demo')
     expect(pages).toContain('/app')
@@ -70,10 +70,39 @@ describe('the one-minute tour', () => {
     }
   })
 
-  it('says where the withdrawal step finds its code', () => {
+  it('says where the withdrawal step finds its code, and every press it takes', () => {
     const withdraw = TOUR.find((step) => step.href === '/app/withdraw')!
     expect(withdraw.what).toMatch(/asks for a code/)
     expect(withdraw.what).toMatch(/demo authenticator/)
     expect(withdraw.what).toMatch(/Watched wallet/)
+    // The form opens on a bank account, and the code is not sent until Verify
+    expect(withdraw.what).toMatch(/To an address/)
+    expect(withdraw.what).toMatch(/Use this code, then Verify/)
+  })
+
+  it('names what to enter at each step that asks for something, so nobody has to guess', () => {
+    const what = (href: string) => TOUR.find((step) => step.href === href)!.what
+    expect(what('/app/deposit')).toMatch(/200\.00 dollars/)
+    expect(what('/app/trade')).toMatch(/one share of ACME/)
+    expect(what('/app/convert')).toMatch(/30\.00 dollars/)
+    expect(what('/app/withdraw')).toMatch(/25\.00 ACUSD/)
+  })
+
+  it('says of each wait that it is one, and how the page shows it ended', () => {
+    const what = (href: string) => TOUR.find((step) => step.href === href)!.what
+    expect(what('/app/deposit')).toMatch(/about 20 seconds/)
+    expect(what('/app/convert')).toMatch(/about 20 seconds/)
+    expect(what('/ops/transfers')).toMatch(/the page updates by itself/)
+  })
+
+  it("leads to the visitor's own withdrawal and delivery, not to the newest on a shared demo", () => {
+    const what = (href: string) => TOUR.find((step) => step.href === href)!.what
+    expect(what('/ops/holds')).toMatch(/25\.00 ACUSD/)
+    expect(what('/ops/integrations')).toMatch(/25\.00 ACUSD/)
+    expect(what('/ops/integrations')).not.toMatch(/newest/)
+  })
+
+  it('says how long it takes, honestly', () => {
+    expect(TOUR_TITLE).toBe('A five-minute tour')
   })
 })

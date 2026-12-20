@@ -25,6 +25,7 @@ vi.mock('next/navigation', () => ({
 vi.mock('~lib/api/client', () => ({ api: { POST: post } }))
 vi.mock('~components/demo/navigate', () => ({ goTo }))
 
+import { TOUR_TITLE } from '~components/demo/tour'
 import {
   NEW_CUSTOMER_LINE,
   BEFORE_ONBOARDING_LINE,
@@ -133,18 +134,34 @@ describe('the demo page', () => {
     expect(card('Sam Patel')).toHaveTextContent(/before onboarding/)
     expect(card('Sam Patel')).not.toHaveTextContent(/ready for onboarding/)
     // And no step of the tour asks for it
-    expect(section('A one-minute tour')).not.toHaveTextContent(
+    expect(section(TOUR_TITLE)).not.toHaveTextContent(
       /authenticator app|set up/i
     )
   })
 
-  it('has a one-minute tour, each step naming who does it and linking to the screen', async () => {
+  it('puts the tour first, before the people, and says the people are shared', async () => {
     await renderPage()
-    const tour = section('A one-minute tour')
+    expect(
+      screen
+        .getAllByRole('heading', { level: 2 })
+        .map((heading) => heading.textContent)
+    ).toEqual([TOUR_TITLE, 'Customers', 'Staff'])
+    expect(
+      screen.getByText(
+        /Other visitors use the same people, so you may see moves that are not yours\./
+      )
+    ).toBeVisible()
+    // No promise the shared people cannot keep
+    expect(screen.queryByText(/nothing you do reaches anyone/)).toBeNull()
+  })
+
+  it('has a tour, each step naming who does it and linking to the screen', async () => {
+    await renderPage()
+    const tour = section(TOUR_TITLE)
     const steps = within(tour).getAllByRole('listitem')
     expect(within(tour).getByRole('list').tagName).toBe('OL')
     expect(steps).toHaveLength(8)
-    expect(steps[0]).toHaveTextContent('Jordan: Deposit dollars')
+    expect(steps[0]).toHaveTextContent('Jordan: Deposit 200.00 dollars')
     expect(
       within(steps[0]).getByRole('link', { name: 'Deposit, as Jordan' })
     ).toHaveAttribute('href', '/app/deposit')
@@ -218,7 +235,7 @@ describe('the demo page', () => {
     signedInAs('jordan')
     const user = userEvent.setup()
     await renderPage()
-    const tour = section('A one-minute tour')
+    const tour = section(TOUR_TITLE)
     // Jordan's steps are plain links
     expect(within(tour).getByRole('link', { name: 'Deposit' })).toHaveAttribute(
       'href',

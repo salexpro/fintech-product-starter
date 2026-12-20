@@ -19,7 +19,7 @@ import {
   BEFORE_ONBOARDING_LINE,
   SIGNED_OUT_LINE,
 } from '~components/demo/landing'
-import { TOUR } from '~components/demo/tour'
+import { TOUR, TOUR_TITLE } from '~components/demo/tour'
 import { TourLink } from '~components/demo/TourLink'
 import { AUTHOR_ANCHOR, AuthorStrip } from '~components/marketing/AuthorCard'
 import type { Role } from '~domain/authz/roles'
@@ -51,9 +51,10 @@ interface Viewer {
 const isCustomer = (persona: Persona) => persona.roles.includes('customer')
 
 /**
- * The way into the public demo: pick a person and be inside the app as
- * them, start as a new customer, or follow a one-minute tour. Demo mode
- * only: anywhere else it is not there at all.
+ * The way into the public demo: follow the tour, pick a person and be
+ * inside the app as them, or start as a new customer. The tour comes
+ * first: it is the one path a first visit can follow from end to end.
+ * Demo mode only: anywhere else it is not there at all.
  */
 export default async function DemoPage({
   searchParams,
@@ -87,8 +88,8 @@ export default async function DemoPage({
         <Typography variant="h1">Try the demo</Typography>
         <Typography variant="body-lg" tone="muted">
           Pick a person and you are in the app as them, with one click. The
-          money, the market and the people are made up, and nothing you do
-          reaches anyone.
+          money, the market and the people are made up. Other visitors use the
+          same people, so you may see moves that are not yours.
         </Typography>
         {!viewer && goingTo && (
           <p className="rounded-control bg-info-10 px-3 py-2 text-body-sm text-info-100">
@@ -124,49 +125,10 @@ export default async function DemoPage({
         </Card>
       )}
 
-      <PersonaGroup
-        id="customers"
-        title="Customers"
-        personas={PERSONAS.filter(isCustomer)}
-        signedInAs={signedInAs}
-        goingTo={goingTo}
-      >
-        <li>
-          <Card padding="md" className="h-full">
-            <CardHeader>
-              <span
-                aria-hidden
-                className="mb-1 grid size-10 place-items-center rounded-control bg-brand-subtle text-brand-fg [&_svg]:size-5"
-              >
-                <UserRoundPlus />
-              </span>
-              <CardTitle as="h3">Start as a new customer</CardTitle>
-              <CardDescription>
-                A customer of your own, with a made-up name.
-              </CardDescription>
-            </CardHeader>
-            <p className="text-body-sm">{NEW_CUSTOMER_LINE}</p>
-            <div className="mt-auto">
-              <EnterButton entry="new_customer">
-                Start as a new customer
-              </EnterButton>
-            </div>
-          </Card>
-        </li>
-      </PersonaGroup>
-
-      <PersonaGroup
-        id="staff"
-        title="Staff"
-        personas={PERSONAS.filter((persona) => !isCustomer(persona))}
-        signedInAs={signedInAs}
-        goingTo={goingTo}
-      />
-
       <section aria-labelledby="tour-title" className="flex flex-col gap-4">
         <div className="flex max-w-2xl flex-col gap-2">
           <Typography id="tour-title" variant="h2" as="h2">
-            A one-minute tour
+            {TOUR_TITLE}
           </Typography>
           <Typography tone="muted">
             A withdrawal that screening holds for review, from the deposit
@@ -207,6 +169,45 @@ export default async function DemoPage({
           })}
         </ol>
       </section>
+
+      <PersonaGroup
+        id="customers"
+        title="Customers"
+        personas={PERSONAS.filter(isCustomer)}
+        signedInAs={signedInAs}
+        goingTo={goingTo}
+      >
+        <li>
+          <Card padding="md" className="h-full">
+            <CardHeader>
+              <span
+                aria-hidden
+                className="mb-1 grid size-10 place-items-center rounded-control bg-brand-subtle text-brand-fg [&_svg]:size-5"
+              >
+                <UserRoundPlus />
+              </span>
+              <CardTitle as="h3">Start as a new customer</CardTitle>
+              <CardDescription>
+                A customer of your own, with a made-up name.
+              </CardDescription>
+            </CardHeader>
+            <p className="text-body-sm">{NEW_CUSTOMER_LINE}</p>
+            <div className="mt-auto">
+              <EnterButton entry="new_customer">
+                Start as a new customer
+              </EnterButton>
+            </div>
+          </Card>
+        </li>
+      </PersonaGroup>
+
+      <PersonaGroup
+        id="staff"
+        title="Staff"
+        personas={PERSONAS.filter((persona) => !isCustomer(persona))}
+        signedInAs={signedInAs}
+        goingTo={goingTo}
+      />
 
       {/* Who built it, and the way to them: a visitor comes back here between people */}
       <AuthorStrip moreHref={`/#${AUTHOR_ANCHOR}`} />

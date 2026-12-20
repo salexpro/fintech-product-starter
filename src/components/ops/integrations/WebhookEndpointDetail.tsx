@@ -9,6 +9,7 @@ import { useId, useState } from 'react'
 import { z } from 'zod'
 
 import {
+  AmountDisplay,
   DataTable,
   InfoList,
   InfoRow,
@@ -32,6 +33,7 @@ import { ActionsSection } from '~components/ops/ActionsSection'
 import { AuditTrail } from '~components/ops/AuditTrail'
 import { opsAction, OpsActions } from '~components/ops/OpsAction'
 import {
+  amountDisplayOf,
   formatTime,
   Id,
   RowLink,
@@ -192,6 +194,19 @@ const deliveryColumns: DataTableColumn<WebhookDeliverySummary>[] = [
     cell: (delivery) => WEBHOOK_EVENT_LABELS[delivery.event.type],
   },
   {
+    // Which transfer it tells of: on a shared demo the list holds other
+    // visitors' deliveries too, and the event alone does not say
+    id: 'amount',
+    header: 'Amount',
+    numeric: true,
+    cell: (delivery) => (
+      <AmountDisplay
+        value={delivery.event.amount}
+        {...amountDisplayOf(delivery.event.currency)}
+      />
+    ),
+  },
+  {
     id: 'state',
     header: 'State',
     cell: (delivery) => (
@@ -221,7 +236,6 @@ const deliveryColumns: DataTableColumn<WebhookDeliverySummary>[] = [
     id: 'created',
     header: 'Made',
     numeric: true,
-    hideOnSmall: true,
     cell: (delivery) => formatTime(delivery.createdAt),
   },
 ]

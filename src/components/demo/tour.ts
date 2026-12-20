@@ -1,11 +1,16 @@
 import type { PersonaKey } from '~domain/demo/personas'
 
 /**
- * The one-minute tour on the demo page: a withdrawal that screening
- * holds, from the deposit before it to the postings after a person in
- * ops released it, and the webhook that told another system it was
- * done. Each step names who does it and the screen it happens on. A
- * test checks every screen against the pages there are.
+ * The tour on the demo page: a withdrawal that screening holds, from
+ * the deposit before it to the postings after a person in ops released
+ * it, and the webhook that told another system it was done. Each step
+ * names who does it, the screen it happens on and what to enter there,
+ * so a first-time visitor never has to guess. A test checks every
+ * screen against the pages there are.
+ *
+ * The first three steps bring in what the withdrawal spends. The demo
+ * people are shared, so the tour cannot count on what an earlier
+ * visitor left Jordan with.
  */
 export interface TourStep {
   persona: PersonaKey
@@ -16,28 +21,31 @@ export interface TourStep {
   href: string
 }
 
+/** How long a first visit takes, waits included. A test keeps it honest. */
+export const TOUR_TITLE = 'A five-minute tour'
+
 export const TOUR: readonly TourStep[] = [
   {
     persona: 'jordan',
-    what: 'Deposit dollars from a linked bank account.',
+    what: 'Deposit 200.00 dollars from Everyday checking. It shows as processing, and as completed once the mock bank settles it, in about 20 seconds.',
     screen: 'Deposit',
     href: '/app/deposit',
   },
   {
     persona: 'jordan',
-    what: 'Buy a share at the price of the moment.',
+    what: 'Buy one share of ACME at the price of the moment. The order sets aside what it could cost, and fills when the mock broker answers.',
     screen: 'Trade',
     href: '/app/trade',
   },
   {
     persona: 'jordan',
-    what: 'Convert dollars to ACUSD, the test stablecoin.',
+    what: 'Convert 30.00 dollars to ACUSD, the test stablecoin. It shows as in progress until the mock chain confirms it, in about 20 seconds.',
     screen: 'Convert',
     href: '/app/convert',
   },
   {
     persona: 'jordan',
-    what: 'Withdraw ACUSD to the Watched wallet. It asks for a code, and the dialog offers the one the demo authenticator shows: press Use this code.',
+    what: 'Withdraw 25.00 ACUSD: choose To an address, then the Watched wallet. It asks for a code, and the dialog offers the one the demo authenticator shows: press Use this code, then Verify.',
     screen: 'Withdraw',
     href: '/app/withdraw',
   },
@@ -49,19 +57,19 @@ export const TOUR: readonly TourStep[] = [
   },
   {
     persona: 'riley',
-    what: "Continue as Riley and release the hold, with Riley's code, offered the same way.",
+    what: "Continue as Riley, open the hold of 25.00 ACUSD and release it, with Riley's code, offered the same way.",
     screen: 'Holds',
     href: '/ops/holds',
   },
   {
     persona: 'riley',
-    what: 'Open the withdrawal under All and look at its postings: the lock, and the settlement once the mock chain confirms the send.',
+    what: "Open the withdrawal, by the hold's own link to its transfer or under All, and look at its postings: the lock, then the settlement once the mock chain confirms the send, in about 20 seconds. Until then it says submitted, and the page updates by itself.",
     screen: 'Transfers in ops',
     href: '/ops/transfers',
   },
   {
     persona: 'morgan',
-    what: 'Continue as Morgan, open the webhook endpoint the demo starts with, then its newest delivery: the signed message that told another system the withdrawal settled, and a line saying the sink inside the demo checked its signature.',
+    what: 'Continue as Morgan, open the webhook endpoint the demo starts with, then the delivery of 25.00 ACUSD made when yours settled: the signed message that told another system, and a line saying the sink inside the demo checked its signature.',
     screen: 'Integrations',
     href: '/ops/integrations',
   },
