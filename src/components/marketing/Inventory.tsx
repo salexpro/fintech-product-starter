@@ -146,6 +146,24 @@ export const NOT_BUILT: readonly Gap[] = [
     detail: 'Before an ops action that moves money.',
     readme: "A second person's approval",
   },
+  {
+    gap: "A customer's page in the console",
+    detail:
+      "And search by a person's name or email. Staff find a record by its id or its reference.",
+    readme: "A customer's page in the ops console",
+  },
+  {
+    gap: 'Notes and attachments on a case',
+    detail:
+      'And a written reason for releasing a hold or approving an application.',
+    readme: 'Notes and attachments on a case',
+  },
+  {
+    gap: 'Assigning, escalating and freezing',
+    detail:
+      'Giving a case to a person, escalating it, and freezing an account or its funds.',
+    readme: 'Assigning a case to a person',
+  },
 ]
 
 /** The README's own sections, for the links under the two lists. */

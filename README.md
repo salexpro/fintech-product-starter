@@ -390,6 +390,13 @@ every push.
 - An enforced content security policy. It reports and does not block,
   and covers the public pages only.
 - A second person's approval before an ops action that moves money.
+- A customer's page in the ops console, and search by a person's name
+  or email. Staff find a record by its id or its reference.
+- Notes and attachments on a case, and a written reason for releasing
+  a hold or approving an application. A rejection carries a reason
+  from a list.
+- Assigning a case to a person, escalating it, and freezing an account
+  or its funds.
 
 ---
 
