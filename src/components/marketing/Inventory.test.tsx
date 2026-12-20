@@ -67,6 +67,18 @@ describe('what works today, on the landing page', () => {
     })
   })
 
+  it('lists what other systems get: keys, a partner API that only reads, and signed webhooks', () => {
+    const integrations = WORKS_TODAY.find(
+      ({ name }) => name === 'Integrations'
+    )!
+    expect(integrations.what).toMatch(/API keys with scopes/)
+    expect(integrations.what).toMatch(/read-only partner API/)
+    expect(integrations.what).toMatch(/Signed webhooks/)
+    // No more than the code does: tries are on record, not every try
+    expect(integrations.what).not.toMatch(/every try/)
+    expect(integrations.link.path).toBe('docs/integrations.md')
+  })
+
   it('points to sections the README has', () => {
     render(<WhatWorksToday />)
     expect(

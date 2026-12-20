@@ -42,6 +42,11 @@ export const WORKS_TODAY: readonly WorkingPart[] = [
     link: { label: 'The API', path: 'docs/api.md' },
   },
   {
+    name: 'Integrations',
+    what: 'API keys with scopes, shown once and stored as a hash. A read-only partner API for transfers and events. Signed webhooks when a transfer ends, retried on a schedule and sent only to public addresses, with their tries on record.',
+    link: { label: 'The guide', path: 'docs/integrations.md' },
+  },
+  {
     name: 'Money core',
     what: 'Whole minor units and no floats. A double-entry ledger, idempotent writes, a transactional outbox with retries and an emergency stop, and an audit log that rejects edits and deletes.',
     link: { label: 'The ledger', path: 'docs/ledger.md' },
