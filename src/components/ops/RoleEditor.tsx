@@ -37,8 +37,22 @@ const inOrder = (roles: readonly Role[]) =>
  * person is asked to verify, then the request goes out, under one
  * idempotency key however often it has to be sent. The row shows the
  * new roles only after the list has been read again from the server.
+ *
+ * Giving a staff role to someone with no second factor is allowed, and
+ * said: they can open the console, and every action that asks for a
+ * code stays closed to them.
  */
-export function RoleEditor({ user }: { user: UserWithRoles }) {
+export function RoleEditor({
+  user,
+  onSaved,
+}: {
+  user: UserWithRoles
+  /**
+   * Called once a save went through. The row gets a new editor when
+   * its roles change, so the page says "saved" where it outlives it.
+   */
+  onSaved?: () => void
+}) {
   const queryClient = useQueryClient()
   const [keys] = useState(() => createIdempotencyKeys<{ roles: Role[] }>())
   // Every role the user holds, ticked: a save sends the whole set
@@ -68,6 +82,7 @@ export function RoleEditor({ user }: { user: UserWithRoles }) {
       })
     },
     onSuccess: async () => {
+      onSaved?.()
       // What the row shows next comes from the server, not from here
       await Promise.all([
         queryClient.invalidateQueries({ queryKey: usersQueryKey }),
@@ -77,6 +92,11 @@ export function RoleEditor({ user }: { user: UserWithRoles }) {
   })
 
   const busy = form.status === 'verifying' || form.status === 'submitting'
+  // A staff role they do not hold yet, for someone with no second
+  // factor: the console's actions that ask for a code stay closed to them
+  const staffWithoutCode =
+    !user.twoFactorEnabled &&
+    chosen.some((role) => role !== 'customer' && !user.roles.includes(role))
   const unchanged = inOrder(chosen).join() === inOrder(user.roles).join()
   const fieldError = form.fieldErrors.roles
 
@@ -133,6 +153,12 @@ export function RoleEditor({ user }: { user: UserWithRoles }) {
           Save
         </StepUpButton>
       </div>
+      {staffWithoutCode && (
+        <p className="max-w-xs text-caption text-warning-100">
+          {user.name} has no second factor. The actions that ask for a code stay
+          closed to them until they set one up.
+        </p>
+      )}
       {form.formError && (
         <p role="alert" className="text-caption text-danger-100">
           {form.formError}

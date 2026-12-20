@@ -2,6 +2,7 @@
 
 import { useQuery } from '@tanstack/react-query'
 import { ShieldCheck, ShieldOff } from 'lucide-react'
+import { useState } from 'react'
 
 import { Badge, ContentState, Skeleton } from '@acme/ui'
 import { ROLE_LABELS } from '~domain/authz/roles'
@@ -58,6 +59,9 @@ function RoleBadges({ roles }: { roles: UserWithRoles['roles'] }) {
 export function UsersTable() {
   const users = useQuery(usersQueryOptions)
   const rows = users.data?.users ?? []
+  // Whose roles were saved last, said where people see it. The row's
+  // own editor is replaced when its roles change, so it cannot say so.
+  const [savedFor, setSavedFor] = useState<string | null>(null)
 
   return (
     <ContentState
@@ -89,6 +93,17 @@ export function UsersTable() {
         description: 'Run pnpm db:seed to add the demo personas.',
       }}
     >
+      {/* Always there, so a screen reader hears the words when they come */}
+      <p
+        role="status"
+        className={
+          savedFor
+            ? 'border-b border-border bg-success-10 px-4 py-2.5 text-body-sm text-success-100'
+            : 'sr-only'
+        }
+      >
+        {savedFor && `The roles of ${savedFor} were saved.`}
+      </p>
       <ul
         aria-label="Users and the roles they hold"
         className="flex flex-col sm:hidden"
@@ -118,7 +133,11 @@ export function UsersTable() {
             </dl>
             <PermissionGate permission="ops:roles:assign">
               {/* A new row state gets a new editor */}
-              <RoleEditor key={user.roles.join()} user={user} />
+              <RoleEditor
+                key={user.roles.join()}
+                user={user}
+                onSaved={() => setSavedFor(user.name)}
+              />
             </PermissionGate>
           </li>
         ))}
@@ -166,7 +185,11 @@ export function UsersTable() {
                 <PermissionGate permission="ops:roles:assign">
                   <td className={cell}>
                     {/* A new row state gets a new editor */}
-                    <RoleEditor key={user.roles.join()} user={user} />
+                    <RoleEditor
+                      key={user.roles.join()}
+                      user={user}
+                      onSaved={() => setSavedFor(user.name)}
+                    />
                   </td>
                 </PermissionGate>
               </tr>

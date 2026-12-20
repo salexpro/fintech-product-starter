@@ -1,5 +1,6 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
-import { render, screen, within } from '@testing-library/react'
+import { render, screen, waitFor, within } from '@testing-library/react'
+import userEvent from '@testing-library/user-event'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 
 import type { UserWithRoles } from '~lib/api/types'
@@ -10,6 +11,11 @@ vi.mock('~components/auth/use-me', () => ({
   useMe: () => ({
     data: { stepUpEnforced: false, permissions: me.permissions },
   }),
+}))
+const post = vi.hoisted(() => vi.fn())
+vi.mock('~lib/api/client', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('~lib/api/client')>()),
+  api: { POST: post },
 }))
 // Nothing is read from the server: the list is in the cache
 vi.stubGlobal(
@@ -90,5 +96,28 @@ describe('UsersTable', () => {
     expect(sam).toHaveTextContent('Customer')
     expect(within(sam).queryByRole('checkbox')).toBeNull()
     expect(within(sam).queryByRole('button')).toBeNull()
+  })
+
+  it('says where people see it that a change of roles was saved', async () => {
+    me.permissions = ['ops:roles:assign']
+    post.mockResolvedValue({ data: { ok: true } })
+    renderTable()
+    const status = screen.getByRole('status')
+    // Nothing to say yet, and nothing on screen
+    expect(status).toBeEmptyDOMElement()
+    expect(status).toHaveClass('sr-only')
+
+    const user = userEvent.setup()
+    const card = within(
+      screen.getByRole('list', { name: 'Users and the roles they hold' })
+    )
+    await user.click(card.getAllByRole('checkbox', { name: 'Auditor' })[0])
+    await user.click(
+      card.getByRole('button', { name: 'Save the roles of Sam Rivera' })
+    )
+    await waitFor(() =>
+      expect(status).toHaveTextContent('The roles of Sam Rivera were saved.')
+    )
+    expect(status).not.toHaveClass('sr-only')
   })
 })
