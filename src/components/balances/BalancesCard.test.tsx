@@ -243,6 +243,30 @@ describe('BalancesCard', () => {
       expect(fetchMock).toHaveBeenCalledTimes(1)
     })
 
+    it('asks closely again when new money starts moving beside an amount that rests', async () => {
+      // An order that rests for a day keeps its dollars set aside
+      const resting: ApiBalance[] = [
+        { asset: usd, available: '100.00', pending: '0.00', locked: '25.00' },
+      ]
+      const withDeposit: ApiBalance[] = [
+        { asset: usd, available: '100.00', pending: '50.00', locked: '25.00' },
+      ]
+      fetchMock.mockImplementation(() => answer(resting))
+      renderCard(resting)
+      // Twelve minutes on, nothing has changed: it asks once a minute
+      await vi.advanceTimersByTimeAsync(12 * 60_000)
+      const before = fetchMock.mock.calls.length
+      await vi.advanceTimersByTimeAsync(10_000)
+      expect(fetchMock.mock.calls.length).toBe(before)
+
+      // A deposit shows up at the next look, and is followed closely
+      fetchMock.mockImplementation(() => answer(withDeposit))
+      await vi.advanceTimersByTimeAsync(60_000)
+      const seen = fetchMock.mock.calls.length
+      await vi.advanceTimersByTimeAsync(10_000)
+      expect(fetchMock.mock.calls.length - seen).toBeGreaterThanOrEqual(3)
+    })
+
     it('does not ask again when every balance is at rest', async () => {
       renderCard(settled)
       await vi.advanceTimersByTimeAsync(120_000)

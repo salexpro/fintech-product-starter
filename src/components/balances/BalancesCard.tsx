@@ -122,8 +122,9 @@ function BalanceRow({ balance }: { balance: ApiBalance }) {
  * While money is on its way it asks the server again by itself.
  */
 export function BalancesCard() {
-  // Since when money has been on its way, for the pace of asking again
-  const movingSince = useRef<number | null>(null)
+  // What was moving at the last look, and since when it has looked that
+  // way: the pace of asking again starts over each time it changes
+  const moving = useRef<{ what: string; since: number } | null>(null)
   const balances = useQuery({
     ...balancesQueryOptions,
     // A deposit that settles or a withdrawal that leaves changes these
@@ -137,13 +138,22 @@ export function BalancesCard() {
         !hasMoneyMoving(rows) ||
         stopOnClientError(query.state.error)
       ) {
-        movingSince.current = null
+        moving.current = null
         return false
       }
-      movingSince.current ??= Date.now()
+      // An order that rests for a day keeps its amount set aside. New
+      // money on its way beside it is a change, and is followed closely.
+      const what = rows
+        .map(
+          ({ asset, pending, locked }) => `${asset.code}:${pending}:${locked}`
+        )
+        .join()
+      if (moving.current?.what !== what) {
+        moving.current = { what, since: Date.now() }
+      }
       return pollInterval({
         isFinal: false,
-        lastChangedAt: movingSince.current,
+        lastChangedAt: moving.current.since,
         now: Date.now(),
       })
     },

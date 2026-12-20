@@ -1,6 +1,6 @@
 import { and, desc, eq } from 'drizzle-orm'
 import { readFileSync } from 'node:fs'
-import { afterAll, beforeAll, describe, expect, it } from 'vitest'
+import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest'
 
 import { can, PERMISSIONS } from '~domain/authz/permissions'
 import { ROLES, type Role } from '~domain/authz/roles'
@@ -60,6 +60,17 @@ import { createTestDb, type TestDb } from '~test/setup/test-db'
 import { openTestHold } from '~test/setup/test-hold'
 import { parkedTestDeposit } from '~test/setup/test-transfer'
 import { placeTestOrder, submitTestConversion } from '~test/setup/test-orders'
+
+// Whether a route starts background work. The real kick does nothing
+// outside a request, so a call is what is seen.
+const kick = vi.hoisted(() => ({ calls: 0 }))
+vi.mock('~server/work/kick', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('~server/work/kick')>()),
+  kickBackgroundWork: () => {
+    kick.calls += 1
+    return false
+  },
+}))
 
 import { GET as getHealth } from './health/route'
 import { GET as getOpenApi } from './openapi.json/route'
@@ -1358,6 +1369,39 @@ describe('GET /api/v1/balances', () => {
     expect(await balancesOf(jordan.cookie)).toEqual([
       { asset: usd, available: '125.00', pending: '0.00', locked: '0.00' },
     ])
+  })
+
+  it('starts background work while money is on its way or set aside, and not at rest', async () => {
+    // The overview asks this route again while a deposit is pending. On
+    // a quiet deployment that asking is what settles it (ADR 0007).
+    const jordan = await customerPerson()
+    const kicked = async () => {
+      kick.calls = 0
+      await balancesOf(jordan.cookie)
+      return kick.calls
+    }
+    expect(await kicked()).toBe(0)
+
+    const deposit = {
+      transferId: `dep_${jordan.customerId}`,
+      customerId: jordan.customerId,
+      amount: 125_00n,
+    }
+    await postAll(depositInitiated(deposit))
+    expect(await kicked()).toBe(1)
+    await postAll(depositSettled(deposit))
+    expect(await kicked()).toBe(0)
+
+    const withdrawal = {
+      transferId: `wd_${jordan.customerId}`,
+      customerId: jordan.customerId,
+      asset: 'USD',
+      amount: 20_00n,
+    } as const
+    await postAll(withdrawalLocked(withdrawal))
+    expect(await kicked()).toBe(1)
+    await postAll(withdrawalSettled(withdrawal))
+    expect(await kicked()).toBe(0)
   })
 
   it('shows what a withdrawal has locked, and takes it away once it is sent', async () => {
