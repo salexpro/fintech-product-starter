@@ -1684,6 +1684,23 @@ describe('the step-up loop', () => {
     expect(customers.actorType).toBe('user')
   })
 
+  it('never files a customer as staff, whatever scope they ask a code check for', async () => {
+    // The route takes any scope from anyone signed in. A grant for a
+    // console scope is no use to a customer, and the record of the
+    // check must still say who made it.
+    const jordan = await person(['customer'])
+    const wrong = await call('verifyStepUp', {
+      cookie: jordan.cookie,
+      body: { scope: 'ops:hold:release', method: 'totp', code: '000000' },
+    })
+    expect(wrong.status).toBe(422)
+    await verify(jordan, 'ops:hold:release')
+    const [failed] = await auditOf(jordan.id, 'auth.step_up.failed')
+    const [passed] = await auditOf(jordan.id, 'auth.step_up.verified')
+    expect(failed.actorType).toBe('user')
+    expect(passed.actorType).toBe('user')
+  })
+
   it('accepts a code once: the second use is refused, for any scope', async () => {
     const morgan = await person()
     nextCode()

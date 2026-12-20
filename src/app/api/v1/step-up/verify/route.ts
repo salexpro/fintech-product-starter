@@ -16,6 +16,7 @@ export const POST = defineRoute(verifyStepUpContract)(async ({
   body,
   db,
   now,
+  permissions,
   audit,
   auditNow,
 }) => {
@@ -28,9 +29,11 @@ export const POST = defineRoute(verifyStepUpContract)(async ({
     })
   }
 
-  // Filed as staff's when the scope guards the console, so the audit
-  // log shows a reviewer's code checks with the rest of what they did
-  const as = stepUpActorType(body.scope)
+  // Filed as staff's when the scope guards the console and the caller
+  // is staff, so the audit log shows a reviewer's code checks with the
+  // rest of what they did. A customer who names a console scope stays
+  // a customer in the record.
+  const as = stepUpActorType(body.scope, permissions)
 
   /** Records the refusal where the rollback cannot reach it, then answers. */
   const refuse = async (reason: string, problem: ApiProblem) => {
