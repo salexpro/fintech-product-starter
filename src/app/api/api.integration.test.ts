@@ -1663,6 +1663,27 @@ describe('the step-up loop', () => {
     ).toHaveLength(0)
   })
 
+  it("records a code check as staff's when the scope guards the console, a customer's otherwise", async () => {
+    const riley = await person(['ops_reviewer'])
+    // A wrong code for a console action, then a right one
+    const wrong = await call('verifyStepUp', {
+      cookie: riley.cookie,
+      body: { scope: 'ops:hold:release', method: 'totp', code: '000000' },
+    })
+    expect(wrong.status).toBe(422)
+    await verify(riley, 'ops:hold:release')
+    const [failed] = await auditOf(riley.id, 'auth.step_up.failed')
+    const [passed] = await auditOf(riley.id, 'auth.step_up.verified')
+    // Filed with the rest of what staff did, not among the customers'
+    expect(failed.actorType).toBe('operator')
+    expect(passed.actorType).toBe('operator')
+
+    const jordan = await person(['customer'])
+    await verify(jordan, 'withdrawal:create')
+    const [customers] = await auditOf(jordan.id, 'auth.step_up.verified')
+    expect(customers.actorType).toBe('user')
+  })
+
   it('accepts a code once: the second use is refused, for any scope', async () => {
     const morgan = await person()
     nextCode()

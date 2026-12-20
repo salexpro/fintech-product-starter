@@ -191,11 +191,15 @@ export interface RouteInput<Contract extends RouteContract> {
   auditNow(entry: RouteAuditEntry): Promise<AuditRow>
 }
 
-/** An audit entry without the parts the route fills in. */
+/**
+ * An audit entry without the parts the route fills in. `as` says which
+ * side the signed-in caller acted on, for the rare route that serves
+ * both and cannot tell from its own path: the one that checks a code.
+ */
 export type RouteAuditEntry = Omit<
   AuditEntry,
   'actor' | 'trigger' | 'requestId'
->
+> & { as?: 'user' | 'operator' }
 
 export type RouteHandler<Contract extends RouteContract> = (
   input: RouteInput<Contract>
@@ -631,6 +635,15 @@ function buildRoute<Contract extends RouteContract>(
               trigger: 'api',
               requestId,
             } as const)
+      // The side a handler names counts only for a person who signed
+      // in: a key and a scheduled run are never a customer or staff
+      const auditEntryOf = ({ as, ...entry }: RouteAuditEntry) => ({
+        ...entry,
+        ...auditBase,
+        ...(as && session && !isCron && !apiKey
+          ? { actor: { type: as, id: session.user.id } }
+          : {}),
+      })
       const result = await handler({
         request,
         requestId,
@@ -656,8 +669,8 @@ function buildRoute<Contract extends RouteContract>(
         get db() {
           return executor()
         },
-        audit: (entry) => writeAudit(executor(), { ...entry, ...auditBase }),
-        auditNow: (entry) => writeAudit(runtime.db, { ...entry, ...auditBase }),
+        audit: (entry) => writeAudit(executor(), auditEntryOf(entry)),
+        auditNow: (entry) => writeAudit(runtime.db, auditEntryOf(entry)),
       })
       // The handler's answer is checked against the contract too, and
       // anything the schema does not list is dropped on the way out

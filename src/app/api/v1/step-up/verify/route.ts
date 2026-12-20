@@ -1,4 +1,5 @@
 import { STEP_UP_ERROR_CODES } from '~domain/step-up/policy'
+import { stepUpActorType } from '~server/auth/step-up-area'
 import { issueGrant } from '~server/auth/step-up-grants'
 import { demoStepUpEvidence } from '~server/demo/step-up'
 import { verifyStepUpContract } from '~server/http/contracts'
@@ -27,9 +28,14 @@ export const POST = defineRoute(verifyStepUpContract)(async ({
     })
   }
 
+  // Filed as staff's when the scope guards the console, so the audit
+  // log shows a reviewer's code checks with the rest of what they did
+  const as = stepUpActorType(body.scope)
+
   /** Records the refusal where the rollback cannot reach it, then answers. */
   const refuse = async (reason: string, problem: ApiProblem) => {
     await auditNow({
+      as,
       action: 'auth.step_up.failed',
       entity: { type: 'user', id: session.user.id },
       severity: 'low',
@@ -97,6 +103,7 @@ export const POST = defineRoute(verifyStepUpContract)(async ({
 
   const { grant } = issued
   await audit({
+    as,
     action: 'auth.step_up.verified',
     entity: { type: 'step_up_grant', id: grant.id },
     after: {
