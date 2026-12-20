@@ -387,6 +387,65 @@ describe('TransferDetail: what it shows', () => {
     expect(screen.getByText('transfer.cleared')).toBeVisible()
   })
 
+  it('says why a settled bank transfer is still checked: it is watched for a return', () => {
+    renderDetail({
+      ...parked,
+      state: 'settled',
+      parkedFrom: null,
+      park: null,
+      exits: [],
+      settledAt: '2026-03-02T09:10:00.000Z',
+      completedAt: '2026-03-02T09:10:00.000Z',
+      attempt: 9,
+      nextAttemptAt: '2026-03-02T11:00:00.000Z',
+    })
+    expect(
+      screen.getByText(
+        'The bank can still send a settled transfer back. It is asked again until the return window closes.'
+      )
+    ).toBeVisible()
+  })
+
+  it('does not say so of a transfer that is not watched', () => {
+    renderDetail(parked)
+    expect(screen.queryByText(/return window closes/)).toBeNull()
+  })
+
+  it('leads from each background event to its page in the outbox, and says what a dead one does', () => {
+    renderDetail({
+      ...parked,
+      events: [
+        ...(parked.events ?? []),
+        {
+          id: '13',
+          type: 'transfer.created',
+          status: 'dead',
+          attempts: 33,
+          lastError: 'The provider did not answer',
+          createdAt: '2026-03-02T09:00:02.000Z',
+          nextAttemptAt: '2026-03-02T09:00:02.000Z',
+          processedAt: null,
+        },
+      ],
+    })
+    const events = screen.getByRole('table', {
+      name: 'The outbox events of this transfer, in the order they were appended',
+    })
+    // Found by its text: the type may break between its parts, and the
+    // test browser reads those chances to break as spaces in a name
+    expect(
+      within(events).getByText('transfer.cleared').closest('a')
+    ).toHaveAttribute('href', '/ops/outbox/12')
+    expect(
+      within(events).getByText('transfer.created').closest('a')
+    ).toHaveAttribute('href', '/ops/outbox/13')
+    expect(
+      screen.getByText(
+        'A dead event holds back the ones after it. Open it to requeue it.'
+      )
+    ).toBeVisible()
+  })
+
   it('puts debits and credits in columns of their own, aligned to the end', () => {
     renderDetail(parked)
     const table = screen.getByRole('table', {

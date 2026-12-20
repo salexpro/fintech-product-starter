@@ -187,6 +187,13 @@ function Provider({ transfer }: { transfer: OpsTransfer }) {
           transfer.nextAttemptAt ? formatTime(transfer.nextAttemptAt) : 'None'
         }
       />
+      {transfer.state === 'settled' && transfer.nextAttemptAt && (
+        // It has ended and is still asked about: say why
+        <InfoRow
+          label="Why it is still checked"
+          value="The bank can still send a settled transfer back. It is asked again until the return window closes."
+        />
+      )}
       <InfoRow
         label="Sent back by a person"
         numeric

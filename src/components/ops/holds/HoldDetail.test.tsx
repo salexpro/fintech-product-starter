@@ -218,6 +218,13 @@ describe('HoldDetail: the snapshot', () => {
     expect(screen.getByRole('list')).toHaveTextContent('Held for review')
   })
 
+  it('leads to the transfer it holds', () => {
+    renderDetail(openHold)
+    expect(
+      screen.getByRole('link', { name: openHold.subject.id })
+    ).toHaveAttribute('href', `/ops/transfers/${openHold.subject.id}`)
+  })
+
   it('says the provider could not check, on a hold with no provider reference', () => {
     // The provider screens every movement, so a missing reference means
     // the check failed, never that a rule of the app held it instead

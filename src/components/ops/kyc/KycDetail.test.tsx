@@ -279,6 +279,29 @@ describe('KycDetail: what a reviewer reads', () => {
     expect(screen.getByText('mock_kyc_1')).toBeVisible()
   })
 
+  it('marks an applicant who says they are politically exposed, and no other', () => {
+    const { unmount } = renderDetail(waiting)
+    const row = screen.getByText('Politically exposed').closest('div')!
+    // Marked for the eye, and in words for everyone
+    expect(within(row).getByText('Yes')).toHaveClass('bg-warning-10')
+    expect(
+      within(row).getByText(
+        'A politically exposed person calls for a closer look.'
+      )
+    ).toBeVisible()
+    unmount()
+    renderDetail({
+      ...waiting,
+      application: {
+        ...waiting.application,
+        answers: { ...waiting.application.answers, politicallyExposed: false },
+      },
+    })
+    const plain = screen.getByText('Politically exposed').closest('div')!
+    expect(within(plain).getByText('No')).not.toHaveClass('bg-warning-10')
+    expect(screen.queryByText(/calls for a closer look/)).toBeNull()
+  })
+
   it('tells every move on the timeline, with why and who', () => {
     renderDetail(rejectedElsewhere)
     const timeline = screen.getByRole('region', { name: 'Timeline' })

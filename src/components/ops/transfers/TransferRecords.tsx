@@ -15,6 +15,7 @@ import type {
   TransferOutboxEvent,
 } from './transfers-query'
 import { Code } from '~components/ops/Code'
+import { RowLink } from '~components/ops/orders/record-parts'
 
 /**
  * The records behind a transfer, for the detail screen: its journals
@@ -163,13 +164,23 @@ export function TransferEvents({ events }: { events: OpsTransfer['events'] }) {
     )
   }
   return (
-    <DataTable
-      columns={EVENT_COLUMNS}
-      rows={events}
-      rowKey={(event) => event.id}
-      caption="The outbox events of this transfer, in the order they were appended"
-      empty={{ title: 'No events' }}
-      minHeight="auto"
-    />
+    <div className="flex flex-col gap-3">
+      <DataTable
+        columns={EVENT_COLUMNS}
+        rows={events}
+        rowKey={(event) => event.id}
+        // Its payload, its error and the way to requeue it are in the outbox
+        rowHref={(event) => `/ops/outbox/${event.id}`}
+        linkAs={RowLink}
+        caption="The outbox events of this transfer, in the order they were appended"
+        empty={{ title: 'No events' }}
+        minHeight="auto"
+      />
+      {events.some((event) => event.status === 'dead') && (
+        <Typography variant="body-sm" tone="muted">
+          A dead event holds back the ones after it. Open it to requeue it.
+        </Typography>
+      )}
+    </div>
   )
 }

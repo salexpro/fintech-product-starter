@@ -5,6 +5,7 @@ import Link from 'next/link'
 import { useId, type ReactNode } from 'react'
 
 import {
+  Badge,
   Card,
   CardContent,
   CardHeader,
@@ -15,8 +16,8 @@ import {
   Skeleton,
   StatusPill,
   Timeline,
-  Typography,
   type TimelineStep,
+  Typography,
 } from '@acme/ui'
 import {
   EMPLOYMENT_STATUS_LABELS,
@@ -257,11 +258,19 @@ function KycView({ detail }: { detail: KycApplicationDetail }) {
             <InfoRow
               label="Politically exposed"
               value={
-                answers.politicallyExposed === null
-                  ? 'Not answered'
-                  : answers.politicallyExposed
-                    ? 'Yes'
-                    : 'No'
+                answers.politicallyExposed === null ? (
+                  'Not answered'
+                ) : answers.politicallyExposed ? (
+                  // The one answer a reviewer must not read past
+                  <span className="flex flex-col items-end gap-1">
+                    <Badge tone="warning">Yes</Badge>
+                    <span className="text-caption text-fg-muted">
+                      A politically exposed person calls for a closer look.
+                    </span>
+                  </span>
+                ) : (
+                  'No'
+                )
               }
             />
             <InfoRow

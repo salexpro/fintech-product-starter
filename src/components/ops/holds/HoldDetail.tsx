@@ -35,6 +35,7 @@ import {
   type Hold,
 } from './holds-query'
 import { Code } from '~components/ops/Code'
+import { TEXT_LINK } from '~components/ops/text-link'
 
 const SUBJECT_LABELS = { transfer: 'Transfer' } as const
 
@@ -181,7 +182,15 @@ function HoldView({ hold }: { hold: Hold }) {
             />
             <InfoRow
               label={SUBJECT_LABELS[hold.subject.type]}
-              value={<Code>{hold.subject.id}</Code>}
+              value={
+                // The record the hold is on, with its history and postings
+                <Link
+                  href={`/ops/transfers/${hold.subject.id}`}
+                  className={`[overflow-wrap:anywhere] ${TEXT_LINK}`}
+                >
+                  {hold.subject.id}
+                </Link>
+              }
             />
             <InfoRow label="Held since" value={formatTime(hold.openedAt)} />
           </InfoList>
