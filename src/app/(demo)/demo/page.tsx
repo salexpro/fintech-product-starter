@@ -21,6 +21,7 @@ import {
 } from '~components/demo/landing'
 import { TOUR } from '~components/demo/tour'
 import { TourLink } from '~components/demo/TourLink'
+import { AUTHOR_ANCHOR, AuthorStrip } from '~components/marketing/AuthorCard'
 import type { Role } from '~domain/authz/roles'
 import {
   PERSONAS,
@@ -205,6 +206,9 @@ export default async function DemoPage({
           })}
         </ol>
       </section>
+
+      {/* Who built it, and the way to them: a visitor comes back here between people */}
+      <AuthorStrip moreHref={`/#${AUTHOR_ANCHOR}`} />
     </div>
   )
 }

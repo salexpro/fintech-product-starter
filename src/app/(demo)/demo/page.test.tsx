@@ -4,6 +4,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest'
 
 import { PERSONAS } from '~domain/demo/personas'
 import { ApiError } from '~lib/api/errors'
+import { siteConfig } from '~lib/site'
 
 const state = vi.hoisted(() => ({
   demo: true,
@@ -155,6 +156,22 @@ describe('the demo page', () => {
     expect(
       within(steps[6]).getByRole('link', { name: 'Transfers in ops, as Riley' })
     ).toHaveAttribute('href', '/ops/transfers')
+  })
+
+  it('ends with who built it and the way to them, for a visitor back between people', async () => {
+    await renderPage()
+    const { author } = siteConfig
+    const strip = screen.getByRole('region', {
+      name: `Work with ${author.name}`,
+    })
+    expect(within(strip).getByText(author.pitch)).toBeVisible()
+    expect(
+      within(strip).getByRole('link', { name: 'Book a call' })
+    ).toHaveAttribute('href', author.callUrl)
+    // The card on the landing page, from another page
+    expect(
+      within(strip).getByRole('link', { name: 'How I can help' })
+    ).toHaveAttribute('href', '/#author')
   })
 
   it('signs in as the person picked and opens their home', async () => {
