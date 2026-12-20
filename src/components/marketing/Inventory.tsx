@@ -26,11 +26,14 @@ export const WORKS_TODAY: readonly WorkingPart[] = [
   {
     name: 'Product',
     what: 'Onboarding with identity checks, deposits and withdrawals, conversion to a test stablecoin and share orders. Each move has a pending state the customer can see, and screening can hold a withdrawal until a reviewer decides.',
-    link: { label: 'The flows', path: 'docs/flows/withdrawal.md' },
+    link: {
+      label: 'The flows',
+      href: `${siteConfig.repoUrl}/tree/main/docs/flows`,
+    },
   },
   {
     name: 'Ops console',
-    what: 'Review queues, transfer timelines with their journal postings, the outbox, the ledger and the audit log, for four roles.',
+    what: 'Review queues, transfer timelines with their journal postings, the outbox, the ledger and the audit log, for three staff roles: a reviewer, an admin and an auditor who only reads.',
     link: { label: 'The console', path: 'docs/ops.md' },
   },
   {

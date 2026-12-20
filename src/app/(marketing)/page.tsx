@@ -27,7 +27,7 @@ export const metadata = getMeta({ path: '/' })
  * the starter's alone, and its first button leads to the repository.
  */
 export default function HomePage() {
-  // Prerendered, so the setting is read at build time, as for the banner
+  // Prerendered, so the setting is read when the page is built
   const demo = demoMode()
   const { author } = siteConfig
   return (

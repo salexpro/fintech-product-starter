@@ -3,6 +3,8 @@ import { existsSync, readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { describe, expect, it } from 'vitest'
 
+import { permissionsFor } from '~domain/authz/permissions'
+import { ROLES } from '~domain/authz/roles'
 import { siteConfig } from '~lib/site'
 
 import {
@@ -39,9 +41,30 @@ describe('what works today, on the landing page', () => {
       } else {
         expect(anchor).toHaveAttribute('href', link.href)
       }
+      // A folder of the repository is one that is there
+      const folder = link.href?.split('/tree/main/')[1]
+      if (folder) expect(existsSync(inRoot(folder)), folder).toBe(true)
     }
     // Short enough to read in one look
     expect(WORKS_TODAY.length).toBeLessThanOrEqual(8)
+  })
+
+  it('says who the console is for as the permissions have it: the three staff roles', () => {
+    const consoleRoles = ROLES.filter((role) =>
+      permissionsFor([role]).includes('ops:console:access')
+    )
+    expect(consoleRoles).toEqual(['ops_reviewer', 'ops_admin', 'auditor'])
+    const row = WORKS_TODAY.find(({ name }) => name === 'Ops console')!
+    expect(row.what).toMatch(/for three staff roles/)
+    expect(row.what).not.toMatch(/four roles/)
+  })
+
+  it('leads from "The flows" to all of them, not to one', () => {
+    const row = WORKS_TODAY.find(({ name }) => name === 'Product')!
+    expect(row.link).toEqual({
+      label: 'The flows',
+      href: `${siteConfig.repoUrl}/tree/main/docs/flows`,
+    })
   })
 
   it('points to sections the README has', () => {
@@ -77,6 +100,13 @@ describe('what is not built, on the landing page', () => {
       ).toHaveLength(1)
     }
     expect(NOT_BUILT).toHaveLength(gaps.length)
+    // And each of the page's is one of the README's, and only one
+    for (const { readme: opening } of NOT_BUILT) {
+      expect(
+        gaps.filter((gap) => gap.startsWith(opening)),
+        opening
+      ).toHaveLength(1)
+    }
   })
 
   it('shows each one, and leads to the list in the README', () => {

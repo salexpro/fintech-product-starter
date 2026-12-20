@@ -107,7 +107,7 @@ redeploy after.
 
 | Setting                 | Value                                                                                                      | Needed              |
 | ----------------------- | ---------------------------------------------------------------------------------------------------------- | ------------------- |
-| `DEMO_MODE`             | `on`. Read at build time too: the prerendered pages carry the banner                                       | yes                 |
+| `DEMO_MODE`             | `on`. Read at build time too: the prerendered landing page carries the way into the demo                   | yes                 |
 | `DATABASE_URL`          | the pooled connection string                                                                               | yes                 |
 | `DATABASE_URL_UNPOOLED` | the direct connection string                                                                               | for migrations      |
 | `AUTH_SECRET`           | 32 characters or more, made with `openssl rand -base64 32`. Demo mode refuses the public development value | yes                 |

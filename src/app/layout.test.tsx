@@ -28,7 +28,9 @@ function body() {
 }
 
 describe('the root layout', () => {
-  it('puts the demo banner first on every page in demo mode', () => {
+  // With no router there is no path, as on any page but the landing
+  // page, which leaves the banner out (DemoBanner.test.tsx)
+  it('puts the demo banner first on the pages of the demo', () => {
     demo.on = true
     expect(body()).toMatch(
       /^<body[^>]*><aside aria-label="Demo"[^>]*><p>Simulated money and market data\. Resets nightly\.<\/p><\/aside><main>The page<\/main><\/body>/

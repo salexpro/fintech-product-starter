@@ -1,6 +1,8 @@
 import { readFileSync } from 'node:fs'
 import { describe, expect, it } from 'vitest'
 
+import { siteConfig } from '~lib/site'
+
 // The share image of the landing page is the file opengraph-image.png
 // next to page.tsx, with its alt text in opengraph-image.alt.txt.
 // Next.js names it in the page's og:image and twitter:image tags.
@@ -27,6 +29,12 @@ describe('the share image', () => {
     // The strictest preview asks for less than 600 KB. Half of that
     // leaves room, and keeps the page that links it light.
     expect(bytes.length).toBeLessThan(300_000)
+  })
+
+  it('names no author: it is the same file in every build, and a clone has its own', () => {
+    const alt = file('opengraph-image.alt.txt').toString('utf8')
+    expect(alt).not.toMatch(new RegExp(siteConfig.author.name))
+    expect(alt).not.toMatch(/built by/i)
   })
 
   it('has words for those who cannot see it', () => {

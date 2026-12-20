@@ -15,6 +15,11 @@ import { AUTHOR_ANCHOR } from './AuthorCard'
  * screen reader.
  *
  * The public demo adds the way to its author, at every width.
+ *
+ * The links to parts of the page are plain ones. The router's own link
+ * scrolls there and leaves the keyboard's place in the bar, while a
+ * plain link moves both. They work because the landing page is the one
+ * page this bar is on: a second marketing page would need them whole.
  */
 export function SiteHeader() {
   const demo = demoMode()
@@ -36,7 +41,7 @@ export function SiteHeader() {
             size="sm"
             className="hidden md:inline-flex"
           >
-            <Link href="/#handles">What it handles</Link>
+            <a href="#handles">What it handles</a>
           </Button>
           <Button
             asChild
@@ -44,13 +49,13 @@ export function SiteHeader() {
             size="sm"
             className="hidden lg:inline-flex"
           >
-            <Link href="/#engineers">For engineers</Link>
+            <a href="#engineers">For engineers</a>
           </Button>
           {demo && (
             <Button asChild variant="ghost" size="sm">
-              <Link href={`/#${AUTHOR_ANCHOR}`}>
+              <a href={`#${AUTHOR_ANCHOR}`}>
                 Work with {siteConfig.author.name}
-              </Link>
+              </a>
             </Button>
           )}
           <Button asChild variant="outline" size="sm">

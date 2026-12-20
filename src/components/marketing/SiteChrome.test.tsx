@@ -28,14 +28,29 @@ describe('the bar over the marketing pages', () => {
     render(<SiteHeader />)
     expect(
       screen.getAllByRole('link').map((link) => link.getAttribute('href'))
-    ).toEqual(['/', '/#handles', '/#engineers', siteConfig.repoUrl])
+    ).toEqual(['/', '#handles', '#engineers', siteConfig.repoUrl])
+  })
+
+  it('leads within the page by plain links, so the keyboard lands where the eye does', () => {
+    demo.on = true
+    render(<SiteHeader />)
+    // A link the router handles scrolls the page and leaves the focus in
+    // the bar. A plain link to a part of the page moves both.
+    for (const name of [
+      'What it handles',
+      'For engineers',
+      `Work with ${author.name}`,
+    ]) {
+      const link = screen.getByRole('link', { name })
+      expect(link.getAttribute('href')).toMatch(/^#/)
+    }
   })
 
   it('adds the way to the author on the public demo, at every width', () => {
     demo.on = true
     render(<SiteHeader />)
     const link = screen.getByRole('link', { name: `Work with ${author.name}` })
-    expect(link).toHaveAttribute('href', '/#author')
+    expect(link).toHaveAttribute('href', '#author')
     // Never hidden on a phone, where the other links of the bar are
     expect(link.className).not.toMatch(/\bhidden\b/)
   })
