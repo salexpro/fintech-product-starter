@@ -15,13 +15,14 @@ off: a demo route answers 404, a demo script refuses, and the banner
 renders nothing. `GET /api/version` says whether a deployment is the
 demo, in its `demo` field.
 
-While demo mode is on, every page starts with one line: "Simulated
-money and market data. Resets nightly." It sits above the page's own
-header, is in the HTML from the first paint, and cannot be dismissed
-(`src/components/demo/DemoBanner.tsx`). In the app and the console,
-`/app` and `/ops`, the line ends with a link to `/demo`, "Switch
-person", where the visitor picks someone else to go on as. Other
-pages, `/demo` among them, leave it out.
+While demo mode is on, every page but the landing page starts with one
+line: "Simulated money and market data. Resets nightly." It sits above
+the page's own header, is in the HTML from the first paint, and cannot
+be dismissed (`src/components/demo/DemoBanner.tsx`). In the app and the
+console, `/app` and `/ops`, the line ends with a link to `/demo`,
+"Switch person", where the visitor picks someone else to go on as.
+Other pages, `/demo` among them, leave the link out. The landing page
+is about the starter and shows no money to act on, so it has no line.
 
 ## The setting
 
@@ -29,8 +30,9 @@ pages, `/demo` among them, leave it out.
 stops the boot.
 
 Set it for the build as well as for the running app. Static pages, such
-as the landing page, are prerendered with the banner or without it, so
-a build made with demo mode off serves them without one.
+as the landing page, are prerendered with their demo parts or without
+them, so a build made with demo mode off serves the landing page
+without its way into the demo and without its author.
 
 ## What it needs
 

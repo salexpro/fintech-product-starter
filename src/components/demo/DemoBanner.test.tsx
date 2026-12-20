@@ -75,7 +75,14 @@ describe('DemoBanner', () => {
     expect(screen.getByRole('link', { name: 'Switch person' })).toHaveFocus()
   })
 
-  it.each(['/', '/demo', '/sign-in', '/application'])(
+  it('leaves the landing page alone, which is about the starter and shows no money to act on', () => {
+    demo.on = true
+    route.pathname = '/'
+    const { container } = render(<DemoBanner />)
+    expect(container).toBeEmptyDOMElement()
+  })
+
+  it.each(['/demo', '/sign-in', '/application'])(
     'has no link on %s, where nobody is in the app as a person',
     (pathname) => {
       demo.on = true
