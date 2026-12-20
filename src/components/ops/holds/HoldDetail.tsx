@@ -34,6 +34,7 @@ import {
   holdQueryOptions,
   type Hold,
 } from './holds-query'
+import { Code } from '~components/ops/Code'
 
 const SUBJECT_LABELS = { transfer: 'Transfer' } as const
 
@@ -180,7 +181,7 @@ function HoldView({ hold }: { hold: Hold }) {
             />
             <InfoRow
               label={SUBJECT_LABELS[hold.subject.type]}
-              value={<code className="break-all">{hold.subject.id}</code>}
+              value={<Code>{hold.subject.id}</Code>}
             />
             <InfoRow label="Held since" value={formatTime(hold.openedAt)} />
           </InfoList>
@@ -209,15 +210,12 @@ function HoldView({ hold }: { hold: Hold }) {
 
         <Section title="What the check found">
           <InfoList>
-            <InfoRow
-              label="Reason"
-              value={<code className="break-all">{hold.reason}</code>}
-            />
+            <InfoRow label="Reason" value={<Code>{hold.reason}</Code>} />
             <InfoRow
               label="Provider reference"
               value={
                 hold.providerReference ? (
-                  <code className="break-all">{hold.providerReference}</code>
+                  <Code>{hold.providerReference}</Code>
                 ) : (
                   'None: the provider could not check it'
                 )

@@ -23,6 +23,7 @@ import { showsLoadError } from '~lib/api/polling'
 
 import { LedgerAmount } from './LedgerAmount'
 import { journalQueryOptions, type Journal } from './ledger-query'
+import { Code } from '~components/ops/Code'
 
 type Entry = Journal['entries'][number]
 
@@ -69,7 +70,7 @@ function JournalView({ journal }: { journal: Journal }) {
   return (
     <div className="flex flex-col gap-6">
       <div className="flex flex-col gap-2">
-        <Typography variant="h2" as="h1" className="break-all">
+        <Typography variant="h2" as="h1" className="[overflow-wrap:anywhere]">
           {journal.kind}
         </Typography>
         <Typography tone="muted">
@@ -102,7 +103,7 @@ function JournalView({ journal }: { journal: Journal }) {
                 value={
                   <Link
                     href={`/ops/ledger/${journal.reversesJournalId}`}
-                    className={`break-all ${LINK}`}
+                    className={`[overflow-wrap:anywhere] ${LINK}`}
                   >
                     {journal.reversesJournalId}
                   </Link>
@@ -115,7 +116,7 @@ function JournalView({ journal }: { journal: Journal }) {
                 journal.reversedBy ? (
                   <Link
                     href={`/ops/ledger/${journal.reversedBy}`}
-                    className={`break-all ${LINK}`}
+                    className={`[overflow-wrap:anywhere] ${LINK}`}
                   >
                     {journal.reversedBy}
                   </Link>
@@ -124,10 +125,7 @@ function JournalView({ journal }: { journal: Journal }) {
                 )
               }
             />
-            <InfoRow
-              label="Journal id"
-              value={<code className="break-all">{journal.id}</code>}
-            />
+            <InfoRow label="Journal id" value={<Code>{journal.id}</Code>} />
           </InfoList>
         </CardContent>
       </Card>

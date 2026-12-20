@@ -30,6 +30,7 @@ import {
   type AuditEntry,
 } from './audit-query'
 import { TARGET_LABELS } from './AuditList'
+import { Code } from '~components/ops/Code'
 
 type Change = AuditEntry['changes'][number]
 
@@ -101,16 +102,13 @@ function EntryView({ entry }: { entry: AuditEntry }) {
               <InfoRow label="Kind" value={ACTOR_TYPE_LABELS[actor.type]} />
               {actor.name && <InfoRow label="Name" value={actor.name} />}
               {actor.id && (
-                <InfoRow
-                  label="User id"
-                  value={<code className="break-all">{actor.id}</code>}
-                />
+                <InfoRow label="User id" value={<Code>{actor.id}</Code>} />
               )}
               <InfoRow label="Through" value={TRIGGER_LABELS[entry.trigger]} />
               {entry.requestId && (
                 <InfoRow
                   label="Request"
-                  value={<code className="break-all">{entry.requestId}</code>}
+                  value={<Code>{entry.requestId}</Code>}
                 />
               )}
             </InfoList>
@@ -136,18 +134,18 @@ function EntryView({ entry }: { entry: AuditEntry }) {
                 label="Id"
                 value={
                   target.opsPath ? (
-                    <Link href={target.opsPath} className={`break-all ${LINK}`}>
+                    <Link
+                      href={target.opsPath}
+                      className={`[overflow-wrap:anywhere] ${LINK}`}
+                    >
                       {target.id}
                     </Link>
                   ) : (
-                    <code className="break-all">{target.id}</code>
+                    <Code>{target.id}</Code>
                   )
                 }
               />
-              <InfoRow
-                label="Action"
-                value={<code className="break-all">{entry.action}</code>}
-              />
+              <InfoRow label="Action" value={<Code>{entry.action}</Code>} />
             </InfoList>
             <Link
               href={`/ops/audit?targetType=${encodeURIComponent(target.type)}&targetId=${encodeURIComponent(target.id)}`}

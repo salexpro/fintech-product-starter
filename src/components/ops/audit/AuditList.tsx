@@ -36,6 +36,7 @@ import {
   type AuditPeriod,
 } from './audit-query'
 import { IdFilterNotice } from './IdFilterNotice'
+import { Code } from '~components/ops/Code'
 
 const ANY = 'any'
 
@@ -127,6 +128,8 @@ const columns: DataTableColumn<AuditEntrySummary>[] = [
   {
     id: 'who',
     header: 'Who',
+    // A name stays whole
+    nowrap: true,
     cell: (entry) => {
       const who = actorText(entry.actor)
       return who.charAt(0).toUpperCase() + who.slice(1)
@@ -137,9 +140,10 @@ const columns: DataTableColumn<AuditEntrySummary>[] = [
     header: 'Record',
     hideOnSmall: true,
     cell: (entry) => (
-      <span className="[overflow-wrap:anywhere]">
-        {targetText(entry.target)} <code>{entry.target.id}</code>
-      </span>
+      // The word stays whole: only the id gives way in a narrow table
+      <>
+        {targetText(entry.target)} <Code>{entry.target.id}</Code>
+      </>
     ),
   },
   {

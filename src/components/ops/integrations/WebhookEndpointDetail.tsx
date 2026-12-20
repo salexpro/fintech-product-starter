@@ -299,7 +299,7 @@ function EndpointView({ endpoint }: { endpoint: EndpointRecord }) {
   return (
     <div className="flex flex-col gap-6">
       <div className="flex flex-wrap items-center gap-3">
-        <Typography variant="h2" as="h1" className="break-all">
+        <Typography variant="h2" as="h1" className="[overflow-wrap:anywhere]">
           {new URL(endpoint.url).host}
         </Typography>
         <StatusPill {...ENDPOINT_STATUS_PILLS[endpoint.status]} />

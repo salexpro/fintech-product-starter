@@ -19,6 +19,7 @@ import {
   waitedFor,
   type OutboxSummary,
 } from './outbox-query'
+import { Code } from '~components/ops/Code'
 
 type TypeRow = OutboxSummary['byType'][number]
 
@@ -45,7 +46,7 @@ const typeColumns: DataTableColumn<TypeRow>[] = [
     header: 'Event type',
     cell: (row) => (
       <span className="flex flex-col">
-        <code className="break-all">{row.type}</code>
+        <Code>{row.type}</Code>
         {!row.handled && (
           <span className="text-caption text-fg-muted">
             No handler in this version

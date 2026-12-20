@@ -41,6 +41,7 @@ import {
   transferQueryOptions,
   type OpsTransfer,
 } from './transfers-query'
+import { Code } from '~components/ops/Code'
 
 const LINK =
   'rounded-control text-brand-fg underline-offset-4 outline-none hover:underline focus-visible:ring-2 focus-visible:ring-ring'
@@ -62,10 +63,6 @@ const HOLD_STATE_LABELS = {
  */
 function Wrapping({ children }: { children: ReactNode }) {
   return <span className="[overflow-wrap:anywhere]">{children}</span>
-}
-
-function Code({ children }: { children: ReactNode }) {
-  return <code className="break-all">{children}</code>
 }
 
 function Section({ title, children }: { title: string; children: ReactNode }) {

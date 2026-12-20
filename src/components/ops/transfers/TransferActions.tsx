@@ -18,6 +18,7 @@ import {
   transferQueryOptions,
   type OpsTransfer,
 } from './transfers-query'
+import { Code } from '~components/ops/Code'
 
 const RESOLVE = '/api/ops/v1/transfers/{transferId}/resolve'
 
@@ -188,9 +189,8 @@ export function TransferActions({
       {parked && transfer.park?.providerMayHave && (
         <Notice tone="warning">
           The provider may have taken this payout. Ask it for a payout under{' '}
-          <code className="break-all">{transfer.providerKey}</code> first.
-          Settle it if there is one. Failing a payout the provider took pays the
-          customer twice.
+          <Code>{transfer.providerKey}</Code> first. Settle it if there is one.
+          Failing a payout the provider took pays the customer twice.
         </Notice>
       )}
       <OpsActions

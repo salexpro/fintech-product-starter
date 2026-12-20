@@ -274,7 +274,9 @@ describe('DataTable: on a phone', () => {
     const { container } = renderTable()
     const table = screen.getByRole('table')
     expect(table).toHaveClass('block', 'sm:table', 'w-full')
-    expect(container.innerHTML).not.toMatch(/overflow-x|min-w-(xl|\[)/)
+    // On a phone nothing scrolls sideways. From the small breakpoint up
+    // the table may, inside its card (the test further down)
+    expect(container.innerHTML).not.toMatch(/(?<!sm:)overflow-x|min-w-(xl|\[)/)
     for (const row of screen.getAllByRole('row').slice(1)) {
       expect(row).toHaveClass('block', 'sm:table-row')
     }
@@ -321,6 +323,60 @@ describe('DataTable: on a phone', () => {
     renderTable()
     expect(screen.getAllByText('ref-1')[0]).toHaveClass(
       '[overflow-wrap:anywhere]'
+    )
+  })
+
+  it('does not cut a word to make room in the table: a column keeps its longest word', () => {
+    renderTable()
+    // In a card on a phone anything may break. In the table, a cell
+    // that may break anywhere counts as one letter wide, and the
+    // browser then squeezes a column of words as hard as one of ids.
+    for (const text of ['ref-1', '$120.00']) {
+      expect(screen.getAllByText(text)[0]).toHaveClass(
+        'sm:[overflow-wrap:break-word]'
+      )
+    }
+    const first = screen.getAllByRole('rowheader')[0].firstElementChild
+    expect(first).toHaveClass(
+      '[overflow-wrap:anywhere]',
+      'sm:[overflow-wrap:break-word]'
+    )
+  })
+
+  it('scrolls inside its card when it is wider than it, so nothing is cut off', () => {
+    renderTable()
+    expect(screen.getByRole('table').parentElement).toHaveClass(
+      'sm:overflow-x-auto'
+    )
+  })
+
+  it('keeps a short value on one line in a wide table when its column asks for it', () => {
+    renderTable({
+      columns: [
+        ...columns.slice(0, 1),
+        {
+          id: 'when',
+          header: 'When',
+          cell: () => 'Dec 20, 2026, 1:59 AM',
+          nowrap: true,
+        },
+      ],
+    })
+    const [time] = screen.getAllByText('Dec 20, 2026, 1:59 AM')
+    expect(time).toHaveClass('xl:whitespace-nowrap')
+    // Only where the table is wide: narrower, it wraps at its spaces
+    expect(time).not.toHaveClass('whitespace-nowrap')
+  })
+
+  it('keeps amounts, counts and times on one line in a wide table without being asked', () => {
+    renderTable()
+    // The numeric column
+    expect(screen.getAllByText('$120.00')[0]).toHaveClass(
+      'xl:whitespace-nowrap'
+    )
+    // A column of words wraps at its spaces, as before
+    expect(screen.getAllByText('ref-1')[0]).not.toHaveClass(
+      'xl:whitespace-nowrap'
     )
   })
 })

@@ -26,6 +26,7 @@ import {
   type JournalsQuery,
 } from './ledger-query'
 import { LedgerAmount } from './LedgerAmount'
+import { Code } from '~components/ops/Code'
 
 const ANY = 'any'
 
@@ -64,7 +65,7 @@ const columns: DataTableColumn<JournalSummary>[] = [
   {
     id: 'kind',
     header: 'Kind',
-    cell: (journal) => <code className="break-all">{journal.kind}</code>,
+    cell: (journal) => <Code>{journal.kind}</Code>,
   },
   {
     id: 'moved',
@@ -83,7 +84,7 @@ const columns: DataTableColumn<JournalSummary>[] = [
     id: 'reference',
     header: 'Reference',
     hideOnSmall: true,
-    cell: (journal) => <code className="break-all">{journal.reference}</code>,
+    cell: (journal) => <Code>{journal.reference}</Code>,
   },
   {
     id: 'posted',

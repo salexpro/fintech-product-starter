@@ -369,7 +369,10 @@ describe('TransferDetail: what it shows', () => {
     expect(
       screen.getByText('Savings, Sample Credit Union, ****9073')
     ).toBeVisible()
-    expect(screen.getByText(`payout:${TRANSFER_ID}`)).toHaveClass('break-all')
+    // It breaks between its parts when it must, never across a word
+    expect(screen.getByText(`payout:${TRANSFER_ID}`)).toHaveClass(
+      '[overflow-wrap:anywhere]'
+    )
     expect(
       screen.getByRole('link', { name: 'Every transfer of this customer' })
     ).toHaveAttribute('href', `/ops/transfers?view=all&customer=${CUSTOMER_ID}`)

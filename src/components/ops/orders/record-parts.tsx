@@ -17,6 +17,7 @@ import {
 import { ASSETS, isAssetCode } from '~domain/money/assets'
 import { TEXT_LINK } from '~components/ops/text-link'
 import type { components } from '~lib/api/schema.gen'
+import { Code } from '~components/ops/Code'
 
 /**
  * The parts the ops screens of orders and conversions share: times and
@@ -57,9 +58,12 @@ export function amountDisplayOf(asset: string) {
     : { currency: asset, ...known.display }
 }
 
-/** An id, in full, that breaks rather than widen a phone screen. */
+/**
+ * An id, in full. It breaks between its parts rather than widen a
+ * phone screen (Code.tsx).
+ */
 export function Id({ children }: { children: string }) {
-  return <code className="text-body-sm break-all">{children}</code>
+  return <Code className="text-body-sm">{children}</Code>
 }
 
 /** A row link that moves on the client, as the app's other links do. */
@@ -119,9 +123,7 @@ export function PostingsList({
       {postings.map((posting) => (
         <li key={posting.id} className="flex flex-col gap-2">
           <div className="flex flex-wrap items-baseline justify-between gap-x-3">
-            <code className="text-body-sm font-medium break-all">
-              {posting.kind}
-            </code>
+            <Code className="text-body-sm font-medium">{posting.kind}</Code>
             <span className={muted}>{formatTime(posting.postedAt)}</span>
           </div>
           <ul className="flex flex-col gap-1">
@@ -179,7 +181,7 @@ export function EventsList({
           {events.map((event) => (
             <li key={event.eventId} className="flex flex-col gap-1">
               <div className="flex flex-wrap items-center gap-2">
-                <code className="text-body-sm break-all">{event.type}</code>
+                <Code className="text-body-sm">{event.type}</Code>
                 <StatusPill
                   status={EVENT_PILLS[event.status].status}
                   label={EVENT_PILLS[event.status].label}

@@ -15,6 +15,7 @@ import {
   type ApiKey,
   type WebhookEndpoint,
 } from './integrations-query'
+import { Code } from '~components/ops/Code'
 
 const keyColumns: DataTableColumn<ApiKey>[] = [
   { id: 'name', header: 'Name', cell: (key) => key.name },
@@ -87,7 +88,7 @@ const endpointColumns: DataTableColumn<WebhookEndpoint>[] = [
   {
     id: 'url',
     header: 'URL',
-    cell: (endpoint) => <code className="break-all">{endpoint.url}</code>,
+    cell: (endpoint) => <Code>{endpoint.url}</Code>,
   },
   {
     id: 'status',

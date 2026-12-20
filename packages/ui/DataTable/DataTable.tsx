@@ -31,7 +31,36 @@ export interface DataTableColumn<Row> {
    * shows: it names the row and holds its link.
    */
   hideOnSmall?: boolean
+  /**
+   * Keeps the value on one line in a wide table: for a short one, such
+   * as a time or a name, that reads better whole. A narrow table and a
+   * card on a phone may still wrap it at its spaces. A numeric column
+   * does so unless it says otherwise.
+   */
+  nowrap?: boolean
 }
+
+/** Whether a column's value stays on one line in the table. */
+const staysOnOneLine = <Row,>(column: DataTableColumn<Row>) =>
+  column.nowrap ?? column.numeric ?? false
+
+/**
+ * How a value breaks. In a card on a phone anything may break, so no
+ * row is ever wider than the screen. In the table a cell that may
+ * break anywhere counts as one letter wide, and the browser then
+ * squeezes a column of words as hard as a column of ids: a word is cut
+ * while an id beside it has room. So from the small breakpoint up a
+ * cell breaks only a word that cannot fit, and keeps its width for its
+ * longest word. Ids give way first, since their own markup lets them.
+ */
+const BREAKS = '[overflow-wrap:anywhere] sm:[overflow-wrap:break-word]'
+
+/**
+ * One line, from the width where a table of six columns has room for
+ * it. Narrower than that the value wraps at its spaces, and the table
+ * still fits its card.
+ */
+const ONE_LINE = 'xl:whitespace-nowrap'
 
 /** The props a link component gets, such as the router's own link. */
 export interface DataTableLinkProps {
@@ -204,119 +233,140 @@ export function DataTable<Row>({
       empty={empty}
       className={className}
     >
-      <table
-        id={id}
-        tabIndex={-1}
-        role="table"
-        className="block w-full border-collapse text-body-sm outline-none sm:table"
-      >
-        <caption
-          className={cn(
-            showCaption
-              ? 'block px-4 pt-4 pb-2 text-left text-label text-fg sm:table-caption'
-              : 'sr-only'
-          )}
+      {/* A table of whole words can be wider than a narrow card. It
+          then scrolls inside the card, and nothing of it is cut off */}
+      <div className="sm:overflow-x-auto">
+        <table
+          id={id}
+          tabIndex={-1}
+          role="table"
+          className="block w-full border-collapse text-body-sm outline-none sm:table"
         >
-          {caption}
-        </caption>
-        {/* Out of sight on a phone, where each card labels its values,
+          <caption
+            className={cn(
+              showCaption
+                ? 'block px-4 pt-4 pb-2 text-left text-label text-fg sm:table-caption'
+                : 'sr-only'
+            )}
+          >
+            {caption}
+          </caption>
+          {/* Out of sight on a phone, where each card labels its values,
             and still there for a screen reader */}
-        <thead role="rowgroup" className="sr-only sm:not-sr-only">
-          <tr role="row" className="border-b border-border">
-            {columns.map((column) => (
-              <th
-                key={column.id}
-                role="columnheader"
-                scope="col"
-                className={cn(
-                  'px-4 py-2.5 text-left text-caption font-medium whitespace-nowrap text-fg-muted',
-                  // Out with its cells, or a screen reader would pair
-                  // the cells after it with the wrong header
-                  column.hideOnSmall && 'hidden sm:table-cell',
-                  alignOf(column)
-                )}
-              >
-                {column.header}
-              </th>
-            ))}
-          </tr>
-        </thead>
-        <tbody role="rowgroup" className="block sm:table-row-group">
-          {list.map((row) => {
-            const href = rowHref?.(row)
-            return (
-              // The click is a pointer convenience only: the first cell
-              // holds the link that keyboard and screen reader users follow
-              <tr
-                key={rowKey(row)}
-                role="row"
-                onClick={href ? followRowLink : undefined}
-                onAuxClick={
-                  href
-                    ? (event) => {
-                        // The middle button. The right one opens a menu.
-                        if (event.button === 1) followRowLink(event)
-                      }
-                    : undefined
-                }
-                className={cn(
-                  'block border-b border-border px-4 py-3 last:border-b-0 sm:table-row sm:p-0',
-                  href &&
-                    'cursor-pointer transition-colors duration-(--duration-fast) ease-standard hover:bg-surface-hover'
-                )}
-              >
+          <thead role="rowgroup" className="sr-only sm:not-sr-only">
+            <tr role="row" className="border-b border-border">
+              {columns.map((column) => (
                 <th
-                  role="rowheader"
-                  scope="row"
+                  key={column.id}
+                  role="columnheader"
+                  scope="col"
                   className={cn(
-                    'block pb-1 text-left font-normal sm:table-cell sm:px-4 sm:py-3 sm:pb-3 sm:align-top',
-                    alignOf(first),
-                    first.numeric && 'tabular-nums'
+                    // Two words may sit on two lines until the table is wide
+                    'px-4 py-2.5 text-left text-caption font-medium text-fg-muted xl:whitespace-nowrap',
+                    // Out with its cells, or a screen reader would pair
+                    // the cells after it with the wrong header
+                    column.hideOnSmall && 'hidden sm:table-cell',
+                    alignOf(column)
                   )}
                 >
-                  {href ? (
-                    <LinkAs
-                      href={href}
-                      data-row-link=""
-                      className="rounded-control font-medium [overflow-wrap:anywhere] text-fg underline-offset-4 outline-none hover:underline focus-visible:ring-2 focus-visible:ring-ring"
-                    >
-                      {first.cell(row)}
-                    </LinkAs>
-                  ) : (
-                    <span className="font-medium [overflow-wrap:anywhere] text-fg">
-                      {first.cell(row)}
-                    </span>
-                  )}
+                  {column.header}
                 </th>
-                {rest.map((column) => (
-                  <td
-                    key={column.id}
-                    role="cell"
+              ))}
+            </tr>
+          </thead>
+          <tbody role="rowgroup" className="block sm:table-row-group">
+            {list.map((row) => {
+              const href = rowHref?.(row)
+              return (
+                // The click is a pointer convenience only: the first cell
+                // holds the link that keyboard and screen reader users follow
+                <tr
+                  key={rowKey(row)}
+                  role="row"
+                  onClick={href ? followRowLink : undefined}
+                  onAuxClick={
+                    href
+                      ? (event) => {
+                          // The middle button. The right one opens a menu.
+                          if (event.button === 1) followRowLink(event)
+                        }
+                      : undefined
+                  }
+                  className={cn(
+                    'block border-b border-border px-4 py-3 last:border-b-0 sm:table-row sm:p-0',
+                    href &&
+                      'cursor-pointer transition-colors duration-(--duration-fast) ease-standard hover:bg-surface-hover'
+                  )}
+                >
+                  <th
+                    role="rowheader"
+                    scope="row"
                     className={cn(
-                      'flex items-baseline justify-between gap-4 py-0.5 sm:table-cell sm:px-4 sm:py-3 sm:align-top',
-                      column.hideOnSmall && 'hidden',
-                      alignOf(column),
-                      column.numeric && 'tabular-nums'
+                      'block pb-1 text-left font-normal sm:table-cell sm:px-4 sm:py-3 sm:pb-3 sm:align-top',
+                      alignOf(first),
+                      first.numeric && 'tabular-nums'
                     )}
                   >
-                    {/* The label of the value on a phone. A screen
-                        reader has the column header instead. */}
-                    <span
-                      aria-hidden
-                      className="shrink-0 text-fg-muted sm:hidden"
+                    {href ? (
+                      <LinkAs
+                        href={href}
+                        data-row-link=""
+                        className={cn(
+                          'rounded-control font-medium text-fg underline-offset-4 outline-none hover:underline focus-visible:ring-2 focus-visible:ring-ring',
+                          BREAKS,
+                          staysOnOneLine(first) && ONE_LINE
+                        )}
+                      >
+                        {first.cell(row)}
+                      </LinkAs>
+                    ) : (
+                      <span
+                        className={cn(
+                          'font-medium text-fg',
+                          BREAKS,
+                          staysOnOneLine(first) && ONE_LINE
+                        )}
+                      >
+                        {first.cell(row)}
+                      </span>
+                    )}
+                  </th>
+                  {rest.map((column) => (
+                    <td
+                      key={column.id}
+                      role="cell"
+                      className={cn(
+                        'flex items-baseline justify-between gap-4 py-0.5 sm:table-cell sm:px-4 sm:py-3 sm:align-top',
+                        column.hideOnSmall && 'hidden',
+                        alignOf(column),
+                        column.numeric && 'tabular-nums'
+                      )}
                     >
-                      {column.header}
-                    </span>
-                    <span className="min-w-0 text-right [overflow-wrap:anywhere]">
-                      {column.cell(row)}
-                    </span>
-                  </td>
-                ))}
-              </tr>
-            )
-          })}
-        </tbody>
-      </table>
+                      {/* The label of the value on a phone. A screen
+                        reader has the column header instead. */}
+                      <span
+                        aria-hidden
+                        className="shrink-0 text-fg-muted sm:hidden"
+                      >
+                        {column.header}
+                      </span>
+                      <span
+                        className={cn(
+                          'min-w-0 text-right',
+                          BREAKS,
+                          staysOnOneLine(column) && ONE_LINE
+                        )}
+                      >
+                        {column.cell(row)}
+                      </span>
+                    </td>
+                  ))}
+                </tr>
+              )
+            })}
+          </tbody>
+        </table>
+      </div>
     </ContentState>
   )
 }

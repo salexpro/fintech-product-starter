@@ -29,6 +29,7 @@ import {
   type OutboxEventSummary,
   type OutboxEventsQuery,
 } from './outbox-query'
+import { Code } from '~components/ops/Code'
 
 const STATUS_OPTIONS = [
   { value: 'unfinished', label: 'Not done' },
@@ -90,7 +91,7 @@ const columns: DataTableColumn<OutboxEventSummary>[] = [
   {
     id: 'type',
     header: 'Event',
-    cell: (event) => <code className="break-all">{event.type}</code>,
+    cell: (event) => <Code>{event.type}</Code>,
   },
   {
     id: 'record',

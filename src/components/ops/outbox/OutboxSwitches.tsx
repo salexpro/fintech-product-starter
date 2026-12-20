@@ -30,6 +30,7 @@ import {
   switchesQueryOptions,
   type OutboxSwitch,
 } from './outbox-query'
+import { Code } from '~components/ops/Code'
 
 const SWITCH = '/api/ops/v1/switches/{key}'
 
@@ -179,7 +180,7 @@ const columns: DataTableColumn<OutboxSwitch>[] = [
   {
     id: 'type',
     header: 'Event type',
-    cell: (item) => <code className="break-all">{item.eventType}</code>,
+    cell: (item) => <Code>{item.eventType}</Code>,
   },
   { id: 'state', header: 'State', cell: (item) => <StateBadge item={item} /> },
   {

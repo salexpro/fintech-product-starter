@@ -42,6 +42,7 @@ import {
   type OpsTransferSummary,
   type TransferListQuery,
 } from './transfers-query'
+import { Code } from '~components/ops/Code'
 
 const VIEWS = ['parked', 'all'] as const
 type View = (typeof VIEWS)[number]
@@ -148,6 +149,8 @@ const columnsFor = (
   {
     id: 'kind',
     header: 'Kind',
+    // Two or three short words: cut in two they read as broken
+    nowrap: true,
     cell: (transfer) =>
       `${KIND_LABELS[transfer.kind]}, ${RAIL_LABELS[transfer.rail].toLowerCase()}`,
   },
@@ -181,7 +184,7 @@ const columnsFor = (
     hideOnSmall: true,
     cell: (transfer) =>
       transfer.providerReference ? (
-        <code className="break-all">{transfer.providerReference}</code>
+        <Code>{transfer.providerReference}</Code>
       ) : (
         'None yet'
       ),

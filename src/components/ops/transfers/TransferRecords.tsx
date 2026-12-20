@@ -14,6 +14,7 @@ import type {
   OpsTransfer,
   TransferOutboxEvent,
 } from './transfers-query'
+import { Code } from '~components/ops/Code'
 
 /**
  * The records behind a transfer, for the detail screen: its journals
@@ -122,7 +123,7 @@ const EVENT_COLUMNS: DataTableColumn<TransferOutboxEvent>[] = [
   {
     id: 'type',
     header: 'Event',
-    cell: (event) => <code className="break-all">{event.type}</code>,
+    cell: (event) => <Code>{event.type}</Code>,
   },
   {
     id: 'status',

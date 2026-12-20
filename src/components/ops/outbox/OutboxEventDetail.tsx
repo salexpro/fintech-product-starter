@@ -36,6 +36,7 @@ import {
   outboxReadKeys,
   type OutboxEvent,
 } from './outbox-query'
+import { Code } from '~components/ops/Code'
 
 const REQUEUE = '/api/ops/v1/outbox/events/{eventId}/requeue'
 
@@ -160,7 +161,7 @@ function EventView({ event }: { event: OutboxEvent }) {
     <div className="flex flex-col gap-6">
       <div className="flex flex-col gap-2">
         <div className="flex flex-wrap items-center gap-3">
-          <Typography variant="h2" as="h1" className="break-all">
+          <Typography variant="h2" as="h1" className="[overflow-wrap:anywhere]">
             {event.type}
           </Typography>
           <StatusPill status={pill.status} label={pill.label} />
@@ -230,10 +231,7 @@ function EventView({ event }: { event: OutboxEvent }) {
                   : 'None in this version, so no drain takes it'
               }
             />
-            <InfoRow
-              label="Event id"
-              value={<code className="break-all">{event.eventId}</code>}
-            />
+            <InfoRow label="Event id" value={<Code>{event.eventId}</Code>} />
           </InfoList>
         </Section>
 
@@ -258,11 +256,7 @@ function EventView({ event }: { event: OutboxEvent }) {
           {event.payloadIds.length > 0 ? (
             <InfoList>
               {event.payloadIds.map(({ key, value }) => (
-                <InfoRow
-                  key={key}
-                  label={key}
-                  value={<code className="break-all">{value}</code>}
-                />
+                <InfoRow key={key} label={key} value={<Code>{value}</Code>} />
               ))}
             </InfoList>
           ) : (

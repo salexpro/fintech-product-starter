@@ -202,7 +202,9 @@ function DeliveryView({ delivery }: { delivery: WebhookDelivery }) {
                   <span className="text-caption text-fg-muted">
                     {formatTime(receipt.receivedAt)}
                   </span>
-                  <pre className="overflow-x-auto rounded-control bg-surface-muted p-3 text-caption">
+                  {/* The body as it was signed, every byte. It wraps, so
+                      nothing of it is out of sight to the right */}
+                  <pre className="rounded-control bg-surface-muted p-3 text-caption [overflow-wrap:anywhere] whitespace-pre-wrap">
                     <code>{receipt.body}</code>
                   </pre>
                 </li>

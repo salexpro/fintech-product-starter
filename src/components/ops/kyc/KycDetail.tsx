@@ -48,6 +48,7 @@ import {
   type KycApplicationMove,
   type KycApplicationState,
 } from './kyc-query'
+import { Code } from '~components/ops/Code'
 
 /** A value that may hold a long run with no spaces, such as an email. */
 function Wrapping({ children }: { children: ReactNode }) {
@@ -217,9 +218,7 @@ function KycView({ detail }: { detail: KycApplicationDetail }) {
               label="Provider reference"
               value={
                 application.providerReference ? (
-                  <code className="break-all">
-                    {application.providerReference}
-                  </code>
+                  <Code>{application.providerReference}</Code>
                 ) : (
                   'None yet'
                 )
@@ -292,7 +291,7 @@ function KycView({ detail }: { detail: KycApplicationDetail }) {
             />
             <InfoRow
               label="Application"
-              value={<code className="break-all">{application.id}</code>}
+              value={<Code>{application.id}</Code>}
             />
           </InfoList>
         </Section>

@@ -392,9 +392,12 @@ describe('HoldDetail: at phone width', () => {
 
   it('breaks the reason code and the values that have no spaces', () => {
     renderDetail(watched)
-    expect(screen.getByText('SCREENING_COUNTERPARTY_WATCHED')).toHaveClass(
-      'break-all'
-    )
+    // Between its words, where a narrow screen needs a break: never
+    // inside one (Code.tsx)
+    const reason = screen.getByText('SCREENING_COUNTERPARTY_WATCHED')
+    expect(reason).toHaveClass('[overflow-wrap:anywhere]')
+    expect(reason).not.toHaveClass('break-all')
+    expect(reason.querySelectorAll('wbr')).toHaveLength(2)
     for (const value of [
       'Demo watch list, entry C',
       'Address on chain 0xbad0...0001',
