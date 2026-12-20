@@ -3,6 +3,8 @@ import { existsSync, readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { describe, expect, it } from 'vitest'
 
+import { siteConfig } from '~lib/site'
+
 import {
   DATABASE_RULES,
   ForEngineers,
@@ -69,14 +71,22 @@ describe('what it handles and the part for engineers, on the landing page', () =
     expect(new Set(names).size).toBe(names.length)
   })
 
-  it('claims a check on every change only for what CI checks', () => {
-    const claim = 'A check on every change fails when the two disagree.'
-    expect(HARD_PROBLEMS.some(({ answer }) => answer.includes(claim))).toBe(
-      true
-    )
-    expect(readFileSync(inRoot('.github/workflows/ci.yml'), 'utf8')).toContain(
-      'pnpm api:check'
-    )
+  it('gives engineers the way to the repository, and the licence, in their own part', () => {
+    render(<ForEngineers />)
+    expect(
+      screen.getByRole('link', { name: 'View on GitHub' })
+    ).toHaveAttribute('href', siteConfig.repoUrl)
+    expect(screen.getByText(/MIT licensed: clone it/)).toBeVisible()
+  })
+
+  it('keeps the plain part to what a customer or the money can go through', () => {
+    expect(HARD_PROBLEMS.map(({ problem }) => problem)).toEqual([
+      'A customer clicks twice, or a request is sent again',
+      'A bug would take a balance below zero',
+      'A withdrawal looks wrong',
+      'Someone else gets into a signed-in account',
+      'The bank is down, or answers late',
+    ])
   })
 
   it('says that the database does not check everything, and where the list is', () => {

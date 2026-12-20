@@ -1,11 +1,11 @@
 import { ArrowUpRight } from 'lucide-react'
 
-import { Typography } from '@acme/ui'
+import { Button, Typography } from '@acme/ui'
 import { siteConfig } from '~lib/site'
 
-/** A file or a doc of the repository, as a link to it on its host. */
-export const inRepo = (path: string) =>
-  `${siteConfig.repoUrl}/blob/main/${path}`
+import { inRepo, linkClass, NotBuiltYet, WhatWorksToday } from './Inventory'
+
+export { inRepo }
 
 export interface HardProblem {
   /** What goes wrong, as someone who runs a money product says it. */
@@ -31,7 +31,7 @@ export const HARD_PROBLEMS: readonly HardProblem[] = [
   {
     problem: 'A bug would take a balance below zero',
     answer:
-      'The database itself refuses it. Money moves only as a matched pair of entries, and a customer balance below zero is rejected even when the app asks for it.',
+      'The database itself refuses it. Every move is recorded as money leaving one place and arriving in another, and a customer balance below zero is rejected even when the app asks for it.',
     links: [{ label: 'How it works', path: 'docs/ledger.md' }],
   },
   {
@@ -55,23 +55,6 @@ export const HARD_PROBLEMS: readonly HardProblem[] = [
       {
         label: 'What staff do',
         path: 'docs/runbooks/stuck-background-work.md',
-      },
-    ],
-  },
-  {
-    problem: 'A bank or another vendor has to be replaced',
-    answer:
-      'The bank, the identity check, screening and the rest each plug in behind one fixed shape, so one can be swapped without rebuilding the product. Each comes with a stand-in to build against.',
-    links: [{ label: 'How it works', path: 'docs/providers/README.md' }],
-  },
-  {
-    problem: 'Other software reads your product wrongly',
-    answer:
-      'What other software can ask of the product is described in one place, and the description is made from the code. A check on every change fails when the two disagree.',
-    links: [
-      {
-        label: 'How it works',
-        path: 'docs/adr/0010-openapi-from-zod-contracts.md',
       },
     ],
   },
@@ -110,9 +93,6 @@ export const DATABASE_RULES: readonly DatabaseRule[] = [
   FOR EACH ROW EXECUTE FUNCTION forbid_update_delete();`,
   },
 ]
-
-const linkClass =
-  'inline-flex items-center gap-1 rounded-sm text-label text-brand-fg underline-offset-4 outline-none hover:underline focus-visible:ring-2 focus-visible:ring-ring [&_svg]:size-4'
 
 /**
  * What goes wrong with money and what happens here in each case, in
@@ -173,8 +153,9 @@ export function WhatItHandles() {
 
 /**
  * Where the page turns to the reader who does read code: a heading
- * that says so, and three rules as the database holds them, in the
- * lines of the repository. The lists of what works follow it.
+ * that says so, the way to the repository, three rules as the database
+ * holds them, in the lines of the repository, then what works today
+ * and what is not built (Inventory.tsx).
  */
 export function ForEngineers() {
   return (
@@ -188,9 +169,18 @@ export function ForEngineers() {
           For engineers
         </Typography>
         <Typography tone="muted">
-          The rest of this page is the detail: three rules as the database holds
-          them, every part that works today, and what is not built yet.
+          This part is the detail: three rules as the database holds them, what
+          works today, and what is not built yet. MIT licensed: clone it, rename{' '}
+          {siteConfig.brand} and build your product on it.
         </Typography>
+        <div className="flex flex-wrap gap-3">
+          <Button asChild variant="outline">
+            <a href={siteConfig.repoUrl} target="_blank" rel="noreferrer">
+              View on GitHub
+              <ArrowUpRight aria-hidden />
+            </a>
+          </Button>
+        </div>
       </div>
 
       <div className="flex flex-col gap-5">
@@ -238,6 +228,10 @@ export function ForEngineers() {
           ))}
         </ul>
       </div>
+
+      <WhatWorksToday />
+
+      <NotBuiltYet />
     </section>
   )
 }
