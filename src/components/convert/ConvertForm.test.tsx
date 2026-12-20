@@ -112,6 +112,24 @@ describe('ConvertForm', () => {
     )
   })
 
+  it.each(['5000', '999999'])(
+    'names one largest amount in demo mode, the cap, for %s dollars',
+    async (typed) => {
+      renderForm({ demoCaps: true })
+      await userEvent.type(amount(), typed)
+      expect(button()).toBeDisabled()
+      expect(button()).toHaveAccessibleDescription(
+        'In the demo, a conversion is at most $2,000.00.'
+      )
+    }
+  )
+
+  it('leaves an amount within the cap to the usual checks in demo mode', async () => {
+    renderForm({ demoCaps: true })
+    await userEvent.type(amount(), '50')
+    expect(button()).toBeEnabled()
+  })
+
   it('renders the panel of each direction under its tab', async () => {
     renderForm()
     expectTabsWithPanels()

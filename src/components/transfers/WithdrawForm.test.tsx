@@ -97,6 +97,24 @@ describe('WithdrawForm', () => {
     )
   })
 
+  it('names one largest amount in demo mode: the cap, for dollars and for ACUSD', async () => {
+    renderWith(
+      <DemoCapsProvider on>
+        <WithdrawForm onCreated={vi.fn()} />
+      </DemoCapsProvider>,
+      seededClient({ available: '50000.00' })
+    )
+    const user = userEvent.setup()
+    await user.type(screen.getByLabelText('Amount'), '9999')
+    await user.click(screen.getByRole('button', { name: 'Withdraw' }))
+    expect(screen.getByLabelText('Amount')).toHaveAccessibleDescription(
+      /In the demo, a withdrawal is at most \$2,000\.00\./
+    )
+    expect(screen.getByLabelText('Amount')).not.toHaveAccessibleDescription(
+      /10,000/
+    )
+  })
+
   it('checks the form first, and asks for no code when it is wrong', async () => {
     renderWith(<WithdrawForm onCreated={vi.fn()} />, seededClient())
     const user = await fillTransfer('10000.01')

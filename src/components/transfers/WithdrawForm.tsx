@@ -14,6 +14,7 @@ import {
   useFocusAfter,
 } from '@acme/ui'
 import { ActionGate } from '~components/auth/ActionGate'
+import { useDemoCaps } from '~components/demo/demo-caps'
 import { useMe } from '~components/auth/use-me'
 import {
   balancesQueryKey,
@@ -78,6 +79,8 @@ export function WithdrawForm({ onCreated }: TransferFormProps = {}) {
   const [fundingSourceId, setFundingSourceId] = useState('')
   const [destinationId, setDestinationId] = useState('')
   const formRef = useRef<HTMLFormElement>(null)
+  // In the demo the form refuses past the demo's cap, as its hint says
+  const demoCaps = useDemoCaps()
   const focusAfter = useFocusAfter()
 
   // Re-render when this tab learns of a grant, or spends one
@@ -110,8 +113,8 @@ export function WithdrawForm({ onCreated }: TransferFormProps = {}) {
     // refuse for lack of money never asks for a code
     schema:
       rail === 'bank'
-        ? transferFormSchema('withdrawal', 'USD', availableOf('USD'))
-        : chainWithdrawalSchema(availableOf('ACUSD')),
+        ? transferFormSchema('withdrawal', 'USD', availableOf('USD'), demoCaps)
+        : chainWithdrawalSchema(availableOf('ACUSD'), demoCaps),
     scope,
     // While the server's kill switch is on it asks for no grant, so
     // the form does not ask for a code either

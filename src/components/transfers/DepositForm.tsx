@@ -11,6 +11,7 @@ import {
   useFocusAfter,
 } from '@acme/ui'
 import { ActionGate } from '~components/auth/ActionGate'
+import { useDemoCaps } from '~components/demo/demo-caps'
 import { api } from '~lib/api/client'
 import { errorMessage, isApiError } from '~lib/api/errors'
 import {
@@ -37,7 +38,6 @@ export interface TransferFormProps {
    */
   onCreated?: (transferId: string) => void
 }
-const schema = transferFormSchema('deposit')
 
 /**
  * A deposit from a linked bank account.
@@ -59,6 +59,8 @@ export function DepositForm({ onCreated }: TransferFormProps = {}) {
   const [checkErrors, setCheckErrors] = useState<Record<string, string>>({})
   const { guard, inFlight } = useSubmitGuard()
   const formRef = useRef<HTMLFormElement>(null)
+  // In the demo the form refuses past the demo's cap, as its hint says
+  const schema = transferFormSchema('deposit', 'USD', undefined, useDemoCaps())
   const focusAfter = useFocusAfter()
   // After a refusal: the first field it marked, or the button, so focus
   // is never left on the page

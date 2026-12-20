@@ -226,6 +226,32 @@ function demoTransferCap(kind: TransferKind, asset: TransferAsset): bigint {
   return kind === 'deposit' ? DEMO_MAX_DEPOSIT : DEMO_MAX_WITHDRAWAL[asset]
 }
 
+/** What a money form's button shows: whether it is off, and why. */
+interface ButtonView<State extends string> {
+  state: State
+  disabled: boolean
+  reason: string | null
+}
+
+/**
+ * The button of a money form in the demo, off with the cap as its
+ * reason when the amount entered is past the demo's cap. The form names
+ * the cap in its hint, so the sentence under the button names the same
+ * one, never the product's larger limit beside it.
+ *
+ * `sizeStates` are the states that are about the size of the amount, or
+ * come after it. A state before the amount is read, such as loading,
+ * keeps its own words.
+ */
+export function demoCapped<View extends ButtonView<string>>(
+  view: View,
+  check: DemoCheck,
+  sizeStates: readonly View['state'][]
+): View {
+  if (check.ok || !sizeStates.includes(view.state)) return view
+  return { ...view, disabled: true, reason: check.message }
+}
+
 /**
  * The hint of a transfer form's amount in the demo, in place of the
  * product's (limitsHint): the product's smallest amount, and the

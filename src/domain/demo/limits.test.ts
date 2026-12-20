@@ -20,6 +20,7 @@ import {
   DEMO_WRITE_BUDGET,
   DEMO_CONVERSION_HINT,
   DEMO_ORDER_HINT,
+  demoCapped,
   demoTransferHint,
 } from './limits'
 
@@ -89,6 +90,48 @@ describe('the demo caps', () => {
       message: 'In the demo, a conversion is at most $2,000.00.',
     })
   })
+})
+
+describe('the button of a money form in the demo', () => {
+  const sizeStates = ['above_maximum', 'insufficient_funds', 'ready'] as const
+  const view = (state: string, reason: string | null = null) => ({
+    state,
+    label: 'Convert to ACUSD',
+    disabled: state !== 'ready',
+    reason,
+  })
+  const past = checkDemoConversion(DEMO_MAX_CONVERSION + 1n)
+  const within = checkDemoConversion(DEMO_MAX_CONVERSION)
+
+  it('is left as it is while the amount is within the cap', () => {
+    expect(demoCapped(view('ready'), within, sizeStates)).toEqual(view('ready'))
+  })
+
+  it.each(sizeStates)(
+    'is off with the cap as its reason when the amount is past it, from %s',
+    (state) => {
+      expect(
+        demoCapped(
+          view(state, 'The largest conversion is $100,000.00.'),
+          past,
+          sizeStates
+        )
+      ).toEqual({
+        state,
+        label: 'Convert to ACUSD',
+        disabled: true,
+        reason: 'In the demo, a conversion is at most $2,000.00.',
+      })
+    }
+  )
+
+  it.each(['loading', 'not_eligible', 'submitting'])(
+    'keeps the words of %s, which comes before the amount is read',
+    (state) => {
+      const before = view(state, 'Loading your balance.')
+      expect(demoCapped(before, past, sizeStates)).toEqual(before)
+    }
+  )
 })
 
 describe('the hints of the forms in the demo', () => {

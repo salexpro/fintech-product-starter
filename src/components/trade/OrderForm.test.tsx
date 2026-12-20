@@ -149,6 +149,15 @@ describe('OrderForm', () => {
     expect(sharesField()).not.toHaveAccessibleDescription(/demo/)
   })
 
+  it('names the demo cap as the reason when an order is past it, in demo mode', async () => {
+    renderForm({ demoCaps: true })
+    await userEvent.type(sharesField(), '30')
+    expect(button()).toBeDisabled()
+    expect(button()).toHaveAccessibleDescription(
+      'In the demo, an order is at most 25 shares.'
+    )
+  })
+
   it('renders the panel of each side under its tab', async () => {
     renderForm()
     expectTabsWithPanels()

@@ -6,6 +6,7 @@ import { ASSETS, type AssetCode } from '~domain/money/assets'
 import { MoneyError, parseDecimal } from '~domain/money/decimal'
 import { formatMoney } from '~domain/money/format'
 import { checkAddress, checkLabel } from '~domain/transfers/destinations'
+import { checkDemoDeposit, checkDemoWithdrawal } from '~domain/demo/limits'
 import { checkTransferAmount } from '~domain/transfers/limits'
 import {
   TRANSFER_ERROR_CODES,
@@ -32,7 +33,8 @@ function unitsOf(text: string, scale: number): bigint | null {
 function amountRule(
   kind: TransferKind,
   asset: TransferAsset,
-  available?: string
+  available?: string,
+  demoCaps = false
 ) {
   const { scale } = ASSETS[asset]
   return z.string().superRefine((value, context) => {
@@ -50,6 +52,18 @@ function amountRule(
         message: `Enter an amount with at most ${scale} decimals.`,
       })
       return
+    }
+    // In the demo the hint names the demo's cap, so a refusal names the
+    // same one: never the product's larger limit beside it
+    if (demoCaps) {
+      const capped =
+        kind === 'deposit'
+          ? checkDemoDeposit(units)
+          : checkDemoWithdrawal(asset, units)
+      if (!capped.ok) {
+        context.addIssue({ code: 'custom', message: capped.message })
+        return
+      }
     }
     const check = checkTransferAmount(kind, asset, units)
     if (!check.ok) {
@@ -76,10 +90,12 @@ export function transferFormSchema(
   kind: TransferKind,
   asset: TransferAsset = 'USD',
   /** What the customer can spend, for a withdrawal. A decimal string. */
-  available?: string
+  available?: string,
+  /** Whether the demo's caps apply, as the form's hint says (useDemoCaps). */
+  demoCaps = false
 ) {
   return z.object({
-    amount: amountRule(kind, asset, available),
+    amount: amountRule(kind, asset, available, demoCaps),
     fundingSourceId: z.string().min(1, { error: 'Choose an account.' }),
   })
 }
@@ -87,10 +103,12 @@ export function transferFormSchema(
 /** The form of a withdrawal of ACUSD to an address on the list. */
 export function chainWithdrawalSchema(
   /** ACUSD the customer can spend. A decimal string. */
-  available?: string
+  available?: string,
+  /** Whether the demo's caps apply (useDemoCaps). */
+  demoCaps = false
 ) {
   return z.object({
-    amount: amountRule('withdrawal', 'ACUSD', available),
+    amount: amountRule('withdrawal', 'ACUSD', available, demoCaps),
     destinationId: z.string().min(1, { error: 'Choose an address.' }),
   })
 }

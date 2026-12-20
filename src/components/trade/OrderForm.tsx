@@ -29,7 +29,11 @@ import {
   balancesQueryOptions,
 } from '~components/balances/balances-query'
 import { useDemoCaps } from '~components/demo/demo-caps'
-import { DEMO_ORDER_HINT } from '~domain/demo/limits'
+import {
+  checkDemoOrder,
+  demoCapped,
+  DEMO_ORDER_HINT,
+} from '~domain/demo/limits'
 import {
   PRICE_SCALE,
   SHARE_SCALE,
@@ -170,11 +174,20 @@ export function OrderForm({ symbol }: { symbol: InstrumentSymbol }) {
     // Still busy after success, while the page of the order opens
     submitting: inFlight || place.isPending || place.isSuccess,
   })
-  const view = orderButtonView(orderButtonState(facts), {
+  const usual = orderButtonView(orderButtonState(facts), {
     side: values.side,
     symbol,
     ineligibleMessage: trade.message,
   })
+  // In the demo the hint names the demo's cap, so the button names the
+  // same one, before any other word on the order's size or its cost
+  const view = demoCapped(
+    usual,
+    demoCaps && facts.quantity !== null
+      ? checkDemoOrder(facts.quantity)
+      : { ok: true },
+    ['above_maximum', 'insufficient_funds', 'insufficient_shares', 'ready']
+  )
   const estimate = orderEstimate(values, { symbol, quotePrice })
   const fieldErrors = isApiError(place.error) ? place.error.fieldErrors : {}
   const formError =

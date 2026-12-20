@@ -65,6 +65,35 @@ describe('DepositForm', () => {
     )
   })
 
+  it('names one largest amount in demo mode: the cap, in the hint and in the refusal', async () => {
+    renderWith(
+      <DemoCapsProvider on>
+        <DepositForm onCreated={vi.fn()} />
+      </DemoCapsProvider>,
+      seededClient()
+    )
+    const user = userEvent.setup()
+    await user.type(screen.getByLabelText('Amount'), '999999')
+    await user.click(submit())
+    const field = screen.getByLabelText('Amount')
+    expect(field).toHaveAccessibleDescription(
+      /In the demo, a deposit is at most \$5,000\.00\./
+    )
+    // Never the product's limit beside the demo's
+    expect(field).not.toHaveAccessibleDescription(/25,000/)
+    expect(await sent()).toEqual([])
+  })
+
+  it('names the product limit outside demo mode', async () => {
+    renderWith(<DepositForm onCreated={vi.fn()} />, seededClient())
+    const user = userEvent.setup()
+    await user.type(screen.getByLabelText('Amount'), '999999')
+    await user.click(submit())
+    expect(screen.getByLabelText('Amount')).toHaveAccessibleDescription(
+      /The largest deposit is \$25,000\.00\./
+    )
+  })
+
   it('says why it refused a paste, and leaves the amount as it was', async () => {
     renderWith(<DepositForm onCreated={vi.fn()} />, seededClient())
     const user = userEvent.setup()

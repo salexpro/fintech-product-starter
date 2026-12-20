@@ -34,7 +34,11 @@ import {
   type ConversionDirection,
 } from '~domain/conversions/conversion'
 import { useDemoCaps } from '~components/demo/demo-caps'
-import { DEMO_CONVERSION_HINT } from '~domain/demo/limits'
+import {
+  checkDemoConversion,
+  demoCapped,
+  DEMO_CONVERSION_HINT,
+} from '~domain/demo/limits'
 import { ASSETS } from '~domain/money/assets'
 import { api } from '~lib/api/client'
 import { errorMessage, isApiError } from '~lib/api/errors'
@@ -131,7 +135,8 @@ export function ConvertForm({
   })
 
   const rows = balances.data?.balances ?? null
-  const view = conversionButtonView(
+  const cents = readCents(values.amount)
+  const usual = conversionButtonView(
     conversionButtonState(
       conversionFacts(values, {
         balances: rows,
@@ -143,12 +148,18 @@ export function ConvertForm({
     ),
     { direction: values.direction, ineligibleMessage: convert.message }
   )
+  // In the demo the hint names the demo's cap, so the button names the
+  // same one, never the product's larger limit beside it
+  const view = demoCapped(
+    usual,
+    demoCaps && cents !== null ? checkDemoConversion(cents) : { ok: true },
+    ['above_maximum', 'insufficient_funds', 'ready']
+  )
   const fieldErrors = isApiError(create.error) ? create.error.fieldErrors : {}
   const formError =
     create.isError && Object.keys(fieldErrors).length === 0
       ? errorMessage(create.error)
       : null
-  const cents = readCents(values.amount)
   const mint = values.direction === 'mint'
 
   const change = (patch: Partial<ConvertFormValues>) => {
