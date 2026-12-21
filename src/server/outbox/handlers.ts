@@ -1,5 +1,7 @@
 import 'server-only'
 
+import { askForFindings, openBusinessCase } from '~server/business/checks'
+import { BUSINESS_APPLICATION_EVENTS } from '~server/business/events'
 import { registerConversionHandlers } from '~server/conversions/handlers'
 import type { Tx } from '~server/db/client'
 import { registerIntegrationHandlers } from '~server/integrations/handlers'
@@ -132,6 +134,8 @@ export const outboxHandlers = createHandlerRegistry()
   .register('example.noop', async () => {})
   .register(APPLICATION_EVENTS.submitted, openCheck)
   .register(APPLICATION_EVENTS.checkDue, askForResult)
+  .register(BUSINESS_APPLICATION_EVENTS.submitted, openBusinessCase)
+  .register(BUSINESS_APPLICATION_EVENTS.checkDue, askForFindings)
 
 // Orders: order.created, order.poll, order.cancel_requested
 registerOrderHandlers(outboxHandlers)

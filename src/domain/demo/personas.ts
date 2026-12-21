@@ -1,7 +1,7 @@
 import type { Role } from '~domain/authz/roles'
 
 /**
- * The people of the demo. All five are made up. They exist so that
+ * The people of the demo. All six are made up. They exist so that
  * every role can be tried, on a laptop and on the public demo.
  *
  * This file is plain data and safe to show anywhere, the browser
@@ -15,6 +15,7 @@ import type { Role } from '~domain/authz/roles'
 export const PERSONA_KEYS = [
   'jordan',
   'sam',
+  'dana',
   'riley',
   'morgan',
   'avery',
@@ -31,10 +32,12 @@ export interface Persona {
   /** Whether the persona starts with an authenticator app set up. */
   authenticator: boolean
   /**
-   * Whether the persona starts with their identity verified. Only a
-   * customer can be: staff have no customer record to verify.
+   * Whether the persona starts verified, as a person or for a business.
+   * Only a customer can be: staff have no customer record to verify.
    */
   verified: boolean
+  /** Whether the persona signs in for a business, and not as a person. */
+  business: boolean
   /** Who they are, in a few words. */
   about: string
   /**
@@ -53,6 +56,7 @@ export const PERSONAS: readonly Persona[] = [
     roles: ['customer'],
     authenticator: true,
     verified: true,
+    business: false,
     about:
       'A customer with a verified identity and an authenticator app, who can move money',
     startsWith:
@@ -66,10 +70,25 @@ export const PERSONAS: readonly Persona[] = [
     roles: ['customer'],
     authenticator: false,
     verified: false,
+    business: false,
     about:
       'A new customer who has not verified their identity or set up a second factor',
     startsWith:
       'What a customer sees before onboarding, with no verified identity and no authenticator.',
+  },
+  {
+    key: 'dana',
+    id: 'persona_dana_ortiz',
+    name: 'Dana Ortiz',
+    email: 'dana.ortiz@example.org',
+    roles: ['customer'],
+    authenticator: true,
+    verified: true,
+    business: true,
+    about:
+      'The applicant of a verified business, Example Bakery, with an authenticator app',
+    startsWith:
+      'A business with dollars to spend, and its record of who owns and controls it.',
   },
   {
     key: 'riley',
@@ -79,9 +98,10 @@ export const PERSONAS: readonly Persona[] = [
     roles: ['ops_reviewer'],
     authenticator: true,
     verified: false,
+    business: false,
     about: 'Ops staff who review',
     startsWith:
-      'An identity application and a held withdrawal, each waiting for a decision.',
+      'An identity application, a business application and a held withdrawal, each to decide.',
   },
   {
     key: 'morgan',
@@ -91,6 +111,7 @@ export const PERSONAS: readonly Persona[] = [
     roles: ['ops_admin'],
     authenticator: true,
     verified: false,
+    business: false,
     about: 'Ops staff who can also change roles',
     startsWith:
       'The whole console: parked transfers, stuck work, a dead outbox event and user roles.',
@@ -103,6 +124,7 @@ export const PERSONAS: readonly Persona[] = [
     roles: ['auditor'],
     authenticator: true,
     verified: false,
+    business: false,
     about: 'An auditor with read-only access',
     startsWith:
       'Every queue, the ledger and the audit log, to read and never to change.',

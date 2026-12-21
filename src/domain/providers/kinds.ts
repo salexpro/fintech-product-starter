@@ -10,6 +10,8 @@
 export const PROVIDER_KINDS = [
   /** Identity checks on a new customer. */
   'kyc',
+  /** Checks of a business and the people behind it. */
+  'kyb',
   /** Sanctions and risk screening of a transfer. */
   'screening',
   /** Bank transfers in and out. */
@@ -42,6 +44,7 @@ export function isProviderKind(value: unknown): value is ProviderKind {
  */
 export const PROVIDER_DEADLINE_MS = {
   kyc: 5_000,
+  kyb: 5_000,
   screening: 5_000,
   rails: 5_000,
   custody: 5_000,

@@ -33,6 +33,10 @@ describe('isVerified', () => {
 
 describe('the customer error codes', () => {
   it('are stable', () => {
-    expect(CUSTOMER_ERROR_CODES).toEqual({ required: 'CUSTOMER_REQUIRED' })
+    expect(CUSTOMER_ERROR_CODES).toEqual({
+      required: 'CUSTOMER_REQUIRED',
+      is_business: 'CUSTOMER_IS_BUSINESS',
+      is_person: 'CUSTOMER_IS_PERSON',
+    })
   })
 })

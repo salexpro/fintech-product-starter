@@ -33,6 +33,7 @@ import {
 } from '~domain/transfers/transfer'
 import { API_ERROR_CODES } from '~lib/api/problem'
 import type { AuthAdapter, AuthUser } from '~server/auth/adapter'
+import { businessNameOf } from '~server/customers/legal-name'
 import type { Executor, Tx } from '~server/db/client'
 import {
   customers,
@@ -585,6 +586,7 @@ export async function opsTransferView(
       userId: customer.userId,
       name: user?.name ?? null,
       email: user?.email ?? null,
+      businessName: await businessNameOf(tx, customer),
       status: customer.status,
       verified: customer.verifiedAt !== null,
     },

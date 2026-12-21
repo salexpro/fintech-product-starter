@@ -474,6 +474,7 @@ describe('/api/cron/daily', () => {
           rateLimitBuckets: 1,
           idempotencyRecords: 1,
           passkeyChallenges: 1,
+          businessApplications: 0,
         },
         work: {
           stopped: false,
@@ -504,6 +505,7 @@ describe('/api/cron/daily', () => {
         rateLimitBuckets: 0,
         idempotencyRecords: 0,
         passkeyChallenges: 0,
+        businessApplications: 0,
       },
     })
   })
@@ -548,6 +550,7 @@ describe('/api/cron/daily', () => {
         rateLimitBuckets: 1,
         idempotencyRecords: 1,
         passkeyChallenges: 1,
+        businessApplications: 0,
       },
       work: { stopped: true, outbox: { done: 0 }, handled: 0 },
     })

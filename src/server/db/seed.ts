@@ -7,6 +7,7 @@ import { ASSETS, INSTRUMENTS } from '~domain/money/assets'
 import { OUTBOX_PAUSED_SWITCH } from '~domain/outbox/events'
 import type { UserProvisioner } from '~server/auth/adapter'
 import { setRoles } from '~server/authz/roles'
+import { seedApprovedBusiness } from '~server/business/seed'
 import { verifyCustomer } from '~server/customers/changes'
 import { customerOfUser } from '~server/customers/customers'
 import { PERSONA_PASSWORD, personaTotpSecret } from '~server/demo/credentials'
@@ -126,11 +127,19 @@ export async function seedPersonas(
             `${persona.name} is marked verified and has no customer record. Only a persona with the customer role can be verified.`
           )
         }
-        await verifyCustomer(tx, {
-          customerId: customer.id,
-          actor: { type: 'system' },
-          at: now,
-        })
+        if (persona.business) {
+          await seedApprovedBusiness(tx, {
+            customer,
+            applicantName: persona.name,
+            at: now,
+          })
+        } else {
+          await verifyCustomer(tx, {
+            customerId: customer.id,
+            actor: { type: 'system' },
+            at: now,
+          })
+        }
       }
     })
   }

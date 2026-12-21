@@ -10,6 +10,7 @@ import {
   conversions,
   customers,
   integrationEvents,
+  kybApplications,
   kycApplications,
   orders,
   outboxEvents,
@@ -37,6 +38,7 @@ export interface PersonStates {
   orders: string[]
   conversions: string[]
   applications: string[]
+  businessApplications: string[]
   holds: string[]
 }
 
@@ -45,6 +47,7 @@ const NONE: PersonStates = {
   orders: [],
   conversions: [],
   applications: [],
+  businessApplications: [],
   holds: [],
 }
 
@@ -63,6 +66,11 @@ export const EXPECTED_STATES: Readonly<Record<string, PersonStates>> = {
     conversions: ['mint:confirmed'],
   },
   persona_sam_patel: NONE,
+  persona_dana_ortiz: {
+    ...NONE,
+    transfers: ['deposit:settled'],
+    businessApplications: ['approved'],
+  },
   world_noor_haddad: { ...NONE, applications: ['in_review'] },
   world_tomas_varga: {
     ...NONE,
@@ -88,11 +96,13 @@ export const EXPECTED_STATES: Readonly<Record<string, PersonStates>> = {
     ...NONE,
     transfers: ['deposit:settled', 'withdrawal:created'],
   },
+  world_mila_brandt: { ...NONE, businessApplications: ['in_review'] },
 }
 
 /** How much work waits in each ops queue, as the console's home counts it. */
 export const EXPECTED_QUEUES = {
   identityReviews: 1,
+  businessReviews: 1,
   holds: 1,
   parkedTransfers: 3,
   otherStuckTransfers: 1,
@@ -105,6 +115,7 @@ export const EXPECTED_QUEUES = {
 export function queuesOf(overview: OpsOverview) {
   return {
     identityReviews: overview.identityReviews?.waiting,
+    businessReviews: overview.businessReviews?.waiting,
     holds: overview.holds?.open,
     parkedTransfers: overview.transfers?.parked,
     otherStuckTransfers: overview.transfers?.otherStuck,
@@ -137,6 +148,10 @@ async function statesOf(
     .select({ state: kycApplications.state })
     .from(kycApplications)
     .where(eq(kycApplications.customerId, customerId))
+  const ofBusinesses = await db
+    .select({ state: kybApplications.state })
+    .from(kybApplications)
+    .where(eq(kybApplications.customerId, customerId))
   const ofHolds = await db
     .select({ state: screeningHolds.state })
     .from(screeningHolds)
@@ -148,6 +163,7 @@ async function statesOf(
       ofConversions.map((row) => `${row.direction}:${row.state}`)
     ),
     applications: sorted(ofApplications.map((row) => row.state)),
+    businessApplications: sorted(ofBusinesses.map((row) => row.state)),
     holds: sorted(ofHolds.map((row) => row.state)),
   }
 }
@@ -207,7 +223,7 @@ export async function worldSnapshot(db: Executor): Promise<WorldSnapshot> {
   return snapshot
 }
 
-/** Every user id the world has a customer for: two personas and the cast. */
+/** Every user id the world has a customer for: the personas who are customers, and the cast. */
 export const WORLD_CUSTOMER_USER_IDS = [
   ...PERSONAS.filter((persona) => persona.roles.includes('customer')).map(
     (persona) => persona.id

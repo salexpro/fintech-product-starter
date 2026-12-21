@@ -15,6 +15,20 @@ export const CUSTOMER_STATUSES = [
 export type CustomerStatus = (typeof CUSTOMER_STATUSES)[number]
 
 /**
+ * What a customer is. Both kinds have one user who signs in, one
+ * customer record and one ledger account, so money moves the same way
+ * for both. They differ in how they are verified: a person by an
+ * identity check, a business by a business application (ADR 0017).
+ */
+export const CUSTOMER_KINDS = [
+  /** The person who signs in. Every customer starts as one. */
+  'person',
+  /** A business. The person who signs in applied for it. */
+  'business',
+] as const
+export type CustomerKind = (typeof CUSTOMER_KINDS)[number]
+
+/**
  * What the transitions log calls a customer, as its `aggregate_type`.
  * Every change of a customer's status is a row there, the first one
  * when the customer is opened.
@@ -32,6 +46,10 @@ export function isCustomerStatus(value: unknown): value is CustomerStatus {
 export const CUSTOMER_ERROR_CODES = {
   /** The signed-in user has no customer record, as with staff. */
   required: 'CUSTOMER_REQUIRED',
+  /** The customer is a business, and this is for a person. */
+  is_business: 'CUSTOMER_IS_BUSINESS',
+  /** The customer is a person, and this is for a business. */
+  is_person: 'CUSTOMER_IS_PERSON',
 } as const
 
 export type CustomerErrorCode =

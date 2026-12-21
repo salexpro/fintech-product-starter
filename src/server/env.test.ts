@@ -42,6 +42,7 @@ const defaults = {
   AUTH_SIGN_UP_ENABLED: false,
   STEP_UP_ENFORCEMENT: 'on',
   KYC_PROVIDER: 'mock',
+  KYB_PROVIDER: 'mock',
   SCREENING_PROVIDER: 'mock',
   RAILS_PROVIDER: 'mock',
   CUSTODY_PROVIDER: 'mock',
@@ -50,12 +51,27 @@ const defaults = {
   MARKET_DATA_PROVIDER: 'mock',
   MOCK_SETTLE_SECONDS: 20,
   DESTINATION_COOL_OFF_HOURS: 24,
+  BENEFICIAL_OWNER_THRESHOLD_BPS: 2500,
+  KYB_RETENTION_DAYS: 1827,
   DEMO_MODE: 'off',
 }
 
 describe('parseServerEnv', () => {
   it('applies defaults', () => {
     expect(parseServerEnv({})).toEqual(defaults)
+  })
+
+  it('takes an ownership threshold up to 25% and no higher', () => {
+    const threshold = (value: string) =>
+      parseServerEnv({ BENEFICIAL_OWNER_THRESHOLD_BPS: value })
+        .BENEFICIAL_OWNER_THRESHOLD_BPS
+    expect(threshold('1000')).toBe(1000)
+    expect(threshold('2500')).toBe(2500)
+    for (const value of ['2501', '0', '25%']) {
+      expect(() => threshold(value)).toThrow(
+        /BENEFICIAL_OWNER_THRESHOLD_BPS: must be a whole number from 1 to 2500/
+      )
+    }
   })
 
   it('reads the auth provider and refuses one it does not know', () => {
@@ -454,6 +470,7 @@ describe('validateEnv in demo mode', () => {
       validateEnv({
         ...demo,
         KYC_PROVIDER: 'mock',
+        KYB_PROVIDER: 'mock',
         SCREENING_PROVIDER: 'mock',
         RAILS_PROVIDER: 'mock',
         CUSTODY_PROVIDER: 'mock',
@@ -595,6 +612,7 @@ describe('demoModeProblems', () => {
   it('checks every provider setting', () => {
     for (const name of [
       'KYC_PROVIDER',
+      'KYB_PROVIDER',
       'SCREENING_PROVIDER',
       'RAILS_PROVIDER',
       'CUSTODY_PROVIDER',

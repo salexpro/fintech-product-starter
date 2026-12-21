@@ -31,5 +31,5 @@ export const DEMO_PERSON_FIXED_COPY = {
   passkeys:
     'The demo people are shared by every visitor, so none of them has a passkey. To add one of your own, start as a new customer.',
   onboarding:
-    'The demo people are shared by every visitor, so their identity checks stay as they are. To go through onboarding, start as a new customer.',
+    'The demo people are shared by every visitor, so what was checked about them stays as it is. To go through onboarding, start as a new customer.',
 } as const

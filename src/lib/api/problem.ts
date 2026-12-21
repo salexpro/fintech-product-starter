@@ -1,6 +1,8 @@
+import { BUSINESS_ERROR_CODES } from '~domain/business/errors'
 import { HOLD_ERROR_CODES } from '~domain/compliance/holds'
 import { CONVERSION_ERROR_CODES } from '~domain/conversions/conversion'
 import { CONVERSION_OPS_ERROR_CODES } from '~domain/conversions/ops-gate'
+import { CUSTOMER_ERROR_CODES } from '~domain/customers/customer'
 import { CUSTOMER_STATUS_ERROR_CODES } from '~domain/customers/status-change'
 import { DEMO_JOURNEY_CODES } from '~domain/demo/journeys'
 import { DEMO_LIMIT_CODES } from '~domain/demo/limits'
@@ -83,8 +85,13 @@ export const PROBLEM_CODES = [
   // Why a customer may not do something. CUSTOMER_REQUIRED is among them.
   ...INELIGIBLE_REASONS,
   ...Object.values(CUSTOMER_STATUS_ERROR_CODES),
+  // An application of the wrong kind: a person's for a business, or the
+  // other way round
+  CUSTOMER_ERROR_CODES.is_business,
+  CUSTOMER_ERROR_CODES.is_person,
   'ROLE_CHANGE_OWN_ADMIN',
   ...Object.values(ONBOARDING_ERROR_CODES),
+  ...Object.values(BUSINESS_ERROR_CODES),
   ...Object.values(HOLD_ERROR_CODES),
   ...Object.values(ORDER_ERROR_CODES),
   ...Object.values(MARKET_ERROR_CODES),

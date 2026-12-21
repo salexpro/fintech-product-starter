@@ -13,6 +13,8 @@ import {
 import { permissionsFor } from '~domain/authz/permissions'
 import { DEMO_WEBHOOK_URL } from '~domain/demo/limits'
 import { PERSONAS, personaByKey } from '~domain/demo/personas'
+import { sendingOf } from '~server/business/applications'
+import { businessNameOf } from '~server/customers/legal-name'
 import { createBetterAuth } from '~server/auth/better-auth/auth'
 import {
   provisionUser,
@@ -38,6 +40,8 @@ import {
   demoMetaTable,
   demoWebhookReceipts,
   idempotencyRecords,
+  kybApplications,
+  kybParties,
   kycApplications,
   mockProviderRecords,
   orders,
@@ -320,6 +324,7 @@ describe('resetDemo', () => {
       orders: [],
       conversions: [],
       applications: [],
+      businessApplications: [],
       holds: [],
       balances: {},
     })
@@ -339,6 +344,36 @@ describe('resetDemo', () => {
         .from(customers)
         .where(inArray(customers.userId, staff))
     ).toEqual([])
+  })
+
+  it('gives Dana Ortiz an approved business with money, and Riley one to decide', async () => {
+    const [dana] = await t.db
+      .select()
+      .from(customers)
+      .where(eq(customers.userId, 'persona_dana_ortiz'))
+    expect(dana).toMatchObject({ kind: 'business', status: 'active' })
+    expect(dana.verifiedAt).not.toBeNull()
+    expect(await businessNameOf(t.db, dana)).toBe('Example Bakery Lda')
+    const { balances } = (await worldSnapshot(t.db)).customers[dana.userId]
+    expect(balances.USD.available).toBe('2400.00')
+
+    const [waiting] = await t.db
+      .select()
+      .from(kybApplications)
+      .where(eq(kybApplications.state, 'in_review'))
+    expect(await sendingOf(t.db, waiting.id, 1)).toMatchObject({
+      legalName: 'Example Freight GmbH',
+      companyOutcome: 'refer',
+      companyReason: 'REGISTRY_MISMATCH',
+    })
+    const people = await t.db
+      .select({ name: kybParties.name, outcome: kybParties.outcome })
+      .from(kybParties)
+      .where(eq(kybParties.applicationId, waiting.id))
+    expect(people.sort((a, b) => a.name.localeCompare(b.name))).toEqual([
+      { name: 'Ivo Lund', outcome: 'clear' },
+      { name: 'Mila Brandt', outcome: 'clear' },
+    ])
   })
 
   it('leaves work in every ops queue, and the home counts it as planned', async () => {
@@ -412,6 +447,11 @@ describe('resetDemo', () => {
           .where(isNotNull(screeningHolds.providerReference))
       ).map((row) => row.ref),
     ]
+    const [business] = await t.db
+      .select({ ref: kybApplications.providerReference })
+      .from(kybApplications)
+      .where(eq(kybApplications.state, 'in_review'))
+    handedOver.push(business.ref)
     // Deposits, payouts, sends, orders, conversions, the check and the hold
     expect(handedOver.length).toBeGreaterThanOrEqual(15)
     for (const ref of handedOver) expect(references.has(ref!)).toBe(true)
@@ -754,8 +794,8 @@ describe('resetDemo', () => {
     // Under a second next to the database. The bound leaves room for a
     // machine running other tests at the same time
     expect(result.durationMs).toBeLessThan(20_000)
-    // At 5 ms a round trip, under 15 seconds of a 60 second function
-    expect(statements).toBeLessThan(3_000)
+    // At 5 ms a round trip, under 20 seconds of a 60 second function
+    expect(statements).toBeLessThan(4_000)
     // The busy day is gone, and the world is back
     const { outbox } = await worldSnapshot(t.db)
     expect(Object.keys(outbox).sort()).toEqual(['dead', 'done'])

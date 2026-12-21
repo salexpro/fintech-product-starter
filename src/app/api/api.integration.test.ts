@@ -61,6 +61,7 @@ import { createTestDb, type TestDb } from '~test/setup/test-db'
 import { openTestHold } from '~test/setup/test-hold'
 import { parkedTestDeposit } from '~test/setup/test-transfer'
 import { placeTestOrder, submitTestConversion } from '~test/setup/test-orders'
+import { DETAILS } from '~test/support/business'
 
 // Whether a route starts background work. The real kick does nothing
 // outside a request, so a call is what is seen.
@@ -84,6 +85,9 @@ import { POST as rejectHold } from './ops/v1/holds/[holdId]/reject/route'
 import { POST as releaseHold } from './ops/v1/holds/[holdId]/release/route'
 import { GET as getHold } from './ops/v1/holds/[holdId]/route'
 import { GET as listHolds } from './ops/v1/holds/route'
+import { POST as decideKybApplication } from './ops/v1/kyb/applications/[applicationId]/decision/route'
+import { GET as getKybApplication } from './ops/v1/kyb/applications/[applicationId]/route'
+import { GET as listKybApplications } from './ops/v1/kyb/applications/route'
 import { POST as decideKycApplication } from './ops/v1/kyc/applications/[applicationId]/decision/route'
 import { POST as cancelOrderAtBroker } from './ops/v1/orders/[orderId]/cancel-at-broker/route'
 import { GET as getOpsOrder } from './ops/v1/orders/[orderId]/route'
@@ -127,6 +131,9 @@ import { POST as removePasskey } from './v1/me/passkeys/[passkeyId]/remove/route
 import { POST as startPasskeyEnrolment } from './v1/me/passkeys/options/route'
 import { GET as listPasskeys, POST as addPasskey } from './v1/me/passkeys/route'
 import { POST as revokeOtherSessions } from './v1/me/sessions/revoke-others/route'
+import { PUT as saveBusinessDraft } from './v1/business/draft/route'
+import { GET as getBusiness } from './v1/business/route'
+import { POST as submitBusiness } from './v1/business/submit/route'
 import { PUT as saveOnboardingDraft } from './v1/onboarding/draft/route'
 import { GET as getOnboarding } from './v1/onboarding/route'
 import { POST as chooseSandboxOutcome } from './v1/onboarding/sandbox/[reference]/route'
@@ -199,6 +206,12 @@ const handlers: Record<string, Handler> = {
   saveOnboardingDraft,
   submitOnboarding,
   chooseSandboxOutcome,
+  getBusiness,
+  saveBusinessDraft,
+  submitBusiness,
+  listKybApplications,
+  getKybApplication,
+  decideKybApplication,
   listKycReviewQueue,
   getKycApplication,
   decideKycApplication,
@@ -596,6 +609,19 @@ const samples: Record<string, (target: Person) => Sample> = {
   chooseSandboxOutcome: () => ({
     params: { reference: 'mock_kyc_unknown' },
     body: { outcome: 'approve' },
+    alsoAccept: [404],
+  }),
+  getBusiness: () => ({}),
+  saveBusinessDraft: () => ({ body: DETAILS, newCustomer: true }),
+  submitBusiness: () => ({ body: DETAILS, newCustomer: true }),
+  listKybApplications: () => ({}),
+  getKybApplication: () => ({
+    params: { applicationId: crypto.randomUUID() },
+    alsoAccept: [404],
+  }),
+  decideKybApplication: () => ({
+    params: { applicationId: crypto.randomUUID() },
+    body: { decision: 'approve', expectedVersion: 1 },
     alsoAccept: [404],
   }),
   listKycReviewQueue: () => ({}),
@@ -1195,6 +1221,8 @@ describe('GET /api/v1/me', () => {
         'ops:roles:assign',
         'ops:kyc:read',
         'ops:kyc:decide',
+        'ops:kyb:read',
+        'ops:kyb:decide',
         'ops:holds:read',
         'ops:holds:decide',
         'ops:transfers:read',

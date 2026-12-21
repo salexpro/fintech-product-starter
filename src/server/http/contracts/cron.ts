@@ -90,6 +90,10 @@ const dailyBody = z.object({
     passkeyChallenges: count.meta({
       description: 'Passkey challenges nobody answered in time.',
     }),
+    businessApplications: count.meta({
+      description:
+        'Business applications that ended unverified, whose names were removed.',
+    }),
   }),
   work: backgroundWorkSchema,
 })
@@ -138,7 +142,7 @@ export const runCronDailyContract = defineContract({
   method: 'POST',
   summary: 'Run the daily clean-up',
   description:
-    'Removes expired step-up grants, rate limit counters, idempotency records and passkey challenges, then runs background work once, as the tick does. Nothing that is evidence is removed. Safe to call again.',
+    'Removes expired step-up grants, rate limit counters, idempotency records and passkey challenges, and the names in old business applications that ended unverified. Then it runs background work once, as the tick does. Nothing that is evidence is removed. Safe to call again.',
 })
 
 export const runCronDailyGetContract = defineContract({

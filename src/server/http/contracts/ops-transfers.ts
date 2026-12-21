@@ -164,6 +164,10 @@ export const opsTransferSchema = z
       userId: z.string(),
       name: z.string().nullable(),
       email: z.string().nullable(),
+      businessName: z.string().nullable().meta({
+        description:
+          'The approved legal name of a business. Null for a person, whose name is above.',
+      }),
       status: z.enum(CUSTOMER_STATUSES),
       verified: z.boolean(),
     }),

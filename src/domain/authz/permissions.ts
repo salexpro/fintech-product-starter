@@ -20,6 +20,10 @@ export const PERMISSIONS = [
   'ops:kyc:read',
   /** Approve or reject an identity application that is in review. */
   'ops:kyc:decide',
+  /** See business applications: the company, its people and the findings. */
+  'ops:kyb:read',
+  /** Approve a business application, ask for a change or reject it. */
+  'ops:kyb:decide',
   /** See screening holds: what was held, why, and what was decided. */
   'ops:holds:read',
   /** Release or reject a screening hold. */
@@ -51,6 +55,7 @@ export type Permission = (typeof PERMISSIONS)[number]
 export const WRITE_PERMISSIONS: readonly Permission[] = [
   'ops:roles:assign',
   'ops:kyc:decide',
+  'ops:kyb:decide',
   'ops:holds:decide',
   'ops:transfers:resolve',
   'ops:orders:resolve',
@@ -64,7 +69,7 @@ export const WRITE_PERMISSIONS: readonly Permission[] = [
  * has it as a table, with the reason for each row.
  *
  * - A reviewer works the queues: reads everything a decision needs and
- *   decides identity checks and holds. The audit log is not one of
+ *   decides identity checks, business applications and holds. The audit log is not one of
  *   those things, and neither are the integrations.
  * - An admin can do everything, including the actions that move or
  *   return money outside a flow and the switches of background work.
@@ -77,6 +82,8 @@ export const ROLE_PERMISSIONS: Record<Role, readonly Permission[]> = {
     'ops:users:read',
     'ops:kyc:read',
     'ops:kyc:decide',
+    'ops:kyb:read',
+    'ops:kyb:decide',
     'ops:holds:read',
     'ops:holds:decide',
     'ops:transfers:read',
@@ -90,6 +97,8 @@ export const ROLE_PERMISSIONS: Record<Role, readonly Permission[]> = {
     'ops:roles:assign',
     'ops:kyc:read',
     'ops:kyc:decide',
+    'ops:kyb:read',
+    'ops:kyb:decide',
     'ops:holds:read',
     'ops:holds:decide',
     'ops:transfers:read',
@@ -107,6 +116,7 @@ export const ROLE_PERMISSIONS: Record<Role, readonly Permission[]> = {
     'ops:console:access',
     'ops:users:read',
     'ops:kyc:read',
+    'ops:kyb:read',
     'ops:holds:read',
     'ops:transfers:read',
     'ops:orders:read',

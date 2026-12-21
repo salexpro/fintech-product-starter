@@ -876,9 +876,10 @@ describe('the demo authenticator', () => {
 
   const withAuthenticator = PERSONAS.filter((persona) => persona.authenticator)
 
-  it('is there for four of the personas', () => {
+  it('is there for five of the personas', () => {
     expect(withAuthenticator.map((persona) => persona.key)).toEqual([
       'jordan',
+      'dana',
       'riley',
       'morgan',
       'avery',

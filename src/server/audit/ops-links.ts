@@ -12,6 +12,7 @@ const OPS_PAGES: Readonly<Record<string, string>> = {
   conversion: '/ops/conversions',
   screening_hold: '/ops/holds',
   kyc_application: '/ops/kyc',
+  kyb_application: '/ops/kyb',
   outbox_event: '/ops/outbox',
   ledger_journal: '/ops/ledger',
   api_key: '/ops/integrations/keys',

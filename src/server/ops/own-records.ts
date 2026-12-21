@@ -8,6 +8,7 @@ import {
   conversions,
   customers,
   integrationEvents,
+  kybApplications,
   kycApplications,
   ledgerAccounts,
   ledgerEntries,
@@ -31,8 +32,8 @@ import {
  *
  * A record is the person's own when it belongs to the customer record
  * of their user: the customer record itself, its transfers, orders,
- * conversions, identity applications, screening holds and withdrawal
- * addresses, its ledger account, every journal with an entry on that
+ * conversions, identity and business applications, screening holds and
+ * withdrawal addresses, its ledger account, every journal with an entry on that
  * account, and the webhook deliveries that tell about its transfers.
  *
  * Each condition reads the person's customer id once, as a scalar
@@ -101,6 +102,7 @@ function recordsOfCustomer(customerId: SQL): SQL {
     union all ${ofCustomer('order', orders, orders.customerId)}
     union all ${ofCustomer('conversion', conversions, conversions.customerId)}
     union all ${ofCustomer('kyc_application', kycApplications, kycApplications.customerId)}
+    union all ${ofCustomer('kyb_application', kybApplications, kybApplications.customerId)}
     union all ${ofCustomer('screening_hold', screeningHolds, screeningHolds.customerId)}
     union all ${ofCustomer('withdrawal_destination', withdrawalDestinations, withdrawalDestinations.customerId)}
     union all ${ofCustomer('announcement', transfers, transfers.customerId)}

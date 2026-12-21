@@ -2,7 +2,7 @@ import { and, count, eq, inArray } from 'drizzle-orm'
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 
 import { ROLES } from '~domain/authz/roles'
-import { PERSONAS } from '~domain/demo/personas'
+import { PERSONAS, personaByKey } from '~domain/demo/personas'
 import { customerAccountCode } from '~domain/ledger/accounts'
 import { provisionUser } from '~server/auth/better-auth/provision'
 import { rolesOf } from '~server/authz/roles'
@@ -50,10 +50,11 @@ beforeAll(async () => {
 afterAll(() => t.close())
 
 describe('the personas', () => {
-  it('are the five from the plan, one for each kind of user', () => {
+  it('are six, at least one for each role', () => {
     expect(PERSONAS.map((persona) => [persona.name, persona.roles])).toEqual([
       ['Jordan Lee', ['customer']],
       ['Sam Patel', ['customer']],
+      ['Dana Ortiz', ['customer']],
       ['Riley Chen', ['ops_reviewer']],
       ['Morgan Diaz', ['ops_admin']],
       ['Avery Kim', ['auditor']],
@@ -104,7 +105,7 @@ describe('seedPersonas', () => {
     const expected = PERSONAS.filter((persona) =>
       persona.roles.includes('customer')
     ).map((persona) => persona.id)
-    expect(expected).toHaveLength(2)
+    expect(expected).toHaveLength(3)
     expect(rows.map((row) => row.userId).sort()).toEqual(expected.sort())
 
     for (const customer of rows) {
@@ -117,12 +118,12 @@ describe('seedPersonas', () => {
     }
   })
 
-  it('verifies the identity of the persona who starts verified, and of nobody else', async () => {
+  it('verifies the personas who start verified, and nobody else', async () => {
     expect(
       PERSONAS.filter((persona) => persona.verified).map(
         (persona) => persona.key
       )
-    ).toEqual(['jordan'])
+    ).toEqual(['jordan', 'dana'])
     // Only a customer has a record to verify
     for (const persona of PERSONAS) {
       if (persona.verified) expect(persona.roles).toContain('customer')
@@ -219,7 +220,8 @@ describe('seedPersonas', () => {
   })
 
   it('gives each persona their own authenticator secret', async () => {
-    const [jordan, , riley] = PERSONAS
+    const jordan = personaByKey('jordan')!
+    const riley = personaByKey('riley')!
     const now = new Date()
     expect(await currentTotp(personaTotpSecret(jordan), now)).not.toBe(
       await currentTotp(personaTotpSecret(riley), now)
@@ -276,7 +278,7 @@ describe('seedPersonas', () => {
     expect(byId(after.customers)).toEqual(byId(before.customers))
     expect(byId(after.customerAccounts)).toEqual(byId(before.customerAccounts))
     expect(after.verifications).toBe(before.verifications)
-    expect(after.verifications).toBe(1)
+    expect(after.verifications).toBe(2)
     const [{ users }] = await t.db
       .select({ users: count() })
       .from(authUser)

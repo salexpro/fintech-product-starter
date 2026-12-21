@@ -1,5 +1,6 @@
 import 'server-only'
 
+import { FINDING_REASONS } from '~domain/business/sandbox'
 import { DECLINE_REASON_CODES } from '~domain/onboarding/application'
 import { PROVIDER_ERROR_CODES } from '~server/providers/errors'
 
@@ -10,10 +11,14 @@ const PROVIDER_REASON_MAX_LENGTH = 200
 const KNOWN: Record<ProviderOutcome, readonly string[]> = {
   declined: DECLINE_REASON_CODES,
   failed: Object.values(PROVIDER_ERROR_CODES),
+  checked: Object.keys(FINDING_REASONS),
 }
 
-/** What a provider gave its reason for: a decline, or a failed call. */
-export type ProviderOutcome = 'declined' | 'failed'
+/**
+ * What a provider gave its reason for: a decline, a failed call, or a
+ * finding about a business or one of its people.
+ */
+export type ProviderOutcome = 'declined' | 'failed' | 'checked'
 
 export interface ProviderReason {
   /**

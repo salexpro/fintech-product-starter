@@ -3,6 +3,14 @@ import 'server-only'
 import type { RouteContract } from '../contract'
 import { listBalancesContract } from './balances'
 import {
+  decideKybApplicationContract,
+  getBusinessContract,
+  getKybApplicationContract,
+  listKybApplicationsContract,
+  saveBusinessDraftContract,
+  submitBusinessContract,
+} from './business'
+import {
   createConversionContract,
   getConversionContract,
   listConversionsContract,
@@ -126,6 +134,7 @@ import {
 } from './ops-integrations'
 
 export * from './balances'
+export * from './business'
 export * from './conversions'
 export * from './cron'
 export * from './demo'
@@ -172,6 +181,9 @@ export const contracts: readonly RouteContract[] = [
   saveOnboardingDraftContract,
   submitOnboardingContract,
   chooseSandboxOutcomeContract,
+  getBusinessContract,
+  saveBusinessDraftContract,
+  submitBusinessContract,
   listInstrumentsContract,
   getQuoteContract,
   placeOrderContract,
@@ -195,6 +207,9 @@ export const contracts: readonly RouteContract[] = [
   listKycReviewQueueContract,
   getKycApplicationContract,
   decideKycApplicationContract,
+  listKybApplicationsContract,
+  getKybApplicationContract,
+  decideKybApplicationContract,
   listHoldsContract,
   getHoldContract,
   releaseHoldContract,

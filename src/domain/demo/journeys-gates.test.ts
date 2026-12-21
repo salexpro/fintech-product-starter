@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest'
 
 import { permissionsFor } from '../authz/permissions'
+import { KYB_GATE_REASONS, kybActionGate } from '../business/ops-gate'
 import { HOLD_GATE_REASONS, holdActionGate } from '../compliance/gate'
 import { CONVERSION_POLLING_MAX_AGE_MS } from '../conversions/conversion'
 import {
@@ -83,6 +84,29 @@ const GATES: GateCase[] = [
     closed: (journey) =>
       kycActionGate({
         application: { state: 'in_review' },
+        permissions: [],
+        actorId: ACTOR,
+        applicantUserId: CUSTOMER,
+        journey,
+      }),
+  },
+  {
+    name: 'a business application',
+    staff: 'Riley',
+    reasons: KYB_GATE_REASONS,
+    open: (journey) =>
+      kybActionGate({
+        application: { state: 'in_review' },
+        outcomes: ['clear', 'refer'],
+        permissions: reviewer,
+        actorId: ACTOR,
+        applicantUserId: CUSTOMER,
+        journey,
+      }),
+    closed: (journey) =>
+      kybActionGate({
+        application: { state: 'in_review' },
+        outcomes: ['clear'],
         permissions: [],
         actorId: ACTOR,
         applicantUserId: CUSTOMER,

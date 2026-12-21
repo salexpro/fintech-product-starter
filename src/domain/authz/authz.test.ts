@@ -84,6 +84,18 @@ describe('the permission matrix', () => {
       ops_admin: true,
       auditor: false,
     },
+    'ops:kyb:read': {
+      customer: false,
+      ops_reviewer: true,
+      ops_admin: true,
+      auditor: true,
+    },
+    'ops:kyb:decide': {
+      customer: false,
+      ops_reviewer: true,
+      ops_admin: true,
+      auditor: false,
+    },
     'ops:holds:read': {
       customer: false,
       ops_reviewer: true,
@@ -239,6 +251,7 @@ describe('the permission matrix', () => {
       'ops:console:access',
       'ops:users:read',
       'ops:kyc:read',
+      'ops:kyb:read',
       'ops:holds:read',
       'ops:transfers:read',
       'ops:orders:read',

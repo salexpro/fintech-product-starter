@@ -22,7 +22,7 @@ export { worldStepMs } from './drive'
 
 /**
  * Puts the whole demo in place in `tx`, on a database that holds
- * nothing of it yet: the reference data, the five personas with their
+ * nothing of it yet: the reference data, the six personas with their
  * roles, credentials and addresses, and the world around them. The
  * reset runs it after emptying the database. Each step is safe to run
  * on a database that already has the reference data and the personas,

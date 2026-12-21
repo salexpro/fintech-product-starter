@@ -5,6 +5,8 @@ import { and, eq, isNull } from 'drizzle-orm'
 import type { AuditActorType, AuditTrigger } from '~domain/audit/types'
 import {
   CUSTOMER_AGGREGATE_TYPE,
+  CUSTOMER_ERROR_CODES,
+  isVerified,
   type CustomerStatus,
 } from '~domain/customers/customer'
 import {
@@ -15,7 +17,8 @@ import { isReasonCode } from '~domain/shared/reason-code'
 import { isUuid } from '~domain/shared/uuid'
 import { writeAudit } from '~server/audit/write'
 import type { Tx } from '~server/db/client'
-import { customers } from '~server/db/schema'
+import { customers, kycApplications } from '~server/db/schema'
+import { ApiProblem } from '~server/http/problem'
 import { recordTransition } from '~server/transitions/record'
 
 import type { Customer } from './customers'
@@ -142,6 +145,55 @@ export async function verifyCustomer(
     after: { verifiedAt: at },
   })
   return verified
+}
+
+/**
+ * Makes a customer a business, for the first draft of a business
+ * application, and writes the audit row with it. A customer who is a
+ * business already is returned as they are.
+ *
+ * Only someone who has not been verified and has no identity
+ * application can change: a person who wants both needs two sign-ins.
+ * Anyone else is answered 409 CUSTOMER_IS_PERSON. The database holds to
+ * the same through the foreign keys of the two kinds of application.
+ *
+ * The customer row is locked until the commit, whichever way it goes.
+ */
+export async function becomeBusiness(
+  tx: Tx,
+  input: { customerId: string; actor: CustomerActor; requestId?: string }
+): Promise<Customer> {
+  const current = await lockCustomer(tx, input.customerId)
+  if (current.kind === 'business') return current
+  const [application] = await tx
+    .select({ id: kycApplications.id })
+    .from(kycApplications)
+    .where(eq(kycApplications.customerId, current.id))
+    .limit(1)
+  if (isVerified(current) || application) {
+    throw new ApiProblem({
+      status: 409,
+      code: CUSTOMER_ERROR_CODES.is_person,
+      detail:
+        'This account is for you as a person. A business needs an account of its own.',
+    })
+  }
+  const [changed] = await tx
+    .update(customers)
+    .set({ kind: 'business' })
+    .where(eq(customers.id, current.id))
+    .returning()
+  await writeAudit(tx, {
+    actor: input.actor,
+    action: 'customers.customer.kind_changed',
+    entity: { type: 'customer', id: current.id },
+    severity: 'medium',
+    trigger: triggerFor(input.actor),
+    requestId: input.requestId,
+    before: { kind: current.kind },
+    after: { kind: changed.kind },
+  })
+  return changed
 }
 
 export interface SetCustomerStatusInput {

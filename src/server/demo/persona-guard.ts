@@ -116,6 +116,8 @@ export async function demoPersonRefusal(input: {
     case 'saveOnboardingDraft':
     case 'submitOnboarding':
     case 'chooseSandboxOutcome':
+    case 'saveBusinessDraft':
+    case 'submitBusiness':
       return caller && isDemoPersonaId(caller)
         ? refuse(DEMO_PERSON_FIXED_COPY.onboarding)
         : null

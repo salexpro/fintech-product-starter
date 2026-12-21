@@ -44,6 +44,7 @@ export const DEMO_JOURNEY_RECORDS = [
   'order',
   'conversion',
   'kyc_application',
+  'kyb_application',
   // Made by a member of staff on the integrations screens
   'api_key',
   'webhook_endpoint',

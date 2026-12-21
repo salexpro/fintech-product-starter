@@ -1,5 +1,6 @@
 import 'server-only'
 
+import { businessCheckSweeper } from '~server/business/sweeper'
 import { conversionSweeper } from '~server/conversions/sweeper'
 import type { Db } from '~server/db/client'
 import { webhookSweeper } from '~server/integrations/sweeper'
@@ -135,6 +136,7 @@ export function createSweeperRegistry(): SweeperRegistry {
  */
 export const sweepers = createSweeperRegistry()
   .register(onboardingCheckSweeper)
+  .register(businessCheckSweeper)
   .register(orderSweeper)
   .register(conversionSweeper)
 

@@ -37,6 +37,8 @@ export type FundableAsset = (typeof FUNDABLE_ASSETS)[number]
 const customerKeys = PERSONAS.filter((persona) =>
   persona.roles.includes('customer')
 ).map((persona) => persona.key)
+/** The same as a list in words: "jordan, sam and dana". */
+const customerNames = `${customerKeys.slice(0, -1).join(', ')} and ${customerKeys.at(-1)}`
 
 export const PERSONA_FUND_USAGE = [
   `Usage: pnpm persona:fund <${customerKeys.join('|')}> <amount> [${FUNDABLE_ASSETS.join('|')}]`,
@@ -166,7 +168,7 @@ export async function fundPersona(
   const persona = PERSONAS.find((candidate) => candidate.key === key)
   if (!persona) {
     throw new PersonaFundError(
-      `There is no persona called "${input.key}". The customers are ${customerKeys.join(' and ')}.`
+      `There is no persona called "${input.key}". The customers are ${customerNames}.`
     )
   }
   const asset = readAsset(input.asset)
@@ -177,7 +179,7 @@ export async function fundPersona(
     throw new PersonaFundError(
       persona.roles.includes('customer')
         ? `${persona.name} has no customer record in this database. Run pnpm db:seed first.`
-        : `${persona.name} has no customer record: staff hold no balances. The customers are ${customerKeys.join(' and ')}.`
+        : `${persona.name} has no customer record: staff hold no balances. The customers are ${customerNames}.`
     )
   }
 

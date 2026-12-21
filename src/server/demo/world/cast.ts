@@ -1,6 +1,7 @@
 import 'server-only'
 
 import { priceBand } from '~domain/market/walk'
+import type { BusinessDetailsInput } from '~domain/business/details'
 import type { InstrumentSymbol } from '~domain/money/assets'
 import type { OnboardingAnswers } from '~domain/onboarding/answers'
 
@@ -34,6 +35,7 @@ export const WORLD_CUSTOMER_KEYS = [
   'kofi',
   'elena',
   'ines',
+  'mila',
 ] as const
 export type WorldCustomerKey = (typeof WORLD_CUSTOMER_KEYS)[number]
 
@@ -84,6 +86,14 @@ export const WORLD_CUSTOMERS: readonly WorldCustomer[] = [
     leaves:
       'A withdrawal whose first outbox event died while screening was down',
   },
+  {
+    key: 'mila',
+    id: 'world_mila_brandt',
+    name: 'Mila Brandt',
+    email: 'mila.brandt@example.org',
+    leaves:
+      'A business application whose company differs from the register, for a reviewer',
+  },
 ]
 
 export function worldCustomer(key: WorldCustomerKey): WorldCustomer {
@@ -100,6 +110,24 @@ export const NOOR_ANSWERS: OnboardingAnswers = {
   politicallyExposed: false,
   expectedActivity: null,
 }
+
+const HOLDING = {
+  shareBps: 5_000,
+  control: null,
+  isSeniorManager: false,
+  politicallyExposed: false,
+  throughCompany: false,
+} as const
+
+/** What Mila Brandt sends for Example Freight: she owns half of it. */
+export const MILA_BUSINESS: BusinessDetailsInput = {
+  company: 'example_freight',
+  applicant: { country: 'DE', authority: 'director', ...HOLDING },
+  people: [{ person: 'ivo_lund', isDirector: false, ...HOLDING }],
+}
+
+/** What Dana Ortiz's business has to spend: one deposit that settled. */
+export const DANA_DEPOSIT = 2_400_00n
 
 /** Kofi Mensah's own wallet, made up. */
 export const KOFI_WALLET = {

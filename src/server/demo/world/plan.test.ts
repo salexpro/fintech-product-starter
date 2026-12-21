@@ -16,6 +16,7 @@ import {
 
 import { worldTimeline } from './build'
 import {
+  DANA_DEPOSIT,
   fillingLimit,
   JORDAN_STORY,
   KOFI_WALLET,
@@ -93,6 +94,7 @@ describe('the amounts of the world', () => {
       QUEUE_STORIES.elena.deposit,
       QUEUE_STORIES.ines.deposit,
       QUEUE_STORIES.ines.withdrawal,
+      DANA_DEPOSIT,
     ]
     for (const cents of dollars) {
       expect(rails(cents)).toBeNull()
@@ -168,7 +170,7 @@ describe('the people of the world', () => {
     )
   })
 
-  it('each have a planned state, as do the two customer personas', () => {
+  it('each have a planned state, as do the customer personas', () => {
     expect(Object.keys(EXPECTED_STATES).sort()).toEqual(WORLD_CUSTOMER_USER_IDS)
   })
 })

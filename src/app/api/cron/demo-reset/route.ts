@@ -26,7 +26,7 @@ import {
 import { ApiProblem, problemResponse } from '~server/http/problem'
 
 // A reset takes under a second next to its database, and makes about
-// 2,400 round trips to it: a few seconds behind a pooler in the same
+// 3,400 round trips to it: a few seconds behind a pooler in the same
 // region (docs/runbooks/demo-reset.md). Its transaction ends after 50
 // seconds at most (DEMO_TRANSACTION_LIMITS), inside this.
 export const maxDuration = 60

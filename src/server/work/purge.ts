@@ -2,6 +2,7 @@ import 'server-only'
 
 import { purgeExpiredPasskeyChallenges } from '~server/auth/better-auth/passkeys'
 import { purgeExpiredGrants } from '~server/auth/step-up-grants'
+import { purgeBusinessApplications } from '~server/business/purge'
 import type { Db } from '~server/db/client'
 import { purgeRateLimitBuckets } from '~server/http/rate-limit'
 import { purgeExpired as purgeIdempotencyRecords } from '~server/idempotency/store'
@@ -16,12 +17,17 @@ export interface PurgeResult {
   idempotencyRecords: number
   /** Passkey challenges nobody answered in time. */
   passkeyChallenges: number
+  /** Business applications whose names were removed. */
+  businessApplications: number
 }
 
 /**
  * The daily clean-up: removes rows that have done their job and would
  * otherwise pile up. Each table has its own rule for what is old, kept
  * next to the code that writes it. This only calls them.
+ *
+ * It also takes the names out of business applications that ended
+ * without a verified business, once their time is up.
  *
  * It removes nothing that is evidence. The ledger, the audit log and
  * the transitions log are append-only and stay whole.
@@ -38,5 +44,6 @@ export async function purgeExpiredRows(
     rateLimitBuckets: await purgeRateLimitBuckets(db, now),
     idempotencyRecords: await purgeIdempotencyRecords(db, { now }),
     passkeyChallenges: await purgeExpiredPasskeyChallenges(db, now),
+    businessApplications: await purgeBusinessApplications(db, now),
   }
 }

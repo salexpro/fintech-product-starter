@@ -106,6 +106,8 @@ describe('reading roles', () => {
         'ops:roles:assign',
         'ops:kyc:read',
         'ops:kyc:decide',
+        'ops:kyb:read',
+        'ops:kyb:decide',
         'ops:holds:read',
         'ops:holds:decide',
         'ops:transfers:read',

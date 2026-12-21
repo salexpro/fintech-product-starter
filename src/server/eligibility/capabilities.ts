@@ -14,6 +14,7 @@ import { isVerified } from '~domain/customers/customer'
 import type { AuthSession } from '~server/auth/adapter'
 import type { Customer } from '~server/customers/customers'
 import { customerWithAccess } from '~server/customers/require'
+import { latestBusinessApplicationOf } from '~server/business/applications'
 import { rolesOf } from '~server/authz/roles'
 import type { Executor } from '~server/db/client'
 import { customers } from '~server/db/schema'
@@ -24,15 +25,18 @@ import { latestApplicationOf } from '~server/onboarding/applications'
 type Caller = Pick<AuthSession, 'user'>
 
 /**
- * Whether the customer's latest identity application was declined for
- * good. Only asked of a customer who is not verified.
+ * Whether the customer's latest application, the one of their kind, was
+ * declined for good. Only asked of a customer who is not verified.
  */
 async function declinedForGood(
   db: Executor,
   customer: Customer | null
 ): Promise<boolean> {
   if (!customer || isVerified(customer)) return false
-  const latest = await latestApplicationOf(db, customer.id)
+  const latest =
+    customer.kind === 'business'
+      ? await latestBusinessApplicationOf(db, customer.id)
+      : await latestApplicationOf(db, customer.id)
   return latest?.state === 'rejected' && !latest.retryAllowed
 }
 

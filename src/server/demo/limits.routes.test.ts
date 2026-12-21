@@ -25,6 +25,7 @@ import { setRouteRuntime } from '~server/http/runtime'
 import { createMemoryAuth } from '~test/support/memory-auth'
 
 import { DEMO_CHECKED_OPERATIONS } from './limits'
+import { DETAILS } from '~test/support/business'
 
 // Every route of the app, run through defineRoute with demo mode on and
 // off. The database is not there: everything a route asks of it before
@@ -500,19 +501,27 @@ describe('what makes a demo person', () => {
     }
   )
 
-  it.each(['saveOnboardingDraft', 'submitOnboarding', 'chooseSandboxOutcome'])(
-    '%s: a persona cannot start the identity checks over in the demo, a visitor can',
+  it.each([
+    'saveOnboardingDraft',
+    'submitOnboarding',
+    'chooseSandboxOutcome',
+    'saveBusinessDraft',
+    'submitBusiness',
+  ])(
+    '%s: a persona cannot start their checks over in the demo, a visitor can',
     async (operationId) => {
       demo.on = true
       const body =
         operationId === 'chooseSandboxOutcome'
           ? { outcome: 'approve' }
-          : {
-              residenceCountry: 'PT',
-              employmentStatus: 'employed',
-              sourceOfFunds: 'salary',
-              politicallyExposed: false,
-            }
+          : operationId.includes('Business')
+            ? DETAILS
+            : {
+                residenceCountry: 'PT',
+                employmentStatus: 'employed',
+                sourceOfFunds: 'salary',
+                politicallyExposed: false,
+              }
       const asPersona = await call(byId(operationId), body, {
         authorization: asJordan,
         params: { reference: 'chk_123' },

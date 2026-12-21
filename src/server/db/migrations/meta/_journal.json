@@ -393,6 +393,13 @@
       "when": 1797885772211,
       "tag": "0055_passkeys",
       "breakpoints": true
+    },
+    {
+      "idx": 56,
+      "version": "7",
+      "when": 1797890286564,
+      "tag": "0056_business_onboarding",
+      "breakpoints": true
     }
   ]
 }

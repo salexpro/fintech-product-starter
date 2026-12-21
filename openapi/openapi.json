@@ -1955,7 +1955,7 @@
             }
           },
           "409": {
-            "description": "`IDEMPOTENCY_CONFLICT`: The key was used before: for a different request, or for one whose answer is no longer kept. Use a new key.\n\n`IDEMPOTENCY_IN_PROGRESS`: The first request with this key is still running.\n\n`ONBOARDING_ALREADY_VERIFIED`: The identity of the caller is verified already.\n\n`ONBOARDING_LOCKED`: The application is with the provider or a reviewer, and cannot change until it comes back.\n\n`ONBOARDING_CLOSED`: The last application was declined for good, so no new one is taken.",
+            "description": "`IDEMPOTENCY_CONFLICT`: The key was used before: for a different request, or for one whose answer is no longer kept. Use a new key.\n\n`IDEMPOTENCY_IN_PROGRESS`: The first request with this key is still running.\n\n`CUSTOMER_IS_BUSINESS`: The caller is a business, which is verified by its business application.\n\n`ONBOARDING_ALREADY_VERIFIED`: The identity of the caller is verified already.\n\n`ONBOARDING_LOCKED`: The application is with the provider or a reviewer, and cannot change until it comes back.\n\n`ONBOARDING_CLOSED`: The last application was declined for good, so no new one is taken.",
             "content": {
               "application/problem+json": {
                 "schema": {
@@ -2108,7 +2108,7 @@
             }
           },
           "409": {
-            "description": "`IDEMPOTENCY_CONFLICT`: The key was used before: for a different request, or for one whose answer is no longer kept. Use a new key.\n\n`IDEMPOTENCY_IN_PROGRESS`: The first request with this key is still running.\n\n`IDEMPOTENCY_RESOURCE_CLOSED`: The stored result is for a record that has since failed or been cancelled.\n\n`ONBOARDING_ALREADY_VERIFIED`: The identity of the caller is verified already.\n\n`ONBOARDING_LOCKED`: The application is with the provider or a reviewer, and cannot change until it comes back.\n\n`ONBOARDING_CLOSED`: The last application was declined for good, so no new one is taken.",
+            "description": "`IDEMPOTENCY_CONFLICT`: The key was used before: for a different request, or for one whose answer is no longer kept. Use a new key.\n\n`IDEMPOTENCY_IN_PROGRESS`: The first request with this key is still running.\n\n`IDEMPOTENCY_RESOURCE_CLOSED`: The stored result is for a record that has since failed or been cancelled.\n\n`CUSTOMER_IS_BUSINESS`: The caller is a business, which is verified by its business application.\n\n`ONBOARDING_ALREADY_VERIFIED`: The identity of the caller is verified already.\n\n`ONBOARDING_LOCKED`: The application is with the provider or a reviewer, and cannot change until it comes back.\n\n`ONBOARDING_CLOSED`: The last application was declined for good, so no new one is taken.",
             "content": {
               "application/problem+json": {
                 "schema": {
@@ -2297,6 +2297,392 @@
           },
           "409": {
             "description": "`IDEMPOTENCY_CONFLICT`: The key was used before: for a different request, or for one whose answer is no longer kept. Use a new key.\n\n`IDEMPOTENCY_IN_PROGRESS`: The first request with this key is still running.\n\n`KYC_CHECK_NOT_OPEN`: The check has a pick already, or has run out of time.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "413": {
+            "description": "`PAYLOAD_TOO_LARGE`: The body is larger than 64 KiB.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "415": {
+            "description": "`UNSUPPORTED_MEDIA_TYPE`: The body is not application/json.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "`VALIDATION_FAILED`: A field is missing or wrong. `errors` says which.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "`RATE_LIMITED`: Too many requests. `Retry-After` says when to try again.\n\n`DEMO_ADDRESS_RATE_LIMITED`: Demo mode only: this address has used the write budget of its window. `Retry-After` says when to try again.\n\n`DEMO_ADDRESS_DAILY_LIMITED`: Demo mode only: this address has used the write budget of its UTC day. `Retry-After` says when the day ends.\n\n`DEMO_SESSION_RATE_LIMITED`: Demo mode only: this session has used the write budget of its window. `Retry-After` says when to try again.\n\n`DEMO_USER_RATE_LIMITED`: Demo mode only: everyone signed in as this person together has used the write budget of its window. `Retry-After` says when to try again.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "`INTERNAL_ERROR`: Something went wrong on the server.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "`DATABASE_NOT_CONFIGURED`: This deployment has no database yet.\n\n`SERVICE_UNAVAILABLE`: The database cannot be reached.\n\n`AUTH_NOT_CONFIGURED`: The selected auth provider is not wired.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/business": {
+      "get": {
+        "operationId": "getBusiness",
+        "summary": "Where the business of the caller stands",
+        "description": "The status the applicant is shown, the latest application and its timeline. While the checks or a reviewer have the next step, ask again: the status changes by itself.",
+        "tags": ["Onboarding"],
+        "security": [
+          {
+            "session": []
+          }
+        ],
+        "x-rate-limit": {
+          "limit": 120,
+          "windowSeconds": 60
+        },
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": "Where the business stands.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Business"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "`UNAUTHENTICATED`: There is no session, or it has ended.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "`CUSTOMER_REQUIRED`: The signed-in user has no customer record, as with a member of staff.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "`RATE_LIMITED`: Too many requests. `Retry-After` says when to try again.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "`INTERNAL_ERROR`: Something went wrong on the server.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "`DATABASE_NOT_CONFIGURED`: This deployment has no database yet.\n\n`SERVICE_UNAVAILABLE`: The database cannot be reached.\n\n`AUTH_NOT_CONFIGURED`: The selected auth provider is not wired.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/business/draft": {
+      "put": {
+        "operationId": "saveBusinessDraft",
+        "summary": "Start a business application, or change it, without sending",
+        "description": "The first draft makes the customer a business, which cannot be undone. A draft may leave parts out, and each part given is whole. After a reviewer asked for a change, every part is needed. Nothing is sent to the provider.",
+        "tags": ["Onboarding"],
+        "security": [
+          {
+            "session": []
+          }
+        ],
+        "x-idempotent": true,
+        "x-rate-limit": {
+          "limit": 30,
+          "windowSeconds": 60
+        },
+        "parameters": [
+          {
+            "in": "header",
+            "name": "Idempotency-Key",
+            "schema": {
+              "type": "string",
+              "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[47][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$",
+              "description": "A version 4 or version 7 UUID made by the client for this request. Sending the same request again with the same key returns the first result instead of running the work twice."
+            },
+            "required": true,
+            "description": "A version 4 or version 7 UUID made by the client for this request. Sending the same request again with the same key returns the first result instead of running the work twice."
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/BusinessDraftInput"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Saved.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BusinessWritten"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "`INVALID_JSON`: The body is not valid JSON.\n\n`IDEMPOTENCY_KEY_REQUIRED`: The Idempotency-Key header is missing.\n\n`IDEMPOTENCY_KEY_INVALID`: The Idempotency-Key is not a version 4 or 7 UUID.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "`UNAUTHENTICATED`: There is no session, or it has ended.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "`CROSS_SITE_REQUEST`: A browser sent this write from another site.\n\n`CUSTOMER_REQUIRED`: The signed-in user has no customer record, as with a member of staff.\n\n`DEMO_PERSON_FIXED`: Demo mode only: the change would alter one of the demo people, whom every visitor shares.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "`IDEMPOTENCY_CONFLICT`: The key was used before: for a different request, or for one whose answer is no longer kept. Use a new key.\n\n`IDEMPOTENCY_IN_PROGRESS`: The first request with this key is still running.\n\n`CUSTOMER_IS_PERSON`: The caller applied, or was verified, as a person. A business needs a sign-in of its own.\n\n`BUSINESS_ALREADY_VERIFIED`: The business is verified already.\n\n`BUSINESS_APPLICATION_LOCKED`: The application is being checked or reviewed, and cannot change until it comes back.\n\n`BUSINESS_APPLICATION_CLOSED`: The last application was declined for good, so no new one is taken.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "413": {
+            "description": "`PAYLOAD_TOO_LARGE`: The body is larger than 64 KiB.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "415": {
+            "description": "`UNSUPPORTED_MEDIA_TYPE`: The body is not application/json.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "`VALIDATION_FAILED`: A field is missing or wrong. `errors` says which.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "`RATE_LIMITED`: Too many requests. `Retry-After` says when to try again.\n\n`DEMO_ADDRESS_RATE_LIMITED`: Demo mode only: this address has used the write budget of its window. `Retry-After` says when to try again.\n\n`DEMO_ADDRESS_DAILY_LIMITED`: Demo mode only: this address has used the write budget of its UTC day. `Retry-After` says when the day ends.\n\n`DEMO_SESSION_RATE_LIMITED`: Demo mode only: this session has used the write budget of its window. `Retry-After` says when to try again.\n\n`DEMO_USER_RATE_LIMITED`: Demo mode only: everyone signed in as this person together has used the write budget of its window. `Retry-After` says when to try again.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "`INTERNAL_ERROR`: Something went wrong on the server.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "`DATABASE_NOT_CONFIGURED`: This deployment has no database yet.\n\n`SERVICE_UNAVAILABLE`: The database cannot be reached.\n\n`AUTH_NOT_CONFIGURED`: The selected auth provider is not wired.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/business/submit": {
+      "post": {
+        "operationId": "submitBusiness",
+        "summary": "Send a business application for checking",
+        "description": "Saves the details on the open application, or on a new one, and sends it. The shares add up to 100% at most. Someone holds the threshold or has control, or a reason says why there is nobody and a senior manager is listed. A member of staff decides every application.",
+        "tags": ["Onboarding"],
+        "security": [
+          {
+            "session": []
+          }
+        ],
+        "x-idempotent": true,
+        "x-rate-limit": {
+          "limit": 20,
+          "windowSeconds": 60
+        },
+        "parameters": [
+          {
+            "in": "header",
+            "name": "Idempotency-Key",
+            "schema": {
+              "type": "string",
+              "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[47][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$",
+              "description": "A version 4 or version 7 UUID made by the client for this request. Sending the same request again with the same key returns the first result instead of running the work twice."
+            },
+            "required": true,
+            "description": "A version 4 or version 7 UUID made by the client for this request. Sending the same request again with the same key returns the first result instead of running the work twice."
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/BusinessDetailsInput"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Sent.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BusinessWritten"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "`INVALID_JSON`: The body is not valid JSON.\n\n`IDEMPOTENCY_KEY_REQUIRED`: The Idempotency-Key header is missing.\n\n`IDEMPOTENCY_KEY_INVALID`: The Idempotency-Key is not a version 4 or 7 UUID.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "`UNAUTHENTICATED`: There is no session, or it has ended.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "`CROSS_SITE_REQUEST`: A browser sent this write from another site.\n\n`CUSTOMER_REQUIRED`: The signed-in user has no customer record, as with a member of staff.\n\n`DEMO_PERSON_FIXED`: Demo mode only: the change would alter one of the demo people, whom every visitor shares.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "`IDEMPOTENCY_CONFLICT`: The key was used before: for a different request, or for one whose answer is no longer kept. Use a new key.\n\n`IDEMPOTENCY_IN_PROGRESS`: The first request with this key is still running.\n\n`IDEMPOTENCY_RESOURCE_CLOSED`: The stored result is for a record that has since failed or been cancelled.\n\n`CUSTOMER_IS_PERSON`: The caller applied, or was verified, as a person. A business needs a sign-in of its own.\n\n`BUSINESS_ALREADY_VERIFIED`: The business is verified already.\n\n`BUSINESS_APPLICATION_LOCKED`: The application is being checked or reviewed, and cannot change until it comes back.\n\n`BUSINESS_APPLICATION_CLOSED`: The last application was declined for good, so no new one is taken.",
             "content": {
               "application/problem+json": {
                 "schema": {
@@ -2645,7 +3031,7 @@
             }
           },
           "403": {
-            "description": "`CROSS_SITE_REQUEST`: A browser sent this write from another site.\n\n`CUSTOMER_REQUIRED`: The signed-in user has no customer record, as with a member of staff.\n\n`ACCOUNT_CLOSED`: This account is closed.\n\n`ACCOUNT_RESTRICTED`: Your account is restricted for now. Contact support to learn more.\n\n`IDENTITY_NOT_VERIFIED`: Verify your identity first. Until then you cannot move money.\n\n`IDENTITY_DECLINED`: We could not verify you and cannot take a new application. Contact support.",
+            "description": "`CROSS_SITE_REQUEST`: A browser sent this write from another site.\n\n`CUSTOMER_REQUIRED`: The signed-in user has no customer record, as with a member of staff.\n\n`ACCOUNT_CLOSED`: This account is closed.\n\n`ACCOUNT_RESTRICTED`: Your account is restricted for now. Contact support to learn more.\n\n`IDENTITY_NOT_VERIFIED`: Finish verification first. Until then you cannot move money.\n\n`IDENTITY_DECLINED`: We could not verify you and cannot take a new application. Contact support.",
             "content": {
               "application/problem+json": {
                 "schema": {
@@ -3228,7 +3614,7 @@
             }
           },
           "403": {
-            "description": "`CROSS_SITE_REQUEST`: A browser sent this write from another site.\n\n`CUSTOMER_REQUIRED`: The signed-in user has no customer record, as with a member of staff.\n\n`ACCOUNT_CLOSED`: This account is closed.\n\n`ACCOUNT_RESTRICTED`: Your account is restricted for now. Contact support to learn more.\n\n`IDENTITY_NOT_VERIFIED`: Verify your identity first. Until then you cannot move money.\n\n`IDENTITY_DECLINED`: We could not verify you and cannot take a new application. Contact support.",
+            "description": "`CROSS_SITE_REQUEST`: A browser sent this write from another site.\n\n`CUSTOMER_REQUIRED`: The signed-in user has no customer record, as with a member of staff.\n\n`ACCOUNT_CLOSED`: This account is closed.\n\n`ACCOUNT_RESTRICTED`: Your account is restricted for now. Contact support to learn more.\n\n`IDENTITY_NOT_VERIFIED`: Finish verification first. Until then you cannot move money.\n\n`IDENTITY_DECLINED`: We could not verify you and cannot take a new application. Contact support.",
             "content": {
               "application/problem+json": {
                 "schema": {
@@ -3737,7 +4123,7 @@
             }
           },
           "403": {
-            "description": "`CROSS_SITE_REQUEST`: A browser sent this write from another site.\n\n`CUSTOMER_REQUIRED`: This is for customers, and your sign-in has no access to a customer account.\n\n`ACCOUNT_CLOSED`: This account is closed.\n\n`ACCOUNT_RESTRICTED`: Your account is restricted for now. Contact support to learn more.\n\n`IDENTITY_NOT_VERIFIED`: Verify your identity first. Until then you cannot move money.\n\n`IDENTITY_DECLINED`: We could not verify you and cannot take a new application. Contact support.",
+            "description": "`CROSS_SITE_REQUEST`: A browser sent this write from another site.\n\n`CUSTOMER_REQUIRED`: This is for customers, and your sign-in has no access to a customer account.\n\n`ACCOUNT_CLOSED`: This account is closed.\n\n`ACCOUNT_RESTRICTED`: Your account is restricted for now. Contact support to learn more.\n\n`IDENTITY_NOT_VERIFIED`: Finish verification first. Until then you cannot move money.\n\n`IDENTITY_DECLINED`: We could not verify you and cannot take a new application. Contact support.",
             "content": {
               "application/problem+json": {
                 "schema": {
@@ -3931,7 +4317,7 @@
             }
           },
           "403": {
-            "description": "`CROSS_SITE_REQUEST`: A browser sent this write from another site.\n\n`STEP_UP_REQUIRED`: There is no usable step-up grant. Verify for `scope`, then send the request again with the same key.\n\n`CUSTOMER_REQUIRED`: This is for customers, and your sign-in has no access to a customer account.\n\n`ACCOUNT_CLOSED`: This account is closed.\n\n`ACCOUNT_RESTRICTED`: Your account is restricted for now. Contact support to learn more.\n\n`IDENTITY_NOT_VERIFIED`: Verify your identity first. Until then you cannot move money.\n\n`IDENTITY_DECLINED`: We could not verify you and cannot take a new application. Contact support.\n\n`SECOND_FACTOR_REQUIRED`: Set up an authenticator app first. Sending money out needs a code from it.",
+            "description": "`CROSS_SITE_REQUEST`: A browser sent this write from another site.\n\n`STEP_UP_REQUIRED`: There is no usable step-up grant. Verify for `scope`, then send the request again with the same key.\n\n`CUSTOMER_REQUIRED`: This is for customers, and your sign-in has no access to a customer account.\n\n`ACCOUNT_CLOSED`: This account is closed.\n\n`ACCOUNT_RESTRICTED`: Your account is restricted for now. Contact support to learn more.\n\n`IDENTITY_NOT_VERIFIED`: Finish verification first. Until then you cannot move money.\n\n`IDENTITY_DECLINED`: We could not verify you and cannot take a new application. Contact support.\n\n`SECOND_FACTOR_REQUIRED`: Set up an authenticator app first. Sending money out needs a code from it.",
             "content": {
               "application/problem+json": {
                 "schema": {
@@ -4448,7 +4834,7 @@
             }
           },
           "403": {
-            "description": "`CROSS_SITE_REQUEST`: A browser sent this write from another site.\n\n`STEP_UP_REQUIRED`: There is no usable step-up grant. Verify for `scope`, then send the request again with the same key.\n\n`CUSTOMER_REQUIRED`: This is for customers, and your sign-in has no access to a customer account.\n\n`ACCOUNT_CLOSED`: This account is closed.\n\n`ACCOUNT_RESTRICTED`: Your account is restricted for now. Contact support to learn more.\n\n`IDENTITY_NOT_VERIFIED`: Verify your identity first. Until then you cannot move money.\n\n`IDENTITY_DECLINED`: We could not verify you and cannot take a new application. Contact support.\n\n`SECOND_FACTOR_REQUIRED`: Set up an authenticator app first. Sending money out needs a code from it.",
+            "description": "`CROSS_SITE_REQUEST`: A browser sent this write from another site.\n\n`STEP_UP_REQUIRED`: There is no usable step-up grant. Verify for `scope`, then send the request again with the same key.\n\n`CUSTOMER_REQUIRED`: This is for customers, and your sign-in has no access to a customer account.\n\n`ACCOUNT_CLOSED`: This account is closed.\n\n`ACCOUNT_RESTRICTED`: Your account is restricted for now. Contact support to learn more.\n\n`IDENTITY_NOT_VERIFIED`: Finish verification first. Until then you cannot move money.\n\n`IDENTITY_DECLINED`: We could not verify you and cannot take a new application. Contact support.\n\n`SECOND_FACTOR_REQUIRED`: Set up an authenticator app first. Sending money out needs a code from it.",
             "content": {
               "application/problem+json": {
                 "schema": {
@@ -5497,6 +5883,540 @@
           },
           "422": {
             "description": "`VALIDATION_FAILED`: A field is missing or wrong. `errors` says which.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "`RATE_LIMITED`: Too many requests. `Retry-After` says when to try again.\n\n`DEMO_ADDRESS_RATE_LIMITED`: Demo mode only: this address has used the write budget of its window. `Retry-After` says when to try again.\n\n`DEMO_ADDRESS_DAILY_LIMITED`: Demo mode only: this address has used the write budget of its UTC day. `Retry-After` says when the day ends.\n\n`DEMO_SESSION_RATE_LIMITED`: Demo mode only: this session has used the write budget of its window. `Retry-After` says when to try again.\n\n`DEMO_USER_RATE_LIMITED`: Demo mode only: everyone signed in as this person together has used the write budget of its window. `Retry-After` says when to try again.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "`INTERNAL_ERROR`: Something went wrong on the server.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "`DATABASE_NOT_CONFIGURED`: This deployment has no database yet.\n\n`SERVICE_UNAVAILABLE`: The database cannot be reached.\n\n`AUTH_NOT_CONFIGURED`: The selected auth provider is not wired.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/ops/v1/kyb/applications": {
+      "get": {
+        "operationId": "listKybApplications",
+        "summary": "Business applications, a page at a time",
+        "description": "By default the applications in review, the longest waiting first. Narrowed to another state, or to `all`, the newest comes first. Pass `nextCursor` back as `cursor` for the next page. Your own application is never listed.",
+        "tags": ["Ops"],
+        "security": [
+          {
+            "session": []
+          }
+        ],
+        "x-permission": "ops:kyb:read",
+        "x-rate-limit": {
+          "limit": 60,
+          "windowSeconds": 60
+        },
+        "parameters": [
+          {
+            "in": "query",
+            "name": "state",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "draft",
+                "submitted",
+                "checking",
+                "in_review",
+                "needs_info",
+                "approved",
+                "rejected",
+                "expired",
+                "all"
+              ]
+            }
+          },
+          {
+            "in": "query",
+            "name": "id",
+            "schema": {
+              "description": "One application, by its exact id.",
+              "type": "string",
+              "format": "uuid",
+              "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+            },
+            "description": "One application, by its exact id."
+          },
+          {
+            "in": "query",
+            "name": "cursor",
+            "schema": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 200
+            }
+          },
+          {
+            "in": "query",
+            "name": "limit",
+            "schema": {
+              "description": "Applications per page, 25 by default.",
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 100
+            },
+            "description": "Applications per page, 25 by default."
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "One page of applications.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "applications": {
+                      "type": "array",
+                      "items": {
+                        "$ref": "#/components/schemas/KybApplicationSummary"
+                      }
+                    },
+                    "nextCursor": {
+                      "type": ["string", "null"]
+                    }
+                  },
+                  "required": ["applications", "nextCursor"],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "`UNAUTHENTICATED`: There is no session, or it has ended.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "`OPS_SESSION_REQUIRED`: The credential is not a person's session, such as an API key. The ops console is for people.\n\n`FORBIDDEN`: The caller's role does not hold the permission.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "`VALIDATION_FAILED`: A field is missing or wrong. `errors` says which.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "`RATE_LIMITED`: Too many requests. `Retry-After` says when to try again.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "`INTERNAL_ERROR`: Something went wrong on the server.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "`DATABASE_NOT_CONFIGURED`: This deployment has no database yet.\n\n`SERVICE_UNAVAILABLE`: The database cannot be reached.\n\n`AUTH_NOT_CONFIGURED`: The selected auth provider is not wired.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/ops/v1/kyb/applications/{applicationId}": {
+      "get": {
+        "operationId": "getKybApplication",
+        "summary": "One business application, with what the checks found",
+        "description": "The company, the people, the findings and flags, what changed since the sending before, every move and, for each decision, whether the caller may take it now. Your own application answers 404.",
+        "tags": ["Ops"],
+        "security": [
+          {
+            "session": []
+          }
+        ],
+        "x-permission": "ops:kyb:read",
+        "x-rate-limit": {
+          "limit": 120,
+          "windowSeconds": 60
+        },
+        "parameters": [
+          {
+            "in": "path",
+            "name": "applicationId",
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+            },
+            "required": true
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The application.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/KybApplicationDetail"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "`UNAUTHENTICATED`: There is no session, or it has ended.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "`OPS_SESSION_REQUIRED`: The credential is not a person's session, such as an API key. The ops console is for people.\n\n`FORBIDDEN`: The caller's role does not hold the permission.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "`NOT_FOUND`: There is no application with this id, or it is your own.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "`VALIDATION_FAILED`: A field is missing or wrong. `errors` says which.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "`RATE_LIMITED`: Too many requests. `Retry-After` says when to try again.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "`INTERNAL_ERROR`: Something went wrong on the server.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "`DATABASE_NOT_CONFIGURED`: This deployment has no database yet.\n\n`SERVICE_UNAVAILABLE`: The database cannot be reached.\n\n`AUTH_NOT_CONFIGURED`: The selected auth provider is not wired.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/ops/v1/kyb/applications/{applicationId}/decision": {
+      "post": {
+        "operationId": "decideKybApplication",
+        "summary": "Approve a business application, ask for a change or reject it",
+        "description": "Approving verifies the business at once. It is refused while a check failed, and needs a reason when anything was referred or flagged. The reason of a rejection decides whether a new application may follow.",
+        "tags": ["Ops"],
+        "security": [
+          {
+            "session": []
+          }
+        ],
+        "x-permission": "ops:kyb:decide",
+        "x-idempotent": true,
+        "x-rate-limit": {
+          "limit": 30,
+          "windowSeconds": 60
+        },
+        "parameters": [
+          {
+            "in": "path",
+            "name": "applicationId",
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+            },
+            "required": true
+          },
+          {
+            "in": "header",
+            "name": "Idempotency-Key",
+            "schema": {
+              "type": "string",
+              "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[47][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$",
+              "description": "A version 4 or version 7 UUID made by the client for this request. Sending the same request again with the same key returns the first result instead of running the work twice."
+            },
+            "required": true,
+            "description": "A version 4 or version 7 UUID made by the client for this request. Sending the same request again with the same key returns the first result instead of running the work twice."
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "oneOf": [
+                  {
+                    "type": "object",
+                    "properties": {
+                      "decision": {
+                        "type": "string",
+                        "const": "approve"
+                      },
+                      "reason": {
+                        "type": "string",
+                        "enum": [
+                          "MATCH_RULED_OUT",
+                          "DETAILS_CONFIRMED",
+                          "RISK_ACCEPTED"
+                        ]
+                      },
+                      "expectedVersion": {
+                        "type": "integer",
+                        "minimum": 1,
+                        "maximum": 9007199254740991,
+                        "description": "The `version` the record had when it was loaded. If it has changed since, the request is refused with STALE_RECORD and nothing is changed."
+                      }
+                    },
+                    "required": ["decision", "expectedVersion"]
+                  },
+                  {
+                    "type": "object",
+                    "properties": {
+                      "decision": {
+                        "type": "string",
+                        "const": "request_changes"
+                      },
+                      "reason": {
+                        "type": "string",
+                        "enum": [
+                          "CHECK_COMPANY",
+                          "CHECK_PEOPLE",
+                          "CHECK_AUTHORITY"
+                        ]
+                      },
+                      "expectedVersion": {
+                        "type": "integer",
+                        "minimum": 1,
+                        "maximum": 9007199254740991,
+                        "description": "The `version` the record had when it was loaded. If it has changed since, the request is refused with STALE_RECORD and nothing is changed."
+                      }
+                    },
+                    "required": ["decision", "reason", "expectedVersion"]
+                  },
+                  {
+                    "type": "object",
+                    "properties": {
+                      "decision": {
+                        "type": "string",
+                        "const": "reject"
+                      },
+                      "reason": {
+                        "type": "string",
+                        "enum": [
+                          "BUSINESS_NOT_CONFIRMED",
+                          "OWNERSHIP_UNCLEAR",
+                          "APPLICANT_NOT_AUTHORISED",
+                          "OUTSIDE_RISK_POLICY",
+                          "SUSPECTED_FRAUD"
+                        ]
+                      },
+                      "expectedVersion": {
+                        "type": "integer",
+                        "minimum": 1,
+                        "maximum": 9007199254740991,
+                        "description": "The `version` the record had when it was loaded. If it has changed since, the request is refused with STALE_RECORD and nothing is changed."
+                      }
+                    },
+                    "required": ["decision", "reason", "expectedVersion"]
+                  }
+                ],
+                "type": "object"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Decided. Read the application again for the rest.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "id": {
+                      "type": "string",
+                      "format": "uuid",
+                      "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+                    },
+                    "state": {
+                      "$ref": "#/components/schemas/KybApplicationState"
+                    },
+                    "version": {
+                      "type": "integer",
+                      "minimum": 1,
+                      "maximum": 9007199254740991,
+                      "description": "Goes up by one every time the record changes. Send it back as `expectedVersion` when you act on the record."
+                    }
+                  },
+                  "required": ["id", "state", "version"],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "`INVALID_JSON`: The body is not valid JSON.\n\n`IDEMPOTENCY_KEY_REQUIRED`: The Idempotency-Key header is missing.\n\n`IDEMPOTENCY_KEY_INVALID`: The Idempotency-Key is not a version 4 or 7 UUID.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "`UNAUTHENTICATED`: There is no session, or it has ended.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "`CROSS_SITE_REQUEST`: A browser sent this write from another site.\n\n`OPS_SESSION_REQUIRED`: The credential is not a person's session, such as an API key. The ops console is for people.\n\n`FORBIDDEN`: The caller's role does not hold the permission.\n\n`DEMO_OTHER_TOUR`: Demo mode only: the record was made in another visitor's tour. It can be worked only from the browser that made it.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "`NOT_FOUND`: There is no application with this id, or it is your own.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "`IDEMPOTENCY_CONFLICT`: The key was used before: for a different request, or for one whose answer is no longer kept. Use a new key.\n\n`IDEMPOTENCY_IN_PROGRESS`: The first request with this key is still running.\n\n`STALE_RECORD`: The record changed since it was loaded. Nothing was changed. Load it again and decide again.\n\n`KYB_APPLICATION_NOT_IN_REVIEW`: The application is not waiting for a reviewer.\n\n`KYB_CHECK_FAILED`: A check of the company or of a person failed, so it cannot be approved.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "413": {
+            "description": "`PAYLOAD_TOO_LARGE`: The body is larger than 64 KiB.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "415": {
+            "description": "`UNSUPPORTED_MEDIA_TYPE`: The body is not application/json.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "`VALIDATION_FAILED`: A field is missing or wrong. `errors` says which.\n\n`KYB_APPROVAL_REASON_REQUIRED`: Something was referred or flagged, and the approval gives no reason.",
             "content": {
               "application/problem+json": {
                 "schema": {
@@ -8893,6 +9813,7 @@
                 "api_operation",
                 "conversion",
                 "customer",
+                "kyb_application",
                 "kyc_application",
                 "ledger_account",
                 "ledger_journal",
@@ -12130,7 +13051,7 @@
       "post": {
         "operationId": "runCronDaily",
         "summary": "Run the daily clean-up",
-        "description": "Removes expired step-up grants, rate limit counters, idempotency records and passkey challenges, then runs background work once, as the tick does. Nothing that is evidence is removed. Safe to call again.",
+        "description": "Removes expired step-up grants, rate limit counters, idempotency records and passkey challenges, and the names in old business applications that ended unverified. Then it runs background work once, as the tick does. Nothing that is evidence is removed. Safe to call again.",
         "tags": ["Cron"],
         "security": [
           {
@@ -12176,13 +13097,20 @@
                           "minimum": 0,
                           "maximum": 9007199254740991,
                           "description": "Passkey challenges nobody answered in time."
+                        },
+                        "businessApplications": {
+                          "type": "integer",
+                          "minimum": 0,
+                          "maximum": 9007199254740991,
+                          "description": "Business applications that ended unverified, whose names were removed."
                         }
                       },
                       "required": [
                         "stepUpGrants",
                         "rateLimitBuckets",
                         "idempotencyRecords",
-                        "passkeyChallenges"
+                        "passkeyChallenges",
+                        "businessApplications"
                       ],
                       "additionalProperties": false
                     },
@@ -12287,13 +13215,20 @@
                           "minimum": 0,
                           "maximum": 9007199254740991,
                           "description": "Passkey challenges nobody answered in time."
+                        },
+                        "businessApplications": {
+                          "type": "integer",
+                          "minimum": 0,
+                          "maximum": 9007199254740991,
+                          "description": "Business applications that ended unverified, whose names were removed."
                         }
                       },
                       "required": [
                         "stepUpGrants",
                         "rateLimitBuckets",
                         "idempotencyRecords",
-                        "passkeyChallenges"
+                        "passkeyChallenges",
+                        "businessApplications"
                       ],
                       "additionalProperties": false
                     },
@@ -12570,7 +13505,14 @@
                 "properties": {
                   "persona": {
                     "type": "string",
-                    "enum": ["jordan", "sam", "riley", "morgan", "avery"],
+                    "enum": [
+                      "jordan",
+                      "sam",
+                      "dana",
+                      "riley",
+                      "morgan",
+                      "avery"
+                    ],
                     "description": "The short name of a demo person."
                   }
                 },
@@ -12590,7 +13532,14 @@
                   "properties": {
                     "persona": {
                       "type": "string",
-                      "enum": ["jordan", "sam", "riley", "morgan", "avery"],
+                      "enum": [
+                        "jordan",
+                        "sam",
+                        "dana",
+                        "riley",
+                        "morgan",
+                        "avery"
+                      ],
                       "description": "The short name of a demo person."
                     },
                     "name": {
@@ -13249,6 +14198,282 @@
         ],
         "description": "What the person answers. Every answer is a choice from a fixed list. `expectedActivity` is asked only when a check wants it."
       },
+      "BusinessDraftInput": {
+        "type": "object",
+        "properties": {
+          "company": {
+            "anyOf": [
+              {
+                "type": "string",
+                "enum": [
+                  "example_bakery",
+                  "example_freight",
+                  "example_studio",
+                  "example_outage"
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "applicant": {
+            "anyOf": [
+              {
+                "type": "object",
+                "properties": {
+                  "country": {
+                    "type": "string",
+                    "enum": ["AU", "BR", "CA", "DE", "JP", "PT", "GB", "US"]
+                  },
+                  "authority": {
+                    "type": "string",
+                    "enum": ["director", "employee", "power_of_attorney"]
+                  },
+                  "shareBps": {
+                    "type": "integer",
+                    "minimum": 0,
+                    "maximum": 10000
+                  },
+                  "control": {
+                    "anyOf": [
+                      {
+                        "type": "string",
+                        "enum": [
+                          "voting_rights",
+                          "appoints_board",
+                          "other_means"
+                        ]
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  },
+                  "isSeniorManager": {
+                    "type": "boolean"
+                  },
+                  "politicallyExposed": {
+                    "type": "boolean"
+                  },
+                  "throughCompany": {
+                    "type": "boolean"
+                  }
+                },
+                "required": [
+                  "country",
+                  "authority",
+                  "shareBps",
+                  "control",
+                  "isSeniorManager",
+                  "politicallyExposed",
+                  "throughCompany"
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "people": {
+            "default": [],
+            "maxItems": 9,
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "person": {
+                  "type": "string",
+                  "enum": [
+                    "marta_sol",
+                    "ivo_lund",
+                    "otto_lind",
+                    "hana_reyes",
+                    "viktor_dane"
+                  ]
+                },
+                "isDirector": {
+                  "type": "boolean"
+                },
+                "shareBps": {
+                  "type": "integer",
+                  "minimum": 0,
+                  "maximum": 10000
+                },
+                "control": {
+                  "anyOf": [
+                    {
+                      "type": "string",
+                      "enum": ["voting_rights", "appoints_board", "other_means"]
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                },
+                "isSeniorManager": {
+                  "type": "boolean"
+                },
+                "politicallyExposed": {
+                  "type": "boolean"
+                },
+                "throughCompany": {
+                  "type": "boolean"
+                }
+              },
+              "required": [
+                "person",
+                "isDirector",
+                "shareBps",
+                "control",
+                "isSeniorManager",
+                "politicallyExposed",
+                "throughCompany"
+              ]
+            }
+          },
+          "noOwnerReason": {
+            "anyOf": [
+              {
+                "type": "string",
+                "enum": ["spread_out", "listed", "not_found"]
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        }
+      },
+      "BusinessDetailsInput": {
+        "type": "object",
+        "properties": {
+          "company": {
+            "type": "string",
+            "enum": [
+              "example_bakery",
+              "example_freight",
+              "example_studio",
+              "example_outage"
+            ]
+          },
+          "applicant": {
+            "type": "object",
+            "properties": {
+              "country": {
+                "type": "string",
+                "enum": ["AU", "BR", "CA", "DE", "JP", "PT", "GB", "US"]
+              },
+              "authority": {
+                "type": "string",
+                "enum": ["director", "employee", "power_of_attorney"]
+              },
+              "shareBps": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 10000
+              },
+              "control": {
+                "anyOf": [
+                  {
+                    "type": "string",
+                    "enum": ["voting_rights", "appoints_board", "other_means"]
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "isSeniorManager": {
+                "type": "boolean"
+              },
+              "politicallyExposed": {
+                "type": "boolean"
+              },
+              "throughCompany": {
+                "type": "boolean"
+              }
+            },
+            "required": [
+              "country",
+              "authority",
+              "shareBps",
+              "control",
+              "isSeniorManager",
+              "politicallyExposed",
+              "throughCompany"
+            ]
+          },
+          "people": {
+            "maxItems": 9,
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "person": {
+                  "type": "string",
+                  "enum": [
+                    "marta_sol",
+                    "ivo_lund",
+                    "otto_lind",
+                    "hana_reyes",
+                    "viktor_dane"
+                  ]
+                },
+                "isDirector": {
+                  "type": "boolean"
+                },
+                "shareBps": {
+                  "type": "integer",
+                  "minimum": 0,
+                  "maximum": 10000
+                },
+                "control": {
+                  "anyOf": [
+                    {
+                      "type": "string",
+                      "enum": ["voting_rights", "appoints_board", "other_means"]
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                },
+                "isSeniorManager": {
+                  "type": "boolean"
+                },
+                "politicallyExposed": {
+                  "type": "boolean"
+                },
+                "throughCompany": {
+                  "type": "boolean"
+                }
+              },
+              "required": [
+                "person",
+                "isDirector",
+                "shareBps",
+                "control",
+                "isSeniorManager",
+                "politicallyExposed",
+                "throughCompany"
+              ]
+            }
+          },
+          "noOwnerReason": {
+            "anyOf": [
+              {
+                "type": "string",
+                "enum": ["spread_out", "listed", "not_found"]
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "required": ["company", "applicant", "people"]
+      },
       "InstrumentSymbol": {
         "type": "string",
         "enum": ["ACME", "NOVA", "ORBT"],
@@ -13435,6 +14660,8 @@
               "IDENTITY_DECLINED",
               "SECOND_FACTOR_REQUIRED",
               "CUSTOMER_CLOSED",
+              "CUSTOMER_IS_BUSINESS",
+              "CUSTOMER_IS_PERSON",
               "ROLE_CHANGE_OWN_ADMIN",
               "ONBOARDING_ALREADY_VERIFIED",
               "ONBOARDING_LOCKED",
@@ -13443,6 +14670,13 @@
               "KYC_APPLICATION_NOT_IN_REVIEW",
               "KYC_OWN_APPLICATION",
               "KYC_CHECK_NOT_OPEN",
+              "BUSINESS_ALREADY_VERIFIED",
+              "BUSINESS_APPLICATION_LOCKED",
+              "BUSINESS_APPLICATION_CLOSED",
+              "KYB_APPLICATION_NOT_IN_REVIEW",
+              "KYB_OWN_APPLICATION",
+              "KYB_CHECK_FAILED",
+              "KYB_APPROVAL_REASON_REQUIRED",
               "HOLD_DECIDED",
               "HOLD_OWN_CUSTOMER",
               "ORDER_INSUFFICIENT_FUNDS",
@@ -13570,6 +14804,8 @@
           "ops:roles:assign",
           "ops:kyc:read",
           "ops:kyc:decide",
+          "ops:kyb:read",
+          "ops:kyb:decide",
           "ops:holds:read",
           "ops:holds:decide",
           "ops:transfers:read",
@@ -14229,6 +15465,378 @@
         "required": ["reference", "phase", "outcome", "resultAt", "expiresAt"],
         "additionalProperties": false
       },
+      "Business": {
+        "type": "object",
+        "properties": {
+          "open": {
+            "type": "boolean",
+            "description": "Whether this customer may apply as a business. False for one who applied, or was verified, as a person."
+          },
+          "status": {
+            "$ref": "#/components/schemas/BusinessStatus"
+          },
+          "ownerThresholdBps": {
+            "type": "integer",
+            "minimum": -9007199254740991,
+            "maximum": 9007199254740991,
+            "description": "The share at which a person counts as an owner, in hundredths of a percent."
+          },
+          "application": {
+            "anyOf": [
+              {
+                "type": "object",
+                "properties": {
+                  "id": {
+                    "type": "string",
+                    "format": "uuid",
+                    "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+                  },
+                  "state": {
+                    "$ref": "#/components/schemas/KybApplicationState"
+                  },
+                  "company": {
+                    "anyOf": [
+                      {
+                        "type": "object",
+                        "properties": {
+                          "legalName": {
+                            "type": "string"
+                          },
+                          "legalForm": {
+                            "type": "string",
+                            "enum": ["private_limited", "corporation"]
+                          },
+                          "registrationNumber": {
+                            "type": "string"
+                          },
+                          "country": {
+                            "type": "string",
+                            "enum": [
+                              "AU",
+                              "BR",
+                              "CA",
+                              "DE",
+                              "JP",
+                              "PT",
+                              "GB",
+                              "US"
+                            ]
+                          },
+                          "registeredAddress": {
+                            "type": "string"
+                          },
+                          "activity": {
+                            "type": "string",
+                            "enum": [
+                              "food_and_drink",
+                              "transport",
+                              "design_and_media",
+                              "software"
+                            ]
+                          },
+                          "pick": {
+                            "anyOf": [
+                              {
+                                "type": "string",
+                                "enum": [
+                                  "example_bakery",
+                                  "example_freight",
+                                  "example_studio",
+                                  "example_outage"
+                                ]
+                              },
+                              {
+                                "type": "null"
+                              }
+                            ]
+                          }
+                        },
+                        "required": [
+                          "legalName",
+                          "legalForm",
+                          "registrationNumber",
+                          "country",
+                          "registeredAddress",
+                          "activity",
+                          "pick"
+                        ],
+                        "additionalProperties": false
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  },
+                  "people": {
+                    "type": "array",
+                    "items": {
+                      "type": "object",
+                      "properties": {
+                        "name": {
+                          "type": "string"
+                        },
+                        "country": {
+                          "type": "string",
+                          "enum": [
+                            "AU",
+                            "BR",
+                            "CA",
+                            "DE",
+                            "JP",
+                            "PT",
+                            "GB",
+                            "US"
+                          ]
+                        },
+                        "shareBps": {
+                          "type": "integer",
+                          "minimum": 0,
+                          "maximum": 10000,
+                          "description": "The share they hold, in hundredths of a percent."
+                        },
+                        "control": {
+                          "anyOf": [
+                            {
+                              "type": "string",
+                              "enum": [
+                                "voting_rights",
+                                "appoints_board",
+                                "other_means"
+                              ]
+                            },
+                            {
+                              "type": "null"
+                            }
+                          ],
+                          "description": "How they control the business other than by a share."
+                        },
+                        "isDirector": {
+                          "type": "boolean"
+                        },
+                        "isSeniorManager": {
+                          "type": "boolean"
+                        },
+                        "isApplicant": {
+                          "type": "boolean"
+                        },
+                        "authority": {
+                          "anyOf": [
+                            {
+                              "type": "string",
+                              "enum": [
+                                "director",
+                                "employee",
+                                "power_of_attorney"
+                              ]
+                            },
+                            {
+                              "type": "null"
+                            }
+                          ],
+                          "description": "Why the applicant may act for the business."
+                        },
+                        "politicallyExposed": {
+                          "type": "boolean"
+                        },
+                        "throughCompany": {
+                          "type": "boolean",
+                          "description": "Whether the share is held through another company."
+                        },
+                        "pick": {
+                          "anyOf": [
+                            {
+                              "type": "string",
+                              "enum": [
+                                "marta_sol",
+                                "ivo_lund",
+                                "otto_lind",
+                                "hana_reyes",
+                                "viktor_dane"
+                              ]
+                            },
+                            {
+                              "type": "null"
+                            }
+                          ]
+                        }
+                      },
+                      "required": [
+                        "name",
+                        "country",
+                        "shareBps",
+                        "control",
+                        "isDirector",
+                        "isSeniorManager",
+                        "isApplicant",
+                        "authority",
+                        "politicallyExposed",
+                        "throughCompany",
+                        "pick"
+                      ],
+                      "additionalProperties": false
+                    }
+                  },
+                  "noOwnerReason": {
+                    "anyOf": [
+                      {
+                        "type": "string",
+                        "enum": ["spread_out", "listed", "not_found"]
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  },
+                  "requestedChange": {
+                    "anyOf": [
+                      {
+                        "type": "string",
+                        "enum": [
+                          "CHECK_COMPANY",
+                          "CHECK_PEOPLE",
+                          "CHECK_AUTHORITY"
+                        ]
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ],
+                    "description": "The part a reviewer asks to change, while it waits for that."
+                  },
+                  "declineReason": {
+                    "anyOf": [
+                      {
+                        "type": "string",
+                        "enum": [
+                          "BUSINESS_NOT_CONFIRMED",
+                          "OWNERSHIP_UNCLEAR",
+                          "APPLICANT_NOT_AUTHORISED"
+                        ]
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ],
+                    "description": "Why it was declined, when it is a reason the applicant may be told."
+                  },
+                  "expiryReason": {
+                    "anyOf": [
+                      {
+                        "type": "string",
+                        "enum": ["left_unfinished", "checks_not_finished"]
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ],
+                    "description": "Why it was closed without a decision, as far as the applicant is told."
+                  },
+                  "submittedAt": {
+                    "anyOf": [
+                      {
+                        "type": "string",
+                        "format": "date-time",
+                        "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z))$"
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  },
+                  "decidedAt": {
+                    "anyOf": [
+                      {
+                        "type": "string",
+                        "format": "date-time",
+                        "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z))$"
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  }
+                },
+                "required": [
+                  "id",
+                  "state",
+                  "company",
+                  "people",
+                  "noOwnerReason",
+                  "requestedChange",
+                  "declineReason",
+                  "expiryReason",
+                  "submittedAt",
+                  "decidedAt"
+                ],
+                "additionalProperties": false
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The latest application, or null before the first one. `pick` is the entry of the made-up register a company or a person came from. What a check found is never here."
+          },
+          "timeline": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/TimelineEntry"
+            }
+          }
+        },
+        "required": [
+          "open",
+          "status",
+          "ownerThresholdBps",
+          "application",
+          "timeline"
+        ],
+        "additionalProperties": false
+      },
+      "BusinessStatus": {
+        "type": "string",
+        "enum": [
+          "not_started",
+          "in_progress",
+          "being_checked",
+          "more_needed",
+          "with_reviewer",
+          "approved",
+          "declined_can_retry",
+          "declined_final",
+          "expired"
+        ],
+        "description": "Where the business stands, in the nine words onboarding uses: what is going on, and whether the next step belongs to the applicant."
+      },
+      "KybApplicationState": {
+        "type": "string",
+        "enum": [
+          "draft",
+          "submitted",
+          "checking",
+          "in_review",
+          "needs_info",
+          "approved",
+          "rejected",
+          "expired"
+        ],
+        "description": "Where a business application is in its flow. The applicant is shown the shorter `status` worked out from it."
+      },
+      "BusinessWritten": {
+        "type": "object",
+        "properties": {
+          "applicationId": {
+            "type": "string",
+            "format": "uuid",
+            "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+          },
+          "status": {
+            "$ref": "#/components/schemas/BusinessStatus"
+          }
+        },
+        "required": ["applicationId", "status"],
+        "additionalProperties": false,
+        "description": "The application and where it stands. Read the business again for the rest."
+      },
       "Instrument": {
         "type": "object",
         "properties": {
@@ -14823,6 +16431,33 @@
             "required": ["waiting", "oldestAt"],
             "additionalProperties": false
           },
+          "businessReviews": {
+            "description": "With `ops:kyb:read`.",
+            "type": "object",
+            "properties": {
+              "waiting": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 9007199254740991,
+                "description": "Business applications in review, without your own."
+              },
+              "oldestAt": {
+                "anyOf": [
+                  {
+                    "type": "string",
+                    "format": "date-time",
+                    "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z))$"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "description": "Since when the one that has waited longest has been in review. Null when none waits."
+              }
+            },
+            "required": ["waiting", "oldestAt"],
+            "additionalProperties": false
+          },
           "holds": {
             "description": "With `ops:holds:read`.",
             "type": "object",
@@ -15375,6 +17010,674 @@
         ],
         "additionalProperties": false
       },
+      "KybApplicationSummary": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid",
+            "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+          },
+          "customerId": {
+            "type": "string",
+            "format": "uuid",
+            "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+          },
+          "applicant": {
+            "type": "object",
+            "properties": {
+              "name": {
+                "type": ["string", "null"]
+              },
+              "email": {
+                "type": ["string", "null"]
+              }
+            },
+            "required": ["name", "email"],
+            "additionalProperties": false
+          },
+          "legalName": {
+            "description": "As last sent. Null before the first sending, and after a purge.",
+            "type": ["string", "null"]
+          },
+          "country": {
+            "anyOf": [
+              {
+                "type": "string",
+                "enum": ["AU", "BR", "CA", "DE", "JP", "PT", "GB", "US"]
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "state": {
+            "$ref": "#/components/schemas/KybApplicationState"
+          },
+          "version": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 9007199254740991,
+            "description": "Goes up by one every time the record changes. Send it back as `expectedVersion` when you act on the record."
+          },
+          "createdAt": {
+            "type": "string",
+            "format": "date-time",
+            "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z))$"
+          },
+          "updatedAt": {
+            "type": "string",
+            "format": "date-time",
+            "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z))$"
+          }
+        },
+        "required": [
+          "id",
+          "customerId",
+          "applicant",
+          "legalName",
+          "country",
+          "state",
+          "version",
+          "createdAt",
+          "updatedAt"
+        ],
+        "additionalProperties": false
+      },
+      "KybApplicationDetail": {
+        "type": "object",
+        "properties": {
+          "application": {
+            "$ref": "#/components/schemas/KybApplication"
+          },
+          "flags": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "enum": [
+                "UNDECLARED_SHARE",
+                "OWNED_THROUGH_COMPANY",
+                "APPLICANT_NOT_DIRECTOR",
+                "NO_OWNER_NAMED",
+                "DECLARED_EXPOSED",
+                "COMPANY_REPLACED",
+                "REMOVED_AFTER_CHECK"
+              ]
+            },
+            "description": "What to look at although no check failed."
+          },
+          "replacedCompanies": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "legalName": {
+                  "type": "string"
+                },
+                "finding": {
+                  "type": "object",
+                  "properties": {
+                    "outcome": {
+                      "type": "string",
+                      "enum": ["clear", "refer", "failed"]
+                    },
+                    "reason": {
+                      "description": "Why, as a reason code. Null when clear.",
+                      "type": ["string", "null"]
+                    }
+                  },
+                  "required": ["outcome", "reason"],
+                  "additionalProperties": false
+                }
+              },
+              "required": ["legalName", "finding"],
+              "additionalProperties": false
+            },
+            "description": "Companies an earlier sending of the customer named, in this application or one before it, whose check was not clear."
+          },
+          "changes": {
+            "anyOf": [
+              {
+                "type": "object",
+                "properties": {
+                  "company": {
+                    "type": "boolean"
+                  },
+                  "people": {
+                    "type": "array",
+                    "items": {
+                      "type": "object",
+                      "properties": {
+                        "name": {
+                          "type": "string"
+                        },
+                        "change": {
+                          "type": "string",
+                          "enum": ["added", "removed", "changed"]
+                        },
+                        "fields": {
+                          "type": "array",
+                          "items": {
+                            "type": "string",
+                            "enum": [
+                              "country",
+                              "shareBps",
+                              "control",
+                              "isDirector",
+                              "isSeniorManager",
+                              "authority",
+                              "politicallyExposed",
+                              "throughCompany"
+                            ]
+                          },
+                          "description": "What is different, for someone who stays."
+                        }
+                      },
+                      "required": ["name", "change", "fields"],
+                      "additionalProperties": false
+                    }
+                  }
+                },
+                "required": ["company", "people"],
+                "additionalProperties": false
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "What differs from the sending before. Null when it was sent once."
+          },
+          "approvalNeedsReason": {
+            "type": "boolean",
+            "description": "Whether an approval has to say why, because something was referred or flagged."
+          },
+          "timeline": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/KybApplicationMove"
+            }
+          },
+          "actions": {
+            "$ref": "#/components/schemas/KybApplicationActions"
+          },
+          "auditTrail": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/AuditTrail"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Null for a caller whose roles do not read the audit log."
+          }
+        },
+        "required": [
+          "application",
+          "flags",
+          "replacedCompanies",
+          "changes",
+          "approvalNeedsReason",
+          "timeline",
+          "actions",
+          "auditTrail"
+        ],
+        "additionalProperties": false
+      },
+      "KybApplication": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid",
+            "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+          },
+          "customerId": {
+            "type": "string",
+            "format": "uuid",
+            "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+          },
+          "applicant": {
+            "type": "object",
+            "properties": {
+              "name": {
+                "type": ["string", "null"]
+              },
+              "email": {
+                "type": ["string", "null"]
+              }
+            },
+            "required": ["name", "email"],
+            "additionalProperties": false
+          },
+          "legalName": {
+            "description": "As last sent. Null before the first sending, and after a purge.",
+            "type": ["string", "null"]
+          },
+          "country": {
+            "anyOf": [
+              {
+                "type": "string",
+                "enum": ["AU", "BR", "CA", "DE", "JP", "PT", "GB", "US"]
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "state": {
+            "$ref": "#/components/schemas/KybApplicationState"
+          },
+          "version": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 9007199254740991,
+            "description": "Goes up by one every time the record changes. Send it back as `expectedVersion` when you act on the record."
+          },
+          "createdAt": {
+            "type": "string",
+            "format": "date-time",
+            "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z))$"
+          },
+          "updatedAt": {
+            "type": "string",
+            "format": "date-time",
+            "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z))$"
+          },
+          "userId": {
+            "type": "string"
+          },
+          "company": {
+            "anyOf": [
+              {
+                "type": "object",
+                "properties": {
+                  "legalName": {
+                    "type": "string"
+                  },
+                  "legalForm": {
+                    "type": "string",
+                    "enum": ["private_limited", "corporation"]
+                  },
+                  "registrationNumber": {
+                    "type": "string"
+                  },
+                  "country": {
+                    "type": "string",
+                    "enum": ["AU", "BR", "CA", "DE", "JP", "PT", "GB", "US"]
+                  },
+                  "registeredAddress": {
+                    "type": "string"
+                  },
+                  "activity": {
+                    "type": "string",
+                    "enum": [
+                      "food_and_drink",
+                      "transport",
+                      "design_and_media",
+                      "software"
+                    ]
+                  }
+                },
+                "required": [
+                  "legalName",
+                  "legalForm",
+                  "registrationNumber",
+                  "country",
+                  "registeredAddress",
+                  "activity"
+                ],
+                "additionalProperties": false
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "companyFinding": {
+            "anyOf": [
+              {
+                "type": "object",
+                "properties": {
+                  "outcome": {
+                    "type": "string",
+                    "enum": ["clear", "refer", "failed"]
+                  },
+                  "reason": {
+                    "description": "Why, as a reason code. Null when clear.",
+                    "type": ["string", "null"]
+                  }
+                },
+                "required": ["outcome", "reason"],
+                "additionalProperties": false
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "What the check found. Null until it has."
+          },
+          "people": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "id": {
+                  "type": "string",
+                  "format": "uuid",
+                  "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+                },
+                "name": {
+                  "type": "string"
+                },
+                "country": {
+                  "type": "string",
+                  "enum": ["AU", "BR", "CA", "DE", "JP", "PT", "GB", "US"]
+                },
+                "shareBps": {
+                  "type": "integer",
+                  "minimum": 0,
+                  "maximum": 10000,
+                  "description": "The share they hold, in hundredths of a percent."
+                },
+                "control": {
+                  "anyOf": [
+                    {
+                      "type": "string",
+                      "enum": ["voting_rights", "appoints_board", "other_means"]
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ],
+                  "description": "How they control the business other than by a share."
+                },
+                "isDirector": {
+                  "type": "boolean"
+                },
+                "isSeniorManager": {
+                  "type": "boolean"
+                },
+                "isApplicant": {
+                  "type": "boolean"
+                },
+                "authority": {
+                  "anyOf": [
+                    {
+                      "type": "string",
+                      "enum": ["director", "employee", "power_of_attorney"]
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ],
+                  "description": "Why the applicant may act for the business."
+                },
+                "politicallyExposed": {
+                  "type": "boolean"
+                },
+                "throughCompany": {
+                  "type": "boolean",
+                  "description": "Whether the share is held through another company."
+                },
+                "isOwner": {
+                  "type": "boolean",
+                  "description": "Whether they count as an owner under the threshold it was sent with."
+                },
+                "finding": {
+                  "anyOf": [
+                    {
+                      "type": "object",
+                      "properties": {
+                        "outcome": {
+                          "type": "string",
+                          "enum": ["clear", "refer", "failed"]
+                        },
+                        "reason": {
+                          "description": "Why, as a reason code. Null when clear.",
+                          "type": ["string", "null"]
+                        }
+                      },
+                      "required": ["outcome", "reason"],
+                      "additionalProperties": false
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ],
+                  "description": "What the check found. Null until it has."
+                }
+              },
+              "required": [
+                "id",
+                "name",
+                "country",
+                "shareBps",
+                "control",
+                "isDirector",
+                "isSeniorManager",
+                "isApplicant",
+                "authority",
+                "politicallyExposed",
+                "throughCompany",
+                "isOwner",
+                "finding"
+              ],
+              "additionalProperties": false
+            }
+          },
+          "thresholdBps": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "minimum": -9007199254740991,
+                "maximum": 9007199254740991
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "noOwnerReason": {
+            "anyOf": [
+              {
+                "type": "string",
+                "enum": ["spread_out", "listed", "not_found"]
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "requestedChange": {
+            "anyOf": [
+              {
+                "type": "string",
+                "enum": ["CHECK_COMPANY", "CHECK_PEOPLE", "CHECK_AUTHORITY"]
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "decisionReason": {
+            "type": ["string", "null"]
+          },
+          "retryAllowed": {
+            "type": "boolean"
+          },
+          "providerReference": {
+            "type": ["string", "null"]
+          },
+          "submissions": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 9007199254740991
+          },
+          "submittedAt": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time",
+                "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z))$"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "decidedAt": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time",
+                "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z))$"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "purgedAt": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time",
+                "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z))$"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "When the names were removed."
+          }
+        },
+        "required": [
+          "id",
+          "customerId",
+          "applicant",
+          "legalName",
+          "country",
+          "state",
+          "version",
+          "createdAt",
+          "updatedAt",
+          "userId",
+          "company",
+          "companyFinding",
+          "people",
+          "thresholdBps",
+          "noOwnerReason",
+          "requestedChange",
+          "decisionReason",
+          "retryAllowed",
+          "providerReference",
+          "submissions",
+          "submittedAt",
+          "decidedAt",
+          "purgedAt"
+        ],
+        "additionalProperties": false
+      },
+      "KybApplicationMove": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "from": {
+            "type": ["string", "null"]
+          },
+          "to": {
+            "type": "string"
+          },
+          "reason": {
+            "type": ["string", "null"]
+          },
+          "actor": {
+            "type": "object",
+            "properties": {
+              "type": {
+                "type": "string"
+              },
+              "id": {
+                "type": ["string", "null"]
+              },
+              "name": {
+                "type": ["string", "null"]
+              }
+            },
+            "required": ["type", "id", "name"],
+            "additionalProperties": false
+          },
+          "at": {
+            "type": "string",
+            "format": "date-time",
+            "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z))$"
+          }
+        },
+        "required": ["id", "from", "to", "reason", "actor", "at"],
+        "additionalProperties": false
+      },
+      "KybApplicationActions": {
+        "type": "object",
+        "properties": {
+          "approve": {
+            "$ref": "#/components/schemas/KybApplicationActionAnswer"
+          },
+          "request_changes": {
+            "$ref": "#/components/schemas/KybApplicationActionAnswer"
+          },
+          "reject": {
+            "$ref": "#/components/schemas/KybApplicationActionAnswer"
+          }
+        },
+        "required": ["approve", "request_changes", "reject"],
+        "additionalProperties": false
+      },
+      "KybApplicationActionAnswer": {
+        "oneOf": [
+          {
+            "type": "object",
+            "properties": {
+              "allowed": {
+                "type": "boolean",
+                "const": true
+              }
+            },
+            "required": ["allowed"],
+            "additionalProperties": false
+          },
+          {
+            "type": "object",
+            "properties": {
+              "allowed": {
+                "type": "boolean",
+                "const": false
+              },
+              "reason": {
+                "type": "string",
+                "enum": [
+                  "KYB_APPLICATION_NOT_IN_REVIEW",
+                  "KYB_DECIDE_NOT_PERMITTED",
+                  "KYB_OWN_APPLICATION",
+                  "KYB_CHECK_FAILED",
+                  "DEMO_OTHER_TOUR"
+                ],
+                "description": "Why not, as a stable code: KYB_APPLICATION_NOT_IN_REVIEW, KYB_DECIDE_NOT_PERMITTED, KYB_OWN_APPLICATION, KYB_CHECK_FAILED or DEMO_OTHER_TOUR."
+              },
+              "message": {
+                "type": "string",
+                "description": "The same, in a sentence."
+              }
+            },
+            "required": ["allowed", "reason", "message"],
+            "additionalProperties": false
+          }
+        ],
+        "description": "Whether the caller may take one action on the application now, and if not, why. The server asks the same rules when the action is sent.",
+        "type": "object"
+      },
       "HoldSummary": {
         "type": "object",
         "properties": {
@@ -15614,6 +17917,10 @@
               "email": {
                 "type": ["string", "null"]
               },
+              "businessName": {
+                "description": "The approved legal name of a business. Null for a person, whose name is above.",
+                "type": ["string", "null"]
+              },
               "status": {
                 "type": "string",
                 "enum": ["active", "restricted", "closed"]
@@ -15622,7 +17929,15 @@
                 "type": "boolean"
               }
             },
-            "required": ["id", "userId", "name", "email", "status", "verified"],
+            "required": [
+              "id",
+              "userId",
+              "name",
+              "email",
+              "businessName",
+              "status",
+              "verified"
+            ],
             "additionalProperties": false
           },
           "decision": {
@@ -16046,6 +18361,10 @@
               "email": {
                 "type": ["string", "null"]
               },
+              "businessName": {
+                "description": "The approved legal name of a business. Null for a person, whose name is above.",
+                "type": ["string", "null"]
+              },
               "status": {
                 "type": "string",
                 "enum": ["active", "restricted", "closed"]
@@ -16054,7 +18373,15 @@
                 "type": "boolean"
               }
             },
-            "required": ["id", "userId", "name", "email", "status", "verified"],
+            "required": [
+              "id",
+              "userId",
+              "name",
+              "email",
+              "businessName",
+              "status",
+              "verified"
+            ],
             "additionalProperties": false
           },
           "park": {

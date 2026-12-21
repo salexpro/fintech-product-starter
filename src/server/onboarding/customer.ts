@@ -2,7 +2,7 @@ import 'server-only'
 
 import { eq, sql } from 'drizzle-orm'
 
-import { isVerified } from '~domain/customers/customer'
+import { CUSTOMER_ERROR_CODES, isVerified } from '~domain/customers/customer'
 import {
   INFO_REQUEST_COPY,
   INFO_REQUEST_FIELD,
@@ -21,7 +21,7 @@ import { ONBOARDING_ERROR_CODES } from '~domain/onboarding/errors'
 import { API_ERROR_CODES } from '~lib/api/problem'
 import type { Customer } from '~server/customers/customers'
 import type { Tx } from '~server/db/client'
-import { kycApplications } from '~server/db/schema'
+import { customers, kycApplications } from '~server/db/schema'
 import type { RouteAuditEntry } from '~server/http/define-route'
 import { ApiProblem } from '~server/http/problem'
 import { append } from '~server/outbox/append'
@@ -62,6 +62,27 @@ const refuse = (
 ) => new ApiProblem({ status, code, detail })
 
 /**
+ * Refuses a business: it applies as one (src/server/business). The row
+ * is locked against a change of kind until the write commits, so an
+ * application for oneself and one for a business sent at the same
+ * moment come one after the other, and the second is refused.
+ */
+async function assertPerson(tx: Tx, customerId: string): Promise<void> {
+  const [customer] = await tx
+    .select({ kind: customers.kind })
+    .from(customers)
+    .where(eq(customers.id, customerId))
+    .for('key share')
+  if (customer?.kind === 'person') return
+  throw new ApiProblem({
+    status: 409,
+    code: CUSTOMER_ERROR_CODES.is_business,
+    detail:
+      'This account is for a business, which is verified by its business application.',
+  })
+}
+
+/**
  * The application the person can write to: the open one, locked, or a
  * new draft when there is none and one may be started. Refuses a
  * customer who is verified already and one whose last application was
@@ -72,6 +93,7 @@ async function writableApplication(
   input: CustomerWriteInput<DraftAnswers>
 ): Promise<{ application: Application; started: boolean }> {
   const { customer } = input
+  await assertPerson(tx, customer.id)
   const verified = () =>
     refuse(
       409,

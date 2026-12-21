@@ -30,6 +30,7 @@ import type { TimelineDescription } from '~domain/shared/timeline'
 import { API_ERROR_CODES } from '~lib/api/problem'
 import type { AuthAdapter } from '~server/auth/adapter'
 import { accessOf } from '~server/authz/roles'
+import { businessNameOf } from '~server/customers/legal-name'
 import type { Executor, Tx } from '~server/db/client'
 import { customers, screeningHolds } from '~server/db/schema'
 import { auditTrail } from '~server/ops/audit-trail'
@@ -355,6 +356,7 @@ export async function holdView(
       userId: customer.userId,
       name: user?.name ?? null,
       email: user?.email ?? null,
+      businessName: await businessNameOf(db, customer),
       status: customer.status,
       verified: customer.verifiedAt !== null,
     },

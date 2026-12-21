@@ -18,6 +18,8 @@ import { customerOfUser } from '~server/customers/customers'
 import { withTx } from '~server/db/client'
 import {
   conversions,
+  customers,
+  kybApplications,
   kycApplications,
   orders,
   outboxEvents,
@@ -153,6 +155,7 @@ let staffCustomer: Caller
 // The member of staff's own records are the oldest of each queue, so
 // leaving them out shows in the oldest age as well as in the count
 const ownReview = hoursAgo(40)
+const oldestBusiness = hoursAgo(30)
 const oldestReview = hoursAgo(30)
 const ownParked = hoursAgo(60)
 const oldestParked = hoursAgo(50)
@@ -187,6 +190,23 @@ beforeAll(async () => {
     submissions: 1,
     decidedAt: hoursAgo(1),
   })
+  // Business applications: one in review, and one that has been decided
+  for (const [state, updatedAt] of [
+    ['in_review', oldestBusiness],
+    ['rejected', hoursAgo(20)],
+  ] as const) {
+    const business = await createTestCustomer(t)
+    await t.db
+      .update(customers)
+      .set({ kind: 'business', verifiedAt: null })
+      .where(eq(customers.id, business.id))
+    await t.db.insert(kybApplications).values({
+      customerId: business.id,
+      state,
+      submissions: 1,
+      updatedAt,
+    })
+  }
   staffCustomer = await person(['customer', 'ops_admin'])
   // The customer role opens a customer record
   const ownCustomer = await customerOfUser(t.db, staffCustomer.userId)
@@ -285,6 +305,10 @@ describe('GET /api/ops/v1/overview: what each count says', () => {
       waiting: 3,
       oldestAt: ownReview.toISOString(),
     })
+    expect(riley.businessReviews).toEqual({
+      waiting: 1,
+      oldestAt: oldestBusiness.toISOString(),
+    })
     expect(riley.holds).toEqual({ open: 3, oldestAt: ownHoldAt })
     expect(riley.transfers).toEqual({
       parked: 3,
@@ -382,6 +406,7 @@ describe('GET /api/ops/v1/overview: what each count says', () => {
 describe('GET /api/ops/v1/overview: who sees which count', () => {
   /** Every count, as a role that reads every area gets them. */
   const EVERY_COUNT = [
+    'businessReviews',
     'conversions',
     'emergencyStop',
     'holds',
@@ -433,6 +458,11 @@ describe('GET /api/ops/v1/overview: who sees which count', () => {
       'identity reviews',
       ['ops:kyc:read'],
       ['emergencyStop', 'identityReviews'],
+    ],
+    [
+      'business reviews',
+      ['ops:kyb:read'],
+      ['businessReviews', 'emergencyStop'],
     ],
     ['holds', ['ops:holds:read'], ['emergencyStop', 'holds']],
     ['transfers', ['ops:transfers:read'], ['emergencyStop', 'transfers']],

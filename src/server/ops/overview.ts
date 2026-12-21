@@ -5,6 +5,7 @@ import { and, count, eq, ne, sql } from 'drizzle-orm'
 import type { Permission } from '~domain/authz/permissions'
 import { holdsPermission } from '~domain/ops/gate'
 import { OUTBOX_PAUSED_SWITCH } from '~domain/outbox/events'
+import { countBusinessReviews } from '~server/business/review'
 import { countOpenHolds } from '~server/compliance/ops'
 import { countStuckConversions } from '~server/conversions/sweeper'
 import type { Executor } from '~server/db/client'
@@ -22,7 +23,7 @@ import { eventNotAboutViewer, notOwnedBy } from './own-records'
  * Each count is the one its own area keeps, so the home never disagrees
  * with the place it links to:
  *
- * - identity reviews, holds, parked transfers, stuck orders and stuck
+ * - identity and business reviews, holds, parked transfers, stuck orders and stuck
  *   conversions are counted as their lists show them, without the
  *   viewer's own (notOwnedBy);
  * - orders and conversions are counted by their sweepers' own
@@ -44,6 +45,7 @@ import { eventNotAboutViewer, notOwnedBy } from './own-records'
 /** The read permission each count needs, next to opening the console. */
 export const OVERVIEW_PERMISSIONS = {
   identityReviews: 'ops:kyc:read',
+  businessReviews: 'ops:kyb:read',
   holds: 'ops:holds:read',
   transfers: 'ops:transfers:read',
   outbox: 'ops:outbox:read',
@@ -56,6 +58,7 @@ export type OverviewArea = keyof typeof OVERVIEW_PERMISSIONS
 
 export interface OpsOverview {
   identityReviews?: { waiting: number; oldestAt: string | null }
+  businessReviews?: { waiting: number; oldestAt: string | null }
   holds?: { open: number; oldestAt: string | null }
   transfers?: {
     parked: number
@@ -141,6 +144,9 @@ export async function opsOverview(
   const reviews = await when('identityReviews', () =>
     countReviewQueue(db, input.viewerId)
   )
+  const businesses = await when('businessReviews', () =>
+    countBusinessReviews(db, input.viewerId)
+  )
   const holds = await when('holds', () => countOpenHolds(db, input.viewerId))
   const needing = await when('transfers', () =>
     transfersNeedingAPerson(db, input.viewerId)
@@ -158,6 +164,12 @@ export async function opsOverview(
       identityReviews: {
         waiting: reviews.waiting,
         oldestAt: iso(reviews.oldestAt),
+      },
+    }),
+    ...(businesses && {
+      businessReviews: {
+        waiting: businesses.waiting,
+        oldestAt: iso(businesses.oldestAt),
       },
     }),
     ...(holds && {

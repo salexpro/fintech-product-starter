@@ -8,6 +8,7 @@ import { ORDER_POLLING_MAX_AGE_MS } from '~domain/orders/limits'
 import { TRANSFER_EVENTS } from '~domain/transfers/events'
 import { TRANSFER_AGGREGATE } from '~domain/transfers/transfer'
 import { writeAudit } from '~server/audit/write'
+import { submitBusinessApplication } from '~server/business/customer'
 import type { Customer } from '~server/customers/customers'
 import type { Tx } from '~server/db/client'
 import { webhookEndpoints } from '~server/db/schema'
@@ -33,13 +34,16 @@ import {
   withdraw,
 } from './acts'
 import {
+  DANA_DEPOSIT,
   fillingLimit,
   JORDAN_STORY,
   KOFI_WALLET,
+  MILA_BUSINESS,
   neverFillingLimit,
   NOOR_ANSWERS,
   QUEUE_STORIES,
   WORLD_CUSTOMERS,
+  worldCustomer,
   type WorldCustomerKey,
 } from './cast'
 import { checkWorld } from './check'
@@ -131,9 +135,9 @@ export interface DemoWorldSummary {
   endedAt: Date
 }
 
-const jordanId = () => {
-  const persona = personaByKey('jordan')
-  if (!persona) throw new Error('There is no persona jordan')
+const personaId = (key: string) => {
+  const persona = personaByKey(key)
+  if (!persona) throw new Error(`There is no persona ${key}`)
   return persona.id
 }
 
@@ -149,7 +153,7 @@ const screeningDown = () =>
 /**
  * Builds the demo world in `tx`, on a database that holds the reference
  * data and the personas and nothing else: Jordan Lee verified, with his
- * two addresses, and Sam Patel and the staff as the seed leaves them.
+ * two addresses, Dana Ortiz with her approved business, and Sam Patel and the staff as the seed leaves them.
  * Run it in the transaction that emptied the database, or in one of its
  * own on a new demo database.
  */
@@ -178,18 +182,22 @@ export function buildDemoWorld(
   })
 }
 
-type People = Record<WorldCustomerKey, Customer> & { jordan: Customer }
+type People = Record<WorldCustomerKey | 'jordan' | 'dana', Customer>
 
-/** The made-up customers, all but Noor Haddad verified long ago. */
+/** The made-up customers whose applications wait for a reviewer. */
+const UNVERIFIED: readonly WorldCustomerKey[] = ['noor', 'mila']
+
+/** The made-up customers, all but two verified long ago. */
 async function openPeople(world: World): Promise<People> {
   const people: Partial<People> = {
-    jordan: await customerOf(world, jordanId()),
+    jordan: await customerOf(world, personaId('jordan')),
+    dana: await customerOf(world, personaId('dana')),
   }
   for (const person of WORLD_CUSTOMERS) {
     people[person.key] = await openWorldCustomer(
       world,
       person,
-      person.key === 'noor' ? null : world.clock.now
+      UNVERIFIED.includes(person.key) ? null : world.clock.now
     )
   }
   return people as People
@@ -250,6 +258,8 @@ async function recent(world: World, people: People, kofiWallet: string) {
   await deposit(world, people.tomas, tomas.deposit)
   await deposit(world, people.priya, priya.lateReturnedDeposit)
   await deposit(world, people.kofi, kofi.deposit)
+  await deposit(world, people.dana, DANA_DEPOSIT)
+  await sendBusinessApplication(world, people.mila)
   const application = await submitApplication(world.tx, {
     customer: people.noor,
     answers: NOOR_ANSWERS,
@@ -267,8 +277,8 @@ async function recent(world: World, people: People, kofiWallet: string) {
   await sendToReviewer(world, people.noor, application.id)
 
   // Round 1. The deposits have settled, but for the one the bank sent
-  // back, and the check has sent Noor Haddad to a reviewer. Jordan
-  // spends; the others move money for the queues.
+  // back, the check has sent Noor Haddad to a reviewer, and the checks
+  // of Mila Brandt's business have reported. Jordan spends; the others move money for the queues.
   await nextRound(world)
   for (const order of story.filledBuys) {
     await buy(world, jordan, {
@@ -329,6 +339,20 @@ async function openSink(world: World) {
     secretBox: sealSecret(newWebhookSecret(), id),
     createdBy: personaByKey('morgan')!.id,
     createdAt: world.clock.now,
+  })
+}
+
+/** Mila Brandt sends her business application, as the form sends it. */
+async function sendBusinessApplication(world: World, mila: Customer) {
+  const actor = { type: 'user', id: mila.userId } as const
+  await submitBusinessApplication(world.tx, {
+    customer: mila,
+    details: MILA_BUSINESS,
+    applicantName: worldCustomer('mila').name,
+    actor,
+    audit: (entry) => writeAudit(world.tx, { ...entry, actor, trigger: 'api' }),
+    requestId: 'demo-world',
+    now: world.clock.now,
   })
 }
 

@@ -12,6 +12,7 @@ import {
   withoutEmpty,
   type PublicEnv,
 } from '~lib/env'
+import { MAX_OWNER_THRESHOLD_BPS } from '~domain/business/parties'
 import { AUTH_PROVIDERS } from '~server/auth/provider'
 import {
   MOCK_ADAPTER,
@@ -106,6 +107,7 @@ export const serverEnvSchema = z.object({
     .optional(),
   /** The adapter behind each provider port. See docs/providers. */
   KYC_PROVIDER: providerAdapter('kyc'),
+  KYB_PROVIDER: providerAdapter('kyb'),
   SCREENING_PROVIDER: providerAdapter('screening'),
   RAILS_PROVIDER: providerAdapter('rails'),
   CUSTODY_PROVIDER: providerAdapter('custody'),
@@ -143,6 +145,27 @@ export const serverEnvSchema = z.object({
     fallback: 1440,
     unit: 'hours',
   }).optional(),
+  /**
+   * The share at which a person counts as an owner of a business, in
+   * hundredths of a percent. 2500 is 25%, which is also the most it
+   * takes. An application keeps the one it was sent under.
+   */
+  BENEFICIAL_OWNER_THRESHOLD_BPS: wholeNumber({
+    min: 1,
+    max: MAX_OWNER_THRESHOLD_BPS,
+    fallback: MAX_OWNER_THRESHOLD_BPS,
+  }),
+  /**
+   * How long the details of a business that was never verified are kept
+   * after its application ended, in days. Five years unless set
+   * (src/server/business/purge.ts).
+   */
+  KYB_RETENTION_DAYS: wholeNumber({
+    min: 1,
+    max: 3650,
+    fallback: 1827,
+    unit: 'days',
+  }),
   /**
    * The public demo. `on` puts a banner on every page and turns on the
    * demo's own routes and scripts. Off unless turned on. Read it

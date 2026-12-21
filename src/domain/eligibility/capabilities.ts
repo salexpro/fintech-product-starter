@@ -46,9 +46,9 @@ export const INELIGIBLE_REASONS = [
   'ACCOUNT_CLOSED',
   /** Staff or a rule holds the account. The customer can look, not act. */
   'ACCOUNT_RESTRICTED',
-  /** The identity checks have not passed yet. */
+  /** The checks of the person, or of the business, have not passed yet. */
   'IDENTITY_NOT_VERIFIED',
-  /** The identity application was declined for good. Only support can help. */
+  /** The application was declined for good. Only support can help. */
   'IDENTITY_DECLINED',
   /** Sending money out needs a second factor, and there is none set up. */
   'SECOND_FACTOR_REQUIRED',
@@ -139,7 +139,7 @@ export const INELIGIBLE_REASON_COPY: Record<IneligibleReason, string> = {
   ACCOUNT_RESTRICTED:
     'Your account is restricted for now. Contact support to learn more.',
   IDENTITY_NOT_VERIFIED:
-    'Verify your identity first. Until then you cannot move money.',
+    'Finish verification first. Until then you cannot move money.',
   IDENTITY_DECLINED:
     'We could not verify you and cannot take a new application. Contact support.',
   SECOND_FACTOR_REQUIRED:

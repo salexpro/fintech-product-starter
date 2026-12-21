@@ -27,6 +27,7 @@ export const MAX_LAST_ERROR_LENGTH = 300
 /** Who a provider of each kind is, in a sentence. */
 const PROVIDER_WORDS: Record<ProviderKind, string> = {
   kyc: 'the identity checks',
+  kyb: 'the business checks',
   screening: 'screening',
   rails: 'the bank',
   custody: 'the custodian',

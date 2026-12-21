@@ -148,6 +148,8 @@ export const DEMO_PERSON_GUARDED = [
   'addPasskey',
   'renamePasskey',
   'removePasskey',
+  'saveBusinessDraft',
+  'submitBusiness',
 ] as const
 
 /**
@@ -162,6 +164,7 @@ export const DEMO_JOURNEY_GATED = [
   'releaseHold',
   'rejectHold',
   'decideKycApplication',
+  'decideKybApplication',
   'resolveTransfer',
   'cancelOrderAtBroker',
   'pollConversionAgain',

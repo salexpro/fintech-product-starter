@@ -825,6 +825,7 @@ describe('GET /api/ops/v1/holds/{holdId}', () => {
         userId: jordan.id,
         name: jordan.name,
         email: `${jordan.id}@example.org`,
+        businessName: null,
         status: 'active',
         verified: false,
       },

@@ -27,6 +27,18 @@ const opsOverviewSchema = z
       })
       .optional()
       .meta({ description: 'With `ops:kyc:read`.' }),
+    businessReviews: z
+      .object({
+        waiting: countSchema.meta({
+          description: 'Business applications in review, without your own.',
+        }),
+        oldestAt: timestampSchema.nullable().meta({
+          description:
+            'Since when the one that has waited longest has been in review. Null when none waits.',
+        }),
+      })
+      .optional()
+      .meta({ description: 'With `ops:kyb:read`.' }),
     holds: z
       .object({
         open: countSchema.meta({

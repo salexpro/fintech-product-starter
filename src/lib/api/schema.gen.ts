@@ -357,6 +357,66 @@ export interface paths {
     patch?: never
     trace?: never
   }
+  '/api/v1/business': {
+    parameters: {
+      query?: never
+      header?: never
+      path?: never
+      cookie?: never
+    }
+    /**
+     * Where the business of the caller stands
+     * @description The status the applicant is shown, the latest application and its timeline. While the checks or a reviewer have the next step, ask again: the status changes by itself.
+     */
+    get: operations['getBusiness']
+    put?: never
+    post?: never
+    delete?: never
+    options?: never
+    head?: never
+    patch?: never
+    trace?: never
+  }
+  '/api/v1/business/draft': {
+    parameters: {
+      query?: never
+      header?: never
+      path?: never
+      cookie?: never
+    }
+    get?: never
+    /**
+     * Start a business application, or change it, without sending
+     * @description The first draft makes the customer a business, which cannot be undone. A draft may leave parts out, and each part given is whole. After a reviewer asked for a change, every part is needed. Nothing is sent to the provider.
+     */
+    put: operations['saveBusinessDraft']
+    post?: never
+    delete?: never
+    options?: never
+    head?: never
+    patch?: never
+    trace?: never
+  }
+  '/api/v1/business/submit': {
+    parameters: {
+      query?: never
+      header?: never
+      path?: never
+      cookie?: never
+    }
+    get?: never
+    put?: never
+    /**
+     * Send a business application for checking
+     * @description Saves the details on the open application, or on a new one, and sends it. The shares add up to 100% at most. Someone holds the threshold or has control, or a reason says why there is nobody and a senior manager is listed. A member of staff decides every application.
+     */
+    post: operations['submitBusiness']
+    delete?: never
+    options?: never
+    head?: never
+    patch?: never
+    trace?: never
+  }
   '/api/v1/instruments': {
     parameters: {
       query?: never
@@ -757,6 +817,66 @@ export interface paths {
      * @description Approving verifies the customer at once. Rejecting takes a reason from a fixed list, and the reason decides whether a new application may follow. A reviewer cannot decide their own application.
      */
     post: operations['decideKycApplication']
+    delete?: never
+    options?: never
+    head?: never
+    patch?: never
+    trace?: never
+  }
+  '/api/ops/v1/kyb/applications': {
+    parameters: {
+      query?: never
+      header?: never
+      path?: never
+      cookie?: never
+    }
+    /**
+     * Business applications, a page at a time
+     * @description By default the applications in review, the longest waiting first. Narrowed to another state, or to `all`, the newest comes first. Pass `nextCursor` back as `cursor` for the next page. Your own application is never listed.
+     */
+    get: operations['listKybApplications']
+    put?: never
+    post?: never
+    delete?: never
+    options?: never
+    head?: never
+    patch?: never
+    trace?: never
+  }
+  '/api/ops/v1/kyb/applications/{applicationId}': {
+    parameters: {
+      query?: never
+      header?: never
+      path?: never
+      cookie?: never
+    }
+    /**
+     * One business application, with what the checks found
+     * @description The company, the people, the findings and flags, what changed since the sending before, every move and, for each decision, whether the caller may take it now. Your own application answers 404.
+     */
+    get: operations['getKybApplication']
+    put?: never
+    post?: never
+    delete?: never
+    options?: never
+    head?: never
+    patch?: never
+    trace?: never
+  }
+  '/api/ops/v1/kyb/applications/{applicationId}/decision': {
+    parameters: {
+      query?: never
+      header?: never
+      path?: never
+      cookie?: never
+    }
+    get?: never
+    put?: never
+    /**
+     * Approve a business application, ask for a change or reject it
+     * @description Approving verifies the business at once. It is refused while a check failed, and needs a reason when anything was referred or flagged. The reason of a rejection decides whether a new application may follow.
+     */
+    post: operations['decideKybApplication']
     delete?: never
     options?: never
     head?: never
@@ -1521,7 +1641,7 @@ export interface paths {
     put?: never
     /**
      * Run the daily clean-up
-     * @description Removes expired step-up grants, rate limit counters, idempotency records and passkey challenges, then runs background work once, as the tick does. Nothing that is evidence is removed. Safe to call again.
+     * @description Removes expired step-up grants, rate limit counters, idempotency records and passkey challenges, and the names in old business applications that ended unverified. Then it runs background work once, as the tick does. Nothing that is evidence is removed. Safe to call again.
      */
     post: operations['runCronDaily']
     delete?: never
@@ -1718,6 +1838,71 @@ export interface components {
       expectedActivity?:
         ('under_1000' | 'from_1000_to_10000' | 'over_10000') | null
     }
+    BusinessDraftInput: {
+      company?:
+        | (
+            | 'example_bakery'
+            | 'example_freight'
+            | 'example_studio'
+            | 'example_outage'
+          )
+        | null
+      applicant?: {
+        /** @enum {string} */
+        country: 'AU' | 'BR' | 'CA' | 'DE' | 'JP' | 'PT' | 'GB' | 'US'
+        /** @enum {string} */
+        authority: 'director' | 'employee' | 'power_of_attorney'
+        shareBps: number
+        control: ('voting_rights' | 'appoints_board' | 'other_means') | null
+        isSeniorManager: boolean
+        politicallyExposed: boolean
+        throughCompany: boolean
+      } | null
+      /** @default [] */
+      people: {
+        /** @enum {string} */
+        person:
+          'marta_sol' | 'ivo_lund' | 'otto_lind' | 'hana_reyes' | 'viktor_dane'
+        isDirector: boolean
+        shareBps: number
+        control: ('voting_rights' | 'appoints_board' | 'other_means') | null
+        isSeniorManager: boolean
+        politicallyExposed: boolean
+        throughCompany: boolean
+      }[]
+      noOwnerReason?: ('spread_out' | 'listed' | 'not_found') | null
+    }
+    BusinessDetailsInput: {
+      /** @enum {string} */
+      company:
+        | 'example_bakery'
+        | 'example_freight'
+        | 'example_studio'
+        | 'example_outage'
+      applicant: {
+        /** @enum {string} */
+        country: 'AU' | 'BR' | 'CA' | 'DE' | 'JP' | 'PT' | 'GB' | 'US'
+        /** @enum {string} */
+        authority: 'director' | 'employee' | 'power_of_attorney'
+        shareBps: number
+        control: ('voting_rights' | 'appoints_board' | 'other_means') | null
+        isSeniorManager: boolean
+        politicallyExposed: boolean
+        throughCompany: boolean
+      }
+      people: {
+        /** @enum {string} */
+        person:
+          'marta_sol' | 'ivo_lund' | 'otto_lind' | 'hana_reyes' | 'viktor_dane'
+        isDirector: boolean
+        shareBps: number
+        control: ('voting_rights' | 'appoints_board' | 'other_means') | null
+        isSeniorManager: boolean
+        politicallyExposed: boolean
+        throughCompany: boolean
+      }[]
+      noOwnerReason?: ('spread_out' | 'listed' | 'not_found') | null
+    }
     /**
      * @description The symbol of an instrument the product trades.
      * @enum {string}
@@ -1884,6 +2069,8 @@ export interface components {
         | 'IDENTITY_DECLINED'
         | 'SECOND_FACTOR_REQUIRED'
         | 'CUSTOMER_CLOSED'
+        | 'CUSTOMER_IS_BUSINESS'
+        | 'CUSTOMER_IS_PERSON'
         | 'ROLE_CHANGE_OWN_ADMIN'
         | 'ONBOARDING_ALREADY_VERIFIED'
         | 'ONBOARDING_LOCKED'
@@ -1892,6 +2079,13 @@ export interface components {
         | 'KYC_APPLICATION_NOT_IN_REVIEW'
         | 'KYC_OWN_APPLICATION'
         | 'KYC_CHECK_NOT_OPEN'
+        | 'BUSINESS_ALREADY_VERIFIED'
+        | 'BUSINESS_APPLICATION_LOCKED'
+        | 'BUSINESS_APPLICATION_CLOSED'
+        | 'KYB_APPLICATION_NOT_IN_REVIEW'
+        | 'KYB_OWN_APPLICATION'
+        | 'KYB_CHECK_FAILED'
+        | 'KYB_APPROVAL_REASON_REQUIRED'
         | 'HOLD_DECIDED'
         | 'HOLD_OWN_CUSTOMER'
         | 'ORDER_INSUFFICIENT_FUNDS'
@@ -1979,6 +2173,8 @@ export interface components {
       | 'ops:roles:assign'
       | 'ops:kyc:read'
       | 'ops:kyc:decide'
+      | 'ops:kyb:read'
+      | 'ops:kyb:decide'
       | 'ops:holds:read'
       | 'ops:holds:decide'
       | 'ops:transfers:read'
@@ -2229,6 +2425,115 @@ export interface components {
       /** Format: date-time */
       expiresAt: string
     }
+    Business: {
+      /** @description Whether this customer may apply as a business. False for one who applied, or was verified, as a person. */
+      open: boolean
+      status: components['schemas']['BusinessStatus']
+      /** @description The share at which a person counts as an owner, in hundredths of a percent. */
+      ownerThresholdBps: number
+      /** @description The latest application, or null before the first one. `pick` is the entry of the made-up register a company or a person came from. What a check found is never here. */
+      application: {
+        /** Format: uuid */
+        id: string
+        state: components['schemas']['KybApplicationState']
+        company: {
+          legalName: string
+          /** @enum {string} */
+          legalForm: 'private_limited' | 'corporation'
+          registrationNumber: string
+          /** @enum {string} */
+          country: 'AU' | 'BR' | 'CA' | 'DE' | 'JP' | 'PT' | 'GB' | 'US'
+          registeredAddress: string
+          /** @enum {string} */
+          activity:
+            'food_and_drink' | 'transport' | 'design_and_media' | 'software'
+          pick:
+            | (
+                | 'example_bakery'
+                | 'example_freight'
+                | 'example_studio'
+                | 'example_outage'
+              )
+            | null
+        } | null
+        people: {
+          name: string
+          /** @enum {string} */
+          country: 'AU' | 'BR' | 'CA' | 'DE' | 'JP' | 'PT' | 'GB' | 'US'
+          /** @description The share they hold, in hundredths of a percent. */
+          shareBps: number
+          /** @description How they control the business other than by a share. */
+          control: ('voting_rights' | 'appoints_board' | 'other_means') | null
+          isDirector: boolean
+          isSeniorManager: boolean
+          isApplicant: boolean
+          /** @description Why the applicant may act for the business. */
+          authority: ('director' | 'employee' | 'power_of_attorney') | null
+          politicallyExposed: boolean
+          /** @description Whether the share is held through another company. */
+          throughCompany: boolean
+          pick:
+            | (
+                | 'marta_sol'
+                | 'ivo_lund'
+                | 'otto_lind'
+                | 'hana_reyes'
+                | 'viktor_dane'
+              )
+            | null
+        }[]
+        noOwnerReason: ('spread_out' | 'listed' | 'not_found') | null
+        /** @description The part a reviewer asks to change, while it waits for that. */
+        requestedChange:
+          ('CHECK_COMPANY' | 'CHECK_PEOPLE' | 'CHECK_AUTHORITY') | null
+        /** @description Why it was declined, when it is a reason the applicant may be told. */
+        declineReason:
+          | (
+              | 'BUSINESS_NOT_CONFIRMED'
+              | 'OWNERSHIP_UNCLEAR'
+              | 'APPLICANT_NOT_AUTHORISED'
+            )
+          | null
+        /** @description Why it was closed without a decision, as far as the applicant is told. */
+        expiryReason: ('left_unfinished' | 'checks_not_finished') | null
+        submittedAt: string | null
+        decidedAt: string | null
+      } | null
+      timeline: components['schemas']['TimelineEntry'][]
+    }
+    /**
+     * @description Where the business stands, in the nine words onboarding uses: what is going on, and whether the next step belongs to the applicant.
+     * @enum {string}
+     */
+    BusinessStatus:
+      | 'not_started'
+      | 'in_progress'
+      | 'being_checked'
+      | 'more_needed'
+      | 'with_reviewer'
+      | 'approved'
+      | 'declined_can_retry'
+      | 'declined_final'
+      | 'expired'
+    /**
+     * @description Where a business application is in its flow. The applicant is shown the shorter `status` worked out from it.
+     * @enum {string}
+     */
+    KybApplicationState:
+      | 'draft'
+      | 'submitted'
+      | 'checking'
+      | 'in_review'
+      | 'needs_info'
+      | 'approved'
+      | 'rejected'
+      | 'expired'
+    /** @description The application and where it stands. Read the business again for the rest. */
+    BusinessWritten: {
+      /** Format: uuid */
+      applicationId: string
+      status: components['schemas']['BusinessStatus']
+    }
     Instrument: {
       symbol: components['schemas']['InstrumentSymbol']
       name: string
@@ -2459,6 +2764,13 @@ export interface components {
         /** @description Since when the one that has waited longest has been in review. Null when none waits. */
         oldestAt: string | null
       }
+      /** @description With `ops:kyb:read`. */
+      businessReviews?: {
+        /** @description Business applications in review, without your own. */
+        waiting: number
+        /** @description Since when the one that has waited longest has been in review. Null when none waits. */
+        oldestAt: string | null
+      }
       /** @description With `ops:holds:read`. */
       holds?: {
         /** @description Screening holds that wait for a decision, without those about your own account. */
@@ -2650,6 +2962,195 @@ export interface components {
         after: string | null
       }[]
     }
+    KybApplicationSummary: {
+      /** Format: uuid */
+      id: string
+      /** Format: uuid */
+      customerId: string
+      applicant: {
+        name: string | null
+        email: string | null
+      }
+      /** @description As last sent. Null before the first sending, and after a purge. */
+      legalName: string | null
+      country: ('AU' | 'BR' | 'CA' | 'DE' | 'JP' | 'PT' | 'GB' | 'US') | null
+      state: components['schemas']['KybApplicationState']
+      /** @description Goes up by one every time the record changes. Send it back as `expectedVersion` when you act on the record. */
+      version: number
+      /** Format: date-time */
+      createdAt: string
+      /** Format: date-time */
+      updatedAt: string
+    }
+    KybApplicationDetail: {
+      application: components['schemas']['KybApplication']
+      /** @description What to look at although no check failed. */
+      flags: (
+        | 'UNDECLARED_SHARE'
+        | 'OWNED_THROUGH_COMPANY'
+        | 'APPLICANT_NOT_DIRECTOR'
+        | 'NO_OWNER_NAMED'
+        | 'DECLARED_EXPOSED'
+        | 'COMPANY_REPLACED'
+        | 'REMOVED_AFTER_CHECK'
+      )[]
+      /** @description Companies an earlier sending of the customer named, in this application or one before it, whose check was not clear. */
+      replacedCompanies: {
+        legalName: string
+        finding: {
+          /** @enum {string} */
+          outcome: 'clear' | 'refer' | 'failed'
+          /** @description Why, as a reason code. Null when clear. */
+          reason: string | null
+        }
+      }[]
+      /** @description What differs from the sending before. Null when it was sent once. */
+      changes: {
+        company: boolean
+        people: {
+          name: string
+          /** @enum {string} */
+          change: 'added' | 'removed' | 'changed'
+          /** @description What is different, for someone who stays. */
+          fields: (
+            | 'country'
+            | 'shareBps'
+            | 'control'
+            | 'isDirector'
+            | 'isSeniorManager'
+            | 'authority'
+            | 'politicallyExposed'
+            | 'throughCompany'
+          )[]
+        }[]
+      } | null
+      /** @description Whether an approval has to say why, because something was referred or flagged. */
+      approvalNeedsReason: boolean
+      timeline: components['schemas']['KybApplicationMove'][]
+      actions: components['schemas']['KybApplicationActions']
+      /** @description Null for a caller whose roles do not read the audit log. */
+      auditTrail: components['schemas']['AuditTrail'] | null
+    }
+    KybApplication: {
+      /** Format: uuid */
+      id: string
+      /** Format: uuid */
+      customerId: string
+      applicant: {
+        name: string | null
+        email: string | null
+      }
+      /** @description As last sent. Null before the first sending, and after a purge. */
+      legalName: string | null
+      country: ('AU' | 'BR' | 'CA' | 'DE' | 'JP' | 'PT' | 'GB' | 'US') | null
+      state: components['schemas']['KybApplicationState']
+      /** @description Goes up by one every time the record changes. Send it back as `expectedVersion` when you act on the record. */
+      version: number
+      /** Format: date-time */
+      createdAt: string
+      /** Format: date-time */
+      updatedAt: string
+      userId: string
+      company: {
+        legalName: string
+        /** @enum {string} */
+        legalForm: 'private_limited' | 'corporation'
+        registrationNumber: string
+        /** @enum {string} */
+        country: 'AU' | 'BR' | 'CA' | 'DE' | 'JP' | 'PT' | 'GB' | 'US'
+        registeredAddress: string
+        /** @enum {string} */
+        activity:
+          'food_and_drink' | 'transport' | 'design_and_media' | 'software'
+      } | null
+      /** @description What the check found. Null until it has. */
+      companyFinding: {
+        /** @enum {string} */
+        outcome: 'clear' | 'refer' | 'failed'
+        /** @description Why, as a reason code. Null when clear. */
+        reason: string | null
+      } | null
+      people: {
+        /** Format: uuid */
+        id: string
+        name: string
+        /** @enum {string} */
+        country: 'AU' | 'BR' | 'CA' | 'DE' | 'JP' | 'PT' | 'GB' | 'US'
+        /** @description The share they hold, in hundredths of a percent. */
+        shareBps: number
+        /** @description How they control the business other than by a share. */
+        control: ('voting_rights' | 'appoints_board' | 'other_means') | null
+        isDirector: boolean
+        isSeniorManager: boolean
+        isApplicant: boolean
+        /** @description Why the applicant may act for the business. */
+        authority: ('director' | 'employee' | 'power_of_attorney') | null
+        politicallyExposed: boolean
+        /** @description Whether the share is held through another company. */
+        throughCompany: boolean
+        /** @description Whether they count as an owner under the threshold it was sent with. */
+        isOwner: boolean
+        /** @description What the check found. Null until it has. */
+        finding: {
+          /** @enum {string} */
+          outcome: 'clear' | 'refer' | 'failed'
+          /** @description Why, as a reason code. Null when clear. */
+          reason: string | null
+        } | null
+      }[]
+      thresholdBps: number | null
+      noOwnerReason: ('spread_out' | 'listed' | 'not_found') | null
+      requestedChange:
+        ('CHECK_COMPANY' | 'CHECK_PEOPLE' | 'CHECK_AUTHORITY') | null
+      decisionReason: string | null
+      retryAllowed: boolean
+      providerReference: string | null
+      submissions: number
+      submittedAt: string | null
+      decidedAt: string | null
+      /** @description When the names were removed. */
+      purgedAt: string | null
+    }
+    KybApplicationMove: {
+      id: string
+      from: string | null
+      to: string
+      reason: string | null
+      actor: {
+        type: string
+        id: string | null
+        name: string | null
+      }
+      /** Format: date-time */
+      at: string
+    }
+    KybApplicationActions: {
+      approve: components['schemas']['KybApplicationActionAnswer']
+      request_changes: components['schemas']['KybApplicationActionAnswer']
+      reject: components['schemas']['KybApplicationActionAnswer']
+    }
+    /** @description Whether the caller may take one action on the application now, and if not, why. The server asks the same rules when the action is sent. */
+    KybApplicationActionAnswer:
+      | {
+          /** @constant */
+          allowed: true
+        }
+      | {
+          /** @constant */
+          allowed: false
+          /**
+           * @description Why not, as a stable code: KYB_APPLICATION_NOT_IN_REVIEW, KYB_DECIDE_NOT_PERMITTED, KYB_OWN_APPLICATION, KYB_CHECK_FAILED or DEMO_OTHER_TOUR.
+           * @enum {string}
+           */
+          reason:
+            | 'KYB_APPLICATION_NOT_IN_REVIEW'
+            | 'KYB_DECIDE_NOT_PERMITTED'
+            | 'KYB_OWN_APPLICATION'
+            | 'KYB_CHECK_FAILED'
+            | 'DEMO_OTHER_TOUR'
+          /** @description The same, in a sentence. */
+          message: string
+        }
     /** @description A hold, as a list shows it. */
     HoldSummary: {
       id: string
@@ -2737,6 +3238,8 @@ export interface components {
         userId: string
         name: string | null
         email: string | null
+        /** @description The approved legal name of a business. Null for a person, whose name is above. */
+        businessName: string | null
         /** @enum {string} */
         status: 'active' | 'restricted' | 'closed'
         verified: boolean
@@ -2864,6 +3367,8 @@ export interface components {
         userId: string
         name: string | null
         email: string | null
+        /** @description The approved legal name of a business. Null for a person, whose name is above. */
+        businessName: string | null
         /** @enum {string} */
         status: 'active' | 'restricted' | 'closed'
         verified: boolean
@@ -5670,6 +6175,8 @@ export interface operations {
        *
        *     `IDEMPOTENCY_IN_PROGRESS`: The first request with this key is still running.
        *
+       *     `CUSTOMER_IS_BUSINESS`: The caller is a business, which is verified by its business application.
+       *
        *     `ONBOARDING_ALREADY_VERIFIED`: The identity of the caller is verified already.
        *
        *     `ONBOARDING_LOCKED`: The application is with the provider or a reviewer, and cannot change until it comes back.
@@ -5826,6 +6333,8 @@ export interface operations {
        *     `IDEMPOTENCY_IN_PROGRESS`: The first request with this key is still running.
        *
        *     `IDEMPOTENCY_RESOURCE_CLOSED`: The stored result is for a record that has since failed or been cancelled.
+       *
+       *     `CUSTOMER_IS_BUSINESS`: The caller is a business, which is verified by its business application.
        *
        *     `ONBOARDING_ALREADY_VERIFIED`: The identity of the caller is verified already.
        *
@@ -6007,6 +6516,393 @@ export interface operations {
        *     `IDEMPOTENCY_IN_PROGRESS`: The first request with this key is still running.
        *
        *     `KYC_CHECK_NOT_OPEN`: The check has a pick already, or has run out of time.
+       */
+      409: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/problem+json': components['schemas']['Problem']
+        }
+      }
+      /** @description `PAYLOAD_TOO_LARGE`: The body is larger than 64 KiB. */
+      413: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/problem+json': components['schemas']['Problem']
+        }
+      }
+      /** @description `UNSUPPORTED_MEDIA_TYPE`: The body is not application/json. */
+      415: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/problem+json': components['schemas']['Problem']
+        }
+      }
+      /** @description `VALIDATION_FAILED`: A field is missing or wrong. `errors` says which. */
+      422: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/problem+json': components['schemas']['Problem']
+        }
+      }
+      /**
+       * @description `RATE_LIMITED`: Too many requests. `Retry-After` says when to try again.
+       *
+       *     `DEMO_ADDRESS_RATE_LIMITED`: Demo mode only: this address has used the write budget of its window. `Retry-After` says when to try again.
+       *
+       *     `DEMO_ADDRESS_DAILY_LIMITED`: Demo mode only: this address has used the write budget of its UTC day. `Retry-After` says when the day ends.
+       *
+       *     `DEMO_SESSION_RATE_LIMITED`: Demo mode only: this session has used the write budget of its window. `Retry-After` says when to try again.
+       *
+       *     `DEMO_USER_RATE_LIMITED`: Demo mode only: everyone signed in as this person together has used the write budget of its window. `Retry-After` says when to try again.
+       */
+      429: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/problem+json': components['schemas']['Problem']
+        }
+      }
+      /** @description `INTERNAL_ERROR`: Something went wrong on the server. */
+      500: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/problem+json': components['schemas']['Problem']
+        }
+      }
+      /**
+       * @description `DATABASE_NOT_CONFIGURED`: This deployment has no database yet.
+       *
+       *     `SERVICE_UNAVAILABLE`: The database cannot be reached.
+       *
+       *     `AUTH_NOT_CONFIGURED`: The selected auth provider is not wired.
+       */
+      503: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/problem+json': components['schemas']['Problem']
+        }
+      }
+    }
+  }
+  getBusiness: {
+    parameters: {
+      query?: never
+      header?: never
+      path?: never
+      cookie?: never
+    }
+    requestBody?: never
+    responses: {
+      /** @description Where the business stands. */
+      200: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['Business']
+        }
+      }
+      /** @description `UNAUTHENTICATED`: There is no session, or it has ended. */
+      401: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/problem+json': components['schemas']['Problem']
+        }
+      }
+      /** @description `CUSTOMER_REQUIRED`: The signed-in user has no customer record, as with a member of staff. */
+      403: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/problem+json': components['schemas']['Problem']
+        }
+      }
+      /** @description `RATE_LIMITED`: Too many requests. `Retry-After` says when to try again. */
+      429: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/problem+json': components['schemas']['Problem']
+        }
+      }
+      /** @description `INTERNAL_ERROR`: Something went wrong on the server. */
+      500: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/problem+json': components['schemas']['Problem']
+        }
+      }
+      /**
+       * @description `DATABASE_NOT_CONFIGURED`: This deployment has no database yet.
+       *
+       *     `SERVICE_UNAVAILABLE`: The database cannot be reached.
+       *
+       *     `AUTH_NOT_CONFIGURED`: The selected auth provider is not wired.
+       */
+      503: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/problem+json': components['schemas']['Problem']
+        }
+      }
+    }
+  }
+  saveBusinessDraft: {
+    parameters: {
+      query?: never
+      header: {
+        /** @description A version 4 or version 7 UUID made by the client for this request. Sending the same request again with the same key returns the first result instead of running the work twice. */
+        'Idempotency-Key': string
+      }
+      path?: never
+      cookie?: never
+    }
+    requestBody: {
+      content: {
+        'application/json': components['schemas']['BusinessDraftInput']
+      }
+    }
+    responses: {
+      /** @description Saved. */
+      200: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['BusinessWritten']
+        }
+      }
+      /**
+       * @description `INVALID_JSON`: The body is not valid JSON.
+       *
+       *     `IDEMPOTENCY_KEY_REQUIRED`: The Idempotency-Key header is missing.
+       *
+       *     `IDEMPOTENCY_KEY_INVALID`: The Idempotency-Key is not a version 4 or 7 UUID.
+       */
+      400: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/problem+json': components['schemas']['Problem']
+        }
+      }
+      /** @description `UNAUTHENTICATED`: There is no session, or it has ended. */
+      401: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/problem+json': components['schemas']['Problem']
+        }
+      }
+      /**
+       * @description `CROSS_SITE_REQUEST`: A browser sent this write from another site.
+       *
+       *     `CUSTOMER_REQUIRED`: The signed-in user has no customer record, as with a member of staff.
+       *
+       *     `DEMO_PERSON_FIXED`: Demo mode only: the change would alter one of the demo people, whom every visitor shares.
+       */
+      403: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/problem+json': components['schemas']['Problem']
+        }
+      }
+      /**
+       * @description `IDEMPOTENCY_CONFLICT`: The key was used before: for a different request, or for one whose answer is no longer kept. Use a new key.
+       *
+       *     `IDEMPOTENCY_IN_PROGRESS`: The first request with this key is still running.
+       *
+       *     `CUSTOMER_IS_PERSON`: The caller applied, or was verified, as a person. A business needs a sign-in of its own.
+       *
+       *     `BUSINESS_ALREADY_VERIFIED`: The business is verified already.
+       *
+       *     `BUSINESS_APPLICATION_LOCKED`: The application is being checked or reviewed, and cannot change until it comes back.
+       *
+       *     `BUSINESS_APPLICATION_CLOSED`: The last application was declined for good, so no new one is taken.
+       */
+      409: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/problem+json': components['schemas']['Problem']
+        }
+      }
+      /** @description `PAYLOAD_TOO_LARGE`: The body is larger than 64 KiB. */
+      413: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/problem+json': components['schemas']['Problem']
+        }
+      }
+      /** @description `UNSUPPORTED_MEDIA_TYPE`: The body is not application/json. */
+      415: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/problem+json': components['schemas']['Problem']
+        }
+      }
+      /** @description `VALIDATION_FAILED`: A field is missing or wrong. `errors` says which. */
+      422: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/problem+json': components['schemas']['Problem']
+        }
+      }
+      /**
+       * @description `RATE_LIMITED`: Too many requests. `Retry-After` says when to try again.
+       *
+       *     `DEMO_ADDRESS_RATE_LIMITED`: Demo mode only: this address has used the write budget of its window. `Retry-After` says when to try again.
+       *
+       *     `DEMO_ADDRESS_DAILY_LIMITED`: Demo mode only: this address has used the write budget of its UTC day. `Retry-After` says when the day ends.
+       *
+       *     `DEMO_SESSION_RATE_LIMITED`: Demo mode only: this session has used the write budget of its window. `Retry-After` says when to try again.
+       *
+       *     `DEMO_USER_RATE_LIMITED`: Demo mode only: everyone signed in as this person together has used the write budget of its window. `Retry-After` says when to try again.
+       */
+      429: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/problem+json': components['schemas']['Problem']
+        }
+      }
+      /** @description `INTERNAL_ERROR`: Something went wrong on the server. */
+      500: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/problem+json': components['schemas']['Problem']
+        }
+      }
+      /**
+       * @description `DATABASE_NOT_CONFIGURED`: This deployment has no database yet.
+       *
+       *     `SERVICE_UNAVAILABLE`: The database cannot be reached.
+       *
+       *     `AUTH_NOT_CONFIGURED`: The selected auth provider is not wired.
+       */
+      503: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/problem+json': components['schemas']['Problem']
+        }
+      }
+    }
+  }
+  submitBusiness: {
+    parameters: {
+      query?: never
+      header: {
+        /** @description A version 4 or version 7 UUID made by the client for this request. Sending the same request again with the same key returns the first result instead of running the work twice. */
+        'Idempotency-Key': string
+      }
+      path?: never
+      cookie?: never
+    }
+    requestBody: {
+      content: {
+        'application/json': components['schemas']['BusinessDetailsInput']
+      }
+    }
+    responses: {
+      /** @description Sent. */
+      200: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['BusinessWritten']
+        }
+      }
+      /**
+       * @description `INVALID_JSON`: The body is not valid JSON.
+       *
+       *     `IDEMPOTENCY_KEY_REQUIRED`: The Idempotency-Key header is missing.
+       *
+       *     `IDEMPOTENCY_KEY_INVALID`: The Idempotency-Key is not a version 4 or 7 UUID.
+       */
+      400: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/problem+json': components['schemas']['Problem']
+        }
+      }
+      /** @description `UNAUTHENTICATED`: There is no session, or it has ended. */
+      401: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/problem+json': components['schemas']['Problem']
+        }
+      }
+      /**
+       * @description `CROSS_SITE_REQUEST`: A browser sent this write from another site.
+       *
+       *     `CUSTOMER_REQUIRED`: The signed-in user has no customer record, as with a member of staff.
+       *
+       *     `DEMO_PERSON_FIXED`: Demo mode only: the change would alter one of the demo people, whom every visitor shares.
+       */
+      403: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/problem+json': components['schemas']['Problem']
+        }
+      }
+      /**
+       * @description `IDEMPOTENCY_CONFLICT`: The key was used before: for a different request, or for one whose answer is no longer kept. Use a new key.
+       *
+       *     `IDEMPOTENCY_IN_PROGRESS`: The first request with this key is still running.
+       *
+       *     `IDEMPOTENCY_RESOURCE_CLOSED`: The stored result is for a record that has since failed or been cancelled.
+       *
+       *     `CUSTOMER_IS_PERSON`: The caller applied, or was verified, as a person. A business needs a sign-in of its own.
+       *
+       *     `BUSINESS_ALREADY_VERIFIED`: The business is verified already.
+       *
+       *     `BUSINESS_APPLICATION_LOCKED`: The application is being checked or reviewed, and cannot change until it comes back.
+       *
+       *     `BUSINESS_APPLICATION_CLOSED`: The last application was declined for good, so no new one is taken.
        */
       409: {
         headers: {
@@ -6390,7 +7286,7 @@ export interface operations {
        *
        *     `ACCOUNT_RESTRICTED`: Your account is restricted for now. Contact support to learn more.
        *
-       *     `IDENTITY_NOT_VERIFIED`: Verify your identity first. Until then you cannot move money.
+       *     `IDENTITY_NOT_VERIFIED`: Finish verification first. Until then you cannot move money.
        *
        *     `IDENTITY_DECLINED`: We could not verify you and cannot take a new application. Contact support.
        */
@@ -6888,7 +7784,7 @@ export interface operations {
        *
        *     `ACCOUNT_RESTRICTED`: Your account is restricted for now. Contact support to learn more.
        *
-       *     `IDENTITY_NOT_VERIFIED`: Verify your identity first. Until then you cannot move money.
+       *     `IDENTITY_NOT_VERIFIED`: Finish verification first. Until then you cannot move money.
        *
        *     `IDENTITY_DECLINED`: We could not verify you and cannot take a new application. Contact support.
        */
@@ -7223,7 +8119,7 @@ export interface operations {
        *
        *     `ACCOUNT_RESTRICTED`: Your account is restricted for now. Contact support to learn more.
        *
-       *     `IDENTITY_NOT_VERIFIED`: Verify your identity first. Until then you cannot move money.
+       *     `IDENTITY_NOT_VERIFIED`: Finish verification first. Until then you cannot move money.
        *
        *     `IDENTITY_DECLINED`: We could not verify you and cannot take a new application. Contact support.
        */
@@ -7401,7 +8297,7 @@ export interface operations {
        *
        *     `ACCOUNT_RESTRICTED`: Your account is restricted for now. Contact support to learn more.
        *
-       *     `IDENTITY_NOT_VERIFIED`: Verify your identity first. Until then you cannot move money.
+       *     `IDENTITY_NOT_VERIFIED`: Finish verification first. Until then you cannot move money.
        *
        *     `IDENTITY_DECLINED`: We could not verify you and cannot take a new application. Contact support.
        *
@@ -7837,7 +8733,7 @@ export interface operations {
        *
        *     `ACCOUNT_RESTRICTED`: Your account is restricted for now. Contact support to learn more.
        *
-       *     `IDENTITY_NOT_VERIFIED`: Verify your identity first. Until then you cannot move money.
+       *     `IDENTITY_NOT_VERIFIED`: Finish verification first. Until then you cannot move money.
        *
        *     `IDENTITY_DECLINED`: We could not verify you and cannot take a new application. Contact support.
        *
@@ -8737,6 +9633,411 @@ export interface operations {
         }
       }
       /** @description `VALIDATION_FAILED`: A field is missing or wrong. `errors` says which. */
+      422: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/problem+json': components['schemas']['Problem']
+        }
+      }
+      /**
+       * @description `RATE_LIMITED`: Too many requests. `Retry-After` says when to try again.
+       *
+       *     `DEMO_ADDRESS_RATE_LIMITED`: Demo mode only: this address has used the write budget of its window. `Retry-After` says when to try again.
+       *
+       *     `DEMO_ADDRESS_DAILY_LIMITED`: Demo mode only: this address has used the write budget of its UTC day. `Retry-After` says when the day ends.
+       *
+       *     `DEMO_SESSION_RATE_LIMITED`: Demo mode only: this session has used the write budget of its window. `Retry-After` says when to try again.
+       *
+       *     `DEMO_USER_RATE_LIMITED`: Demo mode only: everyone signed in as this person together has used the write budget of its window. `Retry-After` says when to try again.
+       */
+      429: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/problem+json': components['schemas']['Problem']
+        }
+      }
+      /** @description `INTERNAL_ERROR`: Something went wrong on the server. */
+      500: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/problem+json': components['schemas']['Problem']
+        }
+      }
+      /**
+       * @description `DATABASE_NOT_CONFIGURED`: This deployment has no database yet.
+       *
+       *     `SERVICE_UNAVAILABLE`: The database cannot be reached.
+       *
+       *     `AUTH_NOT_CONFIGURED`: The selected auth provider is not wired.
+       */
+      503: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/problem+json': components['schemas']['Problem']
+        }
+      }
+    }
+  }
+  listKybApplications: {
+    parameters: {
+      query?: {
+        state?:
+          | 'draft'
+          | 'submitted'
+          | 'checking'
+          | 'in_review'
+          | 'needs_info'
+          | 'approved'
+          | 'rejected'
+          | 'expired'
+          | 'all'
+        /** @description One application, by its exact id. */
+        id?: string
+        cursor?: string
+        /** @description Applications per page, 25 by default. */
+        limit?: number
+      }
+      header?: never
+      path?: never
+      cookie?: never
+    }
+    requestBody?: never
+    responses: {
+      /** @description One page of applications. */
+      200: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': {
+            applications: components['schemas']['KybApplicationSummary'][]
+            nextCursor: string | null
+          }
+        }
+      }
+      /** @description `UNAUTHENTICATED`: There is no session, or it has ended. */
+      401: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/problem+json': components['schemas']['Problem']
+        }
+      }
+      /**
+       * @description `OPS_SESSION_REQUIRED`: The credential is not a person's session, such as an API key. The ops console is for people.
+       *
+       *     `FORBIDDEN`: The caller's role does not hold the permission.
+       */
+      403: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/problem+json': components['schemas']['Problem']
+        }
+      }
+      /** @description `VALIDATION_FAILED`: A field is missing or wrong. `errors` says which. */
+      422: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/problem+json': components['schemas']['Problem']
+        }
+      }
+      /** @description `RATE_LIMITED`: Too many requests. `Retry-After` says when to try again. */
+      429: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/problem+json': components['schemas']['Problem']
+        }
+      }
+      /** @description `INTERNAL_ERROR`: Something went wrong on the server. */
+      500: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/problem+json': components['schemas']['Problem']
+        }
+      }
+      /**
+       * @description `DATABASE_NOT_CONFIGURED`: This deployment has no database yet.
+       *
+       *     `SERVICE_UNAVAILABLE`: The database cannot be reached.
+       *
+       *     `AUTH_NOT_CONFIGURED`: The selected auth provider is not wired.
+       */
+      503: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/problem+json': components['schemas']['Problem']
+        }
+      }
+    }
+  }
+  getKybApplication: {
+    parameters: {
+      query?: never
+      header?: never
+      path: {
+        applicationId: string
+      }
+      cookie?: never
+    }
+    requestBody?: never
+    responses: {
+      /** @description The application. */
+      200: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['KybApplicationDetail']
+        }
+      }
+      /** @description `UNAUTHENTICATED`: There is no session, or it has ended. */
+      401: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/problem+json': components['schemas']['Problem']
+        }
+      }
+      /**
+       * @description `OPS_SESSION_REQUIRED`: The credential is not a person's session, such as an API key. The ops console is for people.
+       *
+       *     `FORBIDDEN`: The caller's role does not hold the permission.
+       */
+      403: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/problem+json': components['schemas']['Problem']
+        }
+      }
+      /** @description `NOT_FOUND`: There is no application with this id, or it is your own. */
+      404: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/problem+json': components['schemas']['Problem']
+        }
+      }
+      /** @description `VALIDATION_FAILED`: A field is missing or wrong. `errors` says which. */
+      422: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/problem+json': components['schemas']['Problem']
+        }
+      }
+      /** @description `RATE_LIMITED`: Too many requests. `Retry-After` says when to try again. */
+      429: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/problem+json': components['schemas']['Problem']
+        }
+      }
+      /** @description `INTERNAL_ERROR`: Something went wrong on the server. */
+      500: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/problem+json': components['schemas']['Problem']
+        }
+      }
+      /**
+       * @description `DATABASE_NOT_CONFIGURED`: This deployment has no database yet.
+       *
+       *     `SERVICE_UNAVAILABLE`: The database cannot be reached.
+       *
+       *     `AUTH_NOT_CONFIGURED`: The selected auth provider is not wired.
+       */
+      503: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/problem+json': components['schemas']['Problem']
+        }
+      }
+    }
+  }
+  decideKybApplication: {
+    parameters: {
+      query?: never
+      header: {
+        /** @description A version 4 or version 7 UUID made by the client for this request. Sending the same request again with the same key returns the first result instead of running the work twice. */
+        'Idempotency-Key': string
+      }
+      path: {
+        applicationId: string
+      }
+      cookie?: never
+    }
+    requestBody: {
+      content: {
+        'application/json':
+          | {
+              /** @constant */
+              decision: 'approve'
+              /** @enum {string} */
+              reason?: 'MATCH_RULED_OUT' | 'DETAILS_CONFIRMED' | 'RISK_ACCEPTED'
+              /** @description The `version` the record had when it was loaded. If it has changed since, the request is refused with STALE_RECORD and nothing is changed. */
+              expectedVersion: number
+            }
+          | {
+              /** @constant */
+              decision: 'request_changes'
+              /** @enum {string} */
+              reason: 'CHECK_COMPANY' | 'CHECK_PEOPLE' | 'CHECK_AUTHORITY'
+              /** @description The `version` the record had when it was loaded. If it has changed since, the request is refused with STALE_RECORD and nothing is changed. */
+              expectedVersion: number
+            }
+          | {
+              /** @constant */
+              decision: 'reject'
+              /** @enum {string} */
+              reason:
+                | 'BUSINESS_NOT_CONFIRMED'
+                | 'OWNERSHIP_UNCLEAR'
+                | 'APPLICANT_NOT_AUTHORISED'
+                | 'OUTSIDE_RISK_POLICY'
+                | 'SUSPECTED_FRAUD'
+              /** @description The `version` the record had when it was loaded. If it has changed since, the request is refused with STALE_RECORD and nothing is changed. */
+              expectedVersion: number
+            }
+      }
+    }
+    responses: {
+      /** @description Decided. Read the application again for the rest. */
+      200: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': {
+            /** Format: uuid */
+            id: string
+            state: components['schemas']['KybApplicationState']
+            /** @description Goes up by one every time the record changes. Send it back as `expectedVersion` when you act on the record. */
+            version: number
+          }
+        }
+      }
+      /**
+       * @description `INVALID_JSON`: The body is not valid JSON.
+       *
+       *     `IDEMPOTENCY_KEY_REQUIRED`: The Idempotency-Key header is missing.
+       *
+       *     `IDEMPOTENCY_KEY_INVALID`: The Idempotency-Key is not a version 4 or 7 UUID.
+       */
+      400: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/problem+json': components['schemas']['Problem']
+        }
+      }
+      /** @description `UNAUTHENTICATED`: There is no session, or it has ended. */
+      401: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/problem+json': components['schemas']['Problem']
+        }
+      }
+      /**
+       * @description `CROSS_SITE_REQUEST`: A browser sent this write from another site.
+       *
+       *     `OPS_SESSION_REQUIRED`: The credential is not a person's session, such as an API key. The ops console is for people.
+       *
+       *     `FORBIDDEN`: The caller's role does not hold the permission.
+       *
+       *     `DEMO_OTHER_TOUR`: Demo mode only: the record was made in another visitor's tour. It can be worked only from the browser that made it.
+       */
+      403: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/problem+json': components['schemas']['Problem']
+        }
+      }
+      /** @description `NOT_FOUND`: There is no application with this id, or it is your own. */
+      404: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/problem+json': components['schemas']['Problem']
+        }
+      }
+      /**
+       * @description `IDEMPOTENCY_CONFLICT`: The key was used before: for a different request, or for one whose answer is no longer kept. Use a new key.
+       *
+       *     `IDEMPOTENCY_IN_PROGRESS`: The first request with this key is still running.
+       *
+       *     `STALE_RECORD`: The record changed since it was loaded. Nothing was changed. Load it again and decide again.
+       *
+       *     `KYB_APPLICATION_NOT_IN_REVIEW`: The application is not waiting for a reviewer.
+       *
+       *     `KYB_CHECK_FAILED`: A check of the company or of a person failed, so it cannot be approved.
+       */
+      409: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/problem+json': components['schemas']['Problem']
+        }
+      }
+      /** @description `PAYLOAD_TOO_LARGE`: The body is larger than 64 KiB. */
+      413: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/problem+json': components['schemas']['Problem']
+        }
+      }
+      /** @description `UNSUPPORTED_MEDIA_TYPE`: The body is not application/json. */
+      415: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/problem+json': components['schemas']['Problem']
+        }
+      }
+      /**
+       * @description `VALIDATION_FAILED`: A field is missing or wrong. `errors` says which.
+       *
+       *     `KYB_APPROVAL_REASON_REQUIRED`: Something was referred or flagged, and the approval gives no reason.
+       */
       422: {
         headers: {
           [name: string]: unknown
@@ -11487,6 +12788,7 @@ export interface operations {
           | 'api_operation'
           | 'conversion'
           | 'customer'
+          | 'kyb_application'
           | 'kyc_application'
           | 'ledger_account'
           | 'ledger_journal'
@@ -13939,6 +15241,8 @@ export interface operations {
               idempotencyRecords: number
               /** @description Passkey challenges nobody answered in time. */
               passkeyChallenges: number
+              /** @description Business applications that ended unverified, whose names were removed. */
+              businessApplications: number
             }
             work: components['schemas']['BackgroundWork']
           }
@@ -14013,6 +15317,8 @@ export interface operations {
               idempotencyRecords: number
               /** @description Passkey challenges nobody answered in time. */
               passkeyChallenges: number
+              /** @description Business applications that ended unverified, whose names were removed. */
+              businessApplications: number
             }
             work: components['schemas']['BackgroundWork']
           }
@@ -14256,7 +15562,7 @@ export interface operations {
            * @description The short name of a demo person.
            * @enum {string}
            */
-          persona: 'jordan' | 'sam' | 'riley' | 'morgan' | 'avery'
+          persona: 'jordan' | 'sam' | 'dana' | 'riley' | 'morgan' | 'avery'
         }
       }
     }
@@ -14272,7 +15578,7 @@ export interface operations {
              * @description The short name of a demo person.
              * @enum {string}
              */
-            persona: 'jordan' | 'sam' | 'riley' | 'morgan' | 'avery'
+            persona: 'jordan' | 'sam' | 'dana' | 'riley' | 'morgan' | 'avery'
             name: string
           }
         }

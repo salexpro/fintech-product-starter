@@ -40,6 +40,7 @@ import { createTestDb, type TestDb } from '~test/setup/test-db'
 import { openTestHold } from '~test/setup/test-hold'
 import { placeTestOrder, submitTestConversion } from '~test/setup/test-orders'
 import { parkedTestDeposit } from '~test/setup/test-transfer'
+import { businessSteps } from '~test/support/business'
 import {
   onboardingHarness,
   type Caller,
@@ -50,6 +51,8 @@ import { GET as getOpsConversion } from './conversions/[conversionId]/route'
 import { POST as pollConversionAgain } from './conversions/[conversionId]/poll-again/route'
 import { POST as releaseHold } from './holds/[holdId]/release/route'
 import { GET as getHold } from './holds/[holdId]/route'
+import { POST as decideKybApplication } from './kyb/applications/[applicationId]/decision/route'
+import { GET as getKybApplication } from './kyb/applications/[applicationId]/route'
 import { POST as decideKycApplication } from './kyc/applications/[applicationId]/decision/route'
 import { GET as getKycApplication } from './kyc/applications/[applicationId]/route'
 import { POST as cancelOrderAtBroker } from './orders/[orderId]/cancel-at-broker/route'
@@ -119,6 +122,8 @@ const handlers: Record<string, Handler> = {
   cancelOrderAtBroker,
   getOpsConversion,
   pollConversionAgain,
+  getKybApplication,
+  decideKybApplication,
   getKycApplication,
   decideKycApplication,
   getOutboxEvent,
@@ -382,6 +387,22 @@ const KINDS: Kind[] = [
       return {
         params: { eventId: event.eventId },
         body: { note: 'FIX_RELEASED', expectedVersion: version },
+      }
+    },
+  },
+  {
+    name: 'a business application, submitted through its route',
+    staff: 'Riley',
+    read: 'getKybApplication',
+    act: 'decideKybApplication',
+    action: 'approve',
+    make: async (browser) => {
+      const customer = await h.customer()
+      if (browser) customer.headers.set('cookie', cookieOf(browser))
+      const { id, version } = await businessSteps(t, h).toReview(customer)
+      return {
+        params: { applicationId: id },
+        body: { decision: 'approve', expectedVersion: version },
       }
     },
   },

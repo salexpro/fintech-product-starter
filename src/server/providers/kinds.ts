@@ -23,6 +23,7 @@ export const MOCK_ADAPTER = 'mock'
  */
 export const PROVIDER_ADAPTERS = {
   kyc: [MOCK_ADAPTER],
+  kyb: [MOCK_ADAPTER],
   screening: [MOCK_ADAPTER],
   rails: [MOCK_ADAPTER],
   custody: [MOCK_ADAPTER],
@@ -40,6 +41,7 @@ export type ProviderAdapterName<Kind extends ProviderKind> =
 /** The environment variable that selects the adapter of each kind. */
 export const PROVIDER_ENV = {
   kyc: 'KYC_PROVIDER',
+  kyb: 'KYB_PROVIDER',
   screening: 'SCREENING_PROVIDER',
   rails: 'RAILS_PROVIDER',
   custody: 'CUSTODY_PROVIDER',
