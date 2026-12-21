@@ -16,6 +16,7 @@ const item = (over: Partial<UnmatchedItem> = {}): UnmatchedItem => ({
   at: at(9, 12),
   difference: 75_00n,
   breakState: null,
+  seen: true,
   ...over,
 })
 const proof = (over: Partial<ProofInput> = {}) =>
@@ -25,12 +26,12 @@ const proof = (over: Partial<ProofInput> = {}) =>
     ledger: 1_000_00n,
     crossing: 0n,
     unmatched: [],
-    check: { at: at(10, 1), due: false, coveredTo: at(10) },
+    check: { at: at(10, 1), coveredTo: at(10) },
     ...over,
   })
 
 describe('where an unmatched side stands', () => {
-  const when = { at: at(10, 1), due: false, coveredTo: at(10) }
+  const when = { at: at(10, 1), coveredTo: at(10) }
 
   it('goes by its break first', () => {
     expect(standingOf(item({ breakState: 'open' }), when)).toBe('open')
@@ -50,11 +51,9 @@ describe('where an unmatched side stands', () => {
     const past = item({ at: at(6, 12) })
     // Past its time since midnight, and the last check was before that
     expect(standingOf(past, { ...when, at: at(9, 23) })).toBe('in_flight')
-    // The next check is due, or was cut off
-    expect(standingOf(past, { ...when, due: true })).toBe('in_flight')
-    expect(
-      standingOf({ ...past, side: 'ledger' }, { ...when, due: true })
-    ).toBe('in_flight')
+    // It came in after the last check, or no check ran to its end yet
+    expect(standingOf({ ...past, seen: false }, when)).toBe('in_flight')
+    expect(standingOf(past, null)).toBe('in_flight')
   })
 })
 

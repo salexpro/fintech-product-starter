@@ -2,6 +2,7 @@ import 'server-only'
 
 import { and, eq, getTableColumns, max, sql } from 'drizzle-orm'
 
+import type { LastCheck } from '~domain/reconciliation/proof'
 import {
   importProblem,
   type ImportProblem,
@@ -59,13 +60,30 @@ export async function lockSource(tx: Tx): Promise<void> {
     .for('update')
 }
 
-/** The end of the last imported period, or null before the first. */
-export async function coveredTo(db: Executor): Promise<Date | null> {
-  const [row] = await db
-    .select({ at: max(externalStatements.periodEnd) })
+/** What a check has in front of it. It is kept once the check is done. */
+export interface CheckScope {
+  /** The end of the last imported period. */
+  checkedTo: Date
+  /**
+   * The database's clock, the one a journal is written by. A journal
+   * from before it is there for the check to see.
+   */
+  checkedJournalsBefore: Date
+}
+
+/** The scope of a check that starts now, or null before any statement. */
+export async function checkScope(tx: Tx): Promise<CheckScope | null> {
+  const [row] = await tx
+    .select({
+      checkedTo: max(externalStatements.periodEnd),
+      checkedJournalsBefore: sql<Date>`now()`.mapWith(
+        externalStatements.importedAt
+      ),
+    })
     .from(externalStatements)
     .where(ofTheBank)
-  return row.at
+  const { checkedTo, checkedJournalsBefore } = row
+  return checkedTo && { checkedTo, checkedJournalsBefore }
 }
 
 export interface ImportStatus {
@@ -76,6 +94,8 @@ export interface ImportStatus {
   /** Up to when statements have come. Null before the first. */
   coveredTo: Date | null
   nextRunAt: Date | null
+  /** The last check that ran to its end. Null before the first. */
+  lastCheck: LastCheck | null
 }
 
 const NOT_STARTED: ImportStatus = {
@@ -84,6 +104,7 @@ const NOT_STARTED: ImportStatus = {
   lastSequence: null,
   coveredTo: null,
   nextRunAt: null,
+  lastCheck: null,
 }
 
 /**
@@ -106,7 +127,7 @@ export async function importStatus(
     .where(eq(reconSources.source, BANK))
   // Background work has not run once: there is nothing to say yet
   if (!source) return NOT_STARTED
-  const { lastError, lastSequence, nextRunAt } = source
+  const { lastError, lastSequence, nextRunAt, checkedAt, checkedTo } = source
   return {
     problem: importProblem(
       { lastError, coveredTo: source.coveredTo ?? source.watchingSince },
@@ -116,5 +137,7 @@ export async function importStatus(
     lastSequence,
     coveredTo: source.coveredTo,
     nextRunAt,
+    lastCheck:
+      checkedAt && checkedTo ? { at: checkedAt, coveredTo: checkedTo } : null,
   }
 }

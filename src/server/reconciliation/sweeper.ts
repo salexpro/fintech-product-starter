@@ -9,7 +9,14 @@ import type { Sweeper } from '~server/work/sweepers'
 
 import { importNext } from './import'
 import { matchLines, openMissing, type LineCursor } from './match'
-import { BANK, coveredTo, importStatus, openSource, withSource } from './source'
+import {
+  BANK,
+  checkScope,
+  importStatus,
+  openSource,
+  withSource,
+  type CheckScope,
+} from './source'
 
 /**
  * One round, a transaction for each step, and the deadline read before
@@ -38,11 +45,17 @@ async function round(
     changed += 1
   }
 
+  let scope: CheckScope | null = null
   let after: LineCursor | null = null
   do {
     if (deadline.expired()) return unfinished()
     const page: { changed: number; next: LineCursor | null } | null =
-      await withSource(db, (tx) => matchLines(tx, after, now))
+      await withSource(db, async (tx) => {
+        // Before anything is looked at, and one for the whole round: what
+        // comes in meanwhile is the next one's
+        scope ??= await checkScope(tx)
+        return matchLines(tx, after, now)
+      })
     if (!page) return unfinished()
     changed += page.changed
     after = page.next
@@ -51,9 +64,8 @@ async function round(
   for (;;) {
     if (deadline.expired()) return unfinished()
     const page = await withSource(db, async (tx) => {
-      const covered = await coveredTo(tx)
-      return covered
-        ? openMissing(tx, covered, now)
+      return scope
+        ? openMissing(tx, scope.checkedTo, now)
         : { changed: 0, more: false }
     })
     if (!page) return unfinished()
@@ -65,7 +77,7 @@ async function round(
   await withSource(db, (tx) =>
     tx
       .update(reconSources)
-      .set({ nextRunAt })
+      .set({ nextRunAt, checkedAt: now, ...scope })
       .where(eq(reconSources.source, BANK))
   )
   return { changed }

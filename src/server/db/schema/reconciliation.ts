@@ -57,6 +57,15 @@ export const reconSources = pgTable(
     lastError: text('last_error'),
     /** Tries that failed in a row, for the growing wait. */
     failures: integer('failures').notNull().default(0),
+    // What the last round that ran to its end had looked at. A line or a
+    // journal it saw past its time and made no break of is a fault, and
+    // one it could not have seen only waits for the next
+    /** When it ran, on the app's clock. */
+    checkedAt: timestamptz('checked_at'),
+    /** The end of the last statement it had. */
+    checkedTo: timestamptz('checked_to'),
+    /** It saw the journals written before this, on the database's clock. */
+    checkedJournalsBefore: timestamptz('checked_journals_before'),
   },
   (table) => [
     check('recon_sources_source_check', oneOf(table.source, RECON_SOURCES)),

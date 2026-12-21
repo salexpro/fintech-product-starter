@@ -38,7 +38,6 @@ import {
   type BreakState,
   type BreakType,
   type BreakFacts,
-  type LastCheck,
   type UnmatchedItem,
 } from '~domain/reconciliation'
 import type { TimelineDescription } from '~domain/shared/timeline'
@@ -56,6 +55,7 @@ import {
   orders,
   reconBreaks,
   reconMatches,
+  reconSources,
   transfers,
 } from '~server/db/schema'
 import { journeyCheckOf, type JourneyCaller } from '~server/demo/journeys'
@@ -77,9 +77,8 @@ import { timelineOf } from '~server/transitions/record'
 import { toTimeline } from '~server/transitions/timeline'
 
 import { lineUnmatched, type Break, type StatementLine } from './match'
-import { RECON_INTERVAL_MS } from './import'
 import { bankMovements, bankMovementsWhere } from './movements'
-import { importStatus, ofTheBank } from './source'
+import { BANK, importStatus, ofTheBank } from './source'
 
 /**
  * What the ops console reads of reconciliation. Everything is worked
@@ -138,6 +137,11 @@ const customerIdOf = async (db: Executor, viewerId: string) => {
   return row?.id ?? null
 }
 
+/** Whether a time is before what the last whole check had in front of it. */
+const seenBefore = (at: AnyColumn | SQL.Aliased, limit: AnyColumn) =>
+  sql<boolean>`coalesce(${at} < (
+    select ${limit} from ${reconSources} where ${reconSources.source} = ${BANK}), false)`
+
 /** Every line and journal without a match, with the break it is in. */
 async function openItems(db: Executor, viewerId: string): Promise<OpenItem[]> {
   const viewerCustomer = await customerIdOf(db, viewerId)
@@ -149,6 +153,7 @@ async function openItems(db: Executor, viewerId: string): Promise<OpenItem[]> {
       transferId: reconBreaks.transferId,
       orderId: reconBreaks.orderId,
       notOwn: sql<boolean>`${bankLineNotAboutViewer(viewerId)}`,
+      seen: seenBefore(lines.bookedAt, reconSources.checkedTo),
     })
     .from(lines)
     .leftJoin(reconBreaks, eq(reconBreaks.lineId, lines.id))
@@ -164,6 +169,7 @@ async function openItems(db: Executor, viewerId: string): Promise<OpenItem[]> {
       orderId: m.orderId,
       breakId: reconBreaks.id,
       breakState: reconBreaks.state,
+      seen: seenBefore(m.postedAt, reconSources.checkedJournalsBefore),
     })
     .from(m)
     .leftJoin(reconBreaks, sql`${reconBreaks.journalId} = ${m.journalId}`)
@@ -251,22 +257,6 @@ async function sumsAt(db: Executor, statements: readonly Statement[]) {
   )
 }
 
-/** What the last check of the sweeper knew, for judging what waits. */
-async function lastCheck(db: Executor, now: Date): Promise<LastCheck> {
-  const { nextRunAt, coveredTo } = await importStatus(db, now)
-  // A round sets when the next one is due as the last thing it does. A
-  // bank that did not answer is asked sooner, so this can be too early
-  // and never too late
-  const ran = nextRunAt
-    ? new Date(nextRunAt.getTime() - RECON_INTERVAL_MS)
-    : now
-  return {
-    at: ran < now ? ran : now,
-    due: nextRunAt !== null && nextRunAt <= now,
-    coveredTo: coveredTo!,
-  }
-}
-
 interface DayFacts {
   statement: Statement
   summary: StatementSummaryBody
@@ -283,7 +273,7 @@ export async function dayFacts(
   if (statements.length === 0) return []
   const items = await openItems(db, input.viewerId)
   const sums = await sumsAt(db, statements)
-  const check = await lastCheck(db, input.now)
+  const { lastCheck: check } = await importStatus(db, input.now)
 
   return statements.map((statement) => {
     const { ledger, crossing } = sums.get(statement.id)!
@@ -504,33 +494,16 @@ function breakVisible(viewerId: string): SQL {
 const differenceOf = (row: Break) =>
   (row.bankAmount ?? 0n) - (row.ledgerAmount ?? 0n)
 
-/** What decides how this break can end, with the record it is about. */
-export async function breakFacts(db: Executor, row: Break) {
-  const [transfer] = row.transferId
-    ? await db.select().from(transfers).where(eq(transfers.id, row.transferId))
-    : []
-  const [order] = row.orderId
-    ? await db.select().from(orders).where(eq(orders.id, row.orderId))
-    : []
-  const facts: BreakFacts = {
-    type: row.type,
-    bankShort:
-      row.lineId !== null && row.journalId !== null && differenceOf(row) < 0n,
-    recordEnded: transfer
-      ? isClosedState(transfer.state)
-      : order !== undefined && isOrderFinal(order.state),
-  }
-  return { transfer, order, facts }
-}
-
 /**
  * The journal a line stands for that its break does not hold: matched
  * with another line, or in a break of its own. A transfer and a fill
  * have one journal in each direction.
  */
-async function journalOfLine(tx: Tx, line: StatementLine, row: Break) {
+async function journalOfLine(db: Executor, row: Break) {
+  if (row.lineId === null || row.journalId !== null) return null
+  const [line] = await db.select().from(lines).where(eq(lines.id, row.lineId))
   const fills = row.orderId
-    ? await tx
+    ? await db
         .select({ id: orderFills.id })
         .from(orderFills)
         .where(
@@ -544,10 +517,31 @@ async function journalOfLine(tx: Tx, line: StatementLine, row: Break) {
     (id) => id ?? []
   )
   const moved = await bankMovementsWhere(
-    tx,
+    db,
     inArray(ledgerJournals.reference, about)
   )
-  return moved.find((one) => one.direction === line.direction)
+  return moved.find((one) => one.direction === line.direction) ?? null
+}
+
+/** What decides how this break can end, with the records it is about. */
+export async function breakFacts(db: Executor, row: Break) {
+  const [transfer] = row.transferId
+    ? await db.select().from(transfers).where(eq(transfers.id, row.transferId))
+    : []
+  const [order] = row.orderId
+    ? await db.select().from(orders).where(eq(orders.id, row.orderId))
+    : []
+  const journal = await journalOfLine(db, row)
+  const facts: BreakFacts = {
+    type: row.type,
+    bankShort:
+      row.lineId !== null && row.journalId !== null && differenceOf(row) < 0n,
+    recordEnded: transfer
+      ? isClosedState(transfer.state)
+      : order !== undefined && isOrderFinal(order.state),
+    booked: journal !== null,
+  }
+  return { transfer, order, journal, facts }
 }
 
 export function breakSummaryOf(row: Break): BreakSummaryBody {
@@ -730,11 +724,11 @@ export async function breakView(
   const other = await lineById(
     row.lineId ? (match?.offsetLineId ?? null) : (match?.lineId ?? null)
   )
+  const { transfer, order, journal, facts } = await breakFacts(tx, row)
   const journalId = row.journalId ?? match?.journalId ?? null
   const movement = journalId
     ? (await bankMovementsWhere(tx, eq(ledgerJournals.id, journalId)))[0]
-    : line && (await journalOfLine(tx, line.line, row))
-  const { transfer, order, facts } = await breakFacts(tx, row)
+    : journal
   const [customer] = row.customerId
     ? await tx
         .select({ userId: customers.userId })
@@ -758,7 +752,6 @@ export async function breakView(
             ...facts,
             ledgerElsewhere:
               row.type === 'amount_differs' && row.journalId === null,
-            bookedSince: Boolean(movement),
             lineKind: line?.line.kind ?? null,
             transferState: transfer?.state ?? null,
             asking: transfer

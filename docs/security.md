@@ -333,11 +333,20 @@ known and not closed. To report a problem, see
   member of staff who is a customer can see that some amount is missing
   from the lists. The outcome of a day goes by the same sums, so a day
   whose only open break is about their own account says that a break is
-  open, for someone else in ops, and lists none. A proof with a hole in it would prove nothing.
+  open, for someone else in ops, and lists none. A proof with a hole in
+  it would prove nothing.
 - **A difference with the bank is hidden.** A break is ended only by an
   admin with a fresh code, with a reason from a list and an audit row.
   Accepting one posts nothing and leaves the amount in every later day,
   and a match of unequal amounts is refused by the database.
+  One person can still do two steps that belong to two. An admin can
+  mark a parked payout failed, which gives the customer the money back,
+  although the bank did pay it. The bank's line then has a transfer that
+  has ended, and the same admin can accept it as explained. The amount
+  stays in every later proof as accepted, and both steps are in the audit
+  log under one name, but the break leaves the open ones and nobody is
+  asked to look. Read the accepted amounts of a day, not only its open
+  breaks, until a second person approves either step.
   [How a break ends](reconciliation.md#how-a-break-ends)
 - **A role reads more than it needs.** Permissions are plain data with a
   test of the whole matrix. A detail page sends postings only to a role

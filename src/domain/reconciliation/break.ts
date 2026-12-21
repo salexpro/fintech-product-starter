@@ -71,19 +71,26 @@ export interface BreakFacts {
   bankShort: boolean
   /** Whether the transfer or the order it is about has ended for good. */
   recordEnded: boolean
+  /**
+   * Whether the ledger has a journal for the line that the break does
+   * not hold: another line has it, or it was booked since.
+   */
+  booked: boolean
 }
 
 /**
  * The reasons that fit a break. More at the bank than in the ledger is
  * not a fee. A line the ledger has not booked is booked through its own
  * flow, and no reason stands in for that. Only a record that has ended
- * can never book it, so then a person can accept the line.
+ * can never book it, so then a person can accept the line. Once the
+ * journal is there, the next check compares the two, and nothing is
+ * accepted before it has.
  */
 export const reasonsFor = (facts: BreakFacts): readonly ResolveReason[] =>
   REASONS_BY_TYPE[facts.type].filter(
     (reason) =>
       (reason !== 'BANK_FEE_ACCEPTED' || facts.bankShort) &&
-      (facts.type !== 'not_in_ledger' || facts.recordEnded)
+      (facts.type !== 'not_in_ledger' || (facts.recordEnded && !facts.booked))
   )
 
 export const BREAK_TYPE_LABELS: Record<BreakType, string> = {
@@ -126,14 +133,12 @@ export const RESOLVE_REASON_LINES: Record<ResolveReason, string> = {
   BANK_FEE_ACCEPTED:
     'Use this when the bank confirms it kept a fee. Nothing is booked: the amount stays in the difference, marked as accepted.',
   EXPLAINED_OUTSIDE:
-    'Use this when you know the cause and nothing is left to do here. Nothing is booked: the amount stays in the difference, marked as accepted.',
+    'Use this when the cause is known and nothing more can be done here. Nothing is booked: the amount stays in the difference, marked as accepted, and the break leaves the open ones.',
 }
 
 export interface NextStepFacts extends BreakFacts {
   /** Whether the ledger's side is in another break of the same movement. */
   ledgerElsewhere: boolean
-  /** Whether the ledger has booked the line's movement by now. */
-  bookedSince: boolean
   lineKind: BankLineKind | null
   /** The state of the transfer it is about, if it is about one. */
   transferState: TransferState | null
@@ -156,7 +161,7 @@ export function nextStepOf(facts: NextStepFacts): string {
     case 'unknown_at_bank':
       return facts.hasOffset
         ? 'The bank has booked the same amount the other way. Check with the bank that the two belong together, then pair them.'
-        : 'Ask the bank what this line is. If it books the amount back, pair the two lines here. If the cause is known and nothing is left to do, accept it as explained.'
+        : 'Ask the bank what this line is. If it books the amount back, pair the two lines here. If the cause is known and nothing more can be done here, accept it as explained.'
     case 'amount_differs':
       if (facts.ledgerElsewhere) {
         return 'The amount of the ledger is in an earlier break, from when the bank had no line for it. This break holds the line that came since. Ask the bank why it booked this amount. Once the cause is known, accept this line as explained too.'
@@ -165,18 +170,18 @@ export function nextStepOf(facts: NextStepFacts): string {
         ? 'Ask the bank whether it kept a fee. If it did, accept it as a bank fee. The ledger stays as it is.'
         : 'Ask the bank why its amount is not ours. Once the cause is known, accept it as explained. The ledger stays as it is.'
     case 'not_at_bank':
-      return 'Ask the bank where this movement is. If a later statement has it, this break clears by itself. If the cause is known and nothing is left to do, accept it as explained.'
+      return 'Ask the bank where this movement is. If a later statement has it, this break clears by itself. If the cause is known and nothing more can be done here, accept it as explained.'
     case 'not_in_ledger':
       return bookItStep(facts)
   }
 }
 
 const ENDED =
-  'If the cause is known and nothing is left to do, accept it as explained.'
+  'If the cause is known and nothing more can be done here, accept it as explained.'
 
 function bookItStep(facts: NextStepFacts) {
   const { transferState, asking, lineKind, recordEnded } = facts
-  if (facts.bookedSince) {
+  if (facts.booked) {
     return 'Nothing for now. The ledger has booked this movement since. A later check compares the two: they run about every 15 minutes.'
   }
   if (transferState === null) {

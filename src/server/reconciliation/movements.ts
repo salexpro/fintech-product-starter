@@ -62,6 +62,10 @@ export function bankMovements(db: Executor, where?: SQL) {
           .mapWith(ledgerEntries.amount)
           .as('m_signed'),
       at: sql<Date>`${at}`.mapWith(ledgerJournals.postedAt).as('m_at'),
+      /** When the row was written, on the database's clock. */
+      postedAt: sql<Date>`${ledgerJournals.postedAt}`
+        .mapWith(ledgerJournals.postedAt)
+        .as('m_posted_at'),
       transferId: sql<string | null>`${transfers.id}`.as('m_transfer_id'),
       orderId: sql<string | null>`${orders.id}`.as('m_order_id'),
       customerId: sql<

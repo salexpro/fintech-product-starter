@@ -490,6 +490,53 @@ describe('ending a break', () => {
     expect((await resolve(admin, row)).status).toBe(200)
   })
 
+  it('accepts nothing once the ledger has the journal, until a check compares the two', async () => {
+    const admin = await verifiedAdmin()
+    const customer = await createTestCustomer(t)
+    // A deposit that settled, came back, and has just been resolved
+    const [transfer] = await t.db
+      .insert(transfers)
+      .values({
+        customerId: customer.id,
+        kind: 'deposit',
+        rail: 'bank',
+        asset: 'USD',
+        amount: 44_00n,
+        state: 'returned',
+        fundingSourceId: 'fs_demo_checking',
+        settledAt: clock,
+        completedAt: clock,
+      })
+      .returning()
+    const row = await openTestBreak(t, {
+      type: 'not_in_ledger',
+      transferId: transfer.id,
+      direction: 'out',
+      cents: 44_00n,
+    })
+    expect((await breakOf(admin, row.id)).reasons).toEqual([
+      'EXPLAINED_OUTSIDE',
+    ])
+    const deposit = {
+      transferId: transfer.id,
+      customerId: customer.id,
+      amount: 44_00n,
+    }
+    await withTx(t.db, async (tx) => {
+      await post(tx, depositInitiated(deposit))
+      await post(tx, depositSettled(deposit))
+      await post(tx, depositSettled.revert(deposit))
+    })
+    expect(await breakOf(admin, row.id)).toMatchObject({
+      reasons: [],
+      nextStep: expect.stringContaining('has booked this movement since'),
+      actions: { EXPLAINED_OUTSIDE: { allowed: false } },
+    })
+    const refused = await resolve(admin, row)
+    expect(refused.status).toBe(409)
+    expect(await codeOf(refused)).toBe('RECON_REASON_NOT_ALLOWED')
+  })
+
   it('refuses a reason that does not fit, an old copy and an ended break', async () => {
     const admin = await verifiedAdmin()
     const row = await openTestBreak(t, { type: 'not_in_ledger' })

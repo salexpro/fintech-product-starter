@@ -3914,7 +3914,7 @@ export interface components {
        */
       periodEnd: string
       /**
-       * @description `unexplained`: something adds up to nothing known. `open`: a break of this day is open. `waiting`: something of this day has no other side yet, and may still get it. `carried`: nothing of this day, and something of a day before is open or waits. `accepted`: everything has its match but what a person accepted. `clean`: everything booked up to the end of the day has its match. The status counts what is about your own account, as the sums do.
+       * @description `unexplained`: something adds up to nothing known. `open`: a break of this day is open. `waiting`: something of this day has no other side yet, and may still get it. `carried`: nothing of this day is open or waits, and something of a day before is or does. `accepted`: everything has its match but what a person accepted. `clean`: everything booked up to the end of the day has its match. The status counts what is about your own account, as the sums do.
        * @enum {string}
        */
       status:
@@ -3952,7 +3952,7 @@ export interface components {
        */
       periodEnd: string
       /**
-       * @description `unexplained`: something adds up to nothing known. `open`: a break of this day is open. `waiting`: something of this day has no other side yet, and may still get it. `carried`: nothing of this day, and something of a day before is open or waits. `accepted`: everything has its match but what a person accepted. `clean`: everything booked up to the end of the day has its match. The status counts what is about your own account, as the sums do.
+       * @description `unexplained`: something adds up to nothing known. `open`: a break of this day is open. `waiting`: something of this day has no other side yet, and may still get it. `carried`: nothing of this day is open or waits, and something of a day before is or does. `accepted`: everything has its match but what a person accepted. `clean`: everything booked up to the end of the day has its match. The status counts what is about your own account, as the sums do.
        * @enum {string}
        */
       status:
@@ -4118,7 +4118,7 @@ export interface components {
       matchedSince: boolean
       /** @description The lines OFFSET_AT_BANK can name, up to 20. */
       offsets: components['schemas']['BankLine'][]
-      /** @description The reasons that fit this break. None for `not_in_ledger` while its transfer or order can still book it. */
+      /** @description The reasons that fit this break. None for `not_in_ledger` while its transfer or order can still book it, or once the ledger has. */
       reasons: components['schemas']['ReconResolveReason'][]
       actions: components['schemas']['ReconBreakActions']
       timeline: components['schemas']['TimelineEntry'][]

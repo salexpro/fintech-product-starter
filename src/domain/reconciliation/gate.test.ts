@@ -21,6 +21,7 @@ const input = (over: Partial<BreakGateInput> = {}): BreakGateInput => ({
     type: 'unknown_at_bank',
     bankShort: true,
     recordEnded: false,
+    booked: false,
   },
   hasOffset: true,
   permissions: permissionsFor(['ops_admin']),
@@ -39,7 +40,9 @@ const ofType = (type: BreakType, bankShort = true, recordEnded = false) =>
   RESOLVE_REASONS.filter(
     (reason) =>
       breakActionGate(
-        input({ break: { state: 'open', type, bankShort, recordEnded } })
+        input({
+          break: { state: 'open', type, bankShort, recordEnded, booked: false },
+        })
       )[reason].allowed
   )
 
@@ -72,6 +75,7 @@ describe('ending a break', () => {
       type: 'unknown_at_bank',
       bankShort: true,
       recordEnded: false,
+      booked: false,
     } as const
     expect(new Set(Object.values(answers({ break: ended })))).toEqual(
       new Set(['RECON_BREAK_NOT_OPEN'])
@@ -113,8 +117,8 @@ describe('the next step', () => {
     asking: false,
     hasOffset: false,
     recordEnded: false,
+    booked: false,
     ledgerElsewhere: false,
-    bookedSince: false,
   }
 
   it('is there for every type', () => {
@@ -131,7 +135,7 @@ describe('the next step', () => {
 
   it('sends a person to what can still book the line, and to nothing that cannot', () => {
     expect(nextStepOf(facts)).toMatch(/resolve it/)
-    expect(nextStepOf({ ...facts, bookedSince: true })).toMatch(
+    expect(nextStepOf({ ...facts, booked: true })).toMatch(
       /has booked this movement since/
     )
     expect(

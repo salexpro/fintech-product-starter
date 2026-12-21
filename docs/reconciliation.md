@@ -139,21 +139,26 @@ The proof shows what is known now, so the proof of an old day changes
 when a break ends. A break stays in the sums of every later day until it
 ends.
 
-| Day           | On screen     | What it says                                                                 |
-| ------------- | ------------- | ---------------------------------------------------------------------------- |
-| `unexplained` | Not explained | An amount is left, or a side the last check should have made a break of      |
-| `open`        | Open break    | A break of this day is open                                                  |
-| `waiting`     | Waiting       | Something of this day has no other side yet, and may still get it            |
-| `carried`     | Nothing new   | Nothing of this day. Something of a day before is open or waits              |
-| `accepted`    | Accepted      | Everything has its match but what a person accepted                          |
-| `clean`       | Agrees        | Everything booked up to the end of the day has its match. The only green one |
+| Day           | On screen     | What it says                                                                   |
+| ------------- | ------------- | ------------------------------------------------------------------------------ |
+| `unexplained` | Not explained | An amount is left, or a side the last check should have made a break of        |
+| `open`        | Open break    | A break of this day is open                                                    |
+| `waiting`     | Waiting       | Something of this day has no other side yet, and may still get it              |
+| `carried`     | Carried over  | Nothing of this day is open or waits, and something of a day before is or does |
+| `accepted`    | Accepted      | Everything has its match but what a person accepted                            |
+| `clean`       | Agrees        | Everything booked up to the end of the day has its match. The only green one   |
 
 The status goes by the sides without a match and not by their sum. A
 deposit and a withdrawal of one amount that are both missing add up to
 zero, and the day still says that it waits.
 
 A side whose time runs out at midnight becomes a break at the next
-check. Until that check has run it still counts as waiting.
+check. Until that check has run it still counts as waiting. A check that
+runs to its end keeps when it ran, up to where statements had come and
+which journals were there (`checked_at`, `checked_to` and
+`checked_journals_before` in `recon_sources`). A side it saw past its
+time and made no break of is "Not explained" from then on, however late
+the next check is.
 
 It reads the whole history of `plat:bank`, once for a page of days. A
 business with years of it would keep a checkpoint a day.

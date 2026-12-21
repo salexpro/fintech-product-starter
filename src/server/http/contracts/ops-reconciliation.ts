@@ -137,7 +137,7 @@ const statementShape = {
   }),
   status: z.enum(DAY_STATUSES).meta({
     description:
-      '`unexplained`: something adds up to nothing known. `open`: a break of this day is open. `waiting`: something of this day has no other side yet, and may still get it. `carried`: nothing of this day, and something of a day before is open or waits. `accepted`: everything has its match but what a person accepted. `clean`: everything booked up to the end of the day has its match. The status counts what is about your own account, as the sums do.',
+      '`unexplained`: something adds up to nothing known. `open`: a break of this day is open. `waiting`: something of this day has no other side yet, and may still get it. `carried`: nothing of this day is open or waits, and something of a day before is or does. `accepted`: everything has its match but what a person accepted. `clean`: everything booked up to the end of the day has its match. The status counts what is about your own account, as the sums do.',
   }),
   openBreaks: z.int().min(0).meta({
     description:
@@ -299,7 +299,7 @@ export const reconBreakSchema = reconBreakSummarySchema
     }),
     reasons: z.array(reconResolveReasonSchema).meta({
       description:
-        'The reasons that fit this break. None for `not_in_ledger` while its transfer or order can still book it.',
+        'The reasons that fit this break. None for `not_in_ledger` while its transfer or order can still book it, or once the ledger has.',
     }),
     actions: breakActionsSchema,
     timeline: z.array(timelineEntrySchema),

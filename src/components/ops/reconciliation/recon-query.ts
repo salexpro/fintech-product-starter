@@ -79,7 +79,7 @@ const DAY_PILLS = {
   open: { status: 'held', label: 'Open break' },
   // Only a day with nothing left to match is green
   waiting: { status: 'processing', label: 'Waiting' },
-  carried: { status: 'pending', label: 'Nothing new' },
+  carried: { status: 'pending', label: 'Carried over' },
   accepted: { status: 'pending', label: 'Accepted' },
   unexplained: { status: 'failed', label: 'Not explained' },
 } as const satisfies Record<
@@ -117,9 +117,9 @@ export function dayLine({
     case 'waiting':
       return 'Something booked this day has no other side yet, and it may still come. There is nothing to do about it for now.'
     case 'carried':
-      return 'Nothing is wrong with what was booked this day. Something of a day before is still open or waiting, and it stays in the sums until it ends.'
+      return 'Nothing booked this day is open or waiting. Something of a day before still is, and it stays in the sums until it ends.'
     case 'accepted':
-      return 'Everything has its match but what a person accepted, on this day or before. Nothing is left to do.'
+      return 'Everything has its match but what a person accepted, on this day or before. No break is open, and the accepted amounts stay in the difference.'
     case 'clean':
       return isZero(proof.difference)
         ? 'The bank and the ledger agree, to the cent.'

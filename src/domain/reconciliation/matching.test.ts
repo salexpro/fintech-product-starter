@@ -463,6 +463,7 @@ describe('for any set of transfers and any faults of the bank', () => {
               at: one.bookedAt,
               difference: signedAmount(one),
               breakState: 'open' as const,
+              seen: true,
             })),
           ...facts.movements
             .filter((one) => !matchedJournals.has(one.journalId))
@@ -471,6 +472,7 @@ describe('for any set of transfers and any faults of the bank', () => {
               at: one.at,
               difference: -signedAmount(one),
               breakState: 'open' as const,
+              seen: true,
             })),
         ]
         const sum = (sides: { direction: 'in' | 'out'; amount: bigint }[]) =>
@@ -481,7 +483,7 @@ describe('for any set of transfers and any faults of the bank', () => {
           ledger: sum(facts.movements),
           crossing: 0n,
           unmatched,
-          check: { at: NOW, due: false, coveredTo: at(9, 0) },
+          check: { at: NOW, coveredTo: at(9, 0) },
         })
         expect(proof.unexplained).toBe(0n)
         expect(proof.openBreaks).toBe(proof.difference)

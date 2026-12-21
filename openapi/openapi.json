@@ -20597,7 +20597,7 @@
               "accepted",
               "clean"
             ],
-            "description": "`unexplained`: something adds up to nothing known. `open`: a break of this day is open. `waiting`: something of this day has no other side yet, and may still get it. `carried`: nothing of this day, and something of a day before is open or waits. `accepted`: everything has its match but what a person accepted. `clean`: everything booked up to the end of the day has its match. The status counts what is about your own account, as the sums do."
+            "description": "`unexplained`: something adds up to nothing known. `open`: a break of this day is open. `waiting`: something of this day has no other side yet, and may still get it. `carried`: nothing of this day is open or waits, and something of a day before is or does. `accepted`: everything has its match but what a person accepted. `clean`: everything booked up to the end of the day has its match. The status counts what is about your own account, as the sums do."
           },
           "openBreaks": {
             "type": "integer",
@@ -20705,7 +20705,7 @@
               "accepted",
               "clean"
             ],
-            "description": "`unexplained`: something adds up to nothing known. `open`: a break of this day is open. `waiting`: something of this day has no other side yet, and may still get it. `carried`: nothing of this day, and something of a day before is open or waits. `accepted`: everything has its match but what a person accepted. `clean`: everything booked up to the end of the day has its match. The status counts what is about your own account, as the sums do."
+            "description": "`unexplained`: something adds up to nothing known. `open`: a break of this day is open. `waiting`: something of this day has no other side yet, and may still get it. `carried`: nothing of this day is open or waits, and something of a day before is or does. `accepted`: everything has its match but what a person accepted. `clean`: everything booked up to the end of the day has its match. The status counts what is about your own account, as the sums do."
           },
           "openBreaks": {
             "type": "integer",
@@ -21277,7 +21277,7 @@
             "items": {
               "$ref": "#/components/schemas/ReconResolveReason"
             },
-            "description": "The reasons that fit this break. None for `not_in_ledger` while its transfer or order can still book it."
+            "description": "The reasons that fit this break. None for `not_in_ledger` while its transfer or order can still book it, or once the ledger has."
           },
           "actions": {
             "$ref": "#/components/schemas/ReconBreakActions"

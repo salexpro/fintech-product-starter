@@ -30,33 +30,39 @@ export interface UnmatchedItem {
   difference: bigint
   /** The break it is in, if any. */
   breakState: BreakState | null
+  /** Whether it was there to be seen when the last check ran. */
+  seen: boolean
 }
 
-/** What the last check knew. An item is judged by that, not by the hour. */
+/**
+ * The last check that ran to its end. An item is judged by what that one
+ * knew, and never by the hour or by when the next is due.
+ */
 export interface LastCheck {
   /** When it ran, on the app's clock. */
   at: Date
-  /** Whether the next one is due, or was cut off before its end. */
-  due: boolean
-  /** The end of the last statement. */
+  /** The end of the last statement it had. */
   coveredTo: Date
 }
 
 /**
  * An item past its time becomes a break at the next check. Until that
  * check has run to its end the item still waits, and nothing is wrong.
+ * One the last check saw past its time should be a break by now, however
+ * long ago that check was.
  */
 export function standingOf(
   item: UnmatchedItem,
-  check: LastCheck
+  check: LastCheck | null
 ): ItemStanding {
   if (item.breakState === 'open') return 'open'
   if (item.breakState === 'resolved') return 'accepted'
+  if (check === null || !item.seen) return 'in_flight'
   const overdue =
     item.side === 'bank'
       ? check.at >= graceEndsAt(item.at)
       : isOverdueAtBank(item.at, check.coveredTo)
-  return overdue && !check.due ? 'unexplained' : 'in_flight'
+  return overdue ? 'unexplained' : 'in_flight'
 }
 
 export interface ProofInput {
@@ -71,7 +77,7 @@ export interface ProofInput {
    */
   crossing: bigint
   unmatched: readonly UnmatchedItem[]
-  check: LastCheck
+  check: LastCheck | null
 }
 
 export interface Proof {
@@ -112,7 +118,7 @@ export const DAY_STATUSES = [
   'open',
   /** Something of this day has no other side yet, and may still get it. */
   'waiting',
-  /** Nothing of this day. Something of a day before is open or waits. */
+  /** Nothing of this day is open or waits, and something of a day before is. */
   'carried',
   /** Everything has its match but what a person accepted. */
   'accepted',

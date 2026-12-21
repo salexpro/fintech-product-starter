@@ -49,7 +49,7 @@ export const BREAK_GATE_REASONS = [
 export type BreakGateReason = (typeof BREAK_GATE_REASONS)[number]
 
 export const BREAK_GATE_MESSAGES: Record<BreakGateReason, string> = {
-  RECON_BREAK_NOT_OPEN: 'This break has ended. Nothing is left to do.',
+  RECON_BREAK_NOT_OPEN: 'This break has ended.',
   RECON_REASON_NOT_ALLOWED: 'This reason does not fit this break.',
   RECON_RESOLVE_NOT_PERMITTED:
     'Your role can look at breaks but cannot end them.',

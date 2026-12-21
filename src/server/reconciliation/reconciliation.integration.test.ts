@@ -8,6 +8,7 @@ import {
   type BankStatement,
   type BankStatementLine,
 } from '~domain/reconciliation/statement'
+import { depositInitiated, depositSettled } from '~domain/ledger/templates'
 import { withTx } from '~server/db/client'
 import {
   auditLog,
@@ -22,6 +23,7 @@ import {
   transfers,
 } from '~server/db/schema'
 import { setRouteRuntime } from '~server/http/runtime'
+import { post } from '~server/ledger'
 import { placeOrder } from '~server/orders/place'
 import { PROVIDER_ERROR_CODES, ProviderError } from '~server/providers/errors'
 import { railsProvider } from '~server/providers/rails'
@@ -696,6 +698,45 @@ describe('a break somebody has ended already', () => {
     expect(await rows.breaks()).toEqual([before])
   })
 
+  it('joins the break of a journal that is still open, with both sides', async () => {
+    const customer = await createTestCustomer(t)
+    const transfer = await settled(100_00n, customer.id)
+    const [{ providerReference }] = await t.db
+      .select()
+      .from(transfers)
+      .where(eq(transfers.id, transfer.id))
+    const quiet = Array.from({ length: 4 }, (_, index) => statement(index + 1))
+    publish(...quiet)
+    toMorning(5)
+    await due()
+    await sweep()
+    const [missing] = await rows.breaks()
+    publish(
+      ...quiet,
+      statement(5, [
+        line({
+          kind: 'deposit',
+          amount: 99_00n,
+          bookedAt: day(6, 12),
+          providerReference,
+        }),
+      ])
+    )
+    toMorning()
+    await due()
+    await sweep()
+    expect(await rows.breaks()).toMatchObject([
+      {
+        id: missing.id,
+        type: 'amount_differs',
+        state: 'open',
+        bankAmount: 99_00n,
+        journalId: missing.journalId,
+        ledgerAmount: 100_00n,
+      },
+    ])
+  })
+
   it('matches the exact amount, and calls the wrong one a second line once it comes', async () => {
     const { providerReference, quiet, came } = await acceptedAndThen(40_00n)
     const right = line({
@@ -722,6 +763,71 @@ describe('a break somebody has ended already', () => {
       openBreaks: '40.00',
       accepted: '0.00',
     })
+  })
+})
+
+describe('a break the last check should have opened', () => {
+  it('shows as not explained until it is there, however late the next check is', async () => {
+    const customer = await createTestCustomer(t)
+    await settled(50_19n, customer.id)
+    toMorning(5)
+    await work()
+    expect(await facts()).toEqual(['not_at_bank:open'])
+    const first = async () => (await proofs())[0]
+    expect((await first()).status).toBe('open')
+
+    // As a bug would leave it
+    await t.db.delete(reconBreaks)
+    // Just after the check, with the next one due, and with it long late
+    for (const minutes of [1, 16, 5 * 60, 48 * 60]) {
+      advance(minutes * MINUTE)
+      expect(await first(), `${minutes} minutes on`).toMatchObject({
+        status: 'unexplained',
+        proof: { unexplained: '-50.19' },
+      })
+    }
+    // The next check opens it again
+    await due()
+    await sweep()
+    expect((await first()).status).toBe('open')
+  })
+
+  it('waits for the next check when the ledger books something late', async () => {
+    const customer = await createTestCustomer(t)
+    await settled(10_00n, customer.id)
+    toMorning(6)
+    await work()
+    const [transfer] = await t.db.select().from(transfers)
+    // Written now, and dated by a record of five days ago
+    const [late] = await t.db
+      .insert(transfers)
+      .values({ ...transfer, id: undefined, providerReference: 'late' })
+      .returning()
+    await withTx(t.db, async (tx) => {
+      const deposit = {
+        transferId: late.id,
+        customerId: customer.id,
+        amount: late.amount,
+      }
+      await post(tx, depositInitiated(deposit))
+      await post(tx, depositSettled(deposit))
+    })
+    advance(MINUTE)
+    expect((await proofs())[0].status).toBe('waiting')
+    await due()
+    await sweep()
+    expect((await proofs())[0].status).toBe('open')
+  })
+
+  it('counts no check that was cut off', async () => {
+    publish(statement(1, [line({ bookedAt: day(2, 1) })]))
+    clock = day(9, 1)
+    await openSource(t.db, clock)
+    const { importNext } = await import('./import')
+    await importNext(t.db, null, clock)
+    expect((await proofs())[0].status).toBe('waiting')
+    await sweep()
+    expect((await proofs())[0].status).toBe('open')
   })
 })
 

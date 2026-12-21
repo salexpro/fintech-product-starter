@@ -163,7 +163,7 @@ function BreakView({ record }: { record: ReconBreak }) {
                 ? record.line && record.otherLine
                   ? 'Nothing. Another line of the bank cancels this one out.'
                   : 'Nothing. The missing side came, and the two match exactly.'
-                : `Nothing. ${record.reasonLabel}.`)}
+                : `This break has ended. ${record.reasonLabel}.`)}
           </p>
           {workplace && (
             <Button asChild className="self-start">

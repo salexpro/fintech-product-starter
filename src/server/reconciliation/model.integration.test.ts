@@ -2,6 +2,8 @@ import { and, eq, lt, sql } from 'drizzle-orm'
 import fc from 'fast-check'
 import { afterEach, expect, it } from 'vitest'
 
+import { tradeSettled } from '~domain/ledger/templates'
+import { formatDecimal } from '~domain/money/decimal'
 import {
   signedAmount,
   type BankStatement,
@@ -13,7 +15,10 @@ import { withTx, type Tx } from '~server/db/client'
 import {
   externalStatementLines,
   externalStatements,
+  orderFills,
+  orders,
   reconBreaks,
+  reconMatches,
   reconSources,
   transfers,
 } from '~server/db/schema'
@@ -42,11 +47,12 @@ import {
 } from './index'
 import { lineUnmatched } from './match'
 
-// Random weeks at the bank: transfers that settle, park, end or take
-// long, a bank that forgets, repeats, changes and delays their lines,
+// Random weeks at the bank: transfers that settle, come back, park, end
+// or take long, share orders whose fills are heard of late, a bank that forgets, repeats, changes and delays their lines,
 // and people who end breaks as they like in between. The app has to
-// account for every cent on every day of it, and never leave a person
-// with a break nobody can end.
+// account for every cent on every day of it, name each break for what it
+// is, and never leave a person with a break nobody can end. What it
+// should say is worked out here from the story, not from its own rules.
 
 const DAY = 24 * 60 * 60 * 1000
 const MINUTE = 60 * 1000
@@ -73,13 +79,34 @@ interface Story {
   overMidnight: boolean
   /**
    * `learned`: the bank's reference and the settlement both reach the
-   * app three days later.
+   * app three days later. `returned`: it settles, and the app books
+   * its return two days later.
    */
-  ledger: 'settled' | 'by_hand' | 'learned' | 'parked' | 'slow' | 'failed'
+  ledger:
+    | 'settled'
+    | 'returned'
+    | 'by_hand'
+    | 'learned'
+    | 'parked'
+    | 'slow'
+    | 'failed'
   lines: Line[]
+}
+/** The cash of one fill. The bank books it when the order fills. */
+interface OrderStory {
+  side: 'buy' | 'sell'
+  cents: bigint
+  day: number
+  /** Days until the app hears of the fill. Null when it never does. */
+  heard: number | null
+  /** Whether the order has ended here without the fill. */
+  gone: boolean
+  /** Cents each line of the bank is off by. */
+  lines: bigint[]
 }
 interface Week {
   stories: Story[]
+  orders: OrderStory[]
   strays: { day: number; cents: bigint; direction: 'in' | 'out' }[]
   /** What people do about the open breaks, morning by morning. */
   people: number[]
@@ -107,6 +134,7 @@ const weeks = fc.record<Week>({
       ledger: fc.constantFrom(
         'settled',
         'settled',
+        'returned',
         'by_hand',
         'by_hand',
         'learned',
@@ -117,6 +145,17 @@ const weeks = fc.record<Week>({
       lines: fc.array(line, { maxLength: 3 }),
     }),
     { minLength: 3, maxLength: 6 }
+  ),
+  orders: fc.array(
+    fc.record<OrderStory>({
+      side: fc.constantFrom('buy', 'sell'),
+      cents: fc.constantFrom(100_00n, 175_00n),
+      day: fc.integer({ min: 0, max: 2 }),
+      heard: fc.constantFrom(0, 0, 1, 5, null),
+      gone: fc.boolean(),
+      lines: fc.constantFrom([0n], [0n], [], [0n, 0n], [-1_00n]),
+    }),
+    { maxLength: 2 }
   ),
   strays: fc.array(
     fc.record({
@@ -194,6 +233,86 @@ async function live(week: Week) {
 
   // The app
 
+  /** What the ledger should have at the bank: whose, when and how much. */
+  const book: { reference: string; at: Date; signed: bigint }[] = []
+  const enter = (transfer: Transfer, back = false) => {
+    const into = (transfer.kind === 'deposit') !== back
+    book.push({
+      reference: transfer.id,
+      at: clock,
+      signed: into ? transfer.amount : -transfer.amount,
+    })
+  }
+  const settle = async (tx: Tx, transfer: Transfer) => {
+    enter(transfer)
+    return settleTransfer(tx, transfer, clock)
+  }
+  const giveBack = async (tx: Tx, transfer: Transfer) => {
+    enter(transfer, true)
+    await returnTransfer(tx, transfer, { reason: 'RETURNED', now: clock })
+  }
+
+  const orderIds = new Map<number, string>()
+  const place = async (story: OrderStory, index: number) => {
+    const [order] = await db
+      .insert(orders)
+      .values({
+        customerId: customer.id,
+        symbol: 'ACME',
+        side: story.side,
+        type: 'market',
+        quantity: 1_000_000n,
+        quotePrice: 100_0000n,
+        worstPrice: 100_0000n,
+        lockedAmount: story.side === 'buy' ? story.cents : 0n,
+        state: story.heard === null && story.gone ? 'cancelled' : 'submitted',
+        providerRef: `order-${index}`,
+      })
+      .returning()
+    orderIds.set(index, order.id)
+    for (const [n, off] of story.lines.entries()) {
+      booked.push({
+        id: `order-${index}-${n}`,
+        direction: story.side === 'buy' ? 'out' : 'in',
+        amount: story.cents + off,
+        kind: 'broker_settlement',
+        bookedAt: clock,
+        valueDate: null,
+        providerReference: `fill-${index}`,
+        ourReference: order.id,
+        description: null,
+      })
+    }
+  }
+  /** The app hears of the fill, which carries the time it happened. */
+  const hear = (story: OrderStory, index: number) =>
+    withTx(db, async (tx) => {
+      const orderId = orderIds.get(index)!
+      const executedAt = at(story.day, NOON)
+      const [fill] = await tx
+        .insert(orderFills)
+        .values({
+          orderId,
+          quantity: 1_000_000n,
+          price: 100_0000n,
+          amount: story.cents,
+          executedAt,
+          providerFillId: `fill-${index}`,
+        })
+        .returning()
+      await tx
+        .update(orders)
+        .set({ state: 'filled', filledQuantity: 1_000_000n })
+        .where(eq(orders.id, orderId))
+      const { side, cents: amount } = story
+      await post(tx, tradeSettled({ fillId: fill.id, side, amount }))
+      book.push({
+        reference: fill.id,
+        at: executedAt,
+        signed: side === 'buy' ? -amount : amount,
+      })
+    })
+
   const ids = new Map<number, string>()
   const learn = (index: number) =>
     withTx(db, async (tx) => {
@@ -202,7 +321,7 @@ async function live(week: Week) {
         .set({ providerReference: `first-${index}` })
         .where(eq(transfers.id, ids.get(index)!))
         .returning()
-      await settleTransfer(tx, row, clock)
+      await settle(tx, row)
     })
 
   const begin = async (story: Story, index: number) => {
@@ -242,8 +361,8 @@ async function live(week: Week) {
           deposit ? initiatedJournal(transfer) : lockJournal(transfer)
         )
       }
-      if (ledger === 'settled' || ledger === 'by_hand') {
-        await settleTransfer(tx, transfer, clock)
+      if (['settled', 'returned', 'by_hand'].includes(ledger)) {
+        await settle(tx, transfer)
         // The return watch is over: what comes back now is a break
         await tx
           .update(transfers)
@@ -295,6 +414,13 @@ async function live(week: Week) {
       const where = `day ${statement.sequence} at ${clock.toISOString()}`
       expect(summary.proof.unexplained, where).toBe('0.00')
       expect(summary.status, where).not.toBe('unexplained')
+      const inBook = book.filter((one) => one.at < statement.periodEnd)
+      expect(summary.proof.ledger, where).toBe(
+        formatDecimal(
+          inBook.reduce((sum, one) => sum + one.signed, 0n),
+          2
+        )
+      )
       const unmatched =
         (await db.$count(
           externalStatementLines,
@@ -319,9 +445,129 @@ async function live(week: Week) {
     }
   }
 
+  /** Every open break says what the story says is wrong. */
+  const checkTypes = async () => {
+    const lines = await db.select().from(externalStatementLines)
+    const breaks = await db.select().from(reconBreaks)
+    const pairs = await db.select().from(reconMatches)
+    const matched = new Set(pairs.map((row) => row.lineId))
+    const rows = new Map(
+      (await db.select().from(transfers)).map((row) => [row.id, row])
+    )
+    const fills = new Map(
+      (await db.select().from(orderFills)).map((row) => [
+        row.providerFillId,
+        row.id,
+      ])
+    )
+    const journals = await db.select().from(bankMovements(db))
+
+    /** The movement each line is about, by the story of its id. */
+    const groups = new Map<
+      string,
+      { reference?: string; lines: typeof lines }
+    >()
+    for (const one of lines) {
+      const [what, index, n] = one.providerLineId.split('-')
+      let group: string | null = null
+      let reference: string | undefined
+      if (what === 'order') {
+        group = `order-${index}`
+        reference = fills.get(`fill-${index}`)
+      } else if (what === 'line') {
+        const told = week.stories[Number(index)].lines[Number(n)]
+        const transfer = rows.get(ids.get(Number(index))!)!
+        const known =
+          (told.reference === 'first' && transfer.providerReference !== null) ||
+          (told.echo &&
+            (told.reference === 'none' || transfer.providerReference === null))
+        if (known) group = `${transfer.id} ${one.direction}`
+        reference = transfer.id
+      }
+      const open = breaks.find(
+        (row) => row.lineId === one.id && row.state === 'open'
+      )
+      if (group === null) {
+        if (!matched.has(one.id)) {
+          expect(
+            breaks.some((row) => row.lineId === one.id),
+            one.providerLineId
+          ).toBe(true)
+        }
+        // Named by no record, but perhaps by another line of the bank
+        const again = lines.some(
+          (other) =>
+            other.id !== one.id &&
+            one.providerReference !== null &&
+            other.providerReference === one.providerReference &&
+            other.kind === one.kind
+        )
+        if (open && !(again && open.type === 'duplicate_at_bank')) {
+          expect(open.type, one.providerLineId).toBe('unknown_at_bank')
+        }
+        continue
+      }
+      const entry = groups.get(group) ?? { reference, lines: [] }
+      entry.lines.push(one)
+      groups.set(group, entry)
+    }
+
+    for (const [name, group] of groups) {
+      const { direction } = group.lines[0]
+      const journal = journals.find(
+        (row) =>
+          row.reference === group.reference && row.direction === direction
+      )
+      const open = breaks.filter(
+        (row) =>
+          row.state === 'open' &&
+          group.lines.some((one) => one.id === row.lineId)
+      )
+      const where = `${name}: ${open.map((row) => row.type).join()}`
+      const twice = open.filter((row) => row.type === 'duplicate_at_bank')
+      for (const row of open) {
+        if (twice.includes(row)) continue
+        expect(row.type, where).toBe(
+          journal ? 'amount_differs' : 'not_in_ledger'
+        )
+        if (!journal) continue
+        // Both sides in the one break, unless another has the ledger's
+        const elsewhere = breaks.some(
+          (other) =>
+            other.id !== row.id && other.journalId === journal.journalId
+        )
+        expect(row, where).toMatchObject(
+          elsewhere
+            ? { journalId: null, ledgerAmount: null }
+            : { journalId: journal.journalId, ledgerAmount: journal.signed }
+        )
+      }
+      // A second line is one only next to a first
+      expect(twice.length, where).toBeLessThan(group.lines.length)
+      expect(
+        open.filter((row) => row.type === 'amount_differs').length,
+        where
+      ).toBeLessThan(2)
+      // A line of the right amount is never left over next to a journal
+      // that is still free
+      const free =
+        journal !== undefined &&
+        !pairs.some((row) => row.journalId === journal.journalId) &&
+        !breaks.some(
+          (row) =>
+            row.journalId === journal.journalId && row.type === 'amount_differs'
+        )
+      const left = group.lines.filter(
+        (one) => one.amount === journal?.amount && !matched.has(one.id)
+      )
+      if (free) expect(left, where).toEqual([])
+    }
+  }
+
   const run = async () => {
     await db.update(reconSources).set({ nextRunAt: new Date(0) })
     await reconciliationSweeper.run(db, { now: clock, budgetMs: 60_000 })
+    await checkTypes()
   }
 
   const openBreaks = () =>
@@ -370,13 +616,20 @@ async function live(week: Week) {
     const step = view.nextStep!
     expect(view.type, step).toBe('not_in_ledger')
     if (/has booked this movement since/.test(step)) return
+    if (view.order) {
+      expect(step).toMatch(/end it at the broker from its page/)
+      const index = [...orderIds].find(([, one]) => one === view.order!.id)![0]
+      await hear(week.orders[index], index)
+      return
+    }
     await withTx(db, async (tx: Tx) => {
       const row = (await lockTransfer(tx, view.transfer!.id)) as Transfer
       if (/resolve it the way the bank booked it/.test(step)) {
         const actor = { type: 'operator', id: 'staff' } as const
+        enter(row)
         await unparkTransfer(tx, row, { to: 'settled', actor, now: clock })
       } else if (/have the bank asked once more/.test(step)) {
-        await returnTransfer(tx, row, { reason: 'RETURNED', now: clock })
+        await giveBack(tx, row)
       } else {
         // Its page: the bank is still asked, and answers now
         expect(step).toMatch(/its page says what it waits for/)
@@ -385,9 +638,9 @@ async function live(week: Week) {
           // while the bank is asked about it
           expect(view.line!.kind).toBe('return')
           expect(row.nextAttemptAt).not.toBeNull()
-          await returnTransfer(tx, row, { reason: 'RETURNED', now: clock })
+          await giveBack(tx, row)
         } else {
-          await settleTransfer(tx, row, clock)
+          await settle(tx, row)
         }
       }
     })
@@ -419,8 +672,22 @@ async function live(week: Week) {
       if (story.ledger === 'learned' && story.day + 3 === day) {
         await learn(index)
       }
+      const began = story.day + (story.overMidnight ? 1 : 0)
+      if (story.ledger === 'returned' && began + 2 === day) {
+        await withTx(db, async (tx) =>
+          giveBack(tx, (await lockTransfer(tx, ids.get(index)!))!)
+        )
+      }
       if (!story.overMidnight && story.day === day) await begin(story, index)
     }
+    for (const [index, story] of week.orders.entries()) {
+      if (story.day === day) await place(story, index)
+      if (story.heard !== null && story.day + story.heard === day) {
+        await hear(story, index)
+      }
+    }
+    // Something written now can be days old by its record
+    await check()
   }
 
   // Every break that is left can be ended the way its page says
