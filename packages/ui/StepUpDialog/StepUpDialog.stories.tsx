@@ -76,6 +76,15 @@ export const Open: Story = {
   },
 }
 
+/** For someone with a passkey: it comes first, and the code under it. */
+export const WithPasskey: Story = {
+  args: {
+    description:
+      'Use a passkey, or enter the 6-digit code from your authenticator app to sign out your other sessions.',
+    onUsePasskey: async () => undefined,
+  },
+}
+
 /** The person has no authenticator app yet. */
 export const Unavailable: Story = {
   args: { state: 'unavailable' },

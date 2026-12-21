@@ -340,3 +340,57 @@ describe('StepUpDialog, with help under the code field', () => {
     expect(screen.queryByRole('button', { name: 'Use this code' })).toBeNull()
   })
 })
+
+describe('StepUpDialog, with a passkey', () => {
+  const button = () => screen.getByRole('button', { name: 'Use a passkey' })
+
+  it('offers it first, with the focus on it, and closes once it is confirmed', async () => {
+    const onUsePasskey = vi.fn(async () => undefined)
+    const onVerify = vi.fn(async () => undefined)
+    render(<Prompt onUsePasskey={onUsePasskey} onVerify={onVerify} />)
+    await waitFor(() => expect(button()).toHaveFocus())
+    expect(
+      button().compareDocumentPosition(code()) &
+        Node.DOCUMENT_POSITION_FOLLOWING
+    ).toBeTruthy()
+
+    await userEvent.keyboard('{Enter}')
+
+    expect(onUsePasskey).toHaveBeenCalledOnce()
+    await waitFor(() => expect(screen.getByText('closed')).toBeInTheDocument())
+    expect(onVerify).not.toHaveBeenCalled()
+  })
+
+  it('cannot be closed or answered with a code while the passkey is checked', async () => {
+    const check = deferred()
+    const onVerify = vi.fn(async () => undefined)
+    render(<Prompt onUsePasskey={() => check.promise} onVerify={onVerify} />)
+    await userEvent.click(button())
+    expect(button()).toHaveAttribute('aria-busy', 'true')
+    expect(screen.getByRole('button', { name: 'Cancel' })).toBeDisabled()
+    await userEvent.type(code(), '418207')
+    expect(onVerify).not.toHaveBeenCalled()
+    check.resolve()
+    await waitFor(() => expect(screen.getByText('closed')).toBeInTheDocument())
+  })
+
+  it('stays open when it fails, says why, and moves to the code', async () => {
+    render(
+      <Prompt
+        onUsePasskey={async () => {
+          throw new Error('closed')
+        }}
+        describeError={() => 'The passkey prompt was closed.'}
+      />
+    )
+    await userEvent.click(button())
+    expect(await screen.findByRole('alert')).toHaveTextContent(
+      'The passkey prompt was closed.'
+    )
+    await waitFor(() => expect(code()).toHaveFocus())
+    // The code is not what was wrong
+    expect(code()).not.toHaveAttribute('aria-invalid', 'true')
+    await userEvent.type(code(), '418207')
+    await waitFor(() => expect(screen.getByText('closed')).toBeInTheDocument())
+  })
+})

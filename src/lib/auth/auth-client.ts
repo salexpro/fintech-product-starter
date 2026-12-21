@@ -30,6 +30,11 @@ export interface AuthClient {
   signIn(input: { email: string; password: string }): Promise<SignInResult>
   /** Finishes a sign-in that is waiting for its second factor. */
   verifySignInCode(code: string): Promise<AuthResult>
+  /**
+   * Signs in with a passkey the device picks. The device has checked
+   * who holds it, so no code is asked for afterwards.
+   */
+  signInWithPasskey(): Promise<AuthResult>
   signOut(): Promise<void>
   /**
    * Asks the provider whether the session is still alive, renewing it

@@ -8,9 +8,13 @@ import { StepUpDialog } from '@acme/ui'
 import { DemoCodeHelp } from '~components/demo/DemoCodeHelp'
 import { STEP_UP_SCOPE_LABELS, type StepUpScope } from '~domain/step-up/policy'
 import { $api, api } from '~lib/api/client'
-import { errorMessage } from '~lib/api/errors'
 import { readPolicy } from '~lib/api/query-policy'
-import type { StepUpMethods } from '~lib/api/types'
+import type { StepUpGrant, StepUpMethods } from '~lib/api/types'
+import {
+  answerWithPasskey,
+  passkeyMessage,
+  usePasskeySupport,
+} from '~lib/auth/passkeys'
 import { registerStepUpUi, type StepUpOutcome } from '~lib/auth/step-up-ui'
 
 const methodsQueryOptions = $api.queryOptions(
@@ -26,11 +30,11 @@ interface OpenPrompt {
 }
 
 /**
- * The step-up prompt for Better Auth: this app's own dialog, and a code
- * from an authenticator app.
+ * The step-up prompt for Better Auth: this app's own dialog, with a
+ * passkey for someone who has one, and a code from an authenticator app.
  *
  * It registers itself as the page's StepUpUi. When some code asks for a
- * verification, it opens the dialog, sends the code to
+ * verification, it opens the dialog, sends the proof to
  * POST /api/v1/step-up/verify and settles with what the server stored.
  * Mount it once, around everything that can trigger step-up.
  */
@@ -88,11 +92,45 @@ export function StepUpProvider({
     setPrompt(null)
   }
 
+  const can = methods.data?.methods
+  const withPasskey = usePasskeySupport(can?.includes('passkey') ?? false)
   const state = methods.isPending
     ? 'loading'
-    : methods.data && !methods.data.methods.includes('totp')
+    : can && !can.includes('totp') && !withPasskey
       ? 'unavailable'
       : 'ready'
+
+  /** The server has stored the grant: tell whoever asked for it. */
+  const verified = (scope: StepUpScope, data: StepUpGrant | undefined) => {
+    if (!data) throw new Error('No answer')
+    prompt?.settle({
+      status: 'verified',
+      grant: {
+        scope,
+        expiresAt: new Date(data.expiresAt),
+        singleUse: data.singleUse,
+      },
+    })
+  }
+
+  const verifyByPasskey = async () => {
+    if (!prompt) return
+    const { scope } = prompt
+    const { data: start } = await api.POST('/api/v1/step-up/passkey/options', {
+      body: { scope },
+    })
+    if (!start) throw new Error('No answer')
+    const response = await answerWithPasskey(start.options)
+    const { data } = await api.POST('/api/v1/step-up/verify', {
+      body: {
+        scope,
+        method: 'passkey',
+        challengeId: start.challengeId,
+        response,
+      },
+    })
+    verified(scope, data)
+  }
 
   return (
     <>
@@ -105,7 +143,7 @@ export function StepUpProvider({
         state={state}
         description={
           shownScope
-            ? `Enter the 6-digit code from your authenticator app to ${STEP_UP_SCOPE_LABELS[shownScope]}.`
+            ? `${withPasskey ? 'Use a passkey, or enter' : 'Enter'} the 6-digit code from your authenticator app to ${STEP_UP_SCOPE_LABELS[shownScope]}.`
             : undefined
         }
         unavailable={
@@ -121,7 +159,8 @@ export function StepUpProvider({
             .
           </>
         }
-        describeError={(error) => errorMessage(error)}
+        onUsePasskey={withPasskey ? verifyByPasskey : undefined}
+        describeError={passkeyMessage}
         codeHelp={
           demoCodes ? (field) => <DemoCodeHelp fill={field.fill} /> : undefined
         }
@@ -130,15 +169,7 @@ export function StepUpProvider({
           const { data } = await api.POST('/api/v1/step-up/verify', {
             body: { scope: prompt.scope, method: 'totp', code },
           })
-          if (!data) throw new Error('No answer')
-          prompt.settle({
-            status: 'verified',
-            grant: {
-              scope: prompt.scope,
-              expiresAt: new Date(data.expiresAt),
-              singleUse: data.singleUse,
-            },
-          })
+          verified(prompt.scope, data)
         }}
       />
     </>

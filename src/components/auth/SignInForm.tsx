@@ -1,16 +1,27 @@
 'use client'
 
+import { KeyRound } from 'lucide-react'
 import { useRouter } from 'next/navigation'
 import { useRef, useState, type FormEvent } from 'react'
 
-import { Button, Field, Input, OTPInput, PasswordInput } from '@acme/ui'
+import {
+  Button,
+  Divider,
+  Field,
+  Input,
+  OTPInput,
+  PasswordInput,
+} from '@acme/ui'
 import { authClient } from '~lib/auth/auth-client'
+import { usePasskeySupport } from '~lib/auth/passkeys'
 
 type Step = 'password' | 'code'
 
 /**
  * Sign-in in two steps: email and password, then the authenticator code
- * for people who have set one up. Nothing is shown as signed in before
+ * for people who have set one up. Or in one: a passkey, in a browser
+ * that has them, offered to everyone since the page does not know who
+ * is there. Nothing is shown as signed in before
  * the server says so, and an error never says which half was wrong.
  */
 export function SignInForm({ next }: { next: string }) {
@@ -20,6 +31,8 @@ export function SignInForm({ next }: { next: string }) {
   const [password, setPassword] = useState('')
   const [code, setCode] = useState('')
   const [pending, setPending] = useState(false)
+  const [withPasskey, setWithPasskey] = useState(false)
+  const passkeys = usePasskeySupport()
   const [error, setError] = useState<string | null>(null)
   const codeInput = useRef<HTMLInputElement>(null)
 
@@ -27,6 +40,18 @@ export function SignInForm({ next }: { next: string }) {
     // The layouts read the new session cookie on the server
     router.replace(next)
     router.refresh()
+  }
+
+  const submitPasskey = async () => {
+    if (pending) return
+    setPending(true)
+    setWithPasskey(true)
+    setError(null)
+    const result = await authClient.signInWithPasskey()
+    if (result.ok) return enter()
+    setPending(false)
+    setWithPasskey(false)
+    setError(result.message)
   }
 
   const submitPassword = async (event: FormEvent) => {
@@ -121,6 +146,22 @@ export function SignInForm({ next }: { next: string }) {
           {error}
         </p>
       )}
+      {passkeys && (
+        <>
+          <Button
+            variant="outline"
+            size="lg"
+            fullWidth
+            loading={withPasskey}
+            disabled={pending && !withPasskey}
+            onClick={() => void submitPasskey()}
+          >
+            <KeyRound aria-hidden />
+            Sign in with a passkey
+          </Button>
+          <Divider label="or" />
+        </>
+      )}
       <Field label="Email">
         <Input
           type="email"
@@ -146,8 +187,8 @@ export function SignInForm({ next }: { next: string }) {
         type="submit"
         size="lg"
         fullWidth
-        loading={pending}
-        disabled={!email || !password}
+        loading={pending && !withPasskey}
+        disabled={!email || !password || withPasskey}
       >
         Sign in
       </Button>

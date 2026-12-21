@@ -1,7 +1,9 @@
+import type { PublicKeyCredentialRequestOptionsJSON } from '@simplewebauthn/browser'
 import { createAuthClient } from 'better-auth/client'
 import { twoFactorClient } from 'better-auth/client/plugins'
 
 import type { AuthClient, AuthResult } from './auth-client'
+import { answerWithPasskey, passkeyMessage } from './passkeys'
 
 // The one file in the browser that knows the provider is Better Auth.
 // It calls the endpoints under /api/auth and turns their answers into
@@ -39,6 +41,8 @@ const MESSAGES: Record<string, string> = {
   ACCOUNT_TEMPORARILY_LOCKED:
     'Too many wrong codes. Wait 15 minutes, then try again.',
   TOTP_ALREADY_ENABLED: 'An authenticator app is already set up.',
+  PASSKEY_SIGN_IN_FAILED:
+    'That passkey did not work. It may have been removed. Use your password.',
 }
 
 function messageFor(error: ProviderError | null): string {
@@ -77,6 +81,31 @@ export const betterAuthClient: AuthClient = {
   async verifySignInCode(code) {
     const { error } = await attempt(() =>
       client().twoFactor.verifyTotp({ code })
+    )
+    return result(error)
+  },
+
+  // By hand, and not through the plugin's own client: that one loads the
+  // whole WebAuthn library with every page that calls the API
+  async signInWithPasskey() {
+    const start = await attempt(() =>
+      client().$fetch<PublicKeyCredentialRequestOptionsJSON>(
+        '/passkey/generate-authenticate-options',
+        { method: 'GET' }
+      )
+    )
+    if (start.error || !start.data) return result(start.error ?? { status: 0 })
+    let response
+    try {
+      response = await answerWithPasskey(start.data)
+    } catch (error) {
+      return { ok: false, message: passkeyMessage(error) }
+    }
+    const { error } = await attempt(() =>
+      client().$fetch('/passkey/verify-authentication', {
+        method: 'POST',
+        body: { response },
+      })
     )
     return result(error)
   },
