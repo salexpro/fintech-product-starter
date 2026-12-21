@@ -328,6 +328,17 @@ known and not closed. To report a problem, see
   an action about one answers 404 before anything else is said.
   [What every screen shares](ops.md#what-every-screen-shares),
   [`own-records.ts`](../src/server/ops/own-records.ts)
+  One thing is left: the sums of a day in
+  [reconciliation](reconciliation.md) are whole for everyone, so a
+  member of staff who is a customer can see that some amount is missing
+  from the lists. The outcome of a day goes by the same sums, so a day
+  whose only open break is about their own account says that a break is
+  open, for someone else in ops, and lists none. A proof with a hole in it would prove nothing.
+- **A difference with the bank is hidden.** A break is ended only by an
+  admin with a fresh code, with a reason from a list and an audit row.
+  Accepting one posts nothing and leaves the amount in every later day,
+  and a match of unequal amounts is refused by the database.
+  [How a break ends](reconciliation.md#how-a-break-ends)
 - **A role reads more than it needs.** Permissions are plain data with a
   test of the whole matrix. A detail page sends postings only to a role
   that reads the ledger, events only to one that reads the outbox, and

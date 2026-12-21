@@ -28,6 +28,8 @@ to change the other.
 | `ops:transfers:resolve`   | No       | No       | Yes   | No      | Resolving a parked transfer moves or returns money outside a flow  |
 | `ops:orders:read`         | No       | Yes      | Yes   | Yes     | Orders, fills and conversions explain a customer's balances        |
 | `ops:orders:resolve`      | No       | No       | Yes   | No      | Ending an order at the broker releases money it locked             |
+| `ops:recon:read`          | No       | Yes      | Yes   | Yes     | A difference with the bank explains a parked or missing movement   |
+| `ops:recon:resolve`       | No       | No       | Yes   | No      | Ending a break ends the work on a difference with the bank         |
 | `ops:outbox:read`         | No       | Yes      | Yes   | Yes     | A stuck record is often explained by a failed event                |
 | `ops:outbox:manage`       | No       | No       | Yes   | No      | A requeue or a switch changes what background work does for all    |
 | `ops:ledger:read`         | No       | Yes      | Yes   | Yes     | The journals are the final word on what money moved                |
@@ -41,8 +43,9 @@ Three rules hold the matrix together, and tests check each one:
   writes (`WRITE_PERMISSIONS`).
 - An admin holds everything a reviewer holds.
 - The writes that move or return money outside a flow, resolving a
-  parked transfer and ending an order at the broker, and the switches
-  of background work, are for admins only. A reviewer's release of a
+  parked transfer and ending an order at the broker, ending a
+  reconciliation break, and the switches of background work, are for
+  admins only. A reviewer's release of a
   hold sends a withdrawal on within its flow, and asks for a fresh
   code.
 
@@ -57,6 +60,7 @@ The console's actions that ask for a fresh code (see
 | `ops:role:assign`      | 600 s | Many      | Changing a user's roles                            |
 | `ops:transfer:resolve` | 300 s | One write | Resolving a parked transfer                        |
 | `ops:order:resolve`    | 300 s | One write | Ending an order at the broker                      |
+| `ops:recon:resolve`    | 600 s | Many      | Ending a reconciliation break                      |
 | `ops:outbox:requeue`   | 600 s | Many      | Requeueing a dead event                            |
 | `ops:outbox:switch`    | 600 s | Many      | Turning an outbox switch on or off                 |
 | `api_key:create`       | 300 s | Many      | Making an API key                                  |
@@ -89,6 +93,11 @@ one with a step-up scope asks for a fresh code first
 | `GET /api/ops/v1/transfers`                                   | `listOpsTransfers`         | `ops:transfers:read`      | None                   |
 | `GET /api/ops/v1/transfers/{transferId}`                      | `getOpsTransfer`           | `ops:transfers:read`      | None                   |
 | `POST /api/ops/v1/transfers/{transferId}/resolve`             | `resolveTransfer`          | `ops:transfers:resolve`   | `ops:transfer:resolve` |
+| `GET /api/ops/v1/reconciliation/statements`                   | `listReconStatements`      | `ops:recon:read`          | None                   |
+| `GET /api/ops/v1/reconciliation/statements/{statementId}`     | `getReconStatement`        | `ops:recon:read`          | None                   |
+| `GET /api/ops/v1/reconciliation/breaks`                       | `listReconBreaks`          | `ops:recon:read`          | None                   |
+| `GET /api/ops/v1/reconciliation/breaks/{breakId}`             | `getReconBreak`            | `ops:recon:read`          | None                   |
+| `POST /api/ops/v1/reconciliation/breaks/{breakId}/resolve`    | `resolveReconBreak`        | `ops:recon:resolve`       | `ops:recon:resolve`    |
 | `GET /api/ops/v1/orders`                                      | `listOpsOrders`            | `ops:orders:read`         | None                   |
 | `GET /api/ops/v1/orders/{orderId}`                            | `getOpsOrder`              | `ops:orders:read`         | None                   |
 | `POST /api/ops/v1/orders/{orderId}/cancel-at-broker`          | `cancelOrderAtBroker`      | `ops:orders:resolve`      | `ops:order:resolve`    |
@@ -236,7 +245,8 @@ the answers into buttons:
   Their own records do not exist to them in the console: their customer
   record, its identity and business applications, holds, transfers, orders,
   conversions and withdrawal addresses, its ledger account and every
-  journal with an entry on it. The conditions are in
+  journal with an entry on it, and the bank lines and reconciliation
+  breaks about its transfers and orders. The conditions are in
   `src/server/ops/own-records.ts`:
   - the lists of holds, transfers, orders and conversions, and their
     counts on the home, leave them out (`notOwnedBy`), and so do the
@@ -337,16 +347,17 @@ links to, or with the `stuck` a run of background work reports for the
 records the person may see. Every count is read in one snapshot
 (`readSnapshot`), so the counts agree with each other:
 
-| Card              | Counted by                                                                      | Needs                |
-| ----------------- | ------------------------------------------------------------------------------- | -------------------- |
-| Identity reviews  | `countReviewQueue`, as the queue lists them                                     | `ops:kyc:read`       |
-| Business reviews  | `countBusinessReviews`, as the queue lists them                                 | `ops:kyb:read`       |
-| Holds             | `countOpenHolds`, as the holds list shows them                                  | `ops:holds:read`     |
-| Parked transfers  | Transfers in `parked`, as the list shows them, and `stuckTransfer` for the rest | `ops:transfers:read` |
-| Dead events       | Outbox events with the status `dead`, as the outbox list shows them             | `ops:outbox:read`    |
-| Stuck orders      | `countStuckOrders`, the order sweeper's count, as the Stuck list shows them     | `ops:orders:read`    |
-| Stuck conversions | `countStuckConversions`, the conversion sweeper's count, as the list shows them | `ops:orders:read`    |
-| Emergency stop    | The `outbox_paused` switch, and when it last changed                            | The console          |
+| Card                      | Counted by                                                                              | Needs                |
+| ------------------------- | --------------------------------------------------------------------------------------- | -------------------- |
+| Identity reviews          | `countReviewQueue`, as the queue lists them                                             | `ops:kyc:read`       |
+| Business reviews          | `countBusinessReviews`, as the queue lists them                                         | `ops:kyb:read`       |
+| Holds                     | `countOpenHolds`, as the holds list shows them                                          | `ops:holds:read`     |
+| Parked transfers          | Transfers in `parked`, as the list shows them, and `stuckTransfer` for the rest         | `ops:transfers:read` |
+| Differences with the bank | `countOpenBreaks`, as the breaks list shows them, and whether the import needs a person | `ops:recon:read`     |
+| Dead events               | Outbox events with the status `dead`, as the outbox list shows them                     | `ops:outbox:read`    |
+| Stuck orders              | `countStuckOrders`, the order sweeper's count, as the Stuck list shows them             | `ops:orders:read`    |
+| Stuck conversions         | `countStuckConversions`, the conversion sweeper's count, as the list shows them         | `ops:orders:read`    |
+| Emergency stop            | The `outbox_paused` switch, and when it last changed                                    | The console          |
 
 - Every count leaves out what is about the person asking, as their
   lists do, oldest age included, so a member of staff who is also a
@@ -562,6 +573,42 @@ goes to the provider. When the park says the provider may have taken the
 payout, the page says to ask the provider first. Each warning is said
 again in the confirm of the way out it is about. The runbook has the
 steps: [A parked transfer](runbooks/stuck-background-work.md#a-parked-transfer).
+
+## Reconciliation
+
+`/ops/reconciliation` compares the ledger with the statements of the
+bank, read with `ops:recon:read`. It has two tabs:
+
+- **Days**, the default, newest first: the bank's closing balance, the
+  ledger at the same moment and the difference. Above them, how far the
+  statements have come, and a warning when the import has stopped or no
+  statement has come for 36 hours.
+- **Breaks**, the open ones first, the longest wait on top.
+
+A day opens its proof, its breaks, what still waits for its other side,
+and the lines of the statement. Days and times are in UTC, as the bank's
+days are. A break opens with what it is and what to do next, then both
+sides, with links to the transfer or the order, the journal and the
+statement.
+
+An admin ends an open break with one of the reasons that fit it
+(`RESOLVE_REASONS`), behind a fresh code for `ops:recon:resolve`. The
+code lasts 600 seconds and covers many, since breaks come in groups and
+no reason moves money or posts a journal. The request waits for the
+import to let go, checks `expectedVersion`, and asks the gate
+(`breakActionGate` in `src/domain/reconciliation/gate.ts`):
+
+| Code                          | Status          | When                                                                |
+| ----------------------------- | --------------- | ------------------------------------------------------------------- |
+| `RECON_BREAK_NOT_OPEN`        | 409             | It has cleared, or somebody ended it                                |
+| `RECON_REASON_NOT_ALLOWED`    | 409             | The reason does not fit this type of break                          |
+| `RECON_RESOLVE_NOT_PERMITTED` | 403 `FORBIDDEN` | The role cannot end breaks                                          |
+| `RECON_OWN_CUSTOMER`          | 404 first       | The break is about the person's own account                         |
+| `RECON_NO_OFFSET_LINE`        | 409             | No unused line cancels it, or the one named is not offered any more |
+| `DEMO_OTHER_TOUR`             | 403             | In demo mode, another visitor's tour made its transfer or order     |
+
+What each type of break means, and how the comparison works, is in
+[reconciliation.md](reconciliation.md).
 
 ## Orders
 

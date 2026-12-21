@@ -33,6 +33,7 @@ Why it is built this way is in
 | `issuer`     | Minting and burning the stablecoin         | `ISSUER_PROVIDER`      |
 | `broker`     | Placing orders for shares                  | `BROKER_PROVIDER`      |
 | `marketData` | Prices for the instruments                 | `MARKET_DATA_PROVIDER` |
+| `statements` | Statements of the platform's bank account  | `STATEMENTS_PROVIDER`  |
 
 Each setting names the adapter to use and defaults to `mock`. The
 environment check reads the allowed names from `PROVIDER_ADAPTERS` in

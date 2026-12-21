@@ -42,7 +42,8 @@ demo people only. With demo mode on:
 - Every provider setting is `mock`, the default: `KYC_PROVIDER`,
   `KYB_PROVIDER`,
   `SCREENING_PROVIDER`, `RAILS_PROVIDER`, `CUSTODY_PROVIDER`,
-  `ISSUER_PROVIDER`, `BROKER_PROVIDER` and `MARKET_DATA_PROVIDER`.
+  `ISSUER_PROVIDER`, `BROKER_PROVIDER`, `MARKET_DATA_PROVIDER` and
+  `STATEMENTS_PROVIDER`.
 - `AUTH_PROVIDER` is `better-auth`, the default.
 - `AUTH_SIGN_UP_ENABLED` is `false`, the default.
 - `DATABASE_URL` is set, to the demo's own database. Demo mode never
@@ -458,20 +459,30 @@ what to do when a reset fails in
 
 ### What waits in the ops console
 
-| Queue                 | Waiting | What it is                                                                                                                    |
-| --------------------- | ------- | ----------------------------------------------------------------------------------------------------------------------------- |
-| Identity reviews      | 1       | Noor Haddad's application, which the check sent to a reviewer                                                                 |
-| Business reviews      | 1       | Mila Brandt's application for Example Freight, whose details differ from the register                                         |
-| Holds                 | 1       | Tomas Varga's withdrawal of $640.66, which screening holds                                                                    |
-| Parked transfers      | 3       | Jordan's $90.17 withdrawal; Priya Nair's deposit of $600.14, sent back after she spent it; Kofi Mensah's send of 120.17 ACUSD |
-| Other stuck transfers | 1       | Ines Moreau's withdrawal of $320.00, held back by its dead event                                                              |
-| Dead outbox events    | 1       | That withdrawal's `transfer.created`, which died while screening was down. Requeue it and the withdrawal goes on              |
-| Stuck orders          | 1       | Elena Ruiz's limit buy of 5 NOVA, placed more than two days before and no longer asked about                                  |
-| Stuck conversions     | 1       | Elena Ruiz's conversion of $250.00, submitted more than a day before and no longer asked about                                |
-| Emergency stop        | Off     |                                                                                                                               |
+| Queue                     | Waiting | What it is                                                                                                                    |
+| ------------------------- | ------- | ----------------------------------------------------------------------------------------------------------------------------- |
+| Identity reviews          | 1       | Noor Haddad's application, which the check sent to a reviewer                                                                 |
+| Business reviews          | 1       | Mila Brandt's application for Example Freight, whose details differ from the register                                         |
+| Holds                     | 1       | Tomas Varga's withdrawal of $640.66, which screening holds                                                                    |
+| Parked transfers          | 3       | Jordan's $90.17 withdrawal; Priya Nair's deposit of $600.14, sent back after she spent it; Kofi Mensah's send of 120.17 ACUSD |
+| Other stuck transfers     | 1       | Ines Moreau's withdrawal of $320.00, held back by its dead event                                                              |
+| Dead outbox events        | 1       | That withdrawal's `transfer.created`, which died while screening was down. Requeue it and the withdrawal goes on              |
+| Stuck orders              | 1       | Elena Ruiz's limit buy of 5 NOVA, placed more than two days before and no longer asked about                                  |
+| Stuck conversions         | 1       | Elena Ruiz's conversion of $250.00, submitted more than a day before and no longer asked about                                |
+| Differences with the bank | 2       | $1.00 the bank kept from Elena Ruiz's deposit of $310.18, and a credit of $75.00 no record fits                               |
+| Emergency stop            | Off     |                                                                                                                               |
 
 The console's home shows these counts, and each list shows the same
 records.
+
+Under Reconciliation the first day agrees with the bank to the cent, the
+next one has the two breaks, and the days since have nothing new. What a
+visitor moves is on a statement only after midnight UTC, and until then
+the page counts it as not covered yet. Between 00:10 UTC and the reset,
+the statement of the evening is in as well. Priya Nair's returned
+deposit is then a third break, and a true one: the bank took the $600.14
+back and the ledger could not. A break of the world can be ended once
+until the reset, as its other records.
 
 Under Integrations (`/ops/integrations`) there is no API key and one
 webhook endpoint, which Morgan Diaz added a few minutes before the
@@ -498,7 +509,9 @@ the pool has handed to someone else.
 Most of the world happens in the few minutes before the reset. The
 stuck order and the stuck conversion are placed two days and one day
 before, so that by the reset they are past the age at which background
-work asks about them. Two states would take hours of retries, and are
+work asks about them. A day before those, two deposits make the day that
+agrees with the bank: 25 hours apart, so the two are on different days
+whatever hour the world is built at. Two states would take hours of retries, and are
 set the way the integration tests set them: the outbox's retries of the
 two payouts whose provider is down for every try run out (their last
 attempt then parks them for real), and Ines Moreau's event dies.
@@ -508,7 +521,8 @@ the audit log and the outbox events, carry the moment of the reset.
 
 The build checks itself before it commits: the ledger balances, every
 record is in its planned state, the outbox holds nothing unfinished but
-the one dead event, and each queue holds what the table above says. A
+the one dead event, each queue holds what the table above says, and the
+bank and the ledger differ by the two planned breaks and nothing else. A
 world that comes out differently is not kept.
 
 ### The reset
@@ -836,6 +850,7 @@ made it."
 | Approve or reject an identity application      | Riley    |
 | Resolve a parked transfer                      | Morgan   |
 | End an order at the broker                     | Morgan   |
+| End a reconciliation break about such a record | Morgan   |
 | Poll a conversion again                        | Morgan   |
 | Requeue a dead event of such a record          | Morgan   |
 | Rotate or revoke an API key                    | Morgan   |

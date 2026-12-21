@@ -316,6 +316,9 @@ lists, all empty when it is healthy:
 
 It reads every entry, so run it from a scheduled job or an ops page.
 
+Whether the ledger agrees with the bank is another question, which
+[reconciliation](reconciliation.md) answers from the bank's statements.
+
 `createBook()` in `src/domain/ledger/book.ts` is the same model in
 memory. The integration tests post a random run of journals to Postgres
 and to a book, and require the two to agree on every outcome and every

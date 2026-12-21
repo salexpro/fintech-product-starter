@@ -76,6 +76,7 @@ const OPS_PAGES = [
   '/ops/kyb',
   '/ops/holds',
   '/ops/transfers',
+  '/ops/reconciliation',
   '/ops/orders',
   '/ops/conversions',
   '/ops/outbox',

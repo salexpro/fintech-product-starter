@@ -98,6 +98,7 @@ function appEnvFor(
     ISSUER_PROVIDER: 'mock',
     BROKER_PROVIDER: 'mock',
     MARKET_DATA_PROVIDER: 'mock',
+    STATEMENTS_PROVIDER: 'mock',
     MOCK_SETTLE_SECONDS: String(mockSettleSeconds),
     DESTINATION_COOL_OFF_HOURS: '24',
     // One hour with the mock bank

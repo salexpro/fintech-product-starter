@@ -538,6 +538,66 @@ test.describe('the demo', () => {
     ).toBeVisible()
   })
 
+  test('opens the day that agrees with the bank, then accepts a bank fee with a code', async ({
+    browser,
+  }) => {
+    const page = await (await visitor(browser)).newPage()
+    await continueAs(page, 'Morgan')
+    /** The page as it stands has nothing axe finds (see the test above). */
+    const expectNoViolations = async () => {
+      await expect(page.locator('[aria-busy="true"]')).toHaveCount(0)
+      const { violations } = await new AxeBuilder({ page })
+        .withTags(AXE_RULES)
+        .disableRules(['target-size'])
+        .analyze()
+      expect(violations.map(({ id, help }) => `${id}: ${help}`)).toEqual([])
+    }
+
+    await page.goto('/ops/reconciliation')
+    const days = page.getByRole('table', { name: /^Days of the bank account/ })
+    // The newest first, so the day the world starts with is the last
+    const first = days.getByRole('row').last()
+    await expect(first).toContainText('Agrees')
+    await expectNoViolations()
+    await first.getByRole('link').click()
+    await expect(
+      page.getByText('The bank and the ledger agree, to the cent.')
+    ).toBeVisible()
+    await expect(
+      page.getByRole('table', { name: /^Lines of the statement/ })
+    ).toContainText('+$600.00')
+    await expectNoViolations()
+
+    // Elena Ruiz's deposit of $310.18, of which the bank kept $1.00
+    await page.getByRole('link', { name: 'All days' }).click()
+    await page.getByRole('tab', { name: 'Breaks' }).click()
+    await page.getByRole('link', { name: 'Amounts differ' }).click()
+    await expect(
+      page.getByRole('heading', { level: 1, name: /^Amounts differ/ })
+    ).toBeVisible()
+    await expect(page.getByText('+$309.18')).toBeVisible()
+    await expect(page.getByText('+$310.18')).toBeVisible()
+    await expectNoViolations()
+
+    await page.getByRole('button', { name: 'Accept as a bank fee' }).click()
+    await page
+      .getByRole('dialog', { name: 'Accept it as a bank fee?' })
+      .getByRole('button', { name: 'Accept as a bank fee' })
+      .click()
+    const verify = page.getByRole('dialog', { name: 'Verify it is you' })
+    await expect(
+      verify.getByText('to end a reconciliation break')
+    ).toBeVisible()
+    await verify.getByRole('button', { name: 'Use this code' }).click()
+    await verify.getByRole('button', { name: 'Verify', exact: true }).click()
+    await expect(statusOf(page)).toHaveText('Resolved')
+    await expect(
+      page
+        .getByRole('region', { name: 'What to do' })
+        .getByText('Accepted as a bank fee. Nothing was booked.')
+    ).toBeVisible()
+  })
+
   test('signs a visitor out on a reset, and /demo says the demo started fresh', async ({
     browser,
     request,

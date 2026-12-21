@@ -18,6 +18,7 @@ declare namespace NodeJS {
     ISSUER_PROVIDER?: string
     BROKER_PROVIDER?: string
     MARKET_DATA_PROVIDER?: string
+    STATEMENTS_PROVIDER?: string
     MOCK_SETTLE_SECONDS?: string
     BANK_RETURN_WINDOW_HOURS?: string
     DEMO_MODE?: 'on' | 'off'

@@ -27,8 +27,9 @@ Every vendor sits behind a port, and every port has a mock adapter that
 is the default. The mock is a small, honest imitation of a vendor, not
 a stub.
 
-- **A port per kind of service.** There are seven kinds: `kyc`,
-  `screening`, `rails`, `custody`, `issuer`, `broker` and `marketData`.
+- **A port per kind of service.** There are eight kinds: `kyc`,
+  `screening`, `rails`, `custody`, `issuer`, `broker`, `marketData` and
+  `statements`.
   A port is an interface the app owns, in the app's words. Nothing
   outside an adapter knows a vendor exists.
   [docs/providers](../providers/README.md)
