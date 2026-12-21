@@ -25,7 +25,7 @@ export interface WorkingPart {
 export const WORKS_TODAY: readonly WorkingPart[] = [
   {
     name: 'Product',
-    what: 'Onboarding with identity checks, deposits and withdrawals, conversion to a test stablecoin and share orders. Each move has a pending state the customer can see, and screening can hold a withdrawal until a reviewer decides.',
+    what: 'Onboarding with identity checks, deposits and withdrawals, conversion to a test stablecoin and share orders. Each move has a pending state the customer can see. The bank and the other vendors are simulated, each behind a port with a mock adapter.',
     link: {
       label: 'The flows',
       href: `${siteConfig.repoUrl}/tree/main/docs/flows`,
@@ -37,37 +37,14 @@ export const WORKS_TODAY: readonly WorkingPart[] = [
     link: { label: 'The console', path: 'docs/ops.md' },
   },
   {
-    name: 'Auth and API',
-    what: 'Sign-in behind an adapter, on Better Auth, with adapters for Auth0 and Clerk started. Step-up grants live on the server and are spent with the write they unlock. A test calls every route as every role. Each route has one contract, and the OpenAPI document and the typed client are generated from it.',
-    link: { label: 'The API', path: 'docs/api.md' },
-  },
-  {
-    name: 'Integrations',
-    what: 'API keys with scopes, shown once and stored as a hash. A read-only partner API for transfers and events. Signed webhooks when a transfer ends, retried on a schedule and sent only to public addresses, with their tries on record.',
-    link: { label: 'The guide', path: 'docs/integrations.md' },
-  },
-  {
     name: 'Money core',
     what: 'Whole minor units and no floats. A double-entry ledger, idempotent writes, a transactional outbox with retries and an emergency stop, and an audit log that rejects edits and deletes.',
     link: { label: 'The ledger', path: 'docs/ledger.md' },
   },
   {
-    name: 'Vendors',
-    what: 'The bank, the identity check, screening, custody, the issuer, the broker and market data each sit behind a port the app owns, with a mock adapter to build against.',
-    link: { label: 'Providers', path: 'docs/providers/README.md' },
-  },
-  {
-    name: 'Foundation',
-    what: 'Next.js 16, React 19 and TypeScript 6. Design tokens and a UI kit with a Storybook story for every state. Security headers, environment checks at boot, and package versions that wait 7 days before they install.',
-    link: { label: 'Component library', href: siteConfig.storybookUrl },
-  },
-  {
-    name: 'Tests and CI',
-    what: 'Unit tests, integration tests against a real Postgres, end-to-end journeys with accessibility checks, a leak scan and a production build on every change.',
-    link: {
-      label: 'The checks',
-      href: `${siteConfig.repoUrl}#the-checks-every-change-passes`,
-    },
+    name: 'API and integrations',
+    what: 'Each route has one contract, and the OpenAPI document and the typed client are generated from it. API keys with scopes, a read-only partner API for transfers and events, and signed webhooks when a transfer ends.',
+    link: { label: 'The guide', path: 'docs/integrations.md' },
   },
 ]
 
@@ -80,8 +57,8 @@ export interface Gap {
 }
 
 /**
- * What is not built, as the README lists it under "Not built yet": the
- * same gaps, each in a line. A test keeps the two lists the same.
+ * The gaps to close before a launch with real money. The README lists
+ * every gap under "Not built yet", and a test keeps these among them.
  */
 export const NOT_BUILT: readonly Gap[] = [
   {
@@ -94,21 +71,6 @@ export const NOT_BUILT: readonly Gap[] = [
     detail:
       'A send of ACUSD carries no data about who sends it or who receives it.',
     readme: 'The Travel Rule',
-  },
-  {
-    gap: 'Inbound webhooks',
-    detail: 'Providers are polled for status, not called back.',
-    readme: 'Inbound webhooks',
-  },
-  {
-    gap: 'More for other systems',
-    detail:
-      'Webhooks and partner routes for anything but transfers, and a partner API that writes.',
-    readme: 'Webhooks and partner routes for anything but transfers',
-  },
-  {
-    gap: 'Passkeys, backup codes, password reset and email verification',
-    readme: 'Passkeys, backup codes, password reset and email verification',
   },
   {
     gap: 'Reconciliation with outside records',
@@ -126,44 +88,6 @@ export const NOT_BUILT: readonly Gap[] = [
     detail: 'Such as bank account numbers.',
     readme: 'Encryption of customer fields',
   },
-  {
-    gap: 'Pruning of finished outbox rows',
-    readme: 'Pruning of finished outbox rows',
-  },
-  {
-    gap: 'A TigerBeetle ledger store',
-    detail:
-      'For a product that outgrows the Postgres ledger: many transfers, most of them through the same few accounts.',
-    readme: 'A TigerBeetle ledger store',
-  },
-  {
-    gap: 'An enforced content security policy',
-    detail: 'It reports and does not block.',
-    readme: 'An enforced content security policy',
-  },
-  {
-    gap: "A second person's approval",
-    detail: 'Before an ops action that moves money.',
-    readme: "A second person's approval",
-  },
-  {
-    gap: "A customer's page in the console",
-    detail:
-      "And search by a person's name or email. Staff find a record by its id or its reference.",
-    readme: "A customer's page in the ops console",
-  },
-  {
-    gap: 'Notes and attachments on a case',
-    detail:
-      'And a written reason for releasing a hold or approving an application.',
-    readme: 'Notes and attachments on a case',
-  },
-  {
-    gap: 'Assigning, escalating and freezing',
-    detail:
-      'Giving a case to a person, escalating it, and freezing an account or its funds.',
-    readme: 'Assigning a case to a person',
-  },
 ]
 
 /** The README's own sections, for the links under the two lists. */
@@ -179,7 +103,7 @@ export function WhatWorksToday() {
           What works today
         </Typography>
         <Typography tone="muted">
-          One row an area.{' '}
+          The main parts.{' '}
           <a
             href={README_PATTERNS}
             target="_blank"
@@ -217,7 +141,7 @@ export function WhatWorksToday() {
   )
 }
 
-/** What is not built: every gap the README lists, a line each. */
+/** What is not built: the gaps that matter most, and the way to all of them. */
 export function NotBuiltYet() {
   return (
     <div id="next" className="flex scroll-mt-20 flex-col gap-5">
@@ -226,19 +150,19 @@ export function NotBuiltYet() {
           Not built yet
         </Typography>
         <Typography tone="muted">
-          Every gap, as{' '}
+          The gaps to look at first.{' '}
           <a
             href={README_GAPS}
             target="_blank"
             rel="noreferrer"
             className="rounded-sm text-brand-fg underline underline-offset-4 outline-none hover:no-underline focus-visible:ring-2 focus-visible:ring-ring"
           >
-            the README lists them
+            The README lists every one
           </a>
           .
         </Typography>
       </div>
-      <ul className="grid gap-x-10 border-b border-border sm:grid-cols-2">
+      <ul className="border-b border-border">
         {NOT_BUILT.map((item) => (
           <li
             key={item.gap}

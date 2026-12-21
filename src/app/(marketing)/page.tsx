@@ -2,11 +2,7 @@ import Link from 'next/link'
 import { ArrowRight, ArrowUpRight } from 'lucide-react'
 
 import { Button, Typography } from '@acme/ui'
-import {
-  AUTHOR_ANCHOR,
-  AuthorCard,
-  AuthorStrip,
-} from '~components/marketing/AuthorCard'
+import { AUTHOR_ANCHOR, AuthorCard } from '~components/marketing/AuthorCard'
 import { HeroFilm } from '~components/marketing/HeroFilm'
 import { ForEngineers, WhatItHandles } from '~components/marketing/HowItIsBuilt'
 import { DEMO_PATH } from '~lib/auth/paths'
@@ -19,12 +15,13 @@ export const metadata = getMeta({ path: '/' })
 /**
  * The landing page, in the order a visitor needs it: what this is and
  * the product at work, what it handles in plain words, who built it
- * and what they offer, then the part for engineers, and the offer once
- * more at the end.
+ * and what they offer, then the part for engineers.
  *
- * The public demo names its author: under the first buttons, in a card
- * after the plain part, and at the end. Outside demo mode the page is
- * the starter's alone, and its first button leads to the repository.
+ * The public demo names its author: in a line under the first buttons,
+ * in a card after the plain part, and in the footer. The first screen
+ * and the bar over the page make no offer: that is the card's part.
+ * Outside demo mode the page is the starter's alone, and its first
+ * button leads to the repository.
  */
 export default function HomePage() {
   // Prerendered, so the setting is read when the page is built
@@ -35,13 +32,12 @@ export default function HomePage() {
       <section className="mx-auto grid max-w-6xl items-center gap-12 px-4 py-16 sm:px-6 sm:py-24 lg:grid-cols-[1.2fr_1fr]">
         <div className="flex flex-col items-start gap-6">
           <Typography variant="display" className="max-w-2xl text-balance">
-            A Next.js starter for fintech products
+            A head start for fintech products
           </Typography>
           <Typography variant="body-lg" tone="muted" className="max-w-xl">
-            A working money app to build your product on. Customers sign up and
-            prove who they are, move money in and out, trade and convert, and
-            your team reviews whatever needs a person. The parts that usually go
-            wrong are already handled.
+            A working money app to build on: sign-up and identity checks,
+            deposits, withdrawals, trading, and a console for your team. Built
+            with Next.js and Postgres.
           </Typography>
           {demo ? (
             <>
@@ -53,13 +49,19 @@ export default function HomePage() {
                   </Link>
                 </Button>
                 <Button asChild size="lg" variant="outline">
-                  <a href={`#${AUTHOR_ANCHOR}`}>Work with {author.name}</a>
+                  <a href={siteConfig.repoUrl} target="_blank" rel="noreferrer">
+                    View on GitHub
+                    <ArrowUpRight aria-hidden />
+                  </a>
                 </Button>
               </div>
               <Typography variant="body-sm" tone="muted" className="max-w-xl">
-                <span className="font-semibold text-fg">
+                <a
+                  href={`#${AUTHOR_ANCHOR}`}
+                  className="rounded-sm font-semibold text-fg underline underline-offset-4 outline-none hover:no-underline focus-visible:ring-2 focus-visible:ring-ring"
+                >
                   Built by {author.name}
-                </span>
+                </a>
                 , {author.byline}
               </Typography>
             </>
@@ -94,13 +96,6 @@ export default function HomePage() {
       {demo && <AuthorCard />}
 
       <ForEngineers />
-
-      {demo && (
-        <AuthorStrip
-          moreHref={`#${AUTHOR_ANCHOR}`}
-          className="mx-auto max-w-6xl px-4 pb-24 sm:px-6"
-        />
-      )}
     </>
   )
 }

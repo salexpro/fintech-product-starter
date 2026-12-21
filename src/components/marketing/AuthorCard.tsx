@@ -1,6 +1,6 @@
 import { ArrowUpRight, Check } from 'lucide-react'
 
-import { Badge, Button, Typography } from '@acme/ui'
+import { Button, Typography } from '@acme/ui'
 import { siteConfig } from '~lib/site'
 
 /** Where the landing page's own links to the offer lead. */
@@ -26,25 +26,32 @@ export function AuthorCard() {
       className="mx-auto max-w-6xl scroll-mt-20 px-4 py-8 sm:px-6"
     >
       <div className="relative grid gap-10 overflow-hidden rounded-card border border-brand/50 bg-surface p-6 shadow-card sm:p-10 lg:grid-cols-[1.15fr_1fr]">
+        {/* Fainter below lg, where text and links lie over it */}
         <div
           aria-hidden
-          className="pointer-events-none absolute -top-32 -right-24 size-96 rounded-full bg-brand/25 blur-3xl"
+          className="pointer-events-none absolute -top-32 -right-24 size-96 rounded-full bg-brand/10 blur-3xl lg:bg-brand/25"
         />
         <div className="relative flex flex-col items-start gap-5">
-          <Badge tone="brand">Built by {author.name}</Badge>
           <Typography id="author-title" variant="h1" as="h2">
-            {author.pitch}
+            Built by {author.name}
           </Typography>
-          {author.about.map((paragraph) => (
-            <Typography
-              key={paragraph}
-              variant="body-lg"
-              tone="muted"
-              className="max-w-xl"
+          <Typography variant="body-lg" tone="muted" className="max-w-xl">
+            {author.about[0]}
+          </Typography>
+          <Typography variant="body-lg" className="max-w-xl">
+            {author.proof.text}{' '}
+            <a
+              href={author.proof.url}
+              target="_blank"
+              rel="noreferrer"
+              className={`${textLink} whitespace-nowrap`}
             >
-              {paragraph}
-            </Typography>
-          ))}
+              {author.proof.link}
+            </a>
+          </Typography>
+          <Typography variant="body-lg" tone="muted" className="max-w-xl">
+            {author.about[1]}
+          </Typography>
           <div className="flex flex-wrap gap-3">
             <Button asChild size="lg">
               <a href={author.callUrl} target="_blank" rel="noreferrer">
@@ -104,28 +111,22 @@ export function AuthorCard() {
 }
 
 /**
- * The offer once more, in one row: at the end of the landing page,
- * where a reader who went through the detail would otherwise find no
- * way to reach the author, and on the demo page, where a visitor comes
- * back between people. Demo mode only, as the card above.
+ * The author in one row, at the end of the demo page, where a visitor
+ * comes back between people. Demo mode only, as the card above.
  */
 export function AuthorStrip({
   moreHref,
-  className,
 }: {
   /** Where "How I can help" leads: the card on the landing page. */
   moreHref: string
-  className?: string
 }) {
   const { author } = siteConfig
   return (
-    <section aria-label={`Work with ${author.name}`} className={className}>
+    <section aria-label={`Built by ${author.name}`}>
       <div className="flex flex-col gap-5 rounded-card border border-border bg-surface p-6 sm:p-8 lg:flex-row lg:items-center lg:justify-between">
         <div className="flex max-w-2xl flex-col gap-1.5">
-          <p className="text-h4 text-fg">{author.pitch}</p>
-          <p className="text-body-sm text-fg-muted">
-            Built by {author.name}, {author.byline}
-          </p>
+          <p className="text-h4 text-fg">Built by {author.name}</p>
+          <p className="text-body-sm text-fg-muted">{author.about[0]}</p>
         </div>
         <div className="flex shrink-0 flex-wrap gap-3">
           <Button asChild>

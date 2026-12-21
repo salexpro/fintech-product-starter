@@ -19,13 +19,18 @@ export const siteConfig = {
     /** Follows "Built by Alex," under the landing page's first buttons. */
     byline:
       'a product engineer in Lisbon. 15 years of taking products from idea to production, lately in fintech.',
-    pitch: 'Want this built into your product?',
     about: [
-      'I am a product engineer based in Lisbon, working with teams around the globe. For 15 years I have taken products from idea to production, lately in fintech.',
+      'I am a product engineer in Lisbon with 15 years of taking products from idea to production, lately in fintech.',
       'This starter is how I begin a fintech product. I can build yours on it, bring these patterns into a product you already run, lead a small team, or review your architecture and code.',
     ],
+    /** Work of theirs that anyone can look up, with the page that shows it. */
+    proof: {
+      text: "In 2022 I built the front end of Ukraine's official crypto donation site in six days. The fund behind it has spent $64M on aid.",
+      link: 'See the site',
+      url: 'https://aid-for-ukraine.io',
+    },
     helps: [
-      'Launching an MVP that will not need a rewrite',
+      'Launching an MVP you can keep building on',
       'Bringing a slow or fragile platform back under control',
       'Owning onboarding, payments and security, with the compliance flows: identity checks and transaction screening',
     ],

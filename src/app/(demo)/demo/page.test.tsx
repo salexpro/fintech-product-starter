@@ -191,9 +191,9 @@ describe('the demo page', () => {
     await renderPage()
     const { author } = siteConfig
     const strip = screen.getByRole('region', {
-      name: `Work with ${author.name}`,
+      name: `Built by ${author.name}`,
     })
-    expect(within(strip).getByText(author.pitch)).toBeVisible()
+    expect(within(strip).getByText(author.about[0])).toBeVisible()
     expect(
       within(strip).getByRole('link', { name: 'Book a call' })
     ).toHaveAttribute('href', author.callUrl)

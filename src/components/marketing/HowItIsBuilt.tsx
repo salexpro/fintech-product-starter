@@ -97,8 +97,7 @@ export const DATABASE_RULES: readonly DatabaseRule[] = [
 /**
  * What goes wrong with money and what happens here in each case, in
  * words for someone who runs the product and does not read code. Each
- * row links to where an engineer reads on. It also says that the look
- * is a placeholder, so a reader weighs what is underneath.
+ * row links to where an engineer reads on.
  */
 export function WhatItHandles() {
   return (
@@ -113,8 +112,7 @@ export function WhatItHandles() {
         </Typography>
         <Typography tone="muted">
           A money product goes wrong in a few known ways. Here is what happens
-          in each, from the first day. The screens are a plain base, made to be
-          restyled with your brand: what matters is underneath.
+          in each, from the first day.
         </Typography>
       </div>
 

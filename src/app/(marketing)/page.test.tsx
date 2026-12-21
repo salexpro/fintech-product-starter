@@ -23,7 +23,7 @@ describe('the landing page', () => {
     expect(
       screen.getByRole('heading', {
         level: 1,
-        name: 'A Next.js starter for fintech products',
+        name: 'A head start for fintech products',
       })
     ).toBeVisible()
     expect(screen.queryByText(/^Version \d/)).toBeNull()
@@ -38,17 +38,19 @@ describe('the landing page', () => {
     }
   })
 
-  it('leads on the public demo with a way into the demo, then the way to its author', () => {
+  it('leads on the public demo with a way into the demo, then the repository and its author', () => {
     demo.on = true
     render(<HomePage />)
     const links = within(hero()).getAllByRole('link')
     expect(links.map((link) => link.textContent)).toEqual([
       'Try the demo',
-      `Work with ${author.name}`,
+      'View on GitHub',
+      `Built by ${author.name}`,
     ])
     expect(links[0]).toHaveAttribute('href', '/demo')
-    // The second leads to the card further down this page
-    expect(links[1]).toHaveAttribute('href', '#author')
+    expect(links[1]).toHaveAttribute('href', siteConfig.repoUrl)
+    // The last leads to the card further down this page
+    expect(links[2]).toHaveAttribute('href', '#author')
     expect(document.getElementById('author')).not.toBeNull()
   })
 
@@ -71,7 +73,7 @@ describe('the landing page', () => {
       screen
         .getAllByRole('heading', { level: 2 })
         .map((heading) => heading.textContent)
-    ).toEqual(['What it handles', author.pitch, 'For engineers'])
+    ).toEqual(['What it handles', `Built by ${author.name}`, 'For engineers'])
     // What works and what does not are inside the part for engineers
     const engineers = screen
       .getByRole('heading', { level: 2, name: 'For engineers' })
@@ -91,11 +93,20 @@ describe('the landing page', () => {
     demo.on = true
     render(<HomePage />)
     const card = within(
-      screen.getByRole('heading', { name: author.pitch }).closest('section')!
+      screen
+        .getByRole('heading', { name: `Built by ${author.name}` })
+        .closest('section')!
     )
     for (const paragraph of author.about) {
       expect(card.getByText(paragraph)).toBeVisible()
     }
+    expect(
+      card.getByRole('link', { name: author.proof.link }).parentElement
+    ).toHaveTextContent(author.proof.text)
+    expect(card.getByRole('link', { name: author.proof.link })).toHaveAttribute(
+      'href',
+      author.proof.url
+    )
     for (const line of author.helps) {
       expect(card.getByText(line)).toBeVisible()
     }
@@ -118,31 +129,12 @@ describe('the landing page', () => {
     expect(site).not.toHaveAttribute('target')
   })
 
-  it('ends on the public demo with the offer once more, and the way back to it', () => {
-    demo.on = true
-    render(<HomePage />)
-    const end = screen.getByRole('region', { name: `Work with ${author.name}` })
-    // The last part of the page
-    const sections = [...document.querySelectorAll('section')]
-    expect(sections.at(-1)).toBe(end)
-    expect(within(end).getByText(author.pitch)).toBeVisible()
-    expect(
-      within(end).getByRole('link', { name: 'Book a call' })
-    ).toHaveAttribute('href', author.callUrl)
-    expect(
-      within(end).getByRole('link', { name: 'How I can help' })
-    ).toHaveAttribute('href', '#author')
-  })
-
   it('is the starter alone outside demo mode: no demo, no author, the repository first', () => {
     const { container } = render(<HomePage />)
     expect(screen.queryByRole('link', { name: 'Try the demo' })).toBeNull()
     expect(container.querySelector('a[href="/demo"]')).toBeNull()
     // A clone has an author of its own
     expect(screen.queryByText(/Built by/)).toBeNull()
-    expect(
-      screen.queryByText(new RegExp(`Work with ${author.name}`))
-    ).toBeNull()
     expect(screen.queryByRole('link', { name: 'Book a call' })).toBeNull()
     expect(container.querySelector('#author')).toBeNull()
     const links = within(hero()).getAllByRole('link')

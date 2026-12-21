@@ -46,7 +46,7 @@ describe('what works today, on the landing page', () => {
       if (folder) expect(existsSync(inRoot(folder)), folder).toBe(true)
     }
     // Short enough to read in one look
-    expect(WORKS_TODAY.length).toBeLessThanOrEqual(8)
+    expect(WORKS_TODAY.length).toBeLessThanOrEqual(4)
   })
 
   it('says who the console is for as the permissions have it: the three staff roles', () => {
@@ -59,6 +59,11 @@ describe('what works today, on the landing page', () => {
     expect(row.what).not.toMatch(/four roles/)
   })
 
+  it('says that the bank and the other vendors are simulated', () => {
+    const row = WORKS_TODAY.find(({ name }) => name === 'Product')!
+    expect(row.what).toMatch(/vendors are simulated/)
+  })
+
   it('leads from "The flows" to all of them, not to one', () => {
     const row = WORKS_TODAY.find(({ name }) => name === 'Product')!
     expect(row.link).toEqual({
@@ -69,13 +74,11 @@ describe('what works today, on the landing page', () => {
 
   it('lists what other systems get: keys, a partner API that only reads, and signed webhooks', () => {
     const integrations = WORKS_TODAY.find(
-      ({ name }) => name === 'Integrations'
+      ({ name }) => name === 'API and integrations'
     )!
     expect(integrations.what).toMatch(/API keys with scopes/)
     expect(integrations.what).toMatch(/read-only partner API/)
-    expect(integrations.what).toMatch(/Signed webhooks/)
-    // No more than the code does: tries are on record, not every try
-    expect(integrations.what).not.toMatch(/every try/)
+    expect(integrations.what).toMatch(/signed webhooks/)
     expect(integrations.link.path).toBe('docs/integrations.md')
   })
 
@@ -85,13 +88,6 @@ describe('what works today, on the landing page', () => {
       screen.getByRole('link', { name: 'The README has every pattern' })
     ).toHaveAttribute('href', `${siteConfig.repoUrl}#the-patterns`)
     expect(readme).toContain('\n## The patterns\n')
-    expect(readme).toContain('\n## The checks every change passes\n')
-    expect(
-      WORKS_TODAY.some(
-        ({ link }) =>
-          link.href === `${siteConfig.repoUrl}#the-checks-every-change-passes`
-      )
-    ).toBe(true)
   })
 })
 
@@ -102,17 +98,9 @@ describe('what is not built, on the landing page', () => {
     .slice(1)
     .map((item) => item.replace(/\s+/g, ' ').trim())
 
-  it('lists every gap the README lists, and no other', () => {
-    expect(gaps.length).toBeGreaterThan(5)
-    // Each of the README's gaps is one of the page's, and the other way round
-    for (const gap of gaps) {
-      expect(
-        NOT_BUILT.filter(({ readme: opening }) => gap.startsWith(opening)),
-        gap
-      ).toHaveLength(1)
-    }
-    expect(NOT_BUILT).toHaveLength(gaps.length)
-    // And each of the page's is one of the README's, and only one
+  it('shows five of the gaps the README lists, and none it does not', () => {
+    expect(NOT_BUILT).toHaveLength(5)
+    expect(gaps.length).toBeGreaterThan(NOT_BUILT.length)
     for (const { readme: opening } of NOT_BUILT) {
       expect(
         gaps.filter((gap) => gap.startsWith(opening)),
@@ -127,15 +115,7 @@ describe('what is not built, on the landing page', () => {
       expect(screen.getByText(`${gap}.`)).toBeVisible()
     }
     expect(
-      screen.getByRole('link', { name: 'the README lists them' })
+      screen.getByRole('link', { name: 'The README lists every one' })
     ).toHaveAttribute('href', `${siteConfig.repoUrl}#not-built-yet`)
-  })
-
-  it('does not make the bigger ledger store sound like a must for any money product', () => {
-    const tigerbeetle = NOT_BUILT.find(({ gap }) =>
-      gap.includes('TigerBeetle')
-    )!
-    expect(tigerbeetle.detail).toMatch(/outgrows the Postgres ledger/)
-    expect(tigerbeetle.detail).not.toMatch(/whose business is moving money/)
   })
 })
