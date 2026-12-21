@@ -63,6 +63,7 @@
     "persona:fund": "tsx --conditions=react-server scripts/dev/persona-fund.ts",
     "api:generate": "tsx --conditions=react-server scripts/api/generate.ts",
     "api:check": "tsx --conditions=react-server scripts/api/generate.ts --check",
+    "api:breaking": "node scripts/api/breaking.mjs",
     "check:build": "node scripts/check-build.mjs",
     "check:prose": "node scripts/check-prose.mjs",
     "leak-scan": "node scripts/leak-scan.mjs",

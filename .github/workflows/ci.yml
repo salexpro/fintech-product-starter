@@ -104,6 +104,29 @@ jobs:
       - name: Check that the API files match the contracts
         run: pnpm api:check
 
+  api-breaking:
+    name: API breaking changes
+    # A push to main has no base to compare with, and its pull request was
+    # checked
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      # GitHub checks out the pull request merged into its base branch, so
+      # the first parent of that commit is the base
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 2
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version-file: .nvmrc
+      # The script needs Node, git and Docker, and no package. It reads the
+      # committed document, which the job above holds to the contracts. A
+      # change that breaks clients on purpose is declared in
+      # openapi/breaking-changes.txt.
+      - name: Check that no client of the API breaks
+        run: node scripts/api/breaking.mjs --base HEAD^1
+
   build:
     name: Build
     runs-on: ubuntu-latest

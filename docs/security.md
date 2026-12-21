@@ -238,8 +238,17 @@ known and not closed. To report a problem, see
   installs from the lockfile as it is.
   [`pnpm-workspace.yaml`](../pnpm-workspace.yaml)
 - **A changed GitHub Action.** Every action is pinned by commit, and
-  each workflow's token can only read.
+  each workflow's token can only read. The one exception is the CodeQL
+  job, whose token can also write code scanning results.
   [The workflows](../.github/workflows)
+- **A mistake in the code that a reader misses.** CodeQL reads the
+  TypeScript, the JavaScript and the workflow files on each pull
+  request, on `main` and weekly, with GitHub's `security-extended`
+  queries. They are the default ones plus some of lower severity and
+  precision, so expect a few false alarms. The job passes whatever it
+  finds: the findings are in a check that GitHub adds to the pull
+  request, and they block a merge only where the repository's settings
+  require that check. [The CodeQL workflow](../.github/workflows/codeql.yml)
 - **Something private reaches the public repo.** Before every push, and
   again in CI, the leak scan checks each commit, tag, path, file and ref
   name the push would publish against a denylist kept outside the repo,
@@ -617,4 +626,6 @@ Stated plainly, as they are today:
   adapters refuse every call until they are wired.
 - **Supply chain rules reduce the risk, not remove it.** A version
   older than 7 days can still be malicious, and package signatures and
-  provenance are not checked.
+  provenance are not checked. CodeQL looks for known patterns in this
+  repo's own code. It does not read the packages, and it does not know
+  the product's rules, such as who may release a hold.

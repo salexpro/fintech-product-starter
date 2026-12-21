@@ -1,0 +1,10 @@
+# Changes that break a client of the API on purpose.
+#
+# pnpm api:breaking fails on a breaking change that is not declared here,
+# and prints the line to add. Put the reason after the colon: why it is
+# worth it, and what a client does instead. One line for each change:
+#
+#   <fingerprint> <METHOD> <path> <rule>: <reason>
+#
+# A line counts only in the pull request that adds it. After that it is a
+# record, so leave it, and add new lines at the end. See docs/api.md.

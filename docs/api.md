@@ -367,6 +367,69 @@ Two tests fail until the route is complete, without a change to them:
 
 Then add tests for what the route does, next to those.
 
+## Changing a route
+
+A client that was built against the old document has to keep working.
+On each pull request CI compares `openapi/openapi.json` with the one on
+the base branch, using [oasdiff](https://github.com/oasdiff/oasdiff),
+and fails on a change that breaks a client. To run it here, with Docker
+running:
+
+```bash
+git fetch origin
+pnpm api:breaking                        # against origin/main
+pnpm api:breaking --base upstream/main   # against another ref, in a fork
+```
+
+It compares with the commit where the branch left the base, and reads
+the document in the working tree, so run `pnpm api:generate` first.
+
+| Change                                                         | The check              |
+| -------------------------------------------------------------- | ---------------------- |
+| A route, an optional parameter or a response property is added | Passes                 |
+| A value is added to an enum in a response, such as a new code  | Passes, with a warning |
+| A route or a response property is removed, or a type changes   | Fails                  |
+| A parameter or a request property is added, and it is required | Fails                  |
+
+The first two rows ask something of a client: ignore a property you do
+not know, and have a default for a value you do not know. oasdiff is
+stricter by itself, and
+[`breaking.mjs`](../scripts/api/breaking.mjs) lists where this repo
+differs.
+
+### Breaking a client on purpose
+
+Declare it. The check prints a line for each breaking change. Add the
+line to
+[`openapi/breaking-changes.txt`](../openapi/breaking-changes.txt) with
+your reason after the colon:
+
+```text
+80b38ec23ba5 GET /api/v1/notes api-path-removed-without-deprecation: No client called it. Use /api/v2/notes.
+```
+
+- The reviewer sees the line and the reason next to the change.
+- A line allows one change, named by its fingerprint, and only in the
+  pull request that adds it. Once merged it is a record. The same change
+  made again later needs a new line with a reason of its own.
+- A new line that matches no change fails the check too, so the file
+  does not say something that never happened.
+
+### What it does not see
+
+- **The `x-` fields.** oasdiff reads past `x-permission`, `x-step-up`,
+  `x-idempotent` and `x-rate-limit`. A route that starts to ask for
+  step-up or for another permission breaks its clients and passes. Say
+  so in the pull request. A route that becomes idempotent is seen,
+  because its `Idempotency-Key` header becomes required.
+- **What a field means.** An amount that starts to include the fee has
+  the same type as before.
+
+It can also be wrong the other way. When a schema that is used inside a
+`oneOf` of a request changes, oasdiff may say the variants were removed.
+If the old request is still accepted, declare it with that as the
+reason.
+
 ## Calling the API from the interface
 
 ```ts

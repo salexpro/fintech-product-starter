@@ -1,0 +1,78 @@
+name: CodeQL
+
+# Reads the code for security problems: data from a request that reaches
+# a query, a redirect or a shell, a check that can be got around, a
+# workflow that runs what a stranger wrote.
+#
+# Its own file, apart from the leak and secret scans in security.yml.
+# Those run on every branch and tag with a token that can only read. This
+# one runs on pull requests, on main and weekly, and has to write its
+# results.
+#
+# The jobs here pass when the analysis ran, whatever it found. Findings go
+# to the Security tab, and GitHub adds a check of its own to a pull
+# request, "Code scanning results / CodeQL", which by default fails on a
+# new finding of severity error, high or critical. To block a merge on
+# findings, require that check or set a code scanning rule in a ruleset.
+#
+# A pull request from a fork is scanned too. Its token cannot write, but
+# GitHub takes the results of a pull_request run without that. A private
+# copy of this repo is skipped, because code scanning there needs a paid
+# licence. With one, remove the condition on the job.
+#
+# Code scanning's "default setup" must stay off in the repository
+# settings. GitHub refuses results from a workflow while it is on.
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+  schedule:
+    # Weekly, because new queries find old problems
+    - cron: '41 3 * * 1'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: codeql-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  analyze:
+    name: Analyze (${{ matrix.language }})
+    if: ${{ !github.event.repository.private }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    permissions:
+      contents: read
+      # Uploads the results. The only token in these workflows that can
+      # write anything
+      security-events: write
+    strategy:
+      fail-fast: false
+      matrix:
+        # The app and its scripts, and the workflow files
+        language: [javascript-typescript, actions]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      # Neither language is built, so nothing is installed. No code of the
+      # pull request runs in this job.
+      #
+      # security-extended is the default suite plus queries of lower
+      # severity and precision. Code that moves money is worth the extra
+      # false alarms. security-and-quality would add style and
+      # maintainability, which ESLint and TypeScript cover here.
+      - uses: github/codeql-action/init@819595899d1cfe1cc8699600736abce75d59edb3 # v4.39.6
+        with:
+          languages: ${{ matrix.language }}
+          build-mode: none
+          queries: security-extended
+
+      - uses: github/codeql-action/analyze@819595899d1cfe1cc8699600736abce75d59edb3 # v4.39.6
+        with:
+          category: /language:${{ matrix.language }}

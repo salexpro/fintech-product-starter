@@ -319,13 +319,16 @@ against it.
 | Integration           | `pnpm test:integration`               | A race, a double effect or a broken constraint, against a real Postgres 17                 |
 | Migrations            | `pnpm db:generate`                    | A schema change without its migration                                                      |
 | API drift             | `pnpm api:check`                      | An OpenAPI document, client types or step-up list that no longer match the code            |
+| API breaking changes  | `pnpm api:breaking`                   | A change to the OpenAPI document that breaks a client, unless it is declared               |
 | Build checks          | `pnpm build`, `pnpm check:build`      | A static page without its content, or a demo secret in what the browser loads              |
 | End to end            | `pnpm test:e2e`, `pnpm test:e2e:demo` | A journey that fails in a browser, against the production build, with demo mode off and on |
 | Leak and secret scans | `pnpm leak-scan`, and gitleaks in CI  | A term from a private denylist, an unapproved binary or a secret in the history            |
+| CodeQL                | In CI only                            | Reports security problems it finds in the code and the workflow files                      |
 
 `pnpm check` runs lint, types, API drift and both test suites. CI runs
 every row on each pull request, and the leak scan also runs before
-every push.
+every push. CodeQL also runs weekly. Its findings show in a check that
+GitHub adds to the pull request.
 
 ## Docs
 

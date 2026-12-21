@@ -68,5 +68,6 @@ Everything else is derived from it.
   reviewer sees the API change as the client will see it.
 - The Better Auth endpoints under `/api/auth` are outside all of this.
   The library owns their contract.
-- A check for breaking changes against `main` is not in place yet. The
-  committed document is what it will compare.
+- The committed document is also what the check for breaking changes
+  compares with the base branch
+  ([changing a route](../api.md#changing-a-route)).

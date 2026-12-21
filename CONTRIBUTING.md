@@ -136,11 +136,17 @@ pnpm typecheck
 pnpm test
 pnpm test:integration   # needs Docker
 pnpm api:generate && pnpm api:check
+pnpm api:breaking       # needs Docker and a fresh origin/main
 pnpm db:generate        # must write nothing
 pnpm build && pnpm check:build
 pnpm test:e2e
 pnpm test:e2e:demo      # when the change touches the demo
 ```
+
+CI also runs CodeQL, which has no script here. The breaking-change
+check compares the API with `origin/main`. In a fork, name the ref of
+this repo instead: `pnpm api:breaking --base upstream/main`. To break a
+client on purpose, [declare it](docs/api.md#breaking-a-client-on-purpose).
 
 Add `pnpm build-storybook` when you touch `packages/ui`. `pnpm check`
 runs lint, types, API drift and both test suites in one go. Commit the
