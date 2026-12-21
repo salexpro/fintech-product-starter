@@ -12,6 +12,7 @@ import {
   currentTotp,
   sessionHeaders,
   signIn,
+  TEST_ORIGIN,
   type TestAuth,
 } from '~test/setup/test-auth'
 import { createTestDb, type TestDb } from '~test/setup/test-db'
@@ -65,6 +66,13 @@ describeAuthAdapter('better-auth', () => {
   }
 })
 
+const contextOf = (headers: Headers) => ({
+  headers,
+  now: new Date(),
+  url: `${TEST_ORIGIN}/api/v1/step-up/verify`,
+  scope: 'security:change' as const,
+})
+
 describe('the Better Auth adapter', () => {
   it('does not count an enrolment that was never confirmed', async () => {
     const user = await createTestUser(testAuth, t)
@@ -81,7 +89,7 @@ describe('the Better Auth adapter', () => {
       await testAuth.adapter.stepUp.verify(
         session!,
         { method: 'totp', code: '123456' },
-        { headers: sessionHeaders(cookie), now: new Date() }
+        contextOf(sessionHeaders(cookie))
       )
     ).toEqual({ ok: false, reason: 'not_enrolled' })
 
@@ -101,7 +109,7 @@ describe('the Better Auth adapter', () => {
       await testAuth.adapter.stepUp.verify(
         session!,
         { method: 'provider' },
-        { headers, now: new Date() }
+        contextOf(headers)
       )
     ).toEqual({ ok: false, reason: 'method_not_supported' })
   })

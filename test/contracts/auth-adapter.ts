@@ -6,6 +6,7 @@ import {
   CREDENTIAL_KINDS,
   type AuthAdapter,
   type StepUpProof,
+  type StepUpVerifyContext,
 } from '~server/auth/adapter'
 import type { AuthProvider } from '~server/auth/provider'
 import type { Executor } from '~server/db/client'
@@ -43,6 +44,17 @@ export interface AuthAdapterHarness {
     userId?: string
   }): Promise<SignedInUser>
 }
+
+/** What a step-up route tells the adapter about a request. */
+const contextOf = (
+  { headers }: { headers: Headers },
+  now: Date
+): StepUpVerifyContext => ({
+  headers,
+  now,
+  url: 'http://localhost:3000/api/v1/step-up/verify',
+  scope: 'withdrawal:create',
+})
 
 export function describeAuthAdapter(
   name: string,
@@ -136,7 +148,7 @@ export function describeAuthAdapter(
         const result = await adapter.stepUp.verify(
           session!,
           await user.validProof(now),
-          { headers: user.headers, now }
+          contextOf(user, now)
         )
 
         expect(result.ok).toBe(true)
@@ -158,10 +170,11 @@ export function describeAuthAdapter(
         const user = await signIn({ secondFactor: true })
         const session = await adapter.getSession(user.headers)
         expect(
-          await adapter.stepUp.verify(session!, user.wrongProof, {
-            headers: user.headers,
-            now: new Date(),
-          })
+          await adapter.stepUp.verify(
+            session!,
+            user.wrongProof,
+            contextOf(user, new Date())
+          )
         ).toEqual({ ok: false, reason: 'invalid_proof' })
       })
 
@@ -169,10 +182,11 @@ export function describeAuthAdapter(
         const { adapter, signIn } = await harness()
         const user = await signIn({ secondFactor: false })
         const session = await adapter.getSession(user.headers)
-        const result = await adapter.stepUp.verify(session!, user.wrongProof, {
-          headers: user.headers,
-          now: new Date(),
-        })
+        const result = await adapter.stepUp.verify(
+          session!,
+          user.wrongProof,
+          contextOf(user, new Date())
+        )
         expect(result.ok).toBe(false)
       })
 
@@ -182,7 +196,7 @@ export function describeAuthAdapter(
         const session = await adapter.getSession(user.headers)
         const now = new Date()
         const proof = await user.validProof(now)
-        const context = { headers: user.headers, now }
+        const context = contextOf(user, now)
 
         const first = await adapter.stepUp.verify(session!, proof, context)
         const second = await adapter.stepUp.verify(session!, proof, context)
@@ -199,17 +213,62 @@ export function describeAuthAdapter(
         const before = await adapter.getSession(user.headers)
         const now = new Date()
 
-        await adapter.stepUp.verify(before!, await user.validProof(now), {
-          headers: user.headers,
-          now,
-        })
-        await adapter.stepUp.verify(before!, user.wrongProof, {
-          headers: user.headers,
-          now,
-        })
+        await adapter.stepUp.verify(
+          before!,
+          await user.validProof(now),
+          contextOf(user, now)
+        )
+        await adapter.stepUp.verify(
+          before!,
+          user.wrongProof,
+          contextOf(user, now)
+        )
 
         const after = await adapter.getSession(user.headers)
         expect(after?.id).toBe(before!.id)
+      })
+    })
+
+    describe('passkeys', () => {
+      it('are null, or start with none and refuse a passkey nobody added', async () => {
+        const { adapter, db, signIn } = await harness()
+        if (!adapter.passkeys) return
+        const user = await signIn({ secondFactor: true })
+        const session = await adapter.getSession(user.headers)
+        const now = new Date()
+
+        expect(await adapter.passkeys.list(db, user.userId)).toEqual([])
+        expect(
+          await adapter.passkeys.startStepUp(
+            db,
+            session!,
+            'withdrawal:create',
+            now
+          )
+        ).toBeNull()
+        expect(
+          await adapter.passkeys.remove(db, user.userId, crypto.randomUUID())
+        ).toBeNull()
+        expect(
+          await adapter.stepUp.verify(
+            session!,
+            {
+              method: 'passkey',
+              challengeId: crypto.randomUUID(),
+              response: {
+                id: 'AAAA',
+                rawId: 'AAAA',
+                type: 'public-key',
+                response: {
+                  clientDataJSON: 'AAAA',
+                  authenticatorData: 'AAAA',
+                  signature: 'AAAA',
+                },
+              },
+            },
+            contextOf(user, now)
+          )
+        ).toEqual({ ok: false, reason: 'invalid_proof' })
       })
     })
 
@@ -312,10 +371,14 @@ export function describeUnwiredAuthAdapter(
       },
     }
     const db = {} as Executor
-    const context = { headers: new Headers(), now: new Date() }
+    const context = contextOf({ headers: new Headers() }, new Date())
 
     it('names its provider', () => {
       expect(adapter.provider).toBe(provider)
+    })
+
+    it('says that passkeys are kept on the other side', () => {
+      expect(adapter.passkeys).toBeNull()
     })
 
     it.each<[string, () => unknown]>([

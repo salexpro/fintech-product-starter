@@ -518,6 +518,734 @@
         }
       }
     },
+    "/api/v1/me/passkeys": {
+      "get": {
+        "operationId": "listPasskeys",
+        "summary": "The caller's passkeys",
+        "description": "Oldest first. A name and when it was added, and nothing of the key.",
+        "tags": ["Account"],
+        "security": [
+          {
+            "session": []
+          }
+        ],
+        "x-rate-limit": {
+          "limit": 60,
+          "windowSeconds": 60
+        },
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": "The passkeys.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "passkeys": {
+                      "type": "array",
+                      "items": {
+                        "$ref": "#/components/schemas/Passkey"
+                      }
+                    }
+                  },
+                  "required": ["passkeys"],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "`STEP_UP_NOT_SUPPORTED`: The identity provider keeps passkeys on its own side.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "`UNAUTHENTICATED`: There is no session, or it has ended.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "`RATE_LIMITED`: Too many requests. `Retry-After` says when to try again.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "`INTERNAL_ERROR`: Something went wrong on the server.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "`DATABASE_NOT_CONFIGURED`: This deployment has no database yet.\n\n`SERVICE_UNAVAILABLE`: The database cannot be reached.\n\n`AUTH_NOT_CONFIGURED`: The selected auth provider is not wired.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      },
+      "post": {
+        "operationId": "addPasskey",
+        "summary": "Add the passkey the browser made",
+        "description": "Needs no code of its own: it needs the challenge the code paid for. The challenge is used up by the try, whether it succeeds or not. The passkey gets the name of its provider when that is known, and can be renamed.",
+        "tags": ["Account"],
+        "security": [
+          {
+            "session": []
+          }
+        ],
+        "x-idempotent": true,
+        "x-rate-limit": {
+          "limit": 10,
+          "windowSeconds": 600
+        },
+        "parameters": [
+          {
+            "in": "header",
+            "name": "Idempotency-Key",
+            "schema": {
+              "type": "string",
+              "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[47][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$",
+              "description": "A version 4 or version 7 UUID made by the client for this request. Sending the same request again with the same key returns the first result instead of running the work twice."
+            },
+            "required": true,
+            "description": "A version 4 or version 7 UUID made by the client for this request. Sending the same request again with the same key returns the first result instead of running the work twice."
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "challengeId": {
+                    "type": "string",
+                    "format": "uuid",
+                    "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+                  },
+                  "response": {
+                    "$ref": "#/components/schemas/PasskeyRegistration"
+                  }
+                },
+                "required": ["challengeId", "response"]
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "The passkey, ready to use.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "passkey": {
+                      "$ref": "#/components/schemas/Passkey"
+                    }
+                  },
+                  "required": ["passkey"],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "`INVALID_JSON`: The body is not valid JSON.\n\n`IDEMPOTENCY_KEY_REQUIRED`: The Idempotency-Key header is missing.\n\n`IDEMPOTENCY_KEY_INVALID`: The Idempotency-Key is not a version 4 or 7 UUID.\n\n`STEP_UP_NOT_SUPPORTED`: The identity provider keeps passkeys on its own side.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "`UNAUTHENTICATED`: There is no session, or it has ended.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "`CROSS_SITE_REQUEST`: A browser sent this write from another site.\n\n`DEMO_PERSON_FIXED`: Demo mode only: the change would alter one of the demo people, whom every visitor shares.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "`IDEMPOTENCY_CONFLICT`: The key was used before: for a different request, or for one whose answer is no longer kept. Use a new key.\n\n`IDEMPOTENCY_IN_PROGRESS`: The first request with this key is still running.\n\n`PASSKEY_LIMIT_REACHED`: The caller has 10 passkeys, which is the most one person can have.\n\n`PASSKEY_ALREADY_ADDED`: This passkey was added before.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "413": {
+            "description": "`PAYLOAD_TOO_LARGE`: The body is larger than 64 KiB.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "415": {
+            "description": "`UNSUPPORTED_MEDIA_TYPE`: The body is not application/json.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "`VALIDATION_FAILED`: A field is missing or wrong. `errors` says which.\n\n`PASSKEY_NOT_VERIFIED`: The answer does not hold, or its challenge was used, has expired or belongs to another session.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "`RATE_LIMITED`: Too many requests. `Retry-After` says when to try again.\n\n`DEMO_ADDRESS_RATE_LIMITED`: Demo mode only: this address has used the write budget of its window. `Retry-After` says when to try again.\n\n`DEMO_ADDRESS_DAILY_LIMITED`: Demo mode only: this address has used the write budget of its UTC day. `Retry-After` says when the day ends.\n\n`DEMO_SESSION_RATE_LIMITED`: Demo mode only: this session has used the write budget of its window. `Retry-After` says when to try again.\n\n`DEMO_USER_RATE_LIMITED`: Demo mode only: everyone signed in as this person together has used the write budget of its window. `Retry-After` says when to try again.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "`INTERNAL_ERROR`: Something went wrong on the server.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "`DATABASE_NOT_CONFIGURED`: This deployment has no database yet.\n\n`SERVICE_UNAVAILABLE`: The database cannot be reached.\n\n`AUTH_NOT_CONFIGURED`: The selected auth provider is not wired.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/me/passkeys/options": {
+      "post": {
+        "operationId": "startPasskeyEnrolment",
+        "summary": "Start adding a passkey",
+        "description": "Answers with what the browser needs to make one. The challenge in it is good for five minutes, for this session, and for one passkey. The caller needs a confirmed authenticator app first. Nothing is started while the step-up kill switch is on: a passkey added without a check would outlive the outage.",
+        "tags": ["Account"],
+        "security": [
+          {
+            "session": []
+          }
+        ],
+        "x-step-up": "passkey:add",
+        "x-idempotent": true,
+        "x-rate-limit": {
+          "limit": 10,
+          "windowSeconds": 600
+        },
+        "parameters": [
+          {
+            "in": "header",
+            "name": "Idempotency-Key",
+            "schema": {
+              "type": "string",
+              "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[47][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$",
+              "description": "A version 4 or version 7 UUID made by the client for this request. Sending the same request again with the same key returns the first result instead of running the work twice."
+            },
+            "required": true,
+            "description": "A version 4 or version 7 UUID made by the client for this request. Sending the same request again with the same key returns the first result instead of running the work twice."
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The options for the browser.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "challengeId": {
+                      "type": "string",
+                      "format": "uuid",
+                      "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+                    },
+                    "expiresAt": {
+                      "type": "string",
+                      "format": "date-time",
+                      "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z))$"
+                    },
+                    "options": {
+                      "$ref": "#/components/schemas/PasskeyCreationOptions"
+                    }
+                  },
+                  "required": ["challengeId", "expiresAt", "options"],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "`IDEMPOTENCY_KEY_REQUIRED`: The Idempotency-Key header is missing.\n\n`IDEMPOTENCY_KEY_INVALID`: The Idempotency-Key is not a version 4 or 7 UUID.\n\n`STEP_UP_NOT_SUPPORTED`: The credential cannot show a prompt, so it can never verify.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "`UNAUTHENTICATED`: There is no session, or it has ended.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "`CROSS_SITE_REQUEST`: A browser sent this write from another site.\n\n`STEP_UP_REQUIRED`: There is no usable step-up grant. Verify for `scope`, then send the request again with the same key.\n\n`DEMO_PERSON_FIXED`: Demo mode only: the change would alter one of the demo people, whom every visitor shares.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "`IDEMPOTENCY_CONFLICT`: The key was used before: for a different request, or for one whose answer is no longer kept. Use a new key.\n\n`IDEMPOTENCY_IN_PROGRESS`: The first request with this key is still running.\n\n`STEP_UP_NOT_ENROLLED`: The caller has no authenticator app yet.\n\n`PASSKEY_LIMIT_REACHED`: The caller has 10 passkeys, which is the most one person can have.\n\n`PASSKEY_ENROLMENT_OFF`: The step-up kill switch is on.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "`RATE_LIMITED`: Too many requests. `Retry-After` says when to try again.\n\n`DEMO_ADDRESS_RATE_LIMITED`: Demo mode only: this address has used the write budget of its window. `Retry-After` says when to try again.\n\n`DEMO_ADDRESS_DAILY_LIMITED`: Demo mode only: this address has used the write budget of its UTC day. `Retry-After` says when the day ends.\n\n`DEMO_SESSION_RATE_LIMITED`: Demo mode only: this session has used the write budget of its window. `Retry-After` says when to try again.\n\n`DEMO_USER_RATE_LIMITED`: Demo mode only: everyone signed in as this person together has used the write budget of its window. `Retry-After` says when to try again.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "`INTERNAL_ERROR`: Something went wrong on the server.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "`STEP_UP_UNAVAILABLE`: The grant could not be checked. Nothing was changed.\n\n`DATABASE_NOT_CONFIGURED`: This deployment has no database yet.\n\n`SERVICE_UNAVAILABLE`: The database cannot be reached.\n\n`AUTH_NOT_CONFIGURED`: The selected auth provider is not wired.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/me/passkeys/{passkeyId}": {
+      "patch": {
+        "operationId": "renamePasskey",
+        "summary": "Rename a passkey",
+        "tags": ["Account"],
+        "security": [
+          {
+            "session": []
+          }
+        ],
+        "x-idempotent": true,
+        "x-rate-limit": {
+          "limit": 30,
+          "windowSeconds": 60
+        },
+        "parameters": [
+          {
+            "in": "path",
+            "name": "passkeyId",
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+            },
+            "required": true
+          },
+          {
+            "in": "header",
+            "name": "Idempotency-Key",
+            "schema": {
+              "type": "string",
+              "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[47][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$",
+              "description": "A version 4 or version 7 UUID made by the client for this request. Sending the same request again with the same key returns the first result instead of running the work twice."
+            },
+            "required": true,
+            "description": "A version 4 or version 7 UUID made by the client for this request. Sending the same request again with the same key returns the first result instead of running the work twice."
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "name": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 40
+                  }
+                },
+                "required": ["name"]
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "The passkey, with its new name.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "passkey": {
+                      "$ref": "#/components/schemas/Passkey"
+                    }
+                  },
+                  "required": ["passkey"],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "`INVALID_JSON`: The body is not valid JSON.\n\n`IDEMPOTENCY_KEY_REQUIRED`: The Idempotency-Key header is missing.\n\n`IDEMPOTENCY_KEY_INVALID`: The Idempotency-Key is not a version 4 or 7 UUID.\n\n`STEP_UP_NOT_SUPPORTED`: The identity provider keeps passkeys on its own side.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "`UNAUTHENTICATED`: There is no session, or it has ended.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "`CROSS_SITE_REQUEST`: A browser sent this write from another site.\n\n`DEMO_PERSON_FIXED`: Demo mode only: the change would alter one of the demo people, whom every visitor shares.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "`NOT_FOUND`: The caller has no passkey with this id.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "`IDEMPOTENCY_CONFLICT`: The key was used before: for a different request, or for one whose answer is no longer kept. Use a new key.\n\n`IDEMPOTENCY_IN_PROGRESS`: The first request with this key is still running.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "413": {
+            "description": "`PAYLOAD_TOO_LARGE`: The body is larger than 64 KiB.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "415": {
+            "description": "`UNSUPPORTED_MEDIA_TYPE`: The body is not application/json.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "`VALIDATION_FAILED`: A field is missing or wrong. `errors` says which.\n\n`DEMO_LABEL_NOT_OFFERED`: Demo mode only: a field goes past what the demo allows. `errors` says which.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "`RATE_LIMITED`: Too many requests. `Retry-After` says when to try again.\n\n`DEMO_ADDRESS_RATE_LIMITED`: Demo mode only: this address has used the write budget of its window. `Retry-After` says when to try again.\n\n`DEMO_ADDRESS_DAILY_LIMITED`: Demo mode only: this address has used the write budget of its UTC day. `Retry-After` says when the day ends.\n\n`DEMO_SESSION_RATE_LIMITED`: Demo mode only: this session has used the write budget of its window. `Retry-After` says when to try again.\n\n`DEMO_USER_RATE_LIMITED`: Demo mode only: everyone signed in as this person together has used the write budget of its window. `Retry-After` says when to try again.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "`INTERNAL_ERROR`: Something went wrong on the server.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "`DATABASE_NOT_CONFIGURED`: This deployment has no database yet.\n\n`SERVICE_UNAVAILABLE`: The database cannot be reached.\n\n`AUTH_NOT_CONFIGURED`: The selected auth provider is not wired.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/me/passkeys/{passkeyId}/remove": {
+      "post": {
+        "operationId": "removePasskey",
+        "summary": "Remove a passkey",
+        "description": "It stops working at once, for signing in and for step-up. The device still holds it, and only its owner can delete it there. Sessions it opened stay open: sign them out with revokeOtherSessions.",
+        "tags": ["Account"],
+        "security": [
+          {
+            "session": []
+          }
+        ],
+        "x-step-up": "security:change",
+        "x-idempotent": true,
+        "x-rate-limit": {
+          "limit": 30,
+          "windowSeconds": 60
+        },
+        "parameters": [
+          {
+            "in": "path",
+            "name": "passkeyId",
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+            },
+            "required": true
+          },
+          {
+            "in": "header",
+            "name": "Idempotency-Key",
+            "schema": {
+              "type": "string",
+              "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[47][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$",
+              "description": "A version 4 or version 7 UUID made by the client for this request. Sending the same request again with the same key returns the first result instead of running the work twice."
+            },
+            "required": true,
+            "description": "A version 4 or version 7 UUID made by the client for this request. Sending the same request again with the same key returns the first result instead of running the work twice."
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The passkey that was removed.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "passkey": {
+                      "$ref": "#/components/schemas/Passkey"
+                    }
+                  },
+                  "required": ["passkey"],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "`IDEMPOTENCY_KEY_REQUIRED`: The Idempotency-Key header is missing.\n\n`IDEMPOTENCY_KEY_INVALID`: The Idempotency-Key is not a version 4 or 7 UUID.\n\n`STEP_UP_NOT_SUPPORTED`: The credential cannot show a prompt, so it can never verify.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "`UNAUTHENTICATED`: There is no session, or it has ended.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "`CROSS_SITE_REQUEST`: A browser sent this write from another site.\n\n`STEP_UP_REQUIRED`: There is no usable step-up grant. Verify for `scope`, then send the request again with the same key.\n\n`DEMO_PERSON_FIXED`: Demo mode only: the change would alter one of the demo people, whom every visitor shares.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "`NOT_FOUND`: The caller has no passkey with this id.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "`IDEMPOTENCY_CONFLICT`: The key was used before: for a different request, or for one whose answer is no longer kept. Use a new key.\n\n`IDEMPOTENCY_IN_PROGRESS`: The first request with this key is still running.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "`VALIDATION_FAILED`: A field is missing or wrong. `errors` says which.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "`RATE_LIMITED`: Too many requests. `Retry-After` says when to try again.\n\n`DEMO_ADDRESS_RATE_LIMITED`: Demo mode only: this address has used the write budget of its window. `Retry-After` says when to try again.\n\n`DEMO_ADDRESS_DAILY_LIMITED`: Demo mode only: this address has used the write budget of its UTC day. `Retry-After` says when the day ends.\n\n`DEMO_SESSION_RATE_LIMITED`: Demo mode only: this session has used the write budget of its window. `Retry-After` says when to try again.\n\n`DEMO_USER_RATE_LIMITED`: Demo mode only: everyone signed in as this person together has used the write budget of its window. `Retry-After` says when to try again.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "`INTERNAL_ERROR`: Something went wrong on the server.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "`STEP_UP_UNAVAILABLE`: The grant could not be checked. Nothing was changed.\n\n`DATABASE_NOT_CONFIGURED`: This deployment has no database yet.\n\n`SERVICE_UNAVAILABLE`: The database cannot be reached.\n\n`AUTH_NOT_CONFIGURED`: The selected auth provider is not wired.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/step-up/methods": {
       "get": {
         "operationId": "listStepUpMethods",
@@ -567,6 +1295,169 @@
           },
           "429": {
             "description": "`RATE_LIMITED`: Too many requests. `Retry-After` says when to try again.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "`INTERNAL_ERROR`: Something went wrong on the server.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "`DATABASE_NOT_CONFIGURED`: This deployment has no database yet.\n\n`SERVICE_UNAVAILABLE`: The database cannot be reached.\n\n`AUTH_NOT_CONFIGURED`: The selected auth provider is not wired.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/step-up/passkey/options": {
+      "post": {
+        "operationId": "startPasskeyStepUp",
+        "summary": "Ask for a challenge to verify with a passkey",
+        "description": "The challenge is good for two minutes, for one try, and only for this session and this scope. Give the browser's answer to verifyStepUp.",
+        "tags": ["Step-up"],
+        "security": [
+          {
+            "session": []
+          }
+        ],
+        "x-rate-limit": {
+          "limit": 30,
+          "windowSeconds": 600
+        },
+        "parameters": [],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "scope": {
+                    "$ref": "#/components/schemas/StepUpScope"
+                  }
+                },
+                "required": ["scope"]
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "The options for the browser.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "challengeId": {
+                      "type": "string",
+                      "format": "uuid",
+                      "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+                    },
+                    "expiresAt": {
+                      "type": "string",
+                      "format": "date-time",
+                      "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z))$"
+                    },
+                    "options": {
+                      "$ref": "#/components/schemas/PasskeyRequestOptions"
+                    }
+                  },
+                  "required": ["challengeId", "expiresAt", "options"],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "`INVALID_JSON`: The body is not valid JSON.\n\n`STEP_UP_NOT_SUPPORTED`: This credential cannot verify, or the identity provider keeps passkeys on its own side.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "`UNAUTHENTICATED`: There is no session, or it has ended.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "`CROSS_SITE_REQUEST`: A browser sent this write from another site.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "`STEP_UP_NOT_ENROLLED`: The caller has no passkey.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "413": {
+            "description": "`PAYLOAD_TOO_LARGE`: The body is larger than 64 KiB.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "415": {
+            "description": "`UNSUPPORTED_MEDIA_TYPE`: The body is not application/json.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "`VALIDATION_FAILED`: A field is missing or wrong. `errors` says which.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "`RATE_LIMITED`: Too many requests. `Retry-After` says when to try again.\n\n`DEMO_ADDRESS_RATE_LIMITED`: Demo mode only: this address has used the write budget of its window. `Retry-After` says when to try again.\n\n`DEMO_ADDRESS_DAILY_LIMITED`: Demo mode only: this address has used the write budget of its UTC day. `Retry-After` says when the day ends.\n\n`DEMO_SESSION_RATE_LIMITED`: Demo mode only: this session has used the write budget of its window. `Retry-After` says when to try again.\n\n`DEMO_USER_RATE_LIMITED`: Demo mode only: everyone signed in as this person together has used the write budget of its window. `Retry-After` says when to try again.",
             "content": {
               "application/problem+json": {
                 "schema": {
@@ -651,6 +1542,28 @@
                       }
                     },
                     "required": ["scope", "method"]
+                  },
+                  {
+                    "type": "object",
+                    "properties": {
+                      "scope": {
+                        "$ref": "#/components/schemas/StepUpScope"
+                      },
+                      "method": {
+                        "type": "string",
+                        "const": "passkey"
+                      },
+                      "challengeId": {
+                        "type": "string",
+                        "format": "uuid",
+                        "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$",
+                        "description": "From startPasskeyStepUp, for the same scope."
+                      },
+                      "response": {
+                        "$ref": "#/components/schemas/PasskeyAssertion"
+                      }
+                    },
+                    "required": ["scope", "method", "challengeId", "response"]
                   }
                 ],
                 "type": "object"
@@ -749,7 +1662,7 @@
             }
           },
           "422": {
-            "description": "`VALIDATION_FAILED`: A field is missing or wrong. `errors` says which.\n\n`STEP_UP_FAILED`: The code is wrong, expired or was already used.",
+            "description": "`VALIDATION_FAILED`: A field is missing or wrong. `errors` says which.\n\n`STEP_UP_FAILED`: The code is wrong, expired or was already used, or the passkey did not check out.",
             "content": {
               "application/problem+json": {
                 "schema": {
@@ -7985,6 +8898,7 @@
                 "ledger_journal",
                 "order",
                 "outbox_event",
+                "passkey",
                 "screening_hold",
                 "step_up_grant",
                 "system_switch",
@@ -11216,7 +12130,7 @@
       "post": {
         "operationId": "runCronDaily",
         "summary": "Run the daily clean-up",
-        "description": "Removes expired step-up grants, rate limit counters and idempotency records, then runs background work once, as the tick does. Nothing that is evidence is removed. Safe to call again.",
+        "description": "Removes expired step-up grants, rate limit counters, idempotency records and passkey challenges, then runs background work once, as the tick does. Nothing that is evidence is removed. Safe to call again.",
         "tags": ["Cron"],
         "security": [
           {
@@ -11256,12 +12170,19 @@
                           "minimum": 0,
                           "maximum": 9007199254740991,
                           "description": "Idempotency records whose key is free again."
+                        },
+                        "passkeyChallenges": {
+                          "type": "integer",
+                          "minimum": 0,
+                          "maximum": 9007199254740991,
+                          "description": "Passkey challenges nobody answered in time."
                         }
                       },
                       "required": [
                         "stepUpGrants",
                         "rateLimitBuckets",
-                        "idempotencyRecords"
+                        "idempotencyRecords",
+                        "passkeyChallenges"
                       ],
                       "additionalProperties": false
                     },
@@ -11360,12 +12281,19 @@
                           "minimum": 0,
                           "maximum": 9007199254740991,
                           "description": "Idempotency records whose key is free again."
+                        },
+                        "passkeyChallenges": {
+                          "type": "integer",
+                          "minimum": 0,
+                          "maximum": 9007199254740991,
+                          "description": "Passkey challenges nobody answered in time."
                         }
                       },
                       "required": [
                         "stepUpGrants",
                         "rateLimitBuckets",
-                        "idempotencyRecords"
+                        "idempotencyRecords",
+                        "passkeyChallenges"
                       ],
                       "additionalProperties": false
                     },
@@ -12086,6 +13014,55 @@
   },
   "components": {
     "schemas": {
+      "PasskeyRegistration": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 1364,
+            "pattern": "^[A-Za-z0-9_-]+$"
+          },
+          "rawId": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 1364,
+            "pattern": "^[A-Za-z0-9_-]+$"
+          },
+          "type": {
+            "type": "string",
+            "const": "public-key"
+          },
+          "response": {
+            "type": "object",
+            "properties": {
+              "clientDataJSON": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 8192,
+                "pattern": "^[A-Za-z0-9_-]+$"
+              },
+              "attestationObject": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 32768,
+                "pattern": "^[A-Za-z0-9_-]+$"
+              },
+              "transports": {
+                "description": "Values the server does not know are dropped.",
+                "maxItems": 16,
+                "type": "array",
+                "items": {
+                  "type": "string",
+                  "maxLength": 32
+                }
+              }
+            },
+            "required": ["clientDataJSON", "attestationObject"]
+          }
+        },
+        "required": ["id", "rawId", "type", "response"]
+      },
       "StepUpScope": {
         "type": "string",
         "enum": [
@@ -12100,9 +13077,62 @@
           "ops:transfer:resolve",
           "ops:order:resolve",
           "ops:outbox:requeue",
-          "webhook:manage"
+          "webhook:manage",
+          "passkey:add"
         ],
         "description": "What a step-up verification is for."
+      },
+      "PasskeyAssertion": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 1364,
+            "pattern": "^[A-Za-z0-9_-]+$"
+          },
+          "rawId": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 1364,
+            "pattern": "^[A-Za-z0-9_-]+$"
+          },
+          "type": {
+            "type": "string",
+            "const": "public-key"
+          },
+          "response": {
+            "type": "object",
+            "properties": {
+              "clientDataJSON": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 8192,
+                "pattern": "^[A-Za-z0-9_-]+$"
+              },
+              "authenticatorData": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 8192,
+                "pattern": "^[A-Za-z0-9_-]+$"
+              },
+              "signature": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 4096,
+                "pattern": "^[A-Za-z0-9_-]+$"
+              },
+              "userHandle": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 128,
+                "pattern": "^[A-Za-z0-9_-]+$"
+              }
+            },
+            "required": ["clientDataJSON", "authenticatorData", "signature"]
+          }
+        },
+        "required": ["id", "rawId", "type", "response"]
       },
       "OnboardingDraftInput": {
         "type": "object",
@@ -12394,6 +13424,10 @@
               "STEP_UP_UNAVAILABLE",
               "STEP_UP_FAILED",
               "STEP_UP_NOT_ENROLLED",
+              "PASSKEY_NOT_VERIFIED",
+              "PASSKEY_ALREADY_ADDED",
+              "PASSKEY_LIMIT_REACHED",
+              "PASSKEY_ENROLMENT_OFF",
               "CUSTOMER_REQUIRED",
               "ACCOUNT_CLOSED",
               "ACCOUNT_RESTRICTED",
@@ -12613,10 +13647,228 @@
         ],
         "description": "Why an action is not open to the caller. The same code is the `code` of the 403 a write answers with."
       },
+      "Passkey": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid",
+            "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+          },
+          "name": {
+            "type": "string"
+          },
+          "synced": {
+            "type": "boolean",
+            "description": "Whether it is kept in an account that syncs it between devices."
+          },
+          "createdAt": {
+            "type": "string",
+            "format": "date-time",
+            "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z))$"
+          }
+        },
+        "required": ["id", "name", "synced", "createdAt"],
+        "additionalProperties": false,
+        "description": "One of the caller's passkeys."
+      },
+      "PasskeyCreationOptions": {
+        "type": "object",
+        "properties": {
+          "challenge": {
+            "type": "string"
+          },
+          "rp": {
+            "type": "object",
+            "properties": {
+              "id": {
+                "type": "string"
+              },
+              "name": {
+                "type": "string"
+              }
+            },
+            "required": ["id", "name"],
+            "additionalProperties": false
+          },
+          "user": {
+            "type": "object",
+            "properties": {
+              "id": {
+                "type": "string"
+              },
+              "name": {
+                "type": "string"
+              },
+              "displayName": {
+                "type": "string"
+              }
+            },
+            "required": ["id", "name", "displayName"],
+            "additionalProperties": false
+          },
+          "pubKeyCredParams": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "type": {
+                  "type": "string",
+                  "const": "public-key"
+                },
+                "alg": {
+                  "type": "integer",
+                  "minimum": -9007199254740991,
+                  "maximum": 9007199254740991
+                }
+              },
+              "required": ["type", "alg"],
+              "additionalProperties": false
+            }
+          },
+          "timeout": {
+            "type": "integer",
+            "minimum": -9007199254740991,
+            "maximum": 9007199254740991
+          },
+          "attestation": {
+            "type": "string",
+            "const": "none"
+          },
+          "excludeCredentials": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "id": {
+                  "type": "string"
+                },
+                "type": {
+                  "type": "string",
+                  "const": "public-key"
+                },
+                "transports": {
+                  "type": "array",
+                  "items": {
+                    "type": "string",
+                    "enum": [
+                      "ble",
+                      "cable",
+                      "hybrid",
+                      "internal",
+                      "nfc",
+                      "smart-card",
+                      "usb"
+                    ]
+                  }
+                }
+              },
+              "required": ["id", "type"],
+              "additionalProperties": false
+            }
+          },
+          "authenticatorSelection": {
+            "type": "object",
+            "properties": {
+              "residentKey": {
+                "type": "string",
+                "const": "required"
+              },
+              "requireResidentKey": {
+                "type": "boolean",
+                "const": true
+              },
+              "userVerification": {
+                "type": "string",
+                "const": "required"
+              }
+            },
+            "required": [
+              "residentKey",
+              "requireResidentKey",
+              "userVerification"
+            ],
+            "additionalProperties": false
+          }
+        },
+        "required": [
+          "challenge",
+          "rp",
+          "user",
+          "pubKeyCredParams",
+          "timeout",
+          "attestation",
+          "excludeCredentials",
+          "authenticatorSelection"
+        ],
+        "additionalProperties": false,
+        "description": "What navigator.credentials.create takes, as JSON. Bytes are base64url."
+      },
       "StepUpMethod": {
         "type": "string",
-        "enum": ["totp", "provider"],
+        "enum": ["totp", "provider", "passkey"],
         "description": "How a second factor can be proven."
+      },
+      "PasskeyRequestOptions": {
+        "type": "object",
+        "properties": {
+          "challenge": {
+            "type": "string"
+          },
+          "rpId": {
+            "type": "string"
+          },
+          "timeout": {
+            "type": "integer",
+            "minimum": -9007199254740991,
+            "maximum": 9007199254740991
+          },
+          "userVerification": {
+            "type": "string",
+            "const": "required"
+          },
+          "allowCredentials": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "id": {
+                  "type": "string"
+                },
+                "type": {
+                  "type": "string",
+                  "const": "public-key"
+                },
+                "transports": {
+                  "type": "array",
+                  "items": {
+                    "type": "string",
+                    "enum": [
+                      "ble",
+                      "cable",
+                      "hybrid",
+                      "internal",
+                      "nfc",
+                      "smart-card",
+                      "usb"
+                    ]
+                  }
+                }
+              },
+              "required": ["id", "type"],
+              "additionalProperties": false
+            }
+          }
+        },
+        "required": [
+          "challenge",
+          "rpId",
+          "timeout",
+          "userVerification",
+          "allowCredentials"
+        ],
+        "additionalProperties": false,
+        "description": "What navigator.credentials.get takes, as JSON. Bytes are base64url."
       },
       "Balance": {
         "type": "object",
@@ -14087,6 +15339,7 @@
                     "revoked",
                     "customerId",
                     "keyName",
+                    "passkeyName",
                     "prefix",
                     "scopes",
                     "overlap",
@@ -17174,6 +18427,7 @@
                     "revoked",
                     "customerId",
                     "keyName",
+                    "passkeyName",
                     "prefix",
                     "scopes",
                     "overlap",

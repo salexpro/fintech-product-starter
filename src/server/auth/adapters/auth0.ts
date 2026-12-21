@@ -97,6 +97,8 @@ export function createAuth0Adapter(): AuthAdapter {
       // Wire: stepUpEvidenceFromAuth0(claims of the fresh token)
       verify: async () => notWired('stepUp.verify')(),
     },
+    // Auth0 keeps passkeys itself, and signs in with them on its own screen
+    passkeys: null,
     sessions: {
       // Wire: the Management API. List the user's sessions and delete
       // every one but this.

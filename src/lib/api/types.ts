@@ -11,6 +11,13 @@ export type Me =
 export type StepUpMethods =
   paths['/api/v1/step-up/methods']['get']['responses'][200]['content']['application/json']
 
+/** What the server says of a grant it stored, as POST /api/v1/step-up/verify returns it. */
+export type StepUpGrant =
+  paths['/api/v1/step-up/verify']['post']['responses'][200]['content']['application/json']
+
+/** One of the caller's passkeys. */
+export type ApiPasskey = components['schemas']['Passkey']
+
 /** What the caller may do, as GET /api/v1/me/capabilities returns it. */
 export type CapabilitiesResponse =
   paths['/api/v1/me/capabilities']['get']['responses'][200]['content']['application/json']

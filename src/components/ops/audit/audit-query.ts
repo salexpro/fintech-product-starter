@@ -71,6 +71,9 @@ export const auditEntryQueryOptions = (auditId: string) =>
  * be shown without words of its own.
  */
 const ACTION_WORDS = {
+  'auth.passkey.added': 'Passkey added',
+  'auth.passkey.removed': 'Passkey removed',
+  'auth.passkey.renamed': 'Passkey renamed',
   'auth.sessions.revoked': 'Other sessions signed out',
   'auth.step_up.bypassed': 'Request without step-up',
   'auth.step_up.failed': 'Step-up failed',

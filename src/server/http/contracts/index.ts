@@ -77,7 +77,18 @@ import {
   listOrdersContract,
   placeOrderContract,
 } from './orders'
-import { listStepUpMethodsContract, verifyStepUpContract } from './step-up'
+import {
+  addPasskeyContract,
+  listPasskeysContract,
+  removePasskeyContract,
+  renamePasskeyContract,
+  startPasskeyEnrolmentContract,
+} from './passkeys'
+import {
+  listStepUpMethodsContract,
+  startPasskeyStepUpContract,
+  verifyStepUpContract,
+} from './step-up'
 import {
   getHealthContract,
   getOpenApiContract,
@@ -131,6 +142,7 @@ export * from './ops-system'
 export * from './ops-overview'
 export * from './orders'
 export * from './partner'
+export * from './passkeys'
 export * from './step-up'
 export * from './system'
 export * from './transfers'
@@ -147,7 +159,13 @@ export const contracts: readonly RouteContract[] = [
   getMeContract,
   getCapabilitiesContract,
   revokeOtherSessionsContract,
+  listPasskeysContract,
+  startPasskeyEnrolmentContract,
+  addPasskeyContract,
+  renamePasskeyContract,
+  removePasskeyContract,
   listStepUpMethodsContract,
+  startPasskeyStepUpContract,
   verifyStepUpContract,
   listBalancesContract,
   getOnboardingContract,

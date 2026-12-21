@@ -16,6 +16,7 @@ import {
 } from '~domain/orders/ops-gate'
 import { ORDER_ERROR_CODES } from '~domain/orders/order'
 import { OUTBOX_OPS_ERROR_CODES } from '~domain/outbox/ops-gate'
+import { PASSKEY_ERROR_CODES } from '~domain/passkeys/passkey'
 import { STEP_UP_ERROR_CODES } from '~domain/step-up/policy'
 import {
   TRANSFER_OPS_ERROR_CODES,
@@ -78,6 +79,7 @@ export const PROBLEM_CODES = [
   ...Object.values(API_ERROR_CODES),
   ...Object.values(IDEMPOTENCY_ERROR_CODES),
   ...Object.values(STEP_UP_ERROR_CODES),
+  ...Object.values(PASSKEY_ERROR_CODES),
   // Why a customer may not do something. CUSTOMER_REQUIRED is among them.
   ...INELIGIBLE_REASONS,
   ...Object.values(CUSTOMER_STATUS_ERROR_CODES),

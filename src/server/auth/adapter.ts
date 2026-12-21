@@ -1,6 +1,11 @@
 import 'server-only'
 
-import type { StepUpMethod } from '~domain/step-up/policy'
+import type {
+  PublicKeyCredentialCreationOptionsJSON,
+  PublicKeyCredentialRequestOptionsJSON,
+} from '@simplewebauthn/server'
+
+import type { StepUpMethod, StepUpScope } from '~domain/step-up/policy'
 import type { Executor } from '~server/db/client'
 
 import type { AuthProvider } from './provider'
@@ -52,10 +57,41 @@ export interface StepUpEvidence {
   reference?: string
 }
 
+/** What the browser answers with a passkey it holds. Bytes are base64url. */
+export interface PasskeyAssertion {
+  id: string
+  rawId: string
+  type: 'public-key'
+  response: {
+    clientDataJSON: string
+    authenticatorData: string
+    signature: string
+    userHandle?: string
+  }
+}
+
+/** What the browser answers for a passkey it made. Bytes are base64url. */
+export interface PasskeyRegistration {
+  id: string
+  rawId: string
+  type: 'public-key'
+  response: {
+    clientDataJSON: string
+    attestationObject: string
+    transports?: string[]
+  }
+}
+
 /** What the person hands over to verify. */
 export type StepUpProof =
   /** A code from an authenticator app. */
   | { method: 'totp'; code: string }
+  /** What the browser answered to a challenge of `passkeys.startStepUp`. */
+  | {
+      method: 'passkey'
+      challengeId: string
+      response: PasskeyAssertion
+    }
   /**
    * The provider checked the factor on its own screen, and the session
    * now carries the claims that say so.
@@ -75,7 +111,83 @@ export type StepUpVerification =
 
 export interface StepUpVerifyContext {
   headers: Headers
+  /** The address the request was sent to. */
+  url: string
+  /** What the person is verifying for. A challenge is good for one scope. */
+  scope: StepUpScope
   now: Date
+}
+
+/** A passkey, as the person who owns it sees it. Never the key itself. */
+export interface Passkey {
+  id: string
+  name: string
+  /** Whether it stays on one device or is synced between several. */
+  synced: boolean
+  createdAt: Date
+}
+
+/** A challenge for the browser, stored by the server. Good for one try. */
+export interface PasskeyChallenge<Options> {
+  challengeId: string
+  expiresAt: Date
+  /** What the browser's WebAuthn call takes, as JSON. */
+  options: Options
+}
+
+export type StartEnrolmentResult =
+  | ({
+      ok: true
+    } & PasskeyChallenge<PublicKeyCredentialCreationOptionsJSON>)
+  | { ok: false; reason: 'authenticator_required' | 'limit_reached' }
+
+export type EnrolPasskeyResult =
+  | { ok: true; passkey: Passkey }
+  | { ok: false; reason: 'not_verified' | 'limit_reached' | 'already_added' }
+
+/**
+ * A person's own passkeys. Every method that takes `db` runs on the
+ * caller's transaction, and every one but `list` belongs behind a route
+ * that audits it. The caller decides who may ask: step-up is not checked
+ * here.
+ */
+export interface PasskeyAuth {
+  list(db: Executor, userId: string): Promise<Passkey[]>
+  /** Starts adding one. The person needs an authenticator app first. */
+  startEnrolment(
+    db: Executor,
+    session: AuthSession,
+    now: Date
+  ): Promise<StartEnrolmentResult>
+  /**
+   * Adds the passkey the browser made. The challenge is used up by the
+   * call, whatever the answer and whatever becomes of `db`.
+   */
+  enrol(
+    db: Executor,
+    session: AuthSession,
+    input: { challengeId: string; response: PasskeyRegistration },
+    context: { url: string; now: Date }
+  ): Promise<EnrolPasskeyResult>
+  /** Null when the person has no passkey with this id. */
+  rename(
+    db: Executor,
+    userId: string,
+    id: string,
+    name: string
+  ): Promise<{ before: Passkey; passkey: Passkey } | null>
+  /** Null when the person has no passkey with this id. */
+  remove(db: Executor, userId: string, id: string): Promise<Passkey | null>
+  /**
+   * A challenge for one step-up, for this session and this scope. Null
+   * when the person has no passkey. `stepUp.verify` takes the answer.
+   */
+  startStepUp(
+    db: Executor,
+    session: AuthSession,
+    scope: StepUpScope,
+    now: Date
+  ): Promise<PasskeyChallenge<PublicKeyCredentialRequestOptionsJSON> | null>
 }
 
 export interface AuthAdapter {
@@ -101,6 +213,12 @@ export interface AuthAdapter {
       context: StepUpVerifyContext
     ): Promise<StepUpVerification>
   }
+
+  /**
+   * The passkeys the app keeps. Null with a provider that keeps them on
+   * its own side, and shows its own screen for them.
+   */
+  readonly passkeys: PasskeyAuth | null
 
   sessions: {
     /**

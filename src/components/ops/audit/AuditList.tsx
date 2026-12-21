@@ -59,6 +59,7 @@ export const TARGET_LABELS: Record<AuditEntityType, string> = {
   ledger_journal: 'Journal',
   order: 'Order',
   outbox_event: 'Outbox event',
+  passkey: 'Passkey',
   screening_hold: 'Hold',
   step_up_grant: 'Step-up grant',
   system_switch: 'Switch',

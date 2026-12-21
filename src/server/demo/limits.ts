@@ -9,6 +9,7 @@ import {
   checkDemoDeposit,
   checkDemoDestinationLabel,
   checkDemoOrder,
+  checkDemoPasskeyName,
   checkDemoWebhookUrl,
   checkDemoWithdrawal,
   DEMO_BUDGET_COPY,
@@ -28,6 +29,7 @@ import type {
   createWebhookEndpointContract,
 } from '~server/http/contracts/ops-integrations'
 import type { placeOrderContract } from '~server/http/contracts/orders'
+import type { renamePasskeyContract } from '~server/http/contracts/passkeys'
 import type {
   addDestinationContract,
   createDepositContract,
@@ -87,6 +89,8 @@ const BODY_CHECKS = {
     checkDemoApiKeyName(body.name),
   createWebhookEndpoint: (body: BodyOf<typeof createWebhookEndpointContract>) =>
     checkDemoWebhookUrl(body.url),
+  renamePasskey: (body: BodyOf<typeof renamePasskeyContract>) =>
+    checkDemoPasskeyName(body.name),
 } as const
 
 export type DemoCheckedOperation = keyof typeof BODY_CHECKS
@@ -102,6 +106,7 @@ export const DEMO_CHECKED_OPERATIONS: Readonly<
   addDestination: DEMO_LIMIT_CODES.label_not_offered,
   createApiKey: DEMO_LIMIT_CODES.label_not_offered,
   createWebhookEndpoint: DEMO_LIMIT_CODES.webhook_url_fixed,
+  renamePasskey: DEMO_LIMIT_CODES.label_not_offered,
 }
 
 const isChecked = (operationId: string): operationId is DemoCheckedOperation =>
@@ -139,6 +144,10 @@ export const DEMO_PERSON_GUARDED = [
   'saveOnboardingDraft',
   'submitOnboarding',
   'chooseSandboxOutcome',
+  'startPasskeyEnrolment',
+  'addPasskey',
+  'renamePasskey',
+  'removePasskey',
 ] as const
 
 /**

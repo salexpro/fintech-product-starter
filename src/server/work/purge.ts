@@ -1,5 +1,6 @@
 import 'server-only'
 
+import { purgeExpiredPasskeyChallenges } from '~server/auth/better-auth/passkeys'
 import { purgeExpiredGrants } from '~server/auth/step-up-grants'
 import type { Db } from '~server/db/client'
 import { purgeRateLimitBuckets } from '~server/http/rate-limit'
@@ -13,6 +14,8 @@ export interface PurgeResult {
   rateLimitBuckets: number
   /** Idempotency records whose key is free again. */
   idempotencyRecords: number
+  /** Passkey challenges nobody answered in time. */
+  passkeyChallenges: number
 }
 
 /**
@@ -34,5 +37,6 @@ export async function purgeExpiredRows(
     stepUpGrants: await purgeExpiredGrants(db, now),
     rateLimitBuckets: await purgeRateLimitBuckets(db, now),
     idempotencyRecords: await purgeIdempotencyRecords(db, { now }),
+    passkeyChallenges: await purgeExpiredPasskeyChallenges(db, now),
   }
 }

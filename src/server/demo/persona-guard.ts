@@ -119,6 +119,13 @@ export async function demoPersonRefusal(input: {
       return caller && isDemoPersonaId(caller)
         ? refuse(DEMO_PERSON_FIXED_COPY.onboarding)
         : null
+    case 'startPasskeyEnrolment':
+    case 'addPasskey':
+    case 'renamePasskey':
+    case 'removePasskey':
+      return caller && isDemoPersonaId(caller)
+        ? refuse(DEMO_PERSON_FIXED_COPY.passkeys)
+        : null
     case 'removeDestination':
       return caller &&
         isDemoPersonaId(caller) &&

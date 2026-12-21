@@ -120,6 +120,8 @@ export function createClerkAdapter(): AuthAdapter {
       // Wire: stepUpEvidenceFromClerk(sessionClaims, now)
       verify: async () => notWired('stepUp.verify')(),
     },
+    // Clerk keeps passkeys itself, and signs in with them on its own screen
+    passkeys: null,
     sessions: {
       // Wire: clerkClient.sessions.revokeSession for each other session
       revokeOthers: async () => notWired('sessions.revokeOthers')(),

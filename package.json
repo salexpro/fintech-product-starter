@@ -16,7 +16,10 @@
   "dependencies": {
     "@acme/design-tokens": "workspace:*",
     "@acme/ui": "workspace:*",
+    "@better-auth/passkey": "1.7.27",
     "@better-auth/utils": "0.5.1",
+    "@simplewebauthn/browser": "^13.3.0",
+    "@simplewebauthn/server": "^13.3.3",
     "@tanstack/react-query": "^5.108.2",
     "@vercel/analytics": "^2.0.1",
     "better-auth": "^1.7.27",

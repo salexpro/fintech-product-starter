@@ -19,6 +19,7 @@ export const STEP_UP_SCOPES = [
   'ops:order:resolve',
   'ops:outbox:requeue',
   'webhook:manage',
+  'passkey:add',
 ] as const
 export type StepUpScope = (typeof STEP_UP_SCOPES)[number]
 
@@ -40,6 +41,8 @@ export interface StepUpRule {
  * other ops actions come in groups, so one verification covers a short
  * session of them. Adding a webhook endpoint, or a new secret for one,
  * decides where facts about money are sent, so it asks for a code too.
+ * Adding a passkey makes a new way to sign in and to verify, so one
+ * verification covers one passkey.
  */
 export const STEP_UP_POLICY: Record<StepUpScope, StepUpRule> = {
   'withdrawal:create': { windowSeconds: 300, singleUse: true },
@@ -54,6 +57,7 @@ export const STEP_UP_POLICY: Record<StepUpScope, StepUpRule> = {
   'ops:order:resolve': { windowSeconds: 300, singleUse: true },
   'ops:outbox:requeue': { windowSeconds: 600, singleUse: false },
   'webhook:manage': { windowSeconds: 300, singleUse: false },
+  'passkey:add': { windowSeconds: 300, singleUse: true },
 }
 
 /** What the person is told they are verifying for. */
@@ -70,6 +74,7 @@ export const STEP_UP_SCOPE_LABELS: Record<StepUpScope, string> = {
   'ops:order:resolve': 'end an order at the broker',
   'ops:outbox:requeue': 'requeue an outbox event',
   'webhook:manage': 'set up where webhooks go',
+  'passkey:add': 'add a passkey',
 }
 
 /** How a second factor can be proven. Also a CHECK on `step_up_grants`. */
@@ -78,6 +83,8 @@ export const STEP_UP_METHODS = [
   'totp',
   /** A second factor the identity provider checked on its own screen. */
   'provider',
+  /** A passkey, with the device checking who holds it. */
+  'passkey',
 ] as const
 export type StepUpMethod = (typeof STEP_UP_METHODS)[number]
 

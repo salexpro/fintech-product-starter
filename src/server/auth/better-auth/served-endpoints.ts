@@ -5,6 +5,7 @@ import {
   APIError,
   createAuthMiddleware,
   getSessionFromCtx,
+  isAPIError,
 } from 'better-auth/api'
 
 import { DEMO_LIMIT_CODES } from '~domain/demo/limits'
@@ -44,6 +45,11 @@ export const SERVED_ENDPOINTS: readonly string[] = [
   'POST /two-factor/enable',
   // The code at sign-in, and the code that confirms enrolment
   'POST /two-factor/verify-totp',
+  // Sign-in with a passkey, in two halves. The plugin's endpoints for
+  // adding, listing, renaming and deleting one are not served: the app
+  // has routes of its own, behind step-up and audited (passkeys.ts).
+  'GET /passkey/generate-authenticate-options',
+  'POST /passkey/verify-authentication',
 ]
 
 /** Served only while sign-up is turned on. */
@@ -55,19 +61,24 @@ export const SIGN_UP_ENDPOINT = 'POST /sign-up/email'
  * signs them in through the server API, and a visitor who started as a
  * new customer never saw theirs. Served, the password form would let
  * anyone spend the hosting allowance one password hash at a time, and
- * reach a demo person's second factor with their public password. A
+ * reach a demo person's second factor with their public password. No
+ * demo person has a passkey either, and a visitor's is for step-up. A
  * new customer starts an authenticator app through the demo's own
  * route, which calls Better Auth on the server.
  */
 export const DEMO_CLOSED_ENDPOINTS: readonly string[] = [
   'POST /sign-in/email',
   'POST /two-factor/enable',
+  'GET /passkey/generate-authenticate-options',
+  'POST /passkey/verify-authentication',
 ]
 
 const VERIFY_TOTP_PATH = '/two-factor/verify-totp'
 const ENABLE_PATH = '/two-factor/enable'
+const PASSKEY_SIGN_IN_PATH = '/passkey/verify-authentication'
 
 export const SECOND_FACTOR_ALREADY_SET_UP = 'SECOND_FACTOR_ALREADY_SET_UP'
+export const PASSKEY_SIGN_IN_FAILED = 'PASSKEY_SIGN_IN_FAILED'
 
 /**
  * Serves the listed endpoints and nothing else, and closes one of them
@@ -80,6 +91,10 @@ export const SECOND_FACTOR_ALREADY_SET_UP = 'SECOND_FACTOR_ALREADY_SET_UP'
  * of wrong tries and no memory of used codes, which makes it a way to
  * guess codes outside the step-up limit. So that caller is refused,
  * with the same answer for a right and a wrong code.
+ *
+ * It also gives every refused passkey sign-in one answer. The plugin
+ * says whether it knows the passkey, which is nobody's business before
+ * they have signed in.
  */
 export function servedEndpoints(options: {
   basePath: string
@@ -148,6 +163,25 @@ export function servedEndpoints(options: {
                 message: 'Your authenticator app is already set up.',
               })
             }
+          }),
+        },
+      ],
+      after: [
+        {
+          matcher: (context) => context.path === PASSKEY_SIGN_IN_PATH,
+          handler: createAuthMiddleware(async (context) => {
+            const { returned } = context.context
+            if (!isAPIError(returned) || returned.statusCode >= 500) return
+            // A whole response and not an APIError: the library keeps
+            // the status of the first refusal for a new error, and the
+            // plugin's two statuses tell what the code no longer does
+            return Response.json(
+              {
+                code: PASSKEY_SIGN_IN_FAILED,
+                message: 'That passkey did not work.',
+              },
+              { status: 401 }
+            )
           }),
         },
       ],

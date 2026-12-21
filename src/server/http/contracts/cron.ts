@@ -87,6 +87,9 @@ const dailyBody = z.object({
     idempotencyRecords: count.meta({
       description: 'Idempotency records whose key is free again.',
     }),
+    passkeyChallenges: count.meta({
+      description: 'Passkey challenges nobody answered in time.',
+    }),
   }),
   work: backgroundWorkSchema,
 })
@@ -135,7 +138,7 @@ export const runCronDailyContract = defineContract({
   method: 'POST',
   summary: 'Run the daily clean-up',
   description:
-    'Removes expired step-up grants, rate limit counters and idempotency records, then runs background work once, as the tick does. Nothing that is evidence is removed. Safe to call again.',
+    'Removes expired step-up grants, rate limit counters, idempotency records and passkey challenges, then runs background work once, as the tick does. Nothing that is evidence is removed. Safe to call again.',
 })
 
 export const runCronDailyGetContract = defineContract({

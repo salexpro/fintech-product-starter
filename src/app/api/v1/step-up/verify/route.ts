@@ -6,6 +6,8 @@ import { verifyStepUpContract } from '~server/http/contracts'
 import { defineRoute } from '~server/http/define-route'
 import { ApiProblem } from '~server/http/problem'
 
+const wrongPasskey =
+  'That passkey could not be checked. Try again, or enter a code.'
 const wrongCode = 'That code is not right. Check the app and try again.'
 
 export const POST = defineRoute(verifyStepUpContract)(async ({
@@ -47,22 +49,29 @@ export const POST = defineRoute(verifyStepUpContract)(async ({
     return problem
   }
 
-  const proof =
-    body.method === 'totp'
-      ? ({ method: 'totp', code: body.code } as const)
-      : ({ method: 'provider' } as const)
+  // The body without its scope is the proof
+  const { scope, ...proof } = body
   const result = await auth.stepUp.verify(session, proof, {
     headers: request.headers,
+    url: request.url,
+    scope,
     now,
   })
   if (!result.ok) {
     const problems = {
-      invalid_proof: new ApiProblem({
-        status: 422,
-        code: STEP_UP_ERROR_CODES.failed,
-        detail: wrongCode,
-        errors: [{ path: 'code', message: wrongCode }],
-      }),
+      invalid_proof:
+        body.method === 'passkey'
+          ? new ApiProblem({
+              status: 422,
+              code: STEP_UP_ERROR_CODES.failed,
+              detail: wrongPasskey,
+            })
+          : new ApiProblem({
+              status: 422,
+              code: STEP_UP_ERROR_CODES.failed,
+              detail: wrongCode,
+              errors: [{ path: 'code', message: wrongCode }],
+            }),
       not_enrolled: new ApiProblem({
         status: 409,
         code: STEP_UP_ERROR_CODES.not_enrolled,

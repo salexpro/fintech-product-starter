@@ -49,6 +49,9 @@ export type AuditTrigger = (typeof AUDIT_TRIGGERS)[number]
  * here, so the full list of audited operations is in one place.
  */
 export const AUDIT_ACTIONS = [
+  'auth.passkey.added',
+  'auth.passkey.removed',
+  'auth.passkey.renamed',
   'auth.sessions.revoked',
   'auth.step_up.bypassed',
   'auth.step_up.failed',
@@ -113,6 +116,7 @@ export const AUDIT_ENTITY_TYPES = [
   'ledger_journal',
   'order',
   'outbox_event',
+  'passkey',
   'screening_hold',
   'step_up_grant',
   'system_switch',

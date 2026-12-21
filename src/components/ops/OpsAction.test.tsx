@@ -588,7 +588,7 @@ describe('OpsAction: step-up', () => {
     )
     expect(
       screen.getByRole('button', { name: 'Release' })
-    ).toHaveAccessibleDescription('Asks for your authenticator code first')
+    ).toHaveAccessibleDescription('Asks you to verify it is you first')
     expect(screen.getByRole('button', { name: 'Release' })).toHaveAttribute(
       'data-step-up',
       'required'

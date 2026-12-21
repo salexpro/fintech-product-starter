@@ -39,6 +39,7 @@ describe('the step-up policy', () => {
     ['ops:order:resolve', 300, true],
     ['ops:outbox:requeue', 600, false],
     ['webhook:manage', 300, false],
+    ['passkey:add', 300, true],
   ])('%s lasts %i seconds, single use: %s', (scope, seconds, singleUse) => {
     expect(STEP_UP_POLICY[scope]).toEqual({
       windowSeconds: seconds,
@@ -54,13 +55,14 @@ describe('the step-up policy', () => {
     }
   })
 
-  it('makes single use only the scopes whose every write moves or returns money', () => {
+  it('makes single use only the scopes whose every write moves or returns money, or adds a way in', () => {
     expect(
       STEP_UP_SCOPES.filter((scope) => STEP_UP_POLICY[scope].singleUse)
     ).toEqual([
       'withdrawal:create',
       'ops:transfer:resolve',
       'ops:order:resolve',
+      'passkey:add',
     ])
   })
 
@@ -79,6 +81,7 @@ describe('the step-up policy', () => {
     expect(isStepUpScope('security:*')).toBe(false)
     expect(isStepUpScope(undefined)).toBe(false)
     expect(isStepUpMethod('totp')).toBe(true)
+    expect(isStepUpMethod('passkey')).toBe(true)
     expect(isStepUpMethod('sms')).toBe(false)
   })
 })

@@ -47,6 +47,7 @@ export const AUDIT_SUMMARY_FIELDS = {
   revoked: 'Sessions ended',
   customerId: 'Customer',
   keyName: 'Key',
+  passkeyName: 'Passkey',
   prefix: 'Prefix',
   scopes: 'Scopes',
   overlap: 'Old secret',

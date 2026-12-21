@@ -8,6 +8,8 @@ import { authSession, authTwoFactor, authUser } from '~server/db/schema'
 
 import type { AuthAdapter, AuthUser } from '../adapter'
 import type { BetterAuth } from './auth'
+import { localOriginOf } from './local-origin'
+import { createPasskeys } from './passkeys'
 import { decodeStoredSecret, matchTotp } from './totp'
 
 const userColumns = {
@@ -28,6 +30,7 @@ const userColumns = {
  * session token. None of that belongs in a "is this code right" check.
  * The finding is written up in docs/adr/0008. The app now refuses that
  * endpoint inside the session of an enrolled user (served-endpoints.ts).
+ * A step-up with a passkey is checked by the app too (passkeys.ts).
  */
 export function createBetterAuthAdapter({
   auth,
@@ -55,8 +58,23 @@ export function createBetterAuthAdapter({
     return row?.secret ?? null
   }
 
+  const siteUrl = new URL(auth.options.baseURL)
+  const passkeys = createPasskeys({
+    db,
+    relyingPartyId: siteUrl.hostname,
+    // The same origins Better Auth accepts at sign-in: the site's, and in
+    // development the local address the request was sent to
+    originsFor: (url) => [
+      siteUrl.origin,
+      ...(auth.options.trustedOrigins ? localOriginOf({ url }) : []),
+    ],
+    hasAuthenticator: async (userId) =>
+      (await storedTotpSecret(userId)) !== null,
+  })
+
   return {
     provider: 'better-auth',
+    passkeys,
 
     async getSession(headers) {
       const found = await auth.api.getSession({ headers })
@@ -79,10 +97,21 @@ export function createBetterAuthAdapter({
 
     stepUp: {
       async methods(session) {
-        return (await storedTotpSecret(session.user.id)) ? ['totp'] : []
+        const [passkey, totp] = await Promise.all([
+          passkeys.has(session.user.id),
+          storedTotpSecret(session.user.id),
+        ])
+        return [
+          ...(passkey ? (['passkey'] as const) : []),
+          ...(totp ? (['totp'] as const) : []),
+        ]
       },
 
-      async verify(session, proof, { now }) {
+      async verify(session, proof, context) {
+        const { now } = context
+        if (proof.method === 'passkey') {
+          return passkeys.verifyStepUp(session, proof, context)
+        }
         if (proof.method !== 'totp') {
           return { ok: false, reason: 'method_not_supported' }
         }

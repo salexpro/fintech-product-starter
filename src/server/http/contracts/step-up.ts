@@ -5,6 +5,7 @@ import { z } from 'zod'
 import { STEP_UP_ERROR_CODES } from '~domain/step-up/policy'
 
 import { defineContract } from '../contract'
+import { passkeyAssertionSchema, passkeyRequestOptionsSchema } from './passkeys'
 import { stepUpMethodSchema, stepUpScopeSchema } from './shared'
 
 export const listStepUpMethodsContract = defineContract({
@@ -28,6 +29,47 @@ export const listStepUpMethodsContract = defineContract({
       body: z.object({ methods: z.array(stepUpMethodSchema) }),
     },
   },
+})
+
+export const startPasskeyStepUpContract = defineContract({
+  operationId: 'startPasskeyStepUp',
+  method: 'POST',
+  path: '/api/v1/step-up/passkey/options',
+  summary: 'Ask for a challenge to verify with a passkey',
+  description:
+    "The challenge is good for two minutes, for one try, and only for this session and this scope. Give the browser's answer to verifyStepUp.",
+  tag: 'Step-up',
+  auth: 'session',
+  permission: null,
+  stepUp: null,
+  // A challenge nobody answers changes nothing, so a second one is fine
+  idempotent: false,
+  resource: null,
+  rateLimit: { limit: 30, windowSeconds: 600 },
+  request: { body: z.object({ scope: stepUpScopeSchema }) },
+  responses: {
+    200: {
+      description: 'The options for the browser.',
+      body: z.object({
+        challengeId: z.uuid(),
+        expiresAt: z.iso.datetime(),
+        options: passkeyRequestOptionsSchema,
+      }),
+    },
+  },
+  problems: [
+    {
+      status: 400,
+      code: STEP_UP_ERROR_CODES.not_supported,
+      description:
+        'This credential cannot verify, or the identity provider keeps passkeys on its own side.',
+    },
+    {
+      status: 409,
+      code: STEP_UP_ERROR_CODES.not_enrolled,
+      description: 'The caller has no passkey.',
+    },
+  ],
 })
 
 export const verifyStepUpContract = defineContract({
@@ -64,6 +106,14 @@ export const verifyStepUpContract = defineContract({
             'The identity provider checked the factor on its own screen.',
         }),
       }),
+      z.object({
+        scope: stepUpScopeSchema,
+        method: z.literal('passkey'),
+        challengeId: z.uuid().meta({
+          description: 'From startPasskeyStepUp, for the same scope.',
+        }),
+        response: passkeyAssertionSchema,
+      }),
     ]),
   },
   responses: {
@@ -94,7 +144,8 @@ export const verifyStepUpContract = defineContract({
     {
       status: 422,
       code: STEP_UP_ERROR_CODES.failed,
-      description: 'The code is wrong, expired or was already used.',
+      description:
+        'The code is wrong, expired or was already used, or the passkey did not check out.',
     },
   ],
 })

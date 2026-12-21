@@ -129,6 +129,10 @@ const OVER_THE_LIMIT: Record<string, { body: unknown; field: string }> = {
     },
     field: 'url',
   },
+  renamePasskey: {
+    body: { name: 'Anything a visitor types' },
+    field: 'name',
+  },
 }
 
 /** The same requests at the limit exactly, which the demo lets through. */
@@ -153,6 +157,7 @@ const AT_THE_LIMIT: Record<string, unknown> = {
     url: 'https://webhook-sink.example.org/demo',
     eventTypes: ['transfer.settled'],
   },
+  renamePasskey: { name: 'My laptop' },
 }
 
 const memory = createMemoryAuth()
@@ -431,6 +436,13 @@ describe('what makes a demo person', () => {
   const riley = PERSONAS.find((persona) => persona.key === 'riley')!
   const jordan = PERSONAS.find((persona) => persona.key === 'jordan')!
   memory.addUser({ id: jordan.id })
+  // Read as a passkey by the contract, and by nothing after it
+  const passkey = {
+    id: 'AAAA',
+    rawId: 'AAAA',
+    type: 'public-key',
+    response: { clientDataJSON: 'AAAA', attestationObject: 'AAAA' },
+  }
   const asJordan = memory.signIn(jordan.id).headers.get('authorization')!
   const byId = (operationId: string) =>
     contracts.find((contract) => contract.operationId === operationId)!
@@ -518,6 +530,33 @@ describe('what makes a demo person', () => {
       const off = await call(byId(operationId), body, {
         authorization: asJordan,
         params: { reference: 'chk_123' },
+      })
+      expect(DEMO_CODES).not.toContain(off.code)
+    }
+  )
+
+  it.each([
+    ['startPasskeyEnrolment', undefined],
+    ['addPasskey', { challengeId: crypto.randomUUID(), response: passkey }],
+    ['renamePasskey', { name: 'My laptop' }],
+    ['removePasskey', undefined],
+  ])(
+    '%s: a persona has no passkeys in the demo, a visitor can',
+    async (operationId, body) => {
+      demo.on = true
+      const asPersona = await call(byId(operationId), body, {
+        authorization: asJordan,
+      })
+      expect(asPersona.response.status).toBe(403)
+      expect(asPersona.code).toBe(DEMO_LIMIT_CODES.person_fixed)
+      expect(asPersona.problem?.detail).toMatch(/start as a new customer/)
+
+      const asVisitor = await call(byId(operationId), body)
+      expect(DEMO_CODES).not.toContain(asVisitor.code)
+
+      demo.on = false
+      const off = await call(byId(operationId), body, {
+        authorization: asJordan,
       })
       expect(DEMO_CODES).not.toContain(off.code)
     }

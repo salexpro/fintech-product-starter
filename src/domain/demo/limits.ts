@@ -59,6 +59,19 @@ export const DEMO_API_KEY_NAMES = [
 ] as const
 
 /**
+ * The names a passkey can be given in the demo. A name is kept in the
+ * audit log, which every visitor can read as staff, so a visitor picks
+ * one. A new passkey starts with the name of its provider, which the
+ * server knows from a fixed list too.
+ */
+export const DEMO_PASSKEY_NAMES = [
+  'My laptop',
+  'My phone',
+  'Password manager',
+  'Security key',
+] as const
+
+/**
  * The one URL a webhook endpoint can have in the demo. Nothing is sent
  * there or anywhere else outside the app: in demo mode every delivery
  * goes to the sink inside it (src/server/demo/webhook-sink.ts). The
@@ -208,6 +221,17 @@ export function checkDemoApiKeyName(name: string): DemoCheck {
     code: DEMO_LIMIT_CODES.label_not_offered,
     field: 'name',
     message: `In the demo, choose a name from the list: ${DEMO_API_KEY_NAMES.join(', ')}.`,
+  })
+}
+
+/** Whether a name for a passkey is one the demo offers. */
+export function checkDemoPasskeyName(name: string): DemoCheck {
+  const offered: readonly string[] = DEMO_PASSKEY_NAMES
+  if (offered.includes(name.trim())) return OK
+  return refuse({
+    code: DEMO_LIMIT_CODES.label_not_offered,
+    field: 'name',
+    message: `In the demo, choose a name from the list: ${DEMO_PASSKEY_NAMES.join(', ')}.`,
   })
 }
 

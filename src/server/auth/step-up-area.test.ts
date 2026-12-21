@@ -34,6 +34,7 @@ describe('whose action a step-up scope guards', () => {
       'withdrawal:create',
       'destination:add',
       'security:change',
+      'passkey:add',
     ] as const) {
       expect(stepUpActorType(scope, customer), scope).toBe('user')
       expect(stepUpActorType(scope, staff), scope).toBe('user')

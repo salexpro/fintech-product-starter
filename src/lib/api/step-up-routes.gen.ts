@@ -15,6 +15,8 @@ type Method = 'get' | 'post' | 'put' | 'patch' | 'delete'
  */
 export const stepUpRoutes = {
   '/api/v1/me/sessions/revoke-others': { post: 'security:change' },
+  '/api/v1/me/passkeys/options': { post: 'passkey:add' },
+  '/api/v1/me/passkeys/{passkeyId}/remove': { post: 'security:change' },
   '/api/v1/withdrawals': { post: 'withdrawal:create' },
   '/api/v1/destinations': { post: 'destination:add' },
   '/api/ops/v1/users/{userId}/roles': { post: 'ops:role:assign' },

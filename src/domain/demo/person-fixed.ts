@@ -28,6 +28,8 @@ export const DEMO_PERSON_FIXED_COPY = {
     'This address came with the demo, and the tour needs it. You can remove an address you added yourself.',
   signIn:
     'The demo people are shared by every visitor, so their sign-in cannot change here. To try setting up an authenticator, start as a new customer.',
+  passkeys:
+    'The demo people are shared by every visitor, so none of them has a passkey. To add one of your own, start as a new customer.',
   onboarding:
     'The demo people are shared by every visitor, so their identity checks stay as they are. To go through onboarding, start as a new customer.',
 } as const

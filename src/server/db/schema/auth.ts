@@ -1,13 +1,24 @@
+import { sql } from 'drizzle-orm'
 import {
   bigint,
   boolean,
+  check,
   index,
   integer,
   pgTable,
   text,
+  uniqueIndex,
+  uuid,
 } from 'drizzle-orm/pg-core'
 
-import { timestamptz } from './columns'
+import {
+  PASSKEY_CHALLENGE_PURPOSES,
+  PASSKEY_DEFAULT_NAME,
+  PASSKEY_NAME_MAX,
+  type PasskeyChallengePurpose,
+} from '../../../domain/passkeys/passkey'
+import type { StepUpScope } from '../../../domain/step-up/policy'
+import { oneOf, timestamptz } from './columns'
 
 // The tables Better Auth reads and writes, under an auth_ prefix so they
 // stay apart from the product's own. The adapter addresses a column by
@@ -116,3 +127,88 @@ export const authRateLimit = pgTable('auth_rate_limit', {
   /** Milliseconds since the epoch. */
   lastRequest: bigint('last_request', { mode: 'number' }).notNull(),
 })
+
+/**
+ * A person's passkeys. The passkey plugin reads these rows at sign-in.
+ * The app writes them (src/server/auth/better-auth/passkeys.ts), so the
+ * property names are the plugin's, like everywhere in this file.
+ */
+export const authPasskey = pgTable(
+  'auth_passkey',
+  {
+    id: text('id').primaryKey(),
+    name: text('name').notNull().default(PASSKEY_DEFAULT_NAME),
+    /** The public key, in base64. Not a secret. */
+    publicKey: text('public_key').notNull(),
+    userId: text('user_id')
+      .notNull()
+      .references(() => authUser.id, { onDelete: 'cascade' }),
+    credentialID: text('credential_id').notNull(),
+    /**
+     * How often the device says it has used the key, up to 2^32 - 1.
+     * Zero for a passkey that is synced between devices.
+     */
+    counter: bigint('counter', { mode: 'number' }).notNull(),
+    /** `singleDevice` or `multiDevice`. */
+    deviceType: text('device_type').notNull(),
+    backedUp: boolean('backed_up').notNull(),
+    /** How a browser can reach the device, separated by commas. */
+    transports: text('transports'),
+    createdAt: timestamptz('created_at').notNull().defaultNow(),
+    /** The model of the authenticator, when it says one. */
+    aaguid: text('aaguid'),
+  },
+  (table) => [
+    index('auth_passkey_user_idx').on(table.userId),
+    // The plugin asks for an index. Unique, so one credential can never
+    // sign in as two people.
+    uniqueIndex('auth_passkey_credential_key').on(table.credentialID),
+    check(
+      'auth_passkey_name_check',
+      sql`char_length(${table.name}) between 1 and ${sql.raw(String(PASSKEY_NAME_MAX))}`
+    ),
+  ]
+)
+
+/**
+ * The app's own challenges, for adding a passkey and for step-up. Better
+ * Auth does not know this table: its sign-in keeps its challenge in
+ * `auth_verification`.
+ *
+ * A row is good for one try. It is deleted when an answer comes in,
+ * before the answer is checked.
+ */
+export const authPasskeyChallenge = pgTable(
+  'auth_passkey_challenge',
+  {
+    id: uuid('id').primaryKey().defaultRandom(),
+    /** 32 random bytes, in base64url. */
+    challenge: text('challenge').notNull(),
+    purpose: text('purpose').$type<PasskeyChallengePurpose>().notNull(),
+    userId: text('user_id')
+      .notNull()
+      .references(() => authUser.id, { onDelete: 'cascade' }),
+    /** The session that asked. Another one cannot use the challenge. */
+    sessionId: text('session_id')
+      .notNull()
+      .references(() => authSession.id, { onDelete: 'cascade' }),
+    /** What the person is verifying for, for step-up only. */
+    scope: text('scope').$type<StepUpScope>(),
+    createdAt: timestamptz('created_at').notNull(),
+    expiresAt: timestamptz('expires_at').notNull(),
+  },
+  (table) => [
+    check(
+      'auth_passkey_challenge_purpose_check',
+      oneOf(table.purpose, PASSKEY_CHALLENGE_PURPOSES)
+    ),
+    check(
+      'auth_passkey_challenge_scope_check',
+      sql`(${table.purpose} = 'step_up') = (${table.scope} is not null)`
+    ),
+    // For the cascades, and for the purge
+    index('auth_passkey_challenge_user_idx').on(table.userId),
+    index('auth_passkey_challenge_session_idx').on(table.sessionId),
+    index('auth_passkey_challenge_expires_idx').on(table.expiresAt),
+  ]
+)

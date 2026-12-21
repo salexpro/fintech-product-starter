@@ -27,12 +27,14 @@ export function createTestAuth(
     rateLimit?: boolean
     signUpEnabled?: boolean
     trustLocalOrigin?: boolean
+    /** The public address of the site. */
+    baseUrl?: string
   } = {}
 ): TestAuth {
   const auth = createBetterAuth({
     db: t.db,
     secret: TEST_AUTH_SECRET,
-    baseUrl: TEST_ORIGIN,
+    baseUrl: options.baseUrl ?? TEST_ORIGIN,
     signUpEnabled: options.signUpEnabled ?? false,
     rateLimit: options.rateLimit ?? false,
     trustLocalOrigin: options.trustLocalOrigin ?? false,

@@ -30,6 +30,7 @@ import { withTx } from '~server/db/client'
 import {
   apiKeys,
   auditLog,
+  authPasskey,
   authSession,
   customers,
   outboxEvents,
@@ -121,6 +122,10 @@ import {
 import { GET as listFundingSources } from './v1/funding-sources/route'
 import { GET as getCapabilities } from './v1/me/capabilities/route'
 import { GET as getMe } from './v1/me/route'
+import { PATCH as renamePasskey } from './v1/me/passkeys/[passkeyId]/route'
+import { POST as removePasskey } from './v1/me/passkeys/[passkeyId]/remove/route'
+import { POST as startPasskeyEnrolment } from './v1/me/passkeys/options/route'
+import { GET as listPasskeys, POST as addPasskey } from './v1/me/passkeys/route'
 import { POST as revokeOtherSessions } from './v1/me/sessions/revoke-others/route'
 import { PUT as saveOnboardingDraft } from './v1/onboarding/draft/route'
 import { GET as getOnboarding } from './v1/onboarding/route'
@@ -130,6 +135,7 @@ import { POST as cancelOrder } from './v1/orders/[orderId]/cancel/route'
 import { GET as getOrder } from './v1/orders/[orderId]/route'
 import { GET as listOrders, POST as placeOrder } from './v1/orders/route'
 import { GET as listStepUpMethods } from './v1/step-up/methods/route'
+import { POST as startPasskeyStepUp } from './v1/step-up/passkey/options/route'
 import { POST as verifyStepUp } from './v1/step-up/verify/route'
 import { GET as getTransfer } from './v1/transfers/[transferId]/route'
 import { GET as listTransfers } from './v1/transfers/route'
@@ -168,7 +174,13 @@ const handlers: Record<string, Handler> = {
   getMe,
   getCapabilities,
   revokeOtherSessions,
+  listPasskeys,
+  startPasskeyEnrolment,
+  addPasskey,
+  renamePasskey,
+  removePasskey,
   listStepUpMethods,
+  startPasskeyStepUp,
   verifyStepUp,
   listBalances,
   listInstruments,
@@ -519,7 +531,35 @@ const samples: Record<string, (target: Person) => Sample> = {
   getMe: () => ({}),
   getCapabilities: () => ({}),
   revokeOtherSessions: () => ({}),
+  listPasskeys: () => ({}),
+  startPasskeyEnrolment: () => ({}),
+  // Read as a passkey, and refused: no challenge has this id. What a
+  // real one does is in better-auth/passkeys.integration.test.ts.
+  addPasskey: () => ({
+    body: {
+      challengeId: crypto.randomUUID(),
+      response: {
+        id: 'AAAA',
+        rawId: 'AAAA',
+        type: 'public-key',
+        response: { clientDataJSON: 'AAAA', attestationObject: 'AAAA' },
+      },
+    },
+  }),
+  renamePasskey: () => ({
+    params: { passkeyId: crypto.randomUUID() },
+    body: { name: 'Laptop' },
+    alsoAccept: [404],
+  }),
+  removePasskey: () => ({
+    params: { passkeyId: crypto.randomUUID() },
+    alsoAccept: [404],
+  }),
   listStepUpMethods: () => ({}),
+  startPasskeyStepUp: () => ({
+    body: { scope: 'security:change' },
+    alsoAccept: [409],
+  }),
   verifyStepUp: () => ({
     body: { scope: 'security:change', method: 'totp', code: '000000' },
   }),
@@ -1067,6 +1107,18 @@ describe('step-up: contracts, allowlist and routes agree', () => {
         ...requestOf(samples[operationId](target)),
         cookie: caller.cookie,
         key: crypto.randomUUID(),
+      }
+      // Only a person's own passkey can be removed
+      if (operationId === 'removePasskey') {
+        await t.db.insert(authPasskey).values({
+          id: request.params!.passkeyId,
+          userId: caller.id,
+          credentialID: crypto.randomUUID(),
+          publicKey: 'AAAA',
+          counter: 0,
+          deviceType: 'multiDevice',
+          backedUp: true,
+        })
       }
 
       const challenged = await call(operationId, request)
