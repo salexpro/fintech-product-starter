@@ -15,6 +15,7 @@ const OPS_PAGES: Readonly<Record<string, string>> = {
   kyb_application: '/ops/kyb',
   outbox_event: '/ops/outbox',
   ledger_journal: '/ops/ledger',
+  recon_break: '/ops/reconciliation/breaks',
   api_key: '/ops/integrations/keys',
   webhook_endpoint: '/ops/integrations/webhooks',
   webhook_delivery: '/ops/integrations/deliveries',

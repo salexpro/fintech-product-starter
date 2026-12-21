@@ -22,7 +22,7 @@ interface GreeterPort {
 const mockGreeter = (): GreeterPort => ({ greet: (name) => `Hello, ${name}` })
 
 describe('the kinds', () => {
-  it('are the eight the flows need', () => {
+  it('are the ones the app needs', () => {
     expect(PROVIDER_KINDS).toEqual([
       'kyc',
       'kyb',
@@ -32,6 +32,7 @@ describe('the kinds', () => {
       'issuer',
       'broker',
       'marketData',
+      'statements',
     ])
   })
 

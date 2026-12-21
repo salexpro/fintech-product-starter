@@ -76,7 +76,7 @@ export const WORLD_CUSTOMERS: readonly WorldCustomer[] = [
     name: 'Elena Ruiz',
     email: 'elena.ruiz@example.org',
     leaves:
-      'An order and a conversion that are no longer polled, each waiting for a person',
+      'An order and a conversion that are no longer polled, and a deposit the bank kept a fee from',
   },
   {
     key: 'ines',
@@ -177,10 +177,19 @@ export const QUEUE_STORIES = {
   kofi: { deposit: 400_00n, mint: 300_00n, send: 120_170000n },
   elena: {
     deposit: 600_00n,
+    /** The bank keeps 1.00 of it (statementOutcomes). */
+    depositWithFee: 310_18n,
     stuckBuy: { symbol: 'NOVA', quantity: 5n * SHARE },
     stuckMint: 250_00n,
   },
   ines: { deposit: 700_00n, withdrawal: 320_00n },
+} as const
+
+/** A credit on the bank's statement that no record of ours fits. */
+export const UNKNOWN_CREDIT = {
+  direction: 'in',
+  amount: 75_00n,
+  description: 'Incoming payment, no reference',
 } as const
 
 /**

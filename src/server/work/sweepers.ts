@@ -6,6 +6,7 @@ import type { Db } from '~server/db/client'
 import { webhookSweeper } from '~server/integrations/sweeper'
 import { onboardingCheckSweeper } from '~server/onboarding/sweeper'
 import { orderSweeper } from '~server/orders/sweeper'
+import { reconciliationSweeper } from '~server/reconciliation/sweeper'
 import { registerTransferSweepers } from '~server/transfers/sweepers'
 
 export interface SweepContext {
@@ -142,6 +143,9 @@ export const sweepers = createSweeperRegistry()
 
 // Deposits and withdrawals: src/server/transfers/sweepers.ts
 registerTransferSweepers(sweepers)
+
+// The ledger against the bank, once the transfers have moved
+sweepers.register(reconciliationSweeper)
 
 // Webhooks go last: they get what the money's work left of the run
 sweepers.register(webhookSweeper)

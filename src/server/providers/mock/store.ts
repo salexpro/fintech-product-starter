@@ -1,6 +1,6 @@
 import 'server-only'
 
-import { and, eq, sql } from 'drizzle-orm'
+import { and, asc, eq, sql } from 'drizzle-orm'
 
 import type { ProviderKind } from '~domain/providers/kinds'
 import type { Json } from '~domain/shared/json'
@@ -35,6 +35,8 @@ export interface MockStore<Data extends object> {
   }): Promise<MockRecord<Data> & { replayed: boolean }>
   /** The record with this reference, or null. */
   get(reference: string): Promise<MockRecord<Data> | null>
+  /** Every record of the kind, by reference. */
+  list(): Promise<MockRecord<Data>[]>
   /**
    * Changes some fields of a record's data and leaves the others. The
    * merge is one level deep: a field that holds an object is replaced
@@ -254,6 +256,15 @@ export function mockStore<Data extends object>(
         .from(table)
         .where(byReference(reference))
       return row ? toRecord(row) : null
+    },
+
+    async list() {
+      const rows = await db()
+        .select()
+        .from(table)
+        .where(eq(table.kind, kind))
+        .orderBy(asc(table.reference))
+      return rows.map(toRecord)
     },
 
     async updateIf(reference, expected, patch) {

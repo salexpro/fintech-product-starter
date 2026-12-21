@@ -37,6 +37,7 @@ import {
   stuckTransfers,
   transferStatusSweeper,
 } from '~server/transfers/sweepers'
+import { openTestBreak } from '~test/setup/test-break'
 import { createTestCustomer } from '~test/setup/test-customer'
 import { createTestDb, type TestDb } from '~test/setup/test-db'
 import { openTestHold } from '~test/setup/test-hold'
@@ -159,6 +160,8 @@ const oldestBusiness = hoursAgo(30)
 const oldestReview = hoursAgo(30)
 const ownParked = hoursAgo(60)
 const oldestParked = hoursAgo(50)
+const ownBreakAt = hoursAgo(20)
+const oldestBreakAt = hoursAgo(10)
 let ownHoldAt: string
 let oldestHoldAt: string
 
@@ -242,6 +245,12 @@ beforeAll(async () => {
   const ownBehind = await deposit(ownCustomer.id, 'pending', hoursAgo(5))
   await deadEvent(TRANSFER_AGGREGATE, ownBehind.id)
 
+  // Breaks: one of the member of staff, opened first, and two others
+  const ownTransfer = await deposit(ownCustomer.id, 'pending', hoursAgo(6))
+  await openTestBreak(t, { transferId: ownTransfer.id, openedAt: ownBreakAt })
+  await openTestBreak(t, { openedAt: oldestBreakAt })
+  await openTestBreak(t, { openedAt: hoursAgo(1) })
+
   // One more dead event, of a record no sweeper counts
   await deadEvent('test_record', crypto.randomUUID())
 
@@ -318,6 +327,11 @@ describe('GET /api/ops/v1/overview: what each count says', () => {
     expect(riley.outbox).toEqual({ dead: 3 })
     expect(riley.orders).toEqual({ stuck: 2 })
     expect(riley.conversions).toEqual({ stuck: 2 })
+    expect(riley.reconciliation).toEqual({
+      openBreaks: 3,
+      oldestAt: ownBreakAt.toISOString(),
+      importProblem: null,
+    })
 
     // The member of staff who applied, whose money is held, whose
     // deposit is parked, and whose order and conversion are stuck: none
@@ -337,6 +351,11 @@ describe('GET /api/ops/v1/overview: what each count says', () => {
     })
     // Nor the dead event of their own deposit
     expect(own.outbox).toEqual({ dead: 2 })
+    expect(own.reconciliation).toEqual({
+      openBreaks: 2,
+      oldestAt: oldestBreakAt.toISOString(),
+      importProblem: null,
+    })
     // As the lists of stuck orders and conversions show them to them
     expect(own.orders).toEqual({ stuck: 1 })
     expect(own.orders?.stuck).toBe(
@@ -413,6 +432,7 @@ describe('GET /api/ops/v1/overview: who sees which count', () => {
     'identityReviews',
     'orders',
     'outbox',
+    'reconciliation',
     'transfers',
   ]
 
@@ -472,6 +492,7 @@ describe('GET /api/ops/v1/overview: who sees which count', () => {
       ['ops:orders:read'],
       ['conversions', 'emergencyStop', 'orders'],
     ],
+    ['reconciliation', ['ops:recon:read'], ['emergencyStop', 'reconciliation']],
     [
       'holds and the outbox',
       ['ops:holds:read', 'ops:outbox:read'],

@@ -24,6 +24,8 @@ export const PROVIDER_KINDS = [
   'broker',
   /** Prices for the instruments. */
   'marketData',
+  /** Statements of the platform's bank account, to check the ledger with. */
+  'statements',
 ] as const
 export type ProviderKind = (typeof PROVIDER_KINDS)[number]
 
@@ -51,4 +53,5 @@ export const PROVIDER_DEADLINE_MS = {
   issuer: 5_000,
   broker: 5_000,
   marketData: 3_000,
+  statements: 10_000,
 } as const satisfies Record<ProviderKind, number>

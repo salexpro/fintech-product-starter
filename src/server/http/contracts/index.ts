@@ -132,6 +132,13 @@ import {
   sendWebhookAgainContract,
   setWebhookEndpointStatusContract,
 } from './ops-integrations'
+import {
+  getReconBreakContract,
+  getReconStatementContract,
+  listReconBreaksContract,
+  listReconStatementsContract,
+  resolveReconBreakContract,
+} from './ops-reconciliation'
 
 export * from './balances'
 export * from './business'
@@ -149,6 +156,7 @@ export * from './ops-transfers'
 export * from './ops-orders'
 export * from './ops-system'
 export * from './ops-overview'
+export * from './ops-reconciliation'
 export * from './orders'
 export * from './partner'
 export * from './passkeys'
@@ -223,6 +231,11 @@ export const contracts: readonly RouteContract[] = [
   listOpsConversionsContract,
   getOpsConversionContract,
   pollConversionAgainContract,
+  listReconStatementsContract,
+  getReconStatementContract,
+  listReconBreaksContract,
+  getReconBreakContract,
+  resolveReconBreakContract,
   getOutboxSummaryContract,
   listOutboxEventsContract,
   getOutboxEventContract,

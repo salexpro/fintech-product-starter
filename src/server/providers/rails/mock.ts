@@ -72,7 +72,7 @@ export const MOCK_RAILS_RETURN_REASON = 'RETURNED_BY_BANK'
 export const MOCK_RAILS_LATE_RETURN_MAX_SECONDS = 60
 
 /** What the mock keeps about a transfer it took. Plain JSON. */
-interface MockRailsTransfer {
+export interface MockRailsTransfer {
   direction: 'deposit' | 'payout'
   transferId: string
   asset: string
@@ -90,6 +90,14 @@ interface MockRailsTransfer {
 interface MockRailsTries {
   tries: number
 }
+
+/** Where the late return stands of a transfer first reported settled then. */
+export const mockLateReturn = (settledReportedAt: Date, now: Date) =>
+  mockSettlementAt(
+    settledReportedAt,
+    now,
+    Math.min(mockSettleSeconds(), MOCK_RAILS_LATE_RETURN_MAX_SECONDS)
+  )
 
 const unavailable = () =>
   new ProviderError({
@@ -195,15 +203,7 @@ export function createMockRails(options: MockStoreOptions = {}): RailsPort {
           })
           return { reference, status: 'settled' }
         }
-        const wait =
-          mockSettleSeconds() < MOCK_RAILS_LATE_RETURN_MAX_SECONDS
-            ? mockSettleSeconds()
-            : MOCK_RAILS_LATE_RETURN_MAX_SECONDS
-        const late = mockSettlementAt(
-          new Date(data.settledReportedAt),
-          now,
-          wait
-        )
+        const late = mockLateReturn(new Date(data.settledReportedAt), now)
         if (late.settled) return returned
       }
       return { reference, status: 'settled' }

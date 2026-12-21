@@ -33,12 +33,12 @@ export async function seedDemoWorld(
   input: { now: Date; provision: UserProvisioner }
 ): Promise<DemoWorldSummary> {
   // Verified, and given their addresses, before the history starts
-  const { longAgo } = worldTimeline(input.now)
+  const { cleanDay } = worldTimeline(input.now)
   // The seed steps open a transaction per persona: savepoints of this one
   const db = tx as unknown as Db
   await seedReferenceData(tx)
-  await seedPersonas(db, input.provision, PERSONAS, longAgo)
-  await seedPersonaAddresses(db, PERSONAS, longAgo)
+  await seedPersonas(db, input.provision, PERSONAS, cleanDay)
+  await seedPersonaAddresses(db, PERSONAS, cleanDay)
   return buildDemoWorld(tx, { now: input.now })
 }
 

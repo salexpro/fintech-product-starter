@@ -36,6 +36,10 @@ export const PERMISSIONS = [
   'ops:orders:read',
   /** End an order at the broker, which releases what it locked. */
   'ops:orders:resolve',
+  /** See bank statements, the day's proof and the breaks. */
+  'ops:recon:read',
+  /** End a break with a reason. It posts nothing. */
+  'ops:recon:resolve',
   /** See the outbox: what is waiting, what failed, what died. */
   'ops:outbox:read',
   /** Requeue a dead event, and turn the outbox switches on and off. */
@@ -59,6 +63,7 @@ export const WRITE_PERMISSIONS: readonly Permission[] = [
   'ops:holds:decide',
   'ops:transfers:resolve',
   'ops:orders:resolve',
+  'ops:recon:resolve',
   'ops:outbox:manage',
   'ops:integrations:manage',
 ]
@@ -88,6 +93,7 @@ export const ROLE_PERMISSIONS: Record<Role, readonly Permission[]> = {
     'ops:holds:decide',
     'ops:transfers:read',
     'ops:orders:read',
+    'ops:recon:read',
     'ops:outbox:read',
     'ops:ledger:read',
   ],
@@ -105,6 +111,8 @@ export const ROLE_PERMISSIONS: Record<Role, readonly Permission[]> = {
     'ops:transfers:resolve',
     'ops:orders:read',
     'ops:orders:resolve',
+    'ops:recon:read',
+    'ops:recon:resolve',
     'ops:outbox:read',
     'ops:outbox:manage',
     'ops:ledger:read',
@@ -120,6 +128,7 @@ export const ROLE_PERMISSIONS: Record<Role, readonly Permission[]> = {
     'ops:holds:read',
     'ops:transfers:read',
     'ops:orders:read',
+    'ops:recon:read',
     'ops:outbox:read',
     'ops:ledger:read',
     'ops:audit:read',

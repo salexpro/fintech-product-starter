@@ -9,11 +9,13 @@ import type { Executor } from '~server/db/client'
 import {
   conversions,
   customers,
+  externalStatements,
   integrationEvents,
   kybApplications,
   kycApplications,
   orders,
   outboxEvents,
+  reconBreaks,
   webhookAttempts,
   webhookDeliveries,
   screeningHolds,
@@ -22,6 +24,8 @@ import {
 import { health } from '~server/ledger/health'
 import { customerBalances } from '~server/ledger/balances'
 import { opsOverview, type OpsOverview } from '~server/ops/overview'
+import { dayFacts } from '~server/reconciliation/ops-read'
+import { importStatus } from '~server/reconciliation/source'
 
 import { WORLD_CUSTOMERS } from './cast'
 
@@ -88,7 +92,7 @@ export const EXPECTED_STATES: Readonly<Record<string, PersonStates>> = {
   },
   world_elena_ruiz: {
     ...NONE,
-    transfers: ['deposit:settled'],
+    transfers: ['deposit:settled', 'deposit:settled'],
     orders: ['NOVA:submitted'],
     conversions: ['mint:submitted'],
   },
@@ -110,6 +114,12 @@ export const EXPECTED_QUEUES = {
   stuckOrders: 1,
   stuckConversions: 1,
 } as const
+
+/** The breaks the world starts with, and whose money they are about. */
+export const EXPECTED_BREAKS = [
+  'amount_differs of world_elena_ruiz',
+  'unknown_at_bank of nobody',
+]
 
 /** The queues as the home shows them to someone who may read them all. */
 export function queuesOf(overview: OpsOverview) {
@@ -232,10 +242,49 @@ export const WORLD_CUSTOMER_USER_IDS = [
 ].sort()
 
 /**
+ * What reconciliation should show and does not: the two breaks, every
+ * cent explained on every day, and the first day clean. A long mock
+ * delay can put the evening of the build on a statement already. Priya
+ * Nair's late return is then a break too, and a true one: the bank took
+ * the money back and the ledger could not.
+ */
+async function reconciliationProblems(
+  db: Executor,
+  now: Date
+): Promise<string[]> {
+  const open = await db
+    .select({ type: reconBreaks.type, userId: customers.userId })
+    .from(reconBreaks)
+    .leftJoin(customers, eq(customers.id, reconBreaks.customerId))
+  const planned = open
+    .filter((row) => row.userId !== 'world_priya_nair')
+    .map((row) => `${row.type} of ${row.userId ?? 'nobody'}`)
+    .sort()
+  const statements = await db
+    .select()
+    .from(externalStatements)
+    .orderBy(asc(externalStatements.sequence))
+  const days = (
+    await dayFacts(db, statements, { viewerId: 'nobody', now })
+  ).map((day) => day.summary)
+  const { problem } = await importStatus(db, now)
+
+  return [
+    planned.join() !== EXPECTED_BREAKS.join() &&
+      `The breaks are ${JSON.stringify(planned)}, not ${JSON.stringify(EXPECTED_BREAKS)}.`,
+    days[0]?.status !== 'clean' && 'The first day is not clean.',
+    days.some((day) => Number(day.proof.unexplained) !== 0) &&
+      'A day has a difference nothing explains.',
+    problem && `The import of statements needs a person: ${problem}.`,
+  ].filter((line) => typeof line === 'string')
+}
+
+/**
  * Checks that the world came out as planned, and throws with every
  * difference when it did not: the ledger balances, every customer's
  * records are in their planned states, the outbox holds nothing
- * unfinished but the one dead event, and each ops queue has its work.
+ * unfinished but the one dead event, each ops queue has its work, and
+ * the bank and the ledger differ by the two planned breaks alone.
  */
 export async function checkWorld(
   db: Executor,
@@ -326,6 +375,8 @@ export async function checkWorld(
       `The ops queues hold ${JSON.stringify(queues)}, not ${JSON.stringify(EXPECTED_QUEUES)}.`
     )
   }
+
+  problems.push(...(await reconciliationProblems(db, input.now)))
 
   if (problems.length > 0) {
     throw new Error(

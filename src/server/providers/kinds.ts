@@ -30,6 +30,7 @@ export const PROVIDER_ADAPTERS = {
   issuer: [MOCK_ADAPTER],
   broker: [MOCK_ADAPTER],
   marketData: [MOCK_ADAPTER],
+  statements: [MOCK_ADAPTER],
 } as const satisfies Record<
   ProviderKind,
   readonly [typeof MOCK_ADAPTER, ...string[]]
@@ -48,6 +49,7 @@ export const PROVIDER_ENV = {
   issuer: 'ISSUER_PROVIDER',
   broker: 'BROKER_PROVIDER',
   marketData: 'MARKET_DATA_PROVIDER',
+  statements: 'STATEMENTS_PROVIDER',
 } as const satisfies Record<ProviderKind, string>
 
 export type ProviderEnvName = (typeof PROVIDER_ENV)[ProviderKind]

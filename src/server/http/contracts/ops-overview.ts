@@ -2,6 +2,8 @@ import 'server-only'
 
 import { z } from 'zod'
 
+import { IMPORT_PROBLEMS } from '~domain/reconciliation/statement'
+
 import { defineContract } from '../contract'
 
 // The home of the ops console: how much waits for a person in each
@@ -96,6 +98,23 @@ const opsOverviewSchema = z
       })
       .optional()
       .meta({ description: 'With `ops:orders:read`.' }),
+    reconciliation: z
+      .object({
+        openBreaks: countSchema.meta({
+          description:
+            'Differences with the bank that are open, without those about your own account.',
+        }),
+        oldestAt: timestampSchema.nullable().meta({
+          description:
+            'When the oldest of those was opened. Null when none is open.',
+        }),
+        importProblem: z.enum(IMPORT_PROBLEMS).nullable().meta({
+          description:
+            '`refused` when a statement did not pass its checks, `no_statement` when none has come for 36 hours. Null when neither.',
+        }),
+      })
+      .optional()
+      .meta({ description: 'With `ops:recon:read`.' }),
     emergencyStop: z
       .object({
         on: z.boolean().meta({

@@ -6,12 +6,15 @@ import type { Permission } from '~domain/authz/permissions'
 import { holdsPermission } from '~domain/ops/gate'
 import { OUTBOX_PAUSED_SWITCH } from '~domain/outbox/events'
 import { countBusinessReviews } from '~server/business/review'
+import type { ImportProblem } from '~domain/reconciliation/statement'
 import { countOpenHolds } from '~server/compliance/ops'
 import { countStuckConversions } from '~server/conversions/sweeper'
 import type { Executor } from '~server/db/client'
 import { outboxEvents, systemSwitches, transfers } from '~server/db/schema'
 import { countReviewQueue } from '~server/onboarding/review'
 import { countStuckOrders } from '~server/orders/sweeper'
+import { countOpenBreaks } from '~server/reconciliation/ops-read'
+import { importStatus } from '~server/reconciliation/source'
 import { stuckTransfer } from '~server/transfers/sweepers'
 
 import { eventNotAboutViewer, notOwnedBy } from './own-records'
@@ -31,7 +34,9 @@ import { eventNotAboutViewer, notOwnedBy } from './own-records'
  *   stuck transfers by the transfer sweeper's condition (stuckTransfer),
  *   each without the viewer's own;
  * - dead events are the events with the status `dead`, without those of
- *   the viewer's own records, as the outbox list shows them.
+ *   the viewer's own records, as the outbox list shows them;
+ * - open reconciliation breaks are counted as their list shows them,
+ *   and the import is judged as its sweeper judges it.
  *
  * No count includes the viewer's own records, and none can be taken
  * from another to work out how many of theirs there are. The counts
@@ -52,6 +57,7 @@ export const OVERVIEW_PERMISSIONS = {
   orders: 'ops:orders:read',
   // Conversions are read with the orders permission: one area, two lists
   conversions: 'ops:orders:read',
+  reconciliation: 'ops:recon:read',
 } as const satisfies Record<string, Permission>
 
 export type OverviewArea = keyof typeof OVERVIEW_PERMISSIONS
@@ -68,6 +74,11 @@ export interface OpsOverview {
   outbox?: { dead: number }
   orders?: { stuck: number }
   conversions?: { stuck: number }
+  reconciliation?: {
+    openBreaks: number
+    oldestAt: string | null
+    importProblem: ImportProblem | null
+  }
   emergencyStop: { on: boolean; changedAt: string | null }
 }
 
@@ -158,6 +169,10 @@ export async function opsOverview(
   const conversions = await when('conversions', () =>
     countStuckConversions(db, input.now, input.viewerId)
   )
+  const reconciliation = await when('reconciliation', async () => ({
+    breaks: await countOpenBreaks(db, input.viewerId),
+    status: await importStatus(db, input.now),
+  }))
 
   return {
     ...(reviews && {
@@ -185,6 +200,13 @@ export async function opsOverview(
     ...(dead !== undefined && { outbox: { dead } }),
     ...(orders !== undefined && { orders: { stuck: orders } }),
     ...(conversions !== undefined && { conversions: { stuck: conversions } }),
+    ...(reconciliation && {
+      reconciliation: {
+        openBreaks: reconciliation.breaks.open,
+        oldestAt: iso(reconciliation.breaks.oldestAt),
+        importProblem: reconciliation.status.problem,
+      },
+    }),
     emergencyStop: stop,
   }
 }

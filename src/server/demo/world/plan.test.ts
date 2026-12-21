@@ -4,6 +4,7 @@ import { CONVERSION_POLLING_MAX_AGE_MS } from '~domain/conversions/conversion'
 import { PERSONAS } from '~domain/demo/personas'
 import { simulatedPrice } from '~domain/market/walk'
 import { ORDER_POLLING_MAX_AGE_MS } from '~domain/orders/limits'
+import { DAY_MS } from '~domain/reconciliation/statement'
 import { checkAddress } from '~domain/transfers/destinations'
 import { brokerOutcomes } from '~server/providers/broker/outcomes'
 import { custodyOutcomes } from '~server/providers/custody/mock'
@@ -13,6 +14,8 @@ import {
   screeningMagicAmountsFor,
   watchedCounterparty,
 } from '~server/providers/screening/mock'
+
+import { statementOutcomes } from '~server/providers/statements'
 
 import { worldTimeline } from './build'
 import {
@@ -54,10 +57,15 @@ describe('worldTimeline', () => {
     'ends before now, keeps the stretches in order, and leaves the stuck records past their polling age, with a mock delay of %i seconds',
     (settle) => {
       const step = worldStepMs(settle)
-      const { longAgo, dayAgo, recent } = worldTimeline(now, step)
+      const { cleanDay, longAgo, dayAgo, recent } = worldTimeline(now, step)
       // The last of the five rounds after the start ends before now
       expect(recent.getTime() + 5 * step).toBeLessThan(now.getTime())
       expect(longAgo < dayAgo && dayAgo < recent).toBe(true)
+      // More than a day apart, so on different days whatever the hour,
+      // also for what the bank books after its delay
+      expect(longAgo.getTime() - (cleanDay.getTime() + step)).toBeGreaterThan(
+        DAY_MS - 60_000
+      )
       // The stuck order is placed a round after stretch A starts, and
       // is past its polling age at every round of stretch C
       expect(recent.getTime() - (longAgo.getTime() + step)).toBeGreaterThan(
@@ -73,6 +81,7 @@ describe('worldTimeline', () => {
 
 describe('the amounts of the world', () => {
   const rails = (cents: bigint) => railsOutcomes.outcomeOf(cents)
+  const books = (cents: bigint) => statementOutcomes.outcomeOf(cents)
   const review = (amount: bigint, scale: number) =>
     screeningMagicAmountsFor(scale).outcomeOf(amount)
 
@@ -82,6 +91,7 @@ describe('the amounts of the world', () => {
     expect(rails(QUEUE_STORIES.priya.lateReturnedDeposit)).toBe('returned_late')
     expect(review(QUEUE_STORIES.tomas.heldWithdrawal, 2)).toBe('review')
     expect(custodyOutcomes.outcomeOf(QUEUE_STORIES.kofi.send)).toBe('down')
+    expect(books(QUEUE_STORIES.elena.depositWithFee)).toBe('fee_taken')
   })
 
   it('end in no magic digits anywhere else', () => {
@@ -99,7 +109,10 @@ describe('the amounts of the world', () => {
     for (const cents of dollars) {
       expect(rails(cents)).toBeNull()
       expect(review(cents, 2)).toBeNull()
+      expect(books(cents)).toBeNull()
     }
+    expect(books(QUEUE_STORIES.priya.lateReturnedDeposit)).toBeNull()
+    expect(rails(QUEUE_STORIES.elena.depositWithFee)).toBeNull()
     for (const cents of [
       JORDAN_STORY.mint,
       QUEUE_STORIES.kofi.mint,

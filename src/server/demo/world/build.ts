@@ -20,6 +20,7 @@ import { queueCheckNow } from '~server/onboarding/sweeper'
 import { PROVIDER_ERROR_CODES, ProviderError } from '~server/providers/errors'
 import { kycSandbox } from '~server/providers/kyc'
 import { SCREENING_PROVIDER_DEADLINE_MS } from '~server/providers/screening/port'
+import { statementSandbox } from '~server/providers/statements'
 import { addDestination } from '~server/transfers/destinations'
 
 import {
@@ -44,6 +45,7 @@ import {
   QUEUE_STORIES,
   WORLD_CUSTOMERS,
   worldCustomer,
+  UNKNOWN_CREDIT,
   type WorldCustomerKey,
 } from './cast'
 import { checkWorld } from './check'
@@ -67,13 +69,19 @@ import {
  * different moments therefore differ in Jordan Lee's dollars by what
  * the shares cost.
  *
- * The world is built in three stretches of time, each through the
+ * The world is built in four stretches of time, each through the
  * app's own functions and background work:
  *
+ *   0. A day before A: Elena Ruiz and Ines Moreau each make a deposit,
+ *      and nothing else happens. Its bank statement agrees with the
+ *      ledger to the cent. It is 25 hours before A, so the two are on
+ *      different days in UTC whatever the hour.
  *   A. Two days and more before `now`: Elena Ruiz places an order and
  *      Ines Moreau asks for a withdrawal. Nobody asks about the order
  *      again, so by `now` it is past the age at which the broker is
- *      polled, and stuck. The withdrawal's first event dies.
+ *      polled, and stuck. The withdrawal's first event dies. The bank
+ *      keeps a fee from a deposit of Elena's and books a credit nobody
+ *      here knows: the two reconciliation breaks.
  *   B. A day and more before `now`: Elena converts dollars, and nobody
  *      asks the issuer again, so the conversion is stuck too.
  *   C. The minutes before `now`: Jordan Lee's history, and the work the
@@ -91,6 +99,8 @@ import {
 
 /** The moments the stretches of the world start at. */
 export interface WorldTimeline {
+  /** Stretch 0: the day on which the bank and the ledger agree. */
+  cleanDay: Date
   /** Stretch A: the stuck order and the dead event. */
   longAgo: Date
   /** Stretch B: the stuck conversion. */
@@ -116,12 +126,14 @@ export function worldTimeline(
   stepMs: number = worldStepMs()
 ): WorldTimeline {
   const recent = new Date(now.getTime() - RECENT_ROUNDS * stepMs - 60_000)
+  // Placed more than the polling age before every round of C, with a
+  // round of A to spare
+  const longAgo = new Date(
+    recent.getTime() - ORDER_POLLING_MAX_AGE_MS - stepMs - HOUR
+  )
   return {
-    // Placed more than the polling age before every round of C, with a
-    // round of A to spare
-    longAgo: new Date(
-      recent.getTime() - ORDER_POLLING_MAX_AGE_MS - stepMs - HOUR
-    ),
+    cleanDay: new Date(longAgo.getTime() - 25 * HOUR),
+    longAgo,
     // Submitted more than the polling age before every round of C
     dayAgo: new Date(recent.getTime() - CONVERSION_POLLING_MAX_AGE_MS - HOUR),
     recent,
@@ -162,8 +174,11 @@ export function buildDemoWorld(
   input: { now: Date }
 ): Promise<DemoWorldSummary> {
   const timeline = worldTimeline(input.now)
-  return inWorld(tx, timeline.longAgo, async (world) => {
+  return inWorld(tx, timeline.cleanDay, async (world) => {
     const people = await openPeople(world)
+    await cleanDay(world, people)
+
+    world.clock.moveTo(timeline.longAgo)
     const { kofiWallet } = await longAgo(world, people)
 
     world.clock.moveTo(timeline.dayAgo)
@@ -203,11 +218,21 @@ async function openPeople(world: World): Promise<People> {
   return people as People
 }
 
+/** Stretch 0. Two deposits settle, at the bank and in the ledger. */
+async function cleanDay(world: World, people: People) {
+  const { elena, ines } = QUEUE_STORIES
+  await deposit(world, people.elena, elena.deposit)
+  await deposit(world, people.ines, ines.deposit)
+  await drainOnly(world)
+  await nextRound(world)
+}
+
 /**
  * Stretch A. Elena Ruiz places a limit order the market never reaches,
  * and nobody asks the broker about it again. Ines Moreau asks for a
  * withdrawal while screening is down, and its first event dies. Kofi
- * Mensah adds his own wallet, which is past its cool-off by now.
+ * Mensah adds his own wallet, which is past its cool-off by now. The
+ * bank keeps 1.00 of a deposit (.18) and books a credit of its own.
  */
 async function longAgo(world: World, people: People) {
   const { elena, ines } = QUEUE_STORIES
@@ -220,9 +245,12 @@ async function longAgo(world: World, people: People) {
     // The app's default, whatever this deployment sets
     coolOffHours: 24,
   })
-  await deposit(world, people.elena, elena.deposit)
-  await deposit(world, people.ines, ines.deposit)
-  await runWork(world)
+  await deposit(world, people.elena, elena.depositWithFee)
+  await statementSandbox()?.addLine({
+    ...UNKNOWN_CREDIT,
+    bookedAt: world.clock.now,
+  })
+  await drainOnly(world)
   await nextRound(world)
 
   await buy(world, people.elena, {

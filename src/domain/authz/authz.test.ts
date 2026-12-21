@@ -132,6 +132,18 @@ describe('the permission matrix', () => {
       ops_admin: true,
       auditor: false,
     },
+    'ops:recon:read': {
+      customer: false,
+      ops_reviewer: true,
+      ops_admin: true,
+      auditor: true,
+    },
+    'ops:recon:resolve': {
+      customer: false,
+      ops_reviewer: false,
+      ops_admin: true,
+      auditor: false,
+    },
     'ops:outbox:read': {
       customer: false,
       ops_reviewer: true,
@@ -224,6 +236,7 @@ describe('the permission matrix', () => {
     for (const permission of [
       'ops:transfers:resolve',
       'ops:orders:resolve',
+      'ops:recon:resolve',
       'ops:outbox:manage',
     ] as const) {
       expect(
@@ -255,6 +268,7 @@ describe('the permission matrix', () => {
       'ops:holds:read',
       'ops:transfers:read',
       'ops:orders:read',
+      'ops:recon:read',
       'ops:outbox:read',
       'ops:ledger:read',
       'ops:audit:read',

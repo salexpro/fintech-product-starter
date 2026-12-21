@@ -1143,6 +1143,100 @@ export interface paths {
     patch?: never
     trace?: never
   }
+  '/api/ops/v1/reconciliation/statements': {
+    parameters: {
+      query?: never
+      header?: never
+      path?: never
+      cookie?: never
+    }
+    /**
+     * Bank statements and the proof of each, newest first
+     * @description Each statement is a day of the platform's bank account, with why its closing balance and the ledger differ, as things are known now. Also says where the import stands.
+     */
+    get: operations['listReconStatements']
+    put?: never
+    post?: never
+    delete?: never
+    options?: never
+    head?: never
+    patch?: never
+    trace?: never
+  }
+  '/api/ops/v1/reconciliation/statements/{statementId}': {
+    parameters: {
+      query?: never
+      header?: never
+      path?: never
+      cookie?: never
+    }
+    /** One statement: its proof, breaks and lines */
+    get: operations['getReconStatement']
+    put?: never
+    post?: never
+    delete?: never
+    options?: never
+    head?: never
+    patch?: never
+    trace?: never
+  }
+  '/api/ops/v1/reconciliation/breaks': {
+    parameters: {
+      query?: never
+      header?: never
+      path?: never
+      cookie?: never
+    }
+    /**
+     * Reconciliation breaks, a page at a time
+     * @description Open breaks come by how long they have waited, the longest first. Ended ones come newest first. A break about your own customer account is never listed.
+     */
+    get: operations['listReconBreaks']
+    put?: never
+    post?: never
+    delete?: never
+    options?: never
+    head?: never
+    patch?: never
+    trace?: never
+  }
+  '/api/ops/v1/reconciliation/breaks/{breakId}': {
+    parameters: {
+      query?: never
+      header?: never
+      path?: never
+      cookie?: never
+    }
+    /** One break, with both sides and what to do next */
+    get: operations['getReconBreak']
+    put?: never
+    post?: never
+    delete?: never
+    options?: never
+    head?: never
+    patch?: never
+    trace?: never
+  }
+  '/api/ops/v1/reconciliation/breaks/{breakId}/resolve': {
+    parameters: {
+      query?: never
+      header?: never
+      path?: never
+      cookie?: never
+    }
+    get?: never
+    put?: never
+    /**
+     * End a reconciliation break
+     * @description Ends an open break with one of its `reasons`. `OFFSET_AT_BANK` also takes `offsetLineId`, one of the break's `offsets`, and matches the two lines with each other. No reason posts a journal. Needs a fresh step-up, and is refused for a break about your own customer account.
+     */
+    post: operations['resolveReconBreak']
+    delete?: never
+    options?: never
+    head?: never
+    patch?: never
+    trace?: never
+  }
   '/api/ops/v1/outbox/summary': {
     parameters: {
       query?: never
@@ -1785,6 +1879,7 @@ export interface components {
       | 'ops:outbox:switch'
       | 'ops:transfer:resolve'
       | 'ops:order:resolve'
+      | 'ops:recon:resolve'
       | 'ops:outbox:requeue'
       | 'webhook:manage'
       | 'passkey:add'
@@ -2003,6 +2098,27 @@ export interface components {
     ConversionPollNote:
       'ISSUER_STILL_WORKING' | 'ISSUER_OUTAGE_OVER' | 'CAUSE_FIXED'
     /**
+     * @description `open` waits for a person or for the missing side. `cleared`: the missing side came and matched. `resolved`: a person ended it with a reason.
+     * @enum {string}
+     */
+    ReconBreakState: 'open' | 'cleared' | 'resolved'
+    /**
+     * @description `duplicate_at_bank`: the reference and kind already have a line. `amount_differs`: both sides have it, for different amounts. `unknown_at_bank`: no single record fits the line. `not_in_ledger`: the line is about a record the ledger has not booked. `not_at_bank`: the ledger booked it and the bank has not.
+     * @enum {string}
+     */
+    ReconBreakType:
+      | 'duplicate_at_bank'
+      | 'amount_differs'
+      | 'unknown_at_bank'
+      | 'not_in_ledger'
+      | 'not_at_bank'
+    /**
+     * @description Why a person ends a break. `OFFSET_AT_BANK` pairs the line with one that cancels it. The other two leave the amount in the difference, as accepted. None posts a journal.
+     * @enum {string}
+     */
+    ReconResolveReason:
+      'OFFSET_AT_BANK' | 'BANK_FEE_ACCEPTED' | 'EXPLAINED_OUTSIDE'
+    /**
      * @description Why a person requeues a dead event, from a fixed list.
      * @enum {string}
      */
@@ -2114,6 +2230,10 @@ export interface components {
         | 'OUTBOX_EVENT_NOT_DEAD'
         | 'OUTBOX_EVENT_NOT_HANDLED'
         | 'OUTBOX_SWITCH_UNKNOWN'
+        | 'RECON_BREAK_NOT_OPEN'
+        | 'RECON_REASON_NOT_ALLOWED'
+        | 'RECON_NO_OFFSET_LINE'
+        | 'RECON_OWN_CUSTOMER'
         | 'API_KEY_NOT_ACTIVE'
         | 'WEBHOOK_ENDPOINT_ACTIVE'
         | 'WEBHOOK_ENDPOINT_PAUSED'
@@ -2181,6 +2301,8 @@ export interface components {
       | 'ops:transfers:resolve'
       | 'ops:orders:read'
       | 'ops:orders:resolve'
+      | 'ops:recon:read'
+      | 'ops:recon:resolve'
       | 'ops:outbox:read'
       | 'ops:outbox:manage'
       | 'ops:ledger:read'
@@ -2801,6 +2923,15 @@ export interface components {
       conversions?: {
         /** @description Conversions the sweeper leaves for a person, as it counts them on every run. */
         stuck: number
+      }
+      /** @description With `ops:recon:read`. */
+      reconciliation?: {
+        /** @description Differences with the bank that are open, without those about your own account. */
+        openBreaks: number
+        /** @description When the oldest of those was opened. Null when none is open. */
+        oldestAt: string | null
+        /** @description `refused` when a statement did not pass its checks, `no_statement` when none has come for 36 hours. Null when neither. */
+        importProblem: ('refused' | 'no_statement') | null
       }
       /** @description For everyone who opens the console. */
       emergencyStop: {
@@ -3754,6 +3885,314 @@ export interface components {
             | 'CONVERSION_STILL_POLLED'
             | 'CONVERSION_RESOLVE_NOT_PERMITTED'
             | 'CONVERSION_OWN_CUSTOMER'
+            | 'DEMO_OTHER_TOUR'
+          /** @description The same, in a sentence. */
+          message: string
+        }
+    /** @description Where the import stands. */
+    ReconImport: {
+      /** @description `refused`: the last statement did not pass its checks, and the later ones wait. `no_statement`: none has come for 36 hours. Null when neither. */
+      problem: ('refused' | 'no_statement') | null
+      /** @description Why a statement was refused, in a sentence. */
+      message: string | null
+      /** @description Up to when statements have come. Null before the first. */
+      coveredTo: string | null
+      /** @description From when the next run checks again. */
+      nextRunAt: string | null
+      /** @description Movements in the ledger that no statement covers yet, without your own. */
+      notCovered: number
+    }
+    ReconStatementSummary: {
+      /** Format: uuid */
+      id: string
+      sequence: number
+      /** Format: date-time */
+      periodStart: string
+      /**
+       * Format: date-time
+       * @description The cut-off. The period does not include it.
+       */
+      periodEnd: string
+      /**
+       * @description `unexplained`: something adds up to nothing known. `open`: a break of this day is open. `waiting`: something of this day has no other side yet, and may still get it. `carried`: nothing of this day, and something of a day before is open or waits. `accepted`: everything has its match but what a person accepted. `clean`: everything booked up to the end of the day has its match. The status counts what is about your own account, as the sums do.
+       * @enum {string}
+       */
+      status:
+        'unexplained' | 'open' | 'waiting' | 'carried' | 'accepted' | 'clean'
+      /** @description The open breaks of this day, without those about your own account. */
+      openBreaks: number
+      proof: components['schemas']['ReconProof']
+    }
+    /** @description Why the bank and the ledger differ at the cut-off: `difference = inFlight + openBreaks + accepted + unexplained`, as things are known now. */
+    ReconProof: {
+      /** @description The bank's closing balance. */
+      bank: string
+      /** @description The cash the ledger dates before the cut-off. */
+      ledger: string
+      /** @description `bank - ledger`. */
+      difference: string
+      /** @description Of the difference: movements one side had booked by the cut-off and the other had not, with nothing wrong so far. */
+      inFlight: string
+      /** @description Of the difference: breaks that are open now, of this day and of the days before. */
+      openBreaks: string
+      /** @description Of the difference: what a person accepted. */
+      accepted: string
+      /** @description What is left. Zero when every cent is accounted for. */
+      unexplained: string
+    }
+    ReconStatement: {
+      /** Format: uuid */
+      id: string
+      sequence: number
+      /** Format: date-time */
+      periodStart: string
+      /**
+       * Format: date-time
+       * @description The cut-off. The period does not include it.
+       */
+      periodEnd: string
+      /**
+       * @description `unexplained`: something adds up to nothing known. `open`: a break of this day is open. `waiting`: something of this day has no other side yet, and may still get it. `carried`: nothing of this day, and something of a day before is open or waits. `accepted`: everything has its match but what a person accepted. `clean`: everything booked up to the end of the day has its match. The status counts what is about your own account, as the sums do.
+       * @enum {string}
+       */
+      status:
+        'unexplained' | 'open' | 'waiting' | 'carried' | 'accepted' | 'clean'
+      /** @description The open breaks of this day, without those about your own account. */
+      openBreaks: number
+      proof: components['schemas']['ReconProof']
+      openingBalance: string
+      /** Format: date-time */
+      importedAt: string
+      /** @description Every break of the day, ended ones included. */
+      breaks: components['schemas']['ReconBreakSummary'][]
+      waiting: components['schemas']['ReconWaitingItem'][]
+      /** @description Up to 200, the ones without a match first. */
+      lines: {
+        /** Format: uuid */
+        id: string
+        /** Format: uuid */
+        statementId: string
+        kind: components['schemas']['BankLineKind']
+        amount: string
+        /**
+         * Format: date-time
+         * @description When the bank booked it. This decides its day.
+         */
+        bookedAt: string
+        /** @description The day the bank counts it from. Only shown. */
+        valueDate: string | null
+        providerReference: string | null
+        ourReference: string | null
+        /** @description The bank's words, shortened, with long numbers masked. */
+        description: string | null
+        /** @description How it was matched. Null for a line that waits or is in a break. */
+        matchedBy:
+          | (
+              | 'bank_reference'
+              | 'our_reference'
+              | 'broker_fill'
+              | 'in_and_out'
+              | 'paired_by_person'
+            )
+          | null
+        journalId: string | null
+        breakId: string | null
+      }[]
+      /** @description True when the day has more lines than were sent. */
+      moreLines: boolean
+    }
+    ReconBreakSummary: {
+      /** Format: uuid */
+      id: string
+      type: components['schemas']['ReconBreakType']
+      typeLabel: string
+      state: components['schemas']['ReconBreakState']
+      /** @description What the bank booked. Null when it has no line. */
+      bankAmount: string | null
+      /** @description What the ledger booked. Null when it has nothing, or when its side is in another break of the same movement. */
+      ledgerAmount: string | null
+      /** @description What it adds to bank minus ledger. */
+      difference: string
+      /** Format: date-time */
+      bookedAt: string
+      /** Format: date-time */
+      openedAt: string
+      endedAt: string | null
+      reason: components['schemas']['ReconResolveReason'] | null
+      reasonLabel: string | null
+      /** @description Goes up by one every time the record changes. Send it back as `expectedVersion` when you act on the record. */
+      version: number
+    }
+    /** @description One side whose other side may still come. */
+    ReconWaitingItem: {
+      /**
+       * @description The side that has it.
+       * @enum {string}
+       */
+      side: 'bank' | 'ledger'
+      /** @description The kind of line, or of journal. */
+      kind: string
+      amount: string
+      /** Format: date-time */
+      at: string
+      /**
+       * Format: date-time
+       * @description From when it counts as a break. For a movement of the ledger, statements have to cover that time first.
+       */
+      breakFrom: string
+      transferId: string | null
+      orderId: string | null
+    }
+    /**
+     * @description What the bank says a line is.
+     * @enum {string}
+     */
+    BankLineKind:
+      'deposit' | 'payout' | 'return' | 'broker_settlement' | 'other'
+    ReconBreak: {
+      /** Format: uuid */
+      id: string
+      type: components['schemas']['ReconBreakType']
+      typeLabel: string
+      state: components['schemas']['ReconBreakState']
+      /** @description What the bank booked. Null when it has no line. */
+      bankAmount: string | null
+      /** @description What the ledger booked. Null when it has nothing, or when its side is in another break of the same movement. */
+      ledgerAmount: string | null
+      /** @description What it adds to bank minus ledger. */
+      difference: string
+      /** Format: date-time */
+      bookedAt: string
+      /** Format: date-time */
+      openedAt: string
+      endedAt: string | null
+      reason: components['schemas']['ReconResolveReason'] | null
+      reasonLabel: string | null
+      /** @description Goes up by one every time the record changes. Send it back as `expectedVersion` when you act on the record. */
+      version: number
+      /** @description What the break is, in words. */
+      meaning: string
+      /** @description What to do about it now, in words. Null once it has ended. */
+      nextStep: string | null
+      line: components['schemas']['PlacedBankLine'] | null
+      /** @description The line that cancels it out, or the one a journal was waiting for. */
+      otherLine: components['schemas']['PlacedBankLine'] | null
+      journal: {
+        /** Format: uuid */
+        id: string
+        kind: string
+        amount: string
+        /**
+         * Format: date-time
+         * @description The date of the record it is about.
+         */
+        at: string
+      } | null
+      transfer: {
+        /** Format: uuid */
+        id: string
+        /** @enum {string} */
+        kind: 'deposit' | 'withdrawal'
+        /** @enum {string} */
+        state:
+          | 'created'
+          | 'submitted'
+          | 'pending'
+          | 'settled'
+          | 'returned'
+          | 'failed'
+          | 'parked'
+          | 'held'
+          | 'submitting'
+          | 'rejected'
+        amount: components['schemas']['Amount']
+      } | null
+      order: {
+        /** Format: uuid */
+        id: string
+        symbol: string
+        /** @enum {string} */
+        side: 'buy' | 'sell'
+      } | null
+      /** @description True when a person accepted it and its other side came afterwards. It then no longer counts in the difference. */
+      matchedSince: boolean
+      /** @description The lines OFFSET_AT_BANK can name, up to 20. */
+      offsets: components['schemas']['BankLine'][]
+      /** @description The reasons that fit this break. None for `not_in_ledger` while its transfer or order can still book it. */
+      reasons: components['schemas']['ReconResolveReason'][]
+      actions: components['schemas']['ReconBreakActions']
+      timeline: components['schemas']['TimelineEntry'][]
+      /** @description The audit rows about the break. Null for a role that does not read the audit log. */
+      auditTrail: components['schemas']['AuditTrail'] | null
+    }
+    PlacedBankLine: {
+      /** Format: uuid */
+      id: string
+      /** Format: uuid */
+      statementId: string
+      kind: components['schemas']['BankLineKind']
+      amount: string
+      /**
+       * Format: date-time
+       * @description When the bank booked it. This decides its day.
+       */
+      bookedAt: string
+      /** @description The day the bank counts it from. Only shown. */
+      valueDate: string | null
+      providerReference: string | null
+      ourReference: string | null
+      /** @description The bank's words, shortened, with long numbers masked. */
+      description: string | null
+      /**
+       * Format: date-time
+       * @description The start of the period of its statement.
+       */
+      statementDay: string
+    }
+    /** @description One line of a bank statement. */
+    BankLine: {
+      /** Format: uuid */
+      id: string
+      /** Format: uuid */
+      statementId: string
+      kind: components['schemas']['BankLineKind']
+      amount: string
+      /**
+       * Format: date-time
+       * @description When the bank booked it. This decides its day.
+       */
+      bookedAt: string
+      /** @description The day the bank counts it from. Only shown. */
+      valueDate: string | null
+      providerReference: string | null
+      ourReference: string | null
+      /** @description The bank's words, shortened, with long numbers masked. */
+      description: string | null
+    }
+    ReconBreakActions: {
+      OFFSET_AT_BANK: components['schemas']['ReconBreakActionAnswer']
+      BANK_FEE_ACCEPTED: components['schemas']['ReconBreakActionAnswer']
+      EXPLAINED_OUTSIDE: components['schemas']['ReconBreakActionAnswer']
+    }
+    /** @description Whether the caller may take one action on the break now, and if not, why. The server asks the same rules when the action is sent. */
+    ReconBreakActionAnswer:
+      | {
+          /** @constant */
+          allowed: true
+        }
+      | {
+          /** @constant */
+          allowed: false
+          /**
+           * @description Why not, as a stable code: RECON_BREAK_NOT_OPEN, RECON_REASON_NOT_ALLOWED, RECON_RESOLVE_NOT_PERMITTED, RECON_OWN_CUSTOMER, RECON_NO_OFFSET_LINE or DEMO_OTHER_TOUR.
+           * @enum {string}
+           */
+          reason:
+            | 'RECON_BREAK_NOT_OPEN'
+            | 'RECON_REASON_NOT_ALLOWED'
+            | 'RECON_RESOLVE_NOT_PERMITTED'
+            | 'RECON_OWN_CUSTOMER'
+            | 'RECON_NO_OFFSET_LINE'
             | 'DEMO_OTHER_TOUR'
           /** @description The same, in a sentence. */
           message: string
@@ -11795,6 +12234,569 @@ export interface operations {
       }
     }
   }
+  listReconStatements: {
+    parameters: {
+      query?: {
+        /** @description The `nextCursor` of the page before. */
+        cursor?: string
+        /** @description Statements per page, 14 by default. */
+        limit?: number
+      }
+      header?: never
+      path?: never
+      cookie?: never
+    }
+    requestBody?: never
+    responses: {
+      /** @description One page of statements. */
+      200: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': {
+            import: components['schemas']['ReconImport']
+            statements: components['schemas']['ReconStatementSummary'][]
+            /** @description Null on the last page. */
+            nextCursor: string | null
+          }
+        }
+      }
+      /** @description `UNAUTHENTICATED`: There is no session, or it has ended. */
+      401: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/problem+json': components['schemas']['Problem']
+        }
+      }
+      /**
+       * @description `OPS_SESSION_REQUIRED`: The credential is not a person's session, such as an API key. The ops console is for people.
+       *
+       *     `FORBIDDEN`: The caller's role does not hold the permission.
+       */
+      403: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/problem+json': components['schemas']['Problem']
+        }
+      }
+      /** @description `VALIDATION_FAILED`: A field is missing or wrong. `errors` says which. */
+      422: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/problem+json': components['schemas']['Problem']
+        }
+      }
+      /** @description `RATE_LIMITED`: Too many requests. `Retry-After` says when to try again. */
+      429: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/problem+json': components['schemas']['Problem']
+        }
+      }
+      /** @description `INTERNAL_ERROR`: Something went wrong on the server. */
+      500: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/problem+json': components['schemas']['Problem']
+        }
+      }
+      /**
+       * @description `DATABASE_NOT_CONFIGURED`: This deployment has no database yet.
+       *
+       *     `SERVICE_UNAVAILABLE`: The database cannot be reached.
+       *
+       *     `AUTH_NOT_CONFIGURED`: The selected auth provider is not wired.
+       */
+      503: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/problem+json': components['schemas']['Problem']
+        }
+      }
+    }
+  }
+  getReconStatement: {
+    parameters: {
+      query?: never
+      header?: never
+      path: {
+        statementId: string
+      }
+      cookie?: never
+    }
+    requestBody?: never
+    responses: {
+      /** @description The statement. */
+      200: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ReconStatement']
+        }
+      }
+      /** @description `UNAUTHENTICATED`: There is no session, or it has ended. */
+      401: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/problem+json': components['schemas']['Problem']
+        }
+      }
+      /**
+       * @description `OPS_SESSION_REQUIRED`: The credential is not a person's session, such as an API key. The ops console is for people.
+       *
+       *     `FORBIDDEN`: The caller's role does not hold the permission.
+       */
+      403: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/problem+json': components['schemas']['Problem']
+        }
+      }
+      /** @description `NOT_FOUND`: There is no statement with this id. */
+      404: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/problem+json': components['schemas']['Problem']
+        }
+      }
+      /** @description `VALIDATION_FAILED`: A field is missing or wrong. `errors` says which. */
+      422: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/problem+json': components['schemas']['Problem']
+        }
+      }
+      /** @description `RATE_LIMITED`: Too many requests. `Retry-After` says when to try again. */
+      429: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/problem+json': components['schemas']['Problem']
+        }
+      }
+      /** @description `INTERNAL_ERROR`: Something went wrong on the server. */
+      500: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/problem+json': components['schemas']['Problem']
+        }
+      }
+      /**
+       * @description `DATABASE_NOT_CONFIGURED`: This deployment has no database yet.
+       *
+       *     `SERVICE_UNAVAILABLE`: The database cannot be reached.
+       *
+       *     `AUTH_NOT_CONFIGURED`: The selected auth provider is not wired.
+       */
+      503: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/problem+json': components['schemas']['Problem']
+        }
+      }
+    }
+  }
+  listReconBreaks: {
+    parameters: {
+      query?: {
+        state?: components['schemas']['ReconBreakState']
+        type?: components['schemas']['ReconBreakType']
+        /** @description The `nextCursor` of the page before. */
+        cursor?: string
+        /** @description Breaks per page, 25 by default. */
+        limit?: number
+      }
+      header?: never
+      path?: never
+      cookie?: never
+    }
+    requestBody?: never
+    responses: {
+      /** @description One page of breaks. */
+      200: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': {
+            breaks: components['schemas']['ReconBreakSummary'][]
+            /** @description Null on the last page. */
+            nextCursor: string | null
+          }
+        }
+      }
+      /** @description `UNAUTHENTICATED`: There is no session, or it has ended. */
+      401: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/problem+json': components['schemas']['Problem']
+        }
+      }
+      /**
+       * @description `OPS_SESSION_REQUIRED`: The credential is not a person's session, such as an API key. The ops console is for people.
+       *
+       *     `FORBIDDEN`: The caller's role does not hold the permission.
+       */
+      403: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/problem+json': components['schemas']['Problem']
+        }
+      }
+      /** @description `VALIDATION_FAILED`: A field is missing or wrong. `errors` says which. */
+      422: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/problem+json': components['schemas']['Problem']
+        }
+      }
+      /** @description `RATE_LIMITED`: Too many requests. `Retry-After` says when to try again. */
+      429: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/problem+json': components['schemas']['Problem']
+        }
+      }
+      /** @description `INTERNAL_ERROR`: Something went wrong on the server. */
+      500: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/problem+json': components['schemas']['Problem']
+        }
+      }
+      /**
+       * @description `DATABASE_NOT_CONFIGURED`: This deployment has no database yet.
+       *
+       *     `SERVICE_UNAVAILABLE`: The database cannot be reached.
+       *
+       *     `AUTH_NOT_CONFIGURED`: The selected auth provider is not wired.
+       */
+      503: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/problem+json': components['schemas']['Problem']
+        }
+      }
+    }
+  }
+  getReconBreak: {
+    parameters: {
+      query?: never
+      header?: never
+      path: {
+        breakId: string
+      }
+      cookie?: never
+    }
+    requestBody?: never
+    responses: {
+      /** @description The break. */
+      200: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ReconBreak']
+        }
+      }
+      /** @description `UNAUTHENTICATED`: There is no session, or it has ended. */
+      401: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/problem+json': components['schemas']['Problem']
+        }
+      }
+      /**
+       * @description `OPS_SESSION_REQUIRED`: The credential is not a person's session, such as an API key. The ops console is for people.
+       *
+       *     `FORBIDDEN`: The caller's role does not hold the permission.
+       */
+      403: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/problem+json': components['schemas']['Problem']
+        }
+      }
+      /** @description `NOT_FOUND`: There is no break with this id, or it is about your own customer account. */
+      404: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/problem+json': components['schemas']['Problem']
+        }
+      }
+      /** @description `VALIDATION_FAILED`: A field is missing or wrong. `errors` says which. */
+      422: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/problem+json': components['schemas']['Problem']
+        }
+      }
+      /** @description `RATE_LIMITED`: Too many requests. `Retry-After` says when to try again. */
+      429: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/problem+json': components['schemas']['Problem']
+        }
+      }
+      /** @description `INTERNAL_ERROR`: Something went wrong on the server. */
+      500: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/problem+json': components['schemas']['Problem']
+        }
+      }
+      /**
+       * @description `DATABASE_NOT_CONFIGURED`: This deployment has no database yet.
+       *
+       *     `SERVICE_UNAVAILABLE`: The database cannot be reached.
+       *
+       *     `AUTH_NOT_CONFIGURED`: The selected auth provider is not wired.
+       */
+      503: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/problem+json': components['schemas']['Problem']
+        }
+      }
+    }
+  }
+  resolveReconBreak: {
+    parameters: {
+      query?: never
+      header: {
+        /** @description A version 4 or version 7 UUID made by the client for this request. Sending the same request again with the same key returns the first result instead of running the work twice. */
+        'Idempotency-Key': string
+      }
+      path: {
+        breakId: string
+      }
+      cookie?: never
+    }
+    requestBody: {
+      content: {
+        'application/json': {
+          reason: components['schemas']['ReconResolveReason']
+          /** Format: uuid */
+          offsetLineId?: string
+          /** @description The `version` the record had when it was loaded. If it has changed since, the request is refused with STALE_RECORD and nothing is changed. */
+          expectedVersion: number
+        }
+      }
+    }
+    responses: {
+      /** @description The break, ended. */
+      200: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ReconBreak']
+        }
+      }
+      /**
+       * @description `INVALID_JSON`: The body is not valid JSON.
+       *
+       *     `IDEMPOTENCY_KEY_REQUIRED`: The Idempotency-Key header is missing.
+       *
+       *     `IDEMPOTENCY_KEY_INVALID`: The Idempotency-Key is not a version 4 or 7 UUID.
+       *
+       *     `STEP_UP_NOT_SUPPORTED`: The credential cannot show a prompt, so it can never verify.
+       */
+      400: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/problem+json': components['schemas']['Problem']
+        }
+      }
+      /** @description `UNAUTHENTICATED`: There is no session, or it has ended. */
+      401: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/problem+json': components['schemas']['Problem']
+        }
+      }
+      /**
+       * @description `CROSS_SITE_REQUEST`: A browser sent this write from another site.
+       *
+       *     `OPS_SESSION_REQUIRED`: The credential is not a person's session, such as an API key. The ops console is for people.
+       *
+       *     `FORBIDDEN`: The caller's role does not hold the permission.
+       *
+       *     `STEP_UP_REQUIRED`: There is no usable step-up grant. Verify for `scope`, then send the request again with the same key.
+       *
+       *     `RECON_OWN_CUSTOMER`: The break is about the caller's own customer account. Someone else has to end it.
+       *
+       *     `DEMO_OTHER_TOUR`: Demo mode only: the record was made in another visitor's tour. It can be worked only from the browser that made it.
+       */
+      403: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/problem+json': components['schemas']['Problem']
+        }
+      }
+      /** @description `NOT_FOUND`: There is no break with this id, or it is about your own customer account. */
+      404: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/problem+json': components['schemas']['Problem']
+        }
+      }
+      /**
+       * @description `IDEMPOTENCY_CONFLICT`: The key was used before: for a different request, or for one whose answer is no longer kept. Use a new key.
+       *
+       *     `IDEMPOTENCY_IN_PROGRESS`: The first request with this key is still running.
+       *
+       *     `STALE_RECORD`: The record changed since it was loaded. Nothing was changed. Load it again and decide again.
+       *
+       *     `RECON_BREAK_NOT_OPEN`: The break has ended already.
+       *
+       *     `RECON_REASON_NOT_ALLOWED`: The reason is not one of the `reasons` of the break.
+       *
+       *     `RECON_NO_OFFSET_LINE`: No unused line of the same amount goes the other way, or the one named is not one of the `offsets` any more.
+       */
+      409: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/problem+json': components['schemas']['Problem']
+        }
+      }
+      /** @description `PAYLOAD_TOO_LARGE`: The body is larger than 64 KiB. */
+      413: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/problem+json': components['schemas']['Problem']
+        }
+      }
+      /** @description `UNSUPPORTED_MEDIA_TYPE`: The body is not application/json. */
+      415: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/problem+json': components['schemas']['Problem']
+        }
+      }
+      /** @description `VALIDATION_FAILED`: A field is missing or wrong. `errors` says which. */
+      422: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/problem+json': components['schemas']['Problem']
+        }
+      }
+      /**
+       * @description `RATE_LIMITED`: Too many requests. `Retry-After` says when to try again.
+       *
+       *     `DEMO_ADDRESS_RATE_LIMITED`: Demo mode only: this address has used the write budget of its window. `Retry-After` says when to try again.
+       *
+       *     `DEMO_ADDRESS_DAILY_LIMITED`: Demo mode only: this address has used the write budget of its UTC day. `Retry-After` says when the day ends.
+       *
+       *     `DEMO_SESSION_RATE_LIMITED`: Demo mode only: this session has used the write budget of its window. `Retry-After` says when to try again.
+       *
+       *     `DEMO_USER_RATE_LIMITED`: Demo mode only: everyone signed in as this person together has used the write budget of its window. `Retry-After` says when to try again.
+       */
+      429: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/problem+json': components['schemas']['Problem']
+        }
+      }
+      /** @description `INTERNAL_ERROR`: Something went wrong on the server. */
+      500: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/problem+json': components['schemas']['Problem']
+        }
+      }
+      /**
+       * @description `STEP_UP_UNAVAILABLE`: The grant could not be checked. Nothing was changed.
+       *
+       *     `DATABASE_NOT_CONFIGURED`: This deployment has no database yet.
+       *
+       *     `SERVICE_UNAVAILABLE`: The database cannot be reached.
+       *
+       *     `AUTH_NOT_CONFIGURED`: The selected auth provider is not wired.
+       */
+      503: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/problem+json': components['schemas']['Problem']
+        }
+      }
+    }
+  }
   getOutboxSummary: {
     parameters: {
       query?: never
@@ -12795,6 +13797,8 @@ export interface operations {
           | 'order'
           | 'outbox_event'
           | 'passkey'
+          | 'recon_break'
+          | 'recon_source'
           | 'screening_hold'
           | 'step_up_grant'
           | 'system_switch'

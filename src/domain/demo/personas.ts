@@ -114,7 +114,7 @@ export const PERSONAS: readonly Persona[] = [
     business: false,
     about: 'Ops staff who can also change roles',
     startsWith:
-      'The whole console: parked transfers, stuck work, a dead outbox event and user roles.',
+      'The whole console: parked and stuck work, differences with the bank, a dead event and user roles.',
   },
   {
     key: 'avery',

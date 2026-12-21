@@ -36,6 +36,7 @@ import { setRouteRuntime } from '~server/http/runtime'
 import { append } from '~server/outbox/append'
 import { outboxHandlers } from '~server/outbox/handlers'
 import { outboxEventVersion } from '~server/outbox/ops-events'
+import { openTestBreak } from '~test/setup/test-break'
 import { createTestDb, type TestDb } from '~test/setup/test-db'
 import { openTestHold } from '~test/setup/test-hold'
 import { placeTestOrder, submitTestConversion } from '~test/setup/test-orders'
@@ -60,6 +61,8 @@ import { GET as getOpsOrder } from './orders/[orderId]/route'
 import { POST as requeueOutboxEvent } from './outbox/events/[eventId]/requeue/route'
 import { GET as getOutboxEvent } from './outbox/events/[eventId]/route'
 import { POST as resolveTransfer } from './transfers/[transferId]/resolve/route'
+import { POST as resolveReconBreak } from './reconciliation/breaks/[breakId]/resolve/route'
+import { GET as getReconBreak } from './reconciliation/breaks/[breakId]/route'
 import { GET as getOpsTransfer } from './transfers/[transferId]/route'
 
 // In demo mode one visitor as Riley or Morgan must not spoil another
@@ -124,6 +127,8 @@ const handlers: Record<string, Handler> = {
   pollConversionAgain,
   getKybApplication,
   decideKybApplication,
+  getReconBreak,
+  resolveReconBreak,
   getKycApplication,
   decideKycApplication,
   getOutboxEvent,
@@ -371,6 +376,25 @@ const KINDS: Kind[] = [
           expectedVersion: conversion.version,
           note: 'ISSUER_STILL_WORKING',
         },
+      }
+    },
+  },
+  {
+    name: 'a reconciliation break, through its transfer',
+    staff: 'Morgan',
+    read: 'getReconBreak',
+    act: 'resolveReconBreak',
+    action: 'EXPLAINED_OUTSIDE',
+    make: async (browser) => {
+      const transfer = await parkedTestDeposit(t, { now: h.now() })
+      await madeBy(browser, 'transfer', transfer.id)
+      const row = await openTestBreak(t, {
+        type: 'duplicate_at_bank',
+        transferId: transfer.id,
+      })
+      return {
+        params: { breakId: row.id },
+        body: { reason: 'EXPLAINED_OUTSIDE', expectedVersion: row.version },
       }
     },
   },

@@ -58,6 +58,7 @@ import {
 } from '~test/setup/test-auth'
 import { fundTestCustomer } from '~test/setup/test-customer'
 import { createTestDb, type TestDb } from '~test/setup/test-db'
+import { openTestBreak } from '~test/setup/test-break'
 import { openTestHold } from '~test/setup/test-hold'
 import { parkedTestDeposit } from '~test/setup/test-transfer'
 import { placeTestOrder, submitTestConversion } from '~test/setup/test-orders'
@@ -94,6 +95,11 @@ import { GET as getOpsOrder } from './ops/v1/orders/[orderId]/route'
 import { GET as listOpsOrders } from './ops/v1/orders/route'
 import { GET as getKycApplication } from './ops/v1/kyc/applications/[applicationId]/route'
 import { GET as listKycReviewQueue } from './ops/v1/kyc/applications/route'
+import { POST as resolveReconBreak } from './ops/v1/reconciliation/breaks/[breakId]/resolve/route'
+import { GET as getReconBreak } from './ops/v1/reconciliation/breaks/[breakId]/route'
+import { GET as listReconBreaks } from './ops/v1/reconciliation/breaks/route'
+import { GET as getReconStatement } from './ops/v1/reconciliation/statements/[statementId]/route'
+import { GET as listReconStatements } from './ops/v1/reconciliation/statements/route'
 import { POST as resolveTransfer } from './ops/v1/transfers/[transferId]/resolve/route'
 import { GET as getOpsTransfer } from './ops/v1/transfers/[transferId]/route'
 import { GET as listOpsTransfers } from './ops/v1/transfers/route'
@@ -228,6 +234,11 @@ const handlers: Record<string, Handler> = {
   listOpsConversions,
   getOpsConversion,
   pollConversionAgain,
+  listReconStatements,
+  getReconStatement,
+  listReconBreaks,
+  getReconBreak,
+  resolveReconBreak,
   getOutboxSummary,
   listOutboxEvents,
   getOutboxEvent,
@@ -317,12 +328,14 @@ const nextParkedTransfer = () => {
   return transferId
 }
 
-// Orders and conversions the sweeper has left for a person, for the
+// Orders, conversions and breaks that wait for a person, for the
 // samples of the routes that act on one. Each call takes one of its own.
 const stuckOrders: { id: string; version: number }[] = []
 const stuckConversions: { id: string; version: number }[] = []
+const openBreaks: string[] = []
 beforeAll(async () => {
   for (let i = 0; i < 12; i += 1) {
+    openBreaks.push((await openTestBreak(t)).id)
     stuckOrders.push(await placeTestOrder(t, { now: clock }))
     stuckConversions.push(await submitTestConversion(t, { now: clock }))
   }
@@ -678,6 +691,20 @@ const samples: Record<string, (target: Person) => Sample> = {
       },
     }
   },
+  listReconStatements: () => ({}),
+  getReconStatement: () => ({
+    params: { statementId: crypto.randomUUID() },
+    alsoAccept: [404],
+  }),
+  listReconBreaks: () => ({}),
+  getReconBreak: () => ({
+    params: { breakId: crypto.randomUUID() },
+    alsoAccept: [404],
+  }),
+  resolveReconBreak: () => ({
+    params: { breakId: nextOf(openBreaks, 'breaks') },
+    body: { reason: 'EXPLAINED_OUTSIDE', expectedVersion: 1 },
+  }),
   getOutboxSummary: () => ({}),
   listOutboxEvents: () => ({}),
   getOutboxEvent: () => ({
@@ -1229,6 +1256,8 @@ describe('GET /api/v1/me', () => {
         'ops:transfers:resolve',
         'ops:orders:read',
         'ops:orders:resolve',
+        'ops:recon:read',
+        'ops:recon:resolve',
         'ops:outbox:read',
         'ops:outbox:manage',
         'ops:ledger:read',

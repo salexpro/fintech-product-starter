@@ -168,6 +168,7 @@ export const DEMO_JOURNEY_GATED = [
   'resolveTransfer',
   'cancelOrderAtBroker',
   'pollConversionAgain',
+  'resolveReconBreak',
   'requeueOutboxEvent',
   'rotateApiKey',
   'revokeApiKey',

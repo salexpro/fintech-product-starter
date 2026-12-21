@@ -114,6 +114,7 @@ export const serverEnvSchema = z.object({
   ISSUER_PROVIDER: providerAdapter('issuer'),
   BROKER_PROVIDER: providerAdapter('broker'),
   MARKET_DATA_PROVIDER: providerAdapter('marketData'),
+  STATEMENTS_PROVIDER: providerAdapter('statements'),
   /**
    * How long a mock provider takes to settle what it accepted, in
    * seconds. Zero settles at once, which the tests use.

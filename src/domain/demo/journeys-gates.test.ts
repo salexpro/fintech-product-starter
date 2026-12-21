@@ -13,6 +13,7 @@ import { OUTBOX_EVENT_GATE_REASONS, outboxEventGate } from '../outbox/ops-gate'
 import { ORDER_POLLING_MAX_AGE_MS } from '../orders/limits'
 import { ORDER_GATE_REASONS, orderOpsGate } from '../orders/ops-gate'
 import type { Gate } from '../ops/gate'
+import { BREAK_GATE_REASONS, breakActionGate } from '../reconciliation/gate'
 import { isReasonCode } from '../shared/reason-code'
 import {
   TRANSFER_GATE_REASONS,
@@ -184,6 +185,39 @@ const GATES: GateCase[] = [
         conversion: { state: 'confirmed', pollingSince: null },
         events: { dead: false, unfinished: false },
         now: NOW,
+        permissions: admin,
+        actorId: ACTOR,
+        customerUserId: CUSTOMER,
+        journey,
+      }),
+  },
+  {
+    name: 'a reconciliation break',
+    staff: 'Morgan',
+    reasons: BREAK_GATE_REASONS,
+    open: (journey) =>
+      breakActionGate({
+        break: {
+          state: 'open',
+          type: 'unknown_at_bank',
+          bankShort: false,
+          recordEnded: false,
+        },
+        hasOffset: true,
+        permissions: admin,
+        actorId: ACTOR,
+        customerUserId: CUSTOMER,
+        journey,
+      }),
+    closed: (journey) =>
+      breakActionGate({
+        break: {
+          state: 'cleared',
+          type: 'unknown_at_bank',
+          bankShort: false,
+          recordEnded: false,
+        },
+        hasOffset: true,
         permissions: admin,
         actorId: ACTOR,
         customerUserId: CUSTOMER,
