@@ -481,6 +481,58 @@ test.describe('the demo', () => {
     await expect(statusOf(mine)).toHaveText('Released', BACKGROUND)
   })
 
+  test("takes the tour's send through the Travel Rule: released, exchanged, then settled", async ({
+    browser,
+  }) => {
+    const page = await (await visitor(browser)).newPage()
+    const useCode = async () => {
+      const dialog = page.getByRole('dialog', { name: 'Verify it is you' })
+      await dialog.getByRole('button', { name: 'Use this code' }).click()
+      await dialog.getByRole('button', { name: 'Verify', exact: true }).click()
+    }
+    await continueAs(page, 'Jordan')
+    await page.goto('/app/withdraw')
+    // Who receives is a choice from a list too, and not typed
+    await choose(page, 'Who receives the money?', 'Another person')
+    await expect(
+      page.getByRole('combobox', { name: 'Their full name' })
+    ).toBeVisible()
+    await page.getByRole('radio', { name: /^To an address/ }).check()
+    await page.getByRole('textbox', { name: 'Amount' }).fill('25.00')
+    await page.getByRole('combobox', { name: 'To', exact: true }).click()
+    await page.getByRole('option', { name: /^Watched wallet/ }).click()
+    await page.getByRole('button', { name: 'Withdraw', exact: true }).click()
+    await useCode()
+    await expect(page).toHaveURL(/\/app\/transfers\/[\w-]+$/)
+    const id = new URL(page.url()).pathname.split('/').at(-1)
+    await expect(statusOf(page)).toHaveText('In review', BACKGROUND)
+
+    await switchTo(page, 'Riley')
+    await page.goto('/ops/holds')
+    await page.getByRole('link', { name: '25.00 ACUSD' }).click()
+    await page.getByRole('button', { name: 'Release' }).click()
+    await useCode()
+    await expect(statusOf(page)).toHaveText('Released', BACKGROUND)
+
+    // As the tour's step says: under All, the one just released
+    await page.goto('/ops/travel-rule')
+    await choose(page, 'State', 'All')
+    await page.getByRole('link', { name: '25.00 ACUSD' }).first().click()
+    await expect(page).toHaveURL(new RegExp(`/ops/travel-rule/${id}$`))
+    await expect(page.getByText('Harbor Demo Exchange').first()).toBeVisible()
+    await expect(statusOf(page)).toHaveText('Satisfied', BACKGROUND)
+    await page.getByRole('link', { name: /, open it$/ }).click()
+    await expect(page).toHaveURL(new RegExp(`/ops/transfers/${id}$`))
+    await expect(statusOf(page)).toHaveText('Settled', BACKGROUND)
+
+    // The world's own record waits for anyone
+    await page.goto('/ops/travel-rule')
+    await page.getByRole('link', { name: '85.00 ACUSD' }).click()
+    await expect(page.getByText('Mara Lind').first()).toBeVisible()
+    await expect(page.getByRole('button', { name: 'Approve' })).toBeEnabled()
+    await expect(page.getByRole('button', { name: 'Ask again' })).toBeDisabled()
+  })
+
   test("shows the world's webhook endpoint, a retry, and what the sink received with its signature checked", async ({
     browser,
   }) => {

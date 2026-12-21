@@ -182,7 +182,10 @@ and idempotency records. The idempotency records go in batches of a
 thousand. The grants and the counters each go in one `DELETE` with no
 limit, as they did before background work existed. It also takes the
 names out of old business applications that ended unverified, a hundred
-at a time ([flow](../flows/business-onboarding.md#names-and-how-long-they-are-kept)). That is fine while
+at a time ([flow](../flows/business-onboarding.md#names-and-how-long-they-are-kept)),
+and deletes the names in old Travel Rule records and removed addresses,
+five hundred at a time
+([flow](../flows/travel-rule.md#names-and-how-long-they-are-kept)). That is fine while
 the job runs every day. After a long gap, with many rows to remove,
 those two statements can take a while and hold their locks for that
 long: run the daily job at a quiet time, or delete in batches by hand
@@ -434,7 +437,8 @@ conversion goes on from where it stopped.
 `transfers.status_checks` counts as stuck every transfer with a dead
 event that background work would otherwise move:
 
-- one still under way (`created`, `submitted`, `pending`, `submitting`),
+- one still under way (`created`, `submitted`, `pending`, `submitting`,
+  `exchanging`),
 - a held withdrawal whose decision event died. The customer sees it in
   review, its money stays locked, and nothing times out: the hold was
   decided, and the transfer waits for that event,
@@ -476,8 +480,12 @@ checks without a final answer (`STATUS_CHECKS_EXHAUSTED`), on an answer
 that cannot be read (`STATUS_UNREADABLE`), on a late return the
 customer cannot cover (`LATE_RETURN_UNCOVERED`), and when a held
 withdrawal is cleared for a customer who is no longer active or has
-lost the customer role (`CUSTOMER_NOT_PAYABLE`). Nothing moves it but a
-person. Every run counts each parked transfer under `stuck`.
+lost the customer role (`CUSTOMER_NOT_PAYABLE`). A send is also parked
+when its customer removed the address after a try that may have reached
+the custodian (`DESTINATION_REMOVED`), and when it has no satisfied
+Travel Rule record (`TRAVEL_RULE_NOT_SATISFIED`). Carrying on parks
+either again: ask the custodian, then settle or fail it. Nothing moves a
+parked transfer but a person. Every run counts each parked transfer under `stuck`.
 
 Resolve it in the ops console, as an admin: **Transfers**, the
 **Parked** view, then the transfer. The one that has waited longest is

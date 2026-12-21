@@ -23,17 +23,18 @@ Why it is built this way is in
 
 ## The kinds
 
-| Kind         | What it does                               | Setting                |
-| ------------ | ------------------------------------------ | ---------------------- |
-| `kyc`        | Identity checks on a new customer          | `KYC_PROVIDER`         |
-| `kyb`        | Checks of a business and its people        | `KYB_PROVIDER`         |
-| `screening`  | Sanctions and risk screening of a transfer | `SCREENING_PROVIDER`   |
-| `rails`      | Bank transfers in and out                  | `RAILS_PROVIDER`       |
-| `custody`    | Sending stablecoin to an address on chain  | `CUSTODY_PROVIDER`     |
-| `issuer`     | Minting and burning the stablecoin         | `ISSUER_PROVIDER`      |
-| `broker`     | Placing orders for shares                  | `BROKER_PROVIDER`      |
-| `marketData` | Prices for the instruments                 | `MARKET_DATA_PROVIDER` |
-| `statements` | Statements of the platform's bank account  | `STATEMENTS_PROVIDER`  |
+| Kind         | What it does                                  | Setting                |
+| ------------ | --------------------------------------------- | ---------------------- |
+| `kyc`        | Identity checks on a new customer             | `KYC_PROVIDER`         |
+| `kyb`        | Checks of a business and its people           | `KYB_PROVIDER`         |
+| `screening`  | Sanctions and risk screening of a transfer    | `SCREENING_PROVIDER`   |
+| `rails`      | Bank transfers in and out                     | `RAILS_PROVIDER`       |
+| `custody`    | Sending stablecoin to an address on chain     | `CUSTODY_PROVIDER`     |
+| `issuer`     | Minting and burning the stablecoin            | `ISSUER_PROVIDER`      |
+| `broker`     | Placing orders for shares                     | `BROKER_PROVIDER`      |
+| `marketData` | Prices for the instruments                    | `MARKET_DATA_PROVIDER` |
+| `travelRule` | Messages to the provider that receives a send | `TRAVEL_RULE_PROVIDER` |
+| `statements` | Statements of the platform's bank account     | `STATEMENTS_PROVIDER`  |
 
 Each setting names the adapter to use and defaults to `mock`. The
 environment check reads the allowed names from `PROVIDER_ADAPTERS` in

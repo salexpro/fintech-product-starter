@@ -20,22 +20,23 @@ to the write. The decisions behind it are in
 
 From `src/domain/step-up/policy.ts`:
 
-| Scope                  | A grant lasts | Covers                      |
-| ---------------------- | ------------- | --------------------------- |
-| `withdrawal:create`    | 300 seconds   | One write, then it is spent |
-| `destination:add`      | 300 seconds   | Every write in the window   |
-| `api_key:create`       | 300 seconds   | Every write in the window   |
-| `api_key:rotate`       | 300 seconds   | Every write in the window   |
-| `security:change`      | 600 seconds   | Every write in the window   |
-| `ops:hold:release`     | 600 seconds   | Every write in the window   |
-| `ops:role:assign`      | 600 seconds   | Every write in the window   |
-| `ops:outbox:switch`    | 600 seconds   | Every write in the window   |
-| `ops:transfer:resolve` | 300 seconds   | One write, then it is spent |
-| `ops:order:resolve`    | 300 seconds   | One write, then it is spent |
-| `ops:recon:resolve`    | 600 seconds   | Every write in the window   |
-| `ops:outbox:requeue`   | 600 seconds   | Every write in the window   |
-| `webhook:manage`       | 300 seconds   | Every write in the window   |
-| `passkey:add`          | 300 seconds   | One write, then it is spent |
+| Scope                     | A grant lasts | Covers                      |
+| ------------------------- | ------------- | --------------------------- |
+| `withdrawal:create`       | 300 seconds   | One write, then it is spent |
+| `destination:add`         | 300 seconds   | Every write in the window   |
+| `api_key:create`          | 300 seconds   | Every write in the window   |
+| `api_key:rotate`          | 300 seconds   | Every write in the window   |
+| `security:change`         | 600 seconds   | Every write in the window   |
+| `ops:hold:release`        | 600 seconds   | Every write in the window   |
+| `ops:role:assign`         | 600 seconds   | Every write in the window   |
+| `ops:outbox:switch`       | 600 seconds   | Every write in the window   |
+| `ops:transfer:resolve`    | 300 seconds   | One write, then it is spent |
+| `ops:order:resolve`       | 300 seconds   | One write, then it is spent |
+| `ops:recon:resolve`       | 600 seconds   | Every write in the window   |
+| `ops:outbox:requeue`      | 600 seconds   | Every write in the window   |
+| `webhook:manage`          | 300 seconds   | Every write in the window   |
+| `passkey:add`             | 300 seconds   | One write, then it is spent |
+| `ops:travel-rule:approve` | 600 seconds   | Every write in the window   |
 
 Resolving a parked transfer and ending an order at the broker move or
 return money outside a flow, so each one has its own verification, as
@@ -44,27 +45,29 @@ too.
 
 These routes use step-up in this version:
 
-| Route                                                      | Scope                  | What it does                                                   |
-| ---------------------------------------------------------- | ---------------------- | -------------------------------------------------------------- |
-| `POST /api/v1/me/sessions/revoke-others`                   | `security:change`      | Signs out the person's other places                            |
-| `POST /api/v1/me/passkeys/options`                         | `passkey:add`          | Starts adding a passkey, one code per passkey                  |
-| `POST /api/v1/me/passkeys/{passkeyId}/remove`              | `security:change`      | Removes a passkey                                              |
-| `POST /api/v1/withdrawals`                                 | `withdrawal:create`    | Sends money out, one code per send                             |
-| `POST /api/v1/destinations`                                | `destination:add`      | Adds an address to send ACUSD to                               |
-| `POST /api/ops/v1/users/{userId}/roles`                    | `ops:role:assign`      | Changes a member of staff's roles                              |
-| `POST /api/ops/v1/holds/{holdId}/release`                  | `ops:hold:release`     | Releases a screening hold                                      |
-| `POST /api/ops/v1/transfers/{transferId}/resolve`          | `ops:transfer:resolve` | Resolves a parked transfer, one code per write                 |
-| `POST /api/ops/v1/orders/{orderId}/cancel-at-broker`       | `ops:order:resolve`    | Ends a stuck order at the broker, one code per write           |
-| `POST /api/ops/v1/reconciliation/breaks/{breakId}/resolve` | `ops:recon:resolve`    | Ends a difference with the bank. It moves no money             |
-| `POST /api/ops/v1/outbox/events/{eventId}/requeue`         | `ops:outbox:requeue`   | Puts a dead outbox event back in the queue                     |
-| `PUT /api/ops/v1/switches/{key}`                           | `ops:outbox:switch`    | Turns the emergency stop or the pause of one handler on or off |
-| `POST /api/ops/v1/api-keys`                                | `api_key:create`       | Makes an API key for the partner API                           |
-| `POST /api/ops/v1/api-keys/{keyId}/rotate`                 | `api_key:rotate`       | Gives an API key a new secret                                  |
-| `POST /api/ops/v1/webhooks`                                | `webhook:manage`       | Adds a webhook endpoint                                        |
-| `POST /api/ops/v1/webhooks/{endpointId}/rotate-secret`     | `webhook:manage`       | Gives a webhook endpoint a new signing secret                  |
+| Route                                                      | Scope                     | What it does                                                   |
+| ---------------------------------------------------------- | ------------------------- | -------------------------------------------------------------- |
+| `POST /api/v1/me/sessions/revoke-others`                   | `security:change`         | Signs out the person's other places                            |
+| `POST /api/v1/me/passkeys/options`                         | `passkey:add`             | Starts adding a passkey, one code per passkey                  |
+| `POST /api/v1/me/passkeys/{passkeyId}/remove`              | `security:change`         | Removes a passkey                                              |
+| `POST /api/v1/withdrawals`                                 | `withdrawal:create`       | Sends money out, one code per send                             |
+| `POST /api/v1/destinations`                                | `destination:add`         | Adds an address to send ACUSD to                               |
+| `POST /api/ops/v1/users/{userId}/roles`                    | `ops:role:assign`         | Changes a member of staff's roles                              |
+| `POST /api/ops/v1/holds/{holdId}/release`                  | `ops:hold:release`        | Releases a screening hold                                      |
+| `POST /api/ops/v1/travel-rule/{transferId}/approve`        | `ops:travel-rule:approve` | Approves a Travel Rule record, which sends a withdrawal on     |
+| `POST /api/ops/v1/transfers/{transferId}/resolve`          | `ops:transfer:resolve`    | Resolves a parked transfer, one code per write                 |
+| `POST /api/ops/v1/orders/{orderId}/cancel-at-broker`       | `ops:order:resolve`       | Ends a stuck order at the broker, one code per write           |
+| `POST /api/ops/v1/reconciliation/breaks/{breakId}/resolve` | `ops:recon:resolve`       | Ends a difference with the bank. It moves no money             |
+| `POST /api/ops/v1/outbox/events/{eventId}/requeue`         | `ops:outbox:requeue`      | Puts a dead outbox event back in the queue                     |
+| `PUT /api/ops/v1/switches/{key}`                           | `ops:outbox:switch`       | Turns the emergency stop or the pause of one handler on or off |
+| `POST /api/ops/v1/api-keys`                                | `api_key:create`          | Makes an API key for the partner API                           |
+| `POST /api/ops/v1/api-keys/{keyId}/rotate`                 | `api_key:rotate`          | Gives an API key a new secret                                  |
+| `POST /api/ops/v1/webhooks`                                | `webhook:manage`          | Adds a webhook endpoint                                        |
+| `POST /api/ops/v1/webhooks/{endpointId}/rotate-secret`     | `webhook:manage`          | Gives a webhook endpoint a new signing secret                  |
 
-Removing an address and rejecting a hold need no code: neither lets
-money out. Deciding an identity review and polling a conversion again
+Removing an address, rejecting a hold and rejecting a Travel Rule record
+need no code: none lets money out. Asking again about a record needs
+none either: the rules decide anew. Deciding an identity review and polling a conversion again
 need none either: neither moves money (see [ops.md](ops.md)).
 Revoking an API key, pausing a webhook endpoint and sending a webhook
 again need none: each one stops something or repeats what was sent, and

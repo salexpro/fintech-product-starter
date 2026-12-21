@@ -37,6 +37,7 @@ user, one session and one scope. The browser never holds it.
   | `security:change`                                          | 600 s  | Many |
   | `ops:hold:release`, `ops:role:assign`, `ops:outbox:switch` | 600 s  | Many |
   | `ops:outbox:requeue`, `ops:recon:resolve`                  | 600 s  | Many |
+  | `ops:travel-rule:approve`                                  | 600 s  | Many |
 
 - **One guard reads grants**: `requireStepUp(scope)` in
   `src/server/auth/step-up-guard.ts`. `defineRoute` calls it for every

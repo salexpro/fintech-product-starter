@@ -130,7 +130,8 @@ and code, and add new ones.
 
 Leave every provider setting (`KYC_PROVIDER`, `KYB_PROVIDER`, `SCREENING_PROVIDER`,
 `RAILS_PROVIDER`, `CUSTODY_PROVIDER`, `ISSUER_PROVIDER`,
-`BROKER_PROVIDER`, `MARKET_DATA_PROVIDER`, `STATEMENTS_PROVIDER`),
+`BROKER_PROVIDER`, `MARKET_DATA_PROVIDER`, `STATEMENTS_PROVIDER`,
+`TRAVEL_RULE_PROVIDER`), the `TRAVEL_RULE_*` amounts and days,
 `AUTH_PROVIDER` and
 `AUTH_SIGN_UP_ENABLED` unset. Their defaults are what the demo needs,
 and in demo mode the app refuses to start on anything else

@@ -25,6 +25,11 @@ import { GET as listKybApplications } from '~app/api/ops/v1/kyb/applications/rou
 import { GET as getKycApplication } from '~app/api/ops/v1/kyc/applications/[applicationId]/route'
 import { POST as decideKycApplication } from '~app/api/ops/v1/kyc/applications/[applicationId]/decision/route'
 import { GET as listKycReviewQueue } from '~app/api/ops/v1/kyc/applications/route'
+import { POST as approveTravelRule } from '~app/api/ops/v1/travel-rule/[transferId]/approve/route'
+import { POST as askTravelRuleAgain } from '~app/api/ops/v1/travel-rule/[transferId]/ask-again/route'
+import { POST as rejectTravelRule } from '~app/api/ops/v1/travel-rule/[transferId]/reject/route'
+import { GET as getTravelRule } from '~app/api/ops/v1/travel-rule/[transferId]/route'
+import { GET as listTravelRule } from '~app/api/ops/v1/travel-rule/route'
 import { PUT as saveBusinessDraft } from '~app/api/v1/business/draft/route'
 import { GET as getBusiness } from '~app/api/v1/business/route'
 import { POST as submitBusiness } from '~app/api/v1/business/submit/route'
@@ -60,6 +65,11 @@ const handlers: Record<string, Handler> = {
   listKybApplications,
   getKybApplication,
   decideKybApplication,
+  listTravelRule,
+  getTravelRule,
+  approveTravelRule,
+  rejectTravelRule,
+  askTravelRuleAgain,
   createDeposit,
   createWithdrawal,
   verifyStepUp,

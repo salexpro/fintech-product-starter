@@ -1,10 +1,16 @@
 import { eq } from 'drizzle-orm'
 
 import type { CustomerStatus } from '~domain/customers/customer'
-import { depositInitiated, depositSettled } from '~domain/ledger/templates'
+import {
+  depositInitiated,
+  depositSettled,
+  mintAccepted,
+  mintConfirmed,
+  mintLocked,
+} from '~domain/ledger/templates'
 import { openCustomer, type Customer } from '~server/customers/customers'
 import { withTx } from '~server/db/client'
-import { customers, userRoles } from '~server/db/schema'
+import { authUser, customers, userRoles } from '~server/db/schema'
 import { post } from '~server/ledger/post'
 
 import type { TestDb } from './test-db'
@@ -45,6 +51,17 @@ export async function createTestCustomer(
   count += 1
   const userId = options.userId ?? `test_customer_${count}_${Date.now()}`
   const opened = await withTx(t.db, async (tx) => {
+    // A user with a name, as anyone who signed up has. A send to an
+    // address needs one for its Travel Rule record
+    await tx
+      .insert(authUser)
+      .values({
+        id: userId,
+        name: 'Tessa Vale',
+        email: `${userId}@example.org`,
+        emailVerified: true,
+      })
+      .onConflictDoNothing()
     // A customer holds the customer role, as one made through setRoles
     // does. role: false makes a record without it.
     if (options.role ?? true) {
@@ -84,5 +101,31 @@ export async function fundTestCustomer(
   await withTx(t.db, async (tx) => {
     await post(tx, depositInitiated(deposit))
     await post(tx, depositSettled(deposit))
+  })
+}
+
+/**
+ * Gives a customer ACUSD they can send, through the journals of a
+ * deposit and a conversion, so the supply on the ledger matches what
+ * the custodian holds. `cents` is the dollars turned into it.
+ */
+export async function fundTestAcusd(
+  t: TestDb,
+  customerId: string,
+  cents: bigint
+): Promise<void> {
+  const reference = `test_mint_${crypto.randomUUID()}`
+  const deposit = { transferId: reference, customerId, amount: cents }
+  const mint = { conversionId: reference, customerId, usdAmount: cents }
+  await withTx(t.db, async (tx) => {
+    for (const journal of [
+      depositInitiated(deposit),
+      depositSettled(deposit),
+      mintLocked(mint),
+      ...mintAccepted(mint),
+      mintConfirmed(mint),
+    ]) {
+      await post(tx, journal)
+    }
   })
 }

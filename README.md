@@ -22,14 +22,14 @@ market data are simulated, and the demo starts fresh every night,
 between 04:00 and 06:00 UTC. The people are entered from that page
 only: the demo has no password sign-in.
 
-| Person      | Role                          | What you find                                                                                        |
-| ----------- | ----------------------------- | ---------------------------------------------------------------------------------------------------- |
-| Jordan Lee  | Customer, verified            | Dollars, ACUSD and shares to spend, with a history of deposits, orders and withdrawals               |
-| Sam Patel   | Customer, not verified        | What a customer sees before onboarding, with no verified identity and no authenticator               |
-| Dana Ortiz  | Customer, a verified business | Example Bakery, with dollars to spend and the record of who owns and controls it                     |
-| Riley Chen  | Ops reviewer                  | An identity application, a business application and a held withdrawal, each to decide                |
-| Morgan Diaz | Ops admin                     | The whole console: parked transfers, differences with the bank, a dead outbox event, roles, webhooks |
-| Avery Kim   | Auditor                       | Every queue, the ledger and the audit log, to read and never to change                               |
+| Person      | Role                          | What you find                                                                                                         |
+| ----------- | ----------------------------- | --------------------------------------------------------------------------------------------------------------------- |
+| Jordan Lee  | Customer, verified            | Dollars, ACUSD and shares to spend, with a history of deposits, orders and withdrawals                                |
+| Sam Patel   | Customer, not verified        | What a customer sees before onboarding, with no verified identity and no authenticator                                |
+| Dana Ortiz  | Customer, a verified business | Example Bakery, with dollars to spend and the record of who owns and controls it                                      |
+| Riley Chen  | Ops reviewer                  | An identity application, a business application, a held withdrawal and a send to an unlisted provider, each to decide |
+| Morgan Diaz | Ops admin                     | The whole console: parked transfers, differences with the bank, a dead outbox event, roles, webhooks                  |
+| Avery Kim   | Auditor                       | Every queue, the ledger and the audit log, to read and never to change                                                |
 
 You can also start as a new customer of your own, for yourself or for a
 business, go through onboarding and set up an authenticator app. When something asks a demo
@@ -50,6 +50,12 @@ now. A real product asks your own authenticator app.
   one waits for a person in the ops console with its money locked, and
   the customer is told only that it is in review.
   [Screening holds](docs/flows/screening-holds.md)
+- **A send with nobody named.** A send of ACUSD to an outside address
+  waits until the provider that receives it has taken the names of both
+  sides, or a person has settled it. A send to a wallet that no provider
+  holds goes on by itself below 1,000 ACUSD (a setting), or when the
+  vendor shows that the customer controls it. The data is not all the
+  rules ask for. [The Travel Rule](docs/flows/travel-rule.md)
 - **A sensitive action without a fresh check.** Withdrawals, new
   addresses, role changes and the riskier ops actions ask for a fresh
   code. The grant is kept on the server for one session and one scope,
@@ -59,8 +65,8 @@ now. A real product asks your own authenticator app.
   from the contracts, and CI fails when they fall behind.
   [ADR 0010](docs/adr/0010-openapi-from-zod-contracts.md)
 - **Being tied to one vendor.** Identity and business checks, screening, the bank,
-  its statements, custody, the issuer, the broker and market data sit
-  behind ports,
+  its statements, custody, the issuer, the broker, market data and the
+  Travel Rule vendor sit behind ports,
   with a deterministic mock as the default, and sign-in sits behind an
   adapter. [Providers](docs/providers/README.md),
   [ADR 0008](docs/adr/0008-auth-behind-an-adapter.md)
@@ -78,10 +84,10 @@ now. A real product asks your own authenticator app.
   keys lets a system catch up on what it missed.
   [Integrations](docs/integrations.md)
 
-## A five-minute tour
+## A six-minute tour
 
 On the [demo](https://fintech-starter.salex.pro/demo), where the same
-steps are the first thing on the page. Five minutes, three waits of
+steps are the first thing on the page. Six minutes, four waits of
 about 20 seconds included. Each step brings in what the next one
 spends, so the tour works whatever earlier visitors did as Jordan that
 day. Take every step in one browser: what you make there, only that
@@ -104,21 +110,25 @@ browser can work as staff.
    **continue as Riley**. `/ops/holds` lists the hold of 25.00 ACUSD.
    Yours is the one made a moment ago: another visitor's of the same
    amount cannot be released from your browser. Open it and press
-   **Release**, which asks for Riley's code, offered the same way. The
-   send goes out.
-8. Still as Riley, find the withdrawal under **All** at `/ops/transfers`,
+   **Release**, which asks for Riley's code, offered the same way.
+8. The send does not go out yet: "Watched wallet" is an account at
+   another provider. Open `/ops/travel-rule`, choose **All** and open the
+   record of your 25.00 ACUSD. It says who sends, who receives and what
+   was sent to that provider, and shows as satisfied once the mock
+   exchange accepts, about 20 seconds later.
+9. Still as Riley, find the withdrawal under **All** at `/ops/transfers`,
    the newest first. Its postings show the lock and, once the mock chain
    confirms the send about 20 seconds later, the settlement. The page
    updates by itself. Press **Switch person** again and **continue as
    Morgan** to see its audit trail too, which a reviewer does not read,
    and the hold's, which shows Riley's release.
-9. As Morgan, open **Integrations** at `/ops/integrations` and the
-   webhook endpoint the demo starts with. Once the send is confirmed,
-   the list has the withdrawal's `transfer.settled`, a delivery of
-   25.00 ACUSD: open it to see each try, the signed body the demo's
-   sink received and the line **Signature checked**. Other visitors'
-   deliveries are in the same list, so go by the amount and the time.
-   In the demo no webhook leaves the app.
+10. As Morgan, open **Integrations** at `/ops/integrations` and the
+    webhook endpoint the demo starts with. Once the send is confirmed,
+    the list has the withdrawal's `transfer.settled`, a delivery of
+    25.00 ACUSD: open it to see each try, the signed body the demo's
+    sink received and the line **Signature checked**. Other visitors'
+    deliveries are in the same list, so go by the amount and the time.
+    In the demo no webhook leaves the app.
 
 ## How it is built
 
@@ -131,10 +141,10 @@ flowchart TB
         pages["Pages<br/>landing, /app, /ops, /demo"]
         routes["API routes<br/>defineRoute(contract)"]
         cron["Cron routes<br/>/api/cron"]
-        server["src/server<br/>auth, ledger, audit, idempotency,<br/>transfers, orders, conversions, holds, ops"]
+        server["src/server<br/>auth, ledger, audit, idempotency,<br/>transfers, orders, conversions, holds,<br/>Travel Rule, ops"]
         work["Background work<br/>outbox drain, sweepers"]
         domain["src/domain<br/>pure rules: money, ledger templates,<br/>state machines, gates, step-up policy"]
-        ports["Provider ports<br/>kyc, kyb, screening, rails, custody,<br/>issuer, broker, market data,<br/>bank statements"]
+        ports["Provider ports<br/>kyc, kyb, screening, rails, custody,<br/>issuer, broker, market data,<br/>bank statements, Travel Rule"]
     end
 
     subgraph db ["Postgres"]
@@ -198,6 +208,7 @@ to read it.
 | Passkeys, for sign-in and step-up             | A look-alike page can ask for a code and cannot ask for a passkey, and adding one takes a fresh check                                          | [`passkeys.ts`](src/server/auth/better-auth/passkeys.ts)                                                           | [Step-up](docs/step-up.md#verifying-with-a-passkey), [ADR 0016](docs/adr/0016-passkeys.md)                      |
 | Roles, and one gate per action                | The server and the screen agree on what a person may do, and why not                                                                           | [`permissions.ts`](src/domain/authz/permissions.ts), [`gate.ts`](src/domain/ops/gate.ts)                           | [Gates and actions](docs/ops.md#gates-and-actions)                                                              |
 | Business onboarding                           | Who owns and controls a business takes judgement, so checks report, a person decides, and names stay out of the logs that cannot be edited     | [`src/domain/business`](src/domain/business), [`src/server/business`](src/server/business)                         | [Business onboarding](docs/flows/business-onboarding.md), [ADR 0017](docs/adr/0017-a-business-is-a-customer.md) |
+| The Travel Rule before the payout             | The names of both sides reach the other provider before the money does, no way to the custodian goes around it, and the names can be deleted   | [`src/domain/travel-rule`](src/domain/travel-rule), [`src/server/travel-rule`](src/server/travel-rule)             | [The Travel Rule](docs/flows/travel-rule.md), [ADR 0019](docs/adr/0019-the-travel-rule-before-the-payout.md)    |
 | Staff never see their own records             | Nobody reviews, releases or reads the trail of their own money                                                                                 | [`own-records.ts`](src/server/ops/own-records.ts)                                                                  | [The ops console](docs/ops.md#what-every-screen-shares)                                                         |
 | Contracts and the drift check                 | The server, the docs and the client describe the same API                                                                                      | [`src/server/http`](src/server/http), [`openapi.json`](openapi/openapi.json)                                       | [The API](docs/api.md), [ADR 0010](docs/adr/0010-openapi-from-zod-contracts.md)                                 |
 | Providers behind ports, with mocks            | Pending, returned and held states are real from the first flow, with no vendor account                                                         | [`src/server/providers`](src/server/providers)                                                                     | [Providers](docs/providers/README.md), [ADR 0011](docs/adr/0011-mock-providers-by-default.md)                   |
@@ -353,6 +364,7 @@ GitHub adds to the pull request.
   [deposit](docs/flows/deposit.md),
   [withdrawal](docs/flows/withdrawal.md),
   [screening holds](docs/flows/screening-holds.md),
+  [the Travel Rule](docs/flows/travel-rule.md),
   [orders](docs/flows/orders.md) and
   [conversion](docs/flows/conversion.md).
 - [Integrations](docs/integrations.md): API keys, the partner API,
@@ -387,14 +399,20 @@ GitHub adds to the pull request.
   [0015 outbound webhooks](docs/adr/0015-outbound-webhooks.md),
   [0016 passkeys](docs/adr/0016-passkeys.md),
   [0017 a business is a customer](docs/adr/0017-a-business-is-a-customer.md),
-  [0018 bank reconciliation](docs/adr/0018-bank-reconciliation.md).
+  [0018 bank reconciliation](docs/adr/0018-bank-reconciliation.md),
+  [0019 the Travel Rule before the payout](docs/adr/0019-the-travel-rule-before-the-payout.md).
 
 ## Not built yet
 
 - A business reporting a change after approval. It cannot report new
   owners or new details, and one person signs in for it.
-- The Travel Rule. A send of ACUSD carries no data about who sends it
-  or who receives it.
+- The rest of the Travel Rule. The message carries both names, a
+  customer number, the address and the amount. It lacks the sender's
+  ledger address, postal address, document number and date of birth, and
+  the institution that sends. A person's name is their sign-in name,
+  checked against no document. So it meets neither Article 14(1) and (6)
+  of Regulation (EU) 2023/1113 nor the US rule, and the vendor is a mock
+  ([what is left out](docs/flows/travel-rule.md#what-is-left-out)).
 - Inbound webhooks. Providers are polled for status, not called back.
 - Webhooks and partner routes for anything but transfers, and a
   partner API that writes ([what integrations leave out](docs/integrations.md#what-it-leaves-out)).

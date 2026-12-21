@@ -26,12 +26,17 @@ detail. This page is about what is different.
 ```mermaid
 stateDiagram-v2
     [*] --> created: POST /api/v1/withdrawals, amount locked
-    created --> submitting: screening is clear
+    created --> submitting: screening is clear, to a bank
+    created --> exchanging: screening is clear, to an address
     created --> held: screening holds it
     created --> failed: the address was removed
-    held --> submitting: a person releases it
+    held --> submitting: a person releases it, to a bank
+    held --> exchanging: a person releases it, to an address
     held --> rejected: a person rejects it
     held --> failed: the address was removed
+    exchanging --> submitting: its Travel Rule record is satisfied
+    exchanging --> failed: the provider declined, or the address was removed
+    exchanging --> rejected: a person rejects the record
     submitting --> submitted: the bank takes the payout
     submitting --> failed: the bank refuses the first try
     submitted --> settled: the money left
@@ -39,7 +44,7 @@ stateDiagram-v2
     submitted --> returned: sent back before it settled
     settled --> returned: sent back after it settled
     created --> parked: the retry lane ran out
-    submitting --> parked: the retries ran out, one was refused, or the customer cannot be paid
+    submitting --> parked: the retries ran out, one was refused, the customer cannot be paid, or a removed address on a later try
     submitted --> parked
     parked --> settled: a person learns the bank paid it
 ```
@@ -48,10 +53,11 @@ stateDiagram-v2
 | ------------ | ----------------------------------------- | ---------------------------------------- |
 | `created`    | The customer asked                        | `withdrawal.locked`: available to locked |
 | `held`       | Screening wants a person to look first    | Still locked                             |
+| `exchanging` | Waits for its Travel Rule record          | Still locked                             |
 | `submitting` | Cleared, and about to go to the bank      | Still locked                             |
 | `submitted`  | The bank took the payout                  | Still locked                             |
 | `settled`    | The money left the platform               | `withdrawal.settled`: locked leaves      |
-| `rejected`   | A person refused it after a hold. An end  | Lock reverted                            |
+| `rejected`   | A person refused it in a review. An end   | Lock reverted                            |
 | `failed`     | It was refused, failed or stopped. An end | Lock reverted                            |
 | `returned`   | The payout came back. An end              | Settlement, if any, and lock reverted    |
 | `parked`     | Background work stopped. A person decides | Left as it was: the amount stays locked  |
@@ -83,8 +89,9 @@ The first handler of a withdrawal asks `screen(tx, request, context)`
 whether it may go ahead, with the customer, the amount and the linked
 account as the counterparty.
 
-- **Clear**: the transfer moves to `submitting` and the payout event,
-  `transfer.cleared`, is appended. Its handler hands the payout to the
+- **Clear**: a send to an address waits for its Travel Rule record
+  first ([below](#the-travel-rule)). A bank payout moves to
+  `submitting` and the payout event, `transfer.cleared`, is appended. Its handler hands the payout to the
   bank under the key of the step, `payout:<transferId>` (`providerKey`),
   never the event id, so any event that runs the payout again reaches
   the same payout.
@@ -100,10 +107,10 @@ resolution. Its handler, `onScreeningDecided` in
 in the same file, reads the payload with `screeningEventPayload` and
 passes it on by the resolution:
 
-| Resolution | Function              | What it does                                                                |
-| ---------- | --------------------- | --------------------------------------------------------------------------- |
-| `released` | `onScreeningReleased` | `held` to `submitting`, then the payout. A removed address fails it instead |
-| `rejected` | `onScreeningRejected` | `held` to `rejected`, the lock reverted                                     |
+| Resolution | Function              | What it does                                                           |
+| ---------- | --------------------- | ---------------------------------------------------------------------- |
+| `released` | `onScreeningReleased` | On, as if screening had cleared it. A removed address fails it instead |
+| `rejected` | `onScreeningRejected` | `held` to `rejected`, the lock reverted                                |
 
 Each locks the transfer first and acts only on one that is still
 `held`, by the hold the payload names. A transfer that is no longer
@@ -162,6 +169,10 @@ and the one of all zeros is refused. Each has a short label.
   `destination:add`, for a customer who may withdraw. It writes an
   audit row at `high` severity: a new place for money to go is the
   first thing an account takeover adds.
+- **The questions.** Adding one asks who holds the wallet and who
+  receives there, for [the Travel Rule](travel-rule.md#the-questions).
+  An address from before the app asked cannot be sent to: 409
+  `DESTINATION_DETAILS_NEEDED`.
 - **The cool-off.** A new address can be used once
   `DESTINATION_COOL_OFF_HOURS` have passed, 24 by default. Zero allows
   it at once. A withdrawal to an address still in its cool-off is
@@ -174,19 +185,31 @@ and the one of all zeros is refused. Each has a short label.
   starts a new cool-off.
 - **Removing one stops a send that has not gone out.** Removing an
   address is the customer's one lever after spotting one they did not
-  add. So when a send is about to be handed to the custodian, after
-  screening clears it or after a person releases its hold, the address
-  row is read `FOR SHARE`. If it was removed, the send fails with the
+  add. So at each step before a send is handed to the custodian, after
+  screening clears it, after a person releases its hold, while its
+  Travel Rule record is open and right before the hand-over, the address
+  row is read `FOR SHARE`. A removal also wakes the sends that wait for
+  their record. If it was removed, the send fails with the
   reason `DESTINATION_REMOVED` and its lock is undone. The customer
   is told so, with the public code `ADDRESS_REMOVED`: they removed the
   address themselves, so nothing was sent and the money is available
-  again. A send already handed to the custodian still goes: the payout
-  handler does not ask again, because the custodian may already have
-  it.
+  again. A send the custodian took still goes. When an earlier try may
+  have reached the custodian, with no answer, the send is not failed: it
+  is parked with `DESTINATION_REMOVED` and `providerMayHave: true`, and a
+  person asks the custodian first.
 
 The request locks the address row against removal until it commits,
 so an address cannot be removed between the check and the lock of the
 amount.
+
+### The Travel Rule
+
+A send to an address waits in `exchanging` until its Travel Rule record
+is satisfied: the provider on the other side has the details, or nothing
+has to be exchanged, or a person says how it was met. The customer reads
+"Checking the recipient's details". The payout handler asks for the
+record again, so no send reaches the custodian without one. It has a
+page of its own: [the Travel Rule](travel-rule.md).
 
 ### The send
 
@@ -230,8 +253,9 @@ first time answers with that same payout, and nothing goes out twice.
 
 ## A customer who can no longer be paid
 
-Screening that clears a withdrawal, and a person who releases its hold,
-decide about the transfer and not about the customer. Right before the
+Screening that clears a withdrawal, a person who releases its hold and a
+satisfied Travel Rule record decide about the transfer and not about the
+customer. Right before the
 payout the app looks at the customer again. One who is not `active`, or
 whose user no longer holds the `customer` role, is not paid. Nothing is
 sent and the money stays locked. The transfer is parked at `submitting`
@@ -277,7 +301,8 @@ as in review until Riley Chen releases or rejects it at `/ops/holds`.
 To send ACUSD, give Jordan some with `pnpm persona:fund jordan 50
 ACUSD`, or convert dollars at `/app/convert`. The seed gives Jordan two
 addresses with no cool-off: "Demo wallet", and "Watched wallet", which
-is on the mock screening's watch list, so a send to it is held. An
+is on the mock screening's watch list, so a send to it is held, and an
+account at a made-up exchange, which then takes its details. An
 address added in the card under the form waits out the cool-off. To
 try one at once, start the app with `DESTINATION_COOL_OFF_HOURS=0`.
 Then choose "To an address" in the form.
@@ -305,6 +330,7 @@ For ACUSD to an address, pass `destinationId` in place of
 `fundingSourceId`, with the amount in minor units of ACUSD.
 
 It locks the amount and throws an `ApiProblem` with the code
-`INSUFFICIENT_FUNDS` when it is not there, or
-`DESTINATION_COOLING_OFF` for an address still in its cool-off. It does not check step-up
+`INSUFFICIENT_FUNDS` when it is not there,
+`DESTINATION_COOLING_OFF` for an address still in its cool-off, or
+`DESTINATION_DETAILS_NEEDED` for one that says nothing of its holder. It does not check step-up
 or the customer's capability: those belong to the route.

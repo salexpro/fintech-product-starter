@@ -118,3 +118,16 @@ export async function resetDatabase() {
     await admin.query(`CREATE DATABASE "${name}" TEMPLATE "${template}"`)
   })
 }
+
+/** Ends the cool-off of every address, as the day after would. */
+export async function endCoolOffs() {
+  const client = new Client({ connectionString: urlFor(name) })
+  await client.connect()
+  try {
+    await client.query(
+      'update withdrawal_destinations set usable_after = created_at'
+    )
+  } finally {
+    await client.end()
+  }
+}

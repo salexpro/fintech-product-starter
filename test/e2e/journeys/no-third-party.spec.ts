@@ -31,6 +31,7 @@ const OPS_PAGES = [
   '/ops/kyc',
   '/ops/kyb',
   '/ops/holds',
+  '/ops/travel-rule',
   '/ops/transfers',
   '/ops/reconciliation',
   '/ops/orders',

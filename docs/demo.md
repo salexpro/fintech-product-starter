@@ -40,7 +40,7 @@ The demo is open to anyone, so it runs on simulated providers and the
 demo people only. With demo mode on:
 
 - Every provider setting is `mock`, the default: `KYC_PROVIDER`,
-  `KYB_PROVIDER`,
+  `KYB_PROVIDER`, `TRAVEL_RULE_PROVIDER`,
   `SCREENING_PROVIDER`, `RAILS_PROVIDER`, `CUSTODY_PROVIDER`,
   `ISSUER_PROVIDER`, `BROKER_PROVIDER`, `MARKET_DATA_PROVIDER` and
   `STATEMENTS_PROVIDER`.
@@ -145,9 +145,9 @@ database that holds nobody but the personas.
 
 ## The demo page
 
-`/demo` is the way in. It opens with "A five-minute tour", which
-follows a withdrawal that screening holds, and the webhook that tells
-another system it is done, step by step. Each step names who does it,
+`/demo` is the way in. It opens with "A six-minute tour", which
+follows a withdrawal that screening holds, its Travel Rule record, and
+the webhook that tells another system it is done, step by step. Each step names who does it,
 what to enter and how long a wait takes, and links to its screen. The
 tour comes first because it is the one path a first visit can follow
 from end to end:
@@ -159,11 +159,13 @@ from end to end:
    offered in the dialog (`/app/withdraw`).
 5. Jordan sees the withdrawal in review (`/app/transfers`).
 6. Riley releases the hold, with Riley's code (`/ops/holds`).
-7. Riley opens the withdrawal under All and looks at its postings: the
+7. Riley opens its Travel Rule record under All: what was sent to the
+   exchange that holds the address, and its answer (`/ops/travel-rule`).
+8. Riley opens the withdrawal and looks at its postings: the
    lock, and the settlement once the mock chain confirms the send. The
    page asks again while the transfer moves, so the settlement shows
    by itself (`/ops/transfers`).
-8. Morgan opens the webhook endpoint the demo starts with, and the
+9. Morgan opens the webhook endpoint the demo starts with, and the
    delivery of the withdrawal's amount: the signed `transfer.settled`,
    what the sink inside the demo received, and "Signature checked"
    (`/ops/integrations`, and [below](#webhooks-go-to-a-sink-inside-the-app)).
@@ -428,7 +430,8 @@ what to do when a reset fails in
 
 - **Jordan Lee** has a verified identity, an authenticator, the two
   linked bank accounts every demo customer has, and two saved addresses:
-  "Demo wallet", and "Watched wallet", which screening holds a send to.
+  "Demo wallet", a wallet of his own, and "Watched wallet", an account
+  at Harbor Demo Exchange, which screening holds a send to.
   He holds about $940 he can spend, 200 ACUSD, 2 ACME and 10 ORBT. His
   dollars follow the prices his two buys filled at, so they move by up
   to about $25 from one night to the next. His history:
@@ -454,7 +457,7 @@ what to do when a reset fails in
   written by the seed (`src/server/business/seed.ts`).
 - **Riley Chen, Morgan Diaz and Avery Kim** have their roles and
   authenticators, and no customer records.
-- **Seven made-up customers** give the ops console its work. They have no
+- **Eight made-up customers** give the ops console its work. They have no
   password and no authenticator, so nobody can sign in as them.
 
 ### What waits in the ops console
@@ -464,6 +467,7 @@ what to do when a reset fails in
 | Identity reviews          | 1       | Noor Haddad's application, which the check sent to a reviewer                                                                 |
 | Business reviews          | 1       | Mila Brandt's application for Example Freight, whose details differ from the register                                         |
 | Holds                     | 1       | Tomas Varga's withdrawal of $640.66, which screening holds                                                                    |
+| Travel Rule reviews       | 1       | Mara Lind's send of 85.00 ACUSD to a provider that is not on the list                                                         |
 | Parked transfers          | 3       | Jordan's $90.17 withdrawal; Priya Nair's deposit of $600.14, sent back after she spent it; Kofi Mensah's send of 120.17 ACUSD |
 | Other stuck transfers     | 1       | Ines Moreau's withdrawal of $320.00, held back by its dead event                                                              |
 | Dead outbox events        | 1       | That withdrawal's `transfer.created`, which died while screening was down. Requeue it and the withdrawal goes on              |
@@ -559,7 +563,7 @@ included: the later one then gives up and says another reset is
 running), 45 seconds for one statement, 30 seconds of silence from the
 client, as from a function that was frozen, and 50 seconds in all where
 Postgres has `transaction_timeout`. A reset takes under a second next
-to its database, whatever the database held, and makes under 4,000
+to its database, whatever the database held, and makes under 4,500
 round trips to it, which a test holds it to: a few seconds behind a
 pooler in the same region.
 
@@ -758,8 +762,10 @@ what the demo is for and the nightly reset puts them back:
 
 - spending and moving money: deposits, withdrawals, orders, cancelling
   an open order (the world's open limit order among them), conversions;
-- adding a withdrawal address, named from the list;
-- working the queues as staff: identity and business reviews, holds, parked
+- adding a withdrawal address, with its name, its provider and who
+  receives there picked from lists;
+- working the queues as staff: identity and business reviews, holds,
+  Travel Rule records, parked
   transfers, orders and conversions stuck at a provider, dead events of
   the outbox;
 - the staff roles of visitors who started as new customers.
@@ -946,6 +952,7 @@ What is left:
 | Where                                                      | Field                                      | Why it is safe                                                                                                                                                                                                                                   |
 | ---------------------------------------------------------- | ------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
 | Add an address (`POST /api/v1/destinations`)               | `label`                                    | **Fixed.** In demo mode the name is a choice from a list (`DEMO_DESTINATION_LABELS`), and anything else is refused with `DEMO_LABEL_NOT_OFFERED`. A typed name was kept, and shown to the next visitor as the same persona and in the audit log. |
+| Add an address                                             | `details.recipientName`                    | **Fixed.** In demo mode the person who receives is a choice from a list of made-up names (`DEMO_RECIPIENT_NAMES`), and anything else is refused with `DEMO_LABEL_NOT_OFFERED`. The provider is a choice from the vendor's list everywhere.       |
 | Make an API key (`POST /api/ops/v1/api-keys`)              | `name`                                     | **Fixed.** In demo mode the name is a choice from a list (`DEMO_API_KEY_NAMES`), and anything else is refused with `DEMO_LABEL_NOT_OFFERED`. The console and the audit log show it to every visitor.                                             |
 | Rename a passkey (`PATCH /api/v1/me/passkeys/{passkeyId}`) | `name`                                     | **Fixed.** In demo mode the name is a choice from a list (`DEMO_PASSKEY_NAMES`), and anything else is refused with `DEMO_LABEL_NOT_OFFERED`. A new passkey is named by the server.                                                               |
 | Add a passkey, and step-up with one                        | what the browser answers                   | Bytes that are checked and thrown away. The credential id, the public key and the known ways to reach the device are kept, and shown to nobody.                                                                                                  |
@@ -1063,6 +1070,12 @@ sees:
   each code is typed, the same request sent straight to the API without
   one is refused with `STEP_UP_REQUIRED` and changes nothing, so the
   code is the server's rule and not only the screen's.
+- **The Travel Rule.** Jordan adds an address at another provider and
+  names who receives. The send goes out once the provider accepts, and
+  the money comes back when it declines. One to a provider that is not on
+  the list waits for Riley, who approves it behind a code, and Jordan
+  reads only that it is processing. The database is told that the
+  cool-off of the new address has passed.
 - **Two fast clicks** on Deposit, as a double-click and as two clicks
   in the same frame, make one transfer.
 - **No third party.** Every request the customer pages and the ops

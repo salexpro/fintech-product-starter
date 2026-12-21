@@ -8,6 +8,7 @@ import { randomUUID } from 'node:crypto'
 
 import type { PersonaKey } from '~domain/demo/personas'
 
+import { endCoolOffs } from './database'
 import { freshCode } from './personas'
 
 /**
@@ -276,4 +277,85 @@ export async function transferOf(page: Page, id: string) {
     transfer: { state: string; final: boolean }
   }
   return transfer
+}
+
+/** What a person answers about a new address, as the form's lists say it. */
+export interface AddressAnswers {
+  label: string
+  address: string
+  /** The provider that holds it, or null for a wallet of one's own keys. */
+  provider: string | null
+  /** The name of another person who receives there. */
+  recipient?: string
+}
+
+/**
+ * Adds an address to the list on the withdraw page, behind a code, and
+ * then lets its cool-off of a day pass: the one thing a journey cannot
+ * wait for, so the database is told that it did.
+ */
+export async function addAddress(
+  page: Page,
+  who: PersonaKey,
+  answers: AddressAnswers
+) {
+  await page.goto('/app/withdraw')
+  await page.getByRole('textbox', { name: 'Name' }).fill(answers.label)
+  await page.getByRole('textbox', { name: 'Address' }).fill(answers.address)
+  await choose(
+    page,
+    'What kind of wallet is it?',
+    answers.provider === null
+      ? 'A private wallet (own keys)'
+      : 'At an exchange or provider'
+  )
+  if (answers.provider !== null) {
+    await choose(page, 'Provider', answers.provider)
+  }
+  await choose(
+    page,
+    'Who receives the money?',
+    answers.recipient ? 'Another person' : 'You'
+  )
+  if (answers.recipient) {
+    await page
+      .getByRole('textbox', { name: 'Their full name' })
+      .fill(answers.recipient)
+  }
+  await page.getByRole('button', { name: 'Add address' }).click()
+  const row = page.getByRole('listitem').filter({ hasText: answers.address })
+  const dialog = page.getByRole('dialog', { name: 'Verify it is you' })
+  await expect(dialog.or(row).first()).toBeVisible()
+  // The code is asked for unless this page verified a moment ago
+  if (await dialog.isVisible()) {
+    await dialog
+      .getByRole('textbox', { name: 'Authenticator code' })
+      .fill(await freshCode(who))
+  }
+  await expect(row).toBeVisible()
+  await endCoolOffs()
+}
+
+/**
+ * Sends ACUSD to an address on the list, behind a code of its own. Ends
+ * on the transfer's page and returns its id.
+ */
+export async function sendToAddress(
+  page: Page,
+  who: PersonaKey,
+  label: string,
+  amount: string
+) {
+  await page.goto('/app/withdraw')
+  await page.getByRole('radio', { name: /^To an address/ }).check()
+  await page.getByRole('textbox', { name: 'Amount' }).fill(amount)
+  await page.getByRole('combobox', { name: 'To', exact: true }).click()
+  await page.getByRole('option', { name: new RegExp(`^${label}, `) }).click()
+  await page.getByRole('button', { name: 'Withdraw', exact: true }).click()
+  await page
+    .getByRole('dialog', { name: 'Verify it is you' })
+    .getByRole('textbox', { name: 'Authenticator code' })
+    .fill(await freshCode(who))
+  await expect(page).toHaveURL(/\/app\/transfers\/[\w-]+$/)
+  return page.url().split('/').pop() as string
 }

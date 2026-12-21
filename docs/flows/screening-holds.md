@@ -46,7 +46,7 @@ sequenceDiagram
         Note over S,P: Down or silent for 5 s, it throws and the outbox retries
         alt Neither a rule nor the provider flagged it
             S-->>T: clear
-            T->>T: Hands the payout to the bank
+            T->>T: Goes on to the payout, or to the Travel Rule
         else A rule or the provider flagged it
             S->>DB: Opens one hold, its first move, an audit row
             Note over S,DB: The provider's reason first, both findings in details
@@ -59,7 +59,7 @@ sequenceDiagram
             H->>DB: Append the screening event on the transfer
             Note over T,DB: The outbox runs the transfers handler
             alt Released
-                T->>T: Hands the payout to the bank
+                T->>T: Goes on to the payout, or to the Travel Rule
             else Rejected
                 T->>T: Gives the locked money back
             end

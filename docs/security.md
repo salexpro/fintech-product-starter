@@ -367,6 +367,23 @@ known and not closed. To report a problem, see
   which a test checks by reading every table. A daily purge removes them
   for a business that was never verified.
   [Names, and how long they are kept](flows/business-onboarding.md#names-and-how-long-they-are-kept)
+- **A send goes out before the Travel Rule is met.** The handler that
+  hands a payout to the custodian asks for a satisfied record, whichever
+  way the transfer came to it, and parks a send without one. Tests try
+  each way: resumed from parked, requeued, released, with the record
+  cancelled, and from before the records.
+  [No way around it](flows/travel-rule.md#no-way-around-it)
+- **The names in a Travel Rule record spread.** They are in one table
+  whose rows can be deleted, and on the address. The logs that cannot be
+  edited hold ids and codes, a write answers without them, and what a
+  vendor says when a call fails is dropped, which a test checks by
+  reading the tables. Only a role that decides reads them. A daily purge
+  deletes them five years after the send ended, unless set otherwise.
+  [Names, and how long they are kept](flows/travel-rule.md#names-and-how-long-they-are-kept)
+- **A customer learns that someone looks at their send.** A Travel Rule
+  review reads as any other wait, "Checking the recipient's details", and
+  a rejection as any other failure.
+  [What the customer reads](flows/travel-rule.md#what-the-customer-reads)
 - **An applicant learns who was flagged.** They read which part of a
   business application to change, never that a check failed, for whom or
   why. [Business onboarding](flows/business-onboarding.md#the-applications-states)
@@ -504,8 +521,9 @@ known and not closed. To report a problem, see
 - **A reviewer acts beyond the role.** Resolving a parked transfer,
   ending an order at the broker, polling a conversion again, requeueing
   a dead event and the switches of background work are for admins only.
-  A reviewer decides holds, identity reviews and business reviews, and releasing a hold,
-  which sends a withdrawal on its way, asks for a fresh code. An auditor
+  A reviewer decides holds, identity reviews, business reviews and Travel
+  Rule records. Releasing a hold and approving a record send a withdrawal
+  on its way, and each asks for a fresh code. An auditor
   holds no write at all. Tests check each of these rules.
   [Who can do what](ops.md#who-can-do-what)
 - **Someone changes their own access.** A role change needs
@@ -642,7 +660,13 @@ Stated plainly, as they are today:
   ledger that does not balance shows on a screen or in a log. There is
   no alert and no tracing.
 - **Customer data is stored in plain columns.** Bank account numbers,
-  addresses and identity answers are not encrypted field by field.
+  addresses, identity answers and the names in Travel Rule records are
+  not encrypted field by field.
+- **The Travel Rule message is short of what the rules ask for.** The
+  sender's address, document number and date of birth are not collected,
+  the ledger address and the institution it leaves from are not said, and
+  a person's name is checked against no document.
+  [What is left out](flows/travel-rule.md#what-is-left-out)
 - **Scripts trust the settings they are run with.** The seed and
   `persona:fund` tell a database on this machine from the host in
   `DATABASE_URL`, and demo mode from `DEMO_MODE`, as they are given. A
