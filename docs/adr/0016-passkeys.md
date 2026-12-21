@@ -40,12 +40,16 @@ installed version (1.7.27):
   confirmed one and a fresh proof for `passkey:add`, one per passkey. A
   stolen session cannot add a passkey and stay. Password and code are
   always there as the second way in.
-- **Nothing is added while the step-up kill switch is on.** A passkey
-  added with no check would still work after the outage.
+- **No enrolment can start while the step-up kill switch is on.** A
+  passkey added with no check would still work after the outage. One
+  that was started before, behind a code, can still finish within its
+  five minutes.
 - **A challenge is good for one try.** It is a row for one user, one
   session, one purpose and, for step-up, one scope. The row is deleted
   before the answer is checked, on a connection of its own, so a refusal
-  that rolls the request back does not bring it back.
+  that rolls the request back does not bring it back. That connection
+  comes from a small pool apart from the app's, so a burst of answers
+  cannot hold every connection while each waits for one more.
 - **A grant counts from the challenge.** The browser's answer carries no
   time, so the evidence is dated when the challenge was made.
 - **A passkey belongs to the exact host** of `NEXT_PUBLIC_SITE_URL`. A
@@ -60,6 +64,11 @@ installed version (1.7.27):
   code. Everyone else sees no change.
 - Losing the passkey or the authenticator leaves the other. Losing both
   locks the person out, since the app has no recovery yet.
+- A forgotten password counts as a loss too. Password and code are one
+  way in, and it takes both. Someone who signs in with a passkey may not
+  notice that they no longer know the password, and is then one lost
+  device from a lockout. The app has no password reset, so the security
+  page says it, and recovery is the next thing to build.
 - Moving the site to another domain makes every passkey useless.
 - Removing a passkey does not end the sessions it opened, and does not
   delete it from the device. The page says both.

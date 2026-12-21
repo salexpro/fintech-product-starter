@@ -147,7 +147,7 @@ export async function inWorld<T>(
   }
   try {
     return await withRouteRuntime(
-      { now: () => world.clock.now, db, mockProviderDb: db },
+      { now: () => world.clock.now, db, mockProviderDb: db, immediateDb: db },
       () => story(world)
     )
   } finally {

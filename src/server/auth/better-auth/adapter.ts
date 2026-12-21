@@ -35,13 +35,19 @@ const userColumns = {
 export function createBetterAuthAdapter({
   auth,
   db,
+  immediateDb = db,
 }: {
   auth: BetterAuth
   db: Db
+  /** For what has to outlive the caller's transaction (getImmediateDb). */
+  immediateDb?: Db
 }): AuthAdapter {
   /** The user's confirmed authenticator secret, still encrypted. */
-  async function storedTotpSecret(userId: string): Promise<string | null> {
-    const [row] = await db
+  async function storedTotpSecret(
+    executor: Executor,
+    userId: string
+  ): Promise<string | null> {
+    const [row] = await executor
       .select({ secret: authTwoFactor.secret })
       .from(authTwoFactor)
       .innerJoin(authUser, eq(authUser.id, authTwoFactor.userId))
@@ -60,7 +66,7 @@ export function createBetterAuthAdapter({
 
   const siteUrl = new URL(auth.options.baseURL)
   const passkeys = createPasskeys({
-    db,
+    immediateDb,
     relyingPartyId: siteUrl.hostname,
     // The same origins Better Auth accepts at sign-in: the site's, and in
     // development the local address the request was sent to
@@ -68,8 +74,8 @@ export function createBetterAuthAdapter({
       siteUrl.origin,
       ...(auth.options.trustedOrigins ? localOriginOf({ url }) : []),
     ],
-    hasAuthenticator: async (userId) =>
-      (await storedTotpSecret(userId)) !== null,
+    hasAuthenticator: async (executor, userId) =>
+      (await storedTotpSecret(executor, userId)) !== null,
   })
 
   return {
@@ -98,8 +104,8 @@ export function createBetterAuthAdapter({
     stepUp: {
       async methods(session) {
         const [passkey, totp] = await Promise.all([
-          passkeys.has(session.user.id),
-          storedTotpSecret(session.user.id),
+          passkeys.has(db, session.user.id),
+          storedTotpSecret(db, session.user.id),
         ])
         return [
           ...(passkey ? (['passkey'] as const) : []),
@@ -115,7 +121,7 @@ export function createBetterAuthAdapter({
         if (proof.method !== 'totp') {
           return { ok: false, reason: 'method_not_supported' }
         }
-        const encrypted = await storedTotpSecret(session.user.id)
+        const encrypted = await storedTotpSecret(context.db, session.user.id)
         if (!encrypted) return { ok: false, reason: 'not_enrolled' }
 
         const { secretConfig } = await auth.$context

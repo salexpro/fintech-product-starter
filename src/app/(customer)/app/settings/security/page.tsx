@@ -76,7 +76,9 @@ export default async function SecurityPage() {
             <CardDescription>
               Sign in with your fingerprint, your face or your device&apos;s
               PIN. A passkey takes the place of your password and a code, and it
-              only works on this site.
+              only works on this site. Without a working passkey you need both
+              your password and your authenticator app, and if you lose one of
+              them then, there is no way back in.
             </CardDescription>
           </CardHeader>
           <YourPasskeys userId={access.session.user.id} canAdd={enrolled} />

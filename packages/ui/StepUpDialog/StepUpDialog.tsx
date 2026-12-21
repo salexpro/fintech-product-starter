@@ -58,6 +58,11 @@ export interface StepUpDialogProps {
    */
   onUsePasskey?: () => Promise<void>
   passkeyLabel?: string
+  /**
+   * Turn off for someone who has a passkey and no authenticator app:
+   * there is no code they could enter.
+   */
+  codeField?: boolean
   /** Turns a rejection into the message under the field or the passkey. */
   describeError?: (error: unknown) => ReactNode
   /** Shown instead of the field when the state is `unavailable`. */
@@ -109,6 +114,7 @@ export function StepUpDialog({
   onVerify,
   onUsePasskey,
   passkeyLabel = 'Use a passkey',
+  codeField = true,
   describeError = defaultError,
   unavailable = 'Set up an authenticator app first. You can do that in your security settings.',
   codeLength = 6,
@@ -126,6 +132,7 @@ export function StepUpDialog({
   const verifyButton = useRef<HTMLButtonElement>(null)
   const passkeyButton = useRef<HTMLButtonElement>(null)
   const offersPasskey = onUsePasskey !== undefined
+  const offersCode = state === 'ready' && codeField
   // Set by `fill`: Verify takes the focus once the code is in, and so
   // is enabled
   const focusVerify = useRef(false)
@@ -194,8 +201,10 @@ export function StepUpDialog({
     } catch (failure) {
       setChecking(null)
       setPasskeyError(describeError(failure))
-      // The other way is right there
-      requestAnimationFrame(() => input.current?.focus())
+      // The other way is right there, or there is only this one
+      requestAnimationFrame(() =>
+        (input.current ?? passkeyButton.current)?.focus()
+      )
     }
   }
 
@@ -258,10 +267,10 @@ export function StepUpDialog({
                     {passkeyError}
                   </p>
                 )}
-                <Divider label="or" />
+                {offersCode && <Divider label="or" />}
               </>
             )}
-            {state === 'ready' && (
+            {offersCode && (
               <Field
                 label={codeLabel}
                 error={error ? <span role="alert">{error}</span> : undefined}
@@ -280,7 +289,7 @@ export function StepUpDialog({
                 />
               </Field>
             )}
-            {state === 'ready' && codeHelp && (
+            {offersCode && codeHelp && (
               <CodeHelp render={codeHelp} fill={fill} />
             )}
           </DialogBody>
@@ -292,7 +301,7 @@ export function StepUpDialog({
             >
               {state === 'unavailable' ? 'Close' : cancelLabel}
             </Button>
-            {state !== 'unavailable' && (
+            {state !== 'unavailable' && codeField && (
               <Button
                 ref={verifyButton}
                 type="submit"

@@ -59,7 +59,9 @@ known and not closed. To report a problem, see
   [`passkeys.ts`](../src/server/auth/better-auth/passkeys.ts)
 - **A stolen session adds a passkey, and so stays.** Adding one takes a
   fresh code of its own, and an authenticator app the person confirmed
-  before. Nothing is added while the step-up kill switch is on. Removing
+  before. No enrolment can start while the step-up kill switch
+  is on: one that a code had already paid for can still finish, within
+  its five minutes. Removing
   one takes a code too, and all of it is audited. Sessions a removed
   passkey opened stay open until the person signs them out, which the
   page says.
@@ -294,7 +296,7 @@ known and not closed. To report a problem, see
   nothing about who asked. In demo mode the server always makes its
   own.
 - **A refusal leaves no trace.** A request refused for want of a
-  step-up still writes its audit row, through a second connection, so
+  step-up still writes its audit row, on a connection of its own, so
   the row survives the rollback. Each wrong code is a row too.
 - **The kill switch hides what went through.** `STEP_UP_ENFORCEMENT=off`
   is an environment setting, not something the app can change. While it
@@ -566,7 +568,9 @@ Stated plainly, as they are today:
   locking the account.
 - **No account recovery.** There is no password reset, no email check,
   and no backup codes, and a person cannot replace a lost authenticator.
-  Someone who loses it and has a passkey still gets in with that.
+  Someone who loses it and has a passkey still gets in with that. After
+  that, or after a forgotten password, the passkey is the only way in,
+  and losing its device locks them out.
 - **One person decides.** Resolving a parked transfer or ending an order
   at the broker takes one admin and a code. An admin can give any role,
   to themselves too.

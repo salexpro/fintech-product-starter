@@ -118,25 +118,25 @@ function hasNoCertificate(attestationObject: string): boolean {
 
 export interface PasskeyConfig {
   /**
-   * The app's own connection, apart from any request's transaction. A
-   * challenge is used up on it, so a refusal that rolls the request back
-   * does not give the challenge back.
+   * Apart from any request's transaction (getImmediateDb). A challenge
+   * is used up on it, so a refusal that rolls the request back does not
+   * give the challenge back.
    */
-  db: Db
+  immediateDb: Db
   /** The site a passkey belongs to: the host of the public address. */
   relyingPartyId: string
   /** The origins an answer may come from, for a request sent to `url`. */
   originsFor(url: string): string[]
   /** Whether the person has a confirmed authenticator app. */
-  hasAuthenticator(userId: string): Promise<boolean>
+  hasAuthenticator(executor: Executor, userId: string): Promise<boolean>
 }
 
 export interface BetterAuthPasskeys extends PasskeyAuth {
-  has(userId: string): Promise<boolean>
+  has(executor: Executor, userId: string): Promise<boolean>
   verifyStepUp(
     session: AuthSession,
     input: { challengeId: string; response: PasskeyAssertion },
-    context: { url: string; scope: StepUpScope; now: Date }
+    context: { db: Executor; url: string; scope: StepUpScope; now: Date }
   ): Promise<StepUpVerification>
 }
 
@@ -150,7 +150,7 @@ export interface BetterAuthPasskeys extends PasskeyAuth {
  * no audit row. See docs/adr/0016-passkeys.md.
  */
 export function createPasskeys({
-  db,
+  immediateDb,
   relyingPartyId,
   originsFor,
   hasAuthenticator,
@@ -200,7 +200,7 @@ export function createPasskeys({
 
   /**
    * Takes a challenge out of the table, so that nobody can answer it
-   * again. One statement on the app's own connection: of two requests
+   * again. One statement on a connection of its own: of two requests
    * that race for it one gets the row, and it is gone before the answer
    * is looked at. A challenge of someone else, of another session, for
    * another purpose or for another scope is not found, and stays.
@@ -214,7 +214,7 @@ export function createPasskeys({
       now: Date
     }
   ) {
-    const [row] = await db
+    const [row] = await immediateDb
       .delete(authPasskeyChallenge)
       .where(
         and(
@@ -266,7 +266,14 @@ export function createPasskeys({
         expectedRPID: relyingPartyId,
         requireUserVerification: true,
       })
-      return result.verified ? result.registrationInfo : null
+      if (!result.verified) return null
+      // The id is in the answer twice, and only the signed one is stored.
+      // WebAuthn allows 1023 bytes, and a longer one would not fit in the
+      // index: https://www.w3.org/TR/webauthn-3/#credential-id
+      const { id } = result.registrationInfo.credential
+      const { length } = isoBase64URL.toBuffer(id)
+      if (id !== response.id || length < 1 || length > 1023) return null
+      return result.registrationInfo
     } catch {
       // The verifier throws for every check that fails, and for an
       // answer it cannot read. Which one it was is of no use to the
@@ -276,8 +283,8 @@ export function createPasskeys({
   }
 
   return {
-    async has(userId) {
-      return (await countOf(db, userId)) > 0
+    async has(executor, userId) {
+      return (await countOf(executor, userId)) > 0
     },
 
     async list(executor, userId) {
@@ -291,7 +298,7 @@ export function createPasskeys({
 
     async startEnrolment(executor, session, now) {
       const { user } = session
-      if (!(await hasAuthenticator(user.id))) {
+      if (!(await hasAuthenticator(executor, user.id))) {
         return { ok: false, reason: 'authenticator_required' }
       }
       const known = await credentialsOf(executor, user.id)
@@ -429,7 +436,7 @@ export function createPasskeys({
 
       // Looked up with the user of the session, so someone else's
       // passkey is as unknown as one that was never added
-      const [stored] = await db
+      const [stored] = await context.db
         .select()
         .from(authPasskey)
         .where(
@@ -463,10 +470,13 @@ export function createPasskeys({
         return refused
       }
 
-      // The counter only ever goes up, also when two answers race: the
+      // Of two step-ups that race with one count, one gets through: the
       // verifier compared it with a copy, and this compares it with the
-      // row. A synced passkey always says zero.
-      const [counted] = await db
+      // row. It commits at once, since the device has moved on whatever
+      // becomes of the request. Sign-in is not held to this: the plugin
+      // writes the count it was given, after a check of its copy. A
+      // synced passkey always says zero.
+      const [counted] = await immediateDb
         .update(authPasskey)
         .set({ counter: newCounter })
         .where(

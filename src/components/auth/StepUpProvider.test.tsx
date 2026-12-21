@@ -133,6 +133,16 @@ describe('the step-up dialog of someone with a passkey', () => {
     ).toBeVisible()
   })
 
+  it('offers no code to someone who has only a passkey', async () => {
+    methods.mockResolvedValue({ methods: ['passkey'] })
+    open()
+    await passkeyButton()
+    expect(screen.queryByLabelText('Authenticator code')).toBeNull()
+    expect(
+      screen.getByText('Use a passkey to send a withdrawal.')
+    ).toBeVisible()
+  })
+
   it('says to set up an authenticator when there is no way to verify', async () => {
     methods.mockResolvedValue({ methods: [] })
     open()

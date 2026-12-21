@@ -48,8 +48,10 @@ export interface AuthAdapterHarness {
 /** What a step-up route tells the adapter about a request. */
 const contextOf = (
   { headers }: { headers: Headers },
-  now: Date
+  now: Date,
+  db: Executor
 ): StepUpVerifyContext => ({
+  db,
   headers,
   now,
   url: 'http://localhost:3000/api/v1/step-up/verify',
@@ -140,7 +142,7 @@ export function describeAuthAdapter(
 
     describe('stepUp.verify', () => {
       it('accepts a valid proof and says how and when', async () => {
-        const { adapter, signIn } = await harness()
+        const { adapter, db, signIn } = await harness()
         const user = await signIn({ secondFactor: true })
         const session = await adapter.getSession(user.headers)
         const now = new Date()
@@ -148,7 +150,7 @@ export function describeAuthAdapter(
         const result = await adapter.stepUp.verify(
           session!,
           await user.validProof(now),
-          contextOf(user, now)
+          contextOf(user, now, db)
         )
 
         expect(result.ok).toBe(true)
@@ -166,37 +168,37 @@ export function describeAuthAdapter(
       })
 
       it('refuses a wrong proof', async () => {
-        const { adapter, signIn } = await harness()
+        const { adapter, db, signIn } = await harness()
         const user = await signIn({ secondFactor: true })
         const session = await adapter.getSession(user.headers)
         expect(
           await adapter.stepUp.verify(
             session!,
             user.wrongProof,
-            contextOf(user, new Date())
+            contextOf(user, new Date(), db)
           )
         ).toEqual({ ok: false, reason: 'invalid_proof' })
       })
 
       it('refuses a user who has no second factor', async () => {
-        const { adapter, signIn } = await harness()
+        const { adapter, db, signIn } = await harness()
         const user = await signIn({ secondFactor: false })
         const session = await adapter.getSession(user.headers)
         const result = await adapter.stepUp.verify(
           session!,
           user.wrongProof,
-          contextOf(user, new Date())
+          contextOf(user, new Date(), db)
         )
         expect(result.ok).toBe(false)
       })
 
       it('names the same proof the same way twice, so a replay can be refused', async () => {
-        const { adapter, signIn } = await harness()
+        const { adapter, db, signIn } = await harness()
         const user = await signIn({ secondFactor: true })
         const session = await adapter.getSession(user.headers)
         const now = new Date()
         const proof = await user.validProof(now)
-        const context = contextOf(user, now)
+        const context = contextOf(user, now, db)
 
         const first = await adapter.stepUp.verify(session!, proof, context)
         const second = await adapter.stepUp.verify(session!, proof, context)
@@ -208,7 +210,7 @@ export function describeAuthAdapter(
       })
 
       it('leaves the session as it was', async () => {
-        const { adapter, signIn } = await harness()
+        const { adapter, db, signIn } = await harness()
         const user = await signIn({ secondFactor: true })
         const before = await adapter.getSession(user.headers)
         const now = new Date()
@@ -216,12 +218,12 @@ export function describeAuthAdapter(
         await adapter.stepUp.verify(
           before!,
           await user.validProof(now),
-          contextOf(user, now)
+          contextOf(user, now, db)
         )
         await adapter.stepUp.verify(
           before!,
           user.wrongProof,
-          contextOf(user, now)
+          contextOf(user, now, db)
         )
 
         const after = await adapter.getSession(user.headers)
@@ -266,7 +268,7 @@ export function describeAuthAdapter(
                 },
               },
             },
-            contextOf(user, now)
+            contextOf(user, now, db)
           )
         ).toEqual({ ok: false, reason: 'invalid_proof' })
       })
@@ -371,7 +373,7 @@ export function describeUnwiredAuthAdapter(
       },
     }
     const db = {} as Executor
-    const context = contextOf({ headers: new Headers() }, new Date())
+    const context = contextOf({ headers: new Headers() }, new Date(), db)
 
     it('names its provider', () => {
       expect(adapter.provider).toBe(provider)

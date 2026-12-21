@@ -77,8 +77,17 @@ const VERIFY_TOTP_PATH = '/two-factor/verify-totp'
 const ENABLE_PATH = '/two-factor/enable'
 const PASSKEY_SIGN_IN_PATH = '/passkey/verify-authentication'
 
+/** What a credential id looks like: at most 1023 bytes, in base64url. */
+const CREDENTIAL_ID = /^[A-Za-z0-9_-]{1,1364}$/
+
 export const SECOND_FACTOR_ALREADY_SET_UP = 'SECOND_FACTOR_ALREADY_SET_UP'
 export const PASSKEY_SIGN_IN_FAILED = 'PASSKEY_SIGN_IN_FAILED'
+
+/** The one answer to a passkey sign-in that did not work. */
+const PASSKEY_REFUSAL = {
+  code: PASSKEY_SIGN_IN_FAILED,
+  message: 'That passkey did not work.',
+}
 
 /**
  * Serves the listed endpoints and nothing else, and closes one of them
@@ -165,6 +174,18 @@ export function servedEndpoints(options: {
             }
           }),
         },
+        {
+          // The plugin looks the id up as it came, and Postgres refuses
+          // some text outright, such as a NUL, which would be a 500
+          matcher: (context) => context.path === PASSKEY_SIGN_IN_PATH,
+          handler: createAuthMiddleware(async (context) => {
+            const body = context.body as { response?: { id?: unknown } } | null
+            const id = body?.response?.id
+            if (typeof id !== 'string' || !CREDENTIAL_ID.test(id)) {
+              throw new APIError('UNAUTHORIZED', PASSKEY_REFUSAL)
+            }
+          }),
+        },
       ],
       after: [
         {
@@ -175,13 +196,7 @@ export function servedEndpoints(options: {
             // A whole response and not an APIError: the library keeps
             // the status of the first refusal for a new error, and the
             // plugin's two statuses tell what the code no longer does
-            return Response.json(
-              {
-                code: PASSKEY_SIGN_IN_FAILED,
-                message: 'That passkey did not work.',
-              },
-              { status: 401 }
-            )
+            return Response.json(PASSKEY_REFUSAL, { status: 401 })
           }),
         },
       ],

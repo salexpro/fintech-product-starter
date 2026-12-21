@@ -670,7 +670,8 @@ function buildRoute<Contract extends RouteContract>(
           return executor()
         },
         audit: (entry) => writeAudit(executor(), auditEntryOf(entry)),
-        auditNow: (entry) => writeAudit(runtime.db, auditEntryOf(entry)),
+        auditNow: (entry) =>
+          writeAudit(runtime.immediateDb, auditEntryOf(entry)),
       })
       // The handler's answer is checked against the contract too, and
       // anything the schema does not list is dropped on the way out

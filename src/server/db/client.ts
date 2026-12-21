@@ -58,6 +58,7 @@ export function createDb(pool: Pool): Db {
 const store = globalThis as typeof globalThis & {
   __acmeDb?: { pool: Pool; db: Db }
   __acmeMockProviderDb?: { pool: Pool; db: Db }
+  __acmeImmediateDb?: { pool: Pool; db: Db }
 }
 
 /** The shared client. It connects on the first query, not here. */
@@ -100,14 +101,47 @@ export function getMockProviderDb(): Db {
   return store.__acmeMockProviderDb.db
 }
 
+/** Connections in the pool for statements that commit at once. */
+export const IMMEDIATE_POOL_MAX = 2
+
 /**
- * Closes the shared pool, and the mock providers' pool with it. For
+ * The pool for a statement that has to commit at once while the request
+ * that runs it holds a transaction open: the audit row of a refusal, and
+ * using up a passkey challenge. Both have to survive the rollback.
+ *
+ * On the app's pool, a burst of such requests could hold every
+ * connection, each waiting for one more, and nothing on the instance
+ * would move until the connect timeout. Here a statement waits only for
+ * others like it, and each is short: one insert, update, delete or read
+ * by key. Never open a transaction on it, or run a statement that waits
+ * for a lock an open request can hold.
+ *
+ * It is small and made on first use, as the mock providers' pool is.
+ */
+export function getImmediateDb(): Db {
+  if (!store.__acmeImmediateDb) {
+    const pool = createPool(databaseUrl(), {
+      max: IMMEDIATE_POOL_MAX,
+      application_name: 'acme-immediate',
+    })
+    store.__acmeImmediateDb = { pool, db: createDb(pool) }
+  }
+  return store.__acmeImmediateDb.db
+}
+
+/**
+ * Closes the shared pool, and the two small pools with it. For
  * scripts and tests; the app never calls it.
  */
 export async function closeDb() {
-  const pools = [store.__acmeDb, store.__acmeMockProviderDb]
+  const pools = [
+    store.__acmeDb,
+    store.__acmeMockProviderDb,
+    store.__acmeImmediateDb,
+  ]
   store.__acmeDb = undefined
   store.__acmeMockProviderDb = undefined
+  store.__acmeImmediateDb = undefined
   await Promise.all(pools.map((current) => current?.pool.end()))
 }
 

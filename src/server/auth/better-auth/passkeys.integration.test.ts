@@ -1,5 +1,6 @@
 import { isoCBOR } from '@simplewebauthn/server/helpers'
-import { and, eq } from 'drizzle-orm'
+import { and, eq, sql } from 'drizzle-orm'
+import type { Pool } from 'pg'
 import {
   afterAll,
   afterEach,
@@ -24,6 +25,12 @@ import {
   authUser,
   stepUpGrants,
 } from '~server/db/schema'
+import {
+  createDb,
+  createPool,
+  IMMEDIATE_POOL_MAX,
+  type Db,
+} from '~server/db/client'
 import { setRouteRuntime } from '~server/http/runtime'
 import {
   callAuth,
@@ -65,23 +72,35 @@ vi.mock('~server/demo/mode', () => ({ demoMode: () => demo.on }))
 
 let t: TestDb
 let testAuth: TestAuth
+let immediatePool: Pool
+let immediateDb: Db
 let clock = new Date()
+
+const testAuthOf = (options: Parameters<typeof createTestAuth>[1] = {}) =>
+  createTestAuth(t, { immediateDb, ...options })
 
 const runtime = (stepUpEnforcement: 'on' | 'off' = 'on') =>
   setRouteRuntime({
     databaseConfigured: true,
     db: t.db,
+    immediateDb,
     auth: testAuth.adapter,
     stepUpEnforcement,
     now: () => clock,
   })
 
 beforeAll(async () => {
-  t = await createTestDb({ poolMax: 20 })
-  testAuth = createTestAuth(t)
+  // The pools an instance has: requests that race must do with them
+  t = await createTestDb({ poolMax: 5 })
+  immediatePool = createPool(t.url, { max: IMMEDIATE_POOL_MAX })
+  immediateDb = createDb(immediatePool)
+  testAuth = testAuthOf()
 })
 
-afterAll(() => t.close())
+afterAll(async () => {
+  await immediatePool.end()
+  await t.close()
+})
 
 beforeEach(() => {
   clock = new Date()
@@ -685,6 +704,65 @@ describe('adding a passkey', () => {
     expect(await passkeysOf(who.id)).toEqual([])
   })
 
+  it.each([0, 1024, 3000])(
+    'refuses a signed credential id of %i bytes, whatever id is named next to it',
+    async (idLength) => {
+      const who = await person()
+      const passkey = softwarePasskey({ idLength })
+
+      // Named with a short id, as the contract lets through
+      const start = await startEnrolment(who)
+      const made = passkey.create(start.options)
+      const response = await call(addRoute, who, {
+        body: {
+          challengeId: start.challengeId,
+          response: { ...made, id: 'AAAA', rawId: 'AAAA' },
+        },
+      })
+      expect(response.status).toBe(422)
+
+      // Named as it is, past the contract
+      const again = await startEnrolment(who)
+      const session = await testAuth.adapter.getSession(
+        sessionHeaders(who.cookie)
+      )
+      expect(
+        await testAuth.adapter.passkeys!.enrol(
+          t.db,
+          session!,
+          {
+            challengeId: again.challengeId,
+            response: passkey.create(again.options),
+          },
+          { url: TEST_ORIGIN, now: clock }
+        )
+      ).toEqual({ ok: false, reason: 'not_verified' })
+      expect(await passkeysOf(who.id)).toEqual([])
+    }
+  )
+
+  it('takes the longest credential id WebAuthn allows', async () => {
+    const who = await person()
+    const passkey = softwarePasskey({ idLength: 1023 })
+    const response = await add(who, await startEnrolment(who), passkey)
+    expect(response.status).toBe(201)
+    expect((await passkeysOf(who.id))[0].credentialID).toBe(
+      passkey.credentialId
+    )
+  })
+
+  it('refuses an answer that names another id than the device signed', async () => {
+    const who = await person()
+    const start = await startEnrolment(who)
+    const made = softwarePasskey().create(start.options)
+    made.id = made.rawId = softwarePasskey().credentialId
+    const response = await call(addRoute, who, {
+      body: { challengeId: start.challengeId, response: made },
+    })
+    expect(response.status).toBe(422)
+    expect(await passkeysOf(who.id)).toEqual([])
+  })
+
   it('calls no address a certificate names', async () => {
     // For some formats the verifier asks the revocation list a
     // certificate names. The app never asked for a certificate.
@@ -890,6 +968,35 @@ describe('signing in with a passkey', () => {
     }
   })
 
+  it('gives an id that is not base64url the same refusal, before it reaches the database', async () => {
+    const start = await callAuth(
+      testAuth,
+      '/passkey/generate-authenticate-options'
+    )
+    const { passkey } = await enrolled()
+    const answered = passkey.get(
+      (await start.json()) as { challenge: string; rpId: string }
+    )
+    for (const response of [
+      { ...answered, id: 'AAAA\u0000' },
+      { ...answered, id: '' },
+      { ...answered, id: 'A'.repeat(1365) },
+      { ...answered, id: { not: 'text' } },
+      {},
+    ]) {
+      const refused = await callAuth(
+        testAuth,
+        '/passkey/verify-authentication',
+        { cookie: cookiesOf(start), body: { response } }
+      )
+      expect(refused.status).toBe(401)
+      expect(await refused.json()).toEqual({
+        code: PASSKEY_SIGN_IN_FAILED,
+        message: 'That passkey did not work.',
+      })
+    }
+  })
+
   it('takes a challenge once, also after a failed try', async () => {
     const { passkey } = await enrolled()
     const start = await callAuth(
@@ -984,7 +1091,7 @@ describe('the site a passkey belongs to', () => {
   const otherPort = 'http://localhost:3111'
 
   it('is the host of the public address, whatever address a request was sent to', async () => {
-    const deployed = createTestAuth(t, {
+    const deployed = testAuthOf({
       baseUrl: 'https://app.example.org',
       trustLocalOrigin: false,
     })
@@ -992,6 +1099,7 @@ describe('the site a passkey belongs to', () => {
     setRouteRuntime({
       databaseConfigured: true,
       db: t.db,
+      immediateDb,
       auth: {
         ...deployed.adapter,
         // The session is the test's own: only the site differs
@@ -1034,7 +1142,7 @@ describe('the site a passkey belongs to', () => {
     )
     expect(untrusted.status).toBe(422)
 
-    testAuth = createTestAuth(t, { trustLocalOrigin: true })
+    testAuth = testAuthOf({ trustLocalOrigin: true })
     try {
       runtime()
       const trusted = await answer(
@@ -1054,7 +1162,96 @@ describe('the site a passkey belongs to', () => {
         (await signInWith(passkey, fromOtherPort, testAuth, otherPort)).status
       ).toBe(200)
     } finally {
-      testAuth = createTestAuth(t)
+      testAuth = testAuthOf()
     }
+  })
+})
+
+describe('a burst of proofs on a pool of five', () => {
+  // Ten at once, each of which has to write while its request holds a
+  // connection. If that write needed another one from the same pool,
+  // five requests would hold all five and wait for a sixth, until the
+  // connect timeout of five seconds.
+  const BURST = 10
+  const madeUp = () =>
+    softwarePasskey().get({ challenge: 'AAAA', rpId: 'localhost' })
+
+  const bursts: [string, (who: Person) => Promise<Response>, string][] = [
+    [
+      'passkey answers to a made-up challenge',
+      (who) =>
+        call(verifyRoute, who, {
+          body: {
+            scope: 'withdrawal:create',
+            method: 'passkey',
+            challengeId: crypto.randomUUID(),
+            response: madeUp(),
+          },
+        }),
+      'STEP_UP_FAILED',
+    ],
+    [
+      'wrong codes',
+      (who) =>
+        call(verifyRoute, who, {
+          body: { scope: 'withdrawal:create', method: 'totp', code: '000000' },
+        }),
+      'STEP_UP_FAILED',
+    ],
+    [
+      'new passkeys for a made-up challenge',
+      (who) =>
+        add(
+          who,
+          {
+            challengeId: crypto.randomUUID(),
+            options: { challenge: 'AAAA', rp: { id: 'localhost' } },
+          },
+          softwarePasskey()
+        ),
+      'PASSKEY_NOT_VERIFIED',
+    ],
+  ]
+
+  it.each(bursts)(
+    '%s: all are answered, and nobody waits',
+    async (_, send, code) => {
+      const who = await person()
+      const since = performance.now()
+      const burst = Array.from({ length: BURST }, () => send(who))
+      // Someone else's read, once the burst has taken its connections
+      await new Promise((resolve) => setTimeout(resolve, 50))
+      const readSince = performance.now()
+      await t.db.execute(sql`select 1`)
+      const readTook = performance.now() - readSince
+
+      const responses = await Promise.all(burst)
+
+      expect(responses.map((response) => response.status)).toEqual(
+        Array.from({ length: BURST }, () => 422)
+      )
+      for (const response of responses)
+        expect(await codeOf(response)).toBe(code)
+      expect(readTook).toBeLessThan(2_000)
+      expect(performance.now() - since).toBeLessThan(4_000)
+    }
+  )
+
+  it('codes that are right but used: one passes, and the rest are refused at once', async () => {
+    const who = await person()
+    const code = await currentTotp(who.totpSecret, clock)
+    const since = performance.now()
+    const responses = await Promise.all(
+      Array.from({ length: BURST }, () =>
+        call(verifyRoute, who, {
+          body: { scope: 'withdrawal:create', method: 'totp', code },
+        })
+      )
+    )
+    expect(responses.map((response) => response.status).sort()).toEqual([
+      200,
+      ...Array.from({ length: BURST - 1 }, () => 422),
+    ])
+    expect(performance.now() - since).toBeLessThan(4_000)
   })
 })

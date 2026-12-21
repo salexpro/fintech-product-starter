@@ -110,6 +110,11 @@ export type StepUpVerification =
   { ok: true; evidence: StepUpEvidence } | { ok: false; reason: StepUpFailure }
 
 export interface StepUpVerifyContext {
+  /**
+   * The caller's transaction. A check reads through it, so that it takes
+   * no second connection from the pool the caller already holds one of.
+   */
+  db: Executor
   headers: Headers
   /** The address the request was sent to. */
   url: string

@@ -91,6 +91,8 @@ describe('the passkeys on the security page', () => {
     state.enrolled = true
     render((await SecurityPage())!)
     expect(screen.getByText(/passkeys, can add, names typed/)).toBeVisible()
+    // What losing everything means, before it happens
+    expect(screen.getByText(/there is no way back in\./)).toBeVisible()
   })
 
   it('warns a new customer of the demo, and gives names to choose from', async () => {

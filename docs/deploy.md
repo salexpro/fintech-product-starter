@@ -58,12 +58,17 @@ app reads.
 `DATABASE_POOL_MAX` is how many connections one instance opens, at
 most. Leave it at the default, 5.
 
-- One request holds one connection for its transaction, and a second
-  one for a moment when it records a refusal (`auditNow`). So the app
-  refuses to start with 1.
+- A request that writes holds one connection for its transaction. With
+  1, every other request would wait for it, so the app refuses to start
+  with that.
+- What has to commit while that transaction is open, the audit row of a
+  refusal and the use of a passkey challenge, goes through a pool of its
+  own, of 2 more (`IMMEDIATE_POOL_MAX`). On the app's pool, a burst of
+  such requests could hold every connection, each waiting for another.
 - The mock providers keep a pool of their own, of 2 more
   (`MOCK_PROVIDER_POOL_MAX`), opened only when a mock is called. With
-  the defaults an instance opens at most 7.
+  the defaults an instance opens at most 9, and at most 7 on real
+  providers. Both small pools open on first use and close when idle.
 - An instance serves several requests at once, so the pool is shared
   by them, and an idle connection is closed after 10 seconds.
 - With the pooled string these are connections to the pooler, not to

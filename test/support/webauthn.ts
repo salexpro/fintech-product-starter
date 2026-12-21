@@ -70,8 +70,11 @@ export interface SoftwarePasskey {
  * One passkey. A synced one, as phones and password managers make them,
  * always says its counter is zero.
  */
-export function softwarePasskey({ synced = false } = {}): SoftwarePasskey {
-  const id = randomBytes(16)
+export function softwarePasskey({
+  synced = false,
+  idLength = 16,
+} = {}): SoftwarePasskey {
+  const id = randomBytes(idLength)
   const credentialId = base64url(id)
   const { publicKey, privateKey } = newKey()
   let used = 0

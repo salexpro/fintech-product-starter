@@ -8,6 +8,8 @@ import {
 import { provisionUser } from '~server/auth/better-auth/provision'
 import { totpCode, totpStep } from '~server/auth/better-auth/totp'
 
+import type { Db } from '~server/db/client'
+
 import type { TestDb } from './test-db'
 
 export const TEST_ORIGIN = 'http://localhost:3000'
@@ -29,6 +31,8 @@ export function createTestAuth(
     trustLocalOrigin?: boolean
     /** The public address of the site. */
     baseUrl?: string
+    /** The pool apart from the requests' own. The test's `db` by default. */
+    immediateDb?: Db
   } = {}
 ): TestAuth {
   const auth = createBetterAuth({
@@ -40,7 +44,14 @@ export function createTestAuth(
     trustLocalOrigin: options.trustLocalOrigin ?? false,
     log: false,
   })
-  return { auth, adapter: createBetterAuthAdapter({ auth, db: t.db }) }
+  return {
+    auth,
+    adapter: createBetterAuthAdapter({
+      auth,
+      db: t.db,
+      immediateDb: options.immediateDb,
+    }),
+  }
 }
 
 let userCount = 0

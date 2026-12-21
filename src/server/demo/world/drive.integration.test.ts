@@ -40,6 +40,7 @@ describe('inWorld', () => {
         expect(runtime.now()).toEqual(new Date(start.getTime() + 1_000))
         expect(runtime.db).toBe(world.db)
         expect(runtime.mockProviderDb).toBe(world.db)
+        expect(runtime.immediateDb).toBe(world.db)
         // What the mocks write is part of the world's transaction
         await runtime.mockProviderDb
           .insert(mockProviderRecords)

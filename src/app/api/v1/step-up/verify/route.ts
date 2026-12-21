@@ -52,6 +52,7 @@ export const POST = defineRoute(verifyStepUpContract)(async ({
   // The body without its scope is the proof
   const { scope, ...proof } = body
   const result = await auth.stepUp.verify(session, proof, {
+    db,
     headers: request.headers,
     url: request.url,
     scope,

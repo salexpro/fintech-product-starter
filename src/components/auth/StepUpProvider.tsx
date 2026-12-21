@@ -94,11 +94,19 @@ export function StepUpProvider({
 
   const can = methods.data?.methods
   const withPasskey = usePasskeySupport(can?.includes('passkey') ?? false)
+  // When the methods did not load, the code is worth a try
+  const withCode = can?.includes('totp') ?? true
   const state = methods.isPending
     ? 'loading'
-    : can && !can.includes('totp') && !withPasskey
+    : !withCode && !withPasskey
       ? 'unavailable'
       : 'ready'
+
+  const wayToVerify = !withPasskey
+    ? 'Enter the 6-digit code from your authenticator app'
+    : withCode
+      ? 'Use a passkey, or enter the 6-digit code from your authenticator app,'
+      : 'Use a passkey'
 
   /** The server has stored the grant: tell whoever asked for it. */
   const verified = (scope: StepUpScope, data: StepUpGrant | undefined) => {
@@ -143,7 +151,7 @@ export function StepUpProvider({
         state={state}
         description={
           shownScope
-            ? `${withPasskey ? 'Use a passkey, or enter' : 'Enter'} the 6-digit code from your authenticator app to ${STEP_UP_SCOPE_LABELS[shownScope]}.`
+            ? `${wayToVerify} to ${STEP_UP_SCOPE_LABELS[shownScope]}.`
             : undefined
         }
         unavailable={
@@ -160,6 +168,7 @@ export function StepUpProvider({
           </>
         }
         onUsePasskey={withPasskey ? verifyByPasskey : undefined}
+        codeField={withCode || !withPasskey}
         describeError={passkeyMessage}
         codeHelp={
           demoCodes ? (field) => <DemoCodeHelp fill={field.fill} /> : undefined

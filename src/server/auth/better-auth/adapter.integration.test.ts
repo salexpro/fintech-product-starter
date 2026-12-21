@@ -67,6 +67,7 @@ describeAuthAdapter('better-auth', () => {
 })
 
 const contextOf = (headers: Headers) => ({
+  db: t.db,
   headers,
   now: new Date(),
   url: `${TEST_ORIGIN}/api/v1/step-up/verify`,

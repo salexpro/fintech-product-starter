@@ -69,10 +69,10 @@ export const serverEnvSchema = z.object({
   /**
    * Most connections one instance of the app opens. Keep it small on
    * serverless, where every instance has its own pool. At least 2
-   * where there is a database (see validateEnv). The mock providers
-   * keep their state through a pool of their own, of
-   * MOCK_PROVIDER_POOL_MAX more connections, opened only when a mock is
-   * called.
+   * where there is a database (see validateEnv). Two small pools come on
+   * top, each opened on first use: IMMEDIATE_POOL_MAX connections for
+   * what commits while a transaction is open, and MOCK_PROVIDER_POOL_MAX
+   * for the mock providers.
    */
   DATABASE_POOL_MAX: wholeNumber({ min: 1, max: 50, fallback: 5 }),
   /** The identity provider behind the AuthAdapter. */
@@ -191,15 +191,12 @@ export function validateEnv(
   const server = parseServerEnv(source)
   const pub = parsePublicEnv(source)
 
-  // A route writes some audit rows outside the transaction it holds
-  // open: auditNow in src/server/http/define-route.ts records a refusal,
-  // such as a missing step-up, so that the row survives the rollback.
-  // That write needs a second connection while the first is held. With
-  // a pool of one it waits for a connection that never comes free, and
-  // the request fails after the connect timeout with nothing recorded.
+  // A write holds its connection from the start of its transaction to
+  // the end. With a pool of one, every other request on the instance
+  // waits for it, and fails after the connect timeout when it is slow.
   if (isDatabaseConfigured(server) && server.DATABASE_POOL_MAX < 2) {
     throw new EnvError(
-      'DATABASE_POOL_MAX is 1, and the app needs at least 2: a route records a refusal through a second connection while its transaction holds the first. Raise it.'
+      'DATABASE_POOL_MAX is 1, and the app needs at least 2: with one, every request waits for whichever holds a transaction open. Raise it.'
     )
   }
 

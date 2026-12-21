@@ -219,8 +219,9 @@ verify.
   with `useStepUpForm` then sends without asking for a code first, since
   the person may have no way to give one.
 - An API key is still refused.
-- No passkey can be added. One added without a check would still work
-  after the switch is back on.
+- No enrolment of a passkey can start. One added without a check would
+  still work after the switch is back on. An enrolment that a code had
+  already paid for can still finish, within its five minutes.
 
 To find out what went through while it was off:
 

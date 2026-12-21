@@ -342,6 +342,26 @@ describe('StepUpDialog, with help under the code field', () => {
 })
 
 describe('StepUpDialog, with a passkey', () => {
+  it('asks for no code from someone who has only the passkey', async () => {
+    const onUsePasskey = vi.fn(async () => {
+      throw new Error('closed')
+    })
+    render(
+      <Prompt
+        onUsePasskey={onUsePasskey}
+        codeField={false}
+        codeHelp={() => 'Help'}
+      />
+    )
+    expect(screen.queryByLabelText('Authenticator code')).toBeNull()
+    expect(screen.queryByRole('button', { name: 'Verify' })).toBeNull()
+    expect(screen.queryByText('or')).toBeNull()
+    expect(screen.queryByText('Help')).toBeNull()
+    await userEvent.click(button())
+    await screen.findByRole('alert')
+    await waitFor(() => expect(button()).toHaveFocus())
+  })
+
   const button = () => screen.getByRole('button', { name: 'Use a passkey' })
 
   it('offers it first, with the focus on it, and closes once it is confirmed', async () => {
