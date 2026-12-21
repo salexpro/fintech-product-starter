@@ -17,10 +17,9 @@ export const siteConfig = {
   author: {
     name: 'Alex',
     /** Follows "Built by Alex," under the landing page's first buttons. */
-    byline:
-      'a product engineer in Lisbon. 15 years of taking products from idea to production, lately in fintech.',
+    byline: 'a product engineer in Lisbon.',
     about: [
-      'I am a product engineer in Lisbon with 15 years of taking products from idea to production, lately in fintech.',
+      'I am a product engineer in Lisbon. I have shipped products for 15 years, lately in fintech.',
       'This starter is how I begin a fintech product. I can build yours on it, bring these patterns into a product you already run, lead a small team, or review your architecture and code.',
     ],
     /** Work of theirs that anyone can look up, with the page that shows it. */
