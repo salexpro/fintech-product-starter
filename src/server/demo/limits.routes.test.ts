@@ -112,6 +112,7 @@ const OVER_THE_LIMIT: Record<string, { body: unknown; field: string }> = {
     body: {
       label: 'Anything a visitor types',
       address: '0x600d000000000000000000000000000000000002',
+      details: { heldBy: 'self_hosted', recipient: 'self' },
     },
     field: 'label',
   },
@@ -148,6 +149,11 @@ const AT_THE_LIMIT: Record<string, unknown> = {
   addDestination: {
     label: 'My wallet',
     address: '0x600d000000000000000000000000000000000002',
+    details: {
+      heldBy: 'self_hosted',
+      recipient: 'other',
+      recipientName: 'Nadia Ferro',
+    },
   },
   createApiKey: {
     name: 'Data pipeline',

@@ -21,6 +21,9 @@ export const stepUpRoutes = {
   '/api/v1/destinations': { post: 'destination:add' },
   '/api/ops/v1/users/{userId}/roles': { post: 'ops:role:assign' },
   '/api/ops/v1/holds/{holdId}/release': { post: 'ops:hold:release' },
+  '/api/ops/v1/travel-rule/{transferId}/approve': {
+    post: 'ops:travel-rule:approve',
+  },
   '/api/ops/v1/transfers/{transferId}/resolve': {
     post: 'ops:transfer:resolve',
   },

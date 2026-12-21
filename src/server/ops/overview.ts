@@ -16,6 +16,7 @@ import { countStuckOrders } from '~server/orders/sweeper'
 import { countOpenBreaks } from '~server/reconciliation/ops-read'
 import { importStatus } from '~server/reconciliation/source'
 import { stuckTransfer } from '~server/transfers/sweepers'
+import { countTravelRuleReviews } from '~server/travel-rule/ops'
 
 import { eventNotAboutViewer, notOwnedBy } from './own-records'
 
@@ -26,8 +27,8 @@ import { eventNotAboutViewer, notOwnedBy } from './own-records'
  * Each count is the one its own area keeps, so the home never disagrees
  * with the place it links to:
  *
- * - identity and business reviews, holds, parked transfers, stuck orders and stuck
- *   conversions are counted as their lists show them, without the
+ * - identity and business reviews, holds, Travel Rule reviews, parked
+ *   transfers, stuck orders and stuck conversions are counted as their lists show them, without the
  *   viewer's own (notOwnedBy);
  * - orders and conversions are counted by their sweepers' own
  *   functions, the ones that give a run its `stuck`, and the other
@@ -52,6 +53,7 @@ export const OVERVIEW_PERMISSIONS = {
   identityReviews: 'ops:kyc:read',
   businessReviews: 'ops:kyb:read',
   holds: 'ops:holds:read',
+  travelRuleReviews: 'ops:travel-rule:read',
   transfers: 'ops:transfers:read',
   outbox: 'ops:outbox:read',
   orders: 'ops:orders:read',
@@ -66,6 +68,7 @@ export interface OpsOverview {
   identityReviews?: { waiting: number; oldestAt: string | null }
   businessReviews?: { waiting: number; oldestAt: string | null }
   holds?: { open: number; oldestAt: string | null }
+  travelRuleReviews?: { waiting: number; oldestAt: string | null }
   transfers?: {
     parked: number
     oldestParkedAt: string | null
@@ -159,6 +162,9 @@ export async function opsOverview(
     countBusinessReviews(db, input.viewerId)
   )
   const holds = await when('holds', () => countOpenHolds(db, input.viewerId))
+  const travelRule = await when('travelRuleReviews', () =>
+    countTravelRuleReviews(db, input.viewerId)
+  )
   const needing = await when('transfers', () =>
     transfersNeedingAPerson(db, input.viewerId)
   )
@@ -189,6 +195,12 @@ export async function opsOverview(
     }),
     ...(holds && {
       holds: { open: holds.open, oldestAt: iso(holds.oldestAt) },
+    }),
+    ...(travelRule && {
+      travelRuleReviews: {
+        waiting: travelRule.waiting,
+        oldestAt: iso(travelRule.oldestAt),
+      },
     }),
     ...(needing && {
       transfers: {

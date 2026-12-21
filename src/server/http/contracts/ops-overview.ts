@@ -54,6 +54,19 @@ const opsOverviewSchema = z
       })
       .optional()
       .meta({ description: 'With `ops:holds:read`.' }),
+    travelRuleReviews: z
+      .object({
+        waiting: countSchema.meta({
+          description:
+            'Travel Rule records in review, without those about your own account.',
+        }),
+        oldestAt: timestampSchema.nullable().meta({
+          description:
+            'Since when the one that has waited longest has been in review. Null when none waits.',
+        }),
+      })
+      .optional()
+      .meta({ description: 'With `ops:travel-rule:read`.' }),
     transfers: z
       .object({
         parked: countSchema.meta({

@@ -113,6 +113,10 @@ export const AUDIT_ACTIONS = [
   'transfers.transfer.parked',
   'transfers.transfer.status_unreadable',
   'transfers.transfer.unparked',
+  'transfers.travel_rule.approved',
+  'transfers.travel_rule.asked_again',
+  'transfers.travel_rule.rejected',
+  'transfers.travel_rule.review_opened',
 ] as const
 export type AuditAction = (typeof AUDIT_ACTIONS)[number]
 

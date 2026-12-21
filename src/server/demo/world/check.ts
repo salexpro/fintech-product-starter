@@ -101,6 +101,11 @@ export const EXPECTED_STATES: Readonly<Record<string, PersonStates>> = {
     transfers: ['deposit:settled', 'withdrawal:created'],
   },
   world_mila_brandt: { ...NONE, businessApplications: ['in_review'] },
+  world_mara_lind: {
+    ...NONE,
+    transfers: ['deposit:settled', 'withdrawal:exchanging'],
+    conversions: ['mint:confirmed'],
+  },
 }
 
 /** How much work waits in each ops queue, as the console's home counts it. */
@@ -108,6 +113,7 @@ export const EXPECTED_QUEUES = {
   identityReviews: 1,
   businessReviews: 1,
   holds: 1,
+  travelRuleReviews: 1,
   parkedTransfers: 3,
   otherStuckTransfers: 1,
   deadEvents: 1,
@@ -127,6 +133,7 @@ export function queuesOf(overview: OpsOverview) {
     identityReviews: overview.identityReviews?.waiting,
     businessReviews: overview.businessReviews?.waiting,
     holds: overview.holds?.open,
+    travelRuleReviews: overview.travelRuleReviews?.waiting,
     parkedTransfers: overview.transfers?.parked,
     otherStuckTransfers: overview.transfers?.otherStuck,
     deadEvents: overview.outbox?.dead,

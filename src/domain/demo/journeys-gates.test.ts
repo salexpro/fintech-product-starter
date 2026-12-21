@@ -14,6 +14,10 @@ import { ORDER_POLLING_MAX_AGE_MS } from '../orders/limits'
 import { ORDER_GATE_REASONS, orderOpsGate } from '../orders/ops-gate'
 import type { Gate } from '../ops/gate'
 import { BREAK_GATE_REASONS, breakActionGate } from '../reconciliation/gate'
+import {
+  TRAVEL_RULE_GATE_REASONS,
+  travelRuleActionGate,
+} from '../travel-rule/ops-gate'
 import { isReasonCode } from '../shared/reason-code'
 import {
   TRANSFER_GATE_REASONS,
@@ -48,6 +52,26 @@ interface GateCase {
   closed: (journey?: JourneyCheck) => AnyGate
 }
 
+const travelRuleGate = (
+  state: 'in_review' | 'satisfied',
+  journey?: JourneyCheck
+) =>
+  travelRuleActionGate({
+    record: {
+      state,
+      heldBy: 'provider',
+      providerId: 'harbor',
+      recipient: 'self',
+      reviewReason: 'NO_ANSWER',
+      controlShown: false,
+      assessedHolderId: null,
+    },
+    permissions: reviewer,
+    actorId: ACTOR,
+    customerUserId: CUSTOMER,
+    journey,
+  })
+
 const GATES: GateCase[] = [
   {
     name: 'a hold',
@@ -69,6 +93,13 @@ const GATES: GateCase[] = [
         customerUserId: CUSTOMER,
         journey,
       }),
+  },
+  {
+    name: 'a Travel Rule record',
+    staff: 'Riley',
+    reasons: TRAVEL_RULE_GATE_REASONS,
+    open: (journey) => travelRuleGate('in_review', journey),
+    closed: (journey) => travelRuleGate('satisfied', journey),
   },
   {
     name: 'an identity application',

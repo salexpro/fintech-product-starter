@@ -351,7 +351,18 @@ async function fundedCustomer() {
     201,
     'addDestination',
     who,
-    { body: { label: 'Watched wallet', address: WATCHED_ADDRESS } }
+    {
+      body: {
+        label: 'Watched wallet',
+        address: WATCHED_ADDRESS,
+        // An account at a provider that takes the Travel Rule details
+        details: {
+          heldBy: 'provider',
+          providerId: 'harbor_demo_exchange',
+          recipient: 'self',
+        },
+      },
+    }
   )
   advance((coolOffHours() + 1) * 3600)
 

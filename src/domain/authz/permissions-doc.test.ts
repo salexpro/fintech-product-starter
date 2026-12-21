@@ -17,7 +17,7 @@ const rows = new Map(
   guide
     .slice(guide.indexOf('| Permission '), guide.indexOf('| Scope '))
     .split('\n')
-    .filter((line) => /^\| `[a-z:]+` +\|/.test(line))
+    .filter((line) => /^\| `[a-z:-]+` +\|/.test(line))
     .map((line) => {
       const cells = line
         .split('|')

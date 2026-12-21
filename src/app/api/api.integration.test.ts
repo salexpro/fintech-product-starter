@@ -60,7 +60,7 @@ import { fundTestCustomer } from '~test/setup/test-customer'
 import { createTestDb, type TestDb } from '~test/setup/test-db'
 import { openTestBreak } from '~test/setup/test-break'
 import { openTestHold } from '~test/setup/test-hold'
-import { parkedTestDeposit } from '~test/setup/test-transfer'
+import { parkedTestDeposit, reviewedTestSend } from '~test/setup/test-transfer'
 import { placeTestOrder, submitTestConversion } from '~test/setup/test-orders'
 import { DETAILS } from '~test/support/business'
 
@@ -82,6 +82,11 @@ import { GET as getOpsConversion } from './ops/v1/conversions/[conversionId]/rou
 import { GET as listOpsConversions } from './ops/v1/conversions/route'
 import { GET as getAuditEntry } from './ops/v1/audit/[auditId]/route'
 import { GET as listAuditEntries } from './ops/v1/audit/route'
+import { POST as approveTravelRule } from './ops/v1/travel-rule/[transferId]/approve/route'
+import { POST as askTravelRuleAgain } from './ops/v1/travel-rule/[transferId]/ask-again/route'
+import { POST as rejectTravelRule } from './ops/v1/travel-rule/[transferId]/reject/route'
+import { GET as getTravelRule } from './ops/v1/travel-rule/[transferId]/route'
+import { GET as listTravelRule } from './ops/v1/travel-rule/route'
 import { POST as rejectHold } from './ops/v1/holds/[holdId]/reject/route'
 import { POST as releaseHold } from './ops/v1/holds/[holdId]/release/route'
 import { GET as getHold } from './ops/v1/holds/[holdId]/route'
@@ -225,6 +230,11 @@ const handlers: Record<string, Handler> = {
   getHold,
   releaseHold,
   rejectHold,
+  listTravelRule,
+  getTravelRule,
+  approveTravelRule,
+  rejectTravelRule,
+  askTravelRuleAgain,
   listOpsTransfers,
   getOpsTransfer,
   resolveTransfer,
@@ -322,6 +332,21 @@ beforeAll(async () => {
     parkedTransfers.push((await parkedTestDeposit(t)).id)
   }
 })
+// Sends whose Travel Rule record waits for a person, one per call too
+const reviewedSends: string[] = []
+let readSendId = ''
+beforeAll(async () => {
+  readSendId = (await reviewedTestSend(t)).id
+  for (let i = 0; i < 32; i += 1) {
+    reviewedSends.push((await reviewedTestSend(t)).id)
+  }
+})
+/** A decision on a record in review: written, then left for a person. */
+const decideOnSend = (note?: string) => ({
+  params: { transferId: nextOf(reviewedSends, 'sends in review') },
+  body: { expectedVersion: 2, ...(note ? { note } : {}) },
+})
+
 const nextParkedTransfer = () => {
   const transferId = parkedTransfers.shift()
   if (!transferId) throw new Error('Park more transfers for the samples')
@@ -657,6 +682,12 @@ const samples: Record<string, (target: Person) => Sample> = {
     params: { holdId: nextOpenHold() },
     body: { expectedVersion: 1, note: 'OUTSIDE_POLICY' },
   }),
+  listTravelRule: () => ({}),
+  getTravelRule: () => ({ params: { transferId: readSendId } }),
+  approveTravelRule: () => decideOnSend('DATA_SENT_ANOTHER_WAY'),
+  rejectTravelRule: () => decideOnSend('CUSTOMER_REQUEST'),
+  // Nothing to ask of a provider that is not on the list
+  askTravelRuleAgain: () => ({ ...decideOnSend(), alsoAccept: [409] }),
   listOpsTransfers: () => ({}),
   getOpsTransfer: () => ({ params: { transferId: readTransferId } }),
   resolveTransfer: () => ({
@@ -746,7 +777,11 @@ const samples: Record<string, (target: Person) => Sample> = {
   }),
   listDestinations: () => ({}),
   addDestination: () => ({
-    body: { label: 'My wallet', address: `0x${'ab'.repeat(20)}` },
+    body: {
+      label: 'My wallet',
+      address: `0x${'ab'.repeat(20)}`,
+      details: { heldBy: 'self_hosted', recipient: 'self' },
+    },
   }),
   removeDestination: () => ({
     params: { destinationId: '00000000-0000-4000-8000-000000000000' },
@@ -1252,6 +1287,8 @@ describe('GET /api/v1/me', () => {
         'ops:kyb:decide',
         'ops:holds:read',
         'ops:holds:decide',
+        'ops:travel-rule:read',
+        'ops:travel-rule:decide',
         'ops:transfers:read',
         'ops:transfers:resolve',
         'ops:orders:read',

@@ -26,6 +26,8 @@ export const PROVIDER_KINDS = [
   'marketData',
   /** Statements of the platform's bank account, to check the ledger with. */
   'statements',
+  /** Travel Rule messages to the provider that receives a send. */
+  'travelRule',
 ] as const
 export type ProviderKind = (typeof PROVIDER_KINDS)[number]
 
@@ -43,6 +45,8 @@ export function isProviderKind(value: unknown): value is ProviderKind {
  * this the call counts as a timeout (PROVIDER_TIMEOUT), which is
  * retried like an outage with the same idempotency key. A few seconds,
  * well under the time an outbox claim is held (see STALE_CLAIM_MS).
+ * A step of the Travel Rule makes up to three calls, and they share the
+ * time of one (src/server/travel-rule/handler.ts).
  */
 export const PROVIDER_DEADLINE_MS = {
   kyc: 5_000,
@@ -54,4 +58,5 @@ export const PROVIDER_DEADLINE_MS = {
   broker: 5_000,
   marketData: 3_000,
   statements: 10_000,
+  travelRule: 5_000,
 } as const satisfies Record<ProviderKind, number>

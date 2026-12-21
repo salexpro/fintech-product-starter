@@ -50,6 +50,12 @@ export interface ScreeningRequest {
    * there is none to name.
    */
   counterparty: { kind: CounterpartyKind; reference: string } | null
+  /**
+   * The name of a person other than the customer who receives a send,
+   * when the customer gave one. For the provider only: no hold, log or
+   * record of a check keeps it.
+   */
+  recipientName?: string
 }
 
 export type ScreeningDecision =

@@ -7,6 +7,7 @@ import { WEBHOOK_EVENT_TYPES } from '~domain/integrations/webhooks'
 import { ORDER_POLLING_MAX_AGE_MS } from '~domain/orders/limits'
 import { TRANSFER_EVENTS } from '~domain/transfers/events'
 import { TRANSFER_AGGREGATE } from '~domain/transfers/transfer'
+import type { WalletHolder } from '~domain/travel-rule/details'
 import { writeAudit } from '~server/audit/write'
 import { submitBusinessApplication } from '~server/business/customer'
 import type { Customer } from '~server/customers/customers'
@@ -39,6 +40,7 @@ import {
   fillingLimit,
   JORDAN_STORY,
   KOFI_WALLET,
+  MARA_WALLET,
   MILA_BUSINESS,
   neverFillingLimit,
   NOOR_ANSWERS,
@@ -179,7 +181,7 @@ export function buildDemoWorld(
     await cleanDay(world, people)
 
     world.clock.moveTo(timeline.longAgo)
-    const { kofiWallet } = await longAgo(world, people)
+    const wallets = await longAgo(world, people)
 
     world.clock.moveTo(timeline.dayAgo)
     await dayAgo(world, people)
@@ -187,7 +189,7 @@ export function buildDemoWorld(
     world.clock.moveTo(timeline.recent)
     // Told about everything from here on
     await openSink(world)
-    await recent(world, people, kofiWallet)
+    await recent(world, people, wallets)
 
     if (world.clock.now.getTime() > input.now.getTime()) {
       throw new Error('The demo world ran past the moment it was built at')
@@ -231,20 +233,34 @@ async function cleanDay(world: World, people: People) {
  * Stretch A. Elena Ruiz places a limit order the market never reaches,
  * and nobody asks the broker about it again. Ines Moreau asks for a
  * withdrawal while screening is down, and its first event dies. Kofi
- * Mensah adds his own wallet, which is past its cool-off by now. The
- * bank keeps 1.00 of a deposit (.18) and books a credit of its own.
+ * Mensah adds his own wallet, and Mara Lind her account at another
+ * provider. Both are past their cool-off by now. The bank keeps 1.00 of
+ * a deposit (.18) and books a credit of its own.
  */
 async function longAgo(world: World, people: People) {
   const { elena, ines } = QUEUE_STORIES
-  const wallet = await addDestination(world.tx, {
-    customerId: people.kofi.id,
-    label: KOFI_WALLET.label,
-    address: KOFI_WALLET.address,
-    actor: { type: 'user', id: people.kofi.userId },
-    now: world.clock.now,
-    // The app's default, whatever this deployment sets
-    coolOffHours: 24,
-  })
+  const addWallet = (
+    customer: Customer,
+    wallet: { label: string; address: string },
+    heldBy: WalletHolder
+  ) =>
+    addDestination(world.tx, {
+      customerId: customer.id,
+      ...wallet,
+      details: {
+        heldBy,
+        // Of a provider that is not on the list
+        providerId: null,
+        recipient: 'self',
+        recipientName: null,
+      },
+      actor: { type: 'user', id: customer.userId },
+      now: world.clock.now,
+      // The app's default, whatever this deployment sets
+      coolOffHours: 24,
+    })
+  const kofi = await addWallet(people.kofi, KOFI_WALLET, 'self_hosted')
+  const mara = await addWallet(people.mara, MARA_WALLET, 'provider')
   await deposit(world, people.elena, elena.depositWithFee)
   await statementSandbox()?.addLine({
     ...UNKNOWN_CREDIT,
@@ -262,7 +278,7 @@ async function longAgo(world: World, people: People) {
   await markEventDead(world, TRANSFER_AGGREGATE, held.id, screeningDown())
   // The order goes to the broker, and then nobody asks about it
   await drainOnly(world)
-  return { kofiWallet: wallet.id }
+  return { kofi: kofi.id, mara: mara.id }
 }
 
 /** Stretch B. Elena Ruiz converts dollars, and nobody asks the issuer again. */
@@ -272,10 +288,14 @@ async function dayAgo(world: World, people: People) {
 }
 
 /** Stretch C, in rounds: Jordan Lee's history and the ops queues. */
-async function recent(world: World, people: People, kofiWallet: string) {
+async function recent(
+  world: World,
+  people: People,
+  wallets: { kofi: string; mara: string }
+) {
   const { jordan } = people
   const story = JORDAN_STORY
-  const { tomas, priya, kofi } = QUEUE_STORIES
+  const { tomas, priya, kofi, mara } = QUEUE_STORIES
 
   // Round 0. Money comes in, and Noor Haddad asks to be verified. What
   // stretches A and B left is past its polling age, and stays.
@@ -286,6 +306,7 @@ async function recent(world: World, people: People, kofiWallet: string) {
   await deposit(world, people.tomas, tomas.deposit)
   await deposit(world, people.priya, priya.lateReturnedDeposit)
   await deposit(world, people.kofi, kofi.deposit)
+  await deposit(world, people.mara, mara.deposit)
   await deposit(world, people.dana, DANA_DEPOSIT)
   await sendBusinessApplication(world, people.mila)
   const application = await submitApplication(world.tx, {
@@ -324,6 +345,7 @@ async function recent(world: World, people: People, kofiWallet: string) {
   await withdraw(world, people.tomas, tomas.heldWithdrawal, SAVINGS)
   await withdraw(world, people.priya, priya.withdrawal, SAVINGS)
   await mint(world, people.kofi, kofi.mint)
+  await mint(world, people.mara, mara.mint)
   // Screening clears the payouts, which then wait for their turn. The
   // bank is down for every try of one of them (.17), and by the time
   // its turn comes the outbox has tried it all it will
@@ -334,9 +356,11 @@ async function recent(world: World, people: People, kofiWallet: string) {
   // Round 2. The orders have filled but the open one, the conversions
   // are confirmed and the withdrawals have left. The bank sends Priya
   // Nair's deposit back after she spent it. Kofi Mensah sends ACUSD to
-  // his wallet while the custodian is down (.17).
+  // his wallet while the custodian is down (.17), and Mara Lind to a
+  // provider the Travel Rule vendor cannot reach.
   await nextRound(world)
-  const sent = await send(world, people.kofi, kofi.send, kofiWallet)
+  const sent = await send(world, people.kofi, kofi.send, wallets.kofi)
+  await send(world, people.mara, mara.send, wallets.mara)
   await drainOnly(world, [TRANSFER_EVENTS.cleared])
   await onItsLastTry(world, TRANSFER_AGGREGATE, sent.id)
   await runWork(world)

@@ -24,6 +24,7 @@ import { customerOfUser } from '~server/customers'
 import { withTx } from '~server/db/client'
 import {
   customers,
+  auditLog,
   idempotencyRecords,
   ledgerBalances,
   stepUpGrants,
@@ -32,6 +33,11 @@ import {
 import type { RouteContext } from '~server/http/define-route'
 import { setRouteRuntime } from '~server/http/runtime'
 import { customerBalances, health, post } from '~server/ledger'
+import { travelRuleProvider } from '~server/providers/travelRule'
+import {
+  createMockTravelRule,
+  MOCK_COUNTERPARTIES,
+} from '~server/providers/travelRule/mock'
 import { runBackgroundWork } from '~server/work/run'
 import {
   createTestAuth,
@@ -717,6 +723,7 @@ describe('GET /api/v1/funding-sources', () => {
 
 describe('the addresses of a customer', () => {
   const address = `0x${'5e'.repeat(20)}`
+  const own = { heldBy: 'self_hosted', recipient: 'self' }
 
   const add = (who: Person, body: unknown, key?: string) =>
     call(addDestination, 'POST', '/api/v1/destinations', {
@@ -737,6 +744,7 @@ describe('the addresses of a customer', () => {
     expect(response.status).toBe(200)
     return (await response.json()) as {
       destinations: { id: string; usable: boolean; usableAfter: string }[]
+      providers: { id: string; name: string }[] | null
       coolOffHours: number
     }
   }
@@ -747,6 +755,7 @@ describe('the addresses of a customer', () => {
     const body = {
       label: 'My wallet',
       address: address.toUpperCase().replace('0X', '0x'),
+      details: own,
     }
 
     const challenged = await add(jordan, body, key)
@@ -771,7 +780,10 @@ describe('the addresses of a customer', () => {
       clock.getTime() + 24 * 3_600_000
     )
     expect(await listOf(jordan)).toEqual({
-      destinations: [expect.objectContaining({ id: destination.id })],
+      destinations: [
+        expect.objectContaining({ id: destination.id, recipientName: null }),
+      ],
+      providers: MOCK_COUNTERPARTIES.map(({ id, name }) => ({ id, name })),
       coolOffHours: 24,
     })
 
@@ -791,7 +803,11 @@ describe('the addresses of a customer', () => {
   it('refuses an address that is not one, and the same address twice', async () => {
     const jordan = await person()
     await verify(jordan, 'destination:add')
-    const bad = await add(jordan, { label: 'Mine', address: '0x1234' })
+    const bad = await add(jordan, {
+      label: 'Mine',
+      address: '0x1234',
+      details: own,
+    })
     expect(bad.status).toBe(422)
     expect((await problemOf(bad)).errors).toEqual([
       {
@@ -801,10 +817,104 @@ describe('the addresses of a customer', () => {
       },
     ])
 
-    expect((await add(jordan, { label: 'Mine', address })).status).toBe(201)
-    const twice = await add(jordan, { label: 'Again', address })
+    expect(
+      (await add(jordan, { label: 'Mine', address, details: own })).status
+    ).toBe(201)
+    const twice = await add(jordan, { label: 'Again', address, details: own })
     expect(twice.status).toBe(409)
     expect((await problemOf(twice)).code).toBe('DESTINATION_EXISTS')
+  })
+
+  it('keeps the name of another person out of the answer and out of what is kept for a replay', async () => {
+    const jordan = await person()
+    await verify(jordan, 'destination:add')
+    const key = crypto.randomUUID()
+    const body = {
+      label: 'A friend',
+      address,
+      details: {
+        heldBy: 'provider',
+        providerId: MOCK_COUNTERPARTIES[0].id,
+        recipient: 'other',
+        recipientName: 'Nadia Ferro',
+      },
+    }
+    for (let sent = 0; sent < 2; sent += 1) {
+      const added = await add(jordan, body, key)
+      expect(added.status).toBe(201)
+      expect(await added.text()).not.toMatch(/Nadia|Ferro/)
+    }
+    const kept = await t.db.select().from(idempotencyRecords)
+    expect(JSON.stringify(kept)).not.toMatch(/Nadia|Ferro/)
+    expect(
+      JSON.stringify(await t.db.select().from(auditLog), (_, value) =>
+        typeof value === 'bigint' ? value.toString() : value
+      )
+    ).not.toMatch(/Nadia|Ferro/)
+    // Their own list has it
+    expect((await listOf(jordan)).destinations).toEqual([
+      expect.objectContaining({
+        recipientName: 'Nadia Ferro',
+        details: {
+          heldBy: 'provider',
+          providerId: MOCK_COUNTERPARTIES[0].id,
+          providerName: MOCK_COUNTERPARTIES[0].name,
+          recipient: 'other',
+        },
+      }),
+    ])
+  })
+
+  it('refuses details that are missing, meaningless or do not fit', async () => {
+    const jordan = await person()
+    await verify(jordan, 'destination:add')
+    const other = { heldBy: 'self_hosted', recipient: 'other' }
+    for (const [details, path] of [
+      [undefined, /^details/],
+      [{ ...own, providerId: 'x' }, /^details/],
+      [{ ...own, recipientName: 'Nadia Ferro' }, /^details/],
+      [other, /^details/],
+      [{ ...other, recipientName: 'xxxxx' }, /^details\.recipientName$/],
+      [
+        { heldBy: 'provider', providerId: 'nobody', recipient: 'self' },
+        /^details\.providerId$/,
+      ],
+    ] as const) {
+      const refused = await add(jordan, { label: 'Mine', address, details })
+      expect(refused.status, JSON.stringify(details)).toBe(422)
+      const problem = await problemOf(refused)
+      expect(problem.errors![0].path).toMatch(path)
+      expect(JSON.stringify(problem)).not.toMatch(/xxxxx|Nadia/)
+    }
+  })
+
+  it('still lists the addresses when the vendor of the providers is down', async () => {
+    const jordan = await person()
+    await verify(jordan, 'destination:add')
+    expect(
+      (await add(jordan, { label: 'Mine', address, details: own })).status
+    ).toBe(201)
+    travelRuleProvider.override({
+      ...createMockTravelRule(),
+      counterparties: () => Promise.reject(new Error('down')),
+    })
+    try {
+      const list = await listOf(jordan)
+      expect(list.destinations).toHaveLength(1)
+      expect(list.providers).toBeNull()
+      const named = await add(jordan, {
+        label: 'Exchange',
+        address: `0x${'5f'.repeat(20)}`,
+        details: {
+          heldBy: 'provider',
+          providerId: MOCK_COUNTERPARTIES[0].id,
+          recipient: 'self',
+        },
+      })
+      expect(named.status).toBe(503)
+    } finally {
+      travelRuleProvider.override(undefined)
+    }
   })
 
   it('takes one off the list, and answers 404 for an address of someone else', async () => {
@@ -812,7 +922,7 @@ describe('the addresses of a customer', () => {
     const other = await person()
     await verify(jordan, 'destination:add')
     const { destination } = (await (
-      await add(jordan, { label: 'Mine', address })
+      await add(jordan, { label: 'Mine', address, details: own })
     ).json()) as { destination: { id: string } }
 
     const removeAs = (who: Person) =>

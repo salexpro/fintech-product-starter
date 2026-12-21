@@ -64,6 +64,7 @@ import { timelineOf } from '~server/transitions/record'
 import { runBackgroundWork } from '~server/work/run'
 import { createTestCustomer, fundTestCustomer } from '~test/setup/test-customer'
 import { createTestDb, type TestDb } from '~test/setup/test-db'
+import { OWN_WALLET } from '~test/setup/test-transfer'
 
 import {
   createDeposit,
@@ -1699,6 +1700,7 @@ async function anAddress(customerId: string, coolOffHours = 0) {
       customerId,
       label: `Wallet ${addressCount}`,
       address,
+      details: OWN_WALLET,
       actor: jordan,
       now: clock,
       coolOffHours,
@@ -1776,6 +1778,7 @@ describe('a withdrawal to an address', () => {
     const timeline = await transferTimeline(t.db, settled)
     expect(timeline.map((entry) => entry.title)).toEqual([
       'Withdrawal requested',
+      "Checking the recipient's details",
       'Sent to the network',
       'Confirmed',
     ])
@@ -1855,6 +1858,7 @@ describe('a withdrawal to an address', () => {
           customerId: customer.id,
           label: 'The same one',
           address: first.address.toUpperCase().replace('0X', '0x'),
+          details: OWN_WALLET,
           actor: jordan,
           now: clock,
         })

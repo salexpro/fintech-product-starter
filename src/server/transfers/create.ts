@@ -25,8 +25,9 @@ import { InsufficientFundsError } from '~server/ledger/errors'
 import { post } from '~server/ledger/post'
 import { append } from '~server/outbox/append'
 import { recordTransition } from '~server/transitions/record'
+import { openRecord } from '~server/travel-rule/store'
 
-import { usableDestination } from './destinations'
+import { usableDestination, type Destination } from './destinations'
 import { lockJournal, type MoveActor, type Transfer } from './moves'
 
 /**
@@ -145,6 +146,7 @@ async function createTransfer(
 
   const amount = checkTransferAmount(input.kind, asset, input.amount)
   if (!amount.ok) throw invalid('amount', amount.message)
+  let destination: Destination | null = null
   if (input.rail === 'bank') {
     if (!input.fundingSourceId || !findFundingSource(input.fundingSourceId)) {
       throw invalid('fundingSourceId', 'Choose one of your linked accounts.')
@@ -152,7 +154,7 @@ async function createTransfer(
   } else {
     // On the list, not removed, and past its cool-off. Locked against
     // removal until this transaction ends.
-    await usableDestination(tx, {
+    destination = await usableDestination(tx, {
       customerId: input.customerId,
       destinationId: input.destinationId ?? '',
       now: input.now,
@@ -179,6 +181,9 @@ async function createTransfer(
         })
       }
     }
+
+    // What the customer said about the address, copied to the send
+    if (destination) await openRecord(savepoint, transfer, destination)
 
     await recordTransition(savepoint, {
       aggregateType: TRANSFER_AGGREGATE,
@@ -238,8 +243,9 @@ export function createDeposit(
  * amount locked.
  *
  * @throws ApiProblem 422 as createDeposit, 409 INSUFFICIENT_FUNDS when
- * the customer does not have the amount available, and 409
- * DESTINATION_COOLING_OFF for an address still in its cool-off
+ * the customer does not have the amount available, 409
+ * DESTINATION_COOLING_OFF for an address still in its cool-off, and 409
+ * DESTINATION_DETAILS_NEEDED for one that says nothing about its holder
  */
 export function createWithdrawal(
   tx: Tx,

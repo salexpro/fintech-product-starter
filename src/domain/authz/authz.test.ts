@@ -108,6 +108,18 @@ describe('the permission matrix', () => {
       ops_admin: true,
       auditor: false,
     },
+    'ops:travel-rule:read': {
+      customer: false,
+      ops_reviewer: true,
+      ops_admin: true,
+      auditor: true,
+    },
+    'ops:travel-rule:decide': {
+      customer: false,
+      ops_reviewer: true,
+      ops_admin: true,
+      auditor: false,
+    },
     'ops:transfers:read': {
       customer: false,
       ops_reviewer: true,
@@ -266,6 +278,7 @@ describe('the permission matrix', () => {
       'ops:kyc:read',
       'ops:kyb:read',
       'ops:holds:read',
+      'ops:travel-rule:read',
       'ops:transfers:read',
       'ops:orders:read',
       'ops:recon:read',

@@ -32,6 +32,7 @@ import {
 } from '~test/setup/test-auth'
 import { createTestCustomer } from '~test/setup/test-customer'
 import { createTestDb, type TestDb } from '~test/setup/test-db'
+import { OWN_WALLET } from '~test/setup/test-transfer'
 import { createMemoryAuth, type MemoryAuth } from '~test/support/memory-auth'
 
 import { POST as assignRolesRoute } from '../../app/api/ops/v1/users/[userId]/roles/route'
@@ -161,6 +162,7 @@ describe('the addresses the demo world gives a persona', () => {
         customerId,
         label: 'Watched wallet',
         address: '0xbad0000000000000000000000000000000000001',
+        details: OWN_WALLET,
         actor: { type: 'system' },
         now: worldTime,
         coolOffHours: 0,
@@ -231,6 +233,7 @@ describe('the addresses the demo world gives a persona', () => {
         customerId,
         label: 'Savings wallet',
         address: '0x600d0000000000000000000000000000000000c2',
+        details: OWN_WALLET,
         actor: { type: 'user', id: jordan.id },
         // A second after the world was built
         now: new Date(worldTime.getTime() + 1000),
@@ -248,6 +251,7 @@ describe('the addresses the demo world gives a persona', () => {
         customerId,
         label: 'My wallet',
         address: '0x600d0000000000000000000000000000000000c1',
+        details: OWN_WALLET,
         actor: { type: 'user', id: jordan.id },
         now: later,
         coolOffHours: 0,

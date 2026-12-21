@@ -33,6 +33,7 @@ describe('the kinds', () => {
       'broker',
       'marketData',
       'statements',
+      'travelRule',
     ])
   })
 

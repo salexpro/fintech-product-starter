@@ -21,6 +21,7 @@ export const STEP_UP_SCOPES = [
   'ops:outbox:requeue',
   'webhook:manage',
   'passkey:add',
+  'ops:travel-rule:approve',
 ] as const
 export type StepUpScope = (typeof STEP_UP_SCOPES)[number]
 
@@ -60,6 +61,7 @@ export const STEP_UP_POLICY: Record<StepUpScope, StepUpRule> = {
   'ops:outbox:requeue': { windowSeconds: 600, singleUse: false },
   'webhook:manage': { windowSeconds: 300, singleUse: false },
   'passkey:add': { windowSeconds: 300, singleUse: true },
+  'ops:travel-rule:approve': { windowSeconds: 600, singleUse: false },
 }
 
 /** What the person is told they are verifying for. */
@@ -78,6 +80,7 @@ export const STEP_UP_SCOPE_LABELS: Record<StepUpScope, string> = {
   'ops:outbox:requeue': 'requeue an outbox event',
   'webhook:manage': 'set up where webhooks go',
   'passkey:add': 'add a passkey',
+  'ops:travel-rule:approve': 'approve a Travel Rule record',
 }
 
 /** How a second factor can be proven. Also a CHECK on `step_up_grants`. */

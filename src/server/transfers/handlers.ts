@@ -1,17 +1,11 @@
 import 'server-only'
 
-import { eq } from 'drizzle-orm'
-
 import {
   screeningEventPayload,
   screeningEventType,
 } from '~domain/compliance/screening'
 import { DEFAULT_MAX_ATTEMPTS } from '~domain/outbox/events'
-import {
-  statusDueAttempt,
-  TRANSFER_EVENTS,
-  transferClearedEvent,
-} from '~domain/transfers/events'
+import { statusDueAttempt, TRANSFER_EVENTS } from '~domain/transfers/events'
 import { providerMayHaveOf } from '~domain/transfers/ops-gate'
 import { reasonFromProvider, TRANSFER_REASONS } from '~domain/transfers/reasons'
 import {
@@ -20,13 +14,10 @@ import {
 } from '~domain/transfers/schedule'
 import { isWatchedState, type TransferState } from '~domain/transfers/states'
 import { TRANSFER_AGGREGATE } from '~domain/transfers/transfer'
-import { rolesOf } from '~server/authz/roles'
 import { screen } from '~server/compliance/screening'
 import type { Tx } from '~server/db/client'
-import { customers } from '~server/db/schema'
 import { getRouteRuntime } from '~server/http/runtime'
 import { post } from '~server/ledger/post'
-import { append } from '~server/outbox/append'
 import type {
   HandlerOptions,
   HandlerRegistry,
@@ -36,6 +27,11 @@ import type {
 import { classifyProviderError } from '~server/providers/errors'
 import { providerKey } from '~server/providers/key'
 import { timelineOf } from '~server/transitions/record'
+import { onTravelRuleDue } from '~server/travel-rule/handler'
+import {
+  isTravelRuleSatisfied,
+  otherRecipientOf,
+} from '~server/travel-rule/store'
 
 import {
   answerWasReadable,
@@ -45,13 +41,13 @@ import {
   initiatedJournal,
   lockTransfer,
   moveTransfer,
-  type MoveInput,
   parkTransfer,
   returnTransfer,
   secondsAfter,
   settleTransfer,
   type Transfer,
 } from './moves'
+import { clearScreened, stopIfAddressRemoved, whyNotPayable } from './clear'
 import { isDestinationRemoved } from './destinations'
 import { providerOf } from './provider'
 
@@ -287,9 +283,13 @@ async function submitToProvider(
 }
 
 /**
- * Asks whether a new withdrawal may go out. Clear moves it on to the
- * payout. A hold stops it here, and it waits for the event that says a
+ * Asks whether a new withdrawal may go out. Clear moves it on
+ * (clearScreened): a bank payout to the bank, a send to its Travel Rule
+ * record. A hold stops it here, and it waits for the event that says a
  * person has decided.
+ *
+ * When the customer named another person as the recipient of a send,
+ * screening is given that name too. It is not stored with the check.
  */
 async function screenWithdrawal(
   tx: Tx,
@@ -309,6 +309,7 @@ async function screenWithdrawal(
       asset: transfer.asset as 'USD' | 'ACUSD',
       amount: transfer.amount,
       counterparty: (await providerOf(tx, transfer)).counterparty,
+      recipientName: await otherRecipientOf(tx, transfer),
     },
     { actor: { type: 'system' }, requestId }
   )
@@ -325,80 +326,7 @@ async function screenWithdrawal(
     })
     return
   }
-  await clearForPayout(tx, transfer, { requestId })
-}
-
-/**
- * Why a customer is not paid right now, or null when they may be: the
- * customer is not active, or the user no longer holds the customer
- * role. The ops console asks it too, to say before a person resumes a
- * payout whether it would be parked again.
- */
-export async function whyNotPayable(
-  tx: Tx,
-  customerId: string
-): Promise<string | null> {
-  const [customer] = await tx
-    .select({ status: customers.status, userId: customers.userId })
-    .from(customers)
-    .where(eq(customers.id, customerId))
-  if (!customer) return 'no customer record'
-  if (customer.status !== 'active') return `customer is ${customer.status}`
-  const roles = await rolesOf(tx, customer.userId)
-  return roles.includes('customer') ? null : 'user has no customer role'
-}
-
-/**
- * The move of a withdrawal to `submitting`, with the payout event that
- * follows it. Screening clearing it and a person releasing its hold
- * both come here.
- *
- * A send to an address the customer has removed since is stopped here
- * instead: it fails with DESTINATION_REMOVED and its lock is undone.
- * Removing the address is the customer's one lever after spotting an
- * address they did not add. This is the last point before the payout
- * event, so it is the last point at which nothing has been handed to
- * the custodian. The payout handler does not ask again, because by
- * then the custodian may already have taken the send.
- */
-async function clearForPayout(
-  tx: Tx,
-  transfer: Transfer,
-  move: Pick<MoveInput, 'reason' | 'detail' | 'requestId'>
-): Promise<void> {
-  if (
-    transfer.destinationId !== null &&
-    (await isDestinationRemoved(tx, transfer.destinationId))
-  ) {
-    await failTransfer(tx, transfer, {
-      to: 'failed',
-      reason: TRANSFER_REASONS.destination_removed,
-      detail: { ...move.detail, destinationId: transfer.destinationId },
-      now: clock(),
-    })
-    return
-  }
-  const blocked = await whyNotPayable(tx, transfer.customerId)
-  if (blocked !== null) {
-    // Clearing screening or releasing a hold decides about the
-    // transfer and not about the customer. A customer who is no longer
-    // active, or who lost the customer role, is not paid: nothing is
-    // sent, the money stays locked and a person decides. It is parked
-    // at `submitting`. A person who resumes it sends the payout, once
-    // the customer may be paid again (onTransferCleared asks again).
-    const moved = await moveTransfer(tx, transfer, {
-      ...move,
-      to: 'submitting',
-    })
-    await parkTransfer(tx, moved, {
-      now: clock(),
-      reason: TRANSFER_REASONS.customer_not_payable,
-      detail: { ...move.detail, because: blocked },
-    })
-    return
-  }
-  await moveTransfer(tx, transfer, { ...move, to: 'submitting' })
-  await append(tx, transferClearedEvent(transfer.id))
+  await clearScreened(tx, transfer, { requestId })
 }
 
 /** `transfer.created`: a deposit goes to the provider, a withdrawal to screening. */
@@ -427,10 +355,46 @@ export const onTransferCreated: TransferHandler = async (tx, event, run) => {
  * payable) is still one the provider never had. A person who sees it
  * true asks the provider under the payout's key before choosing
  * between settling and failing.
+ *
+ * A send goes out only with a satisfied Travel Rule record, whichever
+ * way it came here: this is the one place that hands a payout over, so
+ * a transfer resumed from a park cannot go around `exchanging`. One
+ * without such a record is parked the same way.
+ *
+ * The customer may also have removed the address since, while the send
+ * was parked. A send the custodian cannot have is then stopped and its
+ * money given back. One it may have is parked, as above. A bank payout
+ * goes to an account that cannot be removed.
  */
 export const onTransferCleared: TransferHandler = async (tx, event, run) => {
   const transfer = await lockedTransferOf(tx, event)
   if (transfer.kind !== 'withdrawal' || transfer.state !== 'submitting') return
+  if (
+    transfer.destinationId !== null &&
+    (await isDestinationRemoved(tx, transfer.destinationId))
+  ) {
+    if (await mayBeAtProvider(tx, transfer, event)) {
+      await parkTransfer(tx, transfer, {
+        now: clock(),
+        reason: TRANSFER_REASONS.destination_removed,
+        detail: { providerMayHave: true },
+      })
+    } else {
+      await stopIfAddressRemoved(tx, transfer)
+    }
+    return
+  }
+  if (
+    transfer.rail === 'chain' &&
+    !(await isTravelRuleSatisfied(tx, transfer.id))
+  ) {
+    await parkTransfer(tx, transfer, {
+      now: clock(),
+      reason: TRANSFER_REASONS.travel_rule_not_satisfied,
+      detail: { providerMayHave: await mayBeAtProvider(tx, transfer, event) },
+    })
+    return
+  }
   const blocked = await whyNotPayable(tx, transfer.customerId)
   if (blocked !== null) {
     await parkTransfer(tx, transfer, {
@@ -475,14 +439,14 @@ async function heldTransferOf(
   return { transfer, holdId }
 }
 
-/** A person let a held withdrawal go ahead: on to the payout. */
+/** A person let a held withdrawal go ahead: on, as if screening cleared it. */
 export async function onScreeningReleased(
   tx: Tx,
   event: OutboxEvent
 ): Promise<void> {
   const held = await heldTransferOf(tx, event)
   if (!held) return
-  await clearForPayout(tx, held.transfer, {
+  await clearScreened(tx, held.transfer, {
     reason: TRANSFER_REASONS.screening_released,
     detail: { holdId: held.holdId },
   })
@@ -661,6 +625,7 @@ export const transferHandlers: Readonly<Record<string, TransferHandler>> = {
   [TRANSFER_EVENTS.created]: onTransferCreated,
   [TRANSFER_EVENTS.cleared]: onTransferCleared,
   [TRANSFER_EVENTS.status_due]: onStatusDue,
+  [TRANSFER_EVENTS.travel_rule_due]: onTravelRuleDue,
   ...screeningHandlers,
 }
 

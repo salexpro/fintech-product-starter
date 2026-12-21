@@ -36,6 +36,7 @@ export const WORLD_CUSTOMER_KEYS = [
   'elena',
   'ines',
   'mila',
+  'mara',
 ] as const
 export type WorldCustomerKey = (typeof WORLD_CUSTOMER_KEYS)[number]
 
@@ -94,6 +95,14 @@ export const WORLD_CUSTOMERS: readonly WorldCustomer[] = [
     leaves:
       'A business application whose company differs from the register, for a reviewer',
   },
+  {
+    key: 'mara',
+    id: 'world_mara_lind',
+    name: 'Mara Lind',
+    email: 'mara.lind@example.org',
+    leaves:
+      'An ACUSD send to a provider the Travel Rule vendor cannot reach, for a reviewer',
+  },
 ]
 
 export function worldCustomer(key: WorldCustomerKey): WorldCustomer {
@@ -133,6 +142,12 @@ export const DANA_DEPOSIT = 2_400_00n
 export const KOFI_WALLET = {
   label: 'Cold wallet',
   address: '0x5eed000000000000000000000000000000000c0f',
+} as const
+
+/** Mara Lind's account at a provider that is not on the list, made up. */
+export const MARA_WALLET = {
+  label: 'Exchange account',
+  address: '0x5eed000000000000000000000000000000000a11',
 } as const
 
 const SHARE = 1_000_000n
@@ -183,6 +198,7 @@ export const QUEUE_STORIES = {
     stuckMint: 250_00n,
   },
   ines: { deposit: 700_00n, withdrawal: 320_00n },
+  mara: { deposit: 300_00n, mint: 200_00n, send: 85_000000n },
 } as const
 
 /** A credit on the bank's statement that no record of ours fits. */

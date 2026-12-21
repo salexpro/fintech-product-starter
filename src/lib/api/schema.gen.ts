@@ -677,7 +677,7 @@ export interface paths {
     put?: never
     /**
      * Add an address to send ACUSD to
-     * @description Needs a fresh verification for `destination:add`. The address can be used once its cool-off has passed. A label or an address that is not one is answered 422 with the field in `errors`.
+     * @description Needs a fresh verification for `destination:add`. The address can be used once its cool-off has passed. `details` says who holds the wallet and who receives there, for the Travel Rule. A label, an address or details that are not right are answered 422 with the field in `errors`.
      */
     post: operations['addDestination']
     delete?: never
@@ -957,6 +957,106 @@ export interface paths {
      * @description Refuses the held movement, and its flow gives back what it set aside. Send the `version` you looked at as `expectedVersion`, and why, as a note from the fixed list. Refused for a hold about your own customer account.
      */
     post: operations['rejectHold']
+    delete?: never
+    options?: never
+    head?: never
+    patch?: never
+    trace?: never
+  }
+  '/api/ops/v1/travel-rule': {
+    parameters: {
+      query?: never
+      header?: never
+      path?: never
+      cookie?: never
+    }
+    /**
+     * Travel Rule records, a page at a time
+     * @description Records in review (`state=in_review`, the default) come by how long they have waited, the longest first. Every other list comes newest first. Pass `nextCursor` back as `cursor` for the next page, with the same state. A record about your own customer account is never listed.
+     */
+    get: operations['listTravelRule']
+    put?: never
+    post?: never
+    delete?: never
+    options?: never
+    head?: never
+    patch?: never
+    trace?: never
+  }
+  '/api/ops/v1/travel-rule/{transferId}': {
+    parameters: {
+      query?: never
+      header?: never
+      path?: never
+      cookie?: never
+    }
+    /**
+     * The Travel Rule record of one send
+     * @description What the customer said of the address, what the vendor said, the message and its answer, the moves and, for each action, whether the caller may take it now. The names are there only for a caller who may decide records. A record about your own customer account answers 404, as one that does not exist.
+     */
+    get: operations['getTravelRule']
+    put?: never
+    post?: never
+    delete?: never
+    options?: never
+    head?: never
+    patch?: never
+    trace?: never
+  }
+  '/api/ops/v1/travel-rule/{transferId}/approve': {
+    parameters: {
+      query?: never
+      header?: never
+      path?: never
+      cookie?: never
+    }
+    get?: never
+    put?: never
+    /**
+     * Approve a Travel Rule record
+     * @description Says that the duty was met another way, and lets the send go on to the custodian. Send how it was met, as one of the `approveNotes` of the record, and the `version` you looked at as `expectedVersion`. Needs a fresh step-up.
+     */
+    post: operations['approveTravelRule']
+    delete?: never
+    options?: never
+    head?: never
+    patch?: never
+    trace?: never
+  }
+  '/api/ops/v1/travel-rule/{transferId}/reject': {
+    parameters: {
+      query?: never
+      header?: never
+      path?: never
+      cookie?: never
+    }
+    get?: never
+    put?: never
+    /**
+     * Reject a send at its Travel Rule record
+     * @description Ends the send, and gives the customer the money back. The customer is told only that it could not be completed. Send why, as a note from the fixed list, and the `version` you looked at as `expectedVersion`.
+     */
+    post: operations['rejectTravelRule']
+    delete?: never
+    options?: never
+    head?: never
+    patch?: never
+    trace?: never
+  }
+  '/api/ops/v1/travel-rule/{transferId}/ask-again': {
+    parameters: {
+      query?: never
+      header?: never
+      path?: never
+      cookie?: never
+    }
+    get?: never
+    put?: never
+    /**
+     * Try a Travel Rule record again
+     * @description Sends the record back to background work. When the provider has the message already it is asked about that one, and no second message goes out. Otherwise the address is looked up again, and the rules decide anew.
+     */
+    post: operations['askTravelRuleAgain']
     delete?: never
     options?: never
     head?: never
@@ -1883,6 +1983,7 @@ export interface components {
       | 'ops:outbox:requeue'
       | 'webhook:manage'
       | 'passkey:add'
+      | 'ops:travel-rule:approve'
     PasskeyAssertion: {
       id: string
       rawId: string
@@ -2025,6 +2126,40 @@ export interface components {
      * @example 1250.00
      */
     Amount: string
+    /** @description Who holds the wallet behind an address, and who receives money there. Every send to the address uses it. */
+    DestinationDetails:
+      | {
+          /** @constant */
+          heldBy: 'provider'
+          /** @description The provider that holds the wallet, by its id in `providers` of the list. Null when it is another one. */
+          providerId: string | null
+          /** @constant */
+          recipient: 'self'
+        }
+      | {
+          /** @constant */
+          heldBy: 'provider'
+          /** @description The provider that holds the wallet, by its id in `providers` of the list. Null when it is another one. */
+          providerId: string | null
+          /** @constant */
+          recipient: 'other'
+          /** @description The full name of the person who receives the money there. Empty and meaningless names are refused. */
+          recipientName: string
+        }
+      | {
+          /** @constant */
+          heldBy: 'self_hosted'
+          /** @constant */
+          recipient: 'self'
+        }
+      | {
+          /** @constant */
+          heldBy: 'self_hosted'
+          /** @constant */
+          recipient: 'other'
+          /** @description The full name of the person who receives the money there. Empty and meaningless names are refused. */
+          recipientName: string
+        }
     /**
      * @description Why the application is rejected. Some reasons let the person apply again, and some are never shown to them.
      * @enum {string}
@@ -2046,6 +2181,18 @@ export interface components {
       | 'CUSTOMER_REQUEST'
       | 'OUTSIDE_POLICY'
     /**
+     * @description How the duty was met, from a fixed list. There is no note for sending without it.
+     * @enum {string}
+     */
+    TravelRuleApproveNote:
+      'DATA_SENT_ANOTHER_WAY' | 'CONTROL_CONFIRMED' | 'RECIPIENT_VERIFIED'
+    /**
+     * @description Why a person rejected a send, from a fixed list.
+     * @enum {string}
+     */
+    TravelRuleRejectNote:
+      'DETAILS_NOT_CONFIRMED' | 'PROVIDER_CANNOT_RECEIVE' | 'CUSTOMER_REQUEST'
+    /**
      * @description The product's own state of a transfer, as staff read it. `parked` waits for a person. A customer is shown a shorter list.
      * @enum {string}
      */
@@ -2058,6 +2205,7 @@ export interface components {
       | 'failed'
       | 'parked'
       | 'held'
+      | 'exchanging'
       | 'submitting'
       | 'rejected'
     /**
@@ -2212,11 +2360,16 @@ export interface components {
         | 'INSUFFICIENT_FUNDS'
         | 'DESTINATION_COOLING_OFF'
         | 'DESTINATION_EXISTS'
+        | 'DESTINATION_DETAILS_NEEDED'
         | 'TRANSFER_NOT_PARKED'
         | 'TRANSFER_EXIT_NOT_ALLOWED'
         | 'TRANSFER_NOT_HANDED_OVER'
         | 'TRANSFER_OWN_CUSTOMER'
         | 'TRANSFER_PROVIDER_NOT_CONFIRMED'
+        | 'TRAVEL_RULE_NOT_IN_REVIEW'
+        | 'TRAVEL_RULE_CANNOT_APPROVE'
+        | 'TRAVEL_RULE_NOTHING_TO_ASK'
+        | 'TRAVEL_RULE_OWN_CUSTOMER'
         | 'ORDER_NOT_AT_BROKER'
         | 'ORDER_STILL_POLLED'
         | 'ORDER_OWN_CUSTOMER'
@@ -2297,6 +2450,8 @@ export interface components {
       | 'ops:kyb:decide'
       | 'ops:holds:read'
       | 'ops:holds:decide'
+      | 'ops:travel-rule:read'
+      | 'ops:travel-rule:decide'
       | 'ops:transfers:read'
       | 'ops:transfers:resolve'
       | 'ops:orders:read'
@@ -2828,13 +2983,14 @@ export interface components {
       state: 'processing' | 'in_review' | 'completed' | 'returned' | 'failed'
       /** @description True once the customer has their answer. Stop polling then, and read the balances again. A completed bank transfer can still be sent back by the bank later, and then shows as `returned`. */
       final: boolean
-      /** @description Why a transfer was returned or failed, as far as the customer is told. Null for any other state. `RETURNED_LATE` is a deposit the bank took back after it had arrived, so the amount left the balance again. `ADDRESS_REMOVED` is a send stopped because the customer removed its address before it went out. `NOT_COMPLETED` says only that it did not happen. */
+      /** @description Why a transfer was returned or failed, as far as the customer is told. Null for any other state. `RETURNED_LATE` is a deposit the bank took back after it had arrived, so the amount left the balance again. `ADDRESS_REMOVED` is a send stopped because the customer removed its address before it went out. `RECIPIENT_NOT_CONFIRMED` is a send whose recipient the provider on the other side did not know. `NOT_COMPLETED` says only that it did not happen. */
       failureCode:
         | (
             | 'RETURNED'
             | 'RETURNED_LATE'
             | 'DECLINED'
             | 'ADDRESS_REMOVED'
+            | 'RECIPIENT_NOT_CONFIRMED'
             | 'NOT_COMPLETED'
           )
         | null
@@ -2855,6 +3011,40 @@ export interface components {
       /** @description 0x and 40 hexadecimal characters, in lower case. */
       address: string
     }
+    /** @description An address of the customer, as their list shows it. */
+    ListedDestination: {
+      /** Format: uuid */
+      id: string
+      /** @enum {string} */
+      kind: 'chain_address'
+      /** @description What the customer calls it. */
+      label: string
+      /** @description 0x and 40 hexadecimal characters, in lower case. */
+      address: string
+      /**
+       * Format: date-time
+       * @description When the cool-off of a new address ends. No withdrawal goes to it before this.
+       */
+      usableAfter: string
+      /** @description Whether a withdrawal can go to it now. */
+      usable: boolean
+      /** @description Who holds the wallet and whether the customer receives there. Null for an address added before the app asked: remove it and add it again to send to it. */
+      details: {
+        /** @enum {string} */
+        heldBy: 'provider' | 'self_hosted'
+        providerId: string | null
+        providerName: string | null
+        /** @enum {string} */
+        recipient: 'self' | 'other'
+      } | null
+      removedAt: string | null
+      /** @description Goes up by one every time the record changes. Send it back as `expectedVersion` when you act on the record. */
+      version: number
+      /** Format: date-time */
+      createdAt: string
+      /** @description The name the customer gave of another person. Null when they receive it themselves. Only this list has it, never the answer to a write. */
+      recipientName: string | null
+    }
     /** @description An address outside the platform the customer sends ACUSD to. */
     Destination: {
       /** Format: uuid */
@@ -2872,6 +3062,15 @@ export interface components {
       usableAfter: string
       /** @description Whether a withdrawal can go to it now. */
       usable: boolean
+      /** @description Who holds the wallet and whether the customer receives there. Null for an address added before the app asked: remove it and add it again to send to it. */
+      details: {
+        /** @enum {string} */
+        heldBy: 'provider' | 'self_hosted'
+        providerId: string | null
+        providerName: string | null
+        /** @enum {string} */
+        recipient: 'self' | 'other'
+      } | null
       removedAt: string | null
       /** @description Goes up by one every time the record changes. Send it back as `expectedVersion` when you act on the record. */
       version: number
@@ -2898,6 +3097,13 @@ export interface components {
         /** @description Screening holds that wait for a decision, without those about your own account. */
         open: number
         /** @description When the oldest open hold was opened. Null when none is open. */
+        oldestAt: string | null
+      }
+      /** @description With `ops:travel-rule:read`. */
+      travelRuleReviews?: {
+        /** @description Travel Rule records in review, without those about your own account. */
+        waiting: number
+        /** @description Since when the one that has waited longest has been in review. Null when none waits. */
         oldestAt: string | null
       }
       /** @description With `ops:transfers:read`. */
@@ -3417,6 +3623,226 @@ export interface components {
           /** @description The same, in a sentence. */
           message: string
         }
+    /** @description A Travel Rule record, as a list shows it. */
+    TravelRuleSummary: {
+      /**
+       * Format: uuid
+       * @description The send it is about. A record has no id of its own.
+       */
+      transferId: string
+      state: components['schemas']['TravelRuleState']
+      /** Format: uuid */
+      customerId: string
+      asset: string
+      amount: components['schemas']['Amount']
+      /**
+       * @description Who holds the wallet, as the customer said.
+       * @enum {string}
+       */
+      heldBy: 'provider' | 'self_hosted'
+      /** @description The provider the customer named. Null for a self-hosted wallet and for a provider that is not on the list. */
+      providerName: string | null
+      /**
+       * @description Whether the customer or another person receives it.
+       * @enum {string}
+       */
+      recipient: 'self' | 'other'
+      /** @description Why it waits, or waited, for a person. */
+      reviewReason:
+        | (
+            | 'HOLDER_MISMATCH'
+            | 'PROVIDER_NOT_REACHABLE'
+            | 'CONTROL_NOT_SHOWN'
+            | 'THIRD_PERSON_WALLET'
+            | 'ORIGINATOR_NAME_MISSING'
+            | 'CUSTOMER_NOT_PAYABLE'
+            | 'EXCHANGE_UNAVAILABLE'
+            | 'EXCHANGE_FAILED'
+            | 'NO_ANSWER'
+          )
+        | null
+      /** @description That reason in a few words. */
+      reviewLabel: string | null
+      /** @description Since when it has waited for a person, or last did. */
+      reviewAt: string | null
+      /** Format: date-time */
+      createdAt: string
+      /** @description Goes up by one every time the record changes. Send it back as `expectedVersion` when you act on the record. */
+      version: number
+      /** @description The name of the customer who sends, for a caller who may decide records. Null for anyone else, for a customer with no name on record, and once the names are deleted. */
+      customerName: string | null
+    }
+    /**
+     * @description `recorded` with the send, `sent` while the provider on the other side has the details, `in_review` while a person has to look. The send goes out once it is `satisfied`. `declined` and `cancelled` end it.
+     * @enum {string}
+     */
+    TravelRuleState:
+      'recorded' | 'sent' | 'in_review' | 'satisfied' | 'declined' | 'cancelled'
+    /** @description A Travel Rule record, with what ops needs to decide it. */
+    TravelRule: {
+      /**
+       * Format: uuid
+       * @description The send it is about. A record has no id of its own.
+       */
+      transferId: string
+      state: components['schemas']['TravelRuleState']
+      /** Format: uuid */
+      customerId: string
+      asset: string
+      amount: components['schemas']['Amount']
+      /**
+       * @description Who holds the wallet, as the customer said.
+       * @enum {string}
+       */
+      heldBy: 'provider' | 'self_hosted'
+      /** @description The provider the customer named. Null for a self-hosted wallet and for a provider that is not on the list. */
+      providerName: string | null
+      /**
+       * @description Whether the customer or another person receives it.
+       * @enum {string}
+       */
+      recipient: 'self' | 'other'
+      /** @description Why it waits, or waited, for a person. */
+      reviewReason:
+        | (
+            | 'HOLDER_MISMATCH'
+            | 'PROVIDER_NOT_REACHABLE'
+            | 'CONTROL_NOT_SHOWN'
+            | 'THIRD_PERSON_WALLET'
+            | 'ORIGINATOR_NAME_MISSING'
+            | 'CUSTOMER_NOT_PAYABLE'
+            | 'EXCHANGE_UNAVAILABLE'
+            | 'EXCHANGE_FAILED'
+            | 'NO_ANSWER'
+          )
+        | null
+      /** @description That reason in a few words. */
+      reviewLabel: string | null
+      /** @description Since when it has waited for a person, or last did. */
+      reviewAt: string | null
+      /** Format: date-time */
+      createdAt: string
+      /** @description Goes up by one every time the record changes. Send it back as `expectedVersion` when you act on the record. */
+      version: number
+      reviewMeaning: string | null
+      /** @description Masked: enough to recognise it, never all of it. */
+      address: string
+      /** @description The amounts in force when the send was made, in ACUSD: from which details are exchanged with a provider, and from which control of a self-hosted wallet is assessed. */
+      thresholds: {
+        exchangeFrom: components['schemas']['Amount']
+        controlFrom: components['schemas']['Amount']
+      }
+      /** @description What the vendor said of the address. Null until asked. */
+      assessment: {
+        /** @description The provider the address belongs to, when known. */
+        holderName: string | null
+        controlShown: boolean
+      } | null
+      method: ('hold_only' | 'exchanged' | 'control_shown' | 'approved') | null
+      /** @description How it was satisfied, in words. */
+      methodLabel: string | null
+      declineReason: ('RECIPIENT_NOT_MATCHED' | 'PROVIDER_DECLINED') | null
+      declineLabel: string | null
+      /** @description The message to the provider. Null while none was taken by the vendor. */
+      exchange: {
+        /** @description The key the message was sent under. */
+        key: string
+        reference: string
+        answerDueAt: string | null
+        nextAttemptAt: string | null
+      } | null
+      /** @description Who sends and who receives. `shown` only to a caller who may decide records. `deleted` once the retention period is over. `left_out` of the answer to a write, which is kept for a replay: load the record to read them. */
+      names:
+        | {
+            /** @constant */
+            status: 'shown'
+            originator: string | null
+            recipient: string | null
+          }
+        | {
+            /** @constant */
+            status: 'not_permitted'
+          }
+        | {
+            /** @constant */
+            status: 'deleted'
+          }
+        | {
+            /** @constant */
+            status: 'left_out'
+          }
+      /** @description When the names are deleted. Null while the send is under way, and once they are gone. */
+      namesDeleteAfter: string | null
+      customer: {
+        /** Format: uuid */
+        id: string
+        /** @enum {string} */
+        kind: 'person' | 'business'
+        /** @enum {string} */
+        status: 'active' | 'restricted' | 'closed'
+        verified: boolean
+      }
+      /**
+       * @description The product's own state of the send.
+       * @enum {string}
+       */
+      transferState:
+        | 'created'
+        | 'submitted'
+        | 'pending'
+        | 'settled'
+        | 'returned'
+        | 'failed'
+        | 'parked'
+        | 'held'
+        | 'exchanging'
+        | 'submitting'
+        | 'rejected'
+      /** @description Who approved or rejected it, and why. */
+      decision: {
+        by: {
+          id: string
+          name: string | null
+        }
+        /** Format: date-time */
+        at: string
+        noteLabel: string
+      } | null
+      /** @description The notes that fit an approval of this record. */
+      approveNotes: components['schemas']['TravelRuleApproveNote'][]
+      timeline: components['schemas']['TimelineEntry'][]
+      actions: components['schemas']['TravelRuleActions']
+      /** @description The audit rows about the record: the review, and what a person decided. Null for a role that does not read the audit log. */
+      auditTrail: components['schemas']['AuditTrail'] | null
+    }
+    TravelRuleActions: {
+      approve: components['schemas']['TravelRuleActionAnswer']
+      reject: components['schemas']['TravelRuleActionAnswer']
+      ask_again: components['schemas']['TravelRuleActionAnswer']
+    }
+    /** @description Whether the caller may take one action on the record now, and if not, why. The server asks the same rules when the action is sent. */
+    TravelRuleActionAnswer:
+      | {
+          /** @constant */
+          allowed: true
+        }
+      | {
+          /** @constant */
+          allowed: false
+          /**
+           * @description Why not, as a stable code: TRAVEL_RULE_NOT_IN_REVIEW, TRAVEL_RULE_CANNOT_APPROVE, TRAVEL_RULE_NOTHING_TO_ASK, TRAVEL_RULE_DECIDE_NOT_PERMITTED, TRAVEL_RULE_OWN_CUSTOMER or DEMO_OTHER_TOUR.
+           * @enum {string}
+           */
+          reason:
+            | 'TRAVEL_RULE_NOT_IN_REVIEW'
+            | 'TRAVEL_RULE_CANNOT_APPROVE'
+            | 'TRAVEL_RULE_NOTHING_TO_ASK'
+            | 'TRAVEL_RULE_DECIDE_NOT_PERMITTED'
+            | 'TRAVEL_RULE_OWN_CUSTOMER'
+            | 'DEMO_OTHER_TOUR'
+          /** @description The same, in a sentence. */
+          message: string
+        }
     /** @description A transfer, as the list of the ops console shows it. */
     OpsTransferSummary: {
       /** Format: uuid */
@@ -3534,6 +3960,18 @@ export interface components {
         reasonLabel: string
         /** Format: date-time */
         openedAt: string
+      } | null
+      /** @description Where the Travel Rule record of a send to an address stands. Null for any other transfer, for one from before the records, and for a role that does not read them. */
+      travelRule: {
+        /** @enum {string} */
+        state:
+          | 'recorded'
+          | 'sent'
+          | 'in_review'
+          | 'satisfied'
+          | 'declined'
+          | 'cancelled'
+        stateLabel: string
       } | null
       /** @description For a parked withdrawal that can go back to `submitting`: whether the customer can be paid right now, by the check the payout makes. If not, the payout parks again and nothing is sent. Null otherwise. */
       payout: {
@@ -4103,6 +4541,7 @@ export interface components {
           | 'failed'
           | 'parked'
           | 'held'
+          | 'exchanging'
           | 'submitting'
           | 'rejected'
         amount: components['schemas']['Amount']
@@ -4861,6 +5300,7 @@ export interface components {
             | 'RETURNED_LATE'
             | 'DECLINED'
             | 'ADDRESS_REMOVED'
+            | 'RECIPIENT_NOT_CONFIRMED'
             | 'NOT_COMPLETED'
           )
         | null
@@ -8759,6 +9199,8 @@ export interface operations {
        *
        *     `DESTINATION_COOLING_OFF`: The address was added too recently. `detail` says from when it can be used.
        *
+       *     `DESTINATION_DETAILS_NEEDED`: The address was added before the app asked who receives there. Remove it and add it again.
+       *
        *     `INSUFFICIENT_FUNDS`: The customer does not have the amount available. Nothing was locked.
        */
       409: {
@@ -9046,7 +9488,14 @@ export interface operations {
         }
         content: {
           'application/json': {
-            destinations: components['schemas']['Destination'][]
+            destinations: components['schemas']['ListedDestination'][]
+            /** @description The providers that can be named for a new address. Null when the list could not be loaded right now. */
+            providers:
+              | {
+                  id: string
+                  name: string
+                }[]
+              | null
             /** @description How long a new address waits before it can be used. */
             coolOffHours: number
           }
@@ -9120,6 +9569,7 @@ export interface operations {
         'application/json': {
           label: string
           address: string
+          details: components['schemas']['DestinationDetails']
         }
       }
     }
@@ -9263,9 +9713,9 @@ export interface operations {
       /**
        * @description `STEP_UP_UNAVAILABLE`: The grant could not be checked. Nothing was changed.
        *
-       *     `DATABASE_NOT_CONFIGURED`: This deployment has no database yet.
+       *     `SERVICE_UNAVAILABLE`: A provider was named, and the list of providers is not available right now.
        *
-       *     `SERVICE_UNAVAILABLE`: The database cannot be reached.
+       *     `DATABASE_NOT_CONFIGURED`: This deployment has no database yet.
        *
        *     `AUTH_NOT_CONFIGURED`: The selected auth provider is not wired.
        */
@@ -10997,6 +11447,730 @@ export interface operations {
        *     `STALE_RECORD`: The record changed since it was loaded. Nothing was changed. Load it again and decide again.
        *
        *     `HOLD_DECIDED`: The hold was released or rejected already. A hold is decided once, and loading it again does not change that.
+       */
+      409: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/problem+json': components['schemas']['Problem']
+        }
+      }
+      /** @description `PAYLOAD_TOO_LARGE`: The body is larger than 64 KiB. */
+      413: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/problem+json': components['schemas']['Problem']
+        }
+      }
+      /** @description `UNSUPPORTED_MEDIA_TYPE`: The body is not application/json. */
+      415: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/problem+json': components['schemas']['Problem']
+        }
+      }
+      /** @description `VALIDATION_FAILED`: A field is missing or wrong. `errors` says which. */
+      422: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/problem+json': components['schemas']['Problem']
+        }
+      }
+      /**
+       * @description `RATE_LIMITED`: Too many requests. `Retry-After` says when to try again.
+       *
+       *     `DEMO_ADDRESS_RATE_LIMITED`: Demo mode only: this address has used the write budget of its window. `Retry-After` says when to try again.
+       *
+       *     `DEMO_ADDRESS_DAILY_LIMITED`: Demo mode only: this address has used the write budget of its UTC day. `Retry-After` says when the day ends.
+       *
+       *     `DEMO_SESSION_RATE_LIMITED`: Demo mode only: this session has used the write budget of its window. `Retry-After` says when to try again.
+       *
+       *     `DEMO_USER_RATE_LIMITED`: Demo mode only: everyone signed in as this person together has used the write budget of its window. `Retry-After` says when to try again.
+       */
+      429: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/problem+json': components['schemas']['Problem']
+        }
+      }
+      /** @description `INTERNAL_ERROR`: Something went wrong on the server. */
+      500: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/problem+json': components['schemas']['Problem']
+        }
+      }
+      /**
+       * @description `DATABASE_NOT_CONFIGURED`: This deployment has no database yet.
+       *
+       *     `SERVICE_UNAVAILABLE`: The database cannot be reached.
+       *
+       *     `AUTH_NOT_CONFIGURED`: The selected auth provider is not wired.
+       */
+      503: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/problem+json': components['schemas']['Problem']
+        }
+      }
+    }
+  }
+  listTravelRule: {
+    parameters: {
+      query?: {
+        /** @description One state, or `all`. `in_review` when left out. */
+        state?:
+          | 'recorded'
+          | 'sent'
+          | 'in_review'
+          | 'satisfied'
+          | 'declined'
+          | 'cancelled'
+          | 'all'
+        /** @description The `nextCursor` of the page before. */
+        cursor?: string
+        /** @description Records per page, 25 by default. */
+        limit?: number
+      }
+      header?: never
+      path?: never
+      cookie?: never
+    }
+    requestBody?: never
+    responses: {
+      /** @description One page of records. */
+      200: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': {
+            records: components['schemas']['TravelRuleSummary'][]
+            /** @description Null on the last page. */
+            nextCursor: string | null
+          }
+        }
+      }
+      /** @description `UNAUTHENTICATED`: There is no session, or it has ended. */
+      401: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/problem+json': components['schemas']['Problem']
+        }
+      }
+      /**
+       * @description `OPS_SESSION_REQUIRED`: The credential is not a person's session, such as an API key. The ops console is for people.
+       *
+       *     `FORBIDDEN`: The caller's role does not hold the permission.
+       */
+      403: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/problem+json': components['schemas']['Problem']
+        }
+      }
+      /** @description `VALIDATION_FAILED`: A field is missing or wrong. `errors` says which. */
+      422: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/problem+json': components['schemas']['Problem']
+        }
+      }
+      /** @description `RATE_LIMITED`: Too many requests. `Retry-After` says when to try again. */
+      429: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/problem+json': components['schemas']['Problem']
+        }
+      }
+      /** @description `INTERNAL_ERROR`: Something went wrong on the server. */
+      500: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/problem+json': components['schemas']['Problem']
+        }
+      }
+      /**
+       * @description `DATABASE_NOT_CONFIGURED`: This deployment has no database yet.
+       *
+       *     `SERVICE_UNAVAILABLE`: The database cannot be reached.
+       *
+       *     `AUTH_NOT_CONFIGURED`: The selected auth provider is not wired.
+       */
+      503: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/problem+json': components['schemas']['Problem']
+        }
+      }
+    }
+  }
+  getTravelRule: {
+    parameters: {
+      query?: never
+      header?: never
+      path: {
+        /** @description The id of the send. */
+        transferId: string
+      }
+      cookie?: never
+    }
+    requestBody?: never
+    responses: {
+      /** @description The record. */
+      200: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['TravelRule']
+        }
+      }
+      /** @description `UNAUTHENTICATED`: There is no session, or it has ended. */
+      401: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/problem+json': components['schemas']['Problem']
+        }
+      }
+      /**
+       * @description `OPS_SESSION_REQUIRED`: The credential is not a person's session, such as an API key. The ops console is for people.
+       *
+       *     `FORBIDDEN`: The caller's role does not hold the permission.
+       */
+      403: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/problem+json': components['schemas']['Problem']
+        }
+      }
+      /** @description `NOT_FOUND`: There is no Travel Rule record for this id, or it is about your own customer account. */
+      404: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/problem+json': components['schemas']['Problem']
+        }
+      }
+      /** @description `VALIDATION_FAILED`: A field is missing or wrong. `errors` says which. */
+      422: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/problem+json': components['schemas']['Problem']
+        }
+      }
+      /** @description `RATE_LIMITED`: Too many requests. `Retry-After` says when to try again. */
+      429: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/problem+json': components['schemas']['Problem']
+        }
+      }
+      /** @description `INTERNAL_ERROR`: Something went wrong on the server. */
+      500: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/problem+json': components['schemas']['Problem']
+        }
+      }
+      /**
+       * @description `DATABASE_NOT_CONFIGURED`: This deployment has no database yet.
+       *
+       *     `SERVICE_UNAVAILABLE`: The database cannot be reached.
+       *
+       *     `AUTH_NOT_CONFIGURED`: The selected auth provider is not wired.
+       */
+      503: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/problem+json': components['schemas']['Problem']
+        }
+      }
+    }
+  }
+  approveTravelRule: {
+    parameters: {
+      query?: never
+      header: {
+        /** @description A version 4 or version 7 UUID made by the client for this request. Sending the same request again with the same key returns the first result instead of running the work twice. */
+        'Idempotency-Key': string
+      }
+      path: {
+        /** @description The id of the send. */
+        transferId: string
+      }
+      cookie?: never
+    }
+    requestBody: {
+      content: {
+        'application/json': {
+          /** @description The `version` the record had when it was loaded. If it has changed since, the request is refused with STALE_RECORD and nothing is changed. */
+          expectedVersion: number
+          note: components['schemas']['TravelRuleApproveNote']
+        }
+      }
+    }
+    responses: {
+      /** @description The record, approved. */
+      200: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['TravelRule']
+        }
+      }
+      /**
+       * @description `INVALID_JSON`: The body is not valid JSON.
+       *
+       *     `IDEMPOTENCY_KEY_REQUIRED`: The Idempotency-Key header is missing.
+       *
+       *     `IDEMPOTENCY_KEY_INVALID`: The Idempotency-Key is not a version 4 or 7 UUID.
+       *
+       *     `STEP_UP_NOT_SUPPORTED`: The credential cannot show a prompt, so it can never verify.
+       */
+      400: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/problem+json': components['schemas']['Problem']
+        }
+      }
+      /** @description `UNAUTHENTICATED`: There is no session, or it has ended. */
+      401: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/problem+json': components['schemas']['Problem']
+        }
+      }
+      /**
+       * @description `CROSS_SITE_REQUEST`: A browser sent this write from another site.
+       *
+       *     `OPS_SESSION_REQUIRED`: The credential is not a person's session, such as an API key. The ops console is for people.
+       *
+       *     `FORBIDDEN`: The caller's role does not hold the permission.
+       *
+       *     `STEP_UP_REQUIRED`: There is no usable step-up grant. Verify for `scope`, then send the request again with the same key.
+       *
+       *     `TRAVEL_RULE_OWN_CUSTOMER`: The record is about the caller's own customer account. Someone else has to decide it.
+       *
+       *     `DEMO_OTHER_TOUR`: Demo mode only: the record was made in another visitor's tour. It can be worked only from the browser that made it.
+       */
+      403: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/problem+json': components['schemas']['Problem']
+        }
+      }
+      /** @description `NOT_FOUND`: There is no Travel Rule record for this id, or it is about your own customer account. */
+      404: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/problem+json': components['schemas']['Problem']
+        }
+      }
+      /**
+       * @description `IDEMPOTENCY_CONFLICT`: The key was used before: for a different request, or for one whose answer is no longer kept. Use a new key.
+       *
+       *     `IDEMPOTENCY_IN_PROGRESS`: The first request with this key is still running.
+       *
+       *     `STALE_RECORD`: The record changed since it was loaded. Nothing was changed. Load it again and decide again.
+       *
+       *     `TRAVEL_RULE_NOT_IN_REVIEW`: The record does not wait for a person.
+       */
+      409: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/problem+json': components['schemas']['Problem']
+        }
+      }
+      /** @description `PAYLOAD_TOO_LARGE`: The body is larger than 64 KiB. */
+      413: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/problem+json': components['schemas']['Problem']
+        }
+      }
+      /** @description `UNSUPPORTED_MEDIA_TYPE`: The body is not application/json. */
+      415: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/problem+json': components['schemas']['Problem']
+        }
+      }
+      /** @description `VALIDATION_FAILED`: A field is missing or wrong. `errors` says which. */
+      422: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/problem+json': components['schemas']['Problem']
+        }
+      }
+      /**
+       * @description `RATE_LIMITED`: Too many requests. `Retry-After` says when to try again.
+       *
+       *     `DEMO_ADDRESS_RATE_LIMITED`: Demo mode only: this address has used the write budget of its window. `Retry-After` says when to try again.
+       *
+       *     `DEMO_ADDRESS_DAILY_LIMITED`: Demo mode only: this address has used the write budget of its UTC day. `Retry-After` says when the day ends.
+       *
+       *     `DEMO_SESSION_RATE_LIMITED`: Demo mode only: this session has used the write budget of its window. `Retry-After` says when to try again.
+       *
+       *     `DEMO_USER_RATE_LIMITED`: Demo mode only: everyone signed in as this person together has used the write budget of its window. `Retry-After` says when to try again.
+       */
+      429: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/problem+json': components['schemas']['Problem']
+        }
+      }
+      /** @description `INTERNAL_ERROR`: Something went wrong on the server. */
+      500: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/problem+json': components['schemas']['Problem']
+        }
+      }
+      /**
+       * @description `STEP_UP_UNAVAILABLE`: The grant could not be checked. Nothing was changed.
+       *
+       *     `DATABASE_NOT_CONFIGURED`: This deployment has no database yet.
+       *
+       *     `SERVICE_UNAVAILABLE`: The database cannot be reached.
+       *
+       *     `AUTH_NOT_CONFIGURED`: The selected auth provider is not wired.
+       */
+      503: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/problem+json': components['schemas']['Problem']
+        }
+      }
+    }
+  }
+  rejectTravelRule: {
+    parameters: {
+      query?: never
+      header: {
+        /** @description A version 4 or version 7 UUID made by the client for this request. Sending the same request again with the same key returns the first result instead of running the work twice. */
+        'Idempotency-Key': string
+      }
+      path: {
+        /** @description The id of the send. */
+        transferId: string
+      }
+      cookie?: never
+    }
+    requestBody: {
+      content: {
+        'application/json': {
+          /** @description The `version` the record had when it was loaded. If it has changed since, the request is refused with STALE_RECORD and nothing is changed. */
+          expectedVersion: number
+          note: components['schemas']['TravelRuleRejectNote']
+        }
+      }
+    }
+    responses: {
+      /** @description The record, rejected. */
+      200: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['TravelRule']
+        }
+      }
+      /**
+       * @description `INVALID_JSON`: The body is not valid JSON.
+       *
+       *     `IDEMPOTENCY_KEY_REQUIRED`: The Idempotency-Key header is missing.
+       *
+       *     `IDEMPOTENCY_KEY_INVALID`: The Idempotency-Key is not a version 4 or 7 UUID.
+       */
+      400: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/problem+json': components['schemas']['Problem']
+        }
+      }
+      /** @description `UNAUTHENTICATED`: There is no session, or it has ended. */
+      401: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/problem+json': components['schemas']['Problem']
+        }
+      }
+      /**
+       * @description `CROSS_SITE_REQUEST`: A browser sent this write from another site.
+       *
+       *     `OPS_SESSION_REQUIRED`: The credential is not a person's session, such as an API key. The ops console is for people.
+       *
+       *     `FORBIDDEN`: The caller's role does not hold the permission.
+       *
+       *     `TRAVEL_RULE_OWN_CUSTOMER`: The record is about the caller's own customer account. Someone else has to decide it.
+       *
+       *     `DEMO_OTHER_TOUR`: Demo mode only: the record was made in another visitor's tour. It can be worked only from the browser that made it.
+       */
+      403: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/problem+json': components['schemas']['Problem']
+        }
+      }
+      /** @description `NOT_FOUND`: There is no Travel Rule record for this id, or it is about your own customer account. */
+      404: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/problem+json': components['schemas']['Problem']
+        }
+      }
+      /**
+       * @description `IDEMPOTENCY_CONFLICT`: The key was used before: for a different request, or for one whose answer is no longer kept. Use a new key.
+       *
+       *     `IDEMPOTENCY_IN_PROGRESS`: The first request with this key is still running.
+       *
+       *     `STALE_RECORD`: The record changed since it was loaded. Nothing was changed. Load it again and decide again.
+       *
+       *     `TRAVEL_RULE_NOT_IN_REVIEW`: The record does not wait for a person.
+       */
+      409: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/problem+json': components['schemas']['Problem']
+        }
+      }
+      /** @description `PAYLOAD_TOO_LARGE`: The body is larger than 64 KiB. */
+      413: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/problem+json': components['schemas']['Problem']
+        }
+      }
+      /** @description `UNSUPPORTED_MEDIA_TYPE`: The body is not application/json. */
+      415: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/problem+json': components['schemas']['Problem']
+        }
+      }
+      /** @description `VALIDATION_FAILED`: A field is missing or wrong. `errors` says which. */
+      422: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/problem+json': components['schemas']['Problem']
+        }
+      }
+      /**
+       * @description `RATE_LIMITED`: Too many requests. `Retry-After` says when to try again.
+       *
+       *     `DEMO_ADDRESS_RATE_LIMITED`: Demo mode only: this address has used the write budget of its window. `Retry-After` says when to try again.
+       *
+       *     `DEMO_ADDRESS_DAILY_LIMITED`: Demo mode only: this address has used the write budget of its UTC day. `Retry-After` says when the day ends.
+       *
+       *     `DEMO_SESSION_RATE_LIMITED`: Demo mode only: this session has used the write budget of its window. `Retry-After` says when to try again.
+       *
+       *     `DEMO_USER_RATE_LIMITED`: Demo mode only: everyone signed in as this person together has used the write budget of its window. `Retry-After` says when to try again.
+       */
+      429: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/problem+json': components['schemas']['Problem']
+        }
+      }
+      /** @description `INTERNAL_ERROR`: Something went wrong on the server. */
+      500: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/problem+json': components['schemas']['Problem']
+        }
+      }
+      /**
+       * @description `DATABASE_NOT_CONFIGURED`: This deployment has no database yet.
+       *
+       *     `SERVICE_UNAVAILABLE`: The database cannot be reached.
+       *
+       *     `AUTH_NOT_CONFIGURED`: The selected auth provider is not wired.
+       */
+      503: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/problem+json': components['schemas']['Problem']
+        }
+      }
+    }
+  }
+  askTravelRuleAgain: {
+    parameters: {
+      query?: never
+      header: {
+        /** @description A version 4 or version 7 UUID made by the client for this request. Sending the same request again with the same key returns the first result instead of running the work twice. */
+        'Idempotency-Key': string
+      }
+      path: {
+        /** @description The id of the send. */
+        transferId: string
+      }
+      cookie?: never
+    }
+    requestBody: {
+      content: {
+        'application/json': {
+          /** @description The `version` the record had when it was loaded. If it has changed since, the request is refused with STALE_RECORD and nothing is changed. */
+          expectedVersion: number
+        }
+      }
+    }
+    responses: {
+      /** @description The record, under way again. */
+      200: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['TravelRule']
+        }
+      }
+      /**
+       * @description `INVALID_JSON`: The body is not valid JSON.
+       *
+       *     `IDEMPOTENCY_KEY_REQUIRED`: The Idempotency-Key header is missing.
+       *
+       *     `IDEMPOTENCY_KEY_INVALID`: The Idempotency-Key is not a version 4 or 7 UUID.
+       */
+      400: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/problem+json': components['schemas']['Problem']
+        }
+      }
+      /** @description `UNAUTHENTICATED`: There is no session, or it has ended. */
+      401: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/problem+json': components['schemas']['Problem']
+        }
+      }
+      /**
+       * @description `CROSS_SITE_REQUEST`: A browser sent this write from another site.
+       *
+       *     `OPS_SESSION_REQUIRED`: The credential is not a person's session, such as an API key. The ops console is for people.
+       *
+       *     `FORBIDDEN`: The caller's role does not hold the permission.
+       *
+       *     `TRAVEL_RULE_OWN_CUSTOMER`: The record is about the caller's own customer account. Someone else has to decide it.
+       *
+       *     `DEMO_OTHER_TOUR`: Demo mode only: the record was made in another visitor's tour. It can be worked only from the browser that made it.
+       */
+      403: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/problem+json': components['schemas']['Problem']
+        }
+      }
+      /** @description `NOT_FOUND`: There is no Travel Rule record for this id, or it is about your own customer account. */
+      404: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/problem+json': components['schemas']['Problem']
+        }
+      }
+      /**
+       * @description `IDEMPOTENCY_CONFLICT`: The key was used before: for a different request, or for one whose answer is no longer kept. Use a new key.
+       *
+       *     `IDEMPOTENCY_IN_PROGRESS`: The first request with this key is still running.
+       *
+       *     `STALE_RECORD`: The record changed since it was loaded. Nothing was changed. Load it again and decide again.
+       *
+       *     `TRAVEL_RULE_NOT_IN_REVIEW`: The record does not wait for a person.
+       *
+       *     `TRAVEL_RULE_NOTHING_TO_ASK`: Another try would give the same answer.
        */
       409: {
         headers: {
@@ -16247,6 +17421,8 @@ export interface operations {
               passkeyChallenges: number
               /** @description Business applications that ended unverified, whose names were removed. */
               businessApplications: number
+              /** @description Travel Rule records and removed addresses whose names were deleted. */
+              travelRuleNames: number
             }
             work: components['schemas']['BackgroundWork']
           }
@@ -16323,6 +17499,8 @@ export interface operations {
               passkeyChallenges: number
               /** @description Business applications that ended unverified, whose names were removed. */
               businessApplications: number
+              /** @description Travel Rule records and removed addresses whose names were deleted. */
+              travelRuleNames: number
             }
             work: components['schemas']['BackgroundWork']
           }

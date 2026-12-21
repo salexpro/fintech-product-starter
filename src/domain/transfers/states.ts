@@ -65,10 +65,12 @@ export const depositMachine = defineStateMachine({
  *
  * - `created`: the customer asked, and the amount is locked.
  * - `held`: screening wants a person to look first.
+ * - `exchanging`: a send to an address waits for its Travel Rule
+ *   record (src/domain/travel-rule). A bank payout skips it.
  * - `submitting`: cleared, and about to be handed to the provider.
  * - `submitted`: the provider took the payout.
  * - `settled`: the money left the platform.
- * - `rejected`: a person refused it after a hold. The lock is undone.
+ * - `rejected`: a person refused it in a review. The lock is undone.
  * - `failed`: the provider refused it or reported it failed, or the
  *   customer removed the address of a send before it went out. The
  *   lock is undone.
@@ -79,6 +81,7 @@ export const depositMachine = defineStateMachine({
 export const WITHDRAWAL_STATES = [
   'created',
   'held',
+  'exchanging',
   'submitting',
   'submitted',
   'settled',
@@ -95,8 +98,10 @@ export const withdrawalMachine = defineStateMachine({
   initial: 'created',
   transitions: {
     // `failed` before the payout: the address of a send was removed
-    created: ['held', 'submitting', 'failed', 'parked'],
-    held: ['submitting', 'rejected', 'failed'],
+    created: ['held', 'exchanging', 'submitting', 'failed', 'parked'],
+    held: ['exchanging', 'submitting', 'rejected', 'failed'],
+    // Never parked: a record that cannot go on waits in its own queue
+    exchanging: ['submitting', 'failed', 'rejected'],
     submitting: ['submitted', 'failed', 'parked'],
     submitted: ['settled', 'returned', 'failed', 'parked'],
     // A payout the receiving bank sends back after it looked final
@@ -203,7 +208,7 @@ export function isWatchedState(
  */
 const IN_FLIGHT: Record<TransferKind, readonly TransferState[]> = {
   deposit: ['created', 'submitted', 'pending'],
-  withdrawal: ['created', 'submitting', 'submitted'],
+  withdrawal: ['created', 'exchanging', 'submitting', 'submitted'],
 }
 
 export function isInFlightState(

@@ -20,6 +20,7 @@ import {
   TRANSFER_KINDS,
   TRANSFER_RAILS,
 } from '~domain/transfers/transfer'
+import { TRAVEL_RULE_STATES } from '~domain/travel-rule/record'
 import { API_ERROR_CODES } from '~lib/api/problem'
 
 import { defineContract, type RouteProblem } from '../contract'
@@ -213,6 +214,13 @@ export const opsTransferSchema = z
       })
       .nullable()
       .meta({ description: 'That hold, when it can be read.' }),
+    travelRule: z
+      .object({ state: z.enum(TRAVEL_RULE_STATES), stateLabel: z.string() })
+      .nullable()
+      .meta({
+        description:
+          'Where the Travel Rule record of a send to an address stands. Null for any other transfer, for one from before the records, and for a role that does not read them.',
+      }),
     payout: z
       .object({
         payable: z.boolean(),

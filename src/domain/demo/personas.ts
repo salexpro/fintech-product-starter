@@ -101,7 +101,7 @@ export const PERSONAS: readonly Persona[] = [
     business: false,
     about: 'Ops staff who review',
     startsWith:
-      'An identity application, a business application and a held withdrawal, each to decide.',
+      'Two applications, a held withdrawal and a Travel Rule record, each to decide.',
   },
   {
     key: 'morgan',

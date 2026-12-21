@@ -48,6 +48,16 @@ export const DEMO_DESTINATION_LABELS = [
 export type DemoDestinationLabel = (typeof DEMO_DESTINATION_LABELS)[number]
 
 /**
+ * The people a visitor of the demo can say receives at an address, for
+ * the same reason. Every one is made up.
+ */
+export const DEMO_RECIPIENT_NAMES = [
+  'Nadia Ferro',
+  'Oskar Blom',
+  'Lena Quist',
+] as const
+
+/**
  * The names an API key can have in the demo. Like an address's name, a
  * key's name is shown to every visitor and kept in the audit log, so a
  * visitor picks one instead of typing one.
@@ -210,6 +220,22 @@ export function checkDemoDestinationLabel(label: string): DemoCheck {
     code: DEMO_LIMIT_CODES.label_not_offered,
     field: 'label',
     message: `In the demo, choose a name from the list: ${DEMO_DESTINATION_LABELS.join(', ')}.`,
+  })
+}
+
+/** The same for a whole new address: its name, and who receives there. */
+export function checkDemoDestination(input: {
+  label: string
+  recipientName: string | null
+}): DemoCheck {
+  const label = checkDemoDestinationLabel(input.label)
+  if (!label.ok || input.recipientName === null) return label
+  const offered: readonly string[] = DEMO_RECIPIENT_NAMES
+  if (offered.includes(input.recipientName.trim())) return OK
+  return refuse({
+    code: DEMO_LIMIT_CODES.label_not_offered,
+    field: 'details.recipientName',
+    message: `In the demo, choose a person from the list: ${DEMO_RECIPIENT_NAMES.join(', ')}.`,
   })
 }
 

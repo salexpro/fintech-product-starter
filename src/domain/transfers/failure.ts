@@ -29,6 +29,11 @@ export const TRANSFER_FAILURE_CODES = [
    */
   'ADDRESS_REMOVED',
   /**
+   * The provider that holds the address does not know the recipient
+   * under that name. The customer gave the name, so they can check it.
+   */
+  'RECIPIENT_NOT_CONFIRMED',
+  /**
    * It did not happen, and there is nothing more to say. Used for a
    * transfer refused after a review, and for any reason not listed.
    */
@@ -40,6 +45,7 @@ export type TransferFailureCode = (typeof TRANSFER_FAILURE_CODES)[number]
 const PUBLIC_CODE_BY_REASON: Readonly<Record<string, TransferFailureCode>> = {
   PROVIDER_REJECTED: 'DECLINED',
   [TRANSFER_REASONS.destination_removed]: 'ADDRESS_REMOVED',
+  [TRANSFER_REASONS.recipient_not_confirmed]: 'RECIPIENT_NOT_CONFIRMED',
 }
 
 /**
@@ -140,8 +146,9 @@ const BANK_COPY: Record<
       action: 'try_again',
     },
     NOT_COMPLETED: DEPOSIT_NOT_COMPLETED,
-    // A deposit has no address. The code is never sent for one.
+    // A deposit has no address. The codes are never sent for one.
     ADDRESS_REMOVED: DEPOSIT_NOT_COMPLETED,
+    RECIPIENT_NOT_CONFIRMED: DEPOSIT_NOT_COMPLETED,
   },
   withdrawal: {
     RETURNED: {
@@ -162,8 +169,9 @@ const BANK_COPY: Record<
       action: 'try_again',
     },
     NOT_COMPLETED: WITHDRAWAL_NOT_COMPLETED,
-    // A bank withdrawal has no address. The code is never sent for one.
+    // A bank withdrawal has no address. The codes are never sent for one.
     ADDRESS_REMOVED: WITHDRAWAL_NOT_COMPLETED,
+    RECIPIENT_NOT_CONFIRMED: WITHDRAWAL_NOT_COMPLETED,
   },
 }
 
@@ -188,6 +196,11 @@ const CHAIN_WITHDRAWAL_COPY: Record<TransferFailureCode, FailureCopy> = {
   ADDRESS_REMOVED: {
     title: 'You removed the address of this send',
     message: `${MONEY_BACK} You removed the address this was going to before it went out, so nothing was sent.`,
+    action: 'try_again',
+  },
+  RECIPIENT_NOT_CONFIRMED: {
+    title: 'The recipient could not be confirmed',
+    message: `${MONEY_BACK} The provider that holds this address could not match it to the recipient you named. Check the address and the name with them. To change either, remove the address and add it again.`,
     action: 'try_again',
   },
   NOT_COMPLETED: WITHDRAWAL_NOT_COMPLETED,

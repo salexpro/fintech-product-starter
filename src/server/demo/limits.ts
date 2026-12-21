@@ -7,7 +7,7 @@ import {
   checkDemoApiKeyName,
   checkDemoConversion,
   checkDemoDeposit,
-  checkDemoDestinationLabel,
+  checkDemoDestination,
   checkDemoOrder,
   checkDemoPasskeyName,
   checkDemoWebhookUrl,
@@ -84,7 +84,11 @@ const BODY_CHECKS = {
   createConversion: (body: BodyOf<typeof createConversionContract>) =>
     checkDemoConversion(body.amount),
   addDestination: (body: BodyOf<typeof addDestinationContract>) =>
-    checkDemoDestinationLabel(body.label),
+    checkDemoDestination({
+      label: body.label,
+      recipientName:
+        body.details.recipient === 'other' ? body.details.recipientName : null,
+    }),
   createApiKey: (body: BodyOf<typeof createApiKeyContract>) =>
     checkDemoApiKeyName(body.name),
   createWebhookEndpoint: (body: BodyOf<typeof createWebhookEndpointContract>) =>
@@ -163,6 +167,9 @@ export const DEMO_PERSON_GUARDED = [
 export const DEMO_JOURNEY_GATED = [
   'releaseHold',
   'rejectHold',
+  'approveTravelRule',
+  'rejectTravelRule',
+  'askTravelRuleAgain',
   'decideKycApplication',
   'decideKybApplication',
   'resolveTransfer',

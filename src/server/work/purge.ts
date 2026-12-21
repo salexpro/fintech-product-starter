@@ -6,6 +6,7 @@ import { purgeBusinessApplications } from '~server/business/purge'
 import type { Db } from '~server/db/client'
 import { purgeRateLimitBuckets } from '~server/http/rate-limit'
 import { purgeExpired as purgeIdempotencyRecords } from '~server/idempotency/store'
+import { purgeTravelRuleNames } from '~server/travel-rule/purge'
 
 /** How many rows a clean-up removed, by table. */
 export interface PurgeResult {
@@ -19,6 +20,8 @@ export interface PurgeResult {
   passkeyChallenges: number
   /** Business applications whose names were removed. */
   businessApplications: number
+  /** Travel Rule records and removed addresses whose names were deleted. */
+  travelRuleNames: number
 }
 
 /**
@@ -27,7 +30,8 @@ export interface PurgeResult {
  * next to the code that writes it. This only calls them.
  *
  * It also takes the names out of business applications that ended
- * without a verified business, once their time is up.
+ * without a verified business, and out of Travel Rule records and
+ * removed addresses, once their time is up.
  *
  * It removes nothing that is evidence. The ledger, the audit log and
  * the transitions log are append-only and stay whole.
@@ -45,5 +49,6 @@ export async function purgeExpiredRows(
     idempotencyRecords: await purgeIdempotencyRecords(db, { now }),
     passkeyChallenges: await purgeExpiredPasskeyChallenges(db, now),
     businessApplications: await purgeBusinessApplications(db, now),
+    travelRuleNames: await purgeTravelRuleNames(db, now),
   }
 }

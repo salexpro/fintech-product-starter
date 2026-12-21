@@ -113,6 +113,13 @@ import {
   removeDestinationContract,
 } from './transfers'
 import {
+  approveTravelRuleContract,
+  askTravelRuleAgainContract,
+  getTravelRuleContract,
+  listTravelRuleContract,
+  rejectTravelRuleContract,
+} from './ops-travel-rule'
+import {
   getPartnerTransferContract,
   listPartnerEventsContract,
   listPartnerTransfersContract,
@@ -153,6 +160,7 @@ export * from './onboarding'
 export * from './ops'
 export * from './ops-integrations'
 export * from './ops-transfers'
+export * from './ops-travel-rule'
 export * from './ops-orders'
 export * from './ops-system'
 export * from './ops-overview'
@@ -222,6 +230,11 @@ export const contracts: readonly RouteContract[] = [
   getHoldContract,
   releaseHoldContract,
   rejectHoldContract,
+  listTravelRuleContract,
+  getTravelRuleContract,
+  approveTravelRuleContract,
+  rejectTravelRuleContract,
+  askTravelRuleAgainContract,
   listOpsTransfersContract,
   getOpsTransferContract,
   resolveTransferContract,

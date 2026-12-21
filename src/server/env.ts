@@ -115,6 +115,7 @@ export const serverEnvSchema = z.object({
   BROKER_PROVIDER: providerAdapter('broker'),
   MARKET_DATA_PROVIDER: providerAdapter('marketData'),
   STATEMENTS_PROVIDER: providerAdapter('statements'),
+  TRAVEL_RULE_PROVIDER: providerAdapter('travelRule'),
   /**
    * How long a mock provider takes to settle what it accepted, in
    * seconds. Zero settles at once, which the tests use.
@@ -162,6 +163,42 @@ export const serverEnvSchema = z.object({
    * (src/server/business/purge.ts).
    */
   KYB_RETENTION_DAYS: wholeNumber({
+    min: 1,
+    max: 3650,
+    fallback: 1827,
+    unit: 'days',
+  }),
+  /**
+   * Travel Rule amounts, in whole ACUSD and with no conversion to euros
+   * or dollars. A send to a provider at or above EXCHANGE_FROM waits
+   * until that provider has the details. A send to a self-hosted wallet
+   * at or above CONTROL_FROM waits until its holder is settled. Each
+   * send keeps the values it was made under. They are settings, and no
+   * value of them makes the app compliant (docs/flows/travel-rule.md).
+   */
+  TRAVEL_RULE_EXCHANGE_FROM: wholeNumber({
+    min: 0,
+    max: 1_000_000,
+    fallback: 0,
+  }),
+  TRAVEL_RULE_CONTROL_FROM: wholeNumber({
+    min: 0,
+    max: 1_000_000,
+    fallback: 1000,
+  }),
+  /** Hours a provider has to answer before a person looks. */
+  TRAVEL_RULE_ANSWER_HOURS: wholeNumber({
+    min: 1,
+    max: 720,
+    fallback: 24,
+    unit: 'hours',
+  }),
+  /**
+   * Days the names in a Travel Rule record are kept after its send
+   * ended, and the name on an address after it was removed. Five years
+   * unless set (src/server/travel-rule/purge.ts).
+   */
+  TRAVEL_RULE_RETENTION_DAYS: wholeNumber({
     min: 1,
     max: 3650,
     fallback: 1827,

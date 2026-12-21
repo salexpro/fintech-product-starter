@@ -17,6 +17,7 @@ import {
 } from '~server/transfers'
 import { createTestCustomer, fundTestCustomer } from '~test/setup/test-customer'
 import { createTestDb, type TestDb } from '~test/setup/test-db'
+import { OWN_WALLET } from '~test/setup/test-transfer'
 
 import { demoMode } from './mode'
 
@@ -113,6 +114,7 @@ describe('with demo mode on, a service called directly', () => {
         customerId,
         label: 'Seeded by the world',
         address: '0x600d0000000000000000000000000000000000ab',
+        details: OWN_WALLET,
         actor: system,
         now,
         coolOffHours: 0,

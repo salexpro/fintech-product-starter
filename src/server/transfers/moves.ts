@@ -40,6 +40,7 @@ import { InsufficientFundsError } from '~server/ledger/errors'
 import { post } from '~server/ledger/post'
 import { append } from '~server/outbox/append'
 import { recordTransition } from '~server/transitions/record'
+import { endRecord } from '~server/travel-rule/store'
 
 import { returnWindowSeconds } from './return-window'
 
@@ -178,6 +179,11 @@ export async function moveTransfer(
     actor: input.actor ?? SYSTEM_ACTOR,
     requestId: input.requestId,
   })
+
+  if (moved.rail === 'chain' && changes.completedAt) {
+    // The send has ended, so its Travel Rule record does too
+    await endRecord(tx, moved.id, changes.completedAt)
+  }
 
   const told = transferEventTypeOf(moved)
   if (told) {

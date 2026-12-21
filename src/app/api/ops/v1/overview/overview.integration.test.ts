@@ -41,6 +41,7 @@ import { openTestBreak } from '~test/setup/test-break'
 import { createTestCustomer } from '~test/setup/test-customer'
 import { createTestDb, type TestDb } from '~test/setup/test-db'
 import { openTestHold } from '~test/setup/test-hold'
+import { reviewedTestSend } from '~test/setup/test-transfer'
 import { createMemoryAuth, type MemoryAuth } from '~test/support/memory-auth'
 
 import { GET as getOpsOverview } from './route'
@@ -87,6 +88,8 @@ async function overviewOf(caller: Caller): Promise<OpsOverview> {
 
 const hoursAgo = (hours: number) =>
   new Date(clock.getTime() - hours * 60 * 60 * 1000)
+
+const oldestTravelRule = hoursAgo(8)
 
 /** An application in review, written straight to the table. */
 async function inReview(customerId: string, updatedAt: Date) {
@@ -234,6 +237,11 @@ beforeAll(async () => {
     })
     .where(eq(screeningHolds.id, decided.id))
 
+  // Travel Rule records in review: one about the member of staff, made
+  // first, and one about someone else
+  await reviewedTestSend(t, { customerId: ownCustomer.id, now: hoursAgo(9) })
+  await reviewedTestSend(t, { now: oldestTravelRule })
+
   // Transfers: one parked deposit of the member of staff, two of
   // someone else, and one of each under way behind a dead event
   await deposit(ownCustomer.id, 'parked', ownParked)
@@ -319,6 +327,10 @@ describe('GET /api/ops/v1/overview: what each count says', () => {
       oldestAt: oldestBusiness.toISOString(),
     })
     expect(riley.holds).toEqual({ open: 3, oldestAt: ownHoldAt })
+    expect(riley.travelRuleReviews).toEqual({
+      waiting: 2,
+      oldestAt: hoursAgo(9).toISOString(),
+    })
     expect(riley.transfers).toEqual({
       parked: 3,
       oldestParkedAt: ownParked.toISOString(),
@@ -342,6 +354,10 @@ describe('GET /api/ops/v1/overview: what each count says', () => {
       oldestAt: oldestReview.toISOString(),
     })
     expect(own.holds).toEqual({ open: 2, oldestAt: oldestHoldAt })
+    expect(own.travelRuleReviews).toEqual({
+      waiting: 1,
+      oldestAt: oldestTravelRule.toISOString(),
+    })
     // Neither their parked deposit nor the one behind a dead event, and
     // no number from which their own could be worked out
     expect(own.transfers).toEqual({
@@ -434,6 +450,7 @@ describe('GET /api/ops/v1/overview: who sees which count', () => {
     'outbox',
     'reconciliation',
     'transfers',
+    'travelRuleReviews',
   ]
 
   it('covers the one route', () => {
@@ -485,6 +502,11 @@ describe('GET /api/ops/v1/overview: who sees which count', () => {
       ['businessReviews', 'emergencyStop'],
     ],
     ['holds', ['ops:holds:read'], ['emergencyStop', 'holds']],
+    [
+      'Travel Rule reviews',
+      ['ops:travel-rule:read'],
+      ['emergencyStop', 'travelRuleReviews'],
+    ],
     ['transfers', ['ops:transfers:read'], ['emergencyStop', 'transfers']],
     ['the outbox', ['ops:outbox:read'], ['emergencyStop', 'outbox']],
     [

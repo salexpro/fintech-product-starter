@@ -31,6 +31,7 @@ import {
   TRANSFER_AGGREGATE,
   type TransferKind,
 } from '~domain/transfers/transfer'
+import { TRAVEL_RULE_STATE_LABELS } from '~domain/travel-rule/ops-gate'
 import { API_ERROR_CODES } from '~lib/api/problem'
 import type { AuthAdapter, AuthUser } from '~server/auth/adapter'
 import { businessNameOf } from '~server/customers/legal-name'
@@ -40,6 +41,7 @@ import {
   outboxEvents,
   screeningHolds,
   transfers,
+  travelRuleRecords,
   withdrawalDestinations,
 } from '~server/db/schema'
 import type {
@@ -55,7 +57,8 @@ import { postingsFor } from '~server/ops/postings'
 import { timelineOf, type StateTransition } from '~server/transitions/record'
 import { toTimeline } from '~server/transitions/timeline'
 
-import { handOverKey, whyNotPayable } from './handlers'
+import { whyNotPayable } from './clear'
+import { handOverKey } from './handlers'
 import type { Transfer } from './moves'
 
 /**
@@ -305,6 +308,23 @@ async function holdOf(
   }
 }
 
+/** Where the Travel Rule record of a send stands, when it has one. */
+async function travelRuleOf(
+  db: Executor,
+  transferId: string
+): Promise<OpsTransferBody['travelRule']> {
+  const [record] = await db
+    .select({ state: travelRuleRecords.state })
+    .from(travelRuleRecords)
+    .where(eq(travelRuleRecords.transferId, transferId))
+  return record
+    ? {
+        state: record.state,
+        stateLabel: TRAVEL_RULE_STATE_LABELS[record.state],
+      }
+    : null
+}
+
 const isRecord = (value: unknown): value is Record<string, unknown> =>
   typeof value === 'object' && value !== null && !Array.isArray(value)
 
@@ -375,6 +395,8 @@ function stepTitle(kind: TransferKind, state: string): string {
       return 'Created'
     case 'held':
       return 'Held for review'
+    case 'exchanging':
+      return 'Waiting for the Travel Rule record'
     case 'submitting':
       return 'Cleared for the payout'
     case 'submitted':
@@ -464,6 +486,8 @@ function providerOfEvent(
   switch (type) {
     case TRANSFER_EVENTS.created:
       return transfer.kind === 'deposit' ? moves : 'screening'
+    case TRANSFER_EVENTS.travel_rule_due:
+      return 'travelRule'
     case TRANSFER_EVENTS.cleared:
     case TRANSFER_EVENTS.status_due:
       return moves
@@ -593,6 +617,9 @@ export async function opsTransferView(
     park,
     holdId: transfer.holdId,
     hold: can('ops:holds:read') ? await holdOf(tx, transfer) : null,
+    travelRule: can('ops:travel-rule:read')
+      ? await travelRuleOf(tx, transfer.id)
+      : null,
     payout: await payoutOf(tx, transfer),
     timeline: opsTimeline(transfer, moves, names),
     // The journals of a transfer carry its id as their reference, its

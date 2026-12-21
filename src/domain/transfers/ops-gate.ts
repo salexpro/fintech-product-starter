@@ -538,6 +538,16 @@ const PARK_REASON_COPY: Readonly<Record<string, ParkReasonCopy>> = {
     meaning:
       'When the payout was due, the customer was not active or had lost the customer role. Nothing was sent.',
   },
+  [TRANSFER_REASONS.destination_removed]: {
+    label: 'The customer removed the address',
+    meaning:
+      'The customer took the address off their list after an earlier try that may have reached the custodian. Carrying on parks it again. Ask the custodian whether it holds the send, then settle it or mark it failed.',
+  },
+  [TRANSFER_REASONS.travel_rule_not_satisfied]: {
+    label: 'No satisfied Travel Rule record',
+    meaning:
+      'The payout of this send came due without one, as for a send from before the app kept them. Carrying on parks it again. Ask the custodian whether it holds the send, then settle it or mark it failed.',
+  },
 }
 
 /** The words for why a transfer was parked. A code this file does not know is shown as it is. */
@@ -568,9 +578,21 @@ const REASON_LABELS: Readonly<Record<string, string>> = {
   [TRANSFER_REASONS.send_failed_on_network]: 'The send failed on the network',
   [TRANSFER_REASONS.screening_released]: 'Released after a review',
   [TRANSFER_REASONS.screening_rejected]: 'Rejected after a review',
-  [TRANSFER_REASONS.destination_removed]: 'The customer removed the address',
+  [TRANSFER_REASONS.destination_removed]:
+    PARK_REASON_COPY[TRANSFER_REASONS.destination_removed].label,
   [TRANSFER_REASONS.customer_not_payable]:
     PARK_REASON_COPY[TRANSFER_REASONS.customer_not_payable].label,
+  [TRANSFER_REASONS.travel_rule_satisfied]:
+    'Its Travel Rule record is satisfied',
+  [TRANSFER_REASONS.recipient_not_confirmed]:
+    'The provider did not confirm the recipient',
+  [TRANSFER_REASONS.travel_rule_declined]:
+    'The provider declined the Travel Rule details',
+  [TRANSFER_REASONS.travel_rule_rejected]: 'Rejected at the Travel Rule review',
+  [TRANSFER_REASONS.travel_rule_missing]:
+    'Made before Travel Rule records, so stopped',
+  [TRANSFER_REASONS.travel_rule_not_satisfied]:
+    PARK_REASON_COPY[TRANSFER_REASONS.travel_rule_not_satisfied].label,
   [TRANSFER_REASONS.resumed]: 'Sent back to carry on',
   PROVIDER_REJECTED: 'The provider refused it',
   ...TRANSFER_RESOLVE_NOTE_LABELS,

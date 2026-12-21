@@ -21,6 +21,12 @@ export const TRANSFER_EVENTS = {
    * released its hold. Next: the payout is handed to the provider.
    */
   cleared: 'transfer.cleared',
+  /**
+   * The Travel Rule record of a send has a step due: the first one, a
+   * question to the provider, or a look at an address the customer
+   * removed. Next: src/server/travel-rule/handler.ts.
+   */
+  travel_rule_due: 'transfer.travel_rule_due',
   /** It is time to ask the provider where a transfer stands. */
   status_due: 'transfer.status_due',
 } as const
@@ -67,6 +73,22 @@ export function transferClearedEvent(
     aggregateId: transferId,
     type: TRANSFER_EVENTS.cleared,
     key: onceKey('cleared', resumes),
+  }
+}
+
+/**
+ * One event per step of the Travel Rule record. `step` is the number of
+ * the step, which the record counts, or `address_removed`.
+ */
+export function travelRuleDueEvent(
+  transferId: string,
+  step: number | 'address_removed'
+): OutboxEventInput {
+  return {
+    aggregateType: TRANSFER_AGGREGATE,
+    aggregateId: transferId,
+    type: TRANSFER_EVENTS.travel_rule_due,
+    key: `travel_rule:${step}`,
   }
 }
 

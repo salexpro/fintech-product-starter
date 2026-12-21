@@ -94,6 +94,10 @@ const dailyBody = z.object({
       description:
         'Business applications that ended unverified, whose names were removed.',
     }),
+    travelRuleNames: count.meta({
+      description:
+        'Travel Rule records and removed addresses whose names were deleted.',
+    }),
   }),
   work: backgroundWorkSchema,
 })

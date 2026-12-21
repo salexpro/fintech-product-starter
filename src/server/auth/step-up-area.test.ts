@@ -21,6 +21,7 @@ describe('whose action a step-up scope guards', () => {
       'ops:transfer:resolve',
       'ops:order:resolve',
       'ops:outbox:requeue',
+      'ops:travel-rule:approve',
       'api_key:create',
       'api_key:rotate',
       'webhook:manage',

@@ -3,10 +3,12 @@ import { describe, expect, it } from 'vitest'
 import { TRANSFER_LIMITS } from '../transfers/limits'
 import { MAX_ORDER_QUANTITY } from '../orders/limits'
 import { MAX_CONVERSION_CENTS } from '../conversions/conversion'
+import { checkPersonName } from '../travel-rule/names'
 import { checkLabel } from '../transfers/destinations'
 import {
   checkDemoConversion,
   checkDemoDeposit,
+  checkDemoDestination,
   checkDemoDestinationLabel,
   checkDemoOrder,
   checkDemoWithdrawal,
@@ -20,6 +22,7 @@ import {
   DEMO_WRITE_BUDGET,
   DEMO_CONVERSION_HINT,
   DEMO_ORDER_HINT,
+  DEMO_RECIPIENT_NAMES,
   demoCapped,
   demoTransferHint,
 } from './limits'
@@ -182,6 +185,25 @@ describe('the names of a withdrawal address in the demo', () => {
           'In the demo, choose a name from the list: My wallet, Savings wallet, Exchange account, Hardware wallet, A friend.',
       })
     }
+  })
+
+  it('offer the people who can receive too, each a name the form takes', () => {
+    for (const recipientName of DEMO_RECIPIENT_NAMES) {
+      expect(checkPersonName(recipientName).ok).toBe(true)
+      expect(
+        checkDemoDestination({ label: 'A friend', recipientName })
+      ).toEqual({ ok: true })
+    }
+    expect(
+      checkDemoDestination({ label: 'A friend', recipientName: null })
+    ).toEqual({ ok: true })
+    expect(
+      checkDemoDestination({ label: 'A friend', recipientName: 'Ann Typed' })
+    ).toMatchObject({
+      ok: false,
+      code: 'DEMO_LABEL_NOT_OFFERED',
+      field: 'details.recipientName',
+    })
   })
 })
 

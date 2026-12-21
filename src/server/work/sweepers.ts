@@ -8,6 +8,7 @@ import { onboardingCheckSweeper } from '~server/onboarding/sweeper'
 import { orderSweeper } from '~server/orders/sweeper'
 import { reconciliationSweeper } from '~server/reconciliation/sweeper'
 import { registerTransferSweepers } from '~server/transfers/sweepers'
+import { travelRuleSweeper } from '~server/travel-rule/sweeper'
 
 export interface SweepContext {
   /**
@@ -143,6 +144,7 @@ export const sweepers = createSweeperRegistry()
 
 // Deposits and withdrawals: src/server/transfers/sweepers.ts
 registerTransferSweepers(sweepers)
+sweepers.register(travelRuleSweeper)
 
 // The ledger against the bank, once the transfers have moved
 sweepers.register(reconciliationSweeper)

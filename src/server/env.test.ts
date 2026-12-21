@@ -50,10 +50,15 @@ const defaults = {
   BROKER_PROVIDER: 'mock',
   MARKET_DATA_PROVIDER: 'mock',
   STATEMENTS_PROVIDER: 'mock',
+  TRAVEL_RULE_PROVIDER: 'mock',
   MOCK_SETTLE_SECONDS: 20,
   DESTINATION_COOL_OFF_HOURS: 24,
   BENEFICIAL_OWNER_THRESHOLD_BPS: 2500,
   KYB_RETENTION_DAYS: 1827,
+  TRAVEL_RULE_EXCHANGE_FROM: 0,
+  TRAVEL_RULE_CONTROL_FROM: 1000,
+  TRAVEL_RULE_ANSWER_HOURS: 24,
+  TRAVEL_RULE_RETENTION_DAYS: 1827,
   DEMO_MODE: 'off',
 }
 
@@ -478,6 +483,7 @@ describe('validateEnv in demo mode', () => {
         ISSUER_PROVIDER: 'mock',
         BROKER_PROVIDER: 'mock',
         MARKET_DATA_PROVIDER: 'mock',
+        TRAVEL_RULE_PROVIDER: 'mock',
       })
     ).not.toThrow()
   })
@@ -620,6 +626,7 @@ describe('demoModeProblems', () => {
       'ISSUER_PROVIDER',
       'BROKER_PROVIDER',
       'MARKET_DATA_PROVIDER',
+      'TRAVEL_RULE_PROVIDER',
     ]) {
       expect(demoModeProblems(withAdapter({ [name]: 'real' }))).toEqual([
         `${name} is not the mock. Set it to mock.`,

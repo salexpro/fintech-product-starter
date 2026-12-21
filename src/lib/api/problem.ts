@@ -26,6 +26,7 @@ import {
   TRANSFER_RESOLVE_ERROR_CODES,
 } from '~domain/transfers/ops-gate'
 import { TRANSFER_ERROR_CODES } from '~domain/transfers/transfer'
+import { TRAVEL_RULE_ERROR_CODES } from '~domain/travel-rule/ops-gate'
 
 /**
  * How the API reports an error: a problem document (RFC 9457) with one
@@ -100,6 +101,7 @@ export const PROBLEM_CODES = [
   ...Object.values(TRANSFER_ERROR_CODES),
   ...Object.values(TRANSFER_OPS_ERROR_CODES),
   ...Object.values(TRANSFER_RESOLVE_ERROR_CODES),
+  ...Object.values(TRAVEL_RULE_ERROR_CODES),
   ...Object.values(ORDER_OPS_ERROR_CODES),
   ...Object.values(ORDER_BROKER_ERROR_CODES),
   ...Object.values(CONVERSION_OPS_ERROR_CODES),

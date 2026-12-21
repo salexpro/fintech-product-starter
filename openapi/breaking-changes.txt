@@ -8,3 +8,4 @@
 #
 # A line counts only in the pull request that adds it. After that it is a
 # record, so leave it, and add new lines at the end. See docs/api.md.
+79ab797766cb POST /api/v1/destinations new-required-request-property: Every send needs to say who holds the wallet and who receives, for the Travel Rule. A client asks the customer and sends the answers as details.

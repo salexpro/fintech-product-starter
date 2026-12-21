@@ -110,6 +110,8 @@ describe('reading roles', () => {
         'ops:kyb:decide',
         'ops:holds:read',
         'ops:holds:decide',
+        'ops:travel-rule:read',
+        'ops:travel-rule:decide',
         'ops:transfers:read',
         'ops:transfers:resolve',
         'ops:orders:read',

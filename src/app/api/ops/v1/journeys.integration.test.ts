@@ -40,7 +40,7 @@ import { openTestBreak } from '~test/setup/test-break'
 import { createTestDb, type TestDb } from '~test/setup/test-db'
 import { openTestHold } from '~test/setup/test-hold'
 import { placeTestOrder, submitTestConversion } from '~test/setup/test-orders'
-import { parkedTestDeposit } from '~test/setup/test-transfer'
+import { parkedTestDeposit, reviewedTestSend } from '~test/setup/test-transfer'
 import { businessSteps } from '~test/support/business'
 import {
   onboardingHarness,
@@ -60,6 +60,8 @@ import { POST as cancelOrderAtBroker } from './orders/[orderId]/cancel-at-broker
 import { GET as getOpsOrder } from './orders/[orderId]/route'
 import { POST as requeueOutboxEvent } from './outbox/events/[eventId]/requeue/route'
 import { GET as getOutboxEvent } from './outbox/events/[eventId]/route'
+import { POST as approveTravelRule } from './travel-rule/[transferId]/approve/route'
+import { GET as getTravelRule } from './travel-rule/[transferId]/route'
 import { POST as resolveTransfer } from './transfers/[transferId]/resolve/route'
 import { POST as resolveReconBreak } from './reconciliation/breaks/[breakId]/resolve/route'
 import { GET as getReconBreak } from './reconciliation/breaks/[breakId]/route'
@@ -119,6 +121,8 @@ const testMakeJourneyOrder = defineRoute(testOrderContract, {
 const handlers: Record<string, Handler> = {
   getHold,
   releaseHold,
+  getTravelRule,
+  approveTravelRule,
   getOpsTransfer,
   resolveTransfer,
   getOpsOrder,
@@ -340,6 +344,21 @@ const KINDS: Kind[] = [
           note: 'DUPLICATE',
           expectedVersion: transfer.version,
         },
+      }
+    },
+  },
+  {
+    name: 'a Travel Rule record, through its transfer',
+    staff: 'Riley',
+    read: 'getTravelRule',
+    act: 'approveTravelRule',
+    action: 'approve',
+    make: async (browser) => {
+      const transfer = await reviewedTestSend(t, { now: h.now() })
+      await madeBy(browser, 'transfer', transfer.id)
+      return {
+        params: { transferId: transfer.id },
+        body: { note: 'DATA_SENT_ANOTHER_WAY', expectedVersion: 2 },
       }
     },
   },

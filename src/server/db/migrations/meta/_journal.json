@@ -414,6 +414,13 @@
       "when": 1797892628855,
       "tag": "0058_reconciliation_last_check",
       "breakpoints": true
+    },
+    {
+      "idx": 59,
+      "version": "7",
+      "when": 1797894512682,
+      "tag": "0059_travel_rule",
+      "breakpoints": true
     }
   ]
 }

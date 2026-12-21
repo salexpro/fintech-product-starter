@@ -28,6 +28,10 @@ export const PERMISSIONS = [
   'ops:holds:read',
   /** Release or reject a screening hold. */
   'ops:holds:decide',
+  /** See Travel Rule records: the facts and the reasons, without names. */
+  'ops:travel-rule:read',
+  /** Decide a Travel Rule record in review, and read the names in it. */
+  'ops:travel-rule:decide',
   /** See deposits and withdrawals, and the ones that wait for a person. */
   'ops:transfers:read',
   /** Move a parked transfer on, or end it. Each one moves or returns money. */
@@ -61,6 +65,7 @@ export const WRITE_PERMISSIONS: readonly Permission[] = [
   'ops:kyc:decide',
   'ops:kyb:decide',
   'ops:holds:decide',
+  'ops:travel-rule:decide',
   'ops:transfers:resolve',
   'ops:orders:resolve',
   'ops:recon:resolve',
@@ -74,8 +79,9 @@ export const WRITE_PERMISSIONS: readonly Permission[] = [
  * has it as a table, with the reason for each row.
  *
  * - A reviewer works the queues: reads everything a decision needs and
- *   decides identity checks, business applications and holds. The audit log is not one of
- *   those things, and neither are the integrations.
+ *   decides identity checks, business applications, holds and Travel
+ *   Rule records. The audit log is not one of those things, and neither
+ *   are the integrations.
  * - An admin can do everything, including the actions that move or
  *   return money outside a flow and the switches of background work.
  * - An auditor reads everything and changes nothing.
@@ -91,6 +97,8 @@ export const ROLE_PERMISSIONS: Record<Role, readonly Permission[]> = {
     'ops:kyb:decide',
     'ops:holds:read',
     'ops:holds:decide',
+    'ops:travel-rule:read',
+    'ops:travel-rule:decide',
     'ops:transfers:read',
     'ops:orders:read',
     'ops:recon:read',
@@ -107,6 +115,8 @@ export const ROLE_PERMISSIONS: Record<Role, readonly Permission[]> = {
     'ops:kyb:decide',
     'ops:holds:read',
     'ops:holds:decide',
+    'ops:travel-rule:read',
+    'ops:travel-rule:decide',
     'ops:transfers:read',
     'ops:transfers:resolve',
     'ops:orders:read',
@@ -126,6 +136,7 @@ export const ROLE_PERMISSIONS: Record<Role, readonly Permission[]> = {
     'ops:kyc:read',
     'ops:kyb:read',
     'ops:holds:read',
+    'ops:travel-rule:read',
     'ops:transfers:read',
     'ops:orders:read',
     'ops:recon:read',
