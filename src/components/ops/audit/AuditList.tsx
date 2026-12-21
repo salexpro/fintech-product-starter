@@ -61,6 +61,8 @@ export const TARGET_LABELS: Record<AuditEntityType, string> = {
   order: 'Order',
   outbox_event: 'Outbox event',
   passkey: 'Passkey',
+  recon_break: 'Reconciliation break',
+  recon_source: 'Bank statements',
   screening_hold: 'Hold',
   step_up_grant: 'Step-up grant',
   system_switch: 'Switch',

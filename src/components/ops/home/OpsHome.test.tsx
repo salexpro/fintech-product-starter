@@ -32,6 +32,11 @@ const everything: OpsOverview = {
   outbox: { dead: 0 },
   orders: { stuck: 1 },
   conversions: { stuck: 0 },
+  reconciliation: {
+    openBreaks: 2,
+    oldestAt: '2026-03-02T10:00:00.000Z',
+    importProblem: null,
+  },
   emergencyStop: { on: false, changedAt: null },
 }
 
@@ -91,6 +96,35 @@ describe('OpsHome: one card per count', () => {
     expect(within(card('Stuck conversions')).getByRole('link')).toHaveAttribute(
       'href',
       '/ops/conversions'
+    )
+  })
+
+  it('leads to the open breaks, and to the days when the import has stopped', () => {
+    const { unmount } = renderHome(everything)
+    const breaks = card('Differences with the bank')
+    expect(breaks).toHaveTextContent('2reconciliation breaks are open')
+    expect(breaks).toHaveTextContent('The oldest has been open for 2 hours.')
+    expect(within(breaks).getByRole('link')).toHaveAttribute(
+      'href',
+      '/ops/reconciliation?view=breaks'
+    )
+    unmount()
+
+    renderHome({
+      ...everything,
+      reconciliation: {
+        openBreaks: 0,
+        oldestAt: null,
+        importProblem: 'refused',
+      },
+    })
+    const stopped = card('Differences with the bank')
+    expect(stopped).toHaveTextContent(
+      'The import of bank statements has stopped.'
+    )
+    expect(within(stopped).getByRole('link')).toHaveAttribute(
+      'href',
+      '/ops/reconciliation'
     )
   })
 

@@ -14,7 +14,7 @@ beforeEach(() => {
 })
 
 describe('the line above a review queue in the demo', () => {
-  it.each(['home', 'holds', 'identity'] as const)(
+  it.each(['home', 'holds', 'identity', 'reconciliation'] as const)(
     'is not there outside demo mode, on %s',
     (queue) => {
       const { container } = render(<DemoQueueNote queue={queue} />)
@@ -22,7 +22,7 @@ describe('the line above a review queue in the demo', () => {
     }
   )
 
-  it.each(['home', 'holds', 'identity'] as const)(
+  it.each(['home', 'holds', 'identity', 'reconciliation'] as const)(
     'says on %s that the queue is shared, and leads to the demo page',
     (queue) => {
       demo.on = true

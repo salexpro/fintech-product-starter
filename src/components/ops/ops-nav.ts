@@ -39,6 +39,11 @@ export const OPS_NAV: readonly OpsNavGroup[] = [
         label: 'Transfers',
         permission: 'ops:transfers:read',
       },
+      {
+        href: '/ops/reconciliation',
+        label: 'Reconciliation',
+        permission: 'ops:recon:read',
+      },
     ],
   },
   {

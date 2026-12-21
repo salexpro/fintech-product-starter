@@ -16,6 +16,8 @@ const OWN_CASE = {
     'To send an application of your own, start as a new customer on the demo page and choose "Send to a reviewer" in the sandbox check.',
   business:
     'To send an application of your own, start as a business on the demo page.',
+  reconciliation:
+    'The bank publishes a day once it is over, so what you move today is not here yet. The demo starts again every night.',
 } as const
 
 /**

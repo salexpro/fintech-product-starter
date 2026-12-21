@@ -115,6 +115,31 @@ function cardsOf(overview: OpsOverview, now: Date): CountCard[] {
       linkLabel: 'Open transfers',
     })
   }
+  if (overview.reconciliation) {
+    const { openBreaks, oldestAt, importProblem } = overview.reconciliation
+    cards.push({
+      id: 'reconciliation',
+      title: 'Differences with the bank',
+      count: openBreaks,
+      one: 'reconciliation break is open',
+      many: 'reconciliation breaks are open',
+      detail:
+        [
+          importProblem === 'refused' &&
+            'The import of bank statements has stopped.',
+          importProblem === 'no_statement' &&
+            'No bank statement has come for more than 36 hours.',
+          oldest(oldestAt, 'been open for'),
+        ]
+          .filter(Boolean)
+          .join(' ') || undefined,
+      // A stopped import is told above the days
+      href: importProblem
+        ? '/ops/reconciliation'
+        : '/ops/reconciliation?view=breaks',
+      linkLabel: 'Open reconciliation',
+    })
+  }
   if (overview.outbox) {
     cards.push({
       id: 'outbox',

@@ -33,7 +33,7 @@ export const WORKS_TODAY: readonly WorkingPart[] = [
   },
   {
     name: 'Ops console',
-    what: 'Review queues, transfer timelines with their journal postings, the outbox, the ledger and the audit log, for three staff roles: a reviewer, an admin and an auditor who only reads.',
+    what: 'Review queues, transfer timelines with their journal postings, the differences between the ledger and the bank, the outbox, the ledger and the audit log, for three staff roles: a reviewer, an admin and an auditor who only reads.',
     link: { label: 'The console', path: 'docs/ops.md' },
   },
   {
@@ -74,10 +74,9 @@ export const NOT_BUILT: readonly Gap[] = [
     readme: 'The Travel Rule',
   },
   {
-    gap: 'Reconciliation with outside records',
-    detail:
-      "The bank's, the custodian's and the broker's. Only the ledger's check against itself exists.",
-    readme: 'Reconciliation with the records of the bank',
+    gap: 'Reconciliation with the custodian and the broker',
+    detail: "Only the bank's statements are compared with the ledger.",
+    readme: 'Reconciliation with the records of the custodian',
   },
   {
     gap: 'Tracing, metrics and alerts',

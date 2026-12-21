@@ -22,7 +22,13 @@ describe('the ops nav', () => {
     expect(
       OPS_NAV.map((group) => group.links.map((link) => link.href))
     ).toEqual([
-      ['/ops/kyc', '/ops/kyb', '/ops/holds', '/ops/transfers'],
+      [
+        '/ops/kyc',
+        '/ops/kyb',
+        '/ops/holds',
+        '/ops/transfers',
+        '/ops/reconciliation',
+      ],
       ['/ops/orders', '/ops/conversions'],
       ['/ops/outbox', '/ops/ledger', '/ops/audit'],
       ['/ops/users', '/ops/integrations'],
