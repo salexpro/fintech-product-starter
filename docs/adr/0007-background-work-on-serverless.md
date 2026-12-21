@@ -48,7 +48,9 @@ and how many sweepers failed.
 2. **On status polls.** While a transfer or order is pending, the
    interface polls its status. That route calls `kickBackgroundWork()`
    too while the thing it returns is pending. A customer who is waiting
-   keeps the queue moving.
+   keeps the queue moving. The balances route does the same while any
+   money is pending or locked. It does not ask why, so it also kicks for
+   a withdrawal that waits for a person, and that run finds nothing to do.
 3. **From a scheduled tick.** `POST /api/cron/tick` runs once with a
    budget of 20 seconds. A workflow, `.github/workflows/tick.yml`, calls
    it every 15 minutes. This catches retries whose wait has passed and

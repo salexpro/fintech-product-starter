@@ -31,7 +31,7 @@ describe('the share image', () => {
     expect(bytes.length).toBeLessThan(300_000)
   })
 
-  it('names no author: it is the same file in every build, and a clone has its own', () => {
+  it('names no author in its words: it is the same file in every build, and a clone has its own', () => {
     const alt = file('opengraph-image.alt.txt').toString('utf8')
     expect(alt).not.toMatch(new RegExp(siteConfig.author.name))
     expect(alt).not.toMatch(/built by/i)

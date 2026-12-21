@@ -198,8 +198,10 @@ works on a delivery that was delivered too, and can be pressed again
 each time a round has ended. So a receiver must skip a `webhook-id` it
 has seen, or it may book the same transfer twice. Each try that ends
 is recorded with its time, how long it took, the status code and a
-short reason, never what the endpoint answered. A worker that stops in
-the middle of a try leaves no record of it, and the try is made again.
+short reason, never what the endpoint answered. Two kinds of try leave
+no record, and are made again: one whose worker stops in the middle,
+and one that fails inside the app itself, such as on a database error.
+If the last attempt fails that way, it is recorded as `app_error`.
 
 Some things a receiver should not count on:
 
