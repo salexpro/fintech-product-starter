@@ -200,7 +200,7 @@ known and not closed. To report a problem, see
   `DEMO_PERSON_FIXED`, a change to a persona's roles, setting up or
   confirming an authenticator, signing out the other sessions, removing
   an address the demo world gave them, known by its name and address,
-  and the identity checks of onboarding. They also refuse any role
+  the checks of onboarding, and a business application. They also refuse any role
   change on the world's made-up customers, and taking the customer role
   from anyone. Turning the second factor off and changing the password
   are not served in any mode. An emergency stop or a paused type of
@@ -341,6 +341,15 @@ known and not closed. To report a problem, see
   masked. [`redact.ts`](../src/domain/audit/redact.ts),
   [`last-error.ts`](../src/domain/outbox/last-error.ts),
   [errors](api.md#errors)
+- **The names behind a business outlive their purpose.** They are kept
+  in two tables whose rows can be deleted, and never in the audit log, the
+  transitions log, the outbox, the idempotency records or a log line,
+  which a test checks by reading every table. A daily purge removes them
+  for a business that was never verified.
+  [Names, and how long they are kept](flows/business-onboarding.md#names-and-how-long-they-are-kept)
+- **An applicant learns who was flagged.** They read which part of a
+  business application to change, never that a check failed, for whom or
+  why. [Business onboarding](flows/business-onboarding.md#the-applications-states)
 - **The demo people's credentials reach the browser.** They are public
   on purpose and still kept in a server-only module. ESLint refuses the
   import from browser code, a test reads the imports of every client
@@ -475,7 +484,7 @@ known and not closed. To report a problem, see
 - **A reviewer acts beyond the role.** Resolving a parked transfer,
   ending an order at the broker, polling a conversion again, requeueing
   a dead event and the switches of background work are for admins only.
-  A reviewer decides holds and identity reviews, and releasing a hold,
+  A reviewer decides holds, identity reviews and business reviews, and releasing a hold,
   which sends a withdrawal on its way, asks for a fresh code. An auditor
   holds no write at all. Tests check each of these rules.
   [Who can do what](ops.md#who-can-do-what)
@@ -571,6 +580,13 @@ Stated plainly, as they are today:
   Someone who loses it and has a passkey still gets in with that. After
   that, or after a forgotten password, the passkey is the only way in,
   and losing its device locks them out.
+- **An owner on staff can read and decide the application they are named
+  in.** Only the applicant has a sign-in the app ties to a business. A
+  member of staff who is an owner or a director of it, and not the
+  applicant, is not kept from it, nor from its transfers.
+- **One person holds a business's money.** The applicant's sign-in and
+  second factor are all it takes, and nobody else in the business can
+  see or stop a withdrawal.
 - **One person decides.** Resolving a parked transfer or ending an order
   at the broker takes one admin and a code. An admin can give any role,
   to themselves too.

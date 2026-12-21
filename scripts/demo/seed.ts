@@ -3,7 +3,7 @@
 //
 //   pnpm demo:seed
 //
-// It writes the reference data and the five demo personas, as
+// It writes the reference data and the six demo personas, as
 // `pnpm db:seed` does, then the record that makes the database the
 // demo's (demo_meta, see src/server/demo/meta.ts), and then the demo
 // world: Jordan Lee's history and the made-up customers whose work
@@ -99,7 +99,7 @@ async function main() {
       await seedPersonaAddresses(inner, PERSONAS, longAgo)
       return marked
     })
-    console.log('Reference data and the five demo personas are in place.')
+    console.log('Reference data and the six demo personas are in place.')
     console.log(
       `This is the demo database, set up ${meta.seededAt.toISOString()}, epoch ${meta.epoch}.`
     )

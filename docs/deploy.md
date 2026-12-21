@@ -128,7 +128,7 @@ name, makes every passkey people have added useless, and a preview on
 another host cannot use them. People then sign in with their password
 and code, and add new ones.
 
-Leave every provider setting (`KYC_PROVIDER`, `SCREENING_PROVIDER`,
+Leave every provider setting (`KYC_PROVIDER`, `KYB_PROVIDER`, `SCREENING_PROVIDER`,
 `RAILS_PROVIDER`, `CUSTODY_PROVIDER`, `ISSUER_PROVIDER`,
 `BROKER_PROVIDER`, `MARKET_DATA_PROVIDER`), `AUTH_PROVIDER` and
 `AUTH_SIGN_UP_ENABLED` unset. Their defaults are what the demo needs,
@@ -166,7 +166,7 @@ database is the one it migrated.
 
 The reset route builds the demo world on a database that holds nobody,
 or only the personas, and is not yet marked as the demo's: the
-reference data, the five personas, their history, and the record that
+reference data, the six personas, their history, and the record that
 makes the database the demo's, in one transaction. Make that call from
 GitHub, which holds the secret:
 

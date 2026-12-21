@@ -15,7 +15,7 @@ test('a new customer is checked, reviewed by a person, approved, and can then de
     await sam.goto('/app/deposit')
     await expect(
       sam.getByText(
-        'Verify your identity first. Until then you cannot move money.'
+        'Finish verification first. Until then you cannot move money.'
       )
     ).toBeVisible()
     await expect(

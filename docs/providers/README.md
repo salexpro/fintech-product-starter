@@ -26,6 +26,7 @@ Why it is built this way is in
 | Kind         | What it does                               | Setting                |
 | ------------ | ------------------------------------------ | ---------------------- |
 | `kyc`        | Identity checks on a new customer          | `KYC_PROVIDER`         |
+| `kyb`        | Checks of a business and its people        | `KYB_PROVIDER`         |
 | `screening`  | Sanctions and risk screening of a transfer | `SCREENING_PROVIDER`   |
 | `rails`      | Bank transfers in and out                  | `RAILS_PROVIDER`       |
 | `custody`    | Sending stablecoin to an address on chain  | `CUSTODY_PROVIDER`     |

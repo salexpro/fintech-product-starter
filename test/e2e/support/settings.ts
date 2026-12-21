@@ -91,6 +91,7 @@ function appEnvFor(
     AUTH_SIGN_UP_ENABLED: 'false',
     STEP_UP_ENFORCEMENT: 'on',
     KYC_PROVIDER: 'mock',
+    KYB_PROVIDER: 'mock',
     SCREENING_PROVIDER: 'mock',
     RAILS_PROVIDER: 'mock',
     CUSTODY_PROVIDER: 'mock',
@@ -101,6 +102,8 @@ function appEnvFor(
     DESTINATION_COOL_OFF_HOURS: '24',
     // One hour with the mock bank
     BANK_RETURN_WINDOW_HOURS: '',
+    BENEFICIAL_OWNER_THRESHOLD_BPS: '2500',
+    KYB_RETENTION_DAYS: '1827',
     VERCEL_GIT_COMMIT_SHA: '',
     NEXT_TELEMETRY_DISABLED: '1',
   }

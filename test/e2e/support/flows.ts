@@ -143,7 +143,7 @@ export async function convertToAcusd(page: Page, amount: string) {
   return new URL(page.url()).searchParams.get('conversion') as string
 }
 
-async function choose(page: Page, question: string, answer: string) {
+export async function choose(page: Page, question: string, answer: string) {
   await page.getByRole('combobox', { name: question }).click()
   await page.getByRole('option', { name: answer, exact: true }).click()
 }
@@ -212,6 +212,7 @@ export async function pauseEventType(
  */
 export async function sendOnboardingToReviewer(page: Page) {
   await page.goto('/app/onboarding')
+  await page.getByRole('button', { name: 'For myself' }).click()
   await expect(page.getByText('Not started').first()).toBeVisible()
   await choose(page, 'Country you live in', 'Portugal')
   await choose(page, 'Employment status', 'Employed')

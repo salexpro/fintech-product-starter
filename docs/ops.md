@@ -20,6 +20,8 @@ to change the other.
 | `ops:roles:assign`        | No       | No       | Yes   | No      | A role change can grant every other permission                     |
 | `ops:kyc:read`            | No       | Yes      | Yes   | Yes     | Identity reviews are a queue that reviewers work                   |
 | `ops:kyc:decide`          | No       | Yes      | Yes   | No      | Deciding an identity check is a reviewer's daily work              |
+| `ops:kyb:read`            | No       | Yes      | Yes   | Yes     | Business reviews are a queue that reviewers work                   |
+| `ops:kyb:decide`          | No       | Yes      | Yes   | No      | Deciding on a business is a reviewer's daily work                  |
 | `ops:holds:read`          | No       | Yes      | Yes   | Yes     | Screening holds are a queue that reviewers work                    |
 | `ops:holds:decide`        | No       | Yes      | Yes   | No      | Releasing or rejecting a hold is a reviewer's daily work           |
 | `ops:transfers:read`      | No       | Yes      | Yes   | Yes     | A reviewer needs a transfer's story to decide a hold on it         |
@@ -77,6 +79,9 @@ one with a step-up scope asks for a fresh code first
 | `GET /api/ops/v1/kyc/applications`                            | `listKycReviewQueue`       | `ops:kyc:read`            | None                   |
 | `GET /api/ops/v1/kyc/applications/{applicationId}`            | `getKycApplication`        | `ops:kyc:read`            | None                   |
 | `POST /api/ops/v1/kyc/applications/{applicationId}/decision`  | `decideKycApplication`     | `ops:kyc:decide`          | None                   |
+| `GET /api/ops/v1/kyb/applications`                            | `listKybApplications`      | `ops:kyb:read`            | None                   |
+| `GET /api/ops/v1/kyb/applications/{applicationId}`            | `getKybApplication`        | `ops:kyb:read`            | None                   |
+| `POST /api/ops/v1/kyb/applications/{applicationId}/decision`  | `decideKybApplication`     | `ops:kyb:decide`          | None                   |
 | `GET /api/ops/v1/holds`                                       | `listHolds`                | `ops:holds:read`          | None                   |
 | `GET /api/ops/v1/holds/{holdId}`                              | `getHold`                  | `ops:holds:read`          | None                   |
 | `POST /api/ops/v1/holds/{holdId}/release`                     | `releaseHold`              | `ops:holds:decide`        | `ops:hold:release`     |
@@ -229,14 +234,14 @@ the answers into buttons:
   loading.
 - **A person's own records.** A member of staff can be a customer too.
   Their own records do not exist to them in the console: their customer
-  record, its identity applications, holds, transfers, orders,
+  record, its identity and business applications, holds, transfers, orders,
   conversions and withdrawal addresses, its ledger account and every
   journal with an entry on it. The conditions are in
   `src/server/ops/own-records.ts`:
   - the lists of holds, transfers, orders and conversions, and their
     counts on the home, leave them out (`notOwnedBy`), and so do the
-    identity review queue and its count, through their join on the
-    customer;
+    identity and business review queues and their counts, through their
+    join on the customer;
   - the outbox list, its summary counts and the home's dead events
     leave out the events of those records (`eventNotAboutViewer`);
   - the audit log leaves out a row whose record is one of them, whose
@@ -335,6 +340,7 @@ records the person may see. Every count is read in one snapshot
 | Card              | Counted by                                                                      | Needs                |
 | ----------------- | ------------------------------------------------------------------------------- | -------------------- |
 | Identity reviews  | `countReviewQueue`, as the queue lists them                                     | `ops:kyc:read`       |
+| Business reviews  | `countBusinessReviews`, as the queue lists them                                 | `ops:kyb:read`       |
 | Holds             | `countOpenHolds`, as the holds list shows them                                  | `ops:holds:read`     |
 | Parked transfers  | Transfers in `parked`, as the list shows them, and `stuckTransfer` for the rest | `ops:transfers:read` |
 | Dead events       | Outbox events with the status `dead`, as the outbox list shows them             | `ops:outbox:read`    |
@@ -406,6 +412,43 @@ customer can apply again when its reason allows. So the decision asks
 for the reviewer's permission and the gate, and not for a code. A
 decision appends no outbox event, so there is no background work to
 kick.
+
+## Business reviews
+
+Every business application waits here once its checks have reported,
+clear or not. The flow is in
+[flows/business-onboarding.md](flows/business-onboarding.md).
+
+**The list**, `/ops/kyb`, works as the list of identity reviews does,
+25 a page.
+
+**One application**, `/ops/kyb/[applicationId]`, shows first what to
+look at: whose check failed, whose asks for a closer look, and the flags
+(`REVIEW_FLAGS`). Then what changed since it was last sent, the company,
+the people with their shares, roles and findings, the decision, every
+move and the audit trail.
+
+**The gate** is `kybActionGate` in `src/domain/business/ops-gate.ts`:
+
+| Code                            | When                                         | The API answers |
+| ------------------------------- | -------------------------------------------- | --------------- |
+| `KYB_APPLICATION_NOT_IN_REVIEW` | The application does not wait for one        | 409             |
+| `KYB_DECIDE_NOT_PERMITTED`      | The role cannot decide applications          | 403 `FORBIDDEN` |
+| `KYB_OWN_APPLICATION`           | The person is the applicant                  | 404 `NOT_FOUND` |
+| `KYB_CHECK_FAILED`              | For an approval: a check failed              | 409             |
+| `DEMO_OTHER_TOUR`               | In demo mode, another visitor's tour made it | 403             |
+
+An approval of something referred or flagged gives a reason, or is
+refused with 422 `KYB_APPROVAL_REASON_REQUIRED`. The order of the checks
+is the one identity reviews have, and a decision asks for no fresh code
+for the same reasons: it moves no money.
+
+A decision answers with the id, the state and the version only, since
+the idempotency record keeps the answer. The screen loads the
+application again.
+
+The pages of a hold and of a transfer name the business next to the
+person who signs in for it.
 
 ## Holds
 

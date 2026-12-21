@@ -180,7 +180,9 @@ SELECT at, entity_id, after
 The daily clean-up removes expired step-up grants, rate limit counters
 and idempotency records. The idempotency records go in batches of a
 thousand. The grants and the counters each go in one `DELETE` with no
-limit, as they did before background work existed. That is fine while
+limit, as they did before background work existed. It also takes the
+names out of old business applications that ended unverified, a hundred
+at a time ([flow](../flows/business-onboarding.md#names-and-how-long-they-are-kept)). That is fine while
 the job runs every day. After a long gap, with many rows to remove,
 those two statements can take a while and hold their locks for that
 long: run the daily job at a quiet time, or delete in batches by hand

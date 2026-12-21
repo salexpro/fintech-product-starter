@@ -21,7 +21,7 @@ import { totpCode, totpStep } from '~server/auth/better-auth/totp'
 import { PERSONA_PASSWORD } from '~server/demo/credentials'
 
 import { AXE_RULES } from '../support/axe'
-import { BACKGROUND, statusOf } from '../support/flows'
+import { BACKGROUND, choose, statusOf } from '../support/flows'
 import { persona } from '../support/personas'
 import { cronSecret } from '../support/settings'
 
@@ -280,6 +280,82 @@ test.describe('the demo', () => {
     await expect(
       page.getByText('There were no other sessions. This one stays signed in.')
     ).toBeVisible()
+  })
+
+  test('takes a visitor through a business application, which only their own browser can approve as Riley', async ({
+    browser,
+  }) => {
+    const mine = await (await visitor(browser)).newPage()
+    await mine.goto('/demo')
+    await mine
+      .getByRole('button', { name: 'Start as a business', exact: true })
+      .click()
+    await expect(mine).toHaveURL(/\/app\/business$/)
+
+    await choose(mine, 'Company', 'Example Bakery Lda')
+    await mine.getByRole('button', { name: 'Next', exact: true }).click()
+    await choose(mine, 'Country you live in', 'Portugal')
+    await choose(mine, 'Why you may act for the business', 'I am a director')
+    await choose(mine, 'Your share', '100%')
+    await choose(
+      mine,
+      'Do you hold, or have you held, a senior public office?',
+      'No'
+    )
+    await mine.getByRole('button', { name: 'Next', exact: true }).click()
+    await mine.getByRole('button', { name: 'Send for checking' }).click()
+    await expect(
+      mine.getByRole('heading', {
+        name: 'A reviewer is looking at your application',
+      })
+    ).toBeVisible(BACKGROUND)
+
+    await switchTo(mine, 'Riley')
+    await mine.goto('/ops/kyb')
+    // The world's own waits next to it
+    await expect(
+      mine.getByRole('link', { name: 'Example Freight GmbH', exact: true })
+    ).toBeVisible()
+    await mine
+      .getByRole('link', { name: 'Example Bakery Lda', exact: true })
+      .click()
+    await expect(mine).toHaveURL(/\/ops\/kyb\/[\w-]+$/)
+    const review = new URL(mine.url()).pathname
+
+    const theirs = await (await visitor(browser)).newPage()
+    await continueAs(theirs, 'Riley')
+    await theirs.goto(review)
+    await expect(theirs.getByRole('button', { name: 'Approve' })).toBeDisabled()
+    await expect(theirs.getByText(otherTourMessage('Riley'))).toBeVisible()
+
+    await mine.getByRole('button', { name: 'Approve' }).click()
+    await mine
+      .getByRole('dialog', { name: 'Approve this business?' })
+      .getByRole('button', { name: 'Approve' })
+      .click()
+    await expect(statusOf(mine)).toHaveText('Approved')
+  })
+
+  test('shows what an approved business has: its record, and money it can move', async ({
+    browser,
+  }) => {
+    const page = await (await visitor(browser)).newPage()
+    await continueAs(page, 'Dana')
+    await page.getByRole('link', { name: 'Example Bakery Lda' }).click()
+    await expect(
+      page.getByRole('heading', { name: 'Your business is verified' })
+    ).toBeVisible()
+    await expect(page.getByText('Marta Sol')).toBeVisible()
+
+    await page.goto('/app/withdraw')
+    await page.getByRole('textbox', { name: 'Amount' }).fill('10.00')
+    await page.getByRole('combobox', { name: 'To' }).click()
+    await page.getByRole('option', { name: /^Everyday checking/ }).click()
+    await page.getByRole('button', { name: 'Withdraw', exact: true }).click()
+    const dialog = page.getByRole('dialog', { name: 'Verify it is you' })
+    await dialog.getByRole('button', { name: 'Use this code' }).click()
+    await dialog.getByRole('button', { name: 'Verify', exact: true }).click()
+    await expect(page).toHaveURL(/\/app\/transfers\/[\w-]+$/)
   })
 
   test('has no password form: the sign-in page points to /demo, and its endpoint is not there', async ({

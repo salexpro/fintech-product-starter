@@ -1,5 +1,5 @@
 // Writes reference data (assets, instruments and platform ledger
-// accounts) to the database in DATABASE_URL, and the five demo personas
+// accounts) to the database in DATABASE_URL, and the six demo personas
 // with their roles, and two withdrawal addresses for the verified
 // customer. It adds no balances. Run it with: pnpm db:seed
 //
