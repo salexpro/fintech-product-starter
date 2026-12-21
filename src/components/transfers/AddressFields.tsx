@@ -138,7 +138,9 @@ export function AddressFields({
               >
                 {destination.usable
                   ? describeDestination(destination)
-                  : `${describeDestination(destination)}, from ${whenFormat.format(new Date(destination.usableAfter))}`}
+                  : destination.details === null
+                    ? `${describeDestination(destination)}, add it again to use it`
+                    : `${describeDestination(destination)}, from ${whenFormat.format(new Date(destination.usableAfter))}`}
               </SelectItem>
             ))}
           </SelectContent>

@@ -26,6 +26,7 @@ describe('the ops nav', () => {
         '/ops/kyc',
         '/ops/kyb',
         '/ops/holds',
+        '/ops/travel-rule',
         '/ops/transfers',
         '/ops/reconciliation',
       ],

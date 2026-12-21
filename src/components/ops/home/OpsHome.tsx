@@ -95,6 +95,18 @@ function cardsOf(overview: OpsOverview, now: Date): CountCard[] {
       linkLabel: 'Open holds',
     })
   }
+  if (overview.travelRuleReviews) {
+    cards.push({
+      id: 'travel-rule',
+      title: 'Travel Rule reviews',
+      count: overview.travelRuleReviews.waiting,
+      one: 'send waits for a reviewer',
+      many: 'sends wait for a reviewer',
+      detail: oldest(overview.travelRuleReviews.oldestAt, 'waited'),
+      href: '/ops/travel-rule',
+      linkLabel: 'Open Travel Rule',
+    })
+  }
   if (overview.transfers) {
     const { parked, otherStuck: others, oldestParkedAt } = overview.transfers
     cards.push({

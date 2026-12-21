@@ -65,6 +65,7 @@ export const transferListsKey = ['get', '/api/ops/v1/transfers'] as const
 export const TRANSFER_STATE_PILLS = {
   created: { status: 'pending', label: 'Created' },
   held: { status: 'held', label: 'Held' },
+  exchanging: { status: 'processing', label: 'Exchanging' },
   submitting: { status: 'processing', label: 'Submitting' },
   submitted: { status: 'processing', label: 'Submitted' },
   pending: { status: 'processing', label: 'Pending' },

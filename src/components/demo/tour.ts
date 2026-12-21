@@ -2,8 +2,9 @@ import type { PersonaKey } from '~domain/demo/personas'
 
 /**
  * The tour on the demo page: a withdrawal that screening holds, from
- * the deposit before it to the postings after a person in ops released
- * it, and the webhook that told another system it was done. Each step
+ * the deposit before it to the Travel Rule record and the postings
+ * after a person in ops released it, and the webhook that told another
+ * system it was done. Each step
  * names who does it, the screen it happens on and what to enter there,
  * so a first-time visitor never has to guess. A test checks every
  * screen against the pages there are.
@@ -25,7 +26,7 @@ export interface TourStep {
  * How long a first visit takes, waits included. A test adds up the
  * steps and the waits they name, and fails when the title says less.
  */
-export const TOUR_TITLE = 'A five-minute tour'
+export const TOUR_TITLE = 'A six-minute tour'
 
 export const TOUR: readonly TourStep[] = [
   {
@@ -66,7 +67,13 @@ export const TOUR: readonly TourStep[] = [
   },
   {
     persona: 'riley',
-    what: "Open the withdrawal, by the hold's own link to its transfer or under All, and look at its postings: the lock, then the settlement once the mock chain confirms the send, in about 20 seconds. Until then it says submitted, and the page updates by itself.",
+    what: 'Choose All, and open the record of the 25.00 ACUSD you just released: the address is at an exchange, so the Travel Rule asks that it learns who sends and who receives before the money goes. The record says what was sent, and shows as satisfied once the mock exchange accepts, in about 20 seconds.',
+    screen: 'Travel Rule',
+    href: '/ops/travel-rule',
+  },
+  {
+    persona: 'riley',
+    what: "Open the withdrawal, by the record's own link to its transfer or under All, and look at its postings: the lock, then the settlement once the mock chain confirms the send, in about 20 seconds. Until then it says submitted, and the page updates by itself.",
     screen: 'Transfers in ops',
     href: '/ops/transfers',
   },

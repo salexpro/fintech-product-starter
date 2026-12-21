@@ -13,7 +13,9 @@ import {
   type TransferAsset,
   type TransferKind,
 } from '~domain/transfers/transfer'
+import { checkPersonName } from '~domain/travel-rule/names'
 import { ApiError, isApiError } from '~lib/api/errors'
+import type { components } from '~lib/api/schema.gen'
 
 /** Minor units of a decimal string, or null for one that is not an amount. */
 function unitsOf(text: string, scale: number): bigint | null {
@@ -113,8 +115,66 @@ export function chainWithdrawalSchema(
   })
 }
 
+/** The choice for a provider that is not on the list. */
+export const ANOTHER_PROVIDER = 'another'
+
+/** The answers about an address as its form holds them. Empty until given. */
+export interface DetailsFormValues {
+  heldBy: string
+  providerId: string
+  recipient: string
+  recipientName: string
+}
+
+export const EMPTY_DETAILS: DetailsFormValues = {
+  heldBy: '',
+  providerId: '',
+  recipient: '',
+  recipientName: '',
+}
+
+type DestinationDetails = components['schemas']['DestinationDetails']
+
+/** Reads the answers into what the route takes, or says what is missing. */
+const detailsRule = z
+  .object({
+    heldBy: z.string(),
+    providerId: z.string(),
+    recipient: z.string(),
+    recipientName: z.string(),
+  })
+  .transform((values, context): DestinationDetails => {
+    const missing = (path: keyof DetailsFormValues, message: string) => {
+      context.addIssue({ code: 'custom', path: [path], message })
+      return z.NEVER
+    }
+    const { heldBy, providerId, recipient, recipientName } = values
+    if (heldBy !== 'provider' && heldBy !== 'self_hosted') {
+      missing('heldBy', 'Choose who holds the wallet.')
+    }
+    if (heldBy === 'provider' && providerId === '') {
+      missing('providerId', 'Choose the provider.')
+    }
+    if (recipient !== 'self' && recipient !== 'other') {
+      return missing('recipient', 'Choose who receives the money.')
+    }
+    const wallet =
+      heldBy === 'provider'
+        ? {
+            heldBy: 'provider' as const,
+            providerId: providerId === ANOTHER_PROVIDER ? null : providerId,
+          }
+        : { heldBy: 'self_hosted' as const }
+    if (recipient === 'self') return { ...wallet, recipient }
+    const name = checkPersonName(recipientName)
+    return name.ok
+      ? { ...wallet, recipient, recipientName: name.name }
+      : missing('recipientName', name.message)
+  })
+
 /** The form that adds an address, with the server's own checks. */
 export const destinationFormSchema = z.object({
+  details: detailsRule,
   label: z.string().superRefine((value, context) => {
     const check = checkLabel(value)
     if (!check.ok) context.addIssue({ code: 'custom', message: check.message })

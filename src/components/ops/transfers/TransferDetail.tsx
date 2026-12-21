@@ -321,6 +321,24 @@ function TransferView({ transfer }: { transfer: OpsTransfer }) {
             <Hold transfer={transfer} />
           </Section>
         )}
+        {transfer.travelRule && (
+          <Section title="Travel Rule">
+            <div className="flex flex-col gap-4">
+              <InfoList>
+                <InfoRow
+                  label="Record"
+                  value={transfer.travelRule.stateLabel}
+                />
+              </InfoList>
+              <Link
+                href={`/ops/travel-rule/${transfer.id}`}
+                className={`self-start text-body-sm ${LINK}`}
+              >
+                Open the Travel Rule record
+              </Link>
+            </div>
+          </Section>
+        )}
       </div>
 
       <ActionsSection title="Resolve" headingId={headingId}>

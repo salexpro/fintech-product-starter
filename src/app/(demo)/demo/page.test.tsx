@@ -168,7 +168,7 @@ describe('the demo page', () => {
     const tour = section(TOUR_TITLE)
     const steps = within(tour).getAllByRole('listitem')
     expect(within(tour).getByRole('list').tagName).toBe('OL')
-    expect(steps).toHaveLength(8)
+    expect(steps).toHaveLength(9)
     expect(steps[0]).toHaveTextContent('Jordan: Deposit 200.00 dollars')
     expect(
       within(steps[0]).getByRole('link', { name: 'Deposit, as Jordan' })
@@ -179,11 +179,14 @@ describe('the demo page', () => {
       within(steps[5]).getByRole('link', { name: 'Holds, as Riley' })
     ).toHaveAttribute('href', '/ops/holds')
     expect(
-      within(steps[6]).getByRole('link', { name: 'Transfers in ops, as Riley' })
-    ).toHaveAttribute('href', '/ops/transfers')
-    expect(steps[7]).toHaveTextContent('Morgan: Continue as Morgan')
+      within(steps[6]).getByRole('link', { name: 'Travel Rule, as Riley' })
+    ).toHaveAttribute('href', '/ops/travel-rule')
     expect(
-      within(steps[7]).getByRole('link', { name: 'Integrations, as Morgan' })
+      within(steps[7]).getByRole('link', { name: 'Transfers in ops, as Riley' })
+    ).toHaveAttribute('href', '/ops/transfers')
+    expect(steps[8]).toHaveTextContent('Morgan: Continue as Morgan')
+    expect(
+      within(steps[8]).getByRole('link', { name: 'Integrations, as Morgan' })
     ).toHaveAttribute('href', '/ops/integrations')
   })
 

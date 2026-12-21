@@ -139,6 +139,10 @@ const ACTION_WORDS = {
   'transfers.transfer.parked': 'Transfer parked',
   'transfers.transfer.status_unreadable': 'Transfer status could not be read',
   'transfers.transfer.unparked': 'Transfer unparked',
+  'transfers.travel_rule.approved': 'Travel Rule record approved',
+  'transfers.travel_rule.asked_again': 'Travel Rule record tried again',
+  'transfers.travel_rule.rejected': 'Travel Rule record rejected',
+  'transfers.travel_rule.review_opened': 'Travel Rule review opened',
 } as const satisfies Record<AuditAction, string>
 
 const isKnownAction = (action: string): action is AuditAction =>

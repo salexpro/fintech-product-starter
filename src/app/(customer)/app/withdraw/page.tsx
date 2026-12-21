@@ -1,6 +1,9 @@
 import { Card } from '@acme/ui'
 import { DestinationsCard } from '~components/transfers/DestinationsCard'
-import { DEMO_DESTINATION_LABELS } from '~domain/demo/limits'
+import {
+  DEMO_DESTINATION_LABELS,
+  DEMO_RECIPIENT_NAMES,
+} from '~domain/demo/limits'
 import {
   DemoMoneyNote,
   NoCustomerAccount,
@@ -38,6 +41,7 @@ export default async function WithdrawPage() {
           {/* The demo's people are shared: a name is chosen, not typed */}
           <DestinationsCard
             labelChoices={demoMode() ? DEMO_DESTINATION_LABELS : null}
+            recipientChoices={demoMode() ? DEMO_RECIPIENT_NAMES : null}
           />
         </>
       ) : (

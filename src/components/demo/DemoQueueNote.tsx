@@ -18,6 +18,8 @@ const OWN_CASE = {
     'To send an application of your own, start as a business on the demo page.',
   reconciliation:
     'The bank publishes a day once it is over, so what you move today is not here yet. The demo starts again every night.',
+  travelRule:
+    'The tour on the demo page makes a record of your own. It is under All, since the exchange in it accepts by itself.',
 } as const
 
 /**

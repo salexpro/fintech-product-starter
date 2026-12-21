@@ -41,7 +41,7 @@ describe('the tour on the demo page', () => {
     }
   )
 
-  it('goes deposit, share, conversion, withdrawal, review, release, postings, webhook', () => {
+  it('goes deposit, share, conversion, withdrawal, review, release, Travel Rule, postings, webhook', () => {
     expect(TOUR.map((step) => [step.persona, step.href])).toEqual([
       ['jordan', '/app/deposit'],
       ['jordan', '/app/trade'],
@@ -49,6 +49,7 @@ describe('the tour on the demo page', () => {
       ['jordan', '/app/withdraw'],
       ['jordan', '/app/transfers'],
       ['riley', '/ops/holds'],
+      ['riley', '/ops/travel-rule'],
       ['riley', '/ops/transfers'],
       ['morgan', '/ops/integrations'],
     ])
@@ -93,6 +94,7 @@ describe('the tour on the demo page', () => {
     expect(what('/app/deposit')).toMatch(/about 20 seconds/)
     expect(what('/app/convert')).toMatch(/about 20 seconds/)
     expect(what('/ops/transfers')).toMatch(/the page updates by itself/)
+    expect(what('/ops/travel-rule')).toMatch(/satisfied .* about 20 seconds/)
   })
 
   it("leads to the visitor's own withdrawal and delivery, not to the newest on a shared demo", () => {

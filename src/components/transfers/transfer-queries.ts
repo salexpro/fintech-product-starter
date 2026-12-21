@@ -8,7 +8,7 @@ import type { components, paths } from '~lib/api/schema.gen'
 export type ApiTransfer = components['schemas']['Transfer']
 export type ApiFundingSource = components['schemas']['FundingSource']
 export type ApiTimelineEntry = components['schemas']['TimelineEntry']
-export type ApiDestination = components['schemas']['Destination']
+export type ApiDestination = components['schemas']['ListedDestination']
 
 /** One transfer with its timeline, as GET /api/v1/transfers/{id} returns it. */
 export type TransferWithTimeline =

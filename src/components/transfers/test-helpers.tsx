@@ -155,12 +155,25 @@ export function destination(
     address,
     usableAfter: '2026-03-01T10:00:00.000Z',
     usable: true,
+    details: {
+      heldBy: 'self_hosted',
+      providerId: null,
+      providerName: null,
+      recipient: 'self',
+    },
+    recipientName: null,
     removedAt: null,
     version: 1,
     createdAt: '2026-02-28T10:00:00.000Z',
     ...patch,
   }
 }
+
+/** Two of the providers the mock can reach. */
+export const PROVIDERS = [
+  { id: 'harbor_demo_exchange', name: 'Harbor Demo Exchange' },
+  { id: 'quarry_demo_custody', name: 'Quarry Demo Custody' },
+]
 
 /** The addresses the page would have loaded. */
 export function seedDestinations(
@@ -170,6 +183,7 @@ export function seedDestinations(
 ) {
   client.setQueryData(destinationsQueryOptions.queryKey, {
     destinations,
+    providers: PROVIDERS,
     coolOffHours,
   })
 }

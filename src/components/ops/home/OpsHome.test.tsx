@@ -24,6 +24,7 @@ const everything: OpsOverview = {
   identityReviews: { waiting: 3, oldestAt: '2026-03-02T09:00:00.000Z' },
   businessReviews: { waiting: 1, oldestAt: '2026-03-02T11:00:00.000Z' },
   holds: { open: 1, oldestAt: '2026-02-28T12:00:00.000Z' },
+  travelRuleReviews: { waiting: 1, oldestAt: '2026-03-02T10:00:00.000Z' },
   transfers: {
     parked: 2,
     oldestParkedAt: '2026-03-02T11:15:00.000Z',
@@ -83,6 +84,12 @@ describe('OpsHome: one card per count', () => {
     )
     expect(card('Holds')).toHaveTextContent('1hold waits for a decision')
     expect(card('Holds')).toHaveTextContent('The oldest has waited 2 days.')
+    expect(card('Travel Rule reviews')).toHaveTextContent(
+      '1send waits for a reviewer'
+    )
+    expect(
+      within(card('Travel Rule reviews')).getByRole('link')
+    ).toHaveAttribute('href', '/ops/travel-rule')
     expect(card('Parked transfers')).toHaveTextContent(
       'The oldest has been parked for 45 minutes.'
     )

@@ -68,10 +68,10 @@ export const NOT_BUILT: readonly Gap[] = [
     readme: 'A business reporting a change after approval',
   },
   {
-    gap: 'The Travel Rule',
+    gap: 'The rest of the Travel Rule',
     detail:
-      'A send of ACUSD carries no data about who sends it or who receives it.',
-    readme: 'The Travel Rule',
+      "Both names reach the receiving provider before a send. The sender's address, document number and date of birth are not collected.",
+    readme: 'The rest of the Travel Rule',
   },
   {
     gap: 'Reconciliation with the custodian and the broker',
