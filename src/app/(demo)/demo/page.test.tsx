@@ -85,7 +85,7 @@ describe('the demo page', () => {
   it('lists the customers and the staff, each with who they are and one button', async () => {
     await renderPage()
     const groups = {
-      Customers: ['jordan', 'sam'],
+      Customers: ['jordan', 'sam', 'dana'],
       Staff: ['riley', 'morgan', 'avery'],
     }
     for (const [group, keys] of Object.entries(groups)) {
@@ -221,6 +221,16 @@ describe('the demo page', () => {
     )
     expect(post).toHaveBeenCalledWith('/api/demo/visitors')
     await waitFor(() => expect(goTo).toHaveBeenCalledWith('/app/onboarding'))
+  })
+
+  it('starts a business as a new customer, at the business application', async () => {
+    const user = userEvent.setup()
+    await renderPage()
+    await user.click(
+      screen.getByRole('button', { name: 'Start as a business' })
+    )
+    expect(post).toHaveBeenCalledWith('/api/demo/visitors')
+    await waitFor(() => expect(goTo).toHaveBeenCalledWith('/app/business'))
   })
 
   it('says why, in the server words, when starting a new customer is refused', async () => {

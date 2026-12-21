@@ -22,6 +22,7 @@ const json = (body: unknown, status = 200) =>
 
 const everything: OpsOverview = {
   identityReviews: { waiting: 3, oldestAt: '2026-03-02T09:00:00.000Z' },
+  businessReviews: { waiting: 1, oldestAt: '2026-03-02T11:00:00.000Z' },
   holds: { open: 1, oldestAt: '2026-02-28T12:00:00.000Z' },
   transfers: {
     parked: 2,
@@ -68,6 +69,13 @@ describe('OpsHome: one card per count', () => {
       within(reviews).getByRole('link', { name: 'Open identity reviews' })
     ).toHaveAttribute('href', '/ops/kyc')
 
+    expect(card('Business reviews')).toHaveTextContent(
+      '1business waits for a reviewer'
+    )
+    expect(within(card('Business reviews')).getByRole('link')).toHaveAttribute(
+      'href',
+      '/ops/kyb'
+    )
     expect(card('Holds')).toHaveTextContent('1hold waits for a decision')
     expect(card('Holds')).toHaveTextContent('The oldest has waited 2 days.')
     expect(card('Parked transfers')).toHaveTextContent(

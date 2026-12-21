@@ -96,6 +96,7 @@ export const AGGREGATE_LABELS: Record<string, string> = {
   conversion: 'Conversion',
   screening_hold: 'Hold',
   kyc_application: 'Identity review',
+  kyb_application: 'Business review',
   customer: 'Customer',
   announcement: 'Announcement',
   webhook_delivery: 'Webhook delivery',

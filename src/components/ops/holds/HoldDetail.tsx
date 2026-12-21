@@ -198,6 +198,12 @@ function HoldView({ hold }: { hold: Hold }) {
 
         <Section title="Customer">
           <InfoList>
+            {hold.customer.businessName && (
+              <InfoRow
+                label="Business"
+                value={<Wrapping>{hold.customer.businessName}</Wrapping>}
+              />
+            )}
             <InfoRow
               label="Name"
               value={<Wrapping>{hold.customer.name ?? 'Unknown'}</Wrapping>}

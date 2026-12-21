@@ -250,7 +250,7 @@ describe('DepositForm', () => {
     expect(submit()).toBeDisabled()
     expect(
       screen.getByText(
-        'Verify your identity first. Until then you cannot move money.'
+        'Finish verification first. Until then you cannot move money.'
       )
     ).toBeInTheDocument()
   })

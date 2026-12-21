@@ -71,6 +71,18 @@ function cardsOf(overview: OpsOverview, now: Date): CountCard[] {
       linkLabel: 'Open identity reviews',
     })
   }
+  if (overview.businessReviews) {
+    cards.push({
+      id: 'business-reviews',
+      title: 'Business reviews',
+      count: overview.businessReviews.waiting,
+      one: 'business waits for a reviewer',
+      many: 'businesses wait for a reviewer',
+      detail: oldest(overview.businessReviews.oldestAt, 'waited'),
+      href: '/ops/kyb',
+      linkLabel: 'Open business reviews',
+    })
+  }
   if (overview.holds) {
     cards.push({
       id: 'holds',

@@ -53,3 +53,7 @@ export const BEFORE_ONBOARDING_LINE =
 /** On the card that starts a new customer. */
 export const NEW_CUSTOMER_LINE =
   'Starts at onboarding, with no identity checked and no authenticator app. Go through onboarding, and set up an app under Security. Gone at the nightly reset.'
+
+/** On the card that starts a business. */
+export const NEW_BUSINESS_LINE =
+  'Apply for a made-up company, then press Switch person, continue as Riley in this browser and decide it yourself. Gone at the nightly reset.'

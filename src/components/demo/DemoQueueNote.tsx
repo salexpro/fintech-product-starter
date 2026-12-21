@@ -14,6 +14,8 @@ const OWN_CASE = {
     'To make a hold of your own, take the tour on the demo page: as Jordan, withdraw ACUSD to the Watched wallet.',
   identity:
     'To send an application of your own, start as a new customer on the demo page and choose "Send to a reviewer" in the sandbox check.',
+  business:
+    'To send an application of your own, start as a business on the demo page.',
 } as const
 
 /**

@@ -68,7 +68,7 @@ export default async function SignInPage({
       {serverEnv().NODE_ENV !== 'production' && (
         <p className="border-t border-border pt-4 text-caption text-fg-subtle">
           Local development: <code className="font-mono">pnpm db:seed</code>{' '}
-          adds five demo users and prints how to sign in as each.
+          adds six demo users and prints how to sign in as each.
         </p>
       )}
     </Card>

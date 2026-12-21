@@ -25,7 +25,7 @@ export interface WorkingPart {
 export const WORKS_TODAY: readonly WorkingPart[] = [
   {
     name: 'Product',
-    what: 'Onboarding with identity checks, deposits and withdrawals, conversion to a test stablecoin and share orders. Each move has a pending state the customer can see. The bank and the other vendors are simulated, each behind a port with a mock adapter.',
+    what: 'Onboarding for people and for businesses, deposits and withdrawals, conversion to a test stablecoin and share orders. Each move has a pending state the customer can see. The bank and the other vendors are simulated, each behind a port with a mock adapter.',
     link: {
       label: 'The flows',
       href: `${siteConfig.repoUrl}/tree/main/docs/flows`,
@@ -62,9 +62,10 @@ export interface Gap {
  */
 export const NOT_BUILT: readonly Gap[] = [
   {
-    gap: 'Onboarding for businesses',
-    detail: 'Only people can apply.',
-    readme: 'Onboarding for businesses',
+    gap: 'A business reporting a change after approval',
+    detail:
+      'It cannot report new owners or details, and one person signs in for it.',
+    readme: 'A business reporting a change after approval',
   },
   {
     gap: 'The Travel Rule',

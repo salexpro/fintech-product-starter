@@ -17,6 +17,8 @@ import { SetupCard } from '~components/onboarding/SetupCard'
 import { NoCustomerAccount } from '~components/transfers/TransferPageParts'
 import { ROLE_LABELS } from '~domain/authz/roles'
 import { getMeta } from '~lib/metadata'
+import { businessStatusOfCustomer } from '~server/business/view'
+import { businessNameOf } from '~server/customers/legal-name'
 import { getDb } from '~server/db/client'
 import { onboardingStatusOfCustomer } from '~server/onboarding/view'
 import { getPageAccess } from '~server/pages/access'
@@ -40,7 +42,13 @@ export default async function OverviewPage() {
   // Until the identity checks pass, the next step is to finish them
   const setup =
     customer && !customer.verifiedAt
-      ? await onboardingStatusOfCustomer(getDb(), customer)
+      ? customer.kind === 'business'
+        ? await businessStatusOfCustomer(getDb(), customer)
+        : await onboardingStatusOfCustomer(getDb(), customer)
+      : null
+  const businessName =
+    customer?.kind === 'business'
+      ? await businessNameOf(getDb(), customer)
       : null
 
   return (
@@ -57,7 +65,7 @@ export default async function OverviewPage() {
       </div>
 
       <div className="flex flex-col gap-4">
-        {setup && <SetupCard status={setup} />}
+        {setup && <SetupCard status={setup} kind={customer?.kind} />}
         {customer ? (
           <BalancesCard />
         ) : (
@@ -86,6 +94,19 @@ export default async function OverviewPage() {
               </CardDescription>
             </CardHeader>
             <InfoList>
+              {businessName && (
+                <InfoRow
+                  label="Business"
+                  value={
+                    <Link
+                      href="/app/business"
+                      className="rounded-sm text-brand-fg underline underline-offset-4 outline-none hover:no-underline focus-visible:ring-2 focus-visible:ring-ring"
+                    >
+                      {businessName}
+                    </Link>
+                  }
+                />
+              )}
               <InfoRow label="Name" value={user.name} />
               <InfoRow label="Email" value={user.email} />
               <InfoRow

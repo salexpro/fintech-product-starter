@@ -214,6 +214,12 @@ function Customer({ transfer }: { transfer: OpsTransfer }) {
   return (
     <div className="flex flex-col gap-4">
       <InfoList>
+        {customer.businessName && (
+          <InfoRow
+            label="Business"
+            value={<Wrapping>{customer.businessName}</Wrapping>}
+          />
+        )}
         <InfoRow
           label="Name"
           value={<Wrapping>{customer.name ?? 'Unknown'}</Wrapping>}

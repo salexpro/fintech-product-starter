@@ -81,6 +81,7 @@ const openHold: Hold = {
     userId: 'user_jordan',
     name: 'Jordan Lee',
     email: 'jordan.lee@example.org',
+    businessName: null,
     status: 'active',
     verified: true,
   },

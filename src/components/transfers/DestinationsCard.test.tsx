@@ -168,7 +168,7 @@ describe('DestinationsCard', () => {
     )
     const add = screen.getByRole('button', { name: /Add address/ })
     expect(add).toBeDisabled()
-    expect(screen.getByRole('note')).toHaveTextContent(/identity/i)
+    expect(screen.getByRole('note')).toHaveTextContent(/finish verification/i)
 
     await userEvent.click(add)
     expect(prompt).not.toHaveBeenCalled()

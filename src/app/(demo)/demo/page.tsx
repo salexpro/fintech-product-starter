@@ -1,6 +1,6 @@
 import Link from 'next/link'
 import { notFound } from 'next/navigation'
-import { UserRoundPlus } from 'lucide-react'
+import { Building2, UserRoundPlus } from 'lucide-react'
 import type { ReactNode } from 'react'
 
 import {
@@ -15,6 +15,7 @@ import { EnterButton } from '~components/demo/EnterButton'
 import {
   firstNameOf,
   landingFor,
+  NEW_BUSINESS_LINE,
   NEW_CUSTOMER_LINE,
   BEFORE_ONBOARDING_LINE,
   SIGNED_OUT_LINE,
@@ -195,6 +196,28 @@ export default async function DemoPage({
             <div className="mt-auto">
               <EnterButton entry="new_customer">
                 Start as a new customer
+              </EnterButton>
+            </div>
+          </Card>
+        </li>
+        <li>
+          <Card padding="md" className="h-full">
+            <CardHeader>
+              <span
+                aria-hidden
+                className="mb-1 grid size-10 place-items-center rounded-control bg-brand-subtle text-brand-fg [&_svg]:size-5"
+              >
+                <Building2 />
+              </span>
+              <CardTitle as="h3">Start as a business</CardTitle>
+              <CardDescription>
+                A new customer of your own, who applies for a company.
+              </CardDescription>
+            </CardHeader>
+            <p className="text-body-sm">{NEW_BUSINESS_LINE}</p>
+            <div className="mt-auto">
+              <EnterButton entry="new_business">
+                Start as a business
               </EnterButton>
             </div>
           </Card>

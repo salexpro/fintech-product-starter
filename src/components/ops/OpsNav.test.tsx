@@ -35,7 +35,7 @@ describe('OpsNav', () => {
       within(queues)
         .getAllByRole('link')
         .map((link) => link.textContent)
-    ).toEqual(['Identity reviews', 'Holds', 'Transfers'])
+    ).toEqual(['Identity reviews', 'Business reviews', 'Holds', 'Transfers'])
   })
 
   it('marks the screen that is open, also on a page under it', () => {

@@ -28,6 +28,11 @@ export const OPS_NAV: readonly OpsNavGroup[] = [
         label: 'Identity reviews',
         permission: 'ops:kyc:read',
       },
+      {
+        href: '/ops/kyb',
+        label: 'Business reviews',
+        permission: 'ops:kyb:read',
+      },
       { href: '/ops/holds', label: 'Holds', permission: 'ops:holds:read' },
       {
         href: '/ops/transfers',

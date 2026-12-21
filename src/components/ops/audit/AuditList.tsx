@@ -54,6 +54,7 @@ export const TARGET_LABELS: Record<AuditEntityType, string> = {
   api_operation: 'API operation',
   conversion: 'Conversion',
   customer: 'Customer',
+  kyb_application: 'Business review',
   kyc_application: 'Identity review',
   ledger_account: 'Ledger account',
   ledger_journal: 'Journal',

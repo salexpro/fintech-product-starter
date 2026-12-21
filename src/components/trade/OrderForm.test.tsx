@@ -266,7 +266,7 @@ describe('OrderForm', () => {
     await userEvent.type(sharesField(), '1').catch(() => {})
     expect(button()).toBeDisabled()
     expect(button()).toHaveAccessibleDescription(
-      'Verify your identity first. Until then you cannot move money.'
+      'Finish verification first. Until then you cannot move money.'
     )
   })
 
