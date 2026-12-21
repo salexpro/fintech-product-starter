@@ -12,13 +12,17 @@ The app never calls it directly. It sits behind the `AuthAdapter` (see
 - Email and password sign-in.
 - An authenticator app (TOTP) as the second factor, asked for at
   sign-in and for step-up.
+- Sign-in with a passkey, and step-up with one. The plugin
+  (`@better-auth/passkey`) does the sign-in and nothing else. The app
+  adds, renames and removes passkeys itself, behind step-up
+  ([ADR 0016](../adr/0016-passkeys.md)).
 - Sessions in the `auth_session` table, read on every request. A
   session lasts 12 hours without activity.
 - Rate limits on the auth endpoints, counted in `auth_rate_limit`.
 - Sign-up, off by default.
 
-Not wired yet: backup codes, passkeys, password reset and email
-verification. Better Auth supports all four.
+Not wired yet: backup codes, password reset and email verification.
+Better Auth supports all three.
 
 ## Where it lives
 
@@ -27,6 +31,7 @@ verification. Better Auth supports all four.
 | `src/server/auth/better-auth/auth.ts`             | The configuration                                          |
 | `src/server/auth/better-auth/adapter.ts`          | The `AuthAdapter` over it                                  |
 | `src/server/auth/better-auth/totp.ts`             | The app's own check of a step-up code                      |
+| `src/server/auth/better-auth/passkeys.ts`         | Adding, naming and removing passkeys, and step-up with one |
 | `src/server/auth/better-auth/provision.ts`        | Creates users for the seed and the tests                   |
 | `src/server/auth/better-auth/handler.ts`          | Serves its endpoints, with a 503 when there is no database |
 | `src/server/auth/better-auth/served-endpoints.ts` | The closed list of its endpoints that are served           |
@@ -91,6 +96,30 @@ Better Auth is not asked whether a step-up code is right. The adapter
 decrypts the stored secret and checks the code itself, for the reasons
 in ADR 0008. The flow is in [step-up.md](../step-up.md).
 
+## Passkeys
+
+A passkey belongs to one site: the host of `NEXT_PUBLIC_SITE_URL`,
+exactly, and never a parent domain.
+
+- `http://localhost` works on any port. `http://127.0.0.1` does not: a
+  passkey needs a name, and the button says to open localhost.
+- A preview deployment on another host cannot use the passkeys of the
+  site.
+- After the site moves to another domain, no passkey works any more.
+  People sign in with their password and code, and add new ones.
+
+The person needs a confirmed authenticator app before the first passkey.
+Password and code stay the second way in, and neither can be removed in
+this version.
+
+- Someone who loses a passkey signs in with password and code, and
+  removes it.
+- Someone who loses the authenticator still signs in with a passkey, and
+  passes step-up with it. The app has no way to replace the
+  authenticator yet.
+- Someone who loses both cannot get in, and the app has no recovery for
+  that.
+
 ## Upgrading Better Auth
 
 These tests are the ones to watch:
@@ -106,6 +135,10 @@ These tests are the ones to watch:
   answers 404. An endpoint that an upgrade adds is refused until it is
   listed. If the test fails because a listed endpoint was renamed,
   update the list in `served-endpoints.ts`.
+- `passkeys.integration.test.ts` signs in through the plugin with a
+  passkey the app wrote. If the plugin changes how it stores a key, this
+  fails first. `@better-auth/passkey` is pinned to the version of
+  `better-auth`, so move the two together.
 - `adapter.integration.test.ts` runs the adapter contract suite and
   signs in through the real endpoints. A new or renamed column shows up
   here as a failed query.

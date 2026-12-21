@@ -117,6 +117,12 @@ redeploy after.
 | `DATABASE_POOL_MAX`     | leave unset for 5                                                                                          | no                  |
 | `ANALYTICS_ENABLED`     | `true` for Vercel Web Analytics on the marketing pages                                                     | no                  |
 
+Choose `NEXT_PUBLIC_SITE_URL` with care: a passkey belongs to its exact
+host. Moving the site to another domain, or from `www.` to the bare
+name, makes every passkey people have added useless, and a preview on
+another host cannot use them. People then sign in with their password
+and code, and add new ones.
+
 Leave every provider setting (`KYC_PROVIDER`, `SCREENING_PROVIDER`,
 `RAILS_PROVIDER`, `CUSTODY_PROVIDER`, `ISSUER_PROVIDER`,
 `BROKER_PROVIDER`, `MARKET_DATA_PROVIDER`), `AUTH_PROVIDER` and

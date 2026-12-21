@@ -193,6 +193,7 @@ to read it.
 | The outbox, and background work on serverless | Follow-up work is saved with the change and retried until it is done or a person takes over, and a repeated provider call carries the same key | [`src/server/outbox`](src/server/outbox), [`src/server/work`](src/server/work)                                 | [ADR 0006](docs/adr/0006-postgres-outbox.md), [ADR 0007](docs/adr/0007-background-work-on-serverless.md) |
 | State machines with timelines                 | A record moves only the way its flow allows, and the customer reads each step in words                                                         | [`state-machine.ts`](src/domain/shared/state-machine.ts), [`src/server/transitions`](src/server/transitions)   | [Timelines](docs/api.md#a-timeline-for-the-customer)                                                     |
 | Step-up, with grants kept on the server       | While step-up is on, a stolen session alone cannot send money out                                                                              | [`step-up-guard.ts`](src/server/auth/step-up-guard.ts), [`policy.ts`](src/domain/step-up/policy.ts)            | [Step-up](docs/step-up.md), [ADR 0009](docs/adr/0009-step-up-grants-on-the-server.md)                    |
+| Passkeys, for sign-in and step-up             | A look-alike page can ask for a code and cannot ask for a passkey, and adding one takes a fresh check                                          | [`passkeys.ts`](src/server/auth/better-auth/passkeys.ts)                                                       | [Step-up](docs/step-up.md#verifying-with-a-passkey), [ADR 0016](docs/adr/0016-passkeys.md)               |
 | Roles, and one gate per action                | The server and the screen agree on what a person may do, and why not                                                                           | [`permissions.ts`](src/domain/authz/permissions.ts), [`gate.ts`](src/domain/ops/gate.ts)                       | [Gates and actions](docs/ops.md#gates-and-actions)                                                       |
 | Staff never see their own records             | Nobody reviews, releases or reads the trail of their own money                                                                                 | [`own-records.ts`](src/server/ops/own-records.ts)                                                              | [The ops console](docs/ops.md#what-every-screen-shares)                                                  |
 | Contracts and the drift check                 | The server, the docs and the client describe the same API                                                                                      | [`src/server/http`](src/server/http), [`openapi.json`](openapi/openapi.json)                                   | [The API](docs/api.md), [ADR 0010](docs/adr/0010-openapi-from-zod-contracts.md)                          |
@@ -375,7 +376,8 @@ GitHub adds to the pull request.
   [0012 no optimistic UI for money](docs/adr/0012-no-optimistic-ui-for-money.md),
   [0013 the ledger store](docs/adr/0013-ledger-store.md),
   [0014 API keys](docs/adr/0014-api-keys.md),
-  [0015 outbound webhooks](docs/adr/0015-outbound-webhooks.md).
+  [0015 outbound webhooks](docs/adr/0015-outbound-webhooks.md),
+  [0016 passkeys](docs/adr/0016-passkeys.md).
 
 ## Not built yet
 
@@ -385,7 +387,8 @@ GitHub adds to the pull request.
 - Inbound webhooks. Providers are polled for status, not called back.
 - Webhooks and partner routes for anything but transfers, and a
   partner API that writes ([what integrations leave out](docs/integrations.md#what-it-leaves-out)).
-- Passkeys, backup codes, password reset and email verification.
+- Backup codes, password reset, email verification, and a way back in
+  for someone who lost both their authenticator and their passkeys.
 - Reconciliation with the records of the bank, the custodian and the
   broker. Only the ledger's check against itself, `health()`, exists.
 - Tracing, metrics and alerts. There are logs with a request id.

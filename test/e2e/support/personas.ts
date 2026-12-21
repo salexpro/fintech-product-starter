@@ -100,7 +100,7 @@ async function sendPassword(page: Page, who: Persona) {
   await page.getByRole('textbox', { name: 'Email' }).fill(who.email)
   await page.getByRole('textbox', { name: 'Password' }).fill(PERSONA_PASSWORD)
   await untilNotLimited(page, async () => {
-    await page.getByRole('button', { name: 'Sign in' }).click()
+    await page.getByRole('button', { name: 'Sign in', exact: true }).click()
     await expect(codeField.or(signedIn).or(tooMany).first()).toBeVisible()
   })
 }

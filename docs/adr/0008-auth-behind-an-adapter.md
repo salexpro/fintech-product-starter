@@ -25,6 +25,7 @@ The app talks to an interface, `AuthAdapter`
 | `credentialKind`                    | A person in a browser, or a machine credential                                             |
 | `stepUp.methods`                    | How this user can prove a second factor right now                                          |
 | `stepUp.verify`                     | Whether a proof holds, as evidence: method and time                                        |
+| `passkeys`                          | The person's passkeys: list, add, rename, remove. Null when the provider keeps them itself |
 | `sessions.revokeOthers`             | Ends the user's other sessions                                                             |
 | `users.find`, `findMany` and `list` | The user directory, for the ops console. `findMany` names the people on a page in one call |
 
@@ -41,7 +42,7 @@ The app talks to an interface, `AuthAdapter`
 - **Better Auth is the default.** It runs inside the app and stores
   users, sessions and rate limits in Postgres, in tables under `auth_`.
   Sign-in is email and password, with an authenticator app (TOTP) as the
-  second factor. Sign-up is off unless `AUTH_SIGN_UP_ENABLED` is true.
+  second factor, or a passkey ([ADR 0016](0016-passkeys.md)). Sign-up is off unless `AUTH_SIGN_UP_ENABLED` is true.
 - **Auth0 and Clerk are stubs.** Their claim mapping is written and
   tested as pure functions: `amr` and `auth_time` for Auth0, the factor
   age in `fva` for Clerk. Reading and verifying the token needs their
@@ -117,8 +118,8 @@ leave no audit row:
   secret back, or replace the authenticator, and then pass every
   step-up check.
 
-**Decision: a closed list.** `served-endpoints.ts` names the five
-endpoints the app serves (six with sign-up on), and everything else
+**Decision: a closed list.** `served-endpoints.ts` names the seven
+endpoints the app serves (eight with sign-up on), and everything else
 answers 404. A test asks Better Auth for every endpoint it registered
 and checks that each one off the list is refused, so an endpoint that
 an upgrade or a new plugin adds stays closed until someone lists it on
@@ -143,9 +144,9 @@ on the server. Server calls are not affected by the list.
 - The app decrypts a secret that belongs to Better Auth's schema. An
   upgrade that changes how the secret is stored breaks step-up, and the
   contract suite and the spike test are there to say so first.
-- Backup codes, passkeys, password reset and email verification are not
-  wired. Better Auth has them, and they are the next things to add. Each
-  one starts by adding its endpoints to the closed list, or by putting
+- Backup codes, password reset and email verification are not wired.
+  Better Auth has them, and they are the next things to add. Each one
+  starts by adding its endpoints to the closed list, or by putting
   them behind a route of the app.
 - A user cannot remove or replace an authenticator yet. Better Auth's
   own endpoint for it is closed, because the password alone would be

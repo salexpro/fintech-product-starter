@@ -32,6 +32,7 @@ user, one session and one scope. The browser never holds it.
   | ---------------------------------------------------------- | ------ | ---- |
   | `withdrawal:create`                                        | 300 s  | Once |
   | `ops:transfer:resolve`, `ops:order:resolve`                | 300 s  | Once |
+  | `passkey:add`                                              | 300 s  | Once |
   | `destination:add`, `api_key:create`, `api_key:rotate`      | 300 s  | Many |
   | `security:change`                                          | 600 s  | Many |
   | `ops:hold:release`, `ops:role:assign`, `ops:outbox:switch` | 600 s  | Many |
@@ -54,7 +55,8 @@ user, one session and one scope. The browser never holds it.
 - **A credential that cannot show a prompt gets a 400.** An API key can
   never answer a challenge, so it is told that plainly.
 - **One proof, one grant.** The grant stores what the proof was, such
-  as the time step of a TOTP code, under a unique index. A code that was
+  as the time step of a TOTP code or the id of a passkey challenge,
+  under a unique index. A code that was
   seen cannot be turned into a second grant.
 - **A grant cannot be edited.** A trigger allows one change to a row:
   `consumed_at` set, once.

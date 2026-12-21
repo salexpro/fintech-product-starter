@@ -34,16 +34,20 @@ From `src/domain/step-up/policy.ts`:
 | `ops:order:resolve`    | 300 seconds   | One write, then it is spent |
 | `ops:outbox:requeue`   | 600 seconds   | Every write in the window   |
 | `webhook:manage`       | 300 seconds   | Every write in the window   |
+| `passkey:add`          | 300 seconds   | One write, then it is spent |
 
 Resolving a parked transfer and ending an order at the broker move or
 return money outside a flow, so each one has its own verification, as
-a withdrawal does.
+a withdrawal does. A passkey is a new way in, so each one has its own
+too.
 
 These routes use step-up in this version:
 
 | Route                                                  | Scope                  | What it does                                                   |
 | ------------------------------------------------------ | ---------------------- | -------------------------------------------------------------- |
 | `POST /api/v1/me/sessions/revoke-others`               | `security:change`      | Signs out the person's other places                            |
+| `POST /api/v1/me/passkeys/options`                     | `passkey:add`          | Starts adding a passkey, one code per passkey                  |
+| `POST /api/v1/me/passkeys/{passkeyId}/remove`          | `security:change`      | Removes a passkey                                              |
 | `POST /api/v1/withdrawals`                             | `withdrawal:create`    | Sends money out, one code per send                             |
 | `POST /api/v1/destinations`                            | `destination:add`      | Adds an address to send ACUSD to                               |
 | `POST /api/ops/v1/users/{userId}/roles`                | `ops:role:assign`      | Changes a member of staff's roles                              |
@@ -161,6 +165,8 @@ device does not inherit it.
 - With Better Auth the proof is an authenticator code. The app checks
   it against the stored secret itself (see
   [ADR 0008](adr/0008-auth-behind-an-adapter.md)).
+- Someone with a passkey can use it instead of a code. See
+  [below](#verifying-with-a-passkey).
 - **A code works once.** The grant records the time step of the code,
   under a unique index. Sending the same code again, for the same scope
   or another, is refused. Two protected actions inside the same 30
@@ -175,6 +181,27 @@ device does not inherit it.
 - Evidence from a hosted provider can be minutes old when it arrives. A
   grant counts from the verification, so evidence that is older than the
   window of the scope gives nothing.
+
+### Verifying with a passkey
+
+1. `POST /api/v1/step-up/passkey/options` with the scope stores a random
+   challenge for this user, this session and this scope, good for two
+   minutes, and answers with what the browser needs.
+2. The browser asks the person for a fingerprint, a face or a PIN, and
+   the device signs the challenge.
+3. The verify route takes the answer with `method: 'passkey'`. It
+   deletes the challenge first, on a connection of its own, and then
+   checks the answer. So a challenge is good for one try: a refusal
+   rolls the request back and does not bring the challenge back, and of
+   two requests that race for it one gets through.
+4. The answer has to come from this site's origin and be signed for its
+   host by a passkey of this user, with the device's word that it
+   checked the person, and with a use counter that did not go back.
+5. The grant counts from the moment the challenge was made. The answer
+   does not say when the person gave it.
+
+Closing the browser's prompt leaves the dialog open on the code. The
+decisions are in [ADR 0016](adr/0016-passkeys.md).
 
 ### The kill switch
 
@@ -192,6 +219,8 @@ verify.
   with `useStepUpForm` then sends without asking for a code first, since
   the person may have no way to give one.
 - An API key is still refused.
+- No passkey can be added. One added without a check would still work
+  after the switch is back on.
 
 To find out what went through while it was off:
 
@@ -215,7 +244,7 @@ Four pieces in `src/lib/auth`, and three components in the UI kit.
 | `with-step-up.ts`     | `withStepUp` and `ensureStepUp`                                          |
 | `use-step-up-form.ts` | A form whose submit is behind step-up                                    |
 | `StepUpButton`        | A button that shows a code will be asked for                             |
-| `StepUpDialog`        | The dialog with the code field                                           |
+| `StepUpDialog`        | The dialog with the code field, and a passkey above it                   |
 | `OTPInput`            | The code field                                                           |
 
 ### A button

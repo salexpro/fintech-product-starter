@@ -92,6 +92,25 @@ async function pick(page: Page, firstName: string) {
   await expect(page.getByRole('button', { name: 'Sign out' })).toBeVisible()
 }
 
+/**
+ * Sets up an authenticator app on the Security page, as a visitor who
+ * started as a new customer. Their own app reads the key: here, the test
+ * works out the codes from it as an app would, and returns how.
+ */
+async function setUpAuthenticator(page: Page) {
+  await page.goto('/app/settings/security')
+  await page
+    .getByRole('button', { name: 'Set up an authenticator app' })
+    .click()
+  const key = await page.getByLabel('Setup key', { exact: true }).textContent()
+  const secret = base32.decode((key ?? '').replace(/\s/g, '').toUpperCase())
+  await page
+    .getByRole('textbox', { name: 'Authenticator code' })
+    .fill(await totpCode(secret, totpStep(new Date())))
+  await expect(page.getByText('On', { exact: true })).toBeVisible()
+  return secret
+}
+
 test.describe('the demo', () => {
   test('shows the banner, and takes a visitor in as the person they pick', async ({
     browser,
@@ -198,20 +217,69 @@ test.describe('the demo', () => {
       page.getByRole('heading', { level: 1, name: 'Verify your identity' })
     ).toBeVisible()
 
-    await page.goto('/app/settings/security')
-    await page
-      .getByRole('button', { name: 'Set up an authenticator app' })
-      .click()
-    // The visitor's own app reads the key: here, the test works out the
-    // code from it as an app would
-    const key = await page
-      .getByLabel('Setup key', { exact: true })
-      .textContent()
-    const secret = base32.decode((key ?? '').replace(/\s/g, '').toUpperCase())
-    const code = await totpCode(secret, totpStep(new Date()))
-    await page.getByRole('textbox', { name: 'Authenticator code' }).fill(code)
+    await setUpAuthenticator(page)
+  })
 
-    await expect(page.getByText('On', { exact: true })).toBeVisible()
+  test('a persona cannot add a passkey', async ({ browser }) => {
+    const page = await (await visitor(browser)).newPage()
+    await continueAs(page, 'Jordan')
+    await page.goto('/app/settings/security')
+    await expect(page.getByText(/none of them has a passkey/)).toBeVisible()
+    await expect(
+      page.getByRole('button', { name: 'Add a passkey' })
+    ).toHaveCount(0)
+
+    // Nor past the screen
+    const response = await page.request.post('/api/v1/me/passkeys/options', {
+      headers: { 'Idempotency-Key': randomUUID() },
+    })
+    expect(response.status()).toBe(403)
+    const problem = (await response.json()) as { code: string }
+    expect(problem.code).toBe('DEMO_PERSON_FIXED')
+    // And there is no sign-in with one
+    const signIn = await page.request.get(
+      '/api/auth/passkey/generate-authenticate-options'
+    )
+    expect(signIn.status()).toBe(404)
+  })
+
+  test('a new customer can add a passkey, and verify with it', async ({
+    browser,
+  }) => {
+    const context = await visitor(browser)
+    await context.credentials.install()
+    const page = await context.newPage()
+    await page.goto('/demo')
+    await page
+      .getByRole('button', { name: 'Start as a new customer', exact: true })
+      .click()
+    await expect(page).toHaveURL(/\/app\/onboarding$/)
+    const secret = await setUpAuthenticator(page)
+    await expect(
+      page.getByText(/The demo forgets this passkey tonight/)
+    ).toBeVisible()
+
+    const dialog = page.getByRole('dialog', { name: 'Verify it is you' })
+    await page.getByRole('button', { name: 'Add a passkey' }).click()
+    await dialog
+      .getByRole('textbox', { name: 'Authenticator code' })
+      .fill(await totpCode(secret, totpStep(new Date())))
+    await expect(
+      page.getByRole('main').getByText(/^Your passkey was added\. Use it/)
+    ).toBeVisible()
+
+    // Its name is a choice from a list
+    await page.getByRole('button', { name: 'Rename Passkey' }).click()
+    await page.getByRole('combobox', { name: 'Name' }).click()
+    await page.getByRole('option', { name: 'My laptop' }).click()
+    await page.getByRole('button', { name: 'Save' }).click()
+    await expect(page.getByRole('listitem')).toContainText('My laptop')
+
+    await page.getByRole('button', { name: 'Sign out other sessions' }).click()
+    await dialog.getByRole('button', { name: 'Use a passkey' }).click()
+    await expect(
+      page.getByText('There were no other sessions. This one stays signed in.')
+    ).toBeVisible()
   })
 
   test('has no password form: the sign-in page points to /demo, and its endpoint is not there', async ({

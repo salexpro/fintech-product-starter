@@ -47,6 +47,26 @@ known and not closed. To report a problem, see
   unless `AUTH_SIGN_UP_ENABLED` turns it on.
   [Better Auth](auth/better-auth.md),
   [`auth.ts`](../src/server/auth/better-auth/auth.ts)
+- **A passkey is misused.** A passkey signs a person in with no password
+  and no code, so the device has to say that it checked a fingerprint, a
+  face or a PIN. One without that is refused, at sign-in, at step-up and
+  when it is added. It works for the exact host of the site and no
+  other, which is what stops a look-alike page. A challenge is random,
+  for one session and one purpose, and is used up by the first try. The
+  sign-in page says nothing about who has a passkey, and every refused
+  one gets the same answer.
+  [ADR 0016](adr/0016-passkeys.md),
+  [`passkeys.ts`](../src/server/auth/better-auth/passkeys.ts)
+- **A stolen session adds a passkey, and so stays.** Adding one takes a
+  fresh code of its own, and an authenticator app the person confirmed
+  before. Nothing is added while the step-up kill switch is on. Removing
+  one takes a code too, and all of it is audited. Sessions a removed
+  passkey opened stay open until the person signs them out, which the
+  page says.
+- **A made-up passkey makes the server call an address.** The library
+  that checks a new passkey follows the revocation address in a
+  certificate for some formats. The app asks for no certificate, and
+  refuses one that brings it before the library sees it.
 - **A session outlives its owner's intent.** The cookie is HttpOnly and
   SameSite=Lax, and Secure with a `__Secure-` name when the site is
   served over HTTPS. Every request reads the session row, with no copy
@@ -55,7 +75,7 @@ known and not closed. To report a problem, see
 - **A stolen session does something sensitive.** A withdrawal, a new
   address, signing out other sessions, a role change and the riskier
   ops actions need a step-up grant: a row for one user, one session and
-  one scope, made only by a fresh code. A code works once, and a user
+  one scope, made only by a fresh code or a passkey. A code works once, and a user
   has ten tries in ten minutes. A new address also waits out a cool-off,
   24 hours by default, before money can go to it.
   [Step-up](step-up.md),
@@ -64,8 +84,8 @@ known and not closed. To report a problem, see
 - **A stolen session uses the identity provider's own endpoints.**
   Better Auth registers endpoints that would show the authenticator
   secret, turn the second factor off or end other sessions with no
-  step-up. The app serves a closed list of five and answers 404 to the
-  rest, and a test asks the installed version for every endpoint it
+  step-up, and add or delete a passkey. The app serves a closed list of
+  seven and answers 404 to the rest, and a test asks the installed version for every endpoint it
   has. Its code check is refused to a signed-in user with an
   authenticator, so a signed-in session cannot use it to guess codes
   outside the step-up limit. At sign-in, Better Auth's own limits
@@ -99,7 +119,8 @@ known and not closed. To report a problem, see
 - **A demo person's public password is typed into the form.** In demo
   mode nobody signs in with a password: the password form's endpoint,
   and the start of enrolment, are not served over HTTP, and the sign-in
-  page points to `/demo`. So nobody reaches a demo person's second
+  page points to `/demo`. Sign-in with a passkey is not served either.
+  So nobody reaches a demo person's second
   factor with their password. Better Auth's lockout of a second factor
   after wrong codes is off in demo mode, for everyone, since the
   library cannot exempt one user: the personas' secrets are public, so
@@ -544,8 +565,8 @@ Stated plainly, as they are today:
   address only, so guesses spread over many addresses are not stopped by
   locking the account.
 - **No account recovery.** There is no password reset, no email check,
-  no backup codes and no passkeys, and a person cannot replace a lost
-  authenticator.
+  and no backup codes, and a person cannot replace a lost authenticator.
+  Someone who loses it and has a passkey still gets in with that.
 - **One person decides.** Resolving a parked transfer or ending an order
   at the broker takes one admin and a code. An admin can give any role,
   to themselves too.
