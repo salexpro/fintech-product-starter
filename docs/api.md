@@ -389,11 +389,12 @@ the document in the working tree, so run `pnpm api:generate` first.
 | A route, an optional parameter or a response property is added | Passes                 |
 | A value is added to an enum in a response, such as a new code  | Passes, with a warning |
 | A route or a response property is removed, or a type changes   | Fails                  |
+| A parameter or a request property is removed                   | Fails                  |
 | A parameter or a request property is added, and it is required | Fails                  |
 
 The first two rows ask something of a client: ignore a property you do
-not know, and have a default for a value you do not know. oasdiff is
-stricter by itself, and
+not know, and have a default for a value you do not know. oasdiff
+draws some of these lines elsewhere, and
 [`breaking.mjs`](../scripts/api/breaking.mjs) lists where this repo
 differs.
 
@@ -409,9 +410,12 @@ your reason after the colon:
 ```
 
 - The reviewer sees the line and the reason next to the change.
-- A line allows one change, named by its fingerprint, and only in the
-  pull request that adds it. Once merged it is a record. The same change
-  made again later needs a new line with a reason of its own.
+- A line counts only in the pull request that adds it. Once merged it is
+  a record. The same change made again later needs a new line with a
+  reason of its own.
+- The fingerprint names the route and the kind of change, not every
+  detail of it. A later push to the same pull request can make the change
+  worse under the same line, so read the route again before you merge.
 - A new line that matches no change fails the check too, so the file
   does not say something that never happened.
 
@@ -426,7 +430,7 @@ your reason after the colon:
   the same type as before.
 
 It can also be wrong the other way. When a schema that is used inside a
-`oneOf` of a request changes, oasdiff may say the variants were removed.
+`oneOf` or `anyOf` of a request changes, oasdiff may say the variants were removed.
 If the old request is still accepted, declare it with that as the
 reason.
 

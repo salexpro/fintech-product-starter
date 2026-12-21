@@ -106,8 +106,9 @@ jobs:
 
   api-breaking:
     name: API breaking changes
-    # A push to main has no base to compare with, and its pull request was
-    # checked
+    # A push to main has no base to compare with. Require this job in the
+    # repository's settings, so that a change reaches main through a pull
+    # request that passed it
     if: github.event_name == 'pull_request'
     runs-on: ubuntu-latest
     timeout-minutes: 5

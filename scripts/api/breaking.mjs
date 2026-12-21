@@ -14,10 +14,9 @@
 //
 // oasdiff calls a change an error when it breaks a client for certain,
 // and a warning when the document alone cannot tell. Errors fail the
-// check. Warnings are printed for the reviewer. LEVELS below changes three
-// of its levels, because this API may add to a response: a client ignores a
-// property it does not know, and has a default for a value it does not
-// know (docs/api.md, "Changing a route").
+// check. Warnings are printed for the reviewer. LEVELS below changes some
+// of its levels: this API may add to a response, and may not take from one
+// or stop reading what a client sends (docs/api.md, "Changing a route").
 //
 // Not seen: the x- fields (x-permission, x-step-up, x-idempotent,
 // x-rate-limit). oasdiff reads past them. An operation that starts to ask
@@ -53,11 +52,19 @@ const ERROR = 3
  * takes a new property for an error. A new value of an enum is a warning:
  * the reviewer should see it, and every new problem code is one, in every
  * response that lists the codes.
+ *
+ * The rest are stricter. A client may read an optional property, and one
+ * that still sends a removed filter or field would get an answer to
+ * another question than it asked.
  */
 const LEVELS = `
 response-optional-property-added info
 response-required-property-added info
 response-property-enum-value-added warn
+response-optional-property-removed err
+request-parameter-removed err
+request-parameter-pattern-changed err
+request-property-removed err
 `.trimStart()
 
 /** Stands for the reason in the line this prints. It is not one itself. */
