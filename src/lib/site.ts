@@ -17,24 +17,18 @@ export const siteConfig = {
   author: {
     name: 'Alex',
     /** Follows "Built by Alex," under the landing page's first buttons. */
-    byline: 'a product engineer in Lisbon.',
+    byline: 'a full-stack product engineer in Lisbon.',
     about: [
-      'I am a product engineer in Lisbon. I have shipped products for 15 years, lately in fintech.',
-      'This starter is how I begin a fintech product. I can build yours on it, bring these patterns into a product you already run, lead a small team, or review your architecture and code.',
+      'I build money products end to end: onboarding, payments, compliance and the tools staff use. 15 years of shipping products, based in Lisbon.',
+      'This starter shows how I work. I can build your product on it, or put the same safeguards into one you already run.',
     ],
-    /** Work of theirs that anyone can look up, with the page that shows it. */
-    proof: {
-      text: "In 2022 I built the front end of Ukraine's official crypto donation site in six days. The fund behind it has spent $64M on aid.",
-      link: 'See the site',
-      url: 'https://aid-for-ukraine.io',
-    },
     helps: [
       'Launching an MVP you can keep building on',
       'Bringing a slow or fragile platform back under control',
-      'Owning onboarding, payments and security, with the compliance flows: identity and business checks, screening and the Travel Rule',
+      'Owning onboarding, payments and security, compliance checks included',
     ],
     stack:
-      'Mostly TypeScript: React, Vue and Nuxt, React Native, Node.js, PostgreSQL, AWS.',
+      'Mostly TypeScript: Node.js, PostgreSQL and AWS, with Next.js, React, Vue and React Native.',
     callUrl: 'https://calendly.com/salexpro',
     email: 'dev@salex.pro',
     linkedinUrl: 'https://www.linkedin.com/in/salexpro/',

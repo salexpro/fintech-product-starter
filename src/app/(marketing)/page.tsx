@@ -36,8 +36,8 @@ export default function HomePage() {
           </Typography>
           <Typography variant="body-lg" tone="muted" className="max-w-xl">
             A working money app to build on: sign-up and identity checks,
-            deposits, withdrawals, trading, and a console for your team. Built
-            with Next.js and Postgres.
+            deposits, withdrawals, trading, and a console for your team. The
+            bank and the other vendors are simulated until you connect yours.
           </Typography>
           {demo ? (
             <>
@@ -49,10 +49,7 @@ export default function HomePage() {
                   </Link>
                 </Button>
                 <Button asChild size="lg" variant="outline">
-                  <a href={siteConfig.repoUrl} target="_blank" rel="noreferrer">
-                    View on GitHub
-                    <ArrowUpRight aria-hidden />
-                  </a>
+                  <a href="#handles">See what it handles</a>
                 </Button>
               </div>
               <Typography variant="body-sm" tone="muted" className="max-w-xl">
@@ -95,7 +92,7 @@ export default function HomePage() {
       {/* In demo mode only. A clone that runs a demo names its own author */}
       {demo && <AuthorCard />}
 
-      <ForEngineers />
+      <ForEngineers offer={demo} />
     </>
   )
 }

@@ -29,6 +29,13 @@ describe('the landing page', () => {
     expect(screen.queryByText(/^Version \d/)).toBeNull()
   })
 
+  it('says on the first screen that the bank and the vendors are simulated', () => {
+    render(<HomePage />)
+    expect(
+      within(hero()).getByText(/vendors are simulated until you connect yours/)
+    ).toBeVisible()
+  })
+
   it('shows the product at work in a film, in demo mode and out of it', () => {
     for (const on of [false, true]) {
       demo.on = on
@@ -38,17 +45,17 @@ describe('the landing page', () => {
     }
   })
 
-  it('leads on the public demo with a way into the demo, then the repository and its author', () => {
+  it('leads on the public demo with a way into the demo, then what it handles and its author', () => {
     demo.on = true
     render(<HomePage />)
     const links = within(hero()).getAllByRole('link')
     expect(links.map((link) => link.textContent)).toEqual([
       'Try the demo',
-      'View on GitHub',
+      'See what it handles',
       `Built by ${author.name}`,
     ])
     expect(links[0]).toHaveAttribute('href', '/demo')
-    expect(links[1]).toHaveAttribute('href', siteConfig.repoUrl)
+    expect(links[1]).toHaveAttribute('href', '#handles')
     // The last leads to the card further down this page
     expect(links[2]).toHaveAttribute('href', '#author')
     expect(document.getElementById('author')).not.toBeNull()
@@ -74,7 +81,7 @@ describe('the landing page', () => {
         .getAllByRole('heading', { level: 2 })
         .map((heading) => heading.textContent)
     ).toEqual(['What it handles', `Built by ${author.name}`, 'For engineers'])
-    // What works and what does not are inside the part for engineers
+    // The rules and the gaps are inside the part for engineers
     const engineers = screen
       .getByRole('heading', { level: 2, name: 'For engineers' })
       .closest('section')!
@@ -82,11 +89,7 @@ describe('the landing page', () => {
       within(engineers)
         .getAllByRole('heading', { level: 3 })
         .map((heading) => heading.textContent)
-    ).toEqual([
-      'Held by the database, not only by the code',
-      'What works today',
-      'Not built yet',
-    ])
+    ).toEqual(['Held by the database, not only by the code', 'Not built yet'])
   })
 
   it('names on the public demo who built it, what they have done and how to reach them', () => {
@@ -100,13 +103,6 @@ describe('the landing page', () => {
     for (const paragraph of author.about) {
       expect(card.getByText(paragraph)).toBeVisible()
     }
-    expect(
-      card.getByRole('link', { name: author.proof.link }).parentElement
-    ).toHaveTextContent(author.proof.text)
-    expect(card.getByRole('link', { name: author.proof.link })).toHaveAttribute(
-      'href',
-      author.proof.url
-    )
     for (const line of author.helps) {
       expect(card.getByText(line)).toBeVisible()
     }
@@ -116,7 +112,7 @@ describe('the landing page', () => {
       author.callUrl
     )
     expect(
-      card.getByRole('link', { name: 'Message on LinkedIn' })
+      card.getByRole('link', { name: 'See my work on LinkedIn' })
     ).toHaveAttribute('href', author.linkedinUrl)
     expect(card.getByRole('link', { name: author.email })).toHaveAttribute(
       'href',

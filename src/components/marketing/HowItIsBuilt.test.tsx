@@ -82,11 +82,10 @@ describe('what it handles and the part for engineers, on the landing page', () =
   it('keeps the plain part to what a customer or the money can go through', () => {
     expect(HARD_PROBLEMS.map(({ problem }) => problem)).toEqual([
       'A customer clicks twice, or a request is sent again',
-      'A bug would take a balance below zero',
-      'A withdrawal looks wrong',
-      'Someone else gets into a signed-in account',
       'The bank is down, or answers late',
       "Your books and the bank's do not agree",
+      'A withdrawal looks wrong',
+      'Someone else gets into a signed-in account',
       'One employee could move money alone',
     ])
   })
@@ -109,11 +108,14 @@ describe('what it handles and the part for engineers, on the landing page', () =
     ).toBeNull()
   })
 
-  it('shows each rule beside its lines and a link to their file', () => {
+  it('names each rule with a link to its file, and shows the lines of one', () => {
     render(<ForEngineers />)
-    for (const { rule, file, code } of DATABASE_RULES) {
+    expect(DATABASE_RULES.filter(({ shown }) => shown)).toHaveLength(1)
+    for (const { rule, file, code, shown } of DATABASE_RULES) {
       const row = screen.getByText(rule).closest('li')!
-      expect(row.querySelector('code')?.textContent).toBe(code)
+      expect(row.querySelector('code')?.textContent).toBe(
+        shown ? code : undefined
+      )
       expect(
         within(row).getByRole('link', { name: file.split('/').at(-1) })
       ).toHaveAttribute('href', inRepo(file))

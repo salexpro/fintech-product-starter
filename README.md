@@ -10,9 +10,9 @@ The same story as a
 [30 second film](https://fintech-starter.salex.pro/film/held-withdrawal.mp4),
 or take the steps yourself in the demo.
 
-Built by [Alex](https://salex.pro), a product engineer who begins
-fintech products from it. The demo's landing page says
-[what he can do for yours](https://fintech-starter.salex.pro/#author).
+Built by [Alex](https://salex.pro), a full-stack product engineer. The
+demo's landing page says
+[how to work together](https://fintech-starter.salex.pro/#author).
 
 ## Try the demo
 

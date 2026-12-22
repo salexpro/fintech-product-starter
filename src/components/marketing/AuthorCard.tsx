@@ -12,7 +12,7 @@ const textLink =
 /**
  * On the landing page of the public demo, after the part in plain
  * words and before the part for engineers: who built the starter, what
- * they have done, what they do for a product, and how to reach them.
+ * they do for a product, and how to see their work and reach them.
  * The words are in siteConfig, and the page shows this in demo mode
  * only. A clone that runs a demo of its own changes them to its own
  * author.
@@ -38,17 +38,6 @@ export function AuthorCard() {
           <Typography variant="body-lg" tone="muted" className="max-w-xl">
             {author.about[0]}
           </Typography>
-          <Typography variant="body-lg" className="max-w-xl">
-            {author.proof.text}{' '}
-            <a
-              href={author.proof.url}
-              target="_blank"
-              rel="noreferrer"
-              className={`${textLink} whitespace-nowrap`}
-            >
-              {author.proof.link}
-            </a>
-          </Typography>
           <Typography variant="body-lg" tone="muted" className="max-w-xl">
             {author.about[1]}
           </Typography>
@@ -61,7 +50,7 @@ export function AuthorCard() {
             </Button>
             <Button asChild size="lg" variant="outline">
               <a href={author.linkedinUrl} target="_blank" rel="noreferrer">
-                Message on LinkedIn
+                See my work on LinkedIn
                 <ArrowUpRight aria-hidden />
               </a>
             </Button>

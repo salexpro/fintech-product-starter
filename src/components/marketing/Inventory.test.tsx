@@ -1,19 +1,11 @@
-import { render, screen, within } from '@testing-library/react'
-import { existsSync, readFileSync } from 'node:fs'
+import { render, screen } from '@testing-library/react'
+import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { describe, expect, it } from 'vitest'
 
-import { permissionsFor } from '~domain/authz/permissions'
-import { ROLES } from '~domain/authz/roles'
 import { siteConfig } from '~lib/site'
 
-import {
-  inRepo,
-  NOT_BUILT,
-  NotBuiltYet,
-  WhatWorksToday,
-  WORKS_TODAY,
-} from './Inventory'
+import { NOT_BUILT, NotBuiltYet, README_PATTERNS } from './Inventory'
 
 // Tests run from the root of the repository
 const inRoot = (path: string) => join(process.cwd(), path)
@@ -27,69 +19,6 @@ function readmeSection(heading: string): string {
   const end = rest.slice(1).search(/\n(## |---\n)/)
   return end === -1 ? rest : rest.slice(0, end + 1)
 }
-
-describe('what works today, on the landing page', () => {
-  it('is an index: a row an area, and each row leads somewhere that is there', () => {
-    render(<WhatWorksToday />)
-    for (const { name, what, link } of WORKS_TODAY) {
-      const row = screen.getByText(name).closest('div')!
-      expect(within(row).getByText(what)).toBeVisible()
-      const anchor = within(row).getByRole('link', { name: link.label })
-      if (link.path) {
-        expect(existsSync(inRoot(link.path)), link.path).toBe(true)
-        expect(anchor).toHaveAttribute('href', inRepo(link.path))
-      } else {
-        expect(anchor).toHaveAttribute('href', link.href)
-      }
-      // A folder of the repository is one that is there
-      const folder = link.href?.split('/tree/main/')[1]
-      if (folder) expect(existsSync(inRoot(folder)), folder).toBe(true)
-    }
-    // Short enough to read in one look
-    expect(WORKS_TODAY.length).toBeLessThanOrEqual(4)
-  })
-
-  it('says who the console is for as the permissions have it: the three staff roles', () => {
-    const consoleRoles = ROLES.filter((role) =>
-      permissionsFor([role]).includes('ops:console:access')
-    )
-    expect(consoleRoles).toEqual(['ops_reviewer', 'ops_admin', 'auditor'])
-    const row = WORKS_TODAY.find(({ name }) => name === 'Ops console')!
-    expect(row.what).toMatch(/for three staff roles/)
-    expect(row.what).not.toMatch(/four roles/)
-  })
-
-  it('says that the bank and the other vendors are simulated', () => {
-    const row = WORKS_TODAY.find(({ name }) => name === 'Product')!
-    expect(row.what).toMatch(/vendors are simulated/)
-  })
-
-  it('leads from "The flows" to all of them, not to one', () => {
-    const row = WORKS_TODAY.find(({ name }) => name === 'Product')!
-    expect(row.link).toEqual({
-      label: 'The flows',
-      href: `${siteConfig.repoUrl}/tree/main/docs/flows`,
-    })
-  })
-
-  it('lists what other systems get: keys, a partner API that only reads, and signed webhooks', () => {
-    const integrations = WORKS_TODAY.find(
-      ({ name }) => name === 'API and integrations'
-    )!
-    expect(integrations.what).toMatch(/API keys with scopes/)
-    expect(integrations.what).toMatch(/read-only partner API/)
-    expect(integrations.what).toMatch(/signed webhooks/)
-    expect(integrations.link.path).toBe('docs/integrations.md')
-  })
-
-  it('points to sections the README has', () => {
-    render(<WhatWorksToday />)
-    expect(
-      screen.getByRole('link', { name: 'The README has every pattern' })
-    ).toHaveAttribute('href', `${siteConfig.repoUrl}#the-patterns`)
-    expect(readme).toContain('\n## The patterns\n')
-  })
-})
 
 describe('what is not built, on the landing page', () => {
   const section = readmeSection('Not built yet')
@@ -117,5 +46,23 @@ describe('what is not built, on the landing page', () => {
     expect(
       screen.getByRole('link', { name: 'The README lists every one' })
     ).toHaveAttribute('href', `${siteConfig.repoUrl}#not-built-yet`)
+  })
+
+  it('says who can build them only where the author is named', () => {
+    const { unmount } = render(<NotBuiltYet />)
+    expect(screen.queryByText(/real launch\?/)).toBeNull()
+    unmount()
+
+    render(<NotBuiltYet offer />)
+    expect(
+      screen.getByRole('link', {
+        name: `${siteConfig.author.name} can build them with you`,
+      })
+    ).toHaveAttribute('href', '#author')
+  })
+
+  it('has the section of the README that lists what works', () => {
+    expect(README_PATTERNS).toBe(`${siteConfig.repoUrl}#the-patterns`)
+    expect(readme).toContain('\n## The patterns\n')
   })
 })

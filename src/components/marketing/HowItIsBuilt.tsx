@@ -3,7 +3,7 @@ import { ArrowUpRight } from 'lucide-react'
 import { Button, Typography } from '@acme/ui'
 import { siteConfig } from '~lib/site'
 
-import { inRepo, linkClass, NotBuiltYet, WhatWorksToday } from './Inventory'
+import { inRepo, linkClass, NotBuiltYet, README_PATTERNS } from './Inventory'
 
 export { inRepo }
 
@@ -29,27 +29,9 @@ export const HARD_PROBLEMS: readonly HardProblem[] = [
     ],
   },
   {
-    problem: 'A bug would take a balance below zero',
-    answer:
-      'The database itself refuses it. Every move is recorded as money leaving one place and arriving in another, and a customer balance below zero is rejected even when the app asks for it.',
-    links: [{ label: 'How it works', path: 'docs/ledger.md' }],
-  },
-  {
-    problem: 'A withdrawal looks wrong',
-    answer:
-      'It is checked before it leaves. A flagged one waits for a person on your team with its money set aside, and the customer is told only that it is in review.',
-    links: [{ label: 'How it works', path: 'docs/flows/screening-holds.md' }],
-  },
-  {
-    problem: 'Someone else gets into a signed-in account',
-    answer:
-      "Taking money out, adding an address to send to and the riskier staff actions each ask for a fresh code from the person's authenticator app, or for a passkey.",
-    links: [{ label: 'How it works', path: 'docs/step-up.md' }],
-  },
-  {
     problem: 'The bank is down, or answers late',
     answer:
-      'Nothing is lost and nothing is guessed. The step is tried again, and if it keeps failing it waits for a person on your team, with the money still set aside.',
+      'The step is tried again, with the money still set aside. If it keeps failing it waits for a person on your team, and nothing shows as paid on a guess.',
     links: [
       { label: 'How it works', path: 'docs/adr/0006-postgres-outbox.md' },
       {
@@ -65,6 +47,18 @@ export const HARD_PROBLEMS: readonly HardProblem[] = [
     links: [{ label: 'How it works', path: 'docs/reconciliation.md' }],
   },
   {
+    problem: 'A withdrawal looks wrong',
+    answer:
+      'It is checked before it leaves. A flagged one waits for a person on your team with its money set aside, and the customer is told only that it is in review.',
+    links: [{ label: 'How it works', path: 'docs/flows/screening-holds.md' }],
+  },
+  {
+    problem: 'Someone else gets into a signed-in account',
+    answer:
+      "Taking money out, adding an address to send to and the riskier staff actions each ask for a fresh code from the person's authenticator app, or for a passkey.",
+    links: [{ label: 'How it works', path: 'docs/step-up.md' }],
+  },
+  {
     problem: 'One employee could move money alone',
     answer:
       'From an amount you set, one person asks and another approves. The money moves only then, and the record names both.',
@@ -78,9 +72,20 @@ export interface DatabaseRule {
   /** The file the lines are from. A test checks they are still in it. */
   file: string
   code: string
+  /** The one whose lines the page shows. The others link to their file. */
+  shown?: boolean
 }
 
 export const DATABASE_RULES: readonly DatabaseRule[] = [
+  {
+    rule: 'A journal that does not balance cannot commit',
+    file: 'src/server/db/migrations/0002_ledger_guards.sql',
+    shown: true,
+    code: `CREATE CONSTRAINT TRIGGER ledger_entries_balanced
+  AFTER INSERT ON ledger_entries
+  DEFERRABLE INITIALLY DEFERRED
+  FOR EACH ROW EXECUTE FUNCTION ledger_assert_journal_balanced();`,
+  },
   {
     rule: 'A customer balance cannot go below zero',
     file: 'src/server/db/schema/ledger.ts',
@@ -88,14 +93,6 @@ export const DATABASE_RULES: readonly DatabaseRule[] = [
   'ledger_balances_customer_not_negative_check',
   sql\`\${table.accountKind} <> 'customer' or \${table.amount} >= 0\`
 ),`,
-  },
-  {
-    rule: 'A journal that does not balance cannot commit',
-    file: 'src/server/db/migrations/0002_ledger_guards.sql',
-    code: `CREATE CONSTRAINT TRIGGER ledger_entries_balanced
-  AFTER INSERT ON ledger_entries
-  DEFERRABLE INITIALLY DEFERRED
-  FOR EACH ROW EXECUTE FUNCTION ledger_assert_journal_balanced();`,
   },
   {
     rule: 'A posted entry cannot be updated or deleted',
@@ -162,12 +159,17 @@ export function WhatItHandles() {
 }
 
 /**
- * Where the page turns to the reader who does read code: a heading
- * that says so, the way to the repository, three rules as the database
- * holds them, in the lines of the repository, then what works today
- * and what is not built (Inventory.tsx).
+ * Where the page turns to the reader who does read code: what it is
+ * built with, the way to the repository, three rules as the database
+ * holds them, and what is not built yet (Inventory.tsx). What works is
+ * in the README, with its code and its docs.
  */
-export function ForEngineers() {
+export function ForEngineers({
+  offer = false,
+}: {
+  /** Whether to say that the author can build what is missing. */
+  offer?: boolean
+}) {
   return (
     <section
       id="engineers"
@@ -179,8 +181,16 @@ export function ForEngineers() {
           For engineers
         </Typography>
         <Typography tone="muted">
-          This part is the detail: three rules as the database holds them, what
-          works today, and what is not built yet. MIT licensed: clone it, rename{' '}
+          Built with Next.js, React, TypeScript and Postgres.{' '}
+          <a
+            href={README_PATTERNS}
+            target="_blank"
+            rel="noreferrer"
+            className="rounded-sm text-brand-fg underline underline-offset-4 outline-none hover:no-underline focus-visible:ring-2 focus-visible:ring-ring"
+          >
+            The README has every pattern
+          </a>
+          , with its code and its docs. MIT licensed: clone it, rename{' '}
           {siteConfig.brand} and build your product on it.
         </Typography>
         <div className="flex flex-wrap gap-3">
@@ -199,8 +209,8 @@ export function ForEngineers() {
             Held by the database, not only by the code
           </Typography>
           <Typography tone="muted">
-            Three rules as they stand in the repository. Tests try to break each
-            one against a real Postgres. The ledger guide also lists{' '}
+            Three rules, and the lines of the first. Tests try to break each one
+            against a real Postgres. The ledger guide also lists{' '}
             <a
               href={`${inRepo('docs/ledger.md')}#what-the-database-does-not-check`}
               target="_blank"
@@ -230,18 +240,18 @@ export function ForEngineers() {
                   <ArrowUpRight aria-hidden />
                 </a>
               </div>
-              {/* Long lines wrap, and a long name breaks, so a narrow phone never scrolls sideways */}
-              <pre className="rounded-control border border-border bg-surface p-4 font-mono text-caption leading-relaxed [overflow-wrap:anywhere] whitespace-pre-wrap text-fg-muted">
-                <code>{item.code}</code>
-              </pre>
+              {item.shown && (
+                /* Long lines wrap, and a long name breaks, so a narrow phone never scrolls sideways */
+                <pre className="rounded-control border border-border bg-surface p-4 font-mono text-caption leading-relaxed [overflow-wrap:anywhere] whitespace-pre-wrap text-fg-muted">
+                  <code>{item.code}</code>
+                </pre>
+              )}
             </li>
           ))}
         </ul>
       </div>
 
-      <WhatWorksToday />
-
-      <NotBuiltYet />
+      <NotBuiltYet offer={offer} />
     </section>
   )
 }
