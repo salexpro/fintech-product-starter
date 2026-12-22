@@ -25,13 +25,6 @@
 }
 
 @layer base {
-  /* A link to a part of the same page glides there, unless the visitor asked for less motion */
-  @media (prefers-reduced-motion: no-preference) {
-    html {
-      scroll-behavior: smooth;
-    }
-  }
-
   body:has(> [data-demo-banner]) {
     display: flex;
     flex-direction: column;

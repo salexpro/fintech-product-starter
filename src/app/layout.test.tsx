@@ -54,18 +54,6 @@ describe('the root layout', () => {
     )
   })
 
-  it('glides to a part of the same page, and opens a new page at its top at once', () => {
-    // Next.js turns the gliding off for a change of page only with this attribute
-    expect(renderToStaticMarkup(<RootLayout>x</RootLayout>)).toMatch(
-      /^<html[^>]* data-scroll-behavior="smooth"/
-    )
-    expect(
-      readFileSync(join(process.cwd(), 'src/styles/globals.css'), 'utf8')
-    ).toMatch(
-      /prefers-reduced-motion: no-preference\) \{\s+html \{\s+scroll-behavior: smooth;/
-    )
-  })
-
   it('leaves the landing page without the banner, in demo mode too', () => {
     demo.on = true
     expect(body()).toMatch(new RegExp(`^<body[^>]*>${SKIP_LINK}${PAGE}</body>`))

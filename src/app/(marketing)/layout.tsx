@@ -1,6 +1,7 @@
 import type { ReactNode } from 'react'
 import { Analytics } from '@vercel/analytics/next'
 
+import { GlideLinks } from '~components/marketing/GlideLinks'
 import { SiteFooter } from '~components/marketing/SiteFooter'
 import { SiteHeader } from '~components/marketing/SiteHeader'
 import { serverEnv } from '~server/env'
@@ -16,6 +17,7 @@ export default function MarketingLayout({ children }: { children: ReactNode }) {
       <SiteHeader />
       <main id="main">{children}</main>
       <SiteFooter />
+      <GlideLinks />
       {serverEnv().ANALYTICS_ENABLED && <Analytics />}
     </>
   )

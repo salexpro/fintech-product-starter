@@ -48,7 +48,7 @@ export default function HomePage() {
                     <ArrowRight aria-hidden />
                   </Link>
                 </Button>
-                {/* On a wide screen the section already shows below */}
+                {/* On a wide screen the section starts right below, and the bar links to it */}
                 <Button
                   asChild
                   size="lg"
@@ -77,7 +77,7 @@ export default function HomePage() {
                     <ArrowUpRight aria-hidden />
                   </a>
                 </Button>
-                {/* On a wide screen the section already shows below */}
+                {/* On a wide screen the section starts right below, and the bar links to it */}
                 <Button
                   asChild
                   size="lg"
