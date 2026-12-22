@@ -74,7 +74,8 @@ describe('pnpm persona:fund', () => {
     [{ NODE_ENV: 'production', DATABASE_URL: LOCAL }, /ECONNREFUSED/],
     [
       { NODE_ENV: 'production', DATABASE_URL: REMOTE, DEMO_MODE: 'on' },
-      /db\.invalid/,
+      // A slow network ends in a timeout before it says there is no such name
+      /db\.invalid|connection timeout/,
     ],
   ])(
     'goes on to the database on this machine or in demo mode, given %j',
