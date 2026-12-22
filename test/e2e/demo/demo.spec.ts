@@ -470,7 +470,10 @@ test.describe('the demo', () => {
     await expect(theirs.getByText(otherTourMessage('Riley'))).toBeVisible()
     await theirs.goto('/ops/holds')
     await theirs.getByRole('link', { name: '$640.66', exact: true }).click()
-    await expect(theirs.getByRole('button', { name: 'Release' })).toBeEnabled()
+    // Two people decide on that one
+    await expect(
+      theirs.getByRole('button', { name: 'Ask to release' })
+    ).toBeEnabled()
 
     // The browser that made it releases it
     await mine.reload()
@@ -531,6 +534,72 @@ test.describe('the demo', () => {
     await expect(page.getByText('Mara Lind').first()).toBeVisible()
     await expect(page.getByRole('button', { name: 'Approve' })).toBeEnabled()
     await expect(page.getByRole('button', { name: 'Ask again' })).toBeDisabled()
+  })
+
+  /** Enters the code the demo offers, and approves the open request. */
+  const enterCode = async (page: Page) => {
+    const dialog = page.getByRole('dialog', { name: 'Verify it is you' })
+    await dialog.getByRole('button', { name: 'Use this code' }).click()
+    await dialog.getByRole('button', { name: 'Verify', exact: true }).click()
+  }
+  const approveRequest = async (page: Page) => {
+    await page.getByRole('button', { name: 'Approve' }).click()
+    await page
+      .getByRole('dialog', { name: 'Approve this request?' })
+      .getByRole('button', { name: 'Approve' })
+      .click()
+    await enterCode(page)
+    await expect(statusOf(page)).toHaveText('Approved', BACKGROUND)
+  }
+
+  test('has a request that waits: Morgan asked, and Riley approves it', async ({
+    browser,
+  }) => {
+    const page = await (await visitor(browser)).newPage()
+    await continueAs(page, 'Riley')
+    await page.goto('/ops/approvals')
+    await page
+      .getByRole('link', { name: 'Mark failed: a parked withdrawal' })
+      .click()
+    await expect(page.getByText('Morgan Diaz').first()).toBeVisible()
+    await expect(page.getByText('120.17 ACUSD')).toBeVisible()
+    await approveRequest(page)
+    await page.getByRole('link', { name: 'Open the transfer' }).click()
+    await expect(statusOf(page)).toHaveText('Failed')
+  })
+
+  test('takes two people from 100.00 on, and the visitor plays both', async ({
+    browser,
+  }) => {
+    const page = await (await visitor(browser)).newPage()
+    // The extra of the tour: Jordan sends, Riley asks, Morgan approves
+    await continueAs(page, 'Jordan')
+    await page.goto('/app/withdraw')
+    await page.getByRole('radio', { name: /^To an address/ }).check()
+    await page.getByRole('textbox', { name: 'Amount' }).fill('100.00')
+    await page.getByRole('combobox', { name: 'To', exact: true }).click()
+    await page.getByRole('option', { name: /^Watched wallet/ }).click()
+    await page.getByRole('button', { name: 'Withdraw', exact: true }).click()
+    await enterCode(page)
+    await expect(page).toHaveURL(/\/app\/transfers\/[\w-]+$/)
+    await expect(statusOf(page)).toHaveText('In review', BACKGROUND)
+
+    await switchTo(page, 'Riley')
+    await page.goto('/ops/holds')
+    await page.getByRole('link', { name: '100.00 ACUSD' }).click()
+    await page.getByRole('button', { name: 'Ask to release' }).click()
+    await enterCode(page)
+    await expect(
+      page.getByText(/^Asked\. Nothing has changed/).first()
+    ).toBeVisible()
+    await expect(statusOf(page)).toHaveText('Open')
+
+    await switchTo(page, 'Morgan')
+    await page.goto('/ops/approvals')
+    await page.getByRole('link', { name: 'Release a hold' }).click()
+    await approveRequest(page)
+    await page.getByRole('link', { name: 'Open the hold' }).click()
+    await expect(statusOf(page)).toHaveText('Released')
   })
 
   test("shows the world's webhook endpoint, a retry, and what the sink received with its signature checked", async ({

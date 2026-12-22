@@ -339,14 +339,16 @@ known and not closed. To report a problem, see
   admin with a fresh code, with a reason from a list and an audit row.
   Accepting one posts nothing and leaves the amount in every later day,
   and a match of unequal amounts is refused by the database.
-  One person can still do two steps that belong to two. An admin can
+  One person can still do two steps that belong to two, below the
+  amount of `SECOND_APPROVAL_FROM` and whenever it is not set. An admin can
   mark a parked payout failed, which gives the customer the money back,
   although the bank did pay it. The bank's line then has a transfer that
   has ended, and the same admin can accept it as explained. The amount
   stays in every later proof as accepted, and both steps are in the audit
   log under one name, but the break leaves the open ones and nobody is
-  asked to look. Read the accepted amounts of a day, not only its open
-  breaks, until a second person approves either step.
+  asked to look. From the amount on, someone else has to approve the
+  first step, so no one admin can do both. Below it, read the accepted
+  amounts of a day, not only its open breaks.
   [How a break ends](reconciliation.md#how-a-break-ends)
 - **A role reads more than it needs.** Permissions are plain data with a
   test of the whole matrix. A detail page sends postings only to a role
@@ -526,6 +528,12 @@ known and not closed. To report a problem, see
   on its way, and each asks for a fresh code. An auditor
   holds no write at all. Tests check each of these rules.
   [Who can do what](ops.md#who-can-do-what)
+- **One member of staff releases a large amount alone.** With
+  `SECOND_APPROVAL_FROM` set, a release, an approved Travel Rule record
+  and the end of a parked transfer need a second person from that amount
+  on, and so does giving a role that can act. The database refuses an
+  approval by the person who asked. Off by default.
+  [A second person's approval](flows/second-approval.md)
 - **Someone changes their own access.** A role change needs
   `ops:roles:assign`, which only admins hold, and a fresh code. An admin
   cannot remove their own admin role, and every change is audited.
@@ -625,9 +633,12 @@ Stated plainly, as they are today:
 - **One person holds a business's money.** The applicant's sign-in and
   second factor are all it takes, and nobody else in the business can
   see or stop a withdrawal.
-- **One person decides.** Resolving a parked transfer or ending an order
-  at the broker takes one admin and a code. An admin can give any role,
-  to themselves too.
+- **One person decides, unless the setting is on.** Without
+  `SECOND_APPROVAL_FROM` a release, a resolve and a new admin take one
+  person and a code. Ending an order at the broker always does.
+- **Two people can be one.** A payment split into parts under the amount
+  is never asked about, and one person with two staff accounts counts as
+  two. [What it leaves out](flows/second-approval.md#what-it-leaves-out)
 - **No reconciliation with outside records.** `health()` checks the
   ledger against itself, not against the records of the bank, the
   custodian or the broker.

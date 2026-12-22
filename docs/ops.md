@@ -32,6 +32,8 @@ to change the other.
 | `ops:orders:resolve`      | No       | No       | Yes   | No      | Ending an order at the broker releases money it locked             |
 | `ops:recon:read`          | No       | Yes      | Yes   | Yes     | A difference with the bank explains a parked or missing movement   |
 | `ops:recon:resolve`       | No       | No       | Yes   | No      | Ending a break ends the work on a difference with the bank         |
+| `ops:approvals:read`      | No       | Yes      | Yes   | Yes     | Requests for a second person are a queue for all who approve       |
+| `ops:approvals:decide`    | No       | Yes      | Yes   | No      | One admin and one reviewer are enough for two people               |
 | `ops:outbox:read`         | No       | Yes      | Yes   | Yes     | A stuck record is often explained by a failed event                |
 | `ops:outbox:manage`       | No       | No       | Yes   | No      | A requeue or a switch changes what background work does for all    |
 | `ops:ledger:read`         | No       | Yes      | Yes   | Yes     | The journals are the final word on what money moved                |
@@ -49,7 +51,9 @@ Three rules hold the matrix together, and tests check each one:
   reconciliation break, and the switches of background work, are for
   admins only. A reviewer's release of a hold, or approval of a Travel
   Rule record, sends a withdrawal on within its flow, and asks for a
-  fresh code.
+  fresh code. From a set amount on each of these but the last three
+  takes two people, and a reviewer may be the second one
+  ([flows/second-approval.md](flows/second-approval.md)).
 
 Conversions are read with `ops:orders:read`: one area, two lists.
 
@@ -60,6 +64,7 @@ The console's actions that ask for a fresh code (see
 | ------------------------- | ----- | --------- | -------------------------------------------------- |
 | `ops:hold:release`        | 600 s | Many      | Releasing a screening hold                         |
 | `ops:travel-rule:approve` | 600 s | Many      | Approving a Travel Rule record                     |
+| `ops:approval:decide`     | 300 s | One write | Approving what another person asked for            |
 | `ops:role:assign`         | 600 s | Many      | Changing a user's roles                            |
 | `ops:transfer:resolve`    | 300 s | One write | Resolving a parked transfer                        |
 | `ops:order:resolve`       | 300 s | One write | Ending an order at the broker                      |
@@ -98,6 +103,10 @@ one with a step-up scope asks for a fresh code first
 | `POST /api/ops/v1/travel-rule/{transferId}/approve`           | `approveTravelRule`        | `ops:travel-rule:decide`  | `ops:travel-rule:approve` |
 | `POST /api/ops/v1/travel-rule/{transferId}/reject`            | `rejectTravelRule`         | `ops:travel-rule:decide`  | None                      |
 | `POST /api/ops/v1/travel-rule/{transferId}/ask-again`         | `askTravelRuleAgain`       | `ops:travel-rule:decide`  | None                      |
+| `GET /api/ops/v1/approvals`                                   | `listApprovals`            | `ops:approvals:read`      | None                      |
+| `GET /api/ops/v1/approvals/{approvalId}`                      | `getApproval`              | `ops:approvals:read`      | None                      |
+| `POST /api/ops/v1/approvals/{approvalId}/approve`             | `approveApproval`          | `ops:approvals:decide`    | `ops:approval:decide`     |
+| `POST /api/ops/v1/approvals/{approvalId}/decline`             | `declineApproval`          | `ops:approvals:decide`    | None                      |
 | `GET /api/ops/v1/transfers`                                   | `listOpsTransfers`         | `ops:transfers:read`      | None                      |
 | `GET /api/ops/v1/transfers/{transferId}`                      | `getOpsTransfer`           | `ops:transfers:read`      | None                      |
 | `POST /api/ops/v1/transfers/{transferId}/resolve`             | `resolveTransfer`          | `ops:transfers:resolve`   | `ops:transfer:resolve`    |
@@ -362,6 +371,7 @@ records the person may see. Every count is read in one snapshot
 | Business reviews          | `countBusinessReviews`, as the queue lists them                                         | `ops:kyb:read`         |
 | Holds                     | `countOpenHolds`, as the holds list shows them                                          | `ops:holds:read`       |
 | Travel Rule reviews       | `countTravelRuleReviews`, as the queue lists them                                       | `ops:travel-rule:read` |
+| Approvals                 | `countPendingApprovals`, as the list shows them                                         | `ops:approvals:read`   |
 | Parked transfers          | Transfers in `parked`, as the list shows them, and `stuckTransfer` for the rest         | `ops:transfers:read`   |
 | Differences with the bank | `countOpenBreaks`, as the breaks list shows them, and whether the import needs a person | `ops:recon:read`       |
 | Dead events               | Outbox events with the status `dead`, as the outbox list shows them                     | `ops:outbox:read`      |
@@ -520,6 +530,22 @@ An approval takes a note that fits the record (`approveNotesFor`), or is
 422, and a fresh code for `ops:travel-rule:approve`. A decision locks the
 send first and then its record, the order background work takes them in.
 
+## Approvals
+
+The flow is in [flows/second-approval.md](flows/second-approval.md), with
+what needs two people and why.
+
+- `/ops/approvals` lists the requests that wait, the oldest first, or the
+  ones that ended.
+- `/ops/approvals/[approvalId]` shows who asked, for what and why, the
+  amount, a link to the record and what approving does. Approve says it
+  once more in its confirm. The person who asked sees Withdraw in place
+  of Decline.
+- On the page of a hold, a parked transfer and a Travel Rule record the
+  button says "Ask to release" when a second person is needed. While a
+  request waits, that button is closed and a line links to the request.
+  The answer to asking says that nothing has changed yet.
+
 ## Transfers
 
 `/ops/transfers` lists every deposit and withdrawal. It opens on the
@@ -608,9 +634,10 @@ gate and the request all read it through `providerMayHaveOf`. A journal the
 ledger refuses, such as the return of a deposit the customer has spent,
 is 409 `INSUFFICIENT_FUNDS`, and nothing is written.
 
-One person resolves a transfer, with a fresh code. A second person's
-approval before a way out that moves money is a possible later step,
-and is not built.
+One person resolves a transfer, with a fresh code. From the amount of
+`SECOND_APPROVAL_FROM` on, an end takes a second person
+([flows/second-approval.md](flows/second-approval.md)). Carrying on never
+does.
 
 Before a withdrawal goes back to `submitting`, the page says whether the
 customer can be paid right now, by the same check the payout makes. If
@@ -884,7 +911,9 @@ as the hex digits of one (`src/server/audit/ops-cursor.ts`).
 `/ops/users` lists everyone who can sign in and the roles each one
 holds, for `ops:users:read`. An admin changes a person's roles there,
 with `ops:roles:assign` and a fresh code for `ops:role:assign`, and
-each change is written to the audit log. Taking the customer role away
+each change is written to the audit log. While `SECOND_APPROVAL_FROM` is
+set, giving a role that can act is sent for approval instead, and the
+roles stay as they are until someone else approves. Taking the customer role away
 ends the person's access to their account, not their money.
 
 ## Integrations

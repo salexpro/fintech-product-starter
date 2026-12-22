@@ -272,7 +272,11 @@ disabled with the same reason the server would give.
    left to decide.
 6. The gate. A hold that was decided is 409 `HOLD_DECIDED`, and the
    screen shows that reason and does not send again.
-7. The state, the move, an audit row at high severity and the
+7. A release from the amount of `SECOND_APPROVAL_FROM` on stops here: it
+   is filed as a request, the answer is 202 and the hold stays open until
+   someone else approves ([second-approval.md](second-approval.md)). A
+   rejection never needs that.
+8. The state, the move, an audit row at high severity and the
    screening event, in one transaction. Then the background work is
    started, so the transfer moves on without waiting for the next
    tick.

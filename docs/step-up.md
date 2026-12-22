@@ -37,10 +37,12 @@ From `src/domain/step-up/policy.ts`:
 | `webhook:manage`          | 300 seconds   | Every write in the window   |
 | `passkey:add`             | 300 seconds   | One write, then it is spent |
 | `ops:travel-rule:approve` | 600 seconds   | Every write in the window   |
+| `ops:approval:decide`     | 300 seconds   | One write, then it is spent |
 
 Resolving a parked transfer and ending an order at the broker move or
 return money outside a flow, so each one has its own verification, as
-a withdrawal does. A passkey is a new way in, so each one has its own
+a withdrawal does. So does each approval of what another person asked
+for ([flows/second-approval.md](flows/second-approval.md)). A passkey is a new way in, so each one has its own
 too.
 
 These routes use step-up in this version:
@@ -55,6 +57,7 @@ These routes use step-up in this version:
 | `POST /api/ops/v1/users/{userId}/roles`                    | `ops:role:assign`         | Changes a member of staff's roles                              |
 | `POST /api/ops/v1/holds/{holdId}/release`                  | `ops:hold:release`        | Releases a screening hold                                      |
 | `POST /api/ops/v1/travel-rule/{transferId}/approve`        | `ops:travel-rule:approve` | Approves a Travel Rule record, which sends a withdrawal on     |
+| `POST /api/ops/v1/approvals/{approvalId}/approve`          | `ops:approval:decide`     | Approves what another person asked for, and does it            |
 | `POST /api/ops/v1/transfers/{transferId}/resolve`          | `ops:transfer:resolve`    | Resolves a parked transfer, one code per write                 |
 | `POST /api/ops/v1/orders/{orderId}/cancel-at-broker`       | `ops:order:resolve`       | Ends a stuck order at the broker, one code per write           |
 | `POST /api/ops/v1/reconciliation/breaks/{breakId}/resolve` | `ops:recon:resolve`       | Ends a difference with the bank. It moves no money             |
@@ -66,7 +69,7 @@ These routes use step-up in this version:
 | `POST /api/ops/v1/webhooks/{endpointId}/rotate-secret`     | `webhook:manage`          | Gives a webhook endpoint a new signing secret                  |
 
 Removing an address, rejecting a hold and rejecting a Travel Rule record
-need no code: none lets money out. Asking again about a record needs
+need no code, and neither does declining a request: none lets money out. Asking again about a record needs
 none either: the rules decide anew. Deciding an identity review and polling a conversion again
 need none either: neither moves money (see [ops.md](ops.md)).
 Revoking an API key, pausing a webhook endpoint and sending a webhook

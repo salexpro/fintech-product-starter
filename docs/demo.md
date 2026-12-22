@@ -172,6 +172,13 @@ from end to end:
    The list shows each delivery's amount and time, since other
    visitors' deliveries are in it too.
 
+Under the steps, outside their count, one line is for who has time left:
+from 100.00 on, two people decide. Jordan sends 100.00 ACUSD, Riley asks
+to release its hold and Morgan approves it, and the visitor plays all
+three. The amount is a constant of the demo
+(`src/domain/demo/second-approval.ts`), and `SECOND_APPROVAL_FROM` is not
+read there.
+
 After the tour come the six personas in two groups, customers and
 staff, each with who they are, what they start with and one button,
 "Continue as Jordan". One button signs the visitor in as that person
@@ -468,6 +475,7 @@ what to do when a reset fails in
 | Business reviews          | 1       | Mila Brandt's application for Example Freight, whose details differ from the register                                         |
 | Holds                     | 1       | Tomas Varga's withdrawal of $640.66, which screening holds                                                                    |
 | Travel Rule reviews       | 1       | Mara Lind's send of 85.00 ACUSD to a provider that is not on the list                                                         |
+| Approvals                 | 1       | Morgan asked to mark Kofi Mensah's send of 120.17 ACUSD failed. Riley can approve it, or Morgan withdraw it                   |
 | Parked transfers          | 3       | Jordan's $90.17 withdrawal; Priya Nair's deposit of $600.14, sent back after she spent it; Kofi Mensah's send of 120.17 ACUSD |
 | Other stuck transfers     | 1       | Ines Moreau's withdrawal of $320.00, held back by its dead event                                                              |
 | Dead outbox events        | 1       | That withdrawal's `transfer.created`, which died while screening was down. Requeue it and the withdrawal goes on              |
@@ -1070,6 +1078,10 @@ sees:
   each code is typed, the same request sent straight to the API without
   one is refused with `STEP_UP_REQUIRED` and changes nothing, so the
   code is the server's rule and not only the screen's.
+- **A second person's approval.** Riley asks to release a large hold, and
+  the page says nothing has changed. Riley cannot approve the request.
+  Morgan reads what it does and approves it behind a code, the withdrawal
+  is paid out, and the hold names them both.
 - **The Travel Rule.** Jordan adds an address at another provider and
   names who receives. The send goes out once the provider accepts, and
   the money comes back when it declines. One to a provider that is not on
@@ -1131,6 +1143,9 @@ smoke tests:
   up an authenticator app with the key the page shows;
 - the sign-in page has no form and points to `/demo`, and the
   password endpoint answers 404, a demo person's password included;
+- Riley approves the request the world starts with, which fails Kofi's
+  parked send, and a send of 100.00 ACUSD takes Riley to ask and Morgan to
+  approve;
 - a deposit past its cap is refused under the field, and the hint
   named the cap first;
 - the 41st write of one visit in ten minutes is refused with the

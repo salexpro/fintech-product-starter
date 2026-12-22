@@ -110,6 +110,8 @@ function appEnvFor(
     TRAVEL_RULE_CONTROL_FROM: '1000',
     TRAVEL_RULE_ANSWER_HOURS: '24',
     TRAVEL_RULE_RETENTION_DAYS: '1827',
+    // Above what the other journeys release, resolve and settle
+    SECOND_APPROVAL_FROM: '400',
     VERCEL_GIT_COMMIT_SHA: '',
     NEXT_TELEMETRY_DISABLED: '1',
   }

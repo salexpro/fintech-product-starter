@@ -209,6 +209,7 @@ to read it.
 | Roles, and one gate per action                | The server and the screen agree on what a person may do, and why not                                                                           | [`permissions.ts`](src/domain/authz/permissions.ts), [`gate.ts`](src/domain/ops/gate.ts)                           | [Gates and actions](docs/ops.md#gates-and-actions)                                                              |
 | Business onboarding                           | Who owns and controls a business takes judgement, so checks report, a person decides, and names stay out of the logs that cannot be edited     | [`src/domain/business`](src/domain/business), [`src/server/business`](src/server/business)                         | [Business onboarding](docs/flows/business-onboarding.md), [ADR 0017](docs/adr/0017-a-business-is-a-customer.md) |
 | The Travel Rule before the payout             | The names of both sides reach the other provider before the money does, no way to the custodian goes around it, and the names can be deleted   | [`src/domain/travel-rule`](src/domain/travel-rule), [`src/server/travel-rule`](src/server/travel-rule)             | [The Travel Rule](docs/flows/travel-rule.md), [ADR 0019](docs/adr/0019-the-travel-rule-before-the-payout.md)    |
+| A second person for large ops actions         | From an amount you set, one person asks and another approves, on the record they both saw, and approving does it in the same transaction       | [`src/domain/approvals`](src/domain/approvals), [`src/server/approvals`](src/server/approvals)                     | [A second person](docs/flows/second-approval.md), [ADR 0020](docs/adr/0020-a-second-persons-approval.md)        |
 | Staff never see their own records             | Nobody reviews, releases or reads the trail of their own money                                                                                 | [`own-records.ts`](src/server/ops/own-records.ts)                                                                  | [The ops console](docs/ops.md#what-every-screen-shares)                                                         |
 | Contracts and the drift check                 | The server, the docs and the client describe the same API                                                                                      | [`src/server/http`](src/server/http), [`openapi.json`](openapi/openapi.json)                                       | [The API](docs/api.md), [ADR 0010](docs/adr/0010-openapi-from-zod-contracts.md)                                 |
 | Providers behind ports, with mocks            | Pending, returned and held states are real from the first flow, with no vendor account                                                         | [`src/server/providers`](src/server/providers)                                                                     | [Providers](docs/providers/README.md), [ADR 0011](docs/adr/0011-mock-providers-by-default.md)                   |
@@ -365,6 +366,7 @@ GitHub adds to the pull request.
   [withdrawal](docs/flows/withdrawal.md),
   [screening holds](docs/flows/screening-holds.md),
   [the Travel Rule](docs/flows/travel-rule.md),
+  [a second person's approval](docs/flows/second-approval.md),
   [orders](docs/flows/orders.md) and
   [conversion](docs/flows/conversion.md).
 - [Integrations](docs/integrations.md): API keys, the partner API,
@@ -400,7 +402,8 @@ GitHub adds to the pull request.
   [0016 passkeys](docs/adr/0016-passkeys.md),
   [0017 a business is a customer](docs/adr/0017-a-business-is-a-customer.md),
   [0018 bank reconciliation](docs/adr/0018-bank-reconciliation.md),
-  [0019 the Travel Rule before the payout](docs/adr/0019-the-travel-rule-before-the-payout.md).
+  [0019 the Travel Rule before the payout](docs/adr/0019-the-travel-rule-before-the-payout.md),
+  [0020 a second person's approval](docs/adr/0020-a-second-persons-approval.md).
 
 ## Not built yet
 
@@ -427,7 +430,9 @@ GitHub adds to the pull request.
 - A TigerBeetle ledger store.
 - An enforced content security policy. It reports and does not block,
   and covers the public pages only.
-- A second person's approval before an ops action that moves money.
+- Totals over time for a second person's approval. It looks at one action
+  at a time, so a payment split under the amount is not caught
+  ([what it leaves out](docs/flows/second-approval.md#what-it-leaves-out)).
 - A customer's page in the ops console, and search by a person's name
   or email. Staff find a record by its id or its reference.
 - Notes and attachments on a case, and a written reason for releasing

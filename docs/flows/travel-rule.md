@@ -179,7 +179,9 @@ other that could not be completed.
 - **Approve** says how the duty was met, from a list that depends on the
   record: the provider got the details another way, the customer showed
   they control the wallet, or the recipient was verified. There is no
-  choice for sending without it. It asks for a fresh code. It is closed
+  choice for sending without it. It asks for a fresh code, and from the
+  amount of `SECOND_APPROVAL_FROM` on it takes a second person
+  ([second-approval.md](second-approval.md)). It is closed
   while the customer has no name, and until the vendor has said something
   of the address, since nothing could be true of it yet.
 - **Reject** ends the send and gives the money back.
