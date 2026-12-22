@@ -604,7 +604,7 @@ test.describe('the demo', () => {
     browser,
   }) => {
     const page = await (await visitor(browser)).newPage()
-    // Under the tour, in more to try: Jordan sends, Riley asks, Morgan approves
+    // Jordan sends, Riley asks, Morgan approves
     await continueAs(page, 'Jordan')
     await page.goto('/app/withdraw')
     await page.getByRole('radio', { name: /^To an address/ }).check()

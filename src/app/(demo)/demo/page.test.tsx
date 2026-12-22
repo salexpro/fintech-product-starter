@@ -25,10 +25,10 @@ vi.mock('next/navigation', () => ({
 vi.mock('~lib/api/client', () => ({ api: { POST: post } }))
 vi.mock('~components/demo/navigate', () => ({ goTo }))
 
-import { TOUR_TITLE } from '~components/demo/tour'
+import { TOUR, TOUR_TITLE } from '~components/demo/tour'
 import {
+  NEW_BUSINESS_LINE,
   NEW_CUSTOMER_LINE,
-  BEFORE_ONBOARDING_LINE,
   SIGNED_OUT_LINE,
 } from '~components/demo/landing'
 
@@ -91,10 +91,9 @@ describe('the demo page', () => {
     for (const [group, keys] of Object.entries(groups)) {
       const list = section(group)
       for (const key of keys) {
-        const { name, about, startsWith } = persona(key)
+        const { name, about } = persona(key)
         const card = within(list).getByRole('heading', { name }).closest('li')!
         expect(card).toHaveTextContent(about)
-        expect(card).toHaveTextContent(startsWith)
         const first = name.split(' ')[0]
         expect(within(card as HTMLElement).getAllByRole('button')).toHaveLength(
           1
@@ -118,25 +117,14 @@ describe('the demo page', () => {
     ).toBeNull()
   })
 
-  it('sends someone who wants onboarding or an authenticator to a new customer, not to Sam', async () => {
+  it('says what each start of a customer of your own is for', async () => {
     await renderPage()
-    const customers = section('Customers')
     const card = (name: string) =>
-      within(customers).getByRole('heading', { name }).closest('li')!
-    expect(card('Sam Patel')).toHaveTextContent(BEFORE_ONBOARDING_LINE)
-    expect(card('Jordan Lee')).not.toHaveTextContent(BEFORE_ONBOARDING_LINE)
+      within(section('Customers')).getByRole('heading', { name }).closest('li')!
     expect(card('Start as a new customer')).toHaveTextContent(NEW_CUSTOMER_LINE)
-    expect(BEFORE_ONBOARDING_LINE).toMatch(/onboarding/)
-    expect(BEFORE_ONBOARDING_LINE).toMatch(/authenticator app/)
-    expect(NEW_CUSTOMER_LINE).toMatch(/Go through onboarding/)
-    expect(NEW_CUSTOMER_LINE).toMatch(/under Security/)
-    // Sam is what a customer sees before onboarding, not a way through it
-    expect(card('Sam Patel')).toHaveTextContent(/before onboarding/)
-    expect(card('Sam Patel')).not.toHaveTextContent(/ready for onboarding/)
-    // And no step of the tour asks for it
-    expect(section(TOUR_TITLE)).not.toHaveTextContent(
-      /authenticator app|set up/i
-    )
+    expect(card('Start as a business')).toHaveTextContent(NEW_BUSINESS_LINE)
+    // Sam is what a customer sees before a check, not a way through it
+    expect(card('Sam Patel')).toHaveTextContent(/before any identity check/)
   })
 
   it('puts the tour first, before the people, and says the people are shared', async () => {
@@ -147,9 +135,7 @@ describe('the demo page', () => {
         .map((heading) => heading.textContent)
     ).toEqual([TOUR_TITLE, 'Customers', 'Staff'])
     expect(
-      screen.getByText(
-        /Other visitors use the same people, so you may see moves that are not yours\./
-      )
+      screen.getByText(/other visitors use the same people\./)
     ).toBeVisible()
     // No promise the shared people cannot keep
     expect(screen.queryByText(/nothing you do reaches anyone/)).toBeNull()
@@ -158,9 +144,9 @@ describe('the demo page', () => {
   it('says of the staff that what they start with is shared, and may be decided already', async () => {
     await renderPage()
     expect(section('Staff')).toHaveTextContent(
-      'What each of them starts with is shared by every visitor, so an earlier one may have decided it already. The tour brings a hold of your own.'
+      'Every visitor shares them, so someone may have decided a case already.'
     )
-    expect(section('Customers')).not.toHaveTextContent(/decided it already/)
+    expect(section('Customers')).not.toHaveTextContent(/decided a case already/)
   })
 
   it('has a tour, each step naming who does it and linking to the screen', async () => {
@@ -170,8 +156,11 @@ describe('the demo page', () => {
     expect(list.tagName).toBe('OL')
     const steps = within(list).getAllByRole('listitem')
     expect(steps).toHaveLength(4)
-    expect(steps[0]).toHaveTextContent('Jordan: You are a customer')
-    expect(steps[0]).toHaveTextContent('If Jordan has less than 25.00 ACUSD')
+    expect(
+      within(tour)
+        .getAllByRole('heading', { level: 3 })
+        .map((heading) => heading.textContent)
+    ).toEqual(TOUR.map(({ title }) => title))
     const links = [
       ['Withdraw, as Jordan', '/app/withdraw'],
       ['Holds, as Riley', '/ops/holds'],
@@ -184,31 +173,6 @@ describe('the demo page', () => {
         href
       )
     }
-  })
-
-  it('lists more to try under the tour, each with who does it and its links', async () => {
-    await renderPage()
-    const more = screen.getByRole('list', { name: 'More to try' })
-    const items = within(more).getAllByRole('listitem')
-    expect(items).toHaveLength(5)
-    expect(items[0]).toHaveTextContent('Morgan')
-    expect(
-      within(items[0]).getByRole('link', { name: 'Reconciliation, as Morgan' })
-    ).toHaveAttribute('href', '/ops/reconciliation')
-    expect(
-      within(items[3])
-        .getAllByRole('link')
-        .map((link) => link.textContent)
-    ).toEqual(['Deposit, as Jordan', 'Trade, as Jordan', 'Convert, as Jordan'])
-  })
-
-  it('starts a customer of their own from the link of the business application', async () => {
-    signedInAs('jordan')
-    const user = userEvent.setup()
-    await renderPage()
-    await user.click(screen.getByRole('link', { name: 'Start as a business' }))
-    expect(post).toHaveBeenCalledWith('/api/demo/visitors')
-    await waitFor(() => expect(goTo).toHaveBeenCalledWith('/app/business'))
   })
 
   it('ends with who built it and the way to them, for a visitor back between people', async () => {

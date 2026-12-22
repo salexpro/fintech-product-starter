@@ -4,10 +4,9 @@ import { fileURLToPath } from 'node:url'
 import { describe, expect, it } from 'vitest'
 
 import { personaByKey } from '~domain/demo/personas'
-import { DEMO_SECOND_APPROVAL_FROM } from '~domain/demo/second-approval'
 
 import { landingFor } from './landing'
-import { MORE_TO_TRY, TOUR, TOUR_TITLE } from './tour'
+import { TOUR, TOUR_TITLE } from './tour'
 
 const appDir = fileURLToPath(new URL('../../app', import.meta.url))
 
@@ -51,8 +50,15 @@ describe('the tour on the demo page', () => {
     ])
   })
 
+  it('is short enough to scan: a title and a few lines on each card', () => {
+    for (const { title, what } of TOUR) {
+      expect(title.length, title).toBeLessThanOrEqual(20)
+      expect(what.split(' ').length, title).toBeLessThanOrEqual(25)
+    }
+  })
+
   it('says each step in plain sentences', () => {
-    for (const { what } of [...TOUR, ...MORE_TO_TRY]) {
+    for (const { what } of TOUR) {
       expect(what).toMatch(/^[A-Z][^\n]*\.$/)
       expect(what).not.toMatch(/[–—]| - /)
     }
@@ -75,28 +81,17 @@ describe('the tour on the demo page', () => {
     expect(withdraw).toMatch(/To an address/)
     expect(withdraw).toMatch(/25\.00/)
     expect(withdraw).toMatch(/Watched wallet/)
-    expect(withdraw).toMatch(/asks for a code/)
-    expect(withdraw).toMatch(/Use this code, then Verify/)
-  })
-
-  it('says what to do when an earlier visitor spent the ACUSD, on that step only', () => {
-    expect(
-      TOUR.filter((step) => step.ifShort).map((step) => step.href)
-    ).toEqual(['/app/withdraw'])
-    expect(TOUR[0].ifShort).toMatch(
-      /^If Jordan has less than 25\.00 ACUSD left, .*30\.00 dollars/
-    )
+    expect(withdraw).toMatch(/Use this code and Verify/)
   })
 
   it('says of each wait how long it is, and how the page shows it ended', () => {
-    expect(what('/ops/travel-rule')).toMatch(/Satisfied .* half a minute/)
+    expect(what('/ops/travel-rule')).toMatch(/Satisfied within half a minute/)
     expect(what('/ops/transfers')).toMatch(/leaves, within half a minute/)
-    expect(what('/ops/transfers')).toMatch(/The page updates by itself/)
   })
 
   it("leads to the visitor's own withdrawal, not to any on a shared demo", () => {
     for (const step of TOUR.slice(1)) {
-      expect(step.what, step.href).toMatch(/your (hold of )?25\.00 ACUSD/)
+      expect(step.what, step.href).toMatch(/your 25\.00 ACUSD/)
     }
   })
 
@@ -106,8 +101,7 @@ describe('the tour on the demo page', () => {
       keyof typeof minutes | undefined
     expect(named && minutes[named], TOUR_TITLE).toBeDefined()
     // Each wait the steps name, and about 30 seconds to read a step and
-    // do it. A first visit at reading pace took 2:39. `ifShort` is not
-    // counted: only a visitor who finds the ACUSD spent does it.
+    // do it. A first visit at reading pace took 2:39.
     const waits = TOUR.reduce(
       (total, step) =>
         total + (step.what.match(/within half a minute/g) ?? []).length,
@@ -121,48 +115,7 @@ describe('the tour on the demo page', () => {
   it("tells the visitor's own hold from another visitor's of the same amount", () => {
     const riley = TOUR.find((step) => step.href === '/ops/holds')!
     // Every tour withdraws the same amount, so the amount is not enough
-    expect(riley.what).toMatch(/made a moment ago/)
-    expect(riley.what).toMatch(/cannot be released from your browser/)
-  })
-})
-
-describe('more to try, under the tour', () => {
-  it('goes from the bank to the webhook, and says who does each', () => {
-    expect(
-      MORE_TO_TRY.map((item) => [
-        item.who,
-        item.as,
-        ...item.links.map((link) => link.href),
-      ])
-    ).toEqual([
-      ['Morgan', 'morgan', '/ops/reconciliation'],
-      ['Jordan, Riley and Morgan', 'jordan', '/app/withdraw'],
-      ['You, then Riley', 'new_business', '/app/business'],
-      ['Jordan', 'jordan', '/app/deposit', '/app/trade', '/app/convert'],
-      ['Morgan', 'morgan', '/ops/integrations'],
-    ])
-  })
-
-  it('links to pages that exist, for a person who can open them', () => {
-    for (const { as, links } of MORE_TO_TRY) {
-      const roles =
-        as === 'new_business'
-          ? (['customer'] as const)
-          : personaByKey(as)!.roles
-      for (const { href } of links) {
-        expect(pages).toContain(href)
-        expect(landingFor(roles, href)).toBe(href)
-      }
-    }
-  })
-
-  it('names the amount that takes two people, as the demo sets it', () => {
-    expect(MORE_TO_TRY[1].what).toContain(
-      `From ${DEMO_SECOND_APPROVAL_FROM} on`
-    )
-  })
-
-  it('says that the breaks are shared, and may be settled already', () => {
-    expect(MORE_TO_TRY[0].what).toMatch(/Another visitor may have settled them/)
+    expect(riley.what).toMatch(/near the end of the list/)
+    expect(riley.what).toMatch(/only yours can be released from your browser/)
   })
 })

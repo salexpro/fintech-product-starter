@@ -39,12 +39,11 @@ describe('the personas', () => {
 
   it('each say in one short sentence what a visitor finds', () => {
     for (const persona of PERSONAS) {
-      expect(persona.startsWith, persona.key).toMatch(/^[A-Z][^\n]*\.$/)
-      expect(persona.startsWith.length, persona.key).toBeLessThanOrEqual(100)
-      // One sentence: no full stop before the last
-      expect(persona.startsWith.slice(0, -1), persona.key).not.toMatch(/\./)
+      // The page adds the full stop
+      expect(persona.about, persona.key).toMatch(/^[A-Z][^\n.]*$/)
+      expect(persona.about.length, persona.key).toBeLessThanOrEqual(100)
       // Plain prose: no dashes of any length between words
-      expect(persona.startsWith, persona.key).not.toMatch(/[\u2013\u2014]| - /)
+      expect(persona.about, persona.key).not.toMatch(/[\u2013\u2014]| - /)
     }
   })
 
@@ -60,7 +59,6 @@ describe('the personas', () => {
           'key',
           'name',
           'roles',
-          'startsWith',
           'verified',
         ].sort()
       )

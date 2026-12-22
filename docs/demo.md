@@ -147,10 +147,10 @@ database that holds nobody but the personas.
 
 `/demo` is the way in. It opens with "A three-minute tour", four steps
 that follow one payment: a check stops it, a person lets it go, and the
-books show where the money went. Each step says who does it, what the
-visitor will see and why it matters, then what to press and how long a
-wait takes, and links to its screen. The tour comes first because it is
-the one path a first visit can follow from end to end:
+books show where the money went. Each is a short card that says what to
+press and what to see, how long a wait takes, and links to its screen
+as the person who does it. The tour comes first because it is the one
+path a first visit can follow from end to end:
 
 1. Jordan withdraws 25.00 ACUSD to the Watched wallet, which asks for a
    code, offered in the dialog, and is then in review (`/app/withdraw`).
@@ -163,25 +163,20 @@ the one path a first visit can follow from end to end:
    by itself (`/ops/transfers`).
 
 The tour spends 25.00 ACUSD of a Jordan every visitor shares. The world
-gives him 2,000, enough for 80 tours between two resets. A visitor can
-still spend it all, so the first step says to convert 30.00 dollars
-first when less than 25.00 is left.
+gives Jordan 2,000, enough for 80 tours between two resets. A visitor
+can still spend it all. Then Jordan converts 30.00 dollars first, at
+`/app/convert`.
 
-Under the steps, outside their count and their time, "More to try" lists
-what is optional, each with who does it and where it starts:
+The page lists nothing else to try. What is worth a look after the tour:
 
 - Morgan opens the day with two breaks, where the bank and the ledger
-  differ (`/ops/reconciliation`). They are the world's, so the page says
-  that another visitor may have settled them already.
+  differ (`/ops/reconciliation`). They are the world's, so another
+  visitor may have settled them already.
 - From 100.00 on, two people decide. Jordan sends 100.00 ACUSD, Riley
   asks to release its hold and Morgan approves it, and the visitor plays
   all three. The amount is a constant of the demo
   (`src/domain/demo/second-approval.ts`), and `SECOND_APPROVAL_FROM` is
   not read there.
-- A business applies: the link makes a new customer of the visitor's
-  own, as "Start as a business" below does, and Riley decides.
-- Jordan deposits, buys a share and converts dollars (`/app/deposit`,
-  `/app/trade`, `/app/convert`).
 - Morgan opens the webhook endpoint the demo starts with, and the
   delivery of the tour's withdrawal: the signed `transfer.settled`, what
   the sink inside the demo received, and "Signature checked"
@@ -190,23 +185,22 @@ what is optional, each with who does it and where it starts:
   visitors' deliveries are in it too.
 
 After the tour come the six personas in two groups, customers and
-staff, each with who they are, what they start with and one button,
+staff, each with a line on who they are and one button,
 "Continue as Jordan". One button signs the visitor in as that person
 and opens their home: `/app` for a customer, `/ops` for staff. One more
 card, "Start as a new customer", makes a customer of the visitor's
 own, and "Start as a business" makes one that opens at `/app/business`
 and applies for a company. Dana Ortiz shows what comes after an
 approval: a browser that switches person cannot return to its own
-customer. The page says that the people are shared, so a visitor may see
-moves that are not theirs.
+customer. The page says that other visitors use the same people, whose moves a
+visitor may see.
 
 A tour link signs the visitor in as the step's person first when they
 are someone else. A test checks every link against the pages there are.
 
 Sam shows what a customer sees before onboarding. The demo keeps the
 personas as it set them up, so going through onboarding and setting up
-an authenticator app are tried as a new customer, and both cards say
-so.
+an authenticator app are tried as a new customer.
 
 Someone already signed in is told who they are, and can carry on or
 pick someone else. The page answers 404 outside demo mode, and is not
@@ -931,8 +925,8 @@ What it leaves open:
 - The world's webhook endpoint, like the world's other records. A
   visitor can pause it, and then no webhook is made for it until
   someone resumes it: the transfers that end meanwhile are in the
-  partner API's events list, and never delivered. The webhook under
-  "More to try" then finds no new delivery. Anyone can resume it.
+  partner API's events list, and never delivered. Someone
+  who checks the webhook after the tour then finds no new delivery. Anyone can resume it.
 - At most ten endpoints are active at once, in the demo as anywhere
   (`MAX_ACTIVE_WEBHOOK_ENDPOINTS`). A visitor who makes nine of their
   own fills them, and only that visitor's browser can pause one, so

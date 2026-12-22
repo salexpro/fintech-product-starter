@@ -7,7 +7,7 @@ simulated providers until you plug in real ones.
 [![Three screens of the demo. The customer sees a withdrawal in review, a reviewer releases it, and the record shows its ledger postings.](docs/images/held-withdrawal.jpg)](https://fintech-starter.salex.pro)
 
 The same story as a
-[30 second film](https://fintech-starter.salex.pro/film/held-withdrawal.mp4),
+[short film](https://fintech-starter.salex.pro/film/held-withdrawal.mp4),
 or take the steps yourself in the demo.
 
 Built by [Alex](https://salex.pro), a full-stack product engineer. The
@@ -101,8 +101,8 @@ can work as staff.
    than that.
 2. **A person decides.** Press **Switch person** in the banner at the
    top of the page and go on as Riley. `/ops/holds` lists the hold of
-   25.00 ACUSD. Yours is the one made a moment ago: another visitor's of
-   the same amount cannot be released from your browser. Open it and
+   25.00 ACUSD. Yours is near the end of the list: another visitor's of the
+   same amount cannot be released from your browser. Open it and
    press **Release**, which asks for Riley's code, offered the same way.
 3. **The other side is told who is paying.** "Watched wallet" is an
    account at an exchange, so the send does not go out yet. Open
@@ -119,10 +119,9 @@ Every visitor is the same Jordan, who starts each night with 2,000
 ACUSD, enough for 80 tours. If less than 25.00 is left, convert `30.00`
 dollars first at `/app/convert`.
 
-The page then lists more to try: the day on which the
-bank and the ledger differ, two people for a bigger amount, a business
-that applies, a deposit, a trade and a conversion, and the signed webhook
-that tells another system.
+After the tour, look around as anyone else. Morgan has the day on which
+the bank and the ledger differ, and approves what takes two people, from
+$100. **Start as a business** applies for a company.
 
 ## How it is built
 
@@ -177,7 +176,7 @@ flowchart TB
   service unchanged.
 - **`src/server` does the reading and writing** around those rules. A
   money move commits in one Postgres transaction with its record, its
-  journals, its audit row and its outbox event.
+  journals, its state change, and any audit row and outbox event.
 - **`src/lib` is what runs in the browser.** It never imports
   `src/server`. ESLint and a test enforce the direction of every
   import.
@@ -442,5 +441,5 @@ GitHub adds to the pull request.
 
 ---
 
-Built by Alex, product engineer, [salex.pro](https://salex.pro). MIT
+Built by Alex, full-stack product engineer, [salex.pro](https://salex.pro). MIT
 licensed: see [LICENSE](LICENSE).
