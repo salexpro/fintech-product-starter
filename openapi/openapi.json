@@ -8305,7 +8305,7 @@
       "post": {
         "operationId": "resolveTransfer",
         "summary": "Resolve a parked transfer",
-        "description": "Sends a parked transfer back to the state it was parked from, to carry on, or on to an end: `settled` posts the settlement, `failed` and `returned` undo what was posted. Send one of its `exits` as `to`, why as a note from the fixed list, and the `version` you looked at as `expectedVersion`. Needs a fresh step-up for each one, and is refused for a transfer of your own customer account. From the amount of SECOND_APPROVAL_FROM on, an end changes nothing, files a request for a second person and answers 202.",
+        "description": "Sends a parked transfer back to the state it was parked from, to carry on, or on to an end: `settled` posts the settlement, `failed` and `returned` undo what was posted. Send one of its `exits` as `to`, why as a note from the fixed list, and the `version` you looked at as `expectedVersion`. Needs a fresh step-up for each one, and is refused for a transfer of your own customer account. From the amount of SECOND_APPROVAL_FROM on, an end, and carrying on where the `exits` say `secondPerson`, changes nothing, files a request for a second person and answers 202.",
         "tags": ["Ops"],
         "security": [
           {
@@ -8381,7 +8381,7 @@
             }
           },
           "202": {
-            "description": "Filed for a second person. The transfer is still parked. Carrying on never needs one.",
+            "description": "Filed for a second person. The transfer is still parked.",
             "content": {
               "application/json": {
                 "schema": {
@@ -21946,9 +21946,13 @@
                 },
                 "effect": {
                   "$ref": "#/components/schemas/TransferExitEffect"
+                },
+                "secondPerson": {
+                  "type": "boolean",
+                  "description": "Whether it needs a second person now. Carrying on does only where it decides about money the system stopped."
                 }
               },
-              "required": ["to", "effect"],
+              "required": ["to", "effect", "secondPerson"],
               "additionalProperties": false
             },
             "description": "The ways out of `parked` the machine allows for this transfer, in order. Empty while it is not parked."
@@ -24318,6 +24322,10 @@
             "description": "Why it was asked for, when the action takes a note.",
             "type": ["string", "null"]
           },
+          "warning": {
+            "description": "What to rule out first, such as that the provider may have the payout already.",
+            "type": ["string", "null"]
+          },
           "subject": {
             "type": "object",
             "properties": {
@@ -24426,6 +24434,7 @@
           "version",
           "effect",
           "noteLabel",
+          "warning",
           "subject",
           "about",
           "closedBy",

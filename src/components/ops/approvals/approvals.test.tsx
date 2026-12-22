@@ -7,6 +7,7 @@ import { LiveRegion } from '@acme/ui'
 import { permissionsFor } from '~domain/authz/permissions'
 import type { Role } from '~domain/authz/roles'
 import { APPROVAL_GATE_MESSAGES } from '~domain/approvals/gate'
+import { PROVIDER_MAY_HAVE_WARNING } from '~domain/transfers/ops-gate'
 import { meQueryKey } from '~components/auth/use-me'
 import type { Me } from '~lib/api/types'
 
@@ -28,6 +29,7 @@ const pending: Approval = {
   title: 'Mark failed: a parked withdrawal',
   effect: 'Mark it failed and give the money back. The lock is undone.',
   noteLabel: 'Confirmed with the provider',
+  warning: PROVIDER_MAY_HAVE_WARNING,
   asset: 'ACUSD',
   amount: '120.170000',
   subject: { type: 'transfer', id: 'b5d7c1e2-0000-4000-8000-000000000001' },
@@ -80,6 +82,7 @@ describe('ApprovalDetail', () => {
       'Morgan Diaz',
       'Confirmed with the provider',
       pending.effect,
+      PROVIDER_MAY_HAVE_WARNING,
     ]) {
       expect(screen.getByText(text)).toBeVisible()
     }
@@ -100,6 +103,7 @@ describe('ApprovalDetail', () => {
     await userEvent.click(screen.getByRole('button', { name: 'Approve' }))
     const dialog = await screen.findByRole('dialog')
     expect(dialog).toHaveTextContent(pending.effect)
+    expect(dialog).toHaveTextContent(PROVIDER_MAY_HAVE_WARNING)
     expect(fetchMock).not.toHaveBeenCalled()
     await userEvent.click(
       within(dialog).getByRole('button', { name: 'Approve' })

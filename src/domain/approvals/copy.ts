@@ -1,8 +1,9 @@
 import { ROLE_LABELS, type Role } from '../authz/roles'
 import {
-  EXIT_EFFECT_LABELS,
   exitEffectOf,
+  exitLabelOf,
   exitLineOf,
+  PROVIDER_MAY_HAVE_WARNING,
   TRANSFER_RESOLVE_NOTE_LABELS,
 } from '../transfers/ops-gate'
 import { TRAVEL_RULE_NOTE_LABELS } from '../travel-rule/ops-gate'
@@ -16,6 +17,8 @@ export interface ApprovalCopy {
   effect: string
   /** Why it was asked for, when the action takes a note. */
   note: string | null
+  /** What can go wrong, when the record says so. */
+  warning: string | null
 }
 
 const listOf = (roles: readonly Role[]) =>
@@ -33,13 +36,19 @@ export function approvalCopy(ask: ApprovalAsk): ApprovalCopy {
             ? 'The hold is released and the withdrawal goes on to its next step. The money can then leave the platform.'
             : 'The hold is released and the deposit goes on to its next step. The money can then reach the balance of the customer.',
         note: null,
+        warning: null,
       }
     case 'transfer.resolve': {
-      const { kind, parkedFrom, to, note } = ask.payload
+      const { kind, parkedFrom, to, note, reason, providerMayHave } =
+        ask.payload
       return {
-        title: `${EXIT_EFFECT_LABELS[exitEffectOf(parkedFrom, to)]}: a parked ${kind}`,
-        effect: exitLineOf(kind, parkedFrom, to),
+        title: `${exitLabelOf(parkedFrom, to)}: a parked ${kind}`,
+        effect: exitLineOf(kind, parkedFrom, to, reason),
         note: TRANSFER_RESOLVE_NOTE_LABELS[note],
+        warning:
+          providerMayHave && exitEffectOf(parkedFrom, to) === 'fail'
+            ? PROVIDER_MAY_HAVE_WARNING
+            : null,
       }
     }
     case 'travel_rule.approve':
@@ -48,12 +57,14 @@ export function approvalCopy(ask: ApprovalAsk): ApprovalCopy {
         effect:
           'The record is approved and the send goes on to the custodian. The money can then leave the platform.',
         note: TRAVEL_RULE_NOTE_LABELS[ask.payload.note],
+        warning: null,
       }
     case 'role.grant':
       return {
         title: 'Give a staff role',
         effect: `The roles change from ${listOf(ask.payload.before)} to ${listOf(ask.payload.after)}.`,
         note: null,
+        warning: null,
       }
   }
 }

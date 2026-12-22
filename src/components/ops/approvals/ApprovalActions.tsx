@@ -82,6 +82,11 @@ export function ApprovalActions({
                   </>
                 )}
                 . {approval.effect}
+                {approval.warning && (
+                  <span className="mt-2 block text-warning-100">
+                    {approval.warning}
+                  </span>
+                )}
                 <span className="mt-2 block">
                   It is done as soon as you approve, and the audit log names you
                   both.

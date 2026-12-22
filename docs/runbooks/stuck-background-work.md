@@ -524,8 +524,12 @@ on top.
    | Mark returned | The bank sent a deposit back                                          | What was posted is undone                                    |
 
    A deposit parked at `settled` (a late return the customer could not
-   cover) can stay settled, which carries on watching it for the
-   return, or be marked returned once the customer has the money again.
+   cover) can be kept settled, or marked returned once the customer has
+   the money again. Kept settled, the customer keeps the money. The bank
+   is asked again for what is left of the return window, and after that
+   the platform bears the loss. From the amount of
+   `SECOND_APPROVAL_FROM` on it takes a second person, and so does
+   carrying on after `CUSTOMER_NOT_PAYABLE`.
    While they do not, the console refuses the return with
    `INSUFFICIENT_FUNDS` and changes nothing.
 

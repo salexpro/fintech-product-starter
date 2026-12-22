@@ -4,8 +4,9 @@ import { useQueryClient } from '@tanstack/react-query'
 import { useState, type ReactNode } from 'react'
 
 import {
-  EXIT_EFFECT_LABELS,
+  exitLabelOf,
   exitLineOf,
+  PROVIDER_MAY_HAVE_WARNING,
   resolveNotesFor,
   TRANSFER_RESOLVE_NOTE_LABELS,
   type ExitEffect,
@@ -34,6 +35,13 @@ const CONFIRM_TITLES: Record<ExitEffect, string> = {
   fail: 'Mark this transfer failed?',
   return: 'Mark this transfer returned?',
 }
+
+/** What the page shows of the last parked copy it saw. */
+const shownOf = (transfer: OpsTransfer) => ({
+  exits: transfer.exits,
+  from: transfer.parkedFrom,
+  reason: transfer.park?.reason ?? null,
+})
 
 /** "Mark failed" as a request: "Ask to mark failed". */
 const asking = (words: string) =>
@@ -120,11 +128,9 @@ export function TransferActions({
   const parked = transfer.state === 'parked' && transfer.parkedFrom !== null
   // The ways out of the last parked copy seen, so the buttons outlive
   // the move that closes them
-  const [shown, setShown] = useState(() =>
-    parked ? { exits: transfer.exits, from: transfer.parkedFrom } : null
-  )
+  const [shown, setShown] = useState(() => (parked ? shownOf(transfer) : null))
   if (parked && shown?.exits !== transfer.exits) {
-    setShown({ exits: transfer.exits, from: transfer.parkedFrom })
+    setShown(shownOf(transfer))
   }
   const exits = shown?.exits ?? []
 
@@ -142,7 +148,11 @@ export function TransferActions({
       : undefined
   }
   const lineOf = (to: OpsTransfer['exits'][number]['to']) =>
-    shown?.from ? exitLineOf(transfer.kind, shown.from, to) : ''
+    shown?.from ? exitLineOf(transfer.kind, shown.from, to, shown.reason) : ''
+  const labelOf = (to: OpsTransfer['exits'][number]['to']) =>
+    shown?.from ? exitLabelOf(shown.from, to) : ''
+  // The bank took it back: keeping it settled is a loss to accept
+  const lateReturn = shown?.from === 'settled'
   const goesBackToPayout = transfer.exits.some(
     (exit) => exit.to === 'submitting'
   )
@@ -153,9 +163,7 @@ export function TransferActions({
       ? `The customer cannot be paid right now (${transfer.payout.because ?? 'not payable'}). If you carry on, the payout parks again and nothing is sent.`
       : null
   const providerMayHave =
-    parked && transfer.park?.providerMayHave
-      ? 'The provider may have taken this payout. Ask it first, and settle it if there is one. Failing a payout the provider took pays the customer twice.'
-      : null
+    parked && transfer.park?.providerMayHave ? PROVIDER_MAY_HAVE_WARNING : null
   const warningFor = (to: OpsTransfer['exits'][number]['to']) =>
     to === 'submitting' ? notPayable : to === 'failed' ? providerMayHave : null
   const confirmLine = (to: OpsTransfer['exits'][number]['to']) => {
@@ -174,11 +182,9 @@ export function TransferActions({
     <div className="flex flex-col gap-4">
       {parked ? (
         <dl className="flex flex-col gap-3 text-body-sm">
-          {exits.map(({ to, effect }) => (
+          {exits.map(({ to }) => (
             <div key={to} className="flex flex-col gap-0.5">
-              <dt className="text-label text-fg">
-                {EXIT_EFFECT_LABELS[effect]}
-              </dt>
+              <dt className="text-label text-fg">{labelOf(to)}</dt>
               <dd className="text-fg-muted">{lineOf(to)}</dd>
             </div>
           ))}
@@ -205,7 +211,11 @@ export function TransferActions({
       )}
       <SecondPersonNotice
         approval={transfer.approval}
-        what="Ending this transfer"
+        what={
+          exits.every((exit) => exit.secondPerson)
+            ? 'Resolving this transfer'
+            : 'Ending this transfer'
+        }
       />
       <OpsActions
         record={transfer}
@@ -214,23 +224,22 @@ export function TransferActions({
         focusOnClose={headingId}
         permission="ops:transfers:resolve"
         readOnlyMessage="Your role can look at transfers but cannot resolve them."
-        actions={exits.map(({ to, effect }) => {
-          // Carrying on never needs a second person
-          const asks = effect !== 'resume' && transfer.approval.needed
-          const label = EXIT_EFFECT_LABELS[effect]
+        actions={exits.map(({ to, effect, secondPerson: asks }) => {
+          const label = labelOf(to)
+          const title =
+            lateReturn && effect === 'resume'
+              ? 'Keep this transfer settled?'
+              : CONFIRM_TITLES[effect]
           return opsAction({
             id: to,
             label: asks ? asking(label) : label,
-            gate:
-              effect === 'resume'
-                ? transfer.actions[to]
-                : gateWhileAsked(transfer.actions[to], transfer.approval),
+            gate: asks
+              ? gateWhileAsked(transfer.actions[to], transfer.approval)
+              : transfer.actions[to],
             operationId: 'resolveTransfer',
-            variant: effect === 'resume' ? 'primary' : 'outline',
+            variant: effect === 'resume' && !lateReturn ? 'primary' : 'outline',
             confirm: {
-              title: asks
-                ? asking(CONFIRM_TITLES[effect])
-                : CONFIRM_TITLES[effect],
+              title: asks ? asking(title) : title,
               description: asks ? (
                 <>
                   {confirmLine(to)}
@@ -246,7 +255,13 @@ export function TransferActions({
               note: {
                 label: 'Why',
                 placeholder: 'Choose a reason',
-                options: notesFor(effect, transfer.park?.providerMayHave),
+                // Only the bank's word fits a deposit the bank took back
+                options: notesFor(
+                  effect,
+                  transfer.park?.providerMayHave
+                ).filter(
+                  ({ value }) => !lateReturn || value === 'CONFIRMED_WITH_BANK'
+                ),
                 missing: 'Choose why it is resolved.',
               },
             },
@@ -260,7 +275,10 @@ export function TransferActions({
               return data
             },
             onDone: afterResolve,
-            success: successOf(transfer, effect),
+            success:
+              lateReturn && effect === 'resume'
+                ? 'Kept settled. The customer keeps the money.'
+                : successOf(transfer, effect),
             saying: sayingAsked,
           })
         })}

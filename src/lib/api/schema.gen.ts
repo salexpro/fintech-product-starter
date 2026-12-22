@@ -1114,7 +1114,7 @@ export interface paths {
     put?: never
     /**
      * Resolve a parked transfer
-     * @description Sends a parked transfer back to the state it was parked from, to carry on, or on to an end: `settled` posts the settlement, `failed` and `returned` undo what was posted. Send one of its `exits` as `to`, why as a note from the fixed list, and the `version` you looked at as `expectedVersion`. Needs a fresh step-up for each one, and is refused for a transfer of your own customer account. From the amount of SECOND_APPROVAL_FROM on, an end changes nothing, files a request for a second person and answers 202.
+     * @description Sends a parked transfer back to the state it was parked from, to carry on, or on to an end: `settled` posts the settlement, `failed` and `returned` undo what was posted. Send one of its `exits` as `to`, why as a note from the fixed list, and the `version` you looked at as `expectedVersion`. Needs a fresh step-up for each one, and is refused for a transfer of your own customer account. From the amount of SECOND_APPROVAL_FROM on, an end, and carrying on where the `exits` say `secondPerson`, changes nothing, files a request for a second person and answers 202.
      */
     post: operations['resolveTransfer']
     delete?: never
@@ -4109,6 +4109,8 @@ export interface components {
       exits: {
         to: components['schemas']['TransferExit']
         effect: components['schemas']['TransferExitEffect']
+        /** @description Whether it needs a second person now. Carrying on does only where it decides about money the system stopped. */
+        secondPerson: boolean
       }[]
       actions: components['schemas']['TransferActions']
       approval: components['schemas']['RecordApproval']
@@ -4825,6 +4827,8 @@ export interface components {
       effect: string
       /** @description Why it was asked for, when the action takes a note. */
       noteLabel: string | null
+      /** @description What to rule out first, such as that the provider may have the payout already. */
+      warning: string | null
       /** @description The record it is about. */
       subject: {
         /** @enum {string} */
@@ -12767,7 +12771,7 @@ export interface operations {
           'application/json': components['schemas']['OpsTransfer']
         }
       }
-      /** @description Filed for a second person. The transfer is still parked. Carrying on never needs one. */
+      /** @description Filed for a second person. The transfer is still parked. */
       202: {
         headers: {
           [name: string]: unknown

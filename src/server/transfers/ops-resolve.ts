@@ -2,6 +2,7 @@ import 'server-only'
 
 import { eq } from 'drizzle-orm'
 
+import { exitNeedsSecondPerson } from '~domain/approvals/policy'
 import type { ApprovedRequest } from '~domain/approvals/request'
 import {
   exitEffectOf,
@@ -11,14 +12,13 @@ import {
   TRANSFER_PROVIDER_NOT_CONFIRMED_MESSAGE,
   TRANSFER_RESOLVE_ERROR_CODES,
   transferExitAnswer,
-  type ExitEffect,
   type TransferActionAnswer,
   type TransferExit,
   type TransferResolveNote,
 } from '~domain/transfers/ops-gate'
 import { TRANSFER_ERROR_CODES } from '~domain/transfers/transfer'
 import { API_ERROR_CODES } from '~lib/api/problem'
-import { fileApproval, moneyNeedsSecondPerson } from '~server/approvals/store'
+import { fileApproval } from '~server/approvals/store'
 import type { AuthAdapter } from '~server/auth/adapter'
 import { accessOf } from '~server/authz/roles'
 import type { Tx } from '~server/db/client'
@@ -26,6 +26,7 @@ import { customers, transfers } from '~server/db/schema'
 import { journeyCheckOf, otherTourProblem } from '~server/demo/journeys'
 import { assertFresh } from '~server/http/fresh'
 import { ApiProblem } from '~server/http/problem'
+import { getRouteRuntime } from '~server/http/runtime'
 import { InsufficientFundsError } from '~server/ledger/errors'
 
 import { lockTransfer, unparkTransfer, type Transfer } from './moves'
@@ -122,7 +123,7 @@ export async function checkTransferResolve(
     viewer: Pick<OpsTransferViewer, 'id' | 'journey'>
   }
 ): Promise<{
-  effect: ExitEffect
+  providerMayHave: boolean | null
   customerUserId: string
   viewer: OpsTransferViewer
 }> {
@@ -178,7 +179,7 @@ export async function checkTransferResolve(
       detail: TRANSFER_PROVIDER_NOT_CONFIRMED_MESSAGE,
     })
   }
-  return { effect, customerUserId: customer.userId, viewer }
+  return { providerMayHave, customerUserId: customer.userId, viewer }
 }
 
 /**
@@ -236,12 +237,20 @@ export async function resolveTransferRequest(
   input: ResolveRequest
 ): Promise<{ asked: boolean; body: OpsTransferBody }> {
   const transfer = opsTransferOr404(await lockTransfer(tx, input.transferId))
-  const { effect, customerUserId, viewer } = await checkTransferResolve(tx, {
-    ...input,
-    transfer,
-  })
-  // Carrying on runs the same step again under the provider's same key
-  if (effect !== 'resume' && moneyNeedsSecondPerson(transfer)) {
+  const { providerMayHave, customerUserId, viewer } =
+    await checkTransferResolve(tx, {
+      ...input,
+      transfer,
+    })
+  // Allowed means parked, with a state it was parked from
+  const parkedFrom = transfer.parkedFrom!
+  if (
+    exitNeedsSecondPerson(
+      getRouteRuntime().secondApprovalFrom,
+      { ...transfer, parkedFrom },
+      input.to
+    )
+  ) {
     await fileApproval(tx, {
       ask: {
         action: 'transfer.resolve',
@@ -249,7 +258,9 @@ export async function resolveTransferRequest(
           to: input.to,
           note: input.note,
           kind: transfer.kind,
-          parkedFrom: transfer.parkedFrom!,
+          parkedFrom,
+          reason: transfer.failureReason,
+          providerMayHave,
         },
       },
       subject: {

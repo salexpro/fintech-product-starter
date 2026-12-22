@@ -469,20 +469,20 @@ what to do when a reset fails in
 
 ### What waits in the ops console
 
-| Queue                     | Waiting | What it is                                                                                                                    |
-| ------------------------- | ------- | ----------------------------------------------------------------------------------------------------------------------------- |
-| Identity reviews          | 1       | Noor Haddad's application, which the check sent to a reviewer                                                                 |
-| Business reviews          | 1       | Mila Brandt's application for Example Freight, whose details differ from the register                                         |
-| Holds                     | 1       | Tomas Varga's withdrawal of $640.66, which screening holds                                                                    |
-| Travel Rule reviews       | 1       | Mara Lind's send of 85.00 ACUSD to a provider that is not on the list                                                         |
-| Approvals                 | 1       | Morgan asked to mark Kofi Mensah's send of 120.17 ACUSD failed. Riley can approve it, or Morgan withdraw it                   |
-| Parked transfers          | 3       | Jordan's $90.17 withdrawal; Priya Nair's deposit of $600.14, sent back after she spent it; Kofi Mensah's send of 120.17 ACUSD |
-| Other stuck transfers     | 1       | Ines Moreau's withdrawal of $320.00, held back by its dead event                                                              |
-| Dead outbox events        | 1       | That withdrawal's `transfer.created`, which died while screening was down. Requeue it and the withdrawal goes on              |
-| Stuck orders              | 1       | Elena Ruiz's limit buy of 5 NOVA, placed more than two days before and no longer asked about                                  |
-| Stuck conversions         | 1       | Elena Ruiz's conversion of $250.00, submitted more than a day before and no longer asked about                                |
-| Differences with the bank | 2       | $1.00 the bank kept from Elena Ruiz's deposit of $310.18, and a credit of $75.00 no record fits                               |
-| Emergency stop            | Off     |                                                                                                                               |
+| Queue                     | Waiting | What it is                                                                                                                                                                             |
+| ------------------------- | ------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Identity reviews          | 1       | Noor Haddad's application, which the check sent to a reviewer                                                                                                                          |
+| Business reviews          | 1       | Mila Brandt's application for Example Freight, whose details differ from the register                                                                                                  |
+| Holds                     | 1       | Tomas Varga's withdrawal of $640.66, which screening holds                                                                                                                             |
+| Travel Rule reviews       | 1       | Mara Lind's send of 85.00 ACUSD to a provider that is not on the list                                                                                                                  |
+| Approvals                 | 1       | Morgan asked to mark Kofi Mensah's send of 120.17 ACUSD failed. Riley can approve it, or Morgan withdraw it                                                                            |
+| Parked transfers          | 3       | Jordan's $90.17 withdrawal; Priya Nair's deposit of $600.14, sent back after she spent it, which takes two people to keep settled or mark returned; Kofi Mensah's send of 120.17 ACUSD |
+| Other stuck transfers     | 1       | Ines Moreau's withdrawal of $320.00, held back by its dead event                                                                                                                       |
+| Dead outbox events        | 1       | That withdrawal's `transfer.created`, which died while screening was down. Requeue it and the withdrawal goes on                                                                       |
+| Stuck orders              | 1       | Elena Ruiz's limit buy of 5 NOVA, placed more than two days before and no longer asked about                                                                                           |
+| Stuck conversions         | 1       | Elena Ruiz's conversion of $250.00, submitted more than a day before and no longer asked about                                                                                         |
+| Differences with the bank | 2       | $1.00 the bank kept from Elena Ruiz's deposit of $310.18, and a credit of $75.00 no record fits                                                                                        |
+| Emergency stop            | Off     |                                                                                                                                                                                        |
 
 The console's home shows these counts, and each list shows the same
 records.

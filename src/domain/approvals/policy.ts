@@ -2,6 +2,9 @@ import { ROLE_PERMISSIONS, WRITE_PERMISSIONS } from '../authz/permissions'
 import type { Role } from '../authz/roles'
 import { ASSETS, isAssetCode } from '../money/assets'
 import { parseDecimal } from '../money/decimal'
+import { exitEffectOf, type TransferExit } from '../transfers/ops-gate'
+import { TRANSFER_REASONS } from '../transfers/reasons'
+import type { TransferState } from '../transfers/states'
 
 /**
  * Which actions of the ops console need a second person. The setting is
@@ -31,6 +34,61 @@ export function amountNeedsSecondPerson(
   const asset = ASSETS[money.asset]
   if (asset.kind === 'equity') return true
   return money.amount >= parseDecimal(from, asset.scale)
+}
+
+/**
+ * For every reason a transfer is parked: does carrying on decide
+ * something about money that the system refused to decide? Then it needs
+ * a second person, as an end does. parkTransfer takes only these
+ * reasons, so a new one has to answer the question here.
+ */
+export const CARRY_ON_DECIDES = {
+  // The bank took the money back and the ledger could not book it.
+  // Keeping it settled leaves the customer the money, and the platform
+  // bears the loss once the bank is no longer asked
+  [TRANSFER_REASONS.late_return_uncovered]: true,
+  // The system refused to pay this customer. Somebody made them payable
+  // again, and carrying on pays them
+  [TRANSFER_REASONS.customer_not_payable]: true,
+  // The transfer was cleared before its hand-over. It is handed over
+  // again under the same key, and a provider that has it acts once
+  [TRANSFER_REASONS.provider_retries_exhausted]: false,
+  // As above, and it is the provider that refused: it is asked again
+  [TRANSFER_REASONS.refused_on_retry]: false,
+  // The provider is only asked where the transfer stands
+  [TRANSFER_REASONS.status_checks_exhausted]: false,
+  [TRANSFER_REASONS.status_unreadable]: false,
+  // The payout makes the same check again. A removed address never comes
+  // back, so it parks again
+  [TRANSFER_REASONS.destination_removed]: false,
+  // The same check again: only a satisfied record lets it go, and a
+  // person who satisfies one is asked about on that action
+  [TRANSFER_REASONS.travel_rule_not_satisfied]: false,
+} as const satisfies Record<string, boolean>
+export type ParkReason = keyof typeof CARRY_ON_DECIDES
+
+/** Whether carrying on decides about money. A reason not known does. */
+export const carryOnDecides = (reason: string | null): boolean =>
+  reason !== null && Object.hasOwn(CARRY_ON_DECIDES, reason)
+    ? CARRY_ON_DECIDES[reason as ParkReason]
+    : true
+
+/** Whether this way out of `parked` needs a second person. */
+export function exitNeedsSecondPerson(
+  from: SecondApprovalFrom,
+  transfer: {
+    asset: string
+    amount: bigint
+    parkedFrom: TransferState
+    failureReason: string | null
+  },
+  to: TransferExit
+): boolean {
+  if (!amountNeedsSecondPerson(from, transfer)) return false
+  return (
+    exitEffectOf(transfer.parkedFrom, to) !== 'resume' ||
+    carryOnDecides(transfer.failureReason)
+  )
 }
 
 /** Whether a role lets its holder change something in the ops console. */

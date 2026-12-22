@@ -342,6 +342,22 @@ export const EXIT_EFFECT_LABELS: Record<ExitEffect, string> = {
   return: 'Mark returned',
 }
 
+/**
+ * The words on the button. A deposit parked at `settled` is one the bank
+ * took back: there is no step to carry on with, only a loss to accept.
+ */
+export const exitLabelOf = (
+  parkedFrom: TransferState,
+  to: TransferExit
+): string =>
+  parkedFrom === 'settled' && to === 'settled'
+    ? 'Keep it settled'
+    : EXIT_EFFECT_LABELS[exitEffectOf(parkedFrom, to)]
+
+/** Said wherever a person can fail a payout the provider may have. */
+export const PROVIDER_MAY_HAVE_WARNING =
+  'The provider may have taken this payout. Ask it first, and settle it if there is one. Failing a payout the provider took pays the customer twice.'
+
 /** What carrying on does, by kind and the step it goes back to. */
 const RESUME_LINES: Record<
   TransferKind,
@@ -355,7 +371,7 @@ const RESUME_LINES: Record<
     pending:
       'Carry on from the step it stopped at: the bank is asked where it stands again, with a fresh set of checks.',
     settled:
-      'Keep it settled and watch for the return again. Nothing moves in the ledger.',
+      'Keep it settled although the bank took the money back. The customer keeps the money. While its return window is open the bank is asked again, and the return is booked if the customer can cover it by then. After that the platform bears the loss.',
   },
   withdrawal: {
     created:
@@ -390,10 +406,15 @@ const END_LINES: Record<
 export function exitLineOf(
   kind: TransferKind,
   parkedFrom: TransferState,
-  to: TransferExit
+  to: TransferExit,
+  /** Why it was parked, when carrying on depends on it. */
+  reason: string | null = null
 ): string {
   const effect = exitEffectOf(parkedFrom, to)
   if (effect !== 'resume') return END_LINES[kind][effect]
+  if (reason === TRANSFER_REASONS.customer_not_payable) {
+    return 'Pay it out after all. It stopped because the customer could not be paid. They are checked once more, and the payout goes out only if they can be paid now.'
+  }
   return (
     RESUME_LINES[kind][parkedFrom] ??
     'Carry on from the step it stopped at. Background work takes it from there.'

@@ -9,6 +9,7 @@ import {
   vi,
 } from 'vitest'
 
+import type { ParkReason } from '~domain/approvals/policy'
 import { ROLES, type Role } from '~domain/authz/roles'
 import {
   resolveNotesFor,
@@ -251,7 +252,12 @@ const moveWith = (
   step: (tx: Tx, row: Transfer) => Promise<Transfer>
 ) => withTx(t.db, async (tx) => step(tx, (await lockTransfer(tx, transferId))!))
 
-const park = (transferId: string, reason: string, detail = {}, now = clock) =>
+const park = (
+  transferId: string,
+  reason: ParkReason,
+  detail = {},
+  now = clock
+) =>
   moveWith(transferId, (tx, row) =>
     parkTransfer(tx, row, { reason, detail, now })
   )

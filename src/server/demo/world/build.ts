@@ -394,6 +394,9 @@ async function askToFail(world: World, kofi: Customer, transferId: string) {
         note: 'CONFIRMED_WITH_PROVIDER',
         kind: transfer.kind,
         parkedFrom: transfer.parkedFrom,
+        reason: transfer.failureReason,
+        // Its tries ran out on the way to the custodian
+        providerMayHave: true,
       },
     },
     subject: {

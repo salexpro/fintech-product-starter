@@ -1,4 +1,4 @@
-import { and, eq, sql } from 'drizzle-orm'
+import { and, eq, inArray, ne, sql } from 'drizzle-orm'
 import { afterAll, afterEach, beforeAll, describe, expect, it } from 'vitest'
 
 import type { Role } from '~domain/authz/roles'
@@ -17,6 +17,7 @@ import {
   stepUpGrants,
   transfers,
   travelRuleRecords,
+  userRoles,
 } from '~server/db/schema'
 import { contracts } from '~server/http/contracts'
 import type { RouteContext } from '~server/http/define-route'
@@ -24,8 +25,17 @@ import { issueGrant } from '~server/auth/step-up-grants'
 import { setRouteRuntime } from '~server/http/runtime'
 import { approvalSweeper } from '~server/approvals/sweeper'
 import { countPendingApprovals } from '~server/approvals/ops-read'
-import { lockTransfer, parkTransfer } from '~server/transfers/moves'
-import { createTestCustomer } from '~test/setup/test-customer'
+import { clearForPayout } from '~server/transfers/clear'
+import { createDeposit, createWithdrawal } from '~server/transfers/create'
+import {
+  lockTransfer,
+  moveTransfer,
+  parkTransfer,
+  settleTransfer,
+} from '~server/transfers/moves'
+import { depositInitiated } from '~domain/ledger/templates'
+import { post } from '~server/ledger/post'
+import { createTestCustomer, fundTestCustomer } from '~test/setup/test-customer'
 import { createTestDb, type TestDb } from '~test/setup/test-db'
 import { openTestHold } from '~test/setup/test-hold'
 import { parkedTestDeposit, reviewedTestSend } from '~test/setup/test-transfer'
@@ -501,6 +511,128 @@ describe('asking', () => {
   })
 })
 
+describe('carrying on where the system stopped to ask', () => {
+  const carryOn = async (
+    transfer: { id: string; version: number },
+    to: string,
+    note: string
+  ) => {
+    await verify(morgan, 'ops:transfer:resolve')
+    return call('resolveTransfer', morgan, {
+      params: { transferId: transfer.id },
+      body: { to, note, expectedVersion: transfer.version },
+    })
+  }
+  const transferRow = async (id: string) =>
+    (await t.db.select().from(transfers).where(eq(transfers.id, id)))[0]
+
+  it('keeps a late return settled only once a second person agrees', async () => {
+    const customer = await createTestCustomer(t)
+    const late = await withTx(t.db, async (tx) => {
+      const { transfer } = await createDeposit(tx, {
+        customerId: customer.id,
+        amount: 600_14n,
+        fundingSourceId: 'fs_demo_checking',
+        actor: { type: 'system' },
+        now: clock,
+      })
+      const taken = await moveTransfer(tx, transfer, { to: 'submitted' })
+      await post(
+        tx,
+        depositInitiated({
+          transferId: transfer.id,
+          customerId: customer.id,
+          amount: transfer.amount,
+        })
+      )
+      const settled = await settleTransfer(tx, taken, clock)
+      return parkTransfer(tx, settled, {
+        now: clock,
+        reason: 'LATE_RETURN_UNCOVERED',
+      })
+    })
+    // Its return window is over: nothing would look at it again
+    clock = new Date(clock.getTime() + 90 * 24 * 3_600_000)
+
+    const asked = await carryOn(late, 'settled', 'CONFIRMED_WITH_BANK')
+    expect(asked.status).toBe(202)
+    expect(await asked.json()).toMatchObject({
+      state: 'parked',
+      exits: [
+        { to: 'settled', secondPerson: true },
+        { to: 'returned', secondPerson: true },
+      ],
+    })
+    const id = await pendingFor(late.id)
+    const page = await call('getApproval', riley, {
+      params: { approvalId: id },
+    })
+    expect(await page.json()).toMatchObject({
+      title: 'Keep it settled: a parked deposit',
+      effect: expect.stringContaining('the platform bears the loss'),
+    })
+    expect((await approve(riley, id)).status).toBe(200)
+    expect((await transferRow(late.id)).state).toBe('settled')
+  })
+
+  it('pays a customer the system would not pay only once a second person agrees', async () => {
+    const customer = await createTestCustomer(t)
+    await fundTestCustomer(t, customer.id, 100_00n)
+    // The role goes, and the payout stops
+    await setRolesOf(customer.userId, [])
+    const stopped = await withTx(t.db, async (tx) => {
+      const { transfer } = await createWithdrawal(tx, {
+        customerId: customer.id,
+        amount: 25_00n,
+        fundingSourceId: 'fs_demo_checking',
+        actor: { type: 'system' },
+        now: clock,
+      })
+      await clearForPayout(tx, transfer, {})
+      return (await lockTransfer(tx, transfer.id))!
+    })
+    expect(stopped.failureReason).toBe('CUSTOMER_NOT_PAYABLE')
+    // Another admin gives it back: that alone needs nobody
+    await setRolesOf(customer.userId, ['customer'])
+
+    const asked = await carryOn(stopped, 'submitting', 'CUSTOMER_PAYABLE_AGAIN')
+    expect(asked.status).toBe(202)
+    expect((await transferRow(stopped.id)).state).toBe('parked')
+    expect((await approve(riley, await pendingFor(stopped.id))).status).toBe(
+      200
+    )
+    expect((await transferRow(stopped.id)).state).toBe('submitting')
+  })
+
+  it('tells the second person when failing could pay twice', async () => {
+    const customer = await createTestCustomer(t)
+    await fundTestCustomer(t, customer.id, 100_00n)
+    const parked = await withTx(t.db, async (tx) => {
+      const { transfer } = await createWithdrawal(tx, {
+        customerId: customer.id,
+        amount: 25_00n,
+        fundingSourceId: 'fs_demo_checking',
+        actor: { type: 'system' },
+        now: clock,
+      })
+      await clearForPayout(tx, transfer, {})
+      return parkTransfer(tx, (await lockTransfer(tx, transfer.id))!, {
+        now: clock,
+        reason: 'PROVIDER_RETRIES_EXHAUSTED',
+        detail: { providerMayHave: true },
+      })
+    })
+    const asked = await carryOn(parked, 'failed', 'CONFIRMED_WITH_PROVIDER')
+    expect(asked.status).toBe(202)
+    const page = await call('getApproval', riley, {
+      params: { approvalId: await pendingFor(parked.id) },
+    })
+    expect(((await page.json()) as Approval).warning).toMatch(
+      /pays the customer twice/
+    )
+  })
+})
+
 describe('who may approve', () => {
   it('needs a code of its own, used once', async () => {
     const { id } = await askedRelease(morgan)
@@ -593,6 +725,24 @@ describe('who may approve', () => {
 
   it('says when nobody else could approve', async () => {
     const { id } = await askedRelease(morgan)
+    // Everyone else who could, without their role for a moment
+    const staff = await t.db
+      .delete(userRoles)
+      .where(
+        and(
+          inArray(userRoles.role, ['ops_reviewer', 'ops_admin']),
+          ne(userRoles.userId, morgan.id)
+        )
+      )
+      .returning()
+    try {
+      const alone = await call('getApproval', morgan, {
+        params: { approvalId: id },
+      })
+      expect(await alone.json()).toMatchObject({ someoneCanApprove: false })
+    } finally {
+      await t.db.insert(userRoles).values(staff)
+    }
     const read = async () =>
       (await (
         await call('getApproval', morgan, { params: { approvalId: id } })
@@ -742,8 +892,24 @@ describe('between asking and approving', () => {
     await giveRoles(morgan, user.id, ['auditor'])
     expect(await problemOf(await approve(riley, id))).toEqual({
       status: 409,
-      code: 'APPROVAL_SUBJECT_CHANGED',
+      code: 'STALE_RECORD',
     })
+    expect(await rolesOf(t.db, user.id)).toEqual(['auditor'])
+  })
+
+  it('a role request ends with the change of roles, and does not come back', async () => {
+    const user = await person(['auditor'])
+    await giveRoles(morgan, user.id, ['auditor', 'ops_reviewer'])
+    const id = await pendingFor(user.id)
+    // Dismissed, and back as before a day later
+    expect((await giveRoles(morgan, user.id, [])).status).toBe(200)
+    expect(await rowOf(id)).toMatchObject({
+      state: 'lapsed',
+      lapseReason: 'SUBJECT_CHANGED',
+    })
+    expect(await auditOf(id, 'approvals.request.lapsed')).toHaveLength(1)
+    expect((await giveRoles(morgan, user.id, ['auditor'])).status).toBe(200)
+    expect((await approve(riley, id, 2)).status).toBe(409)
     expect(await rolesOf(t.db, user.id)).toEqual(['auditor'])
   })
 

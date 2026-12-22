@@ -194,9 +194,9 @@ const parked: OpsTransfer = {
     },
   ],
   exits: [
-    { to: 'submitting', effect: 'resume' },
-    { to: 'settled', effect: 'settle' },
-    { to: 'failed', effect: 'fail' },
+    { to: 'submitting', effect: 'resume', secondPerson: false },
+    { to: 'settled', effect: 'settle', secondPerson: false },
+    { to: 'failed', effect: 'fail', secondPerson: false },
   ],
   actions: {
     created: notAllowedThere,

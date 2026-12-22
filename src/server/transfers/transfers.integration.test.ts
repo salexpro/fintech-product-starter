@@ -2173,7 +2173,7 @@ describe('a parked transfer', () => {
     await withTx(t.db, async (tx) => {
       const transfer = await lockTransfer(tx, created.id)
       await parkTransfer(tx, transfer!, {
-        reason: 'TEST_PARKED',
+        reason: TRANSFER_REASONS.provider_retries_exhausted,
         now: clock,
       })
     })
@@ -2264,7 +2264,7 @@ describe('a parked transfer', () => {
     await withTx(t.db, async (tx) => {
       const transfer = await lockTransfer(tx, created.id)
       await parkTransfer(tx, transfer!, {
-        reason: 'TEST_PARKED',
+        reason: TRANSFER_REASONS.provider_retries_exhausted,
         now: clock,
       })
     })

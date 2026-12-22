@@ -349,6 +349,9 @@ known and not closed. To report a problem, see
   asked to look. From the amount on, someone else has to approve the
   first step, so no one admin can do both. Below it, read the accepted
   amounts of a day, not only its open breaks.
+  Accepting a late return as a loss works the same way: keeping the
+  deposit settled leaves the customer money the bank took back, and takes
+  a second person from the amount on.
   [How a break ends](reconciliation.md#how-a-break-ends)
 - **A role reads more than it needs.** Permissions are plain data with a
   test of the whole matrix. A detail page sends postings only to a role
@@ -636,6 +639,11 @@ Stated plainly, as they are today:
 - **One person decides, unless the setting is on.** Without
   `SECOND_APPROVAL_FROM` a release, a resolve and a new admin take one
   person and a code. Ending an order at the broker always does.
+- **A customer can be made payable again by one admin.** Giving back the
+  customer role needs nobody else. A payout that already stopped with
+  `CUSTOMER_NOT_PAYABLE` then takes a second person to go on, from the
+  amount on. One that has not reached its last check goes out as if
+  nothing had happened.
 - **Two people can be one.** A payment split into parts under the amount
   is never asked about, and one person with two staff accounts counts as
   two. [What it leaves out](flows/second-approval.md#what-it-leaves-out)

@@ -83,6 +83,10 @@ export const approvalSchema = z
     noteLabel: z.string().nullable().meta({
       description: 'Why it was asked for, when the action takes a note.',
     }),
+    warning: z.string().nullable().meta({
+      description:
+        'What to rule out first, such as that the provider may have the payout already.',
+    }),
     subject: z
       .object({
         type: z.enum(Object.values(APPROVAL_SUBJECTS)),

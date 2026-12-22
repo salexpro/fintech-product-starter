@@ -14,12 +14,20 @@ It is off unless you set `SECOND_APPROVAL_FROM`. The decision is in
 | Release a hold                                        | From the amount                 | The money can then move                                  |
 | Approve a Travel Rule record                          | From the amount                 | The send goes on to the custodian                        |
 | End a parked transfer: mark settled, failed, returned | From the amount                 | It posts or gives back money on a person's word          |
-| Carry on with a parked transfer                       | No                              | The same step runs again under the provider's own key    |
+| Carry on with any other parked transfer               | No                              | The same step runs again under the provider's own key    |
+| Keep a late return settled                            | From the amount                 | The customer keeps money the bank took back              |
+| Carry on after `CUSTOMER_NOT_PAYABLE`                 | From the amount                 | It pays someone the system had refused to pay            |
 | Give a role that can act (reviewer, admin)            | Always, while the setting is on | Otherwise one admin makes their own second person        |
 | Reject a hold or a record, ask again about a record   | No                              | Nothing leaves the platform                              |
 | Take a role away, or give Auditor                     | No                              | Taking away must work at once, and an auditor only reads |
 | End an order at the broker, poll a conversion again   | No                              | The broker or the issuer decides how it ends             |
 | Requeue an event, end a reconciliation break          | No                              | Neither decides about money that was not decided on      |
+
+Carrying on needs somebody else where it decides about money that the
+system refused to decide. The policy answers that for each reason a
+transfer is parked (`CARRY_ON_DECIDES`), and a reason it does not know
+counts as yes. For the others the provider is asked again under the same
+key, or the same check runs again.
 
 The server decides, in `src/domain/approvals/policy.ts`. A test lists
 every function that carries out one of these actions with the files that
@@ -113,7 +121,9 @@ a request that has ended, or a record that has changed, and does nothing.
 | `lapsed`    | 72 hours went by, or the record changed first, such as a rejected hold |
 
 The sweeper `approvals.lapse` closes requests that can no longer be
-approved. It only tidies the queue: an approval checks the clock and the
+approved. A request for a role ends at once, in the transaction of any
+other change to that person's roles, so it is not good again when they
+come back. It only tidies the queue: an approval checks the clock and the
 record itself.
 
 ## Who did what

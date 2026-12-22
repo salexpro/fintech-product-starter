@@ -128,6 +128,11 @@ function ApprovalView({ approval }: { approval: Approval }) {
           <p className="text-body-sm text-fg">
             {pending ? approval.effect : endingOf(approval)}
           </p>
+          {pending && approval.warning && (
+            <p className="rounded-control border border-warning-100 bg-warning-10 px-4 py-3 text-body-sm text-warning-100">
+              {approval.warning}
+            </p>
+          )}
           {!approval.someoneCanApprove && (
             <p className="rounded-control border border-warning-100 bg-warning-10 px-4 py-3 text-body-sm text-warning-100">
               Nobody else can approve this now. It waits until someone else has

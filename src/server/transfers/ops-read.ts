@@ -32,6 +32,7 @@ import {
   type TransferKind,
 } from '~domain/transfers/transfer'
 import { TRAVEL_RULE_STATE_LABELS } from '~domain/travel-rule/ops-gate'
+import { exitNeedsSecondPerson } from '~domain/approvals/policy'
 import { API_ERROR_CODES } from '~lib/api/problem'
 import {
   moneyNeedsSecondPerson,
@@ -56,6 +57,7 @@ import type {
 } from '~server/http/contracts/ops-transfers'
 import { decodeCursor, encodeCursor } from '~server/http/cursor'
 import { ApiProblem } from '~server/http/problem'
+import { getRouteRuntime } from '~server/http/runtime'
 import { auditTrail } from '~server/ops/audit-trail'
 import { notOwnedBy } from '~server/ops/own-records'
 import { usersById } from '~server/ops/people'
@@ -638,7 +640,15 @@ export async function opsTransferView(
       auth,
     }),
     events: can('ops:outbox:read') ? await eventsOf(tx, transfer) : null,
-    exits: exitOptionsOf(transfer),
+    exits: exitOptionsOf(transfer).map((exit) => ({
+      ...exit,
+      secondPerson: exitNeedsSecondPerson(
+        getRouteRuntime().secondApprovalFrom,
+        // It has ways out, so it was parked from a state
+        { ...transfer, parkedFrom: transfer.parkedFrom! },
+        exit.to
+      ),
+    })),
     approval: await recordApproval(tx, {
       subject: { type: 'transfer', id: transfer.id },
       needed: transfer.state === 'parked' && moneyNeedsSecondPerson(transfer),

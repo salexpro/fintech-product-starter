@@ -5,10 +5,12 @@ import { decideRoleChange } from '~domain/authz/role-change'
 import type { Role } from '~domain/authz/roles'
 import type { Permission } from '~domain/authz/permissions'
 import { API_ERROR_CODES } from '~lib/api/problem'
+import { endOutdatedRoleRequest } from '~server/approvals/store'
 import { writeAudit } from '~server/audit/write'
 import type { AuthAdapter } from '~server/auth/adapter'
 import type { Tx } from '~server/db/client'
 import { ApiProblem } from '~server/http/problem'
+import { getRouteRuntime } from '~server/http/runtime'
 
 import { accessOf, rolesOf, setRoles } from './roles'
 
@@ -95,5 +97,15 @@ export async function executeRoleChange(
     before: { roles: before },
     after: { roles: after, ...input.approved },
   })
+  // A request made for the roles from before ends here. Left waiting, it
+  // would be good again if they ever came back
+  if (before.join() !== after.join()) {
+    await endOutdatedRoleRequest(tx, {
+      userId: input.targetId,
+      except: input.approved?.approvalId,
+      now: getRouteRuntime().now(),
+      requestId: input.requestId,
+    })
+  }
   return after
 }

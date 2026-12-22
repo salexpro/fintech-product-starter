@@ -216,6 +216,7 @@ export async function approvalView(
     ...summaryOf(row, nameOf),
     effect: copy.effect,
     noteLabel: copy.note,
+    warning: copy.warning,
     subject: { type: row.subjectType, id: row.subjectId },
     about: {
       userId: row.aboutUserId,

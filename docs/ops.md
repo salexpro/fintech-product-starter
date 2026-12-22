@@ -583,12 +583,13 @@ A parked transfer has a few ways out, set by the state it was parked
 from (`parkedExits` in `src/domain/transfers/states.ts`). Each is a
 button on the detail page, with one line on what it does:
 
-| Button        | Goes to                    | The money                                       |
-| ------------- | -------------------------- | ----------------------------------------------- |
-| Carry on      | The state it was parked at | Stays where it is. Background work goes on      |
-| Mark settled  | `settled`                  | The settlement is posted                        |
-| Mark failed   | `failed`                   | What was posted is undone. A lock is given back |
-| Mark returned | `returned` (deposits only) | What was posted is undone                       |
+| Button          | Goes to                      | The money                                             |
+| --------------- | ---------------------------- | ----------------------------------------------------- |
+| Carry on        | The state it was parked at   | Stays where it is. Background work goes on            |
+| Keep it settled | `settled`, for a late return | Stays with the customer, though the bank took it back |
+| Mark settled    | `settled`                    | The settlement is posted                              |
+| Mark failed     | `failed`                     | What was posted is undone. A lock is given back       |
+| Mark returned   | `returned` (deposits only)   | What was posted is undone                             |
 
 Each asks why, from a fixed list (`TRANSFER_RESOLVE_NOTES`), and a fresh
 code: `ops:transfer:resolve` lasts 300 seconds and covers one write. The
@@ -636,8 +637,9 @@ is 409 `INSUFFICIENT_FUNDS`, and nothing is written.
 
 One person resolves a transfer, with a fresh code. From the amount of
 `SECOND_APPROVAL_FROM` on, an end takes a second person
-([flows/second-approval.md](flows/second-approval.md)). Carrying on never
-does.
+([flows/second-approval.md](flows/second-approval.md)). Carrying on
+does too for a late return and for a customer who could not be paid, and
+for no other reason.
 
 Before a withdrawal goes back to `submitting`, the page says whether the
 customer can be paid right now, by the same check the payout makes. If

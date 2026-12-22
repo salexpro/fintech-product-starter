@@ -1,3 +1,4 @@
+import type { ParkReason } from '~domain/approvals/policy'
 import { TRANSFER_REASONS } from '~domain/transfers/reasons'
 import type { AddressDetails } from '~domain/travel-rule/details'
 import { withTx } from '~server/db/client'
@@ -26,7 +27,7 @@ export interface ParkedTestDepositOptions {
   /** When it was parked. `now` by default. */
   parkedAt?: Date
   /** Why it was parked. PROVIDER_RETRIES_EXHAUSTED by default. */
-  reason?: string
+  reason?: ParkReason
 }
 
 /**

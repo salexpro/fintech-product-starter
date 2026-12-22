@@ -2,6 +2,7 @@ import 'server-only'
 
 import { and, eq, inArray } from 'drizzle-orm'
 
+import type { ParkReason } from '~domain/approvals/policy'
 import type { ApprovedRequest } from '~domain/approvals/request'
 import type { AuditActorType } from '~domain/audit/types'
 import type { Journal } from '~domain/ledger/journal'
@@ -450,7 +451,7 @@ export async function failTransfer(
 export async function parkTransfer(
   tx: Tx,
   transfer: Transfer,
-  input: { reason: string; detail?: Record<string, unknown>; now: Date }
+  input: { reason: ParkReason; detail?: Record<string, unknown>; now: Date }
 ): Promise<Transfer> {
   const parked = await moveTransfer(tx, transfer, {
     to: 'parked',

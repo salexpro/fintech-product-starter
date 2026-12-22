@@ -105,6 +105,10 @@ export type ApprovalAsk =
         note: TransferResolveNote
         kind: TransferKind
         parkedFrom: TransferState
+        /** Why it was parked, as a code. */
+        reason: string | null
+        /** Whether the provider may have the payout already. */
+        providerMayHave: boolean | null
       }
     }
   | { action: 'travel_rule.approve'; payload: { note: TravelRuleApproveNote } }

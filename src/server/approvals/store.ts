@@ -186,6 +186,36 @@ export async function lapseReasonOf(
 }
 
 /**
+ * Ends the request that waits for a change of this user's roles, once
+ * the roles have changed another way. The caller holds the lock of role
+ * changes. `except` is the request being carried out.
+ */
+export async function endOutdatedRoleRequest(
+  tx: Tx,
+  input: { userId: string; except?: string; now: Date; requestId?: string }
+): Promise<void> {
+  const [row] = await tx
+    .select()
+    .from(approvalRequests)
+    .where(
+      and(
+        eq(approvalRequests.subjectType, APPROVAL_SUBJECTS['role.grant']),
+        eq(approvalRequests.subjectId, input.userId),
+        eq(approvalRequests.state, 'pending')
+      )
+    )
+    .for('update')
+  if (!row || row.id === input.except) return
+  await closeApproval(tx, row, {
+    to: 'lapsed',
+    by: null,
+    lapseReason: 'SUBJECT_CHANGED',
+    now: input.now,
+    requestId: input.requestId,
+  })
+}
+
+/**
  * Files a request, and changes nothing else. The caller holds the lock
  * of the record, has run every check of the action for the person who
  * asks, and answers 202.
