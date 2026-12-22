@@ -247,8 +247,7 @@ keeps serving.
 **Every migration has to work with the code before it and the code
 after it.** The new schema is in place while the previous deployment
 still serves requests, for as long as the build takes, and after it if
-the build fails. An instant rollback to an earlier deployment changes
-the code and leaves the new schema in place too. So a change that would
+the build fails. So a change that would
 break the old code is made in two steps, expand and then contract:
 
 1. Expand: add the new column, table or index, nullable or with a
@@ -257,7 +256,56 @@ break the old code is made in two steps, expand and then contract:
    migration and deploy.
 
 A rename is an add, a copy and a drop, over two deploys. The same rule
-lets the nightly reset and the tick keep running during a deploy.
+lets the tick keep running during a deploy.
+
+The rule keeps the old code working for the length of a build. It does
+not make the old code a place to go back to, as the next section says.
+
+### Rolling back
+
+An instant rollback changes the code and leaves the new schema and the
+new records in place. **It is safe only between two versions with the
+same migrations.** Going back to v1.0.2 or earlier, once the migrations
+after 0050 have run, is not:
+
+- **The demo's reset fails.** The old code empties the tables it knows,
+  in one `TRUNCATE`. The new tables have foreign keys to them, and
+  Postgres refuses to empty a table that another one refers to. The old
+  world stays, and no night resets it. The same holds for the minutes
+  between the migrations and the new code going live, when a reset that
+  fails does no harm: run it again after.
+- **Transfers answer 500.** The old code does not know the state
+  `exchanging`. A customer with one such send cannot open their
+  transfers, and nothing moves that send on.
+- **The new checks are gone.** The old code pays a send out without the
+  Travel Rule, asks no second person, and compares nothing with the
+  bank.
+
+What to do instead:
+
+1. If money may move wrongly, turn on
+   [the emergency stop](runbooks/stuck-background-work.md) first.
+   Follow-up work then waits, and nothing is lost.
+2. Go forward. Revert the commit at fault, or fix it, keep the
+   migrations, and deploy that.
+3. If the old code has to run, give it a database with the old schema: a
+   backup from before the migrations, which loses everything since. For
+   the demo, a new empty database will do
+   ([set it up](#5-one-call-to-the-reset-route)).
+
+A build that fails before the migrations have run changes nothing, and
+the deployment before it goes on as it was.
+
+### After a deploy to the demo
+
+The deploy does not rebuild the demo's world. When a release changes
+what the world holds, as the Travel Rule did, reset it at once: in the
+repository's Actions, open "Demo reset" (`demo-reset.yml`), press "Run
+workflow" and tick "force". It needs the variables and the secret of
+[step 3](#3-the-settings-of-the-repository). Addresses saved before the
+Travel Rule do not say who receives, so until the reset the tour's
+withdrawal is refused with 409 `DESTINATION_DETAILS_NEEDED`. A reset
+signs every visitor out.
 
 ## The plan's limits that matter
 

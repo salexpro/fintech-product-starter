@@ -21,6 +21,7 @@ const input = (over: Partial<BreakGateInput> = {}): BreakGateInput => ({
     type: 'unknown_at_bank',
     bankShort: true,
     recordEnded: false,
+    cannotAsk: false,
     booked: false,
   },
   hasOffset: true,
@@ -36,12 +37,24 @@ const answers = (over: Partial<BreakGateInput> = {}) =>
       answer.allowed ? 'yes' : answer.reason,
     ])
   )
-const ofType = (type: BreakType, bankShort = true, recordEnded = false) =>
+const ofType = (
+  type: BreakType,
+  bankShort = true,
+  recordEnded = false,
+  cannotAsk = false
+) =>
   RESOLVE_REASONS.filter(
     (reason) =>
       breakActionGate(
         input({
-          break: { state: 'open', type, bankShort, recordEnded, booked: false },
+          break: {
+            state: 'open',
+            type,
+            bankShort,
+            recordEnded,
+            cannotAsk,
+            booked: false,
+          },
         })
       )[reason].allowed
   )
@@ -67,6 +80,10 @@ describe('ending a break', () => {
     // can still book it
     expect(ofType('not_in_ledger')).toEqual([])
     expect(ofType('not_in_ledger', true, true)).toEqual(['EXPLAINED_OUTSIDE'])
+    // The return of a transfer the bank cannot be asked about
+    expect(ofType('not_in_ledger', true, false, true)).toEqual([
+      'EXPLAINED_OUTSIDE',
+    ])
   })
 
   it('refuses a break that has ended, before anything else', () => {
@@ -75,6 +92,7 @@ describe('ending a break', () => {
       type: 'unknown_at_bank',
       bankShort: true,
       recordEnded: false,
+      cannotAsk: false,
       booked: false,
     } as const
     expect(new Set(Object.values(answers({ break: ended })))).toEqual(
@@ -117,6 +135,7 @@ describe('the next step', () => {
     asking: false,
     hasOffset: false,
     recordEnded: false,
+    cannotAsk: false,
     booked: false,
     ledgerElsewhere: false,
   }
@@ -147,6 +166,13 @@ describe('the next step', () => {
     expect(
       nextStepOf({ ...facts, transferState: 'settled', asking: true })
     ).not.toMatch(/stopped asking/)
+    const byHand = nextStepOf({
+      ...facts,
+      transferState: 'settled',
+      cannotAsk: true,
+    })
+    expect(byHand).toMatch(/no reference to ask the bank by/)
+    expect(byHand).not.toMatch(/asked once more/)
     expect(nextStepOf({ ...facts, transferState: null })).toMatch(
       /Open the order/
     )

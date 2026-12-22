@@ -100,6 +100,7 @@ describe('the demo world, against its bank', () => {
         openBreaks: '0.00',
         accepted: '0.00',
         unexplained: '0.00',
+        atOpening: '0.00',
       })
       expect(days.map((day) => [day.status, day.openBreaks])).toEqual([
         ['clean', 0],

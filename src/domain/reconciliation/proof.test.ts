@@ -25,6 +25,7 @@ const proof = (over: Partial<ProofInput> = {}) =>
     bank: 1_000_00n,
     ledger: 1_000_00n,
     crossing: 0n,
+    atOpening: 0n,
     unmatched: [],
     check: { at: at(10, 1), coveredTo: at(10) },
     ...over,
@@ -81,6 +82,7 @@ describe('the proof of a day', () => {
       openBreaks: 75_00n,
       accepted: -1_00n,
       unexplained: 0n,
+      atOpening: 0n,
     })
   })
 
@@ -99,8 +101,22 @@ describe('the proof of a day', () => {
   })
 })
 
+describe('a difference from before the first statement', () => {
+  it('stays in what is not explained, with its amount named', () => {
+    expect(proof({ bank: 1_250_00n, atOpening: 250_00n })).toMatchObject({
+      difference: 250_00n,
+      unexplained: 250_00n,
+      atOpening: 250_00n,
+    })
+    // Another amount that cancels it out by chance does not hide it
+    expect(dayStatusOf({ unexplained: 0n, atOpening: 250_00n }, [])).toBe(
+      'unexplained'
+    )
+  })
+})
+
 describe('the status of a day', () => {
-  const fine = { unexplained: 0n }
+  const fine = { unexplained: 0n, atOpening: 0n }
   const today = (standing: ItemStanding) => ({ standing, ofTheDay: true })
   const before = (standing: ItemStanding) => ({ standing, ofTheDay: false })
 
@@ -116,7 +132,7 @@ describe('the status of a day', () => {
       'waiting'
     )
     expect(dayStatusOf(fine, [today('in_flight'), today('open')])).toBe('open')
-    expect(dayStatusOf({ unexplained: 1n }, [today('open')])).toBe(
+    expect(dayStatusOf({ ...fine, unexplained: 1n }, [today('open')])).toBe(
       'unexplained'
     )
   })

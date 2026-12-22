@@ -1,4 +1,4 @@
-import { and, eq, lt, sql } from 'drizzle-orm'
+import { and, eq, gte, lt, sql } from 'drizzle-orm'
 import fc from 'fast-check'
 import { afterEach, expect, it } from 'vitest'
 
@@ -9,6 +9,7 @@ import {
   type BankStatement,
   type BankStatementLine,
 } from '~domain/reconciliation/statement'
+import { statusDueEvent } from '~domain/transfers/events'
 import type { AuthAdapter } from '~server/auth/adapter'
 import { setRoles } from '~server/authz/roles'
 import { withTx, type Tx } from '~server/db/client'
@@ -24,7 +25,10 @@ import {
 } from '~server/db/schema'
 import { setRouteRuntime } from '~server/http/runtime'
 import { post } from '~server/ledger'
+import type { OutboxEvent } from '~server/outbox/handlers'
+import { railsProvider } from '~server/providers/rails'
 import { statementsProvider } from '~server/providers/statements'
+import { onStatusDue } from '~server/transfers/handlers'
 import {
   initiatedJournal,
   lockJournal,
@@ -108,6 +112,14 @@ interface Week {
   stories: Story[]
   orders: OrderStory[]
   strays: { day: number; cents: bigint; direction: 'in' | 'out' }[]
+  /** Deposits from before the bank was connected. */
+  history: {
+    cents: bigint
+    /** The day the bank books it. Null when its opening balance has it. */
+    booked: number | null
+  }[]
+  /** Cents the opening balance is off by. */
+  opensOff: bigint
   /** What people do about the open breaks, morning by morning. */
   people: number[]
 }
@@ -166,11 +178,20 @@ const weeks = fc.record<Week>({
     { maxLength: 2 }
   ),
   people: fc.array(fc.nat(5), { minLength: 12, maxLength: 12 }),
+  history: fc.array(
+    fc.record({
+      cents: fc.constantFrom(100_00n, 175_00n),
+      booked: fc.constantFrom(null, null, 0, 2, 5),
+    }),
+    { maxLength: 3 }
+  ),
+  opensOff: fc.constantFrom(0n, 0n, 0n, 40_00n, -100_00n),
 })
 
 let t: TestDb | undefined
 afterEach(async () => {
   statementsProvider.override(undefined)
+  railsProvider.override(undefined)
   setRouteRuntime(undefined)
   await t?.close()
 })
@@ -205,6 +226,10 @@ async function live(week: Week) {
     ourReference: null,
     description: null,
   }))
+  const opensWith = week.history.reduce(
+    (sum, one) => sum + (one.booked === null ? one.cents : 0n),
+    week.opensOff
+  )
   const statements: BankStatement[] = []
   statementsProvider.override({
     nextStatement: ({ afterSequence, now }) => {
@@ -215,7 +240,7 @@ async function live(week: Week) {
         const lines = booked.filter(
           (one) => one.bookedAt >= start && one.bookedAt < end
         )
-        const opening = statements[index - 1]?.closing ?? 0n
+        const opening = statements[index - 1]?.closing ?? opensWith
         statements[index] = {
           id: `st-${index}`,
           sequence: index + 1,
@@ -393,6 +418,45 @@ async function live(week: Week) {
     })
   }
 
+  /** Settled here before the first statement begins. */
+  const recall = async ({ cents, booked: day }: Week['history'][number]) => {
+    const providerReference = `history-${crypto.randomUUID()}`
+    const transfer = await withTx(db, async (tx) => {
+      const [row] = await tx
+        .insert(transfers)
+        .values({
+          customerId: customer.id,
+          kind: 'deposit',
+          rail: 'bank',
+          asset: 'USD',
+          amount: cents,
+          state: 'submitted',
+          fundingSourceId: 'fs_demo_checking',
+          providerReference,
+        })
+        .returning()
+      await post(tx, initiatedJournal(row))
+      await settle(tx, row)
+      await tx
+        .update(transfers)
+        .set({ nextAttemptAt: null })
+        .where(eq(transfers.id, row.id))
+      return row
+    })
+    if (day === null) return
+    booked.push({
+      id: providerReference,
+      direction: 'in',
+      amount: cents,
+      kind: 'deposit',
+      bookedAt: at(day, NOON),
+      valueDate: null,
+      providerReference,
+      ourReference: transfer.id,
+      description: null,
+    })
+  }
+
   // What has to hold at every moment
 
   const ended = new Map<string, unknown>()
@@ -406,14 +470,23 @@ async function live(week: Week) {
       .select()
       .from(externalStatements)
       .orderBy(externalStatements.sequence)
+    // What the opening balance has too little of: it is off, or a line
+    // of a day before is still to come
+    const gap = week.history.reduce(
+      (sum, one) =>
+        sum -
+        (one.booked !== null && one.booked >= list.length ? one.cents : 0n),
+      week.opensOff
+    )
     const m = bankMovements(db)
     for (const { statement, summary } of await dayFacts(db, list, {
       viewerId: 'staff',
       now: clock,
     })) {
       const where = `day ${statement.sequence} at ${clock.toISOString()}`
-      expect(summary.proof.unexplained, where).toBe('0.00')
-      expect(summary.status, where).not.toBe('unexplained')
+      expect(summary.proof.unexplained, where).toBe(formatDecimal(gap, 2))
+      expect(summary.proof.atOpening, where).toBe(formatDecimal(gap, 2))
+      expect(summary.status === 'unexplained', where).toBe(gap !== 0n)
       const inBook = book.filter((one) => one.at < statement.periodEnd)
       expect(summary.proof.ledger, where).toBe(
         formatDecimal(
@@ -435,13 +508,16 @@ async function live(week: Week) {
             .from(m)
             .where(
               and(
+                gte(m.at, at(0)),
                 lt(m.at, statement.periodEnd),
                 sql`not exists (select 1 from recon_matches where recon_matches.journal_id = ${m.journalId})`
               )
             )
         ).length
       // Clean says that everything has its match, and nothing else does
-      expect(summary.status === 'clean', where).toBe(unmatched === 0)
+      expect(summary.status === 'clean', where).toBe(
+        unmatched === 0 && gap === 0n
+      )
     }
   }
 
@@ -629,7 +705,20 @@ async function live(week: Week) {
         enter(row)
         await unparkTransfer(tx, row, { to: 'settled', actor, now: clock })
       } else if (/have the bank asked once more/.test(step)) {
-        await giveBack(tx, row)
+        // As the app does it: the bank is asked by the reference, and
+        // a transfer that has none gets no answer
+        railsProvider.override({
+          ...railsProvider.get(),
+          getTransfer: (reference) =>
+            Promise.resolve({ reference, status: 'returned' }),
+        })
+        const event = {
+          ...statusDueEvent(row.id, 1, row.resumes),
+          attempt: 1,
+        } as unknown as OutboxEvent
+        await onStatusDue(tx, event, { maxAttempts: 1 })
+        const after = (await lockTransfer(tx, row.id)) as Transfer
+        if (after.state === 'returned') enter(row, true)
       } else {
         // Its page: the bank is still asked, and answers now
         expect(step).toMatch(/its page says what it waits for/)
@@ -648,6 +737,10 @@ async function live(week: Week) {
 
   // The days
 
+  for (const [index, one] of week.history.entries()) {
+    clock = at(-20 + index * 9)
+    await recall(one)
+  }
   let choices = 0
   for (let day = 0; day < DAYS; day += 1) {
     clock = at(day, 0.5)

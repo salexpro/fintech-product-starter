@@ -64,7 +64,8 @@ Through the deployment, which has the right settings, in either of
 these ways. Two resets at once run one after the other.
 
 - **From the repository:** Actions, "Demo reset", "Run workflow", with
-  "force" ticked.
+  "force" ticked. Do this right after a deploy that changes the demo's
+  world ([why](../demo.md#after-a-deploy-that-changes-the-world)).
 - **Or wait:** the platform's own call that night resets it, and the
   workflow follows at 05:30 UTC.
 

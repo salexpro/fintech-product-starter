@@ -42,7 +42,7 @@ import {
 } from '~domain/reconciliation'
 import type { TimelineDescription } from '~domain/shared/timeline'
 import { isOrderFinal } from '~domain/orders/order'
-import { isClosedState, isInFlightState } from '~domain/transfers/states'
+import { isClosedState } from '~domain/transfers/states'
 import { API_ERROR_CODES } from '~lib/api/problem'
 import type { AuthAdapter } from '~server/auth/adapter'
 import type { Executor, Tx } from '~server/db/client'
@@ -76,9 +76,14 @@ import { usersById } from '~server/ops/people'
 import { timelineOf } from '~server/transitions/record'
 import { toTimeline } from '~server/transitions/timeline'
 
-import { lineUnmatched, type Break, type StatementLine } from './match'
+import {
+  isAsking,
+  lineUnmatched,
+  type Break,
+  type StatementLine,
+} from './match'
 import { bankMovements, bankMovementsWhere } from './movements'
-import { BANK, importStatus, ofTheBank } from './source'
+import { BANK, importStatus, ofTheBank, statementsBeganAt } from './source'
 
 /**
  * What the ops console reads of reconciliation. Everything is worked
@@ -142,7 +147,46 @@ const seenBefore = (at: AnyColumn | SQL.Aliased, limit: AnyColumn) =>
   sql<boolean>`coalesce(${at} < (
     select ${limit} from ${reconSources} where ${reconSources.source} = ${BANK}), false)`
 
-/** Every line and journal without a match, with the break it is in. */
+/** A journal no line has, for a query on the movements. */
+const movementUnmatched = (m: ReturnType<typeof bankMovements>) =>
+  sql`not exists (select 1 from ${reconMatches} where ${reconMatches.journalId} = ${m.journalId})`
+
+/**
+ * What the bank had when the first statement began, minus what the
+ * ledger had then. A movement from before that whose line came on a
+ * statement was still on its way, so it is not counted, and neither is
+ * one in a break, which the proof has already.
+ */
+async function gapAtOpening(db: Executor): Promise<bigint> {
+  const [first] = await db
+    .select()
+    .from(externalStatements)
+    .where(ofTheBank)
+    .orderBy(asc(externalStatements.periodStart))
+    .limit(1)
+  const m = bankMovements(db)
+  const [had] = await db
+    .select({
+      ledger: sql<bigint>`coalesce(sum(${m.signed}), 0)`.mapWith(
+        externalStatements.openingBalance
+      ),
+    })
+    .from(m)
+    .where(
+      and(
+        lt(m.at, first.periodStart),
+        movementUnmatched(m),
+        sql`not exists (select 1 from ${reconBreaks} where ${reconBreaks.journalId} = ${m.journalId})`
+      )
+    )
+  return first.openingBalance - had.ledger
+}
+
+/**
+ * Every line and journal without a match, with the break it is in. A
+ * journal from before the first statement is in its opening balance
+ * (gapAtOpening), and is here only when a break has it.
+ */
 async function openItems(db: Executor, viewerId: string): Promise<OpenItem[]> {
   const viewerCustomer = await customerIdOf(db, viewerId)
   const ofBank = await db
@@ -174,7 +218,10 @@ async function openItems(db: Executor, viewerId: string): Promise<OpenItem[]> {
     .from(m)
     .leftJoin(reconBreaks, sql`${reconBreaks.journalId} = ${m.journalId}`)
     .where(
-      sql`not exists (select 1 from ${reconMatches} where ${reconMatches.journalId} = ${m.journalId})`
+      and(
+        movementUnmatched(m),
+        sql`(${reconBreaks.id} is not null or ${m.at} >= ${statementsBeganAt()})`
+      )
     )
   return [
     ...ofBank.map(({ line, notOwn, ...row }) => ({
@@ -273,6 +320,7 @@ export async function dayFacts(
   if (statements.length === 0) return []
   const items = await openItems(db, input.viewerId)
   const sums = await sumsAt(db, statements)
+  const atOpening = await gapAtOpening(db)
   const { lastCheck: check } = await importStatus(db, input.now)
 
   return statements.map((statement) => {
@@ -282,6 +330,7 @@ export async function dayFacts(
       bank: statement.closingBalance,
       ledger,
       crossing,
+      atOpening,
       unmatched: items,
       check,
     })
@@ -318,6 +367,7 @@ export async function dayFacts(
           openBreaks: usd(proof.openBreaks),
           accepted: usd(proof.accepted),
           unexplained: usd(proof.unexplained),
+          atOpening: usd(proof.atOpening),
         },
       },
     }
@@ -539,6 +589,8 @@ export async function breakFacts(db: Executor, row: Break) {
     recordEnded: transfer
       ? isClosedState(transfer.state)
       : order !== undefined && isOrderFinal(order.state),
+    cannotAsk:
+      transfer?.state === 'settled' && transfer.providerReference === null,
     booked: journal !== null,
   }
   return { transfer, order, journal, facts }
@@ -754,11 +806,7 @@ export async function breakView(
               row.type === 'amount_differs' && row.journalId === null,
             lineKind: line?.line.kind ?? null,
             transferState: transfer?.state ?? null,
-            asking: transfer
-              ? transfer.state === 'settled'
-                ? transfer.nextAttemptAt !== null
-                : isInFlightState(transfer.kind, transfer.state)
-              : false,
+            asking: transfer !== undefined && isAsking(transfer),
             hasOffset,
           })
         : null,

@@ -47,7 +47,11 @@ the check can never fail.
 - The proof reads all of the account's history each time.
 - A broker that settles in a batch does not match: that needs many
   journals for one line.
-- An account that held money before the first journal shows it as
-  unexplained until an opening journal exists.
+- The opening balance of the first statement stands for all that came
+  before it. Where it and the ledger differ, every day shows that amount
+  as unexplained and says that it is from the start.
+- A return for a transfer without the bank's reference cannot be booked.
+  Its break ends as explained, once the customer is dealt with outside
+  the app.
 - In the demo, what a visitor moves is on no statement until after
   midnight UTC, so most visitors only see the breaks the world has.

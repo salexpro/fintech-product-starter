@@ -1,6 +1,6 @@
 import 'server-only'
 
-import { and, eq, getTableColumns, max, sql } from 'drizzle-orm'
+import { and, eq, getTableColumns, max, sql, type SQL } from 'drizzle-orm'
 
 import type { LastCheck } from '~domain/reconciliation/proof'
 import {
@@ -22,6 +22,14 @@ export const ofTheBank = and(
   eq(externalStatements.source, BANK),
   eq(externalStatements.asset, 'USD')
 )
+
+/**
+ * When the first statement began, or null before any. What is dated
+ * before it is in that statement's opening balance, so no line is
+ * expected for it.
+ */
+export const statementsBeganAt = (): SQL =>
+  sql`(select min(${externalStatements.periodStart}) from ${externalStatements} where ${ofTheBank})`
 
 /** Makes the source's row, at the first run, on the app's clock. */
 export async function openSource(db: Executor, now: Date): Promise<void> {

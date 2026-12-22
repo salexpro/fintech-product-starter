@@ -74,6 +74,12 @@ A side without a match is one of three things:
 | `not_in_ledger`     | Missing in the ledger    | At once when no background work will book it, such as for a parked transfer. Otherwise after 3 days |
 | `not_at_bank`       | Missing at the bank      | Once statements cover its day and three more                                                        |
 
+**What is from before the first statement is none of these.** A bank is
+often connected to a ledger that has a history. The opening balance of
+the first statement covers what the ledger dates before it, so no line is
+expected for it and no break opens. One that was on its way then, whose
+line comes on a statement, is matched as any other.
+
 A statement that has not come is no break. The home and the page warn
 about it instead.
 
@@ -98,11 +104,11 @@ ledger books the other side for another amount.
 - **Cleared**, by the app: the missing side came and matched exactly.
 - **Resolved**, by an ops admin, behind a fresh code, with one reason:
 
-| Reason              | For                                                            | Effect                                                             |
-| ------------------- | -------------------------------------------------------------- | ------------------------------------------------------------------ |
-| `OFFSET_AT_BANK`    | Not known here, booked twice                                   | Pairs the line with one that cancels it. Both leave the difference |
-| `BANK_FEE_ACCEPTED` | Amounts differ, and the bank has less than we do               | The amount stays in the difference, as accepted                    |
-| `EXPLAINED_OUTSIDE` | Every type, and `not_in_ledger` only once its record has ended | The amount stays in the difference, as accepted                    |
+| Reason              | For                                                                | Effect                                                             |
+| ------------------- | ------------------------------------------------------------------ | ------------------------------------------------------------------ |
+| `OFFSET_AT_BANK`    | Not known here, booked twice                                       | Pairs the line with one that cancels it. Both leave the difference |
+| `BANK_FEE_ACCEPTED` | Amounts differ, and the bank has less than we do                   | The amount stays in the difference, as accepted                    |
+| `EXPLAINED_OUTSIDE` | Every type, and `not_in_ledger` only when nothing here can book it | The amount stays in the difference, as accepted                    |
 
 `not_in_ledger` takes no reason while its record can still book it. The
 bank moved money for a record of ours, so the record has to be booked:
@@ -110,6 +116,19 @@ resolve the parked transfer, or end the stuck order. A later check then
 clears the break. A transfer or an order that has ended can never book
 it. Then the bank can undo the line, which cancels it out, or a person
 accepts it as explained.
+
+### A return nothing can book
+
+The app books a return when the bank's answer says so, and it asks by
+the bank's reference. A payout whose answer was lost has none. Staff can
+mark it settled, since the bank did pay it. When the bank then sends it
+back, the statement shows the return, and nobody can be asked about it.
+
+So the break can be accepted as explained, and its page says what that
+leaves: the ledger still has the transfer as settled, and the money has
+to be settled with the customer outside the app first. The amount stays
+in the difference, as accepted. The missing flow would take the bank's
+reference from the statement, so the usual return could book it.
 
 Both ends are final. When a person accepted a break and its other side
 comes afterwards, the two are matched all the same, the break stays
@@ -132,8 +151,13 @@ bank - ledger = in flight + open breaks + accepted + unexplained
 - **In flight**: one side booked it before the cut-off and the other
   after, or has not yet and is still within its time.
 - **Unexplained** is what is left, worked out last, so nothing hides in
-  the others. It is zero unless the account started above zero without
-  an opening journal, or something that should be a break is not one.
+  the others. It is zero unless the bank and the ledger differed when
+  statements began, or something that should be a break is not one.
+- **From before the first statement** (`atOpening`) is the part of it
+  that was there at the start: the opening balance of the first
+  statement, minus what the ledger had at that moment. A movement whose
+  line came later, or that is in a break, is not counted in it. It is the
+  same on every day, and as long as it is not zero no day is green.
 
 The proof shows what is known now, so the proof of an old day changes
 when a break ends. A break stays in the sums of every later day until it
@@ -206,6 +230,8 @@ everyone ([the threat model](security.md)).
 - The custodian's records and the broker's share positions.
 - One line of the bank for many journals, as a broker that settles in a
   batch books it.
+- Booking a return for a transfer without the bank's reference
+  ([why](#a-return-nothing-can-book)).
 - Correcting journals, and matching unequal amounts by hand.
 - Reading statement files. An adapter does that behind the port.
 - Bank holidays, and assigning a break to a person.

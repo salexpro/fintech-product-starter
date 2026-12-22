@@ -598,6 +598,80 @@ describe('a day that does not agree', () => {
   })
 })
 
+describe('a bank connected to a ledger with a history', () => {
+  /** Ten days with three deposits each, and no statement of any. */
+  async function history() {
+    publish()
+    const customer = await createTestCustomer(t)
+    for (let days = 0; days < 10; days += 1) {
+      for (let n = 0; n < 3; n += 1) {
+        await move('deposit', customer.id, 100_00n)
+      }
+      await work()
+      advance(MINUTE)
+      await work()
+      toMorning()
+    }
+    return customer
+  }
+  /** The statements of 12 March and the days after it. */
+  const from12March = (opening: bigint, days = 6) =>
+    Array.from({ length: days }, (_, index) =>
+      statement(11 + index, [], { opening })
+    )
+
+  it('opens no break for what the opening balance has, and still finds what is missing since', async () => {
+    const customer = await history()
+    publish(...from12March(3_000_00n))
+    // One the bank never books, on the first day it is asked about
+    await move('deposit', customer.id, 50_00n)
+    await work()
+    advance(MINUTE)
+    await work()
+    toMorning(5)
+    await work()
+    expect(await rows.breaks()).toMatchObject([
+      { type: 'not_at_bank', ledgerAmount: 50_00n },
+    ])
+    for (const day of await proofs()) {
+      expect(day).toMatchObject({
+        proof: {
+          bank: '3000.00',
+          ledger: '3050.00',
+          difference: '-50.00',
+          inFlight: '0.00',
+          openBreaks: '-50.00',
+          unexplained: '0.00',
+          atOpening: '0.00',
+        },
+      })
+    }
+  })
+
+  it('says by how much the opening balance and the ledger differed, on every day', async () => {
+    await history()
+    publish(...from12March(2_940_00n))
+    toMorning(5)
+    await work()
+    expect(await rows.breaks()).toEqual([])
+    const days = await proofs()
+    expect(days.length).toBeGreaterThan(4)
+    for (const day of days) {
+      expect(day).toMatchObject({
+        status: 'unexplained',
+        openBreaks: 0,
+        proof: {
+          difference: '-60.00',
+          inFlight: '0.00',
+          openBreaks: '0.00',
+          unexplained: '-60.00',
+          atOpening: '-60.00',
+        },
+      })
+    }
+  })
+})
+
 describe('a break somebody has ended already', () => {
   const end = (id: string) =>
     t.db

@@ -55,9 +55,11 @@ A transfer is shown as its customer sees it: the kind, the rail, the
 asset, the amount as a decimal string, the state the customer is shown,
 whether that state can still change, the failure code the customer is
 shown, and two times. It has no names, no bank details, no addresses
-and nothing about screening: a transfer that a person is looking at is
-`in_review`, and nothing says why. A test holds a held transfer to
-exactly that (`src/app/api/partner/partner.integration.test.ts`).
+and nothing about screening: a withdrawal that screening holds is
+`in_review`, and nothing says why. So is a deposit the bank took back
+after the customer spent it. Other transfers that wait for a person, a
+parked one or a send in a Travel Rule review, are `processing`. A test
+holds a held transfer to exactly that (`src/app/api/partner/partner.integration.test.ts`).
 
 ## Webhooks
 

@@ -72,7 +72,7 @@ const moment = new Intl.DateTimeFormat('en-US', {
 export const formatDay = (iso: string) => day.format(new Date(iso))
 export const formatUtc = (iso: string) => `${moment.format(new Date(iso))} UTC`
 
-const isZero = (amount: string) => /^-?0(\.0+)?$/.test(amount)
+export const isZero = (amount: string) => /^-?0(\.0+)?$/.test(amount)
 
 const DAY_PILLS = {
   clean: { status: 'settled', label: 'Agrees' },
@@ -109,6 +109,9 @@ export function dayLine({
 }: Pick<ReconStatementSummary, 'status' | 'openBreaks' | 'proof'>): string {
   switch (status) {
     case 'unexplained':
+      if (!isZero(proof.atOpening) && proof.atOpening === proof.unexplained) {
+        return 'The bank and the ledger differed already when the first statement began, by the amount that is not explained. It stays on every day. Ask an engineer to look at it.'
+      }
       return 'Part of the difference is not explained by anything here. Ask an engineer to look at it.'
     case 'open':
       return openBreaks === 0

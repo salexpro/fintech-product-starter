@@ -481,6 +481,7 @@ describe('for any set of transfers and any faults of the bank', () => {
           cutoff: at(3, 0),
           bank: sum(lines),
           ledger: sum(facts.movements),
+          atOpening: 0n,
           crossing: 0n,
           unmatched,
           check: { at: NOW, coveredTo: at(9, 0) },

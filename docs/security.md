@@ -214,15 +214,17 @@ known and not closed. To report a problem, see
   it under a key derived from `AUTH_SECRET`. The server reads only a
   value it signed, and on HTTPS the cookie has the `__Host-` prefix, so
   a page of a sibling subdomain cannot plant one. A transfer, order,
-  conversion or identity application a customer write makes keeps a
+  conversion, or identity or business application a customer write makes keeps a
   hash of the journey of the browser that made it, and a hold belongs
   to the journey of its transfer. An ops
   action on such a record, and requeueing a dead event of one, is open
   only from a browser that holds the same journey: anyone else sees the
   record, and the screen and the API refuse with `DEMO_OTHER_TOUR`. The
   staff roles of a visitor's new customer stay open: Morgan sets a
-  person's roles as a whole set, so another visitor as Morgan can add a
-  staff role to that new customer, or remove one the visitor added.
+  person's roles as a whole set, so another visitor as Morgan can ask
+  for a staff role for that new customer, or remove one the visitor
+  added. A role that can act is given only once a second person, such as
+  Riley, approves it.
   [Each tour belongs to its browser](demo.md#each-tour-belongs-to-its-browser)
 - **A grant is reused or changed.** A trigger allows one change to a
   grant, its `consumed_at`, once. A single-use grant is spent in the
@@ -647,9 +649,15 @@ Stated plainly, as they are today:
 - **Two people can be one.** A payment split into parts under the amount
   is never asked about, and one person with two staff accounts counts as
   two. [What it leaves out](flows/second-approval.md#what-it-leaves-out)
-- **No reconciliation with outside records.** `health()` checks the
-  ledger against itself, not against the records of the bank, the
-  custodian or the broker.
+- **Only the bank's records are compared.** `health()` checks the ledger
+  against itself, and [reconciliation](reconciliation.md) checks it
+  against the bank's statements. Nothing compares it with the records of
+  the custodian or the broker.
+- **One kind of return is found and not booked.** When the bank sends
+  back a transfer the app has no bank reference for, such as a payout
+  staff marked settled, the break shows it, and the customer's money is
+  settled outside the app.
+  [A return nothing can book](reconciliation.md#a-return-nothing-can-book)
 - **The database role is trusted.** Row triggers do not stop
   `TRUNCATE` or a schema change, so the ledger and the audit log are
   only as safe as the privileges of the role the app connects with. The

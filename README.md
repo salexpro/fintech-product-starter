@@ -58,8 +58,9 @@ now. A real product asks your own authenticator app.
   rules ask for. [The Travel Rule](docs/flows/travel-rule.md)
 - **A sensitive action without a fresh check.** Withdrawals, new
   addresses, role changes and the riskier ops actions ask for a fresh
-  code. The grant is kept on the server for one session and one scope,
-  and a withdrawal's is spent with the write. [Step-up](docs/step-up.md)
+  code or a passkey. The grant is kept on the server for one session and
+  one scope, and a withdrawal's is spent with the write.
+  [Step-up](docs/step-up.md)
 - **An API that drifts from its contract.** Each route is built from one
   zod contract. The OpenAPI document and the typed client are generated
   from the contracts, and CI fails when they fall behind.
@@ -208,7 +209,7 @@ to read it.
 | Passkeys, for sign-in and step-up             | A look-alike page can ask for a code and cannot ask for a passkey, and adding one takes a fresh check                                          | [`passkeys.ts`](src/server/auth/better-auth/passkeys.ts)                                                           | [Step-up](docs/step-up.md#verifying-with-a-passkey), [ADR 0016](docs/adr/0016-passkeys.md)                      |
 | Roles, and one gate per action                | The server and the screen agree on what a person may do, and why not                                                                           | [`permissions.ts`](src/domain/authz/permissions.ts), [`gate.ts`](src/domain/ops/gate.ts)                           | [Gates and actions](docs/ops.md#gates-and-actions)                                                              |
 | Business onboarding                           | Who owns and controls a business takes judgement, so checks report, a person decides, and names stay out of the logs that cannot be edited     | [`src/domain/business`](src/domain/business), [`src/server/business`](src/server/business)                         | [Business onboarding](docs/flows/business-onboarding.md), [ADR 0017](docs/adr/0017-a-business-is-a-customer.md) |
-| The Travel Rule before the payout             | The names of both sides reach the other provider before the money does, no way to the custodian goes around it, and the names can be deleted   | [`src/domain/travel-rule`](src/domain/travel-rule), [`src/server/travel-rule`](src/server/travel-rule)             | [The Travel Rule](docs/flows/travel-rule.md), [ADR 0019](docs/adr/0019-the-travel-rule-before-the-payout.md)    |
+| The Travel Rule before the payout             | A send waits until the rule or a person settles it, no way to the custodian goes around that, and the names held can be deleted                | [`src/domain/travel-rule`](src/domain/travel-rule), [`src/server/travel-rule`](src/server/travel-rule)             | [The Travel Rule](docs/flows/travel-rule.md), [ADR 0019](docs/adr/0019-the-travel-rule-before-the-payout.md)    |
 | A second person for large ops actions         | From an amount you set, one person asks and another approves, on the record they both saw, and approving does it in the same transaction       | [`src/domain/approvals`](src/domain/approvals), [`src/server/approvals`](src/server/approvals)                     | [A second person](docs/flows/second-approval.md), [ADR 0020](docs/adr/0020-a-second-persons-approval.md)        |
 | Staff never see their own records             | Nobody reviews, releases or reads the trail of their own money                                                                                 | [`own-records.ts`](src/server/ops/own-records.ts)                                                                  | [The ops console](docs/ops.md#what-every-screen-shares)                                                         |
 | Contracts and the drift check                 | The server, the docs and the client describe the same API                                                                                      | [`src/server/http`](src/server/http), [`openapi.json`](openapi/openapi.json)                                       | [The API](docs/api.md), [ADR 0010](docs/adr/0010-openapi-from-zod-contracts.md)                                 |
@@ -424,6 +425,11 @@ GitHub adds to the pull request.
 - Reconciliation with the records of the custodian and the broker. Only
   the bank's statements are compared, and no correction is posted from
   there ([what it leaves out](docs/reconciliation.md#what-it-leaves-out)).
+- Booking the return of a transfer the app has no bank reference for,
+  such as a payout staff marked settled after the bank's answer was
+  lost. The difference shows and a person can end it, and the customer's
+  money is settled outside the app
+  ([why](docs/reconciliation.md#a-return-nothing-can-book)).
 - Tracing, metrics and alerts. There are logs with a request id.
 - Encryption of customer fields, such as bank account numbers.
 - Pruning of finished outbox rows.

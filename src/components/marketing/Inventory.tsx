@@ -70,7 +70,7 @@ export const NOT_BUILT: readonly Gap[] = [
   {
     gap: 'The rest of the Travel Rule',
     detail:
-      "Both names reach the receiving provider before a send. The sender's address, document number and date of birth are not collected.",
+      "An exchange that holds the address gets both names before a send. A send to a customer's own wallet, or one a person approves, can go without that. The sender's address, document number and date of birth are not collected.",
     readme: 'The rest of the Travel Rule',
   },
   {

@@ -70,7 +70,8 @@ no account for fees yet.
   line. Ask the bank to undo it. A return of the same amount under the
   same reference cancels it out. If the cause is known and nothing is
   left to do, an admin accepts it as explained.
-- **The bank returned it after the app stopped asking.** Have the bank
+- **The bank returned it after the app stopped asking.** Look at the
+  bank's reference on the transfer's page. If there is one, have the bank
   asked once more. The app books the return as it would have in time:
 
   ```sql
@@ -80,6 +81,17 @@ no account for fees yet.
 
   When the customer has spent a returned deposit, the transfer is parked
   instead, and is resolved from its page.
+
+- **The bank returned it, and the transfer has no bank reference.** It is
+  one that staff marked settled after the bank's answer was lost. Do not
+  run the update above: with no reference there is nobody to ask, and it
+  changes nothing. The app cannot book this return
+  ([why](../reconciliation.md#a-return-nothing-can-book)). Raise it with
+  engineering and finance. For a payout, the money is back in the
+  platform's account and the customer is owed it. For a deposit, the customer still has money the
+  bank took back. Once that is settled with the customer outside the app,
+  an admin accepts the break as explained. The amount stays in the
+  difference of every later day.
 
 A check clears the break once the ledger has the journal, within about
 fifteen minutes of background work running.
@@ -100,9 +112,14 @@ An amount is left that is no break and does not wait. A side whose time
 has just run out is not the cause: it waits until the next check has
 made a break of it. So it is one of two things:
 
-- The bank account had money before the ledger's first journal. Every
-  day then shows that same amount. It needs an opening journal, through
-  a template of its own.
+- The bank and the ledger differed already when the first statement
+  began. The page names the amount, "Of that, from before the first
+  statement", and every day shows it. If the bank had money before the
+  ledger's first journal, it needs an opening journal, through a template
+  of its own and dated before that statement. If not, compare the opening
+  balance with the ledger's movements up to that moment: something from
+  before is missing or wrong on one side. A movement that was on its way
+  then leaves the amount once its line comes.
 - The last check should have opened a break and did not, which is a bug.
 
 List both sides that have neither a match nor a break:
@@ -127,4 +144,5 @@ SELECT 'ledger', j.id, j.posted_at,
 The time of a journal here is when its row was written. The proof goes
 by the record behind it
 ([the two sides](../reconciliation.md#the-two-sides)). Rows from the last
-three days are only waiting.
+three days are only waiting, and journals from before the first
+statement are in its opening balance.

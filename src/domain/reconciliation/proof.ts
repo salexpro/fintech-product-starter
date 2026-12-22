@@ -76,6 +76,12 @@ export interface ProofInput {
    * their early sides add to bank minus ledger.
    */
   crossing: bigint
+  /**
+   * What the bank had when the first statement began, minus what the
+   * ledger had then. A movement from before that is in the opening
+   * balance, so it is no item, unless a line or a break has it.
+   */
+  atOpening: bigint
   unmatched: readonly UnmatchedItem[]
   check: LastCheck | null
 }
@@ -88,6 +94,8 @@ export interface Proof {
   openBreaks: bigint
   accepted: bigint
   unexplained: bigint
+  /** The part of `unexplained` that was there when statements began. */
+  atOpening: bigint
 }
 
 export function proofOf(input: ProofInput): Proof {
@@ -107,6 +115,7 @@ export function proofOf(input: ProofInput): Proof {
     openBreaks: sums.open,
     accepted: sums.accepted,
     unexplained: difference - sums.in_flight - sums.open - sums.accepted,
+    atOpening: input.atOpening,
   }
 }
 
@@ -133,7 +142,7 @@ export type DayStatus = (typeof DAY_STATUSES)[number]
  * of one amount that are both missing add up to nothing.
  */
 export function dayStatusOf(
-  proof: Pick<Proof, 'unexplained'>,
+  proof: Pick<Proof, 'unexplained' | 'atOpening'>,
   items: readonly { standing: ItemStanding; ofTheDay: boolean }[]
 ): DayStatus {
   const some = (standing: ItemStanding, ofTheDay?: boolean) =>
@@ -142,7 +151,9 @@ export function dayStatusOf(
         item.standing === standing &&
         (ofTheDay === undefined || item.ofTheDay === ofTheDay)
     )
-  if (proof.unexplained !== 0n || some('unexplained')) return 'unexplained'
+  // An amount from the start can be cancelled out by another by chance
+  const left = proof.unexplained !== 0n || proof.atOpening !== 0n
+  if (left || some('unexplained')) return 'unexplained'
   if (some('open', true)) return 'open'
   if (some('in_flight', true)) return 'waiting'
   if (some('open') || some('in_flight')) return 'carried'

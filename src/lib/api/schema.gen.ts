@@ -4498,6 +4498,8 @@ export interface components {
       accepted: string
       /** @description What is left. Zero when every cent is accounted for. */
       unexplained: string
+      /** @description Of `unexplained`: how far the opening balance of the first statement was from the ledger at that moment. The same on every day. */
+      atOpening: string
     }
     ReconStatement: {
       /** Format: uuid */

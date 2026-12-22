@@ -72,6 +72,12 @@ export interface BreakFacts {
   /** Whether the transfer or the order it is about has ended for good. */
   recordEnded: boolean
   /**
+   * Whether it is about a settled transfer without the bank's reference,
+   * such as a payout a person settled by hand. The bank cannot be asked
+   * about it, so nothing here can book its return.
+   */
+  cannotAsk: boolean
+  /**
    * Whether the ledger has a journal for the line that the break does
    * not hold: another line has it, or it was booked since.
    */
@@ -81,8 +87,9 @@ export interface BreakFacts {
 /**
  * The reasons that fit a break. More at the bank than in the ledger is
  * not a fee. A line the ledger has not booked is booked through its own
- * flow, and no reason stands in for that. Only a record that has ended
- * can never book it, so then a person can accept the line. Once the
+ * flow, and no reason stands in for that. Only a record that has ended,
+ * or one the bank cannot be asked about, can never book it, so then a
+ * person can accept the line. Once the
  * journal is there, the next check compares the two, and nothing is
  * accepted before it has.
  */
@@ -90,7 +97,8 @@ export const reasonsFor = (facts: BreakFacts): readonly ResolveReason[] =>
   REASONS_BY_TYPE[facts.type].filter(
     (reason) =>
       (reason !== 'BANK_FEE_ACCEPTED' || facts.bankShort) &&
-      (facts.type !== 'not_in_ledger' || (facts.recordEnded && !facts.booked))
+      (facts.type !== 'not_in_ledger' ||
+        ((facts.recordEnded || facts.cannotAsk) && !facts.booked))
   )
 
 export const BREAK_TYPE_LABELS: Record<BreakType, string> = {
@@ -195,6 +203,9 @@ function bookItStep(facts: NextStepFacts) {
   }
   if (recordEnded) {
     return `The transfer has ended here, so it cannot book this line. Ask the bank to undo it. If a later statement has the same amount the other way under the same reference, as a return, the two cancel out and this break clears. ${ENDED}`
+  }
+  if (facts.cannotAsk) {
+    return 'The bank sent the money back, and this transfer has no reference to ask the bank by, so the app cannot book the return. The ledger and the customer still see the transfer as settled. Raise it with engineering and finance, who settle it with the customer outside this app. Once that is done, accept it as explained.'
   }
   if (transferState === 'settled' && lineKind === 'return' && !asking) {
     return `The bank sent the money back after the app had stopped asking. Ask an engineer to have the bank asked once more, as the reconciliation runbook says. That books the return. ${CLEARS}`

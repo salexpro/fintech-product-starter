@@ -1,7 +1,7 @@
 # Demo mode
 
 Demo mode turns a deployment into the public demo: simulated money and
-market data, five made-up people a visitor can be with one click, and a
+market data, six made-up people a visitor can be with one click, and a
 database that starts fresh every night. It is one setting, `DEMO_MODE`,
 and it is off unless you turn it on.
 
@@ -345,8 +345,11 @@ should delete it there. No persona has one, and the demo seeds none: a
 passkey nobody holds would be a false record.
 
 Morgan, the ops admin, can give a new customer a staff role in
-`/ops/users`. That is left on purpose: it shows roles working, and the
-nightly reset removes the visitor and the role.
+`/ops/users`. Auditor is given at once. Reviewer and Admin can act, so
+Morgan only asks for them, and the role is there once someone else, such
+as Riley, approves it at `/ops/approvals`. That is left on purpose: it
+shows roles working, and the nightly reset removes the visitor and the
+role.
 
 ### The routes
 
@@ -401,8 +404,8 @@ Every visitor who picks Jordan is the same Jordan. So:
 - Each visitor still has a session of their own. The limits count per
   session, and so does a used step-up code.
 - Riley and Morgan are shared the same way, but a visitor's tour is
-  not. A hold, transfer, order, conversion or identity application a
-  visitor made can be worked as staff only from the browser that made
+  not. A hold, transfer, order, conversion, or identity or business
+  application a visitor made can be worked as staff only from the browser that made
   it ([Each tour belongs to its browser](#each-tour-belongs-to-its-browser)).
 
 ### Where it lives
@@ -605,6 +608,20 @@ the secret `CRON_SECRET` is missing. Run it by hand with "force" to
 reset at once. It fails on any answer but a reset, a first build or a
 skip.
 
+### After a deploy that changes the world
+
+A deploy brings new code and new tables, and leaves the world as the
+last reset built it. When the change touches what the world holds, or
+what the tour needs of it, reset the demo as soon as the deploy is live:
+in the repository's Actions, open "Demo reset", press "Run workflow" and
+tick "force". Without force the route skips a world less than 6 hours
+old. The run's summary then says "Demo reset: reset".
+
+Until then the new code meets the old world. The Travel Rule is an
+example: an address saved before it does not say who receives, so the
+tour's withdrawal to "Watched wallet" is refused with 409
+`DESTINATION_DETAILS_NEEDED`.
+
 ### Setting up and by hand
 
 A new demo sets itself up: deploy it with demo mode on and its own
@@ -746,7 +763,7 @@ one of them.
 | ------------------ | ------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------- |
 | An ops admin       | change a persona's roles                                                              | refused                                                                                                  |
 | An ops admin       | change the roles of a made-up customer of the world                                   | refused: their records fill the queues for the next visitor                                              |
-| An ops admin       | take the customer role from anyone                                                    | refused: their records would be out of reach. Adding a staff role to a new customer still works.         |
+| An ops admin       | take the customer role from anyone                                                    | refused: their records would be out of reach. Asking for a staff role for a new customer still works.    |
 | Any persona        | set up an authenticator, or confirm one                                               | refused, and told to start as a new customer to try it                                                   |
 | Any persona        | add, rename or remove a passkey                                                       | refused: it would sign one visitor in for all. The page says to start as a new customer to try it        |
 | Any persona        | turn the second factor off, or change the password                                    | not served at all, in any mode: the endpoints are closed                                                 |
@@ -842,7 +859,7 @@ visitor made before then are open to nobody until the nightly reset.
 
 In demo mode `defineRoute` records the journey of the record a customer
 write makes, in the write's own transaction: a transfer, an order, a
-conversion or an identity application. The table, `demo_journeys`,
+conversion, or an identity or business application. The table, `demo_journeys`,
 keeps a SHA-256 hash of the journey, never the id, so what it holds is
 no use as a cookie. A hold has no row: it belongs to the journey of the
 transfer it holds. The integrations service records the journey of an
@@ -862,6 +879,8 @@ made it."
 | ---------------------------------------------- | -------- |
 | Release or reject a hold                       | Riley    |
 | Approve or reject an identity application      | Riley    |
+| Decide a business application                  | Riley    |
+| Decide the Travel Rule record of a send        | Riley    |
 | Resolve a parked transfer                      | Morgan   |
 | End an order at the broker                     | Morgan   |
 | End a reconciliation break about such a record | Morgan   |
@@ -895,8 +914,9 @@ What it leaves open:
 - Actions on no such record: requeueing a dead event of any other
   record, a switch, which turns itself off within ten minutes, and the
   staff roles of a visitor's new customer. Morgan sets a person's roles
-  as a whole set, so another visitor as Morgan can add a staff role to
-  that new customer, or remove one the visitor added.
+  as a whole set, so another visitor as Morgan can ask for a staff role
+  for that new customer, or remove one the visitor added. A role that
+  can act still needs someone else, such as Riley, to approve it.
 - The world's webhook endpoint, like the world's other records. A
   visitor can pause it, and then no webhook is made for it until
   someone resumes it: the transfers that end meanwhile are in the

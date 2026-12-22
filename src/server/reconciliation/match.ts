@@ -44,6 +44,7 @@ import type { MoveActor } from '~server/transfers/moves'
 import { recordTransition } from '~server/transitions/record'
 
 import { bankMovements, bankMovementsWhere } from './movements'
+import { statementsBeganAt } from './source'
 
 /** Items one transaction looks at. */
 export const RECON_BATCH = 500
@@ -71,6 +72,12 @@ const present = (values: (string | null)[]) => [
 
 const sharesReference = (refs: string[], ours: string[]): SQL =>
   or(inArray(lines.providerReference, refs), inArray(lines.ourReference, ours))!
+
+/** Whether background work still asks the bank about a transfer. */
+export const isAsking = (transfer: typeof transfers.$inferSelect): boolean =>
+  transfer.state === 'settled'
+    ? transfer.nextAttemptAt !== null && transfer.providerReference !== null
+    : isInFlightState(transfer.kind, transfer.state)
 
 /** Every record the references of these lines name. */
 async function factsFor(
@@ -147,10 +154,7 @@ async function factsFor(
       kind: transfer.kind,
       state: transfer.state,
       providerReference: transfer.providerReference,
-      asking:
-        transfer.state === 'settled'
-          ? transfer.nextAttemptAt !== null
-          : isInFlightState(transfer.kind, transfer.state),
+      asking: isAsking(transfer),
       customerId: transfer.customerId,
     })),
     fills,
@@ -415,7 +419,10 @@ export async function matchLines(
   }
 }
 
-/** The journals the bank should have by now and has not. */
+/**
+ * The journals the bank should have by now and has not. One from before
+ * the first statement is in its opening balance, and is never missing.
+ */
 function overdueMovements(db: Executor, coveredTo: Date) {
   const m = bankMovements(db)
   return db
@@ -424,6 +431,7 @@ function overdueMovements(db: Executor, coveredTo: Date) {
     .where(
       and(
         lt(m.at, overdueBefore(coveredTo)),
+        sql`${m.at} >= ${statementsBeganAt()}`,
         sql`not exists (select 1 from ${reconMatches} where ${reconMatches.journalId} = ${m.journalId})`,
         sql`not exists (select 1 from ${reconBreaks} where ${reconBreaks.journalId} = ${m.journalId})`
       )

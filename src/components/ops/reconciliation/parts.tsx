@@ -5,7 +5,7 @@ import type { ReactNode } from 'react'
 import { AmountDisplay, InfoList, InfoRow } from '@acme/ui'
 import { amountDisplayOf } from '~components/ops/orders/record-parts'
 
-import type { ReconImport, ReconProof } from './recon-query'
+import { isZero, type ReconImport, type ReconProof } from './recon-query'
 
 /** Dollars, with a minus for what went out of the bank account. */
 export function Usd({ value, plus }: { value: string; plus?: boolean }) {
@@ -101,6 +101,13 @@ export function ProofList({ proof }: { proof: ReconProof }) {
         emphasis
         value={<Usd value={proof.unexplained} plus />}
       />
+      {!isZero(proof.atOpening) && (
+        <InfoRow
+          label="Of that, from before the first statement"
+          numeric
+          value={<Usd value={proof.atOpening} plus />}
+        />
+      )}
     </InfoList>
   )
 }

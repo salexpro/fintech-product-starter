@@ -18,6 +18,7 @@ import { fakeBrowser } from '~test/support/fake-navigation'
 
 import { BreakDetail } from './BreakDetail'
 import { DayDetail } from './DayDetail'
+import { ProofList } from './parts'
 import { ReconciliationView } from './ReconciliationView'
 import {
   dayLine,
@@ -101,6 +102,7 @@ const proof = {
   openBreaks: '75.00',
   accepted: '0.00',
   unexplained: '0.00',
+  atOpening: '0.00',
 }
 
 const statement: ReconStatement = {
@@ -270,6 +272,21 @@ describe('one day', () => {
     expect(
       screen.getByRole('link', { name: 'No, see the break' })
     ).toHaveAttribute('href', `/ops/reconciliation/breaks/${id(3)}`)
+  })
+
+  it('names what differed before the first statement, only when something did', () => {
+    const label = 'Of that, from before the first statement'
+    const { unmount } = render(<ProofList proof={proof} />)
+    expect(screen.queryByText(label)).toBeNull()
+    unmount()
+    const sums = { ...proof, unexplained: '-60.00', atOpening: '-60.00' }
+    render(<ProofList proof={sums} />)
+    expect(screen.getByText(label)).toBeVisible()
+    const line = (proof: typeof sums) =>
+      dayLine({ status: 'unexplained', openBreaks: 0, proof })
+    expect(line(sums)).toMatch(/when the first statement began/)
+    // More than that is missing: the start does not explain it
+    expect(line({ ...sums, unexplained: '-70.00' })).not.toMatch(/first/)
   })
 
   it('is green only when everything has its match, and agrees only at zero', () => {

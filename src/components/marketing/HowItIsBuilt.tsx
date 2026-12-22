@@ -43,7 +43,7 @@ export const HARD_PROBLEMS: readonly HardProblem[] = [
   {
     problem: 'Someone else gets into a signed-in account',
     answer:
-      "Taking money out, adding an address to send to and the riskier staff actions each ask for a fresh code from the person's authenticator app.",
+      "Taking money out, adding an address to send to and the riskier staff actions each ask for a fresh code from the person's authenticator app, or for a passkey.",
     links: [{ label: 'How it works', path: 'docs/step-up.md' }],
   },
   {
