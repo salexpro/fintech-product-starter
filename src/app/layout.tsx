@@ -40,7 +40,12 @@ export const viewport: Viewport = {
 
 export default function RootLayout({ children }: { children: ReactNode }) {
   return (
-    <html lang="en" className={`${geistSans.variable} ${geistMono.variable}`}>
+    <html
+      lang="en"
+      className={`${geistSans.variable} ${geistMono.variable}`}
+      // Links within a page glide (globals.css), and a new page still opens at its top at once
+      data-scroll-behavior="smooth"
+    >
       <body className="min-h-dvh">
         <SkipLink />
         <DemoBanner />
