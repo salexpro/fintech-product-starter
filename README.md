@@ -38,9 +38,10 @@ now. A real product asks your own authenticator app.
 
 ## What it solves
 
-- **A double submit.** A retry or a second click runs the work once:
-  every money write carries an idempotency key, the record keeps it
-  under a unique index, and the ledger posts each journal once.
+- **A double submit.** A retry runs the work once: every money write
+  carries an idempotency key, the record keeps it under a unique index,
+  and the ledger posts each journal once. A second click sends nothing,
+  since a form has one request on its way at a time.
   [ADR 0005](docs/adr/0005-four-layer-idempotency.md)
 - **A balance that goes negative.** Balances move only through balanced
   journals, and Postgres itself refuses a customer balance below zero

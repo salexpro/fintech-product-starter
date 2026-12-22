@@ -43,7 +43,7 @@ export const SIGNED_OUT_LINE =
 
 /** On the card that starts a new customer. */
 export const NEW_CUSTOMER_LINE =
-  'Go through sign-up yourself, with a made-up name.'
+  'Go through the identity check yourself, with a made-up name.'
 
 /** On the card that starts a business. */
 export const NEW_BUSINESS_LINE =
