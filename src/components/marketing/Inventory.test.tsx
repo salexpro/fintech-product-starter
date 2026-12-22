@@ -27,24 +27,36 @@ describe('what is not built, on the landing page', () => {
     .slice(1)
     .map((item) => item.replace(/\s+/g, ' ').trim())
 
-  it('shows five of the gaps the README lists, and none it does not', () => {
-    expect(NOT_BUILT).toHaveLength(5)
-    expect(gaps.length).toBeGreaterThan(NOT_BUILT.length)
-    for (const { readme: opening } of NOT_BUILT) {
+  it('shows every gap the README lists, once, and none it does not', () => {
+    const shown = NOT_BUILT.flatMap((group) => group.gaps)
+    for (const { readme: opening } of shown) {
       expect(
         gaps.filter((gap) => gap.startsWith(opening)),
         opening
       ).toHaveLength(1)
     }
+    const missing = gaps.filter(
+      (gap) => !shown.some(({ readme: opening }) => gap.startsWith(opening))
+    )
+    // The ledger's card says that this one comes next
+    expect(missing).toEqual(['A TigerBeetle ledger store.'])
+    expect(shown).toHaveLength(gaps.length - 1)
   })
 
-  it('shows each one, and leads to the list in the README', () => {
+  it('shows each one with why it matters, and leads to the README for the details', () => {
     render(<NotBuiltYet />)
-    for (const { gap } of NOT_BUILT) {
-      expect(screen.getByText(`${gap}.`)).toBeVisible()
+    for (const { title, gaps: items } of NOT_BUILT) {
+      expect(
+        screen.getByRole('heading', { level: 4, name: title })
+      ).toBeVisible()
+      for (const { gap, why } of items) {
+        const line = screen.getByText(`${gap}.`).closest('li')!
+        expect(line).toHaveTextContent(`${gap}. ${why}`)
+        expect(why.length, gap).toBeLessThanOrEqual(120)
+      }
     }
     expect(
-      screen.getByRole('link', { name: 'The README lists every one' })
+      screen.getByRole('link', { name: 'The README has the details' })
     ).toHaveAttribute('href', `${siteConfig.repoUrl}#not-built-yet`)
   })
 

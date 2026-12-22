@@ -25,7 +25,7 @@ export function AuthorCard() {
       aria-labelledby="author-title"
       className="mx-auto max-w-6xl scroll-mt-20 px-4 py-8 sm:px-6"
     >
-      <div className="relative grid gap-10 overflow-hidden rounded-card border border-brand/50 bg-surface p-6 shadow-card sm:p-10 lg:grid-cols-[1.15fr_1fr]">
+      <div className="relative grid grid-cols-[minmax(0,1fr)] gap-10 overflow-hidden rounded-card border border-brand/50 bg-surface p-6 shadow-card sm:p-10 lg:grid-cols-[minmax(0,1.15fr)_minmax(0,1fr)]">
         {/* Fainter below lg, where text and links lie over it */}
         <div
           aria-hidden
@@ -50,7 +50,7 @@ export function AuthorCard() {
             </Button>
             <Button asChild size="lg" variant="outline">
               <a href={author.linkedinUrl} target="_blank" rel="noreferrer">
-                See my work on LinkedIn
+                My work on LinkedIn
                 <ArrowUpRight aria-hidden />
               </a>
             </Button>

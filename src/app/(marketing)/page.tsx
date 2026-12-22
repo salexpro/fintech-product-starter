@@ -35,9 +35,9 @@ export default function HomePage() {
             A head start for fintech products
           </Typography>
           <Typography variant="body-lg" tone="muted" className="max-w-xl">
-            A working money app to build on: sign-up and identity checks,
-            deposits, withdrawals, trading, and a console for your team. The
-            bank and the other vendors are simulated until you connect yours.
+            A working money app to build on: identity checks, bank payments,
+            stock trading, a stablecoin, and a console for your team. The bank
+            and the other vendors are simulated until you connect yours.
           </Typography>
           {demo ? (
             <>
@@ -48,7 +48,13 @@ export default function HomePage() {
                     <ArrowRight aria-hidden />
                   </Link>
                 </Button>
-                <Button asChild size="lg" variant="outline">
+                {/* On a wide screen the section already shows below */}
+                <Button
+                  asChild
+                  size="lg"
+                  variant="outline"
+                  className="lg:hidden"
+                >
                   <a href="#handles">See what it handles</a>
                 </Button>
               </div>
@@ -71,7 +77,13 @@ export default function HomePage() {
                     <ArrowUpRight aria-hidden />
                   </a>
                 </Button>
-                <Button asChild size="lg" variant="outline">
+                {/* On a wide screen the section already shows below */}
+                <Button
+                  asChild
+                  size="lg"
+                  variant="outline"
+                  className="lg:hidden"
+                >
                   <a href="#handles">See what it handles</a>
                 </Button>
               </div>

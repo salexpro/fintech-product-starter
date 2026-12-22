@@ -7,9 +7,11 @@ import { siteConfig } from '~lib/site'
 
 import {
   DATABASE_RULES,
+  DECISIONS,
   ForEngineers,
   HARD_PROBLEMS,
   inRepo,
+  LEDGER_DECISION,
   WhatItHandles,
 } from './HowItIsBuilt'
 
@@ -18,11 +20,8 @@ const inRoot = (path: string) => join(process.cwd(), path)
 
 describe('what it handles and the part for engineers, on the landing page', () => {
   it('sends each answer to a doc that is in the repository', () => {
-    for (const { problem, links } of HARD_PROBLEMS) {
-      expect(links.length, problem).toBeGreaterThan(0)
-      for (const { path } of links) {
-        expect(existsSync(inRoot(path)), path).toBe(true)
-      }
+    for (const { path } of HARD_PROBLEMS) {
+      expect(existsSync(inRoot(path)), path).toBe(true)
     }
   })
 
@@ -49,17 +48,23 @@ describe('what it handles and the part for engineers, on the landing page', () =
     }
   })
 
-  it('lists every problem with its answer and its links', () => {
+  it('shows each problem on a card, with its answer and where to read on', () => {
     render(<WhatItHandles />)
-    for (const { problem, answer, links } of HARD_PROBLEMS) {
-      const row = screen.getByText(problem).closest('div')!
-      expect(within(row).getByText(answer)).toBeVisible()
-      for (const { label, path } of links) {
-        // Named with its problem, so a list of the page's links tells them apart
-        expect(
-          within(row).getByRole('link', { name: `${label}: ${problem}` })
-        ).toHaveAttribute('href', inRepo(path))
-      }
+    for (const { problem, answer, shows, path } of HARD_PROBLEMS) {
+      const card = screen.getByText(problem).closest('div')!
+      expect(within(card).getByText(answer)).toBeVisible()
+      expect(within(card).getByText(shows.label)).toBeVisible()
+      // Named with its problem, so a list of the page's links tells them apart
+      expect(
+        within(card).getByRole('link', { name: `How it works: ${problem}` })
+      ).toHaveAttribute('href', inRepo(path))
+    }
+  })
+
+  it('is short enough to scan: a line or two on each card', () => {
+    for (const { problem, answer } of HARD_PROBLEMS) {
+      expect(problem.length, problem).toBeLessThanOrEqual(35)
+      expect(answer.length, problem).toBeLessThanOrEqual(75)
     }
   })
 
@@ -81,12 +86,12 @@ describe('what it handles and the part for engineers, on the landing page', () =
 
   it('keeps the plain part to what a customer or the money can go through', () => {
     expect(HARD_PROBLEMS.map(({ problem }) => problem)).toEqual([
-      'A customer clicks twice, or a request is sent again',
-      'The bank is down, or answers late',
-      "Your books and the bank's do not agree",
+      "You don't know who is signing up",
+      'A customer clicks twice',
+      'The bank is down',
       'A withdrawal looks wrong',
-      'Someone else gets into a signed-in account',
-      'One employee could move money alone',
+      'Someone gets into an account',
+      "Your books don't match the bank's",
     ])
   })
 
@@ -102,23 +107,95 @@ describe('what it handles and the part for engineers, on the landing page', () =
     expect(readFileSync(inRoot('docs/ledger.md'), 'utf8')).toContain(
       `### ${heading}\n`
     )
-    // The heading above the rules claims no more than that
-    expect(
-      screen.queryByRole('heading', { name: /whatever the app does/i })
-    ).toBeNull()
   })
 
   it('names each rule with a link to its file, and shows the lines of one', () => {
-    render(<ForEngineers />)
-    expect(DATABASE_RULES.filter(({ shown }) => shown)).toHaveLength(1)
-    for (const { rule, file, code, shown } of DATABASE_RULES) {
-      const row = screen.getByText(rule).closest('li')!
-      expect(row.querySelector('code')?.textContent).toBe(
-        shown ? code : undefined
+    const { container } = render(<ForEngineers />)
+    const shown = DATABASE_RULES.filter((item) => item.shown)
+    expect(shown).toHaveLength(1)
+    expect(
+      [...container.querySelectorAll('code')].map((code) => code.textContent)
+    ).toEqual([shown[0].code])
+    for (const { rule, file } of DATABASE_RULES) {
+      expect(screen.getByRole('link', { name: rule })).toHaveAttribute(
+        'href',
+        inRepo(file)
       )
-      expect(
-        within(row).getByRole('link', { name: file.split('/').at(-1) })
-      ).toHaveAttribute('href', inRepo(file))
     }
+  })
+
+  it('puts the choice of the ledger first, and says TigerBeetle is still to come', () => {
+    render(<ForEngineers />)
+    for (const paragraph of LEDGER_DECISION.why) {
+      expect(screen.getByText(paragraph)).toBeVisible()
+    }
+    expect(LEDGER_DECISION.why.join(' ')).toMatch(
+      /TigerBeetle comes next and is not built yet\./
+    )
+    for (const [name, path] of [
+      ['How to choose', LEDGER_DECISION.choose],
+      ['The TigerBeetle guide', LEDGER_DECISION.guide],
+    ]) {
+      expect(existsSync(inRoot(path)), path).toBe(true)
+      expect(screen.getByRole('link', { name })).toHaveAttribute(
+        'href',
+        inRepo(path)
+      )
+    }
+    // Once the store can be chosen in the settings, the page has to say so
+    expect(readFileSync(inRoot(LEDGER_DECISION.choose), 'utf8')).toMatch(
+      /starter ships the Postgres ledger only/
+    )
+  })
+
+  it('gives each decision a card: the easy way, what happens here, and its record', () => {
+    render(<ForEngineers />)
+    for (const { title, easy, here, path } of DECISIONS) {
+      const [file, anchor] = path.split('#')
+      expect(existsSync(inRoot(file)), path).toBe(true)
+      if (anchor) {
+        // As GitHub names the anchor of a heading
+        const anchors = readFileSync(inRoot(file), 'utf8')
+          .split('\n')
+          .filter((line) => /^#+ /.test(line))
+          .map((line) =>
+            line
+              .replace(/^#+ /, '')
+              .toLowerCase()
+              .replace(/[^\w\- ]/g, '')
+              .replace(/ /g, '-')
+          )
+        expect(anchors, path).toContain(anchor)
+      }
+      const card = screen.getByText(title).closest('div')!
+      expect(within(card).getByText(easy)).toBeVisible()
+      expect(within(card).getByText(here)).toBeVisible()
+      expect(
+        within(card).getByRole('link', { name: `The details: ${title}` })
+      ).toHaveAttribute('href', inRepo(path))
+      expect(title.length, title).toBeLessThanOrEqual(40)
+      expect(easy.length, title).toBeLessThanOrEqual(80)
+      expect(here.length, title).toBeLessThanOrEqual(120)
+    }
+  })
+
+  it('has the test it tells of: 20 requests at once, one transfer', () => {
+    expect(DECISIONS.some(({ here }) => here.includes('20 at once'))).toBe(true)
+    expect(
+      readFileSync(inRoot('src/app/api/transfers.integration.test.ts'), 'utf8')
+    ).toContain('makes one transfer of 20 requests with one key')
+  })
+
+  it('counts the days and the kinds of vendor right', () => {
+    expect(DECISIONS.some(({ here }) => here.includes('60 days'))).toBe(true)
+    expect(readFileSync(inRoot('docs/flows/deposit.md'), 'utf8')).toMatch(
+      /it is 60 days \(1440 hours\)/
+    )
+    render(<ForEngineers />)
+    // The bank, identity checks and eight more are ten
+    expect(screen.getByText(/and eight more\s+vendors/)).toBeVisible()
+    expect(
+      readFileSync(inRoot('docs/adr/0011-mock-providers-by-default.md'), 'utf8')
+    ).toMatch(/There are ten kinds/)
   })
 })

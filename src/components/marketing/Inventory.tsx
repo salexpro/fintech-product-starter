@@ -12,43 +12,123 @@ export const linkClass =
 
 export interface Gap {
   gap: string
-  /** One more line, where the name alone would not say enough. */
-  detail?: string
+  /** Why it matters, or what is there instead, in one line. */
+  why: string
   /** How the README's list of gaps starts this one. A test checks it. */
   readme: string
 }
 
+export interface GapGroup {
+  title: string
+  gaps: readonly Gap[]
+}
+
 /**
- * The gaps to close before a launch with real money. The README lists
- * every gap under "Not built yet", and a test keeps these among them.
+ * Every gap to close before a launch with real money, by the part of
+ * the product it is in. The README lists the same ones under "Not built
+ * yet", and a test keeps the two alike. TigerBeetle is not here: the
+ * ledger's card above says that it comes next.
  */
-export const NOT_BUILT: readonly Gap[] = [
+export const NOT_BUILT: readonly GapGroup[] = [
   {
-    gap: 'A business reporting a change after approval',
-    detail:
-      'It cannot report new owners or details, and one person signs in for it.',
-    readme: 'A business reporting a change after approval',
+    title: 'Compliance',
+    gaps: [
+      {
+        gap: 'The rest of the Travel Rule',
+        why: "The sender's address, document number and date of birth are not collected, so it does not meet the EU or US rule yet.",
+        readme: 'The rest of the Travel Rule',
+      },
+      {
+        gap: 'A business that changes after approval',
+        why: 'New owners have to be checked as the first ones were.',
+        readme: 'A business reporting a change after approval',
+      },
+      {
+        gap: 'Notes and written reasons on a case',
+        why: 'An auditor asks why a hold was released, not only by whom.',
+        readme: 'Notes and attachments on a case',
+      },
+    ],
   },
   {
-    gap: 'The rest of the Travel Rule',
-    detail:
-      "The app can exchange both names with another provider. The sender's address, document number and date of birth are not collected, so it does not meet the EU or US rule yet.",
-    readme: 'The rest of the Travel Rule',
+    title: 'Money',
+    gaps: [
+      {
+        gap: 'Matching with the custodian and the broker',
+        why: "Only the bank's statements are compared with the ledger.",
+        readme: 'Reconciliation with the records of the custodian',
+      },
+      {
+        gap: 'A return without a bank reference',
+        why: 'The difference shows, and staff settle it outside the app.',
+        readme: 'Booking the return of a transfer',
+      },
+      {
+        gap: 'Approval limits over time',
+        why: 'A payment split into small parts stays under the limit.',
+        readme: "Totals over time for a second person's approval",
+      },
+    ],
   },
   {
-    gap: 'Reconciliation with the custodian and the broker',
-    detail: "Only the bank's statements are compared with the ledger.",
-    readme: 'Reconciliation with the records of the custodian',
+    title: 'Integrations',
+    gaps: [
+      {
+        gap: 'Vendors that call back',
+        why: 'They are asked for the status instead, which is slower.',
+        readme: 'Inbound webhooks',
+      },
+      {
+        gap: 'A partner API that writes',
+        why: 'It only reads, and only transfers send webhooks.',
+        readme: 'Webhooks and partner routes for anything but transfers',
+      },
+    ],
   },
   {
-    gap: 'Tracing, metrics and alerts',
-    detail: 'There are logs with a request id.',
-    readme: 'Tracing, metrics and alerts',
+    title: 'Security',
+    gaps: [
+      {
+        gap: 'Encryption of customer fields',
+        why: 'Such as bank account numbers, for the day a copy of the database leaks.',
+        readme: 'Encryption of customer fields',
+      },
+      {
+        gap: 'A way back in after a lost phone',
+        why: 'Backup codes, password reset and email verification.',
+        readme: 'Backup codes, password reset, email verification',
+      },
+      {
+        gap: 'A content security policy that blocks',
+        why: 'Today it only reports, and only on the public pages.',
+        readme: 'An enforced content security policy',
+      },
+    ],
   },
   {
-    gap: 'Encryption of customer fields',
-    detail: 'Such as bank account numbers.',
-    readme: 'Encryption of customer fields',
+    title: 'Daily work',
+    gaps: [
+      {
+        gap: 'Tracing, metrics and alerts',
+        why: 'There are logs with a request id, and nobody is woken up.',
+        readme: 'Tracing, metrics and alerts',
+      },
+      {
+        gap: 'Freezing an account, and assigning a case',
+        why: 'The first thing staff reach for when an account is taken over.',
+        readme: 'Assigning a case to a person',
+      },
+      {
+        gap: "A customer's page for staff",
+        why: 'They find a record by its id or reference, not by a name.',
+        readme: "A customer's page in the ops console",
+      },
+      {
+        gap: 'Cleaning up finished background work',
+        why: 'The table of finished steps only grows.',
+        readme: 'Pruning of finished outbox rows',
+      },
+    ],
   },
 ]
 
@@ -56,7 +136,7 @@ export const NOT_BUILT: readonly Gap[] = [
 export const README_PATTERNS = `${siteConfig.repoUrl}#the-patterns`
 const README_GAPS = `${siteConfig.repoUrl}#not-built-yet`
 
-/** What is not built: the gaps that matter most, and the way to all of them. */
+/** What is not built, by the part of the product, and why each one matters. */
 export function NotBuiltYet({
   offer = false,
 }: {
@@ -70,30 +150,38 @@ export function NotBuiltYet({
           Not built yet
         </Typography>
         <Typography tone="muted">
-          What a launch with real money still needs, besides real vendors in
-          place of the simulated ones.{' '}
+          What a launch with real money still needs, besides real vendors, and
+          why each one matters.{' '}
           <a
             href={README_GAPS}
             target="_blank"
             rel="noreferrer"
             className="rounded-sm text-brand-fg underline underline-offset-4 outline-none hover:no-underline focus-visible:ring-2 focus-visible:ring-ring"
           >
-            The README lists every one
+            The README has the details
           </a>
           .
         </Typography>
       </div>
-      <ul className="border-b border-border">
-        {NOT_BUILT.map((item) => (
-          <li
-            key={item.gap}
-            className="border-t border-border py-3 text-body-sm text-fg-muted"
+      {/* Columns and not a grid, so a short group leaves no hole under it */}
+      <div className="gap-x-12 md:columns-2">
+        {NOT_BUILT.map((group) => (
+          <div
+            key={group.title}
+            className="mb-8 break-inside-avoid border-t border-border pt-4"
           >
-            <span className="font-semibold text-fg">{item.gap}.</span>
-            {item.detail && ` ${item.detail}`}
-          </li>
+            <h4 className="text-label text-fg-subtle">{group.title}</h4>
+            <ul className="mt-3 flex flex-col gap-3">
+              {group.gaps.map((item) => (
+                <li key={item.gap} className="text-body-sm text-fg-muted">
+                  <span className="font-semibold text-fg">{item.gap}.</span>{' '}
+                  {item.why}
+                </li>
+              ))}
+            </ul>
+          </div>
         ))}
-      </ul>
+      </div>
       {offer && (
         <Typography tone="muted">
           Need these for a real launch?{' '}

@@ -81,7 +81,7 @@ describe('the landing page', () => {
         .getAllByRole('heading', { level: 2 })
         .map((heading) => heading.textContent)
     ).toEqual(['What it handles', `Built by ${author.name}`, 'For engineers'])
-    // The rules and the gaps are inside the part for engineers
+    // The decisions and the gaps are inside the part for engineers
     const engineers = screen
       .getByRole('heading', { level: 2, name: 'For engineers' })
       .closest('section')!
@@ -89,7 +89,7 @@ describe('the landing page', () => {
       within(engineers)
         .getAllByRole('heading', { level: 3 })
         .map((heading) => heading.textContent)
-    ).toEqual(['Held by the database, not only by the code', 'Not built yet'])
+    ).toEqual(['Postgres or TigerBeetle for the ledger', 'Not built yet'])
   })
 
   it('names on the public demo who built it, what they have done and how to reach them', () => {
@@ -112,7 +112,7 @@ describe('the landing page', () => {
       author.callUrl
     )
     expect(
-      card.getByRole('link', { name: 'See my work on LinkedIn' })
+      card.getByRole('link', { name: 'My work on LinkedIn' })
     ).toHaveAttribute('href', author.linkedinUrl)
     expect(card.getByRole('link', { name: author.email })).toHaveAttribute(
       'href',
