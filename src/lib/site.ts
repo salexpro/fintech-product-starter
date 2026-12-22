@@ -31,7 +31,7 @@ export const siteConfig = {
     helps: [
       'Launching an MVP you can keep building on',
       'Bringing a slow or fragile platform back under control',
-      'Owning onboarding, payments and security, with the compliance flows: identity checks and transaction screening',
+      'Owning onboarding, payments and security, with the compliance flows: identity and business checks, screening and the Travel Rule',
     ],
     stack:
       'Mostly TypeScript: React, Vue and Nuxt, React Native, Node.js, PostgreSQL, AWS.',

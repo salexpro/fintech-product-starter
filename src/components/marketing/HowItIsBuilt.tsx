@@ -58,6 +58,18 @@ export const HARD_PROBLEMS: readonly HardProblem[] = [
       },
     ],
   },
+  {
+    problem: "Your books and the bank's do not agree",
+    answer:
+      'Each day is compared with the bank, line by line. Every difference is shown with its amount and what to do next, and nothing is corrected silently.',
+    links: [{ label: 'How it works', path: 'docs/reconciliation.md' }],
+  },
+  {
+    problem: 'One employee could move money alone',
+    answer:
+      'From an amount you set, one person asks and another approves. The money moves only then, and the record names both.',
+    links: [{ label: 'How it works', path: 'docs/flows/second-approval.md' }],
+  },
 ]
 
 export interface DatabaseRule {
@@ -133,7 +145,7 @@ export function WhatItHandles() {
                     target="_blank"
                     rel="noreferrer"
                     className={linkClass}
-                    // Seven links share a label: each is named with its problem
+                    // Links share a label, so each is named with its problem
                     aria-label={`${link.label}: ${item.problem}`}
                   >
                     {link.label}

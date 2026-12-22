@@ -86,6 +86,8 @@ describe('what it handles and the part for engineers, on the landing page', () =
       'A withdrawal looks wrong',
       'Someone else gets into a signed-in account',
       'The bank is down, or answers late',
+      "Your books and the bank's do not agree",
+      'One employee could move money alone',
     ])
   })
 
