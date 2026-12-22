@@ -390,6 +390,10 @@ describe('the words for a reason', () => {
     for (const note of TRANSFER_RESOLVE_NOTES) {
       expect(transferReasonLabel(note)).toBe(TRANSFER_RESOLVE_NOTE_LABELS[note])
     }
+    // The step a hold adds reads as the hold does, not as its code
+    expect(transferReasonLabel('SCREENING_PROVIDER_REVIEW')).toBe(
+      'Provider asked for a review'
+    )
     expect(transferReasonLabel('SOMETHING_NEW')).toBeNull()
     expect(transferReasonLabel(null)).toBeNull()
   })

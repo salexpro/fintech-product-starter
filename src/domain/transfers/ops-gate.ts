@@ -1,3 +1,5 @@
+import { HOLD_OPS_COPY } from '~domain/compliance/hold-copy'
+import type { HoldReason } from '~domain/compliance/holds'
 import type { Permission } from '../authz/permissions'
 import {
   DEMO_JOURNEY_CODES,
@@ -622,5 +624,9 @@ const REASON_LABELS: Readonly<Record<string, string>> = {
 /** A reason code of a transfer in a few words, or null for one this file does not know. */
 export function transferReasonLabel(reason: string | null): string | null {
   if (reason === null) return null
-  return Object.hasOwn(REASON_LABELS, reason) ? REASON_LABELS[reason] : null
+  if (Object.hasOwn(REASON_LABELS, reason)) return REASON_LABELS[reason]
+  // Why screening held it, in the words of the hold
+  return Object.hasOwn(HOLD_OPS_COPY, reason)
+    ? HOLD_OPS_COPY[reason as HoldReason].label
+    : null
 }
