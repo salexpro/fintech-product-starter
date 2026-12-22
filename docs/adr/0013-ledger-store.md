@@ -8,7 +8,7 @@ The ledger ([ADR 0004](0004-ledger-buckets.md)) keeps journals, entries
 and balances in Postgres, the one database of the app
 ([ADR 0002](0002-drizzle-and-postgres.md)). Every money move commits in
 one transaction: the business record, its journals, the state
-transition, the audit row, the outbox event and the idempotency record.
+transition, and any audit row, outbox event and idempotency record.
 A refusal, such as a balance that would go below zero, leaves nothing
 behind.
 
@@ -112,7 +112,7 @@ The demo is in the second group.
   first transfer, and the journals of each commit point posted once. The
   Postgres adapter keeps writing inside the caller's transaction, so
   with Postgres each commit point's journals still commit with its
-  state, audit row and outbox event. A record the TigerBeetle path must
+  state, and any audit row and outbox event. A record the TigerBeetle path must
   commit before its journals, such as a fill, is committed first with
   either store, so with Postgres that record no longer commits together
   with its journals. That is the price of writing the flows once.

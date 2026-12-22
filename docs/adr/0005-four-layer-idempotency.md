@@ -37,8 +37,14 @@ content: the same request body always gets the same key.
 - The key is released once the request succeeds, or when the server
   says it is spent, so the next submit starts fresh.
 
-Covers: retries and double clicks by a well-behaved client, which is
-most duplicates.
+Covers: retries by a well-behaved client, which is most duplicates.
+
+It does not cover a double click on its own. The first request may
+succeed and release the key before the second is sent, and the second
+is then a new request. The form stops that one: `useSubmitGuard`
+(`src/lib/api/submit-guard.ts`) lets one send of a form run at a time.
+The withdrawal form has the same guard in `useStepUpForm`, and a second
+stop, since each withdrawal uses up a fresh check.
 
 ### 2. The server record
 
