@@ -20,7 +20,7 @@ import {
   BEFORE_ONBOARDING_LINE,
   SIGNED_OUT_LINE,
 } from '~components/demo/landing'
-import { TOUR, TOUR_TITLE } from '~components/demo/tour'
+import { TOUR, TOUR_EXTRA, TOUR_TITLE } from '~components/demo/tour'
 import { TourLink } from '~components/demo/TourLink'
 import { AUTHOR_ANCHOR, AuthorStrip } from '~components/marketing/AuthorCard'
 import type { Role } from '~domain/authz/roles'
@@ -169,6 +169,19 @@ export default async function DemoPage({
             )
           })}
         </ol>
+        <div className="flex flex-col items-start gap-1 px-4">
+          <p className="text-body-sm">
+            <span className="font-semibold">If you have time left:</span>{' '}
+            {TOUR_EXTRA.what}
+          </p>
+          <TourLink
+            href={TOUR_EXTRA.href}
+            screen={TOUR_EXTRA.screen}
+            persona={TOUR_EXTRA.persona}
+            firstName={firstNameOf(personaByKey(TOUR_EXTRA.persona)!.name)}
+            signedInAs={signedInAs}
+          />
+        </div>
       </section>
 
       <PersonaGroup

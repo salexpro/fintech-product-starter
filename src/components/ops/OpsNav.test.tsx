@@ -40,6 +40,7 @@ describe('OpsNav', () => {
       'Business reviews',
       'Holds',
       'Travel Rule',
+      'Approvals',
       'Transfers',
       'Reconciliation',
     ])

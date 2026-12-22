@@ -40,6 +40,11 @@ export const OPS_NAV: readonly OpsNavGroup[] = [
         permission: 'ops:travel-rule:read',
       },
       {
+        href: '/ops/approvals',
+        label: 'Approvals',
+        permission: 'ops:approvals:read',
+      },
+      {
         href: '/ops/transfers',
         label: 'Transfers',
         permission: 'ops:transfers:read',

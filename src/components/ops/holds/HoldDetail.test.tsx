@@ -86,6 +86,7 @@ const openHold: Hold = {
     verified: true,
   },
   decision: null,
+  approval: { needed: false, pending: null },
   timeline: [
     {
       id: '1',
@@ -605,6 +606,58 @@ describe('HoldDetail: a decision that goes through', () => {
       await within(dialog).findByText('Choose why it is rejected.')
     ).toBeVisible()
     expect(sent()).toEqual([])
+  })
+})
+
+describe('HoldDetail: a release that needs a second person', () => {
+  const needed: Hold = {
+    ...openHold,
+    approval: { needed: true, pending: null },
+  }
+  const asked: Hold = {
+    ...openHold,
+    approval: {
+      needed: true,
+      pending: {
+        id: 'a9000000-0000-4000-8000-000000000001',
+        requestedBy: { id: 'user_riley', name: 'Riley Chen' },
+        expiresAt: '2026-03-05T09:05:00.000Z',
+      },
+    },
+  }
+
+  it('says Ask to release, and never says released', async () => {
+    fetchMock.mockResolvedValueOnce(json(asked, 202))
+    renderDetail(needed, me(['ops_reviewer'], false))
+    expect(screen.getByText(/takes two people at this amount/)).toBeVisible()
+    expect(screen.queryByRole('button', { name: 'Release' })).toBeNull()
+
+    await userEvent.click(
+      screen.getByRole('button', { name: 'Ask to release' })
+    )
+    expect(
+      await screen.findByText(/^Asked\. Nothing has changed/)
+    ).toBeVisible()
+    expect(document.body).not.toHaveTextContent(/released/i)
+    expect(
+      screen.getByRole('button', { name: 'Ask to release' })
+    ).toBeDisabled()
+    expect(
+      screen.getByRole('link', { name: 'Open the request' })
+    ).toHaveAttribute(
+      'href',
+      '/ops/approvals/a9000000-0000-4000-8000-000000000001'
+    )
+    // A rejection sends nothing out, and stays open to one person
+    expect(rejectButton()).toBeEnabled()
+  })
+
+  it('lets one person release again once the setting is off', () => {
+    renderDetail({ ...asked, approval: { ...asked.approval, needed: false } })
+    expect(screen.getByRole('button', { name: 'Release' })).toBeEnabled()
+    expect(
+      screen.getByText(/Riley Chen asked for a second person/)
+    ).toBeVisible()
   })
 })
 

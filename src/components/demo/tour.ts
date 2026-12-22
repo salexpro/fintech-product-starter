@@ -28,6 +28,17 @@ export interface TourStep {
  */
 export const TOUR_TITLE = 'A six-minute tour'
 
+/**
+ * For who has time left: the one action that takes two people. Outside
+ * the count of the steps and their time.
+ */
+export const TOUR_EXTRA = {
+  persona: 'morgan',
+  what: 'From 100.00 on, two people decide. Withdraw 100.00 ACUSD to the Watched wallet as Jordan, ask to release its hold as Riley, then approve the request as Morgan. You play all three.',
+  screen: 'Approvals',
+  href: '/ops/approvals',
+} as const satisfies TourStep
+
 export const TOUR: readonly TourStep[] = [
   {
     persona: 'jordan',

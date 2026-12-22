@@ -2,6 +2,7 @@
 
 import { useQuery } from '@tanstack/react-query'
 import { ShieldCheck, ShieldOff } from 'lucide-react'
+import Link from 'next/link'
 import { useState } from 'react'
 
 import { Badge, ContentState, Skeleton } from '@acme/ui'
@@ -11,6 +12,7 @@ import { errorMessage } from '~lib/api/errors'
 import type { UserWithRoles } from '~lib/api/types'
 
 import { RoleEditor } from './RoleEditor'
+import { TEXT_LINK } from './text-link'
 import { usersQueryOptions } from './users-query'
 
 const cell = 'px-4 py-3 align-top'
@@ -61,7 +63,11 @@ export function UsersTable() {
   const rows = users.data?.users ?? []
   // Whose roles were saved last, said where people see it. The row's
   // own editor is replaced when its roles change, so it cannot say so.
-  const [savedFor, setSavedFor] = useState<string | null>(null)
+  const [saved, setSaved] = useState<{
+    name: string
+    /** The request, when the change waits for a second person. */
+    approvalId: string | null
+  } | null>(null)
 
   return (
     <ContentState
@@ -97,12 +103,28 @@ export function UsersTable() {
       <p
         role="status"
         className={
-          savedFor
-            ? 'border-b border-border bg-success-10 px-4 py-2.5 text-body-sm text-success-100'
-            : 'sr-only'
+          !saved
+            ? 'sr-only'
+            : saved.approvalId
+              ? 'border-b border-border bg-surface-muted px-4 py-2.5 text-body-sm text-fg'
+              : 'border-b border-border bg-success-10 px-4 py-2.5 text-body-sm text-success-100'
         }
       >
-        {savedFor && `The roles of ${savedFor} were saved.`}
+        {saved &&
+          (saved.approvalId ? (
+            <>
+              Sent for approval. The roles of {saved.name} have not changed, and
+              wait for a second person.{' '}
+              <Link
+                href={`/ops/approvals/${saved.approvalId}`}
+                className={TEXT_LINK}
+              >
+                Open the request
+              </Link>
+            </>
+          ) : (
+            `The roles of ${saved.name} were saved.`
+          ))}
       </p>
       <ul
         aria-label="Users and the roles they hold"
@@ -136,7 +158,9 @@ export function UsersTable() {
               <RoleEditor
                 key={user.roles.join()}
                 user={user}
-                onSaved={() => setSavedFor(user.name)}
+                onSaved={(approvalId) =>
+                  setSaved({ name: user.name, approvalId })
+                }
               />
             </PermissionGate>
           </li>
@@ -188,7 +212,9 @@ export function UsersTable() {
                     <RoleEditor
                       key={user.roles.join()}
                       user={user}
-                      onSaved={() => setSavedFor(user.name)}
+                      onSaved={(approvalId) =>
+                        setSaved({ name: user.name, approvalId })
+                      }
                     />
                   </td>
                 </PermissionGate>

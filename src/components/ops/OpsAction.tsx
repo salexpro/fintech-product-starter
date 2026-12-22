@@ -138,6 +138,11 @@ export interface OpsActionSpec<Note extends string = string, Result = unknown> {
   answerHoldsSecret?: boolean
   /** What to say once the server has answered. */
   success: string
+  /**
+   * What to say by the answer, or undefined for `success`: the server
+   * may only have filed the action for a second person.
+   */
+  saying?(result: Result): string | undefined
 }
 
 /**
@@ -435,7 +440,12 @@ function OpsActionControl({
       if (action.onDone) await action.onDone(result)
       else await group.refetch()
       if (action.answerHoldsSecret) write.reset()
-      group.notify({ tone: 'success', text: action.success })
+      // What was only asked for does not look like what was done
+      const said = action.saying?.(result)
+      group.notify({
+        tone: said ? 'info' : 'success',
+        text: said ?? action.success,
+      })
       group.watch(action.id)
     } catch (error) {
       setVerifying(false)

@@ -52,6 +52,7 @@ const ACTOR_OPTIONS = [
 export const TARGET_LABELS: Record<AuditEntityType, string> = {
   api_key: 'API key',
   api_operation: 'API operation',
+  approval_request: 'Approval request',
   conversion: 'Conversion',
   customer: 'Customer',
   kyb_application: 'Business review',

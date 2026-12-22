@@ -2,6 +2,12 @@
 
 import { useQueryClient } from '@tanstack/react-query'
 
+import {
+  ASK_LINE,
+  gateWhileAsked,
+  sayingAsked,
+  SecondPersonNotice,
+} from '~components/ops/approvals/SecondPerson'
 import { opsOverviewQueryOptions } from '~components/ops/home/overview-query'
 import { opsAction, OpsActions } from '~components/ops/OpsAction'
 import {
@@ -77,94 +83,103 @@ export function TravelRuleActions({
       : undefined
   }
 
+  const { approval } = record
+
   return (
-    <OpsActions
-      record={{ id: record.transferId, version: record.version }}
-      refetch={refetch}
-      staleMessage={staleMessage}
-      focusOnClose={headingId}
-      permission="ops:travel-rule:decide"
-      readOnlyMessage={
-        TRAVEL_RULE_GATE_MESSAGES.TRAVEL_RULE_DECIDE_NOT_PERMITTED
-      }
-      actions={[
-        opsAction({
-          id: 'approve',
-          label: 'Approve',
-          gate: record.actions.approve,
-          operationId: 'approveTravelRule',
-          confirm: {
-            title: 'Approve this record?',
-            description:
-              'The send goes on to the custodian. Approve only once what the rule asks for was done, and say how.',
-            note: {
-              label: 'How it was met',
-              placeholder: 'Choose how',
-              options: optionsOf(record.approveNotes),
-              missing: 'Choose how it was met.',
+    <div className="flex flex-col gap-4">
+      <SecondPersonNotice approval={approval} what="Approving this record" />
+      <OpsActions
+        record={{ id: record.transferId, version: record.version }}
+        refetch={refetch}
+        staleMessage={staleMessage}
+        focusOnClose={headingId}
+        permission="ops:travel-rule:decide"
+        readOnlyMessage={
+          TRAVEL_RULE_GATE_MESSAGES.TRAVEL_RULE_DECIDE_NOT_PERMITTED
+        }
+        actions={[
+          opsAction({
+            id: 'approve',
+            label: approval.needed ? 'Ask to approve' : 'Approve',
+            gate: gateWhileAsked(record.actions.approve, approval),
+            operationId: 'approveTravelRule',
+            confirm: {
+              title: approval.needed
+                ? 'Ask to approve this record?'
+                : 'Approve this record?',
+              description: approval.needed
+                ? `Once approved, the send goes on to the custodian. Ask only once what the rule asks for was done, and say how. ${ASK_LINE}`
+                : 'The send goes on to the custodian. Approve only once what the rule asks for was done, and say how.',
+              note: {
+                label: 'How it was met',
+                placeholder: 'Choose how',
+                options: optionsOf(record.approveNotes),
+                missing: 'Choose how it was met.',
+              },
             },
-          },
-          send: async (body, header) =>
-            answerOf(
-              (
-                await api.POST(`${PATH}/approve`, {
-                  params: { path, header },
-                  body,
-                })
-              ).data
-            ),
-          onDone: afterDecision,
-          success: 'Approved. The send goes on to its next step.',
-        }),
-        opsAction({
-          id: 'ask_again',
-          label: 'Ask again',
-          gate: record.actions.ask_again,
-          operationId: 'askTravelRuleAgain',
-          variant: 'outline',
-          send: async (body, header) =>
-            answerOf(
-              (
-                await api.POST(`${PATH}/ask-again`, {
-                  params: { path, header },
-                  body,
-                })
-              ).data
-            ),
-          onDone: afterDecision,
-          success: 'Under way again. The page shows what comes back.',
-        }),
-        opsAction({
-          id: 'reject',
-          label: 'Reject',
-          gate: record.actions.reject,
-          operationId: 'rejectTravelRule',
-          variant: 'outline',
-          confirm: {
-            title: 'Reject this send?',
-            description:
-              'The send ends and the money goes back to the customer, who is told only that it could not be completed. This cannot be undone.',
-            tone: 'danger',
-            note: {
-              label: 'Why it is rejected',
-              placeholder: 'Choose a reason',
-              options: optionsOf(TRAVEL_RULE_REJECT_NOTES),
-              missing: 'Choose why it is rejected.',
+            send: async (body, header) =>
+              answerOf(
+                (
+                  await api.POST(`${PATH}/approve`, {
+                    params: { path, header },
+                    body,
+                  })
+                ).data
+              ),
+            onDone: afterDecision,
+            success: 'Approved. The send goes on to its next step.',
+            saying: sayingAsked,
+          }),
+          opsAction({
+            id: 'ask_again',
+            label: 'Ask again',
+            gate: record.actions.ask_again,
+            operationId: 'askTravelRuleAgain',
+            variant: 'outline',
+            send: async (body, header) =>
+              answerOf(
+                (
+                  await api.POST(`${PATH}/ask-again`, {
+                    params: { path, header },
+                    body,
+                  })
+                ).data
+              ),
+            onDone: afterDecision,
+            success: 'Under way again. The page shows what comes back.',
+          }),
+          opsAction({
+            id: 'reject',
+            label: 'Reject',
+            gate: record.actions.reject,
+            operationId: 'rejectTravelRule',
+            variant: 'outline',
+            confirm: {
+              title: 'Reject this send?',
+              description:
+                'The send ends and the money goes back to the customer, who is told only that it could not be completed. This cannot be undone.',
+              tone: 'danger',
+              note: {
+                label: 'Why it is rejected',
+                placeholder: 'Choose a reason',
+                options: optionsOf(TRAVEL_RULE_REJECT_NOTES),
+                missing: 'Choose why it is rejected.',
+              },
             },
-          },
-          send: async (body, header) =>
-            answerOf(
-              (
-                await api.POST(`${PATH}/reject`, {
-                  params: { path, header },
-                  body,
-                })
-              ).data
-            ),
-          onDone: afterDecision,
-          success: 'Rejected. The money goes back to the customer.',
-        }),
-      ]}
-    />
+            send: async (body, header) =>
+              answerOf(
+                (
+                  await api.POST(`${PATH}/reject`, {
+                    params: { path, header },
+                    body,
+                  })
+                ).data
+              ),
+            onDone: afterDecision,
+            success: 'Rejected. The money goes back to the customer.',
+          }),
+        ]}
+      />
+    </div>
   )
 }

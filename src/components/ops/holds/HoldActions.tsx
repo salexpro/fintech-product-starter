@@ -6,6 +6,11 @@ import {
   HOLD_REJECT_NOTE_LABELS,
   HOLD_REJECT_NOTES,
 } from '~domain/compliance/holds'
+import {
+  gateWhileAsked,
+  sayingAsked,
+  SecondPersonNotice,
+} from '~components/ops/approvals/SecondPerson'
 import { opsOverviewQueryOptions } from '~components/ops/home/overview-query'
 import { opsAction, OpsActions } from '~components/ops/OpsAction'
 import { api } from '~lib/api/client'
@@ -34,7 +39,8 @@ function decidedMeanwhileMessage(
 /**
  * Release and Reject for one hold, each disabled with the gate's reason
  * when the server would refuse it. Release asks for an authenticator
- * code first. Reject asks for a reason from the fixed list. The rest,
+ * code first. From the amount that needs two people on it asks for a
+ * second person instead, and says so. Reject asks for a reason from the fixed list. The rest,
  * from the write to what the person is told, is OpsActions.
  *
  * On a stale copy the hold is loaded again, and the person is told
@@ -79,63 +85,69 @@ export function HoldActions({
     return data
   }
 
+  const { approval } = hold
+
   return (
-    <OpsActions
-      record={hold}
-      refetch={refetch}
-      staleMessage={staleMessage}
-      focusOnClose={headingId}
-      permission="ops:holds:decide"
-      readOnlyMessage="Your role can look at holds but cannot decide them."
-      actions={[
-        opsAction({
-          id: 'release',
-          label: 'Release',
-          gate: hold.actions.release,
-          operationId: 'releaseHold',
-          send: async (body, header) =>
-            answerOf(
-              (
-                await api.POST(RELEASE, {
-                  params: { path: { holdId: hold.id }, header },
-                  body,
-                })
-              ).data
-            ),
-          onDone: afterDecision,
-          success: 'Released. The transfer goes on to its next step.',
-        }),
-        opsAction({
-          id: 'reject',
-          label: 'Reject',
-          gate: hold.actions.reject,
-          operationId: 'rejectHold',
-          variant: 'outline',
-          confirm: {
-            title: 'Reject this hold?',
-            description:
-              'The movement is refused and the money goes back to the customer. This cannot be undone.',
-            tone: 'danger',
-            note: {
-              label: 'Why it is rejected',
-              placeholder: 'Choose a reason',
-              options: REJECT_NOTES,
-              missing: 'Choose why it is rejected.',
+    <div className="flex flex-col gap-4">
+      <SecondPersonNotice approval={approval} what="Releasing this hold" />
+      <OpsActions
+        record={hold}
+        refetch={refetch}
+        staleMessage={staleMessage}
+        focusOnClose={headingId}
+        permission="ops:holds:decide"
+        readOnlyMessage="Your role can look at holds but cannot decide them."
+        actions={[
+          opsAction({
+            id: 'release',
+            label: approval.needed ? 'Ask to release' : 'Release',
+            gate: gateWhileAsked(hold.actions.release, approval),
+            operationId: 'releaseHold',
+            send: async (body, header) =>
+              answerOf(
+                (
+                  await api.POST(RELEASE, {
+                    params: { path: { holdId: hold.id }, header },
+                    body,
+                  })
+                ).data
+              ),
+            onDone: afterDecision,
+            success: 'Released. The transfer goes on to its next step.',
+            saying: sayingAsked,
+          }),
+          opsAction({
+            id: 'reject',
+            label: 'Reject',
+            gate: hold.actions.reject,
+            operationId: 'rejectHold',
+            variant: 'outline',
+            confirm: {
+              title: 'Reject this hold?',
+              description:
+                'The movement is refused and the money goes back to the customer. This cannot be undone.',
+              tone: 'danger',
+              note: {
+                label: 'Why it is rejected',
+                placeholder: 'Choose a reason',
+                options: REJECT_NOTES,
+                missing: 'Choose why it is rejected.',
+              },
             },
-          },
-          send: async (body, header) =>
-            answerOf(
-              (
-                await api.POST(REJECT, {
-                  params: { path: { holdId: hold.id }, header },
-                  body,
-                })
-              ).data
-            ),
-          onDone: afterDecision,
-          success: 'Rejected. The money goes back to the customer.',
-        }),
-      ]}
-    />
+            send: async (body, header) =>
+              answerOf(
+                (
+                  await api.POST(REJECT, {
+                    params: { path: { holdId: hold.id }, header },
+                    body,
+                  })
+                ).data
+              ),
+            onDone: afterDecision,
+            success: 'Rejected. The money goes back to the customer.',
+          }),
+        ]}
+      />
+    </div>
   )
 }

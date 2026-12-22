@@ -120,4 +120,27 @@ describe('UsersTable', () => {
     )
     expect(status).not.toHaveClass('sr-only')
   })
+
+  it('says a change was sent for approval, and never that it was saved', async () => {
+    me.permissions = ['ops:roles:assign']
+    post.mockResolvedValue({ data: { approvalId: 'request-1' } })
+    renderTable()
+    const user = userEvent.setup()
+    const card = within(
+      screen.getByRole('list', { name: 'Users and the roles they hold' })
+    )
+    const reviewer = card.getAllByRole('checkbox', { name: 'Ops reviewer' })[0]
+    await user.click(reviewer)
+    await user.click(
+      card.getByRole('button', { name: 'Save the roles of Sam Rivera' })
+    )
+    const status = screen.getByRole('status')
+    await waitFor(() => expect(status).toHaveTextContent('Sent for approval.'))
+    expect(document.body).not.toHaveTextContent(/were saved/)
+    expect(
+      within(status).getByRole('link', { name: 'Open the request' })
+    ).toHaveAttribute('href', '/ops/approvals/request-1')
+    // The boxes show what the user holds, not what was asked for
+    expect(reviewer).not.toBeChecked()
+  })
 })

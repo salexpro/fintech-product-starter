@@ -43,6 +43,11 @@ describe('actionWords', () => {
       'auth.step_up.failed': 'Step-up failed',
       'auth.step_up.verified': 'Step-up passed',
       'authz.roles.changed': 'Roles changed',
+      'approvals.request.approved': 'Request approved',
+      'approvals.request.declined': 'Request declined',
+      'approvals.request.filed': 'Second person asked for',
+      'approvals.request.lapsed': 'Request lapsed',
+      'approvals.request.withdrawn': 'Request withdrawn',
       'business.application.decided': 'Business application decided',
       'business.application.decision_refused':
         'Refused decision on own business application',

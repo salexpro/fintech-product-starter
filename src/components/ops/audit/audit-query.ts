@@ -71,6 +71,11 @@ export const auditEntryQueryOptions = (auditId: string) =>
  * be shown without words of its own.
  */
 const ACTION_WORDS = {
+  'approvals.request.approved': 'Request approved',
+  'approvals.request.declined': 'Request declined',
+  'approvals.request.filed': 'Second person asked for',
+  'approvals.request.lapsed': 'Request lapsed',
+  'approvals.request.withdrawn': 'Request withdrawn',
   'auth.passkey.added': 'Passkey added',
   'auth.passkey.removed': 'Passkey removed',
   'auth.passkey.renamed': 'Passkey renamed',

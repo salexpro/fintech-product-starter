@@ -10,6 +10,12 @@ import {
   TRANSFER_RESOLVE_NOTE_LABELS,
   type ExitEffect,
 } from '~domain/transfers/ops-gate'
+import {
+  ASK_LINE,
+  gateWhileAsked,
+  sayingAsked,
+  SecondPersonNotice,
+} from '~components/ops/approvals/SecondPerson'
 import { opsAction, OpsActions } from '~components/ops/OpsAction'
 import { api } from '~lib/api/client'
 
@@ -28,6 +34,10 @@ const CONFIRM_TITLES: Record<ExitEffect, string> = {
   fail: 'Mark this transfer failed?',
   return: 'Mark this transfer returned?',
 }
+
+/** "Mark failed" as a request: "Ask to mark failed". */
+const asking = (words: string) =>
+  `Ask to ${words.charAt(0).toLowerCase()}${words.slice(1)}`
 
 /** What the person is told once the server has answered. */
 function successOf(transfer: OpsTransfer, effect: ExitEffect): string {
@@ -193,6 +203,10 @@ export function TransferActions({
           Failing a payout the provider took pays the customer twice.
         </Notice>
       )}
+      <SecondPersonNotice
+        approval={transfer.approval}
+        what="Ending this transfer"
+      />
       <OpsActions
         record={transfer}
         refetch={refetch}
@@ -200,18 +214,35 @@ export function TransferActions({
         focusOnClose={headingId}
         permission="ops:transfers:resolve"
         readOnlyMessage="Your role can look at transfers but cannot resolve them."
-        actions={exits.map(({ to, effect }) =>
-          opsAction({
+        actions={exits.map(({ to, effect }) => {
+          // Carrying on never needs a second person
+          const asks = effect !== 'resume' && transfer.approval.needed
+          const label = EXIT_EFFECT_LABELS[effect]
+          return opsAction({
             id: to,
-            label: EXIT_EFFECT_LABELS[effect],
-            gate: transfer.actions[to],
+            label: asks ? asking(label) : label,
+            gate:
+              effect === 'resume'
+                ? transfer.actions[to]
+                : gateWhileAsked(transfer.actions[to], transfer.approval),
             operationId: 'resolveTransfer',
             variant: effect === 'resume' ? 'primary' : 'outline',
             confirm: {
-              title: CONFIRM_TITLES[effect],
-              description: confirmLine(to),
+              title: asks
+                ? asking(CONFIRM_TITLES[effect])
+                : CONFIRM_TITLES[effect],
+              description: asks ? (
+                <>
+                  {confirmLine(to)}
+                  <span className="mt-2 block">{ASK_LINE}</span>
+                </>
+              ) : (
+                confirmLine(to)
+              ),
               tone:
-                effect === 'fail' || effect === 'return' ? 'danger' : 'default',
+                !asks && (effect === 'fail' || effect === 'return')
+                  ? 'danger'
+                  : 'default',
               note: {
                 label: 'Why',
                 placeholder: 'Choose a reason',
@@ -230,8 +261,9 @@ export function TransferActions({
             },
             onDone: afterResolve,
             success: successOf(transfer, effect),
+            saying: sayingAsked,
           })
-        )}
+        })}
       />
     </div>
   )

@@ -49,14 +49,18 @@ export function RoleEditor({
   user: UserWithRoles
   /**
    * Called once a save went through. The row gets a new editor when
-   * its roles change, so the page says "saved" where it outlives it.
+   * its roles change, so the page says "saved" where it outlives it. A
+   * change that waits for a second person passes its request.
    */
-  onSaved?: () => void
+  onSaved?: (approvalId: string | null) => void
 }) {
   const queryClient = useQueryClient()
   const [keys] = useState(() => createIdempotencyKeys<{ roles: Role[] }>())
   // Every role the user holds, ticked: a save sends the whole set
   const [chosen, setChosen] = useState<Role[]>(inOrder(user.roles))
+
+  // The last answer was a request for a second person, not a change
+  const [asked, setAsked] = useState(false)
 
   useSyncExternalStore(
     stepUpStore.subscribe,
@@ -81,8 +85,11 @@ export function RoleEditor({
         return data
       })
     },
-    onSuccess: async () => {
-      onSaved?.()
+    onSuccess: async (answer) => {
+      onSaved?.(answer?.approvalId ?? null)
+      setAsked(Boolean(answer?.approvalId))
+      // Asked for, and not given: the boxes show what the user has
+      if (answer?.approvalId) setChosen(inOrder(user.roles))
       // What the row shows next comes from the server, not from here
       await Promise.all([
         queryClient.invalidateQueries({ queryKey: usersQueryKey }),
@@ -168,7 +175,10 @@ export function RoleEditor({
         </p>
       )}
       <p aria-live="polite" className="sr-only">
-        {form.status === 'success' && `The roles of ${user.name} were saved.`}
+        {form.status === 'success' &&
+          (asked
+            ? `Sent for approval. The roles of ${user.name} have not changed.`
+            : `The roles of ${user.name} were saved.`)}
       </p>
     </form>
   )
