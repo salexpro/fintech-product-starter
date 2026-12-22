@@ -13,7 +13,7 @@ export const HERO_FILM = {
  * captions, so the page does not show these words.
  */
 export const HERO_FILM_CAPTION =
-  'A 30 second film of the demo, without sound. Screening holds a withdrawal, a reviewer releases it, and the record shows every step down to the ledger postings.'
+  'A short film of the demo, without sound. A customer takes out money, a check stops it, someone on the team lets it go, and every step is on record.'
 
 /** The share of the film that has to be on screen for it to play. */
 const SHOWN = 0.25
