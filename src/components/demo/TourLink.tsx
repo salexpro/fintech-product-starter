@@ -2,8 +2,9 @@
 
 import Link from 'next/link'
 
-import type { PersonaKey } from '~domain/demo/personas'
+import { personaByKey, type PersonaKey } from '~domain/demo/personas'
 
+import { firstNameOf } from './landing'
 import { useEnterDemo } from './use-enter-demo'
 
 const linkClass =
@@ -12,7 +13,8 @@ const linkClass =
 /**
  * The link of a tour step. It opens the screen. When the visitor is not
  * the step's person yet, it signs them in as that person first, and
- * says so: "Holds, as Riley".
+ * says so: "Holds, as Riley". For a business it starts a new customer
+ * of the visitor's own, whoever they are now.
  *
  * Without JavaScript it is still a link to the screen, which asks who
  * to be if nobody is signed in.
@@ -21,13 +23,11 @@ export function TourLink({
   href,
   screen,
   persona,
-  firstName,
   signedInAs,
 }: {
   href: string
   screen: string
-  persona: PersonaKey
-  firstName: string
+  persona: PersonaKey | 'new_business'
   /** The persona the visitor is now, or null. */
   signedInAs: PersonaKey | null
 }) {
@@ -48,10 +48,12 @@ export function TourLink({
         aria-disabled={pending || undefined}
         onClick={(event) => {
           event.preventDefault()
-          void enter({ persona }, href)
+          void enter(persona === 'new_business' ? persona : { persona }, href)
         }}
       >
-        {screen}, as {firstName}
+        {persona === 'new_business'
+          ? screen
+          : `${screen}, as ${firstNameOf(personaByKey(persona)!.name)}`}
       </a>
       {error && (
         <span role="alert" className="text-body-sm text-danger-100">

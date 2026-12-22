@@ -20,7 +20,7 @@ import {
   BEFORE_ONBOARDING_LINE,
   SIGNED_OUT_LINE,
 } from '~components/demo/landing'
-import { TOUR, TOUR_EXTRA, TOUR_TITLE } from '~components/demo/tour'
+import { MORE_TO_TRY, TOUR, TOUR_TITLE } from '~components/demo/tour'
 import { TourLink } from '~components/demo/TourLink'
 import { AUTHOR_ANCHOR, AuthorStrip } from '~components/marketing/AuthorCard'
 import type { Role } from '~domain/authz/roles'
@@ -132,15 +132,14 @@ export default async function DemoPage({
             {TOUR_TITLE}
           </Typography>
           <Typography tone="muted">
-            A withdrawal that screening holds for review, from the deposit
-            before it to the postings after it is released, and the webhook that
-            tells another system it is done.
+            A payment is stopped by a check, a person lets it go, and the books
+            show where the money went. For each next step, press Switch person
+            at the top of the page to come back here.
           </Typography>
         </div>
         <ol className="flex flex-col gap-3">
           {TOUR.map((step, index) => {
             const persona = personaByKey(step.persona)!
-            const firstName = firstNameOf(persona.name)
             return (
               <li
                 key={step.href}
@@ -154,14 +153,18 @@ export default async function DemoPage({
                 </span>
                 <div className="flex min-w-0 flex-col gap-1">
                   <p className="text-body-sm">
-                    <span className="font-semibold">{firstName}:</span>{' '}
+                    <span className="font-semibold">
+                      {firstNameOf(persona.name)}:
+                    </span>{' '}
                     {step.what}
                   </p>
+                  {step.ifShort && (
+                    <p className="text-body-sm text-fg-muted">{step.ifShort}</p>
+                  )}
                   <TourLink
                     href={step.href}
                     screen={step.screen}
                     persona={step.persona}
-                    firstName={firstName}
                     signedInAs={signedInAs}
                   />
                 </div>
@@ -169,19 +172,33 @@ export default async function DemoPage({
             )
           })}
         </ol>
-        <div className="flex flex-col items-start gap-1 px-4">
-          <p className="text-body-sm">
-            <span className="font-semibold">If you have time left:</span>{' '}
-            {TOUR_EXTRA.what}
-          </p>
-          <TourLink
-            href={TOUR_EXTRA.href}
-            screen={TOUR_EXTRA.screen}
-            persona={TOUR_EXTRA.persona}
-            firstName={firstNameOf(personaByKey(TOUR_EXTRA.persona)!.name)}
-            signedInAs={signedInAs}
-          />
+
+        <div className="mt-4 flex max-w-2xl flex-col gap-2">
+          <Typography id="more-title" variant="h3" as="h3">
+            More to try
+          </Typography>
         </div>
+        <ul aria-labelledby="more-title" className="flex flex-col gap-4">
+          {MORE_TO_TRY.map((item) => (
+            <li key={item.title} className="flex flex-col items-start gap-1">
+              <p className="text-body-sm">
+                <span className="font-semibold">{item.title}.</span> {item.what}
+              </p>
+              <div className="flex flex-wrap items-start gap-x-4 gap-y-1">
+                <span className="text-body-sm text-fg-muted">{item.who}</span>
+                {item.links.map((link) => (
+                  <TourLink
+                    key={link.href}
+                    href={link.href}
+                    screen={link.screen}
+                    persona={item.as}
+                    signedInAs={signedInAs}
+                  />
+                ))}
+              </div>
+            </li>
+          ))}
+        </ul>
       </section>
 
       <PersonaGroup

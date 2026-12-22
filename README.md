@@ -85,51 +85,44 @@ now. A real product asks your own authenticator app.
   keys lets a system catch up on what it missed.
   [Integrations](docs/integrations.md)
 
-## A six-minute tour
+## A three-minute tour
 
 On the [demo](https://fintech-starter.salex.pro/demo), where the same
-steps are the first thing on the page. Six minutes, four waits of
-about 20 seconds included. Each step brings in what the next one
-spends, so the tour works whatever earlier visitors did as Jordan that
-day. Take every step in one browser: what you make there, only that
-browser can work as staff.
+four steps are the first thing on the page. A payment is stopped by a
+check, a person lets it go, and the books show where the money went.
+Take every step in one browser: what you make there, only that browser
+can work as staff.
 
-1. Choose **Continue as Jordan**.
-2. **Deposit** `200.00` dollars from a linked account. It shows as
-   processing, and as completed once the mock bank settles it, about 20
-   seconds later. Only then can Jordan spend it.
-3. **Trade**: buy one share. The order sets aside what it could cost,
-   and fills when the mock broker answers.
-4. **Convert** `30.00` dollars to ACUSD. It shows as in progress until
-   the mock chain confirms it, about 20 seconds later.
-5. Once it is done, **withdraw** `25.00` ACUSD to the address "Watched
-   wallet". It asks for a code first: the dialog offers the demo's, so
-   press **Use this code**, then **Verify**.
-6. See it held. The withdrawal says it is in review: the mock screening
-   watches that address, and Jordan is told no more than that.
-7. Press **Switch person** in the banner at the top of the page, then
-   **continue as Riley**. `/ops/holds` lists the hold of 25.00 ACUSD.
-   Yours is the one made a moment ago: another visitor's of the same
-   amount cannot be released from your browser. Open it and press
-   **Release**, which asks for Riley's code, offered the same way.
-8. The send does not go out yet: "Watched wallet" is an account at
-   another provider. Open `/ops/travel-rule`, choose **All** and open the
-   record of your 25.00 ACUSD. It says who sends, who receives and what
-   was sent to that provider, and shows as satisfied once the mock
-   exchange accepts, about 20 seconds later.
-9. Still as Riley, find the withdrawal under **All** at `/ops/transfers`,
-   the newest first. Its postings show the lock and, once the mock chain
-   confirms the send about 20 seconds later, the settlement. The page
-   updates by itself. Press **Switch person** again and **continue as
-   Morgan** to see its audit trail too, which a reviewer does not read,
-   and the hold's, which shows Riley's release.
-10. As Morgan, open **Integrations** at `/ops/integrations` and the
-    webhook endpoint the demo starts with. Once the send is confirmed,
-    the list has the withdrawal's `transfer.settled`, a delivery of
-    25.00 ACUSD: open it to see each try, the signed body the demo's
-    sink received and the line **Signature checked**. Other visitors'
-    deliveries are in the same list, so go by the amount and the time.
-    In the demo no webhook leaves the app.
+1. **A check stops a payment.** As Jordan, open `/app/withdraw`, choose
+   **To an address** and withdraw `25.00` ACUSD to "Watched wallet". It
+   asks for a code first: the dialog offers the demo's, so press **Use
+   this code**, then **Verify**. The withdrawal says it is in review:
+   the mock screening watches that address, and Jordan is told no more
+   than that.
+2. **A person decides.** Press **Switch person** in the banner at the
+   top of the page and go on as Riley. `/ops/holds` lists the hold of
+   25.00 ACUSD. Yours is the one made a moment ago: another visitor's of
+   the same amount cannot be released from your browser. Open it and
+   press **Release**, which asks for Riley's code, offered the same way.
+3. **The other side is told who is paying.** "Watched wallet" is an
+   account at an exchange, so the send does not go out yet. Open
+   `/ops/travel-rule`, choose **All** and open the record of your 25.00
+   ACUSD. It says who sends, who receives and what was sent to the
+   exchange, and shows as satisfied once the mock exchange accepts,
+   within half a minute.
+4. **The books show it.** Open the withdrawal under **All** at
+   `/ops/transfers`, the newest first. Its postings show the lock and,
+   once the mock chain confirms the send, the settlement, within half a
+   minute. The page updates by itself.
+
+Every visitor is the same Jordan, who starts each night with 2,000
+ACUSD, enough for 80 tours. If less than 25.00 is left, convert `30.00`
+dollars first at `/app/convert`.
+
+The page then lists more to try: the day on which the
+bank and the ledger differ, two people for a bigger amount, a business
+that applies, a deposit, a trade and a conversion, and the signed webhook
+that tells another system.
 
 ## How it is built
 

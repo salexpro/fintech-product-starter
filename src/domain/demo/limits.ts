@@ -109,7 +109,7 @@ export interface DemoBudget {
  * as a backstop that keeps the database from filling up, not a limit a
  * visitor meets.
  *
- * The tour is about a dozen writes, so none is in its way.
+ * The tour is fewer than ten writes, so none is in its way.
  */
 export const DEMO_WRITE_BUDGET = {
   perAddress: { limit: 60, windowSeconds: 600 },

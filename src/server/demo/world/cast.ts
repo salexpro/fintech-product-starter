@@ -160,7 +160,7 @@ const SHARE = 1_000_000n
  */
 export const JORDAN_STORY = {
   /** Two deposits that settled, from checking and from savings. */
-  settledDeposits: [1_200_00n, 800_00n],
+  settledDeposits: [3_000_00n, 800_00n],
   /** A deposit the bank sent back before it settled. */
   returnedDeposit: 250_13n,
   /**
@@ -177,8 +177,12 @@ export const JORDAN_STORY = {
    * expires, a day after it was placed.
    */
   openBuy: { symbol: 'NOVA', quantity: 4n * SHARE },
-  /** Dollars converted to ACUSD, confirmed. */
-  mint: 200_00n,
+  /**
+   * Dollars converted to ACUSD, confirmed. The demo's largest
+   * conversion. Every tour spends 25.00 of the ACUSD, and every visitor
+   * is the same Jordan, so this is 80 tours between two resets.
+   */
+  mint: 2_000_00n,
   /** A bank withdrawal that settled. */
   settledWithdrawal: 150_00n,
   /** A bank withdrawal parked after the bank stayed down. */

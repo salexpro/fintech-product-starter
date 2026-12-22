@@ -279,7 +279,8 @@ describe('resetDemo', () => {
     expect(mine.conversions).toEqual(['mint:confirmed'])
     expect(mine.balances.ACME.available).toBe('2.000000')
     expect(mine.balances.ORBT.available).toBe('10.000000')
-    expect(mine.balances.ACUSD.available).toBe('200.000000')
+    // Eighty tours of 25.00, since every visitor is the same Jordan
+    expect(mine.balances.ACUSD.available).toBe('2000.000000')
     // The open order and the parked withdrawal hold their dollars
     expect(Number(mine.balances.USD.locked)).toBeGreaterThan(90)
     expect(Number(mine.balances.USD.available)).toBeGreaterThan(800)

@@ -166,28 +166,49 @@ describe('the demo page', () => {
   it('has a tour, each step naming who does it and linking to the screen', async () => {
     await renderPage()
     const tour = section(TOUR_TITLE)
-    const steps = within(tour).getAllByRole('listitem')
-    expect(within(tour).getByRole('list').tagName).toBe('OL')
-    expect(steps).toHaveLength(9)
-    expect(steps[0]).toHaveTextContent('Jordan: Deposit 200.00 dollars')
+    const list = within(tour).getAllByRole('list')[0]
+    expect(list.tagName).toBe('OL')
+    const steps = within(list).getAllByRole('listitem')
+    expect(steps).toHaveLength(4)
+    expect(steps[0]).toHaveTextContent('Jordan: You are a customer')
+    expect(steps[0]).toHaveTextContent('If Jordan has less than 25.00 ACUSD')
+    const links = [
+      ['Withdraw, as Jordan', '/app/withdraw'],
+      ['Holds, as Riley', '/ops/holds'],
+      ['Travel Rule, as Riley', '/ops/travel-rule'],
+      ['Transfers in ops, as Riley', '/ops/transfers'],
+    ]
+    for (const [index, [name, href]] of links.entries()) {
+      expect(within(steps[index]).getByRole('link', { name })).toHaveAttribute(
+        'href',
+        href
+      )
+    }
+  })
+
+  it('lists more to try under the tour, each with who does it and its links', async () => {
+    await renderPage()
+    const more = screen.getByRole('list', { name: 'More to try' })
+    const items = within(more).getAllByRole('listitem')
+    expect(items).toHaveLength(5)
+    expect(items[0]).toHaveTextContent('Morgan')
     expect(
-      within(steps[0]).getByRole('link', { name: 'Deposit, as Jordan' })
-    ).toHaveAttribute('href', '/app/deposit')
-    expect(steps[3]).toHaveTextContent('asks for a code')
-    expect(steps[5]).toHaveTextContent('Riley: Continue as Riley')
+      within(items[0]).getByRole('link', { name: 'Reconciliation, as Morgan' })
+    ).toHaveAttribute('href', '/ops/reconciliation')
     expect(
-      within(steps[5]).getByRole('link', { name: 'Holds, as Riley' })
-    ).toHaveAttribute('href', '/ops/holds')
-    expect(
-      within(steps[6]).getByRole('link', { name: 'Travel Rule, as Riley' })
-    ).toHaveAttribute('href', '/ops/travel-rule')
-    expect(
-      within(steps[7]).getByRole('link', { name: 'Transfers in ops, as Riley' })
-    ).toHaveAttribute('href', '/ops/transfers')
-    expect(steps[8]).toHaveTextContent('Morgan: Continue as Morgan')
-    expect(
-      within(steps[8]).getByRole('link', { name: 'Integrations, as Morgan' })
-    ).toHaveAttribute('href', '/ops/integrations')
+      within(items[3])
+        .getAllByRole('link')
+        .map((link) => link.textContent)
+    ).toEqual(['Deposit, as Jordan', 'Trade, as Jordan', 'Convert, as Jordan'])
+  })
+
+  it('starts a customer of their own from the link of the business application', async () => {
+    signedInAs('jordan')
+    const user = userEvent.setup()
+    await renderPage()
+    await user.click(screen.getByRole('link', { name: 'Start as a business' }))
+    expect(post).toHaveBeenCalledWith('/api/demo/visitors')
+    await waitFor(() => expect(goTo).toHaveBeenCalledWith('/app/business'))
   })
 
   it('ends with who built it and the way to them, for a visitor back between people', async () => {
@@ -258,10 +279,9 @@ describe('the demo page', () => {
     await renderPage()
     const tour = section(TOUR_TITLE)
     // Jordan's steps are plain links
-    expect(within(tour).getByRole('link', { name: 'Deposit' })).toHaveAttribute(
-      'href',
-      '/app/deposit'
-    )
+    expect(
+      within(tour).getAllByRole('link', { name: 'Withdraw' })[0]
+    ).toHaveAttribute('href', '/app/withdraw')
     await user.click(
       within(tour).getByRole('link', { name: 'Holds, as Riley' })
     )

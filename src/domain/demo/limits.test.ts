@@ -40,7 +40,7 @@ describe('the demo caps', () => {
     expect(DEMO_MAX_CONVERSION).toBeLessThan(MAX_CONVERSION_CENTS)
   })
 
-  it('leave room for the tour: a deposit, a buy, a conversion and a withdrawal of a few hundred dollars', () => {
+  it('leave room for the tour and what comes after it: a deposit, a buy, a conversion and a withdrawal of a few hundred dollars', () => {
     expect(checkDemoDeposit(500_00n).ok).toBe(true)
     expect(checkDemoOrder(1_000000n).ok).toBe(true)
     expect(checkDemoConversion(250_00n).ok).toBe(true)

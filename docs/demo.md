@@ -145,39 +145,49 @@ database that holds nobody but the personas.
 
 ## The demo page
 
-`/demo` is the way in. It opens with "A six-minute tour", which
-follows a withdrawal that screening holds, its Travel Rule record, and
-the webhook that tells another system it is done, step by step. Each step names who does it,
-what to enter and how long a wait takes, and links to its screen. The
-tour comes first because it is the one path a first visit can follow
-from end to end:
+`/demo` is the way in. It opens with "A three-minute tour", four steps
+that follow one payment: a check stops it, a person lets it go, and the
+books show where the money went. Each step says who does it, what the
+visitor will see and why it matters, then what to press and how long a
+wait takes, and links to its screen. The tour comes first because it is
+the one path a first visit can follow from end to end:
 
-1. Jordan deposits dollars (`/app/deposit`).
-2. Jordan buys a share (`/app/trade`).
-3. Jordan converts dollars to ACUSD (`/app/convert`).
-4. Jordan withdraws ACUSD to the Watched wallet, which asks for a code,
-   offered in the dialog (`/app/withdraw`).
-5. Jordan sees the withdrawal in review (`/app/transfers`).
-6. Riley releases the hold, with Riley's code (`/ops/holds`).
-7. Riley opens its Travel Rule record under All: what was sent to the
+1. Jordan withdraws 25.00 ACUSD to the Watched wallet, which asks for a
+   code, offered in the dialog, and is then in review (`/app/withdraw`).
+2. Riley releases the hold, with Riley's code (`/ops/holds`).
+3. Riley opens its Travel Rule record under All: what was sent to the
    exchange that holds the address, and its answer (`/ops/travel-rule`).
-8. Riley opens the withdrawal and looks at its postings: the
+4. Riley opens the withdrawal and looks at its postings: the
    lock, and the settlement once the mock chain confirms the send. The
    page asks again while the transfer moves, so the settlement shows
    by itself (`/ops/transfers`).
-9. Morgan opens the webhook endpoint the demo starts with, and the
-   delivery of the withdrawal's amount: the signed `transfer.settled`,
-   what the sink inside the demo received, and "Signature checked"
-   (`/ops/integrations`, and [below](#webhooks-go-to-a-sink-inside-the-app)).
-   The list shows each delivery's amount and time, since other
-   visitors' deliveries are in it too.
 
-Under the steps, outside their count, one line is for who has time left:
-from 100.00 on, two people decide. Jordan sends 100.00 ACUSD, Riley asks
-to release its hold and Morgan approves it, and the visitor plays all
-three. The amount is a constant of the demo
-(`src/domain/demo/second-approval.ts`), and `SECOND_APPROVAL_FROM` is not
-read there.
+The tour spends 25.00 ACUSD of a Jordan every visitor shares. The world
+gives him 2,000, enough for 80 tours between two resets. A visitor can
+still spend it all, so the first step says to convert 30.00 dollars
+first when less than 25.00 is left.
+
+Under the steps, outside their count and their time, "More to try" lists
+what is optional, each with who does it and where it starts:
+
+- Morgan opens the day with two breaks, where the bank and the ledger
+  differ (`/ops/reconciliation`). They are the world's, so the page says
+  that another visitor may have settled them already.
+- From 100.00 on, two people decide. Jordan sends 100.00 ACUSD, Riley
+  asks to release its hold and Morgan approves it, and the visitor plays
+  all three. The amount is a constant of the demo
+  (`src/domain/demo/second-approval.ts`), and `SECOND_APPROVAL_FROM` is
+  not read there.
+- A business applies: the link makes a new customer of the visitor's
+  own, as "Start as a business" below does, and Riley decides.
+- Jordan deposits, buys a share and converts dollars (`/app/deposit`,
+  `/app/trade`, `/app/convert`).
+- Morgan opens the webhook endpoint the demo starts with, and the
+  delivery of the tour's withdrawal: the signed `transfer.settled`, what
+  the sink inside the demo received, and "Signature checked"
+  (`/ops/integrations`, and [below](#webhooks-go-to-a-sink-inside-the-app)).
+  The list shows each delivery's amount and time, since other
+  visitors' deliveries are in it too.
 
 After the tour come the six personas in two groups, customers and
 staff, each with who they are, what they start with and one button,
@@ -442,10 +452,10 @@ what to do when a reset fails in
   linked bank accounts every demo customer has, and two saved addresses:
   "Demo wallet", a wallet of his own, and "Watched wallet", an account
   at Harbor Demo Exchange, which screening holds a send to.
-  He holds about $940 he can spend, 200 ACUSD, 2 ACME and 10 ORBT. His
+  He holds about $940 he can spend, 2,000 ACUSD, 2 ACME and 10 ORBT. His
   dollars follow the prices his two buys filled at, so they move by up
   to about $25 from one night to the next. His history:
-  - deposits of $1,200.00 and $800.00, completed;
+  - deposits of $3,000.00 and $800.00, completed;
   - a deposit of $250.13 the bank sent back before it arrived. It never
     showed as completed, and never counted in his balance;
   - limit buys of 2 ACME and 10 ORBT at the top of their price band,
@@ -454,7 +464,8 @@ what to do when a reset fails in
     until it expires a day after it was placed. The platform starts the
     reset at any point in its hour, so in the last hour or so before a
     reset this order may already show as expired;
-  - $200.00 converted to 200 ACUSD, confirmed;
+  - $2,000.00 converted to 2,000 ACUSD, confirmed: enough for 80 tours
+    of 25.00;
   - a withdrawal of $150.00 to savings, completed;
   - a withdrawal of $90.17 to checking, which the bank was down for on
     every try. It is parked for a person, and he sees it as processing,
@@ -722,7 +733,7 @@ The budget per person is a backstop that keeps the database from
 filling up, far above what visitors reach. The day's budget per address
 keeps one network from filling the queues and Jordan's history for
 everyone after it: sixty writes every ten minutes, all day, would be
-thousands. The tour is about a dozen writes. A spent budget answers 429, with `Retry-After` and
+thousands. The tour is fewer than ten writes. A spent budget answers 429, with `Retry-After` and
 `retryAfterSeconds` saying when the window ends.
 
 The address is read from `x-forwarded-for`, first entry, then
@@ -920,8 +931,8 @@ What it leaves open:
 - The world's webhook endpoint, like the world's other records. A
   visitor can pause it, and then no webhook is made for it until
   someone resumes it: the transfers that end meanwhile are in the
-  partner API's events list, and never delivered. The tour's last step
-  then finds no new delivery. Anyone can resume it.
+  partner API's events list, and never delivered. The webhook under
+  "More to try" then finds no new delivery. Anyone can resume it.
 - At most ten endpoints are active at once, in the demo as anywhere
   (`MAX_ACTIVE_WEBHOOK_ENDPOINTS`). A visitor who makes nine of their
   own fills them, and only that visitor's browser can pause one, so
@@ -1154,6 +1165,8 @@ smoke tests:
 - picking a person on `/demo` lands in the app, a customer at `/app`
   and staff at `/ops`, under the banner, and its "Switch person" link
   leads back to `/demo`, which the tour takes to go on as Riley;
+- the tour works from end to end by its own links on `/demo`: held,
+  released, told to the exchange, then settled in the postings;
 - the step-up dialog offers the demo's code, and "Use this code" then
   Verify makes the withdrawal;
 - "Start as a business" lands at the business application. The visitor

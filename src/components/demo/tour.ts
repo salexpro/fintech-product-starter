@@ -1,22 +1,23 @@
 import type { PersonaKey } from '~domain/demo/personas'
+import { BUSINESS_START_PATH } from '~domain/demo/visitors'
 
 /**
- * The tour on the demo page: a withdrawal that screening holds, from
- * the deposit before it to the Travel Rule record and the postings
- * after a person in ops released it, and the webhook that told another
- * system it was done. Each step
- * names who does it, the screen it happens on and what to enter there,
- * so a first-time visitor never has to guess. A test checks every
- * screen against the pages there are.
+ * The tour on the demo page: one payment, from the check that stops it
+ * to the books that show where the money went. Each step says what the
+ * visitor will see and why it matters, then where to press. A test
+ * checks every screen against the pages there are.
  *
- * The first three steps bring in what the withdrawal spends. The demo
- * people are shared, so the tour cannot count on what an earlier
- * visitor left Jordan with.
+ * The demo people are shared, so an earlier visitor may have spent what
+ * the tour sends. The world gives Jordan enough ACUSD for 80 tours
+ * (src/server/demo/world/cast.ts), and the first step has a note for
+ * when even that is gone.
  */
 export interface TourStep {
   persona: PersonaKey
-  /** What to do there, in a sentence or two. */
+  /** What they will see, why it matters and what to press. */
   what: string
+  /** Only for a visitor who finds the demo spent: what to do first. */
+  ifShort?: string
   /** The name of the screen, for the link. */
   screen: string
   href: string
@@ -26,72 +27,86 @@ export interface TourStep {
  * How long a first visit takes, waits included. A test adds up the
  * steps and the waits they name, and fails when the title says less.
  */
-export const TOUR_TITLE = 'A six-minute tour'
-
-/**
- * For who has time left: the one action that takes two people. Outside
- * the count of the steps and their time.
- */
-export const TOUR_EXTRA = {
-  persona: 'morgan',
-  what: 'From 100.00 on, two people decide. Withdraw 100.00 ACUSD to the Watched wallet as Jordan, ask to release its hold as Riley, then approve the request as Morgan. You play all three.',
-  screen: 'Approvals',
-  href: '/ops/approvals',
-} as const satisfies TourStep
+export const TOUR_TITLE = 'A three-minute tour'
 
 export const TOUR: readonly TourStep[] = [
   {
     persona: 'jordan',
-    what: 'Deposit 200.00 dollars from Everyday checking. It shows as processing, and as completed once the mock bank settles it, in about 20 seconds.',
-    screen: 'Deposit',
-    href: '/app/deposit',
-  },
-  {
-    persona: 'jordan',
-    what: 'Buy one share of ACME at the price of the moment. The order sets aside what it could cost, and fills when the mock broker answers.',
-    screen: 'Trade',
-    href: '/app/trade',
-  },
-  {
-    persona: 'jordan',
-    what: 'Convert 30.00 dollars to ACUSD, the test stablecoin. It shows as in progress until the mock chain confirms it, in about 20 seconds.',
-    screen: 'Convert',
-    href: '/app/convert',
-  },
-  {
-    persona: 'jordan',
-    what: 'Withdraw 25.00 ACUSD: choose To an address, then the Watched wallet. It asks for a code, and the dialog offers the one the demo authenticator shows: press Use this code, then Verify.',
+    what: 'You are a customer sending digital dollars, called ACUSD, and a check stops the payment before any money leaves. Choose To an address, enter 25.00, pick Watched wallet and press Withdraw. When it asks for a code, press Use this code, then Verify.',
+    ifShort:
+      'If Jordan has less than 25.00 ACUSD left, first convert 30.00 dollars under Convert.',
     screen: 'Withdraw',
     href: '/app/withdraw',
   },
   {
-    persona: 'jordan',
-    what: 'See the withdrawal in review: screening held it for a person to decide.',
-    screen: 'Transfers',
-    href: '/app/transfers',
-  },
-  {
     persona: 'riley',
-    what: "Continue as Riley and open your hold of 25.00 ACUSD, the one made a moment ago: another visitor's cannot be released from your browser. Release it, with Riley's code, offered the same way.",
+    what: "Now you are the staff who decide. Open your hold of 25.00 ACUSD, the one made a moment ago: another visitor's cannot be released from your browser. Press Release, and use the code the same way.",
     screen: 'Holds',
     href: '/ops/holds',
   },
   {
     persona: 'riley',
-    what: 'Choose All, and open the record of the 25.00 ACUSD you just released: the address is at an exchange, so the Travel Rule asks that it learns who sends and who receives before the money goes. The record says what was sent, and shows as satisfied once the mock exchange accepts, in about 20 seconds.',
+    what: 'The money goes to an exchange, which must first be told who sends it and who receives it. Choose All and open your 25.00 ACUSD, the newest, to see what it was told. It says Satisfied once the exchange accepts, within half a minute.',
     screen: 'Travel Rule',
     href: '/ops/travel-rule',
   },
   {
     persona: 'riley',
-    what: "Open the withdrawal, by the record's own link to its transfer or under All, and look at its postings: the lock, then the settlement once the mock chain confirms the send, in about 20 seconds. Until then it says submitted, and the page updates by itself.",
+    what: 'The books show where the money went. Choose All, open your 25.00 ACUSD, the newest, and scroll to Postings: first the money is locked, then it leaves, within half a minute. The page updates by itself.',
     screen: 'Transfers in ops',
     href: '/ops/transfers',
   },
+]
+
+/** One thing to try after the tour, outside its steps and its time. */
+export interface MoreToTry {
+  title: string
+  /** Who does it, in the words of the page. */
+  who: string
+  what: string
+  /** A new customer of one's own starts at one place, whatever the link. */
+  as: PersonaKey | 'new_business'
+  links: readonly { screen: string; href: string }[]
+}
+
+export const MORE_TO_TRY: readonly MoreToTry[] = [
   {
-    persona: 'morgan',
-    what: 'Continue as Morgan, open the webhook endpoint the demo starts with, then the delivery of 25.00 ACUSD made when yours settled: the signed message that told another system, and a line saying the sink inside the demo checked its signature.',
-    screen: 'Integrations',
-    href: '/ops/integrations',
+    title: 'When the bank disagrees',
+    who: 'Morgan',
+    what: "Every day the app compares its own books with the bank's statement. Open the day with two breaks: a fee the bank kept, and money nobody can place. Another visitor may have settled them already.",
+    as: 'morgan',
+    links: [{ screen: 'Reconciliation', href: '/ops/reconciliation' }],
+  },
+  {
+    title: 'Two people for a bigger amount',
+    who: 'Jordan, Riley and Morgan',
+    what: 'From 100.00 on, no one person can let a payment go. Withdraw 100.00 ACUSD to the Watched wallet as Jordan, ask to release its hold as Riley, then approve the request as Morgan, under Approvals.',
+    as: 'jordan',
+    links: [{ screen: 'Withdraw', href: '/app/withdraw' }],
+  },
+  {
+    title: 'A business applies',
+    who: 'You, then Riley',
+    what: 'See what a company is asked before it can hold money: who owns it and who controls it. Apply for a made-up one, then continue as Riley in this browser and decide it yourself, under Business reviews.',
+    as: 'new_business',
+    links: [{ screen: 'Start as a business', href: BUSINESS_START_PATH }],
+  },
+  {
+    title: 'Deposit, trade and convert',
+    who: 'Jordan',
+    what: 'Money shows as on its way until it has really arrived. Deposit 200.00 dollars, buy one share of ACME or convert 30.00 dollars to ACUSD, and watch each one finish.',
+    as: 'jordan',
+    links: [
+      { screen: 'Deposit', href: '/app/deposit' },
+      { screen: 'Trade', href: '/app/trade' },
+      { screen: 'Convert', href: '/app/convert' },
+    ],
+  },
+  {
+    title: 'Telling another system',
+    who: 'Morgan',
+    what: 'When a payment is done, the app sends a signed message, so another system can trust it. After the tour, open the webhook endpoint, then the delivery of your 25.00 ACUSD, and find Signature checked.',
+    as: 'morgan',
+    links: [{ screen: 'Integrations', href: '/ops/integrations' }],
   },
 ]

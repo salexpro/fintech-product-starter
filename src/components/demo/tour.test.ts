@@ -4,9 +4,10 @@ import { fileURLToPath } from 'node:url'
 import { describe, expect, it } from 'vitest'
 
 import { personaByKey } from '~domain/demo/personas'
+import { DEMO_SECOND_APPROVAL_FROM } from '~domain/demo/second-approval'
 
 import { landingFor } from './landing'
-import { TOUR, TOUR_TITLE } from './tour'
+import { MORE_TO_TRY, TOUR, TOUR_TITLE } from './tour'
 
 const appDir = fileURLToPath(new URL('../../app', import.meta.url))
 
@@ -41,24 +42,19 @@ describe('the tour on the demo page', () => {
     }
   )
 
-  it('goes deposit, share, conversion, withdrawal, review, release, Travel Rule, postings, webhook', () => {
+  it('is one story in four steps: withdrawal, release, Travel Rule, postings', () => {
     expect(TOUR.map((step) => [step.persona, step.href])).toEqual([
-      ['jordan', '/app/deposit'],
-      ['jordan', '/app/trade'],
-      ['jordan', '/app/convert'],
       ['jordan', '/app/withdraw'],
-      ['jordan', '/app/transfers'],
       ['riley', '/ops/holds'],
       ['riley', '/ops/travel-rule'],
       ['riley', '/ops/transfers'],
-      ['morgan', '/ops/integrations'],
     ])
   })
 
   it('says each step in plain sentences', () => {
-    for (const step of TOUR) {
-      expect(step.what, step.href).toMatch(/^[A-Z][^\n]*\.$/)
-      expect(step.what, step.href).not.toMatch(/[–—]| - /)
+    for (const { what } of [...TOUR, ...MORE_TO_TRY]) {
+      expect(what).toMatch(/^[A-Z][^\n]*\.$/)
+      expect(what).not.toMatch(/[–—]| - /)
     }
   })
 
@@ -71,52 +67,54 @@ describe('the tour on the demo page', () => {
     }
   })
 
-  it('says where the withdrawal step finds its code, and every press it takes', () => {
-    const withdraw = TOUR.find((step) => step.href === '/app/withdraw')!
-    expect(withdraw.what).toMatch(/asks for a code/)
-    expect(withdraw.what).toMatch(/demo authenticator/)
-    expect(withdraw.what).toMatch(/Watched wallet/)
+  const what = (href: string) => TOUR.find((step) => step.href === href)!.what
+
+  it('says what to enter, where the code is, and every press it takes', () => {
+    const withdraw = what('/app/withdraw')
     // The form opens on a bank account, and the code is not sent until Verify
-    expect(withdraw.what).toMatch(/To an address/)
-    expect(withdraw.what).toMatch(/Use this code, then Verify/)
+    expect(withdraw).toMatch(/To an address/)
+    expect(withdraw).toMatch(/25\.00/)
+    expect(withdraw).toMatch(/Watched wallet/)
+    expect(withdraw).toMatch(/asks for a code/)
+    expect(withdraw).toMatch(/Use this code, then Verify/)
   })
 
-  it('names what to enter at each step that asks for something, so nobody has to guess', () => {
-    const what = (href: string) => TOUR.find((step) => step.href === href)!.what
-    expect(what('/app/deposit')).toMatch(/200\.00 dollars/)
-    expect(what('/app/trade')).toMatch(/one share of ACME/)
-    expect(what('/app/convert')).toMatch(/30\.00 dollars/)
-    expect(what('/app/withdraw')).toMatch(/25\.00 ACUSD/)
+  it('says what to do when an earlier visitor spent the ACUSD, on that step only', () => {
+    expect(
+      TOUR.filter((step) => step.ifShort).map((step) => step.href)
+    ).toEqual(['/app/withdraw'])
+    expect(TOUR[0].ifShort).toMatch(
+      /^If Jordan has less than 25\.00 ACUSD left, .*30\.00 dollars/
+    )
   })
 
-  it('says of each wait that it is one, and how the page shows it ended', () => {
-    const what = (href: string) => TOUR.find((step) => step.href === href)!.what
-    expect(what('/app/deposit')).toMatch(/about 20 seconds/)
-    expect(what('/app/convert')).toMatch(/about 20 seconds/)
-    expect(what('/ops/transfers')).toMatch(/the page updates by itself/)
-    expect(what('/ops/travel-rule')).toMatch(/satisfied .* about 20 seconds/)
+  it('says of each wait how long it is, and how the page shows it ended', () => {
+    expect(what('/ops/travel-rule')).toMatch(/Satisfied .* half a minute/)
+    expect(what('/ops/transfers')).toMatch(/leaves, within half a minute/)
+    expect(what('/ops/transfers')).toMatch(/The page updates by itself/)
   })
 
-  it("leads to the visitor's own withdrawal and delivery, not to the newest on a shared demo", () => {
-    const what = (href: string) => TOUR.find((step) => step.href === href)!.what
-    expect(what('/ops/holds')).toMatch(/25\.00 ACUSD/)
-    expect(what('/ops/integrations')).toMatch(/25\.00 ACUSD/)
-    expect(what('/ops/integrations')).not.toMatch(/newest/)
+  it("leads to the visitor's own withdrawal, not to any on a shared demo", () => {
+    for (const step of TOUR.slice(1)) {
+      expect(step.what, step.href).toMatch(/your (hold of )?25\.00 ACUSD/)
+    }
   })
 
   it('says how long it takes, and not less than its steps and waits add up to', () => {
-    const minutes = { three: 3, four: 4, five: 5, six: 6, seven: 7, eight: 8 }
+    const minutes = { two: 2, three: 3, four: 4, five: 5, six: 6 }
     const named = /^A (\w+)-minute tour$/.exec(TOUR_TITLE)?.[1] as
       keyof typeof minutes | undefined
     expect(named && minutes[named], TOUR_TITLE).toBeDefined()
-    // Each wait the steps name, and about 25 seconds to read a step and
-    // do it, as a first visit went
+    // Each wait the steps name, and about 30 seconds to read a step and
+    // do it. A first visit at reading pace took 2:39. `ifShort` is not
+    // counted: only a visitor who finds the ACUSD spent does it.
     const waits = TOUR.reduce(
       (total, step) =>
-        total + (step.what.match(/about 20 seconds/g) ?? []).length,
+        total + (step.what.match(/within half a minute/g) ?? []).length,
       0
     )
-    const seconds = waits * 20 + TOUR.length * 25
+    expect(waits).toBe(2)
+    const seconds = waits * 30 + TOUR.length * 30
     expect(minutes[named!] * 60).toBeGreaterThanOrEqual(seconds)
   })
 
@@ -125,5 +123,46 @@ describe('the tour on the demo page', () => {
     // Every tour withdraws the same amount, so the amount is not enough
     expect(riley.what).toMatch(/made a moment ago/)
     expect(riley.what).toMatch(/cannot be released from your browser/)
+  })
+})
+
+describe('more to try, under the tour', () => {
+  it('goes from the bank to the webhook, and says who does each', () => {
+    expect(
+      MORE_TO_TRY.map((item) => [
+        item.who,
+        item.as,
+        ...item.links.map((link) => link.href),
+      ])
+    ).toEqual([
+      ['Morgan', 'morgan', '/ops/reconciliation'],
+      ['Jordan, Riley and Morgan', 'jordan', '/app/withdraw'],
+      ['You, then Riley', 'new_business', '/app/business'],
+      ['Jordan', 'jordan', '/app/deposit', '/app/trade', '/app/convert'],
+      ['Morgan', 'morgan', '/ops/integrations'],
+    ])
+  })
+
+  it('links to pages that exist, for a person who can open them', () => {
+    for (const { as, links } of MORE_TO_TRY) {
+      const roles =
+        as === 'new_business'
+          ? (['customer'] as const)
+          : personaByKey(as)!.roles
+      for (const { href } of links) {
+        expect(pages).toContain(href)
+        expect(landingFor(roles, href)).toBe(href)
+      }
+    }
+  })
+
+  it('names the amount that takes two people, as the demo sets it', () => {
+    expect(MORE_TO_TRY[1].what).toContain(
+      `From ${DEMO_SECOND_APPROVAL_FROM} on`
+    )
+  })
+
+  it('says that the breaks are shared, and may be settled already', () => {
+    expect(MORE_TO_TRY[0].what).toMatch(/Another visitor may have settled them/)
   })
 })

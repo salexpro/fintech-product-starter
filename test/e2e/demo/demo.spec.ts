@@ -16,6 +16,7 @@ import {
   DEMO_WRITE_BUDGET,
 } from '~domain/demo/limits'
 import { SIGNED_OUT_LINE } from '~components/demo/landing'
+import { TOUR, TOUR_TITLE } from '~components/demo/tour'
 import { SESSION_COOKIE_NAMES } from '~lib/auth/session-cookie'
 import { totpCode, totpStep } from '~server/auth/better-auth/totp'
 import { PERSONA_PASSWORD } from '~server/demo/credentials'
@@ -484,7 +485,7 @@ test.describe('the demo', () => {
     await expect(statusOf(mine)).toHaveText('Released', BACKGROUND)
   })
 
-  test("takes the tour's send through the Travel Rule: released, exchanged, then settled", async ({
+  test('takes a visitor through the tour by its own links: held, released, exchanged, then settled', async ({
     browser,
   }) => {
     const page = await (await visitor(browser)).newPage()
@@ -493,8 +494,29 @@ test.describe('the demo', () => {
       await dialog.getByRole('button', { name: 'Use this code' }).click()
       await dialog.getByRole('button', { name: 'Verify', exact: true }).click()
     }
-    await continueAs(page, 'Jordan')
-    await page.goto('/app/withdraw')
+    const tour = page.getByRole('region', { name: TOUR_TITLE })
+    /** Opens a step from the page, by the link a visitor reads there. */
+    const openStep = async (index: number) => {
+      const { href } = TOUR[index]
+      await tour
+        .getByRole('list')
+        .first()
+        .getByRole('listitem')
+        .nth(index)
+        .getByRole('link')
+        .click()
+      await expect(page).toHaveURL(new RegExp(`${href}$`))
+    }
+    const backToTour = async () => {
+      await page
+        .getByRole('complementary', { name: 'Demo' })
+        .getByRole('link', { name: 'Switch person' })
+        .click()
+      await expect(page).toHaveURL(/\/demo$/)
+    }
+
+    await page.goto('/demo')
+    await openStep(0)
     // Who receives is a choice from a list too, and not typed
     await choose(page, 'Who receives the money?', 'Another person')
     await expect(
@@ -510,23 +532,33 @@ test.describe('the demo', () => {
     const id = new URL(page.url()).pathname.split('/').at(-1)
     await expect(statusOf(page)).toHaveText('In review', BACKGROUND)
 
-    await switchTo(page, 'Riley')
-    await page.goto('/ops/holds')
+    await backToTour()
+    await openStep(1)
     await page.getByRole('link', { name: '25.00 ACUSD' }).click()
     await page.getByRole('button', { name: 'Release' }).click()
     await useCode()
     await expect(statusOf(page)).toHaveText('Released', BACKGROUND)
 
-    // As the tour's step says: under All, the one just released
-    await page.goto('/ops/travel-rule')
+    // As the step says: under All, the newest
+    await backToTour()
+    await openStep(2)
     await choose(page, 'State', 'All')
     await page.getByRole('link', { name: '25.00 ACUSD' }).first().click()
     await expect(page).toHaveURL(new RegExp(`/ops/travel-rule/${id}$`))
     await expect(page.getByText('Harbor Demo Exchange').first()).toBeVisible()
     await expect(statusOf(page)).toHaveText('Satisfied', BACKGROUND)
-    await page.getByRole('link', { name: /, open it$/ }).click()
+
+    await backToTour()
+    await openStep(3)
+    await page.getByText('All', { exact: true }).click()
+    await page.getByRole('link', { name: '25.00 ACUSD' }).first().click()
     await expect(page).toHaveURL(new RegExp(`/ops/transfers/${id}$`))
-    await expect(statusOf(page)).toHaveText('Settled', BACKGROUND)
+    await expect(
+      page.getByRole('heading', { name: 'Withdrawal locked' })
+    ).toBeVisible()
+    await expect(
+      page.getByRole('heading', { name: 'Withdrawal settled' })
+    ).toBeVisible(BACKGROUND)
 
     // The world's own record waits for anyone
     await page.goto('/ops/travel-rule')
@@ -572,7 +604,7 @@ test.describe('the demo', () => {
     browser,
   }) => {
     const page = await (await visitor(browser)).newPage()
-    // The extra of the tour: Jordan sends, Riley asks, Morgan approves
+    // Under the tour, in more to try: Jordan sends, Riley asks, Morgan approves
     await continueAs(page, 'Jordan')
     await page.goto('/app/withdraw')
     await page.getByRole('radio', { name: /^To an address/ }).check()
