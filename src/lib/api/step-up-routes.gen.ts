@@ -33,6 +33,7 @@ export const stepUpRoutes = {
   '/api/ops/v1/reconciliation/breaks/{breakId}/resolve': {
     post: 'ops:recon:resolve',
   },
+  '/api/ops/v1/approvals/{approvalId}/approve': { post: 'ops:approval:decide' },
   '/api/ops/v1/outbox/events/{eventId}/requeue': { post: 'ops:outbox:requeue' },
   '/api/ops/v1/switches/{key}': { put: 'ops:outbox:switch' },
   '/api/ops/v1/api-keys': { post: 'api_key:create' },

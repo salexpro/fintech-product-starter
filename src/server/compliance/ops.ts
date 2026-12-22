@@ -28,6 +28,13 @@ import {
 } from '~domain/compliance/holds'
 import type { TimelineDescription } from '~domain/shared/timeline'
 import { API_ERROR_CODES } from '~lib/api/problem'
+import {
+  fileApproval,
+  moneyNeedsSecondPerson,
+  peopleOf,
+  recordApproval,
+  requesterOf,
+} from '~server/approvals/store'
 import type { AuthAdapter } from '~server/auth/adapter'
 import { accessOf } from '~server/authz/roles'
 import { businessNameOf } from '~server/customers/legal-name'
@@ -56,6 +63,7 @@ import {
   holdAmount,
   HoldAlreadyDecidedError,
   lockHold,
+  type DecideHoldInput,
   type ScreeningHold,
 } from './holds'
 
@@ -303,13 +311,12 @@ export async function holdView(
     customer.userId,
     ...(hold.decidedBy ? [hold.decidedBy] : []),
     ...moves.flatMap((move) =>
-      move.actorType === 'operator' && move.actorId ? [move.actorId] : []
+      move.actorType === 'operator' ? [move.actorId, requesterOf(move)] : []
     ),
   ])
   const user = users.get(customer.userId) ?? null
   const nameOf = (id: string) => users.get(id)?.name ?? null
   const reason = holdOpsCopy(hold.reason)
-  const by = (id: string | null) => (id ? `By ${nameOf(id) ?? id}.` : undefined)
 
   const timeline = toTimeline(moves, (move): TimelineDescription | null => {
     switch (move.toState) {
@@ -325,7 +332,7 @@ export async function holdView(
         return {
           state: 'released',
           title: 'Released',
-          description: by(move.actorId),
+          description: peopleOf(move, nameOf),
           tone: 'done',
         }
       case 'rejected': {
@@ -334,7 +341,7 @@ export async function holdView(
         return {
           state: 'rejected',
           title: 'Rejected',
-          description: [label && `${label}.`, by(move.actorId)]
+          description: [label && `${label}.`, peopleOf(move, nameOf)]
             .filter(Boolean)
             .join(' '),
           tone: 'failed',
@@ -376,6 +383,11 @@ export async function holdView(
       actorId: viewer.id,
       customerUserId: customer.userId,
       journey: await holdJourney(db, hold, viewer),
+    }),
+    approval: await recordApproval(db, {
+      subject: { type: 'screening_hold', id: hold.id },
+      needed: hold.state === 'open' && moneyNeedsSecondPerson(hold),
+      auth,
     }),
     auditTrail: await auditTrail(db, {
       targetType: 'screening_hold',
@@ -424,23 +436,17 @@ function refusalOf(answer: Exclude<HoldActionAnswer, { allowed: true }>) {
   }
 }
 
-export interface DecideRequest {
-  holdId: string
-  action: HoldAction
-  expectedVersion: number
-  note: HoldRejectNote | null
+/** The hold and the person who decides it, once every check has passed. */
+interface CheckedDecision {
+  hold: ScreeningHold
+  customerUserId: string
   viewer: HoldViewer
-  auth: AuthAdapter
-  now: Date
-  requestId: string
 }
 
 /**
- * A person's decision on a hold, as the release and reject routes take
- * it, in the route's transaction:
+ * Every check of a decision, on a hold the caller has locked:
  *
- * 1. Lock the row, so two decisions happen one after the other. A hold
- *    about the person's own account is then 404, before anything else
+ * 1. A hold about the person's own account is 404, before anything else
  *    is said about it.
  * 2. Compare the version the person looked at. An old copy is 409
  *    STALE_RECORD: reloading shows them what changed.
@@ -449,17 +455,17 @@ export interface DecideRequest {
  *    role taken away since is seen here. A decided hold is 409
  *    HOLD_DECIDED. In demo mode, a hold of another visitor's tour is
  *    403 DEMO_OTHER_TOUR.
- * 4. Decide: the state, the transitions log, an audit row at high
- *    severity and the event for the flow, all in this transaction.
- *
- * The caller starts the background work once this returns.
  */
-export async function decideHoldRequest(
+export async function checkHoldDecision(
   tx: Tx,
-  input: DecideRequest
-): Promise<HoldBody> {
-  const hold = holdOr404(await lockHold(tx, input.holdId))
-
+  input: {
+    hold: ScreeningHold
+    action: HoldAction
+    expectedVersion: number
+    viewer: Pick<HoldViewer, 'id' | 'journey'>
+  }
+): Promise<CheckedDecision> {
+  const { hold } = input
   // First of all: a hold about the person's own account does not exist
   // to them, as in the read. Nothing else may tell them what became of it.
   const [customer] = await tx
@@ -483,17 +489,20 @@ export async function decideHoldRequest(
     journey: await holdJourney(tx, hold, viewer),
   })[input.action]
   if (!answer.allowed) throw refusalOf(answer)
+  return { hold, customerUserId: customer.userId, viewer }
+}
 
-  let decided: ScreeningHold
+/**
+ * Decides a hold that passed checkHoldDecision: the state, the
+ * transitions log, an audit row at high severity and the event for the
+ * flow, all in this transaction.
+ */
+export async function executeHoldDecision(
+  tx: Tx,
+  input: DecideHoldInput
+): Promise<ScreeningHold> {
   try {
-    decided = await decideHold(tx, {
-      hold,
-      action: input.action,
-      note: input.note,
-      actorId: input.viewer.id,
-      at: input.now,
-      requestId: input.requestId,
-    })
+    return await decideHold(tx, input)
   } catch (error) {
     // The outbox has this hold's decision already. The route's
     // transaction rolls back, and the person is told as for any hold
@@ -507,5 +516,64 @@ export async function decideHoldRequest(
     }
     throw error
   }
-  return holdView(tx, { hold: decided, auth: input.auth, viewer })
+}
+
+export interface DecideRequest {
+  holdId: string
+  action: HoldAction
+  expectedVersion: number
+  note: HoldRejectNote | null
+  viewer: HoldViewer
+  auth: AuthAdapter
+  now: Date
+  requestId: string
+}
+
+/**
+ * A person's decision on a hold, as the release and reject routes take
+ * it, in the route's transaction: lock the row, so two decisions happen
+ * one after the other, check (checkHoldDecision), and decide
+ * (executeHoldDecision). A release that needs a second person is filed
+ * as a request instead, and the hold stays as it is.
+ *
+ * The caller starts the background work once this returns.
+ */
+export async function decideHoldRequest(
+  tx: Tx,
+  input: DecideRequest
+): Promise<{ asked: boolean; body: HoldBody }> {
+  const { hold, customerUserId, viewer } = await checkHoldDecision(tx, {
+    ...input,
+    hold: holdOr404(await lockHold(tx, input.holdId)),
+  })
+  if (input.action === 'release' && moneyNeedsSecondPerson(hold)) {
+    await fileApproval(tx, {
+      ask: {
+        action: 'hold.release',
+        payload: { direction: hold.direction },
+      },
+      subject: {
+        id: hold.id,
+        version: hold.version,
+        aboutUserId: customerUserId,
+        money: hold,
+      },
+      requestedBy: viewer.id,
+      now: input.now,
+      requestId: input.requestId,
+    })
+    return { asked: true, body: await holdView(tx, { ...input, hold, viewer }) }
+  }
+  const decided = await executeHoldDecision(tx, {
+    hold,
+    action: input.action,
+    note: input.note,
+    actorId: viewer.id,
+    at: input.now,
+    requestId: input.requestId,
+  })
+  return {
+    asked: false,
+    body: await holdView(tx, { hold: decided, auth: input.auth, viewer }),
+  }
 }

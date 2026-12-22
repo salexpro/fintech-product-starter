@@ -1,0 +1,59 @@
+import { ROLE_LABELS, type Role } from '../authz/roles'
+import {
+  EXIT_EFFECT_LABELS,
+  exitEffectOf,
+  exitLineOf,
+  TRANSFER_RESOLVE_NOTE_LABELS,
+} from '../transfers/ops-gate'
+import { TRAVEL_RULE_NOTE_LABELS } from '../travel-rule/ops-gate'
+import type { ApprovalAsk } from './request'
+
+/** What was asked for, in words for the person who decides. */
+export interface ApprovalCopy {
+  /** The action in a few words. */
+  title: string
+  /** What approving does. */
+  effect: string
+  /** Why it was asked for, when the action takes a note. */
+  note: string | null
+}
+
+const listOf = (roles: readonly Role[]) =>
+  roles.length > 0
+    ? roles.map((role) => ROLE_LABELS[role]).join(', ')
+    : 'no role'
+
+export function approvalCopy(ask: ApprovalAsk): ApprovalCopy {
+  switch (ask.action) {
+    case 'hold.release':
+      return {
+        title: 'Release a hold',
+        effect:
+          ask.payload.direction === 'out'
+            ? 'The hold is released and the withdrawal goes on to its next step. The money can then leave the platform.'
+            : 'The hold is released and the deposit goes on to its next step. The money can then reach the balance of the customer.',
+        note: null,
+      }
+    case 'transfer.resolve': {
+      const { kind, parkedFrom, to, note } = ask.payload
+      return {
+        title: `${EXIT_EFFECT_LABELS[exitEffectOf(parkedFrom, to)]}: a parked ${kind}`,
+        effect: exitLineOf(kind, parkedFrom, to),
+        note: TRANSFER_RESOLVE_NOTE_LABELS[note],
+      }
+    }
+    case 'travel_rule.approve':
+      return {
+        title: 'Approve a Travel Rule record',
+        effect:
+          'The record is approved and the send goes on to the custodian. The money can then leave the platform.',
+        note: TRAVEL_RULE_NOTE_LABELS[ask.payload.note],
+      }
+    case 'role.grant':
+      return {
+        title: 'Give a staff role',
+        effect: `The roles change from ${listOf(ask.payload.before)} to ${listOf(ask.payload.after)}.`,
+        note: null,
+      }
+  }
+}

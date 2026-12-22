@@ -170,6 +170,8 @@ export const DEMO_JOURNEY_GATED = [
   'approveTravelRule',
   'rejectTravelRule',
   'askTravelRuleAgain',
+  'approveApproval',
+  'declineApproval',
   'decideKycApplication',
   'decideKybApplication',
   'resolveTransfer',

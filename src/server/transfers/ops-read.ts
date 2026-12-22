@@ -33,6 +33,12 @@ import {
 } from '~domain/transfers/transfer'
 import { TRAVEL_RULE_STATE_LABELS } from '~domain/travel-rule/ops-gate'
 import { API_ERROR_CODES } from '~lib/api/problem'
+import {
+  moneyNeedsSecondPerson,
+  peopleOf,
+  recordApproval,
+  requesterOf,
+} from '~server/approvals/store'
 import type { AuthAdapter, AuthUser } from '~server/auth/adapter'
 import { businessNameOf } from '~server/customers/legal-name'
 import type { Executor, Tx } from '~server/db/client'
@@ -445,14 +451,12 @@ function opsTimeline(
         : null
     const person =
       move.actorType === 'operator' || move.actorType === 'user'
-        ? move.actorId
-          ? (names.get(move.actorId)?.name ?? move.actorId)
-          : null
+        ? peopleOf(move, (id) => names.get(id)?.name ?? null)
         : null
     const words = [
       reason && `${reason}.`,
       note && note !== reason && `${note}.`,
-      person && `By ${person}.`,
+      person,
     ].filter(Boolean)
     const waiting =
       move.toState === 'parked' &&
@@ -587,9 +591,8 @@ export async function opsTransferView(
   const names = await usersById(tx, auth, [
     customer.userId,
     ...moves.flatMap((move) =>
-      (move.actorType === 'operator' || move.actorType === 'user') &&
-      move.actorId
-        ? [move.actorId]
+      move.actorType === 'operator' || move.actorType === 'user'
+        ? [move.actorId, requesterOf(move)]
         : []
     ),
   ])
@@ -636,6 +639,11 @@ export async function opsTransferView(
     }),
     events: can('ops:outbox:read') ? await eventsOf(tx, transfer) : null,
     exits: exitOptionsOf(transfer),
+    approval: await recordApproval(tx, {
+      subject: { type: 'transfer', id: transfer.id },
+      needed: transfer.state === 'parked' && moneyNeedsSecondPerson(transfer),
+      auth,
+    }),
     actions: transferActionGate({
       transfer,
       providerMayHave: park?.providerMayHave ?? null,

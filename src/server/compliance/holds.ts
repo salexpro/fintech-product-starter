@@ -2,6 +2,7 @@ import 'server-only'
 
 import { and, desc, eq, sql } from 'drizzle-orm'
 
+import type { ApprovedRequest } from '~domain/approvals/request'
 import { redact } from '~domain/audit/redact'
 import {
   HOLD_ACTION_RESOLUTIONS,
@@ -208,6 +209,8 @@ export interface DecideHoldInput {
   actorId: string
   at: Date
   requestId?: string
+  /** The request this carries out, when a second person approved it. */
+  approved?: ApprovedRequest
 }
 
 /**
@@ -260,6 +263,7 @@ export async function decideHold(
     from: hold.state,
     to,
     reason: input.note,
+    detail: { ...input.approved },
     actor,
     requestId: input.requestId,
   })
@@ -282,6 +286,7 @@ export async function decideHold(
       customerId: hold.customerId,
       asset: hold.asset,
       amount: holdAmount(hold),
+      ...input.approved,
     },
   })
   // On the subject's own aggregate, so it queues behind the subject's

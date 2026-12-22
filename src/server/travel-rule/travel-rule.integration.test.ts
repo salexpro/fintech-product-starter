@@ -322,22 +322,24 @@ const removeIn = (tx: Tx, { customer, destinationId }: Sent) =>
   })
 const remove = (sent: Sent) => withTx(t.db, (tx) => removeIn(tx, sent))
 
-const decideIn = (
+const decideIn = async (
   tx: Tx,
   id: string,
   decision: TravelRuleDecision,
   version: number,
   staff = 'staff_one'
 ) =>
-  decideTravelRuleRequest(tx, {
-    transferId: id,
-    decision,
-    expectedVersion: version,
-    viewer: { id: staff, permissions: [] },
-    auth: getAuthAdapter(),
-    now: clock,
-    requestId: 'test',
-  })
+  (
+    await decideTravelRuleRequest(tx, {
+      transferId: id,
+      decision,
+      expectedVersion: version,
+      viewer: { id: staff, permissions: [] },
+      auth: getAuthAdapter(),
+      now: clock,
+      requestId: 'test',
+    })
+  ).body
 
 async function decide(
   id: string,

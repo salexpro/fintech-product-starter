@@ -26,6 +26,7 @@ import type { ApiKeyScope } from '~domain/integrations/api-keys'
 import { issueGrant } from '~server/auth/step-up-grants'
 import { lockRoleChanges, rolesOf, setRoles } from '~server/authz/roles'
 import { customerOfUser } from '~server/customers'
+import { fileApproval } from '~server/approvals/store'
 import { withTx } from '~server/db/client'
 import {
   apiKeys,
@@ -82,6 +83,10 @@ import { GET as getOpsConversion } from './ops/v1/conversions/[conversionId]/rou
 import { GET as listOpsConversions } from './ops/v1/conversions/route'
 import { GET as getAuditEntry } from './ops/v1/audit/[auditId]/route'
 import { GET as listAuditEntries } from './ops/v1/audit/route'
+import { POST as approveApproval } from './ops/v1/approvals/[approvalId]/approve/route'
+import { POST as declineApproval } from './ops/v1/approvals/[approvalId]/decline/route'
+import { GET as getApproval } from './ops/v1/approvals/[approvalId]/route'
+import { GET as listApprovals } from './ops/v1/approvals/route'
 import { POST as approveTravelRule } from './ops/v1/travel-rule/[transferId]/approve/route'
 import { POST as askTravelRuleAgain } from './ops/v1/travel-rule/[transferId]/ask-again/route'
 import { POST as rejectTravelRule } from './ops/v1/travel-rule/[transferId]/reject/route'
@@ -235,6 +240,10 @@ const handlers: Record<string, Handler> = {
   approveTravelRule,
   rejectTravelRule,
   askTravelRuleAgain,
+  listApprovals,
+  getApproval,
+  approveApproval,
+  declineApproval,
   listOpsTransfers,
   getOpsTransfer,
   resolveTransfer,
@@ -341,6 +350,44 @@ beforeAll(async () => {
     reviewedSends.push((await reviewedTestSend(t)).id)
   }
 })
+// Requests for a second person, asked for by a reviewer of their own
+const requests: string[] = []
+beforeAll(async () => {
+  await withTx(t.db, (tx) =>
+    setRoles(tx, {
+      userId: 'someone_else',
+      roles: ['ops_reviewer'],
+      grantedBy: 'test',
+    })
+  )
+  for (let i = 0; i < 24; i += 1) {
+    const hold = await openTestHold(t)
+    const { id } = await withTx(t.db, async (tx) => {
+      const [customer] = await tx
+        .select({ userId: customers.userId })
+        .from(customers)
+        .where(eq(customers.id, hold.customerId))
+      return fileApproval(tx, {
+        ask: { action: 'hold.release', payload: { direction: 'out' } },
+        subject: {
+          id: hold.id,
+          version: hold.version,
+          aboutUserId: customer.userId,
+          money: hold,
+        },
+        requestedBy: 'someone_else',
+        now: clock,
+      })
+    })
+    requests.push(id)
+  }
+})
+/** An answer to a request of its own. */
+const answerRequest = () => ({
+  params: { approvalId: nextOf(requests, 'requests') },
+  body: { expectedVersion: 1 },
+})
+
 /** A decision on a record in review: written, then left for a person. */
 const decideOnSend = (note?: string) => ({
   params: { transferId: nextOf(reviewedSends, 'sends in review') },
@@ -688,6 +735,13 @@ const samples: Record<string, (target: Person) => Sample> = {
   rejectTravelRule: () => decideOnSend('CUSTOMER_REQUEST'),
   // Nothing to ask of a provider that is not on the list
   askTravelRuleAgain: () => ({ ...decideOnSend(), alsoAccept: [409] }),
+  listApprovals: () => ({}),
+  getApproval: () => ({
+    params: { approvalId: crypto.randomUUID() },
+    alsoAccept: [404],
+  }),
+  approveApproval: answerRequest,
+  declineApproval: answerRequest,
   listOpsTransfers: () => ({}),
   getOpsTransfer: () => ({ params: { transferId: readTransferId } }),
   resolveTransfer: () => ({
@@ -1295,6 +1349,8 @@ describe('GET /api/v1/me', () => {
         'ops:orders:resolve',
         'ops:recon:read',
         'ops:recon:resolve',
+        'ops:approvals:read',
+        'ops:approvals:decide',
         'ops:outbox:read',
         'ops:outbox:manage',
         'ops:ledger:read',
@@ -1991,6 +2047,7 @@ describe('POST /api/ops/v1/users/{userId}/roles', () => {
     expect(await response.json()).toEqual({
       userId: target.id,
       roles: ['ops_reviewer', 'auditor'],
+      approvalId: null,
     })
     expect(await rolesOf(t.db, target.id)).toEqual(['ops_reviewer', 'auditor'])
 

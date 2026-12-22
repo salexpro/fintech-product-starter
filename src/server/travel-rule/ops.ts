@@ -3,6 +3,7 @@ import 'server-only'
 import { and, asc, count, desc, eq, min, sql, type SQL } from 'drizzle-orm'
 import type { z } from 'zod'
 
+import type { ApprovedRequest } from '~domain/approvals/request'
 import type { Permission } from '~domain/authz/permissions'
 import { maskCounterpartyReference } from '~domain/compliance/holds'
 import { ASSETS } from '~domain/money/assets'
@@ -30,6 +31,13 @@ import {
   type TravelRuleReviewReason,
 } from '~domain/travel-rule/record'
 import { API_ERROR_CODES } from '~lib/api/problem'
+import {
+  fileApproval,
+  moneyNeedsSecondPerson,
+  peopleOf,
+  recordApproval,
+  requesterOf,
+} from '~server/approvals/store'
 import { writeAudit } from '~server/audit/write'
 import type { AuthAdapter } from '~server/auth/adapter'
 import { accessOf } from '~server/authz/roles'
@@ -257,7 +265,8 @@ function describeMove(
   isLatest: boolean,
   nameOf: (id: string) => string
 ): TimelineDescription {
-  const by = move.actorId ? ` By ${nameOf(move.actorId)}.` : ''
+  const people = peopleOf(move, nameOf)
+  const by = people ? ` ${people}` : ''
   const noteOf = (reason: string | null) =>
     reason !== null && Object.hasOwn(TRAVEL_RULE_NOTE_LABELS, reason)
       ? `${TRAVEL_RULE_NOTE_LABELS[reason as TravelRuleApproveNote]}.`
@@ -340,7 +349,7 @@ export async function travelRuleView(
   const users = await usersById(
     tx,
     auth,
-    moves.flatMap((move) => (move.actorId ? [move.actorId] : []))
+    moves.flatMap((move) => [move.actorId, requesterOf(move)])
   )
   const nameOf = (id: string) => users.get(id)?.name ?? id
   // The rows about the record. The others are on the page of the send,
@@ -417,6 +426,11 @@ export async function travelRuleView(
           }
         : null,
     approveNotes: [...approveNotesFor(record)],
+    approval: await recordApproval(tx, {
+      subject: { type: 'travel_rule_record', id: record.transferId },
+      needed: record.state === 'in_review' && moneyNeedsSecondPerson(transfer),
+      auth,
+    }),
     timeline: toTimeline(moves, (move) =>
       describeMove(move, record, move.id === moves.at(-1)?.id, nameOf)
     ),
@@ -478,38 +492,39 @@ const AUDIT_ACTIONS = {
   ask_again: 'transfers.travel_rule.asked_again',
 } as const satisfies Record<TravelRuleAction, string>
 
+/** A send and its record, locked in the order background work takes them. */
+export async function lockTravelRule(
+  tx: Tx,
+  transferId: string
+): Promise<{ transfer: Transfer; record: TravelRuleRecord }> {
+  const transfer = await lockTransfer(tx, transferId)
+  const record = transfer && (await lockRecord(tx, transfer.id))
+  if (!transfer || !record) throw notFound()
+  return { transfer, record }
+}
+
 /**
- * A person's decision on a record, in the route's transaction:
+ * Every check of a decision, on a send and a record the caller has
+ * locked:
  *
- * 1. Lock the send and then its record, the order background work takes
- *    them in. One about the person's own account is then 404, before
- *    anything else is said about it.
+ * 1. One about the person's own account is 404, before anything else is
+ *    said about it.
  * 2. Compare the version the person looked at: an old copy is 409
  *    STALE_RECORD. Of two people who decide at once, the second gets it.
  * 3. Ask the gate, with the person's roles read again here.
- * 4. Act. An approval satisfies the record and takes the send on
- *    through the last checks before the payout. A rejection ends the
- *    send and gives the money back. Asking again hands the record back
- *    to background work, under the same message if there is one.
- *
- * The caller starts the background work once this returns.
+ * 4. Check that the note of an approval fits the record.
  */
-export async function decideTravelRuleRequest(
+export async function checkTravelRuleDecision(
   tx: Tx,
   input: {
-    transferId: string
+    transfer: Transfer
+    record: TravelRuleRecord
     decision: TravelRuleDecision
     expectedVersion: number
-    viewer: TravelRuleViewer
-    auth: AuthAdapter
-    now: Date
-    requestId: string
+    viewer: Pick<TravelRuleViewer, 'id' | 'journey'>
   }
-): Promise<TravelRuleBody> {
-  const { decision, now, requestId } = input
-  const transfer = await lockTransfer(tx, input.transferId)
-  const record = transfer && (await lockRecord(tx, transfer.id))
-  if (!transfer || !record) throw notFound()
+): Promise<{ customerUserId: string; viewer: TravelRuleViewer }> {
+  const { transfer, record, decision } = input
   const [customer] = await tx
     .select({ userId: customers.userId })
     .from(customers)
@@ -541,8 +556,31 @@ export async function decideTravelRuleRequest(
       errors: [{ path: 'note', message: 'This note does not fit the record.' }],
     })
   }
+  return { customerUserId: customer.userId, viewer }
+}
 
-  const actor = { type: 'operator', id: viewer.id } as const
+/**
+ * Acts on a record that passed checkTravelRuleDecision. An approval
+ * satisfies the record and takes the send on through the last checks
+ * before the payout. A rejection ends the send and gives the money back.
+ * Asking again hands the record back to background work, under the same
+ * message if there is one.
+ */
+export async function executeTravelRuleDecision(
+  tx: Tx,
+  input: {
+    transfer: Transfer
+    record: TravelRuleRecord
+    decision: TravelRuleDecision
+    actorId: string
+    now: Date
+    requestId: string
+    /** The request this carries out, when a second person approved it. */
+    approved?: ApprovedRequest
+  }
+): Promise<void> {
+  const { transfer, record, decision, now, requestId, approved } = input
+  const actor = { type: 'operator', id: input.actorId } as const
   const person = { actor, requestId }
   let to: 'satisfied' | 'declined' | 'sent' | 'recorded'
   if (decision.action === 'ask_again') {
@@ -573,10 +611,11 @@ export async function decideTravelRuleRequest(
       ...person,
       to,
       reason: decision.note,
+      detail: { ...approved },
       changes: {
         ...(to === 'satisfied' ? { method: 'approved' as const } : {}),
         note: decision.note,
-        decidedBy: viewer.id,
+        decidedBy: input.actorId,
         decidedAt: now,
       },
     })
@@ -592,13 +631,14 @@ export async function decideTravelRuleRequest(
     after: {
       state: to,
       ...('note' in decision ? { note: decision.note } : {}),
+      ...approved,
     },
   })
   if (decision.action === 'approve') {
     await clearForPayout(tx, transfer, {
       ...person,
       reason: TRANSFER_REASONS.travel_rule_satisfied,
-      detail: { method: 'approved' },
+      detail: { method: 'approved', ...approved },
     })
   } else if (decision.action === 'reject') {
     await failTransfer(tx, transfer, {
@@ -608,12 +648,74 @@ export async function decideTravelRuleRequest(
       now,
     })
   }
+}
+
+/**
+ * A person's decision on a record, in the route's transaction: lock the
+ * send and its record, check (checkTravelRuleDecision), and act
+ * (executeTravelRuleDecision). An approval that needs a second person is
+ * filed as a request instead, and the record stays in review.
+ *
+ * The caller starts the background work once this returns.
+ */
+export async function decideTravelRuleRequest(
+  tx: Tx,
+  input: {
+    transferId: string
+    decision: TravelRuleDecision
+    expectedVersion: number
+    viewer: TravelRuleViewer
+    auth: AuthAdapter
+    now: Date
+    requestId: string
+  }
+): Promise<{ asked: boolean; body: TravelRuleBody }> {
+  const locked = await lockTravelRule(tx, input.transferId)
+  const { transfer, record } = locked
+  const { customerUserId, viewer } = await checkTravelRuleDecision(tx, {
+    ...input,
+    ...locked,
+  })
+  if (input.decision.action === 'approve' && moneyNeedsSecondPerson(transfer)) {
+    await fileApproval(tx, {
+      ask: {
+        action: 'travel_rule.approve',
+        payload: { note: input.decision.note },
+      },
+      subject: {
+        id: record.transferId,
+        version: record.version,
+        aboutUserId: customerUserId,
+        money: transfer,
+      },
+      requestedBy: viewer.id,
+      now: input.now,
+      requestId: input.requestId,
+    })
+    return {
+      asked: true,
+      body: await travelRuleView(tx, {
+        ...locked,
+        auth: input.auth,
+        viewer,
+        answers: 'write',
+      }),
+    }
+  }
+  await executeTravelRuleDecision(tx, {
+    ...input,
+    ...locked,
+    actorId: viewer.id,
+  })
 
   // Read back, with every change of this transaction in it
-  return travelRuleView(tx, {
-    ...(await findTravelRule(tx, transfer.id, viewer.id)),
-    auth: input.auth,
-    viewer,
-    answers: 'write',
-  })
+  return {
+    asked: false,
+    body: await travelRuleView(tx, {
+      ...(await findTravelRule(tx, input.transferId, viewer.id)),
+      auth: input.auth,
+      viewer,
+      answers: 'write',
+    }),
+  }
 }

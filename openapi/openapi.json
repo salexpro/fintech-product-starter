@@ -5268,7 +5268,7 @@
       "post": {
         "operationId": "assignRoles",
         "summary": "Set the roles a user holds",
-        "description": "Replaces the roles of the user with the ones given. An empty list removes them all. An admin cannot remove their own admin role.",
+        "description": "Replaces the roles of the user with the ones given. An empty list removes them all. An admin cannot remove their own admin role. While SECOND_APPROVAL_FROM is set, a change that adds a role that can act changes nothing, files a request for a second person and answers 202.",
         "tags": ["Ops"],
         "security": [
           {
@@ -5347,9 +5347,58 @@
                       "items": {
                         "$ref": "#/components/schemas/Role"
                       }
+                    },
+                    "approvalId": {
+                      "anyOf": [
+                        {
+                          "type": "string",
+                          "format": "uuid",
+                          "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ],
+                      "description": "The request that waits for a second person, with 202."
                     }
                   },
-                  "required": ["userId", "roles"],
+                  "required": ["userId", "roles", "approvalId"],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "202": {
+            "description": "Filed for a second person. The roles are the ones the user still holds.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "userId": {
+                      "type": "string"
+                    },
+                    "roles": {
+                      "type": "array",
+                      "items": {
+                        "$ref": "#/components/schemas/Role"
+                      }
+                    },
+                    "approvalId": {
+                      "anyOf": [
+                        {
+                          "type": "string",
+                          "format": "uuid",
+                          "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ],
+                      "description": "The request that waits for a second person, with 202."
+                    }
+                  },
+                  "required": ["userId", "roles", "approvalId"],
                   "additionalProperties": false
                 }
               }
@@ -5396,7 +5445,7 @@
             }
           },
           "409": {
-            "description": "`IDEMPOTENCY_CONFLICT`: The key was used before: for a different request, or for one whose answer is no longer kept. Use a new key.\n\n`IDEMPOTENCY_IN_PROGRESS`: The first request with this key is still running.\n\n`ROLE_CHANGE_OWN_ADMIN`: An admin tried to remove their own admin role.",
+            "description": "`IDEMPOTENCY_CONFLICT`: The key was used before: for a different request, or for one whose answer is no longer kept. Use a new key.\n\n`IDEMPOTENCY_IN_PROGRESS`: The first request with this key is still running.\n\n`ROLE_CHANGE_OWN_ADMIN`: An admin tried to remove their own admin role.\n\n`APPROVAL_PENDING`: A second person is needed, and a request for this record waits already.",
             "content": {
               "application/problem+json": {
                 "schema": {
@@ -6756,7 +6805,7 @@
       "post": {
         "operationId": "releaseHold",
         "summary": "Release a screening hold",
-        "description": "Lets the held movement go ahead. Send the `version` you looked at as `expectedVersion`. Needs a fresh step-up, and is refused for a hold about your own customer account.",
+        "description": "Lets the held movement go ahead. Send the `version` you looked at as `expectedVersion`. Needs a fresh step-up, and is refused for a hold about your own customer account. From the amount of SECOND_APPROVAL_FROM on it changes nothing, files a request for a second person and answers 202.",
         "tags": ["Ops"],
         "security": [
           {
@@ -6825,6 +6874,16 @@
               }
             }
           },
+          "202": {
+            "description": "Filed for a second person. The hold is still open.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Hold"
+                }
+              }
+            }
+          },
           "400": {
             "description": "`INVALID_JSON`: The body is not valid JSON.\n\n`IDEMPOTENCY_KEY_REQUIRED`: The Idempotency-Key header is missing.\n\n`IDEMPOTENCY_KEY_INVALID`: The Idempotency-Key is not a version 4 or 7 UUID.\n\n`STEP_UP_NOT_SUPPORTED`: The credential cannot show a prompt, so it can never verify.",
             "content": {
@@ -6866,7 +6925,7 @@
             }
           },
           "409": {
-            "description": "`IDEMPOTENCY_CONFLICT`: The key was used before: for a different request, or for one whose answer is no longer kept. Use a new key.\n\n`IDEMPOTENCY_IN_PROGRESS`: The first request with this key is still running.\n\n`STALE_RECORD`: The record changed since it was loaded. Nothing was changed. Load it again and decide again.\n\n`HOLD_DECIDED`: The hold was released or rejected already. A hold is decided once, and loading it again does not change that.",
+            "description": "`IDEMPOTENCY_CONFLICT`: The key was used before: for a different request, or for one whose answer is no longer kept. Use a new key.\n\n`IDEMPOTENCY_IN_PROGRESS`: The first request with this key is still running.\n\n`STALE_RECORD`: The record changed since it was loaded. Nothing was changed. Load it again and decide again.\n\n`HOLD_DECIDED`: The hold was released or rejected already. A hold is decided once, and loading it again does not change that.\n\n`APPROVAL_PENDING`: A second person is needed, and a request for this record waits already.",
             "content": {
               "application/problem+json": {
                 "schema": {
@@ -7390,7 +7449,7 @@
       "post": {
         "operationId": "approveTravelRule",
         "summary": "Approve a Travel Rule record",
-        "description": "Says that the duty was met another way, and lets the send go on to the custodian. Send how it was met, as one of the `approveNotes` of the record, and the `version` you looked at as `expectedVersion`. Needs a fresh step-up.",
+        "description": "Says that the duty was met another way, and lets the send go on to the custodian. Send how it was met, as one of the `approveNotes` of the record, and the `version` you looked at as `expectedVersion`. Needs a fresh step-up. From the amount of SECOND_APPROVAL_FROM on it changes nothing, files a request for a second person and answers 202.",
         "tags": ["Ops"],
         "security": [
           {
@@ -7462,6 +7521,16 @@
               }
             }
           },
+          "202": {
+            "description": "Filed for a second person. The record is still in review.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TravelRule"
+                }
+              }
+            }
+          },
           "400": {
             "description": "`INVALID_JSON`: The body is not valid JSON.\n\n`IDEMPOTENCY_KEY_REQUIRED`: The Idempotency-Key header is missing.\n\n`IDEMPOTENCY_KEY_INVALID`: The Idempotency-Key is not a version 4 or 7 UUID.\n\n`STEP_UP_NOT_SUPPORTED`: The credential cannot show a prompt, so it can never verify.",
             "content": {
@@ -7503,7 +7572,7 @@
             }
           },
           "409": {
-            "description": "`IDEMPOTENCY_CONFLICT`: The key was used before: for a different request, or for one whose answer is no longer kept. Use a new key.\n\n`IDEMPOTENCY_IN_PROGRESS`: The first request with this key is still running.\n\n`STALE_RECORD`: The record changed since it was loaded. Nothing was changed. Load it again and decide again.\n\n`TRAVEL_RULE_NOT_IN_REVIEW`: The record does not wait for a person.",
+            "description": "`IDEMPOTENCY_CONFLICT`: The key was used before: for a different request, or for one whose answer is no longer kept. Use a new key.\n\n`IDEMPOTENCY_IN_PROGRESS`: The first request with this key is still running.\n\n`STALE_RECORD`: The record changed since it was loaded. Nothing was changed. Load it again and decide again.\n\n`TRAVEL_RULE_NOT_IN_REVIEW`: The record does not wait for a person.\n\n`APPROVAL_PENDING`: A second person is needed, and a request for this record waits already.",
             "content": {
               "application/problem+json": {
                 "schema": {
@@ -8236,7 +8305,7 @@
       "post": {
         "operationId": "resolveTransfer",
         "summary": "Resolve a parked transfer",
-        "description": "Sends a parked transfer back to the state it was parked from, to carry on, or on to an end: `settled` posts the settlement, `failed` and `returned` undo what was posted. Send one of its `exits` as `to`, why as a note from the fixed list, and the `version` you looked at as `expectedVersion`. Needs a fresh step-up for each one, and is refused for a transfer of your own customer account.",
+        "description": "Sends a parked transfer back to the state it was parked from, to carry on, or on to an end: `settled` posts the settlement, `failed` and `returned` undo what was posted. Send one of its `exits` as `to`, why as a note from the fixed list, and the `version` you looked at as `expectedVersion`. Needs a fresh step-up for each one, and is refused for a transfer of your own customer account. From the amount of SECOND_APPROVAL_FROM on, an end changes nothing, files a request for a second person and answers 202.",
         "tags": ["Ops"],
         "security": [
           {
@@ -8311,6 +8380,16 @@
               }
             }
           },
+          "202": {
+            "description": "Filed for a second person. The transfer is still parked. Carrying on never needs one.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OpsTransfer"
+                }
+              }
+            }
+          },
           "400": {
             "description": "`INVALID_JSON`: The body is not valid JSON.\n\n`IDEMPOTENCY_KEY_REQUIRED`: The Idempotency-Key header is missing.\n\n`IDEMPOTENCY_KEY_INVALID`: The Idempotency-Key is not a version 4 or 7 UUID.\n\n`STEP_UP_NOT_SUPPORTED`: The credential cannot show a prompt, so it can never verify.",
             "content": {
@@ -8352,7 +8431,7 @@
             }
           },
           "409": {
-            "description": "`IDEMPOTENCY_CONFLICT`: The key was used before: for a different request, or for one whose answer is no longer kept. Use a new key.\n\n`IDEMPOTENCY_IN_PROGRESS`: The first request with this key is still running.\n\n`STALE_RECORD`: The record changed since it was loaded. Nothing was changed. Load it again and decide again.\n\n`TRANSFER_NOT_PARKED`: The transfer is not parked. Background work moves it, or it has ended.\n\n`TRANSFER_EXIT_NOT_ALLOWED`: The transfer cannot go to that state from the one it was parked at. Its `exits` list the ones it can.\n\n`TRANSFER_NOT_HANDED_OVER`: The payout never reached the provider, so it cannot be marked settled. Carry on, or mark it failed.\n\n`TRANSFER_PROVIDER_NOT_CONFIRMED`: The provider may have taken the payout. Failing it takes the note CONFIRMED_WITH_PROVIDER, once the provider says it did not.\n\n`INSUFFICIENT_FUNDS`: Undoing the transfer would take back money the customer no longer has, as with a late return of a deposit they spent. Nothing was changed.",
+            "description": "`IDEMPOTENCY_CONFLICT`: The key was used before: for a different request, or for one whose answer is no longer kept. Use a new key.\n\n`IDEMPOTENCY_IN_PROGRESS`: The first request with this key is still running.\n\n`STALE_RECORD`: The record changed since it was loaded. Nothing was changed. Load it again and decide again.\n\n`APPROVAL_PENDING`: A second person is needed, and a request for this record waits already.\n\n`TRANSFER_NOT_PARKED`: The transfer is not parked. Background work moves it, or it has ended.\n\n`TRANSFER_EXIT_NOT_ALLOWED`: The transfer cannot go to that state from the one it was parked at. Its `exits` list the ones it can.\n\n`TRANSFER_NOT_HANDED_OVER`: The payout never reached the provider, so it cannot be marked settled. Carry on, or mark it failed.\n\n`TRANSFER_PROVIDER_NOT_CONFIRMED`: The provider may have taken the payout. Failing it takes the note CONFIRMED_WITH_PROVIDER, once the provider says it did not.\n\n`INSUFFICIENT_FUNDS`: Undoing the transfer would take back money the customer no longer has, as with a late return of a deposit they spent. Nothing was changed.",
             "content": {
               "application/problem+json": {
                 "schema": {
@@ -10093,6 +10172,629 @@
         }
       }
     },
+    "/api/ops/v1/approvals": {
+      "get": {
+        "operationId": "listApprovals",
+        "summary": "Requests for a second person, a page at a time",
+        "description": "Requests that wait (`state=pending`, the default) come oldest first, and the ones that ended newest first. Pass `nextCursor` back as `cursor` for the next page, with the same state. A request about your own customer account is never listed.",
+        "tags": ["Ops"],
+        "security": [
+          {
+            "session": []
+          }
+        ],
+        "x-permission": "ops:approvals:read",
+        "x-rate-limit": {
+          "limit": 120,
+          "windowSeconds": 60
+        },
+        "parameters": [
+          {
+            "in": "query",
+            "name": "state",
+            "schema": {
+              "description": "`pending` when left out.",
+              "type": "string",
+              "enum": ["pending", "closed"]
+            },
+            "description": "`pending` when left out."
+          },
+          {
+            "in": "query",
+            "name": "cursor",
+            "schema": {
+              "description": "The `nextCursor` of the page before.",
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 200
+            },
+            "description": "The `nextCursor` of the page before."
+          },
+          {
+            "in": "query",
+            "name": "limit",
+            "schema": {
+              "description": "Requests per page, 25 by default.",
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 100
+            },
+            "description": "Requests per page, 25 by default."
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "One page of requests.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "approvals": {
+                      "type": "array",
+                      "items": {
+                        "$ref": "#/components/schemas/ApprovalSummary"
+                      }
+                    },
+                    "nextCursor": {
+                      "description": "Null on the last page.",
+                      "type": ["string", "null"]
+                    }
+                  },
+                  "required": ["approvals", "nextCursor"],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "`UNAUTHENTICATED`: There is no session, or it has ended.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "`OPS_SESSION_REQUIRED`: The credential is not a person's session, such as an API key. The ops console is for people.\n\n`FORBIDDEN`: The caller's role does not hold the permission.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "`VALIDATION_FAILED`: A field is missing or wrong. `errors` says which.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "`RATE_LIMITED`: Too many requests. `Retry-After` says when to try again.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "`INTERNAL_ERROR`: Something went wrong on the server.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "`DATABASE_NOT_CONFIGURED`: This deployment has no database yet.\n\n`SERVICE_UNAVAILABLE`: The database cannot be reached.\n\n`AUTH_NOT_CONFIGURED`: The selected auth provider is not wired.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/ops/v1/approvals/{approvalId}": {
+      "get": {
+        "operationId": "getApproval",
+        "summary": "One request for a second person",
+        "description": "Who asked for what and why, the amount, what approving does, and whether the caller may approve or decline it now.",
+        "tags": ["Ops"],
+        "security": [
+          {
+            "session": []
+          }
+        ],
+        "x-permission": "ops:approvals:read",
+        "x-rate-limit": {
+          "limit": 120,
+          "windowSeconds": 60
+        },
+        "parameters": [
+          {
+            "in": "path",
+            "name": "approvalId",
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$",
+              "description": "The id of the request."
+            },
+            "required": true,
+            "description": "The id of the request."
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The request.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Approval"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "`UNAUTHENTICATED`: There is no session, or it has ended.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "`OPS_SESSION_REQUIRED`: The credential is not a person's session, such as an API key. The ops console is for people.\n\n`FORBIDDEN`: The caller's role does not hold the permission.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "`NOT_FOUND`: There is no request with this id, or it is about your own customer account.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "`VALIDATION_FAILED`: A field is missing or wrong. `errors` says which.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "`RATE_LIMITED`: Too many requests. `Retry-After` says when to try again.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "`INTERNAL_ERROR`: Something went wrong on the server.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "`DATABASE_NOT_CONFIGURED`: This deployment has no database yet.\n\n`SERVICE_UNAVAILABLE`: The database cannot be reached.\n\n`AUTH_NOT_CONFIGURED`: The selected auth provider is not wired.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/ops/v1/approvals/{approvalId}/approve": {
+      "post": {
+        "operationId": "approveApproval",
+        "summary": "Approve what another person asked for",
+        "description": "Does what was asked, in the same step. Every check of the action runs again for the person who asked, with the roles they hold now, and any problem of that action can be the answer. Send the `version` you looked at as `expectedVersion`. Needs a fresh step-up for each one. Nobody approves their own request, or one about their own account.",
+        "tags": ["Ops"],
+        "security": [
+          {
+            "session": []
+          }
+        ],
+        "x-permission": "ops:approvals:decide",
+        "x-step-up": "ops:approval:decide",
+        "x-idempotent": true,
+        "x-rate-limit": {
+          "limit": 30,
+          "windowSeconds": 60
+        },
+        "parameters": [
+          {
+            "in": "path",
+            "name": "approvalId",
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$",
+              "description": "The id of the request."
+            },
+            "required": true,
+            "description": "The id of the request."
+          },
+          {
+            "in": "header",
+            "name": "Idempotency-Key",
+            "schema": {
+              "type": "string",
+              "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[47][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$",
+              "description": "A version 4 or version 7 UUID made by the client for this request. Sending the same request again with the same key returns the first result instead of running the work twice."
+            },
+            "required": true,
+            "description": "A version 4 or version 7 UUID made by the client for this request. Sending the same request again with the same key returns the first result instead of running the work twice."
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "expectedVersion": {
+                    "type": "integer",
+                    "minimum": 1,
+                    "maximum": 9007199254740991,
+                    "description": "The `version` the record had when it was loaded. If it has changed since, the request is refused with STALE_RECORD and nothing is changed."
+                  }
+                },
+                "required": ["expectedVersion"]
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "The request, approved, and its action done.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Approval"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "`INVALID_JSON`: The body is not valid JSON.\n\n`IDEMPOTENCY_KEY_REQUIRED`: The Idempotency-Key header is missing.\n\n`IDEMPOTENCY_KEY_INVALID`: The Idempotency-Key is not a version 4 or 7 UUID.\n\n`STEP_UP_NOT_SUPPORTED`: The credential cannot show a prompt, so it can never verify.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "`UNAUTHENTICATED`: There is no session, or it has ended.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "`CROSS_SITE_REQUEST`: A browser sent this write from another site.\n\n`OPS_SESSION_REQUIRED`: The credential is not a person's session, such as an API key. The ops console is for people.\n\n`FORBIDDEN`: The caller's role does not hold the permission.\n\n`STEP_UP_REQUIRED`: There is no usable step-up grant. Verify for `scope`, then send the request again with the same key.\n\n`APPROVAL_OWN_REQUEST`: The caller asked for it.\n\n`APPROVAL_OWN_ACCOUNT`: It is about the caller's own roles.\n\n`DEMO_OTHER_TOUR`: Demo mode only: the record was made in another visitor's tour. It can be worked only from the browser that made it.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "`NOT_FOUND`: There is no request with this id, or it is about your own customer account.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "`IDEMPOTENCY_CONFLICT`: The key was used before: for a different request, or for one whose answer is no longer kept. Use a new key.\n\n`IDEMPOTENCY_IN_PROGRESS`: The first request with this key is still running.\n\n`STALE_RECORD`: The record changed since it was loaded. Nothing was changed. Load it again and decide again.\n\n`APPROVAL_CLOSED`: The request has ended already.\n\n`APPROVAL_EXPIRED`: The request ran out of time.\n\n`APPROVAL_SUBJECT_CHANGED`: The record changed after the request was made.\n\n`APPROVAL_REQUESTER_NOT_PERMITTED`: The person who asked no longer has the role for it.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "413": {
+            "description": "`PAYLOAD_TOO_LARGE`: The body is larger than 64 KiB.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "415": {
+            "description": "`UNSUPPORTED_MEDIA_TYPE`: The body is not application/json.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "`VALIDATION_FAILED`: A field is missing or wrong. `errors` says which.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "`RATE_LIMITED`: Too many requests. `Retry-After` says when to try again.\n\n`DEMO_ADDRESS_RATE_LIMITED`: Demo mode only: this address has used the write budget of its window. `Retry-After` says when to try again.\n\n`DEMO_ADDRESS_DAILY_LIMITED`: Demo mode only: this address has used the write budget of its UTC day. `Retry-After` says when the day ends.\n\n`DEMO_SESSION_RATE_LIMITED`: Demo mode only: this session has used the write budget of its window. `Retry-After` says when to try again.\n\n`DEMO_USER_RATE_LIMITED`: Demo mode only: everyone signed in as this person together has used the write budget of its window. `Retry-After` says when to try again.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "`INTERNAL_ERROR`: Something went wrong on the server.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "`STEP_UP_UNAVAILABLE`: The grant could not be checked. Nothing was changed.\n\n`DATABASE_NOT_CONFIGURED`: This deployment has no database yet.\n\n`SERVICE_UNAVAILABLE`: The database cannot be reached.\n\n`AUTH_NOT_CONFIGURED`: The selected auth provider is not wired.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/ops/v1/approvals/{approvalId}/decline": {
+      "post": {
+        "operationId": "declineApproval",
+        "summary": "Decline or withdraw a request",
+        "description": "Ends the request and changes nothing else. For the person who asked it is a withdrawal, for anyone else a decline.",
+        "tags": ["Ops"],
+        "security": [
+          {
+            "session": []
+          }
+        ],
+        "x-permission": "ops:approvals:decide",
+        "x-idempotent": true,
+        "x-rate-limit": {
+          "limit": 30,
+          "windowSeconds": 60
+        },
+        "parameters": [
+          {
+            "in": "path",
+            "name": "approvalId",
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$",
+              "description": "The id of the request."
+            },
+            "required": true,
+            "description": "The id of the request."
+          },
+          {
+            "in": "header",
+            "name": "Idempotency-Key",
+            "schema": {
+              "type": "string",
+              "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[47][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$",
+              "description": "A version 4 or version 7 UUID made by the client for this request. Sending the same request again with the same key returns the first result instead of running the work twice."
+            },
+            "required": true,
+            "description": "A version 4 or version 7 UUID made by the client for this request. Sending the same request again with the same key returns the first result instead of running the work twice."
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "expectedVersion": {
+                    "type": "integer",
+                    "minimum": 1,
+                    "maximum": 9007199254740991,
+                    "description": "The `version` the record had when it was loaded. If it has changed since, the request is refused with STALE_RECORD and nothing is changed."
+                  }
+                },
+                "required": ["expectedVersion"]
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "The request, ended.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Approval"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "`INVALID_JSON`: The body is not valid JSON.\n\n`IDEMPOTENCY_KEY_REQUIRED`: The Idempotency-Key header is missing.\n\n`IDEMPOTENCY_KEY_INVALID`: The Idempotency-Key is not a version 4 or 7 UUID.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "`UNAUTHENTICATED`: There is no session, or it has ended.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "`CROSS_SITE_REQUEST`: A browser sent this write from another site.\n\n`OPS_SESSION_REQUIRED`: The credential is not a person's session, such as an API key. The ops console is for people.\n\n`FORBIDDEN`: The caller's role does not hold the permission.\n\n`DEMO_OTHER_TOUR`: Demo mode only: the record was made in another visitor's tour. It can be worked only from the browser that made it.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "`NOT_FOUND`: There is no request with this id, or it is about your own customer account.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "`IDEMPOTENCY_CONFLICT`: The key was used before: for a different request, or for one whose answer is no longer kept. Use a new key.\n\n`IDEMPOTENCY_IN_PROGRESS`: The first request with this key is still running.\n\n`STALE_RECORD`: The record changed since it was loaded. Nothing was changed. Load it again and decide again.\n\n`APPROVAL_CLOSED`: The request has ended already.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "413": {
+            "description": "`PAYLOAD_TOO_LARGE`: The body is larger than 64 KiB.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "415": {
+            "description": "`UNSUPPORTED_MEDIA_TYPE`: The body is not application/json.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "`VALIDATION_FAILED`: A field is missing or wrong. `errors` says which.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "`RATE_LIMITED`: Too many requests. `Retry-After` says when to try again.\n\n`DEMO_ADDRESS_RATE_LIMITED`: Demo mode only: this address has used the write budget of its window. `Retry-After` says when to try again.\n\n`DEMO_ADDRESS_DAILY_LIMITED`: Demo mode only: this address has used the write budget of its UTC day. `Retry-After` says when the day ends.\n\n`DEMO_SESSION_RATE_LIMITED`: Demo mode only: this session has used the write budget of its window. `Retry-After` says when to try again.\n\n`DEMO_USER_RATE_LIMITED`: Demo mode only: everyone signed in as this person together has used the write budget of its window. `Retry-After` says when to try again.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "`INTERNAL_ERROR`: Something went wrong on the server.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "`DATABASE_NOT_CONFIGURED`: This deployment has no database yet.\n\n`SERVICE_UNAVAILABLE`: The database cannot be reached.\n\n`AUTH_NOT_CONFIGURED`: The selected auth provider is not wired.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/ops/v1/outbox/summary": {
       "get": {
         "operationId": "getOutboxSummary",
@@ -11348,6 +12050,7 @@
               "enum": [
                 "api_key",
                 "api_operation",
+                "approval_request",
                 "conversion",
                 "customer",
                 "kyb_application",
@@ -15582,7 +16285,8 @@
           "ops:outbox:requeue",
           "webhook:manage",
           "passkey:add",
-          "ops:travel-rule:approve"
+          "ops:travel-rule:approve",
+          "ops:approval:decide"
         ],
         "description": "What a step-up verification is for."
       },
@@ -16410,6 +17114,13 @@
               "RECON_REASON_NOT_ALLOWED",
               "RECON_NO_OFFSET_LINE",
               "RECON_OWN_CUSTOMER",
+              "APPROVAL_PENDING",
+              "APPROVAL_CLOSED",
+              "APPROVAL_EXPIRED",
+              "APPROVAL_SUBJECT_CHANGED",
+              "APPROVAL_REQUESTER_NOT_PERMITTED",
+              "APPROVAL_OWN_REQUEST",
+              "APPROVAL_OWN_ACCOUNT",
               "API_KEY_NOT_ACTIVE",
               "WEBHOOK_ENDPOINT_ACTIVE",
               "WEBHOOK_ENDPOINT_PAUSED",
@@ -16521,6 +17232,8 @@
           "ops:orders:resolve",
           "ops:recon:read",
           "ops:recon:resolve",
+          "ops:approvals:read",
+          "ops:approvals:decide",
           "ops:outbox:read",
           "ops:outbox:manage",
           "ops:ledger:read",
@@ -18365,6 +19078,33 @@
             "required": ["waiting", "oldestAt"],
             "additionalProperties": false
           },
+          "approvals": {
+            "description": "With `ops:approvals:read`.",
+            "type": "object",
+            "properties": {
+              "waiting": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 9007199254740991,
+                "description": "Requests that wait for a second person, without those about your own account."
+              },
+              "oldestAt": {
+                "anyOf": [
+                  {
+                    "type": "string",
+                    "format": "date-time",
+                    "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z))$"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "description": "When the oldest of those was made. Null when none waits."
+              }
+            },
+            "required": ["waiting", "oldestAt"],
+            "additionalProperties": false
+          },
           "transfers": {
             "description": "With `ops:transfers:read`.",
             "type": "object",
@@ -18882,6 +19622,9 @@
                     "type",
                     "asset",
                     "amount",
+                    "requestedBy",
+                    "approvalId",
+                    "request",
                     "scope",
                     "method",
                     "singleUse",
@@ -19915,6 +20658,9 @@
           "actions": {
             "$ref": "#/components/schemas/HoldActions"
           },
+          "approval": {
+            "$ref": "#/components/schemas/RecordApproval"
+          },
           "auditTrail": {
             "anyOf": [
               {
@@ -19948,6 +20694,7 @@
           "decision",
           "timeline",
           "actions",
+          "approval",
           "auditTrail"
         ],
         "additionalProperties": false,
@@ -20007,6 +20754,56 @@
         ],
         "description": "Whether the caller may take one action on the hold now, and if not, why. The server asks the same rules when the action is sent.",
         "type": "object"
+      },
+      "RecordApproval": {
+        "type": "object",
+        "properties": {
+          "needed": {
+            "type": "boolean",
+            "description": "Whether the action that releases money, or ends a parked transfer, needs a second person now. The write then answers 202 and files a request."
+          },
+          "pending": {
+            "anyOf": [
+              {
+                "type": "object",
+                "properties": {
+                  "id": {
+                    "type": "string",
+                    "format": "uuid",
+                    "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+                  },
+                  "requestedBy": {
+                    "type": "object",
+                    "properties": {
+                      "id": {
+                        "type": "string"
+                      },
+                      "name": {
+                        "type": ["string", "null"]
+                      }
+                    },
+                    "required": ["id", "name"],
+                    "additionalProperties": false
+                  },
+                  "expiresAt": {
+                    "type": "string",
+                    "format": "date-time",
+                    "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z))$"
+                  }
+                },
+                "required": ["id", "requestedBy", "expiresAt"],
+                "additionalProperties": false
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The request that waits for this record, if any."
+          }
+        },
+        "required": ["needed", "pending"],
+        "additionalProperties": false,
+        "description": "Where a second person's approval of a record stands."
       },
       "TravelRuleSummary": {
         "type": "object",
@@ -20502,6 +21299,9 @@
           "actions": {
             "$ref": "#/components/schemas/TravelRuleActions"
           },
+          "approval": {
+            "$ref": "#/components/schemas/RecordApproval"
+          },
           "auditTrail": {
             "anyOf": [
               {
@@ -20545,6 +21345,7 @@
           "approveNotes",
           "timeline",
           "actions",
+          "approval",
           "auditTrail"
         ],
         "additionalProperties": false,
@@ -21154,6 +21955,9 @@
           },
           "actions": {
             "$ref": "#/components/schemas/TransferActions"
+          },
+          "approval": {
+            "$ref": "#/components/schemas/RecordApproval"
           }
         },
         "required": [
@@ -21189,7 +21993,8 @@
           "auditTrail",
           "events",
           "exits",
-          "actions"
+          "actions",
+          "approval"
         ],
         "additionalProperties": false,
         "description": "A transfer, with what ops needs to understand it and to resolve it when it is parked."
@@ -23323,6 +24128,374 @@
         "description": "Whether the caller may take one action on the break now, and if not, why. The server asks the same rules when the action is sent.",
         "type": "object"
       },
+      "ApprovalSummary": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid",
+            "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+          },
+          "state": {
+            "$ref": "#/components/schemas/ApprovalState"
+          },
+          "action": {
+            "type": "string",
+            "enum": [
+              "hold.release",
+              "transfer.resolve",
+              "travel_rule.approve",
+              "role.grant"
+            ],
+            "description": "What approving does, as a code."
+          },
+          "title": {
+            "type": "string",
+            "description": "The action in a few words."
+          },
+          "asset": {
+            "type": ["string", "null"]
+          },
+          "amount": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/Amount"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Null for a change of roles."
+          },
+          "requestedBy": {
+            "type": "object",
+            "properties": {
+              "id": {
+                "type": "string"
+              },
+              "name": {
+                "type": ["string", "null"]
+              }
+            },
+            "required": ["id", "name"],
+            "additionalProperties": false
+          },
+          "requestedAt": {
+            "type": "string",
+            "format": "date-time",
+            "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z))$"
+          },
+          "expiresAt": {
+            "type": "string",
+            "format": "date-time",
+            "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z))$"
+          },
+          "closedAt": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time",
+                "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z))$"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "version": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 9007199254740991,
+            "description": "Goes up by one every time the record changes. Send it back as `expectedVersion` when you act on the record."
+          }
+        },
+        "required": [
+          "id",
+          "state",
+          "action",
+          "title",
+          "asset",
+          "amount",
+          "requestedBy",
+          "requestedAt",
+          "expiresAt",
+          "closedAt",
+          "version"
+        ],
+        "additionalProperties": false,
+        "description": "A request for a second person, as the list shows it."
+      },
+      "ApprovalState": {
+        "type": "string",
+        "enum": ["pending", "approved", "declined", "withdrawn", "lapsed"],
+        "description": "`pending` waits for a second person. `approved`: it was confirmed, and done. `declined` by someone else, `withdrawn` by the person who asked. `lapsed`: it ran out of time, or the record changed first."
+      },
+      "Approval": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid",
+            "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+          },
+          "state": {
+            "$ref": "#/components/schemas/ApprovalState"
+          },
+          "action": {
+            "type": "string",
+            "enum": [
+              "hold.release",
+              "transfer.resolve",
+              "travel_rule.approve",
+              "role.grant"
+            ],
+            "description": "What approving does, as a code."
+          },
+          "title": {
+            "type": "string",
+            "description": "The action in a few words."
+          },
+          "asset": {
+            "type": ["string", "null"]
+          },
+          "amount": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/Amount"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Null for a change of roles."
+          },
+          "requestedBy": {
+            "type": "object",
+            "properties": {
+              "id": {
+                "type": "string"
+              },
+              "name": {
+                "type": ["string", "null"]
+              }
+            },
+            "required": ["id", "name"],
+            "additionalProperties": false
+          },
+          "requestedAt": {
+            "type": "string",
+            "format": "date-time",
+            "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z))$"
+          },
+          "expiresAt": {
+            "type": "string",
+            "format": "date-time",
+            "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z))$"
+          },
+          "closedAt": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time",
+                "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z))$"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "version": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 9007199254740991,
+            "description": "Goes up by one every time the record changes. Send it back as `expectedVersion` when you act on the record."
+          },
+          "effect": {
+            "type": "string",
+            "description": "What approving does to the record and the money, in words."
+          },
+          "noteLabel": {
+            "description": "Why it was asked for, when the action takes a note.",
+            "type": ["string", "null"]
+          },
+          "subject": {
+            "type": "object",
+            "properties": {
+              "type": {
+                "type": "string",
+                "enum": [
+                  "screening_hold",
+                  "transfer",
+                  "travel_rule_record",
+                  "user"
+                ]
+              },
+              "id": {
+                "type": "string"
+              }
+            },
+            "required": ["type", "id"],
+            "additionalProperties": false,
+            "description": "The record it is about."
+          },
+          "about": {
+            "type": "object",
+            "properties": {
+              "userId": {
+                "type": "string"
+              },
+              "name": {
+                "type": ["string", "null"]
+              },
+              "email": {
+                "type": ["string", "null"]
+              }
+            },
+            "required": ["userId", "name", "email"],
+            "additionalProperties": false,
+            "description": "The customer, or the user whose roles change."
+          },
+          "closedBy": {
+            "anyOf": [
+              {
+                "type": "object",
+                "properties": {
+                  "id": {
+                    "type": "string"
+                  },
+                  "name": {
+                    "type": ["string", "null"]
+                  }
+                },
+                "required": ["id", "name"],
+                "additionalProperties": false
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Who approved, declined or withdrew it."
+          },
+          "lapseReason": {
+            "anyOf": [
+              {
+                "type": "string",
+                "enum": ["EXPIRED", "SUBJECT_CHANGED"]
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "someoneCanApprove": {
+            "type": "boolean",
+            "description": "For a request that waits: whether anyone but the person who asked holds a role that approves it."
+          },
+          "timeline": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/TimelineEntry"
+            }
+          },
+          "actions": {
+            "$ref": "#/components/schemas/ApprovalActions"
+          },
+          "auditTrail": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/AuditTrail"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The audit rows of the request. Null for a role that does not read the audit log."
+          }
+        },
+        "required": [
+          "id",
+          "state",
+          "action",
+          "title",
+          "asset",
+          "amount",
+          "requestedBy",
+          "requestedAt",
+          "expiresAt",
+          "closedAt",
+          "version",
+          "effect",
+          "noteLabel",
+          "subject",
+          "about",
+          "closedBy",
+          "lapseReason",
+          "someoneCanApprove",
+          "timeline",
+          "actions",
+          "auditTrail"
+        ],
+        "additionalProperties": false,
+        "description": "A request, with what a second person needs to decide."
+      },
+      "ApprovalActions": {
+        "type": "object",
+        "properties": {
+          "approve": {
+            "$ref": "#/components/schemas/ApprovalActionAnswer"
+          },
+          "decline": {
+            "$ref": "#/components/schemas/ApprovalActionAnswer"
+          }
+        },
+        "required": ["approve", "decline"],
+        "additionalProperties": false
+      },
+      "ApprovalActionAnswer": {
+        "oneOf": [
+          {
+            "type": "object",
+            "properties": {
+              "allowed": {
+                "type": "boolean",
+                "const": true
+              }
+            },
+            "required": ["allowed"],
+            "additionalProperties": false
+          },
+          {
+            "type": "object",
+            "properties": {
+              "allowed": {
+                "type": "boolean",
+                "const": false
+              },
+              "reason": {
+                "type": "string",
+                "enum": [
+                  "APPROVAL_CLOSED",
+                  "APPROVAL_EXPIRED",
+                  "APPROVAL_DECIDE_NOT_PERMITTED",
+                  "APPROVAL_OWN_REQUEST",
+                  "APPROVAL_OWN_ACCOUNT",
+                  "APPROVAL_SUBJECT_CHANGED",
+                  "DEMO_OTHER_TOUR"
+                ],
+                "description": "Why not, as a stable code: APPROVAL_CLOSED, APPROVAL_EXPIRED, APPROVAL_DECIDE_NOT_PERMITTED, APPROVAL_OWN_REQUEST, APPROVAL_OWN_ACCOUNT, APPROVAL_SUBJECT_CHANGED or DEMO_OTHER_TOUR."
+              },
+              "message": {
+                "type": "string",
+                "description": "The same, in a sentence."
+              }
+            },
+            "required": ["allowed", "reason", "message"],
+            "additionalProperties": false
+          }
+        ],
+        "description": "Whether the caller may take one action on the request now, and if not, why. The server asks the same rules when the action is sent.",
+        "type": "object"
+      },
       "OutboxSummary": {
         "type": "object",
         "properties": {
@@ -24322,6 +25495,9 @@
                     "type",
                     "asset",
                     "amount",
+                    "requestedBy",
+                    "approvalId",
+                    "request",
                     "scope",
                     "method",
                     "singleUse",

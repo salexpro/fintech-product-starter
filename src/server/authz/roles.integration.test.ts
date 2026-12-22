@@ -118,6 +118,8 @@ describe('reading roles', () => {
         'ops:orders:resolve',
         'ops:recon:read',
         'ops:recon:resolve',
+        'ops:approvals:read',
+        'ops:approvals:decide',
         'ops:outbox:read',
         'ops:outbox:manage',
         'ops:ledger:read',

@@ -52,6 +52,12 @@ import {
   submitOnboardingContract,
 } from './onboarding'
 import { assignRolesContract, listUsersContract } from './ops'
+import {
+  approveApprovalContract,
+  declineApprovalContract,
+  getApprovalContract,
+  listApprovalsContract,
+} from './ops-approvals'
 import { getOpsOverviewContract } from './ops-overview'
 import {
   getOpsTransferContract,
@@ -158,6 +164,7 @@ export * from './market'
 export * from './me'
 export * from './onboarding'
 export * from './ops'
+export * from './ops-approvals'
 export * from './ops-integrations'
 export * from './ops-transfers'
 export * from './ops-travel-rule'
@@ -249,6 +256,10 @@ export const contracts: readonly RouteContract[] = [
   listReconBreaksContract,
   getReconBreakContract,
   resolveReconBreakContract,
+  listApprovalsContract,
+  getApprovalContract,
+  approveApprovalContract,
+  declineApprovalContract,
   getOutboxSummaryContract,
   listOutboxEventsContract,
   getOutboxEventContract,

@@ -23,10 +23,12 @@ import { API_ERROR_CODES } from '~lib/api/problem'
 import { defineContract, type RouteProblem } from '../contract'
 import {
   actionGateSchemas,
+  approvalPendingProblem,
   auditTrailSchema,
   decimalAmountSchema,
   expectedVersionSchema,
   pageLimit,
+  recordApprovalSchema,
   staleRecordProblem,
   timelineEntrySchema,
   versionSchema,
@@ -197,6 +199,7 @@ export const travelRuleSchema = z
     }),
     timeline: z.array(timelineEntrySchema),
     actions: actionsSchema,
+    approval: recordApprovalSchema,
     auditTrail: auditTrailSchema.nullable().meta({
       description:
         'The audit rows about the record: the review, and what a person decided. Null for a role that does not read the audit log.',
@@ -308,7 +311,7 @@ export const approveTravelRuleContract = defineContract({
   path: '/api/ops/v1/travel-rule/{transferId}/approve',
   summary: 'Approve a Travel Rule record',
   description:
-    'Says that the duty was met another way, and lets the send go on to the custodian. Send how it was met, as one of the `approveNotes` of the record, and the `version` you looked at as `expectedVersion`. Needs a fresh step-up.',
+    'Says that the duty was met another way, and lets the send go on to the custodian. Send how it was met, as one of the `approveNotes` of the record, and the `version` you looked at as `expectedVersion`. Needs a fresh step-up. From the amount of SECOND_APPROVAL_FROM on it changes nothing, files a request for a second person and answers 202.',
   stepUp: 'ops:travel-rule:approve',
   request: {
     params,
@@ -319,8 +322,12 @@ export const approveTravelRuleContract = defineContract({
   },
   responses: {
     200: { description: 'The record, approved.', body: travelRuleSchema },
+    202: {
+      description: 'Filed for a second person. The record is still in review.',
+      body: travelRuleSchema,
+    },
   },
-  problems: decisionProblems,
+  problems: [...decisionProblems, approvalPendingProblem],
 })
 
 export const rejectTravelRuleContract = defineContract({

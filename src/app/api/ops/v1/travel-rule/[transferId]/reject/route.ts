@@ -17,7 +17,7 @@ export const POST = defineRoute(rejectTravelRuleContract)(async ({
   session,
 }) => {
   // A write route always runs in a transaction
-  const record = await decideTravelRuleRequest(db as Tx, {
+  const { body: answer } = await decideTravelRuleRequest(db as Tx, {
     transferId: params.transferId,
     decision: { action: 'reject', note: body.note },
     expectedVersion: body.expectedVersion,
@@ -32,5 +32,5 @@ export const POST = defineRoute(rejectTravelRuleContract)(async ({
   })
   // The next step runs in the handler of its event, after the commit
   kickBackgroundWork()
-  return { status: 200, body: record }
+  return { status: 200, body: answer }
 })

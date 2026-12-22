@@ -44,6 +44,10 @@ export const PERMISSIONS = [
   'ops:recon:read',
   /** End a break with a reason. It posts nothing. */
   'ops:recon:resolve',
+  /** See the requests that wait for a second person, and how they ended. */
+  'ops:approvals:read',
+  /** Approve or decline what another person asked for. */
+  'ops:approvals:decide',
   /** See the outbox: what is waiting, what failed, what died. */
   'ops:outbox:read',
   /** Requeue a dead event, and turn the outbox switches on and off. */
@@ -69,6 +73,7 @@ export const WRITE_PERMISSIONS: readonly Permission[] = [
   'ops:transfers:resolve',
   'ops:orders:resolve',
   'ops:recon:resolve',
+  'ops:approvals:decide',
   'ops:outbox:manage',
   'ops:integrations:manage',
 ]
@@ -80,7 +85,9 @@ export const WRITE_PERMISSIONS: readonly Permission[] = [
  *
  * - A reviewer works the queues: reads everything a decision needs and
  *   decides identity checks, business applications, holds and Travel
- *   Rule records. The audit log is not one of those things, and neither
+ *   Rule records. They approve what someone else asked for, also a
+ *   transfer or a role an admin asked for, so one admin and one
+ *   reviewer are enough for two people. The audit log is not one of those things, and neither
  *   are the integrations.
  * - An admin can do everything, including the actions that move or
  *   return money outside a flow and the switches of background work.
@@ -102,6 +109,8 @@ export const ROLE_PERMISSIONS: Record<Role, readonly Permission[]> = {
     'ops:transfers:read',
     'ops:orders:read',
     'ops:recon:read',
+    'ops:approvals:read',
+    'ops:approvals:decide',
     'ops:outbox:read',
     'ops:ledger:read',
   ],
@@ -123,6 +132,8 @@ export const ROLE_PERMISSIONS: Record<Role, readonly Permission[]> = {
     'ops:orders:resolve',
     'ops:recon:read',
     'ops:recon:resolve',
+    'ops:approvals:read',
+    'ops:approvals:decide',
     'ops:outbox:read',
     'ops:outbox:manage',
     'ops:ledger:read',
@@ -140,6 +151,7 @@ export const ROLE_PERMISSIONS: Record<Role, readonly Permission[]> = {
     'ops:transfers:read',
     'ops:orders:read',
     'ops:recon:read',
+    'ops:approvals:read',
     'ops:outbox:read',
     'ops:ledger:read',
     'ops:audit:read',

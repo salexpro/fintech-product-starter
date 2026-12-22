@@ -754,7 +754,7 @@ export interface paths {
     put?: never
     /**
      * Set the roles a user holds
-     * @description Replaces the roles of the user with the ones given. An empty list removes them all. An admin cannot remove their own admin role.
+     * @description Replaces the roles of the user with the ones given. An empty list removes them all. An admin cannot remove their own admin role. While SECOND_APPROVAL_FROM is set, a change that adds a role that can act changes nothing, files a request for a second person and answers 202.
      */
     post: operations['assignRoles']
     delete?: never
@@ -934,7 +934,7 @@ export interface paths {
     put?: never
     /**
      * Release a screening hold
-     * @description Lets the held movement go ahead. Send the `version` you looked at as `expectedVersion`. Needs a fresh step-up, and is refused for a hold about your own customer account.
+     * @description Lets the held movement go ahead. Send the `version` you looked at as `expectedVersion`. Needs a fresh step-up, and is refused for a hold about your own customer account. From the amount of SECOND_APPROVAL_FROM on it changes nothing, files a request for a second person and answers 202.
      */
     post: operations['releaseHold']
     delete?: never
@@ -1014,7 +1014,7 @@ export interface paths {
     put?: never
     /**
      * Approve a Travel Rule record
-     * @description Says that the duty was met another way, and lets the send go on to the custodian. Send how it was met, as one of the `approveNotes` of the record, and the `version` you looked at as `expectedVersion`. Needs a fresh step-up.
+     * @description Says that the duty was met another way, and lets the send go on to the custodian. Send how it was met, as one of the `approveNotes` of the record, and the `version` you looked at as `expectedVersion`. Needs a fresh step-up. From the amount of SECOND_APPROVAL_FROM on it changes nothing, files a request for a second person and answers 202.
      */
     post: operations['approveTravelRule']
     delete?: never
@@ -1114,7 +1114,7 @@ export interface paths {
     put?: never
     /**
      * Resolve a parked transfer
-     * @description Sends a parked transfer back to the state it was parked from, to carry on, or on to an end: `settled` posts the settlement, `failed` and `returned` undo what was posted. Send one of its `exits` as `to`, why as a note from the fixed list, and the `version` you looked at as `expectedVersion`. Needs a fresh step-up for each one, and is refused for a transfer of your own customer account.
+     * @description Sends a parked transfer back to the state it was parked from, to carry on, or on to an end: `settled` posts the settlement, `failed` and `returned` undo what was posted. Send one of its `exits` as `to`, why as a note from the fixed list, and the `version` you looked at as `expectedVersion`. Needs a fresh step-up for each one, and is refused for a transfer of your own customer account. From the amount of SECOND_APPROVAL_FROM on, an end changes nothing, files a request for a second person and answers 202.
      */
     post: operations['resolveTransfer']
     delete?: never
@@ -1331,6 +1331,86 @@ export interface paths {
      * @description Ends an open break with one of its `reasons`. `OFFSET_AT_BANK` also takes `offsetLineId`, one of the break's `offsets`, and matches the two lines with each other. No reason posts a journal. Needs a fresh step-up, and is refused for a break about your own customer account.
      */
     post: operations['resolveReconBreak']
+    delete?: never
+    options?: never
+    head?: never
+    patch?: never
+    trace?: never
+  }
+  '/api/ops/v1/approvals': {
+    parameters: {
+      query?: never
+      header?: never
+      path?: never
+      cookie?: never
+    }
+    /**
+     * Requests for a second person, a page at a time
+     * @description Requests that wait (`state=pending`, the default) come oldest first, and the ones that ended newest first. Pass `nextCursor` back as `cursor` for the next page, with the same state. A request about your own customer account is never listed.
+     */
+    get: operations['listApprovals']
+    put?: never
+    post?: never
+    delete?: never
+    options?: never
+    head?: never
+    patch?: never
+    trace?: never
+  }
+  '/api/ops/v1/approvals/{approvalId}': {
+    parameters: {
+      query?: never
+      header?: never
+      path?: never
+      cookie?: never
+    }
+    /**
+     * One request for a second person
+     * @description Who asked for what and why, the amount, what approving does, and whether the caller may approve or decline it now.
+     */
+    get: operations['getApproval']
+    put?: never
+    post?: never
+    delete?: never
+    options?: never
+    head?: never
+    patch?: never
+    trace?: never
+  }
+  '/api/ops/v1/approvals/{approvalId}/approve': {
+    parameters: {
+      query?: never
+      header?: never
+      path?: never
+      cookie?: never
+    }
+    get?: never
+    put?: never
+    /**
+     * Approve what another person asked for
+     * @description Does what was asked, in the same step. Every check of the action runs again for the person who asked, with the roles they hold now, and any problem of that action can be the answer. Send the `version` you looked at as `expectedVersion`. Needs a fresh step-up for each one. Nobody approves their own request, or one about their own account.
+     */
+    post: operations['approveApproval']
+    delete?: never
+    options?: never
+    head?: never
+    patch?: never
+    trace?: never
+  }
+  '/api/ops/v1/approvals/{approvalId}/decline': {
+    parameters: {
+      query?: never
+      header?: never
+      path?: never
+      cookie?: never
+    }
+    get?: never
+    put?: never
+    /**
+     * Decline or withdraw a request
+     * @description Ends the request and changes nothing else. For the person who asked it is a withdrawal, for anyone else a decline.
+     */
+    post: operations['declineApproval']
     delete?: never
     options?: never
     head?: never
@@ -1984,6 +2064,7 @@ export interface components {
       | 'webhook:manage'
       | 'passkey:add'
       | 'ops:travel-rule:approve'
+      | 'ops:approval:decide'
     PasskeyAssertion: {
       id: string
       rawId: string
@@ -2387,6 +2468,13 @@ export interface components {
         | 'RECON_REASON_NOT_ALLOWED'
         | 'RECON_NO_OFFSET_LINE'
         | 'RECON_OWN_CUSTOMER'
+        | 'APPROVAL_PENDING'
+        | 'APPROVAL_CLOSED'
+        | 'APPROVAL_EXPIRED'
+        | 'APPROVAL_SUBJECT_CHANGED'
+        | 'APPROVAL_REQUESTER_NOT_PERMITTED'
+        | 'APPROVAL_OWN_REQUEST'
+        | 'APPROVAL_OWN_ACCOUNT'
         | 'API_KEY_NOT_ACTIVE'
         | 'WEBHOOK_ENDPOINT_ACTIVE'
         | 'WEBHOOK_ENDPOINT_PAUSED'
@@ -2458,6 +2546,8 @@ export interface components {
       | 'ops:orders:resolve'
       | 'ops:recon:read'
       | 'ops:recon:resolve'
+      | 'ops:approvals:read'
+      | 'ops:approvals:decide'
       | 'ops:outbox:read'
       | 'ops:outbox:manage'
       | 'ops:ledger:read'
@@ -3106,6 +3196,13 @@ export interface components {
         /** @description Since when the one that has waited longest has been in review. Null when none waits. */
         oldestAt: string | null
       }
+      /** @description With `ops:approvals:read`. */
+      approvals?: {
+        /** @description Requests that wait for a second person, without those about your own account. */
+        waiting: number
+        /** @description When the oldest of those was made. Null when none waits. */
+        oldestAt: string | null
+      }
       /** @description With `ops:transfers:read`. */
       transfers?: {
         /** @description Transfers parked for a person to resolve, without those about your own account. Background work leaves them alone. */
@@ -3277,6 +3374,9 @@ export interface components {
           | 'type'
           | 'asset'
           | 'amount'
+          | 'requestedBy'
+          | 'approvalId'
+          | 'request'
           | 'scope'
           | 'method'
           | 'singleUse'
@@ -3595,6 +3695,7 @@ export interface components {
       /** @description The moves of the hold, oldest first, in words for ops. */
       timeline: components['schemas']['TimelineEntry'][]
       actions: components['schemas']['HoldActions']
+      approval: components['schemas']['RecordApproval']
       /** @description The hold's audit rows, oldest first. Null for a caller whose roles do not read the audit log. */
       auditTrail: components['schemas']['AuditTrail'] | null
     }
@@ -3623,6 +3724,22 @@ export interface components {
           /** @description The same, in a sentence. */
           message: string
         }
+    /** @description Where a second person's approval of a record stands. */
+    RecordApproval: {
+      /** @description Whether the action that releases money, or ends a parked transfer, needs a second person now. The write then answers 202 and files a request. */
+      needed: boolean
+      /** @description The request that waits for this record, if any. */
+      pending: {
+        /** Format: uuid */
+        id: string
+        requestedBy: {
+          id: string
+          name: string | null
+        }
+        /** Format: date-time */
+        expiresAt: string
+      } | null
+    }
     /** @description A Travel Rule record, as a list shows it. */
     TravelRuleSummary: {
       /**
@@ -3812,6 +3929,7 @@ export interface components {
       approveNotes: components['schemas']['TravelRuleApproveNote'][]
       timeline: components['schemas']['TimelineEntry'][]
       actions: components['schemas']['TravelRuleActions']
+      approval: components['schemas']['RecordApproval']
       /** @description The audit rows about the record: the review, and what a person decided. Null for a role that does not read the audit log. */
       auditTrail: components['schemas']['AuditTrail'] | null
     }
@@ -3993,6 +4111,7 @@ export interface components {
         effect: components['schemas']['TransferExitEffect']
       }[]
       actions: components['schemas']['TransferActions']
+      approval: components['schemas']['RecordApproval']
     }
     /** @description A journal, debits first, with every amount a decimal string. */
     LedgerPosting: {
@@ -4636,6 +4755,129 @@ export interface components {
           /** @description The same, in a sentence. */
           message: string
         }
+    /** @description A request for a second person, as the list shows it. */
+    ApprovalSummary: {
+      /** Format: uuid */
+      id: string
+      state: components['schemas']['ApprovalState']
+      /**
+       * @description What approving does, as a code.
+       * @enum {string}
+       */
+      action:
+        | 'hold.release'
+        | 'transfer.resolve'
+        | 'travel_rule.approve'
+        | 'role.grant'
+      /** @description The action in a few words. */
+      title: string
+      asset: string | null
+      /** @description Null for a change of roles. */
+      amount: components['schemas']['Amount'] | null
+      requestedBy: {
+        id: string
+        name: string | null
+      }
+      /** Format: date-time */
+      requestedAt: string
+      /** Format: date-time */
+      expiresAt: string
+      closedAt: string | null
+      /** @description Goes up by one every time the record changes. Send it back as `expectedVersion` when you act on the record. */
+      version: number
+    }
+    /**
+     * @description `pending` waits for a second person. `approved`: it was confirmed, and done. `declined` by someone else, `withdrawn` by the person who asked. `lapsed`: it ran out of time, or the record changed first.
+     * @enum {string}
+     */
+    ApprovalState: 'pending' | 'approved' | 'declined' | 'withdrawn' | 'lapsed'
+    /** @description A request, with what a second person needs to decide. */
+    Approval: {
+      /** Format: uuid */
+      id: string
+      state: components['schemas']['ApprovalState']
+      /**
+       * @description What approving does, as a code.
+       * @enum {string}
+       */
+      action:
+        | 'hold.release'
+        | 'transfer.resolve'
+        | 'travel_rule.approve'
+        | 'role.grant'
+      /** @description The action in a few words. */
+      title: string
+      asset: string | null
+      /** @description Null for a change of roles. */
+      amount: components['schemas']['Amount'] | null
+      requestedBy: {
+        id: string
+        name: string | null
+      }
+      /** Format: date-time */
+      requestedAt: string
+      /** Format: date-time */
+      expiresAt: string
+      closedAt: string | null
+      /** @description Goes up by one every time the record changes. Send it back as `expectedVersion` when you act on the record. */
+      version: number
+      /** @description What approving does to the record and the money, in words. */
+      effect: string
+      /** @description Why it was asked for, when the action takes a note. */
+      noteLabel: string | null
+      /** @description The record it is about. */
+      subject: {
+        /** @enum {string} */
+        type: 'screening_hold' | 'transfer' | 'travel_rule_record' | 'user'
+        id: string
+      }
+      /** @description The customer, or the user whose roles change. */
+      about: {
+        userId: string
+        name: string | null
+        email: string | null
+      }
+      /** @description Who approved, declined or withdrew it. */
+      closedBy: {
+        id: string
+        name: string | null
+      } | null
+      lapseReason: ('EXPIRED' | 'SUBJECT_CHANGED') | null
+      /** @description For a request that waits: whether anyone but the person who asked holds a role that approves it. */
+      someoneCanApprove: boolean
+      timeline: components['schemas']['TimelineEntry'][]
+      actions: components['schemas']['ApprovalActions']
+      /** @description The audit rows of the request. Null for a role that does not read the audit log. */
+      auditTrail: components['schemas']['AuditTrail'] | null
+    }
+    ApprovalActions: {
+      approve: components['schemas']['ApprovalActionAnswer']
+      decline: components['schemas']['ApprovalActionAnswer']
+    }
+    /** @description Whether the caller may take one action on the request now, and if not, why. The server asks the same rules when the action is sent. */
+    ApprovalActionAnswer:
+      | {
+          /** @constant */
+          allowed: true
+        }
+      | {
+          /** @constant */
+          allowed: false
+          /**
+           * @description Why not, as a stable code: APPROVAL_CLOSED, APPROVAL_EXPIRED, APPROVAL_DECIDE_NOT_PERMITTED, APPROVAL_OWN_REQUEST, APPROVAL_OWN_ACCOUNT, APPROVAL_SUBJECT_CHANGED or DEMO_OTHER_TOUR.
+           * @enum {string}
+           */
+          reason:
+            | 'APPROVAL_CLOSED'
+            | 'APPROVAL_EXPIRED'
+            | 'APPROVAL_DECIDE_NOT_PERMITTED'
+            | 'APPROVAL_OWN_REQUEST'
+            | 'APPROVAL_OWN_ACCOUNT'
+            | 'APPROVAL_SUBJECT_CHANGED'
+            | 'DEMO_OTHER_TOUR'
+          /** @description The same, in a sentence. */
+          message: string
+        }
     OutboxSummary: {
       counts: {
         pending: number
@@ -4973,6 +5215,9 @@ export interface components {
           | 'type'
           | 'asset'
           | 'amount'
+          | 'requestedBy'
+          | 'approvalId'
+          | 'request'
           | 'scope'
           | 'method'
           | 'singleUse'
@@ -10048,6 +10293,22 @@ export interface operations {
           'application/json': {
             userId: string
             roles: components['schemas']['Role'][]
+            /** @description The request that waits for a second person, with 202. */
+            approvalId: string | null
+          }
+        }
+      }
+      /** @description Filed for a second person. The roles are the ones the user still holds. */
+      202: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': {
+            userId: string
+            roles: components['schemas']['Role'][]
+            /** @description The request that waits for a second person, with 202. */
+            approvalId: string | null
           }
         }
       }
@@ -10111,6 +10372,8 @@ export interface operations {
        *     `IDEMPOTENCY_IN_PROGRESS`: The first request with this key is still running.
        *
        *     `ROLE_CHANGE_OWN_ADMIN`: An admin tried to remove their own admin role.
+       *
+       *     `APPROVAL_PENDING`: A second person is needed, and a request for this record waits already.
        */
       409: {
         headers: {
@@ -11208,6 +11471,15 @@ export interface operations {
           'application/json': components['schemas']['Hold']
         }
       }
+      /** @description Filed for a second person. The hold is still open. */
+      202: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['Hold']
+        }
+      }
       /**
        * @description `INVALID_JSON`: The body is not valid JSON.
        *
@@ -11272,6 +11544,8 @@ export interface operations {
        *     `STALE_RECORD`: The record changed since it was loaded. Nothing was changed. Load it again and decide again.
        *
        *     `HOLD_DECIDED`: The hold was released or rejected already. A hold is decided once, and loading it again does not change that.
+       *
+       *     `APPROVAL_PENDING`: A second person is needed, and a request for this record waits already.
        */
       409: {
         headers: {
@@ -11758,6 +12032,15 @@ export interface operations {
           'application/json': components['schemas']['TravelRule']
         }
       }
+      /** @description Filed for a second person. The record is still in review. */
+      202: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['TravelRule']
+        }
+      }
       /**
        * @description `INVALID_JSON`: The body is not valid JSON.
        *
@@ -11822,6 +12105,8 @@ export interface operations {
        *     `STALE_RECORD`: The record changed since it was loaded. Nothing was changed. Load it again and decide again.
        *
        *     `TRAVEL_RULE_NOT_IN_REVIEW`: The record does not wait for a person.
+       *
+       *     `APPROVAL_PENDING`: A second person is needed, and a request for this record waits already.
        */
       409: {
         headers: {
@@ -12482,6 +12767,15 @@ export interface operations {
           'application/json': components['schemas']['OpsTransfer']
         }
       }
+      /** @description Filed for a second person. The transfer is still parked. Carrying on never needs one. */
+      202: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['OpsTransfer']
+        }
+      }
       /**
        * @description `INVALID_JSON`: The body is not valid JSON.
        *
@@ -12544,6 +12838,8 @@ export interface operations {
        *     `IDEMPOTENCY_IN_PROGRESS`: The first request with this key is still running.
        *
        *     `STALE_RECORD`: The record changed since it was loaded. Nothing was changed. Load it again and decide again.
+       *
+       *     `APPROVAL_PENDING`: A second person is needed, and a request for this record waits already.
        *
        *     `TRANSFER_NOT_PARKED`: The transfer is not parked. Background work moves it, or it has ended.
        *
@@ -13971,6 +14267,553 @@ export interface operations {
       }
     }
   }
+  listApprovals: {
+    parameters: {
+      query?: {
+        /** @description `pending` when left out. */
+        state?: 'pending' | 'closed'
+        /** @description The `nextCursor` of the page before. */
+        cursor?: string
+        /** @description Requests per page, 25 by default. */
+        limit?: number
+      }
+      header?: never
+      path?: never
+      cookie?: never
+    }
+    requestBody?: never
+    responses: {
+      /** @description One page of requests. */
+      200: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': {
+            approvals: components['schemas']['ApprovalSummary'][]
+            /** @description Null on the last page. */
+            nextCursor: string | null
+          }
+        }
+      }
+      /** @description `UNAUTHENTICATED`: There is no session, or it has ended. */
+      401: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/problem+json': components['schemas']['Problem']
+        }
+      }
+      /**
+       * @description `OPS_SESSION_REQUIRED`: The credential is not a person's session, such as an API key. The ops console is for people.
+       *
+       *     `FORBIDDEN`: The caller's role does not hold the permission.
+       */
+      403: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/problem+json': components['schemas']['Problem']
+        }
+      }
+      /** @description `VALIDATION_FAILED`: A field is missing or wrong. `errors` says which. */
+      422: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/problem+json': components['schemas']['Problem']
+        }
+      }
+      /** @description `RATE_LIMITED`: Too many requests. `Retry-After` says when to try again. */
+      429: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/problem+json': components['schemas']['Problem']
+        }
+      }
+      /** @description `INTERNAL_ERROR`: Something went wrong on the server. */
+      500: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/problem+json': components['schemas']['Problem']
+        }
+      }
+      /**
+       * @description `DATABASE_NOT_CONFIGURED`: This deployment has no database yet.
+       *
+       *     `SERVICE_UNAVAILABLE`: The database cannot be reached.
+       *
+       *     `AUTH_NOT_CONFIGURED`: The selected auth provider is not wired.
+       */
+      503: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/problem+json': components['schemas']['Problem']
+        }
+      }
+    }
+  }
+  getApproval: {
+    parameters: {
+      query?: never
+      header?: never
+      path: {
+        /** @description The id of the request. */
+        approvalId: string
+      }
+      cookie?: never
+    }
+    requestBody?: never
+    responses: {
+      /** @description The request. */
+      200: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['Approval']
+        }
+      }
+      /** @description `UNAUTHENTICATED`: There is no session, or it has ended. */
+      401: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/problem+json': components['schemas']['Problem']
+        }
+      }
+      /**
+       * @description `OPS_SESSION_REQUIRED`: The credential is not a person's session, such as an API key. The ops console is for people.
+       *
+       *     `FORBIDDEN`: The caller's role does not hold the permission.
+       */
+      403: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/problem+json': components['schemas']['Problem']
+        }
+      }
+      /** @description `NOT_FOUND`: There is no request with this id, or it is about your own customer account. */
+      404: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/problem+json': components['schemas']['Problem']
+        }
+      }
+      /** @description `VALIDATION_FAILED`: A field is missing or wrong. `errors` says which. */
+      422: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/problem+json': components['schemas']['Problem']
+        }
+      }
+      /** @description `RATE_LIMITED`: Too many requests. `Retry-After` says when to try again. */
+      429: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/problem+json': components['schemas']['Problem']
+        }
+      }
+      /** @description `INTERNAL_ERROR`: Something went wrong on the server. */
+      500: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/problem+json': components['schemas']['Problem']
+        }
+      }
+      /**
+       * @description `DATABASE_NOT_CONFIGURED`: This deployment has no database yet.
+       *
+       *     `SERVICE_UNAVAILABLE`: The database cannot be reached.
+       *
+       *     `AUTH_NOT_CONFIGURED`: The selected auth provider is not wired.
+       */
+      503: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/problem+json': components['schemas']['Problem']
+        }
+      }
+    }
+  }
+  approveApproval: {
+    parameters: {
+      query?: never
+      header: {
+        /** @description A version 4 or version 7 UUID made by the client for this request. Sending the same request again with the same key returns the first result instead of running the work twice. */
+        'Idempotency-Key': string
+      }
+      path: {
+        /** @description The id of the request. */
+        approvalId: string
+      }
+      cookie?: never
+    }
+    requestBody: {
+      content: {
+        'application/json': {
+          /** @description The `version` the record had when it was loaded. If it has changed since, the request is refused with STALE_RECORD and nothing is changed. */
+          expectedVersion: number
+        }
+      }
+    }
+    responses: {
+      /** @description The request, approved, and its action done. */
+      200: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['Approval']
+        }
+      }
+      /**
+       * @description `INVALID_JSON`: The body is not valid JSON.
+       *
+       *     `IDEMPOTENCY_KEY_REQUIRED`: The Idempotency-Key header is missing.
+       *
+       *     `IDEMPOTENCY_KEY_INVALID`: The Idempotency-Key is not a version 4 or 7 UUID.
+       *
+       *     `STEP_UP_NOT_SUPPORTED`: The credential cannot show a prompt, so it can never verify.
+       */
+      400: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/problem+json': components['schemas']['Problem']
+        }
+      }
+      /** @description `UNAUTHENTICATED`: There is no session, or it has ended. */
+      401: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/problem+json': components['schemas']['Problem']
+        }
+      }
+      /**
+       * @description `CROSS_SITE_REQUEST`: A browser sent this write from another site.
+       *
+       *     `OPS_SESSION_REQUIRED`: The credential is not a person's session, such as an API key. The ops console is for people.
+       *
+       *     `FORBIDDEN`: The caller's role does not hold the permission.
+       *
+       *     `STEP_UP_REQUIRED`: There is no usable step-up grant. Verify for `scope`, then send the request again with the same key.
+       *
+       *     `APPROVAL_OWN_REQUEST`: The caller asked for it.
+       *
+       *     `APPROVAL_OWN_ACCOUNT`: It is about the caller's own roles.
+       *
+       *     `DEMO_OTHER_TOUR`: Demo mode only: the record was made in another visitor's tour. It can be worked only from the browser that made it.
+       */
+      403: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/problem+json': components['schemas']['Problem']
+        }
+      }
+      /** @description `NOT_FOUND`: There is no request with this id, or it is about your own customer account. */
+      404: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/problem+json': components['schemas']['Problem']
+        }
+      }
+      /**
+       * @description `IDEMPOTENCY_CONFLICT`: The key was used before: for a different request, or for one whose answer is no longer kept. Use a new key.
+       *
+       *     `IDEMPOTENCY_IN_PROGRESS`: The first request with this key is still running.
+       *
+       *     `STALE_RECORD`: The record changed since it was loaded. Nothing was changed. Load it again and decide again.
+       *
+       *     `APPROVAL_CLOSED`: The request has ended already.
+       *
+       *     `APPROVAL_EXPIRED`: The request ran out of time.
+       *
+       *     `APPROVAL_SUBJECT_CHANGED`: The record changed after the request was made.
+       *
+       *     `APPROVAL_REQUESTER_NOT_PERMITTED`: The person who asked no longer has the role for it.
+       */
+      409: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/problem+json': components['schemas']['Problem']
+        }
+      }
+      /** @description `PAYLOAD_TOO_LARGE`: The body is larger than 64 KiB. */
+      413: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/problem+json': components['schemas']['Problem']
+        }
+      }
+      /** @description `UNSUPPORTED_MEDIA_TYPE`: The body is not application/json. */
+      415: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/problem+json': components['schemas']['Problem']
+        }
+      }
+      /** @description `VALIDATION_FAILED`: A field is missing or wrong. `errors` says which. */
+      422: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/problem+json': components['schemas']['Problem']
+        }
+      }
+      /**
+       * @description `RATE_LIMITED`: Too many requests. `Retry-After` says when to try again.
+       *
+       *     `DEMO_ADDRESS_RATE_LIMITED`: Demo mode only: this address has used the write budget of its window. `Retry-After` says when to try again.
+       *
+       *     `DEMO_ADDRESS_DAILY_LIMITED`: Demo mode only: this address has used the write budget of its UTC day. `Retry-After` says when the day ends.
+       *
+       *     `DEMO_SESSION_RATE_LIMITED`: Demo mode only: this session has used the write budget of its window. `Retry-After` says when to try again.
+       *
+       *     `DEMO_USER_RATE_LIMITED`: Demo mode only: everyone signed in as this person together has used the write budget of its window. `Retry-After` says when to try again.
+       */
+      429: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/problem+json': components['schemas']['Problem']
+        }
+      }
+      /** @description `INTERNAL_ERROR`: Something went wrong on the server. */
+      500: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/problem+json': components['schemas']['Problem']
+        }
+      }
+      /**
+       * @description `STEP_UP_UNAVAILABLE`: The grant could not be checked. Nothing was changed.
+       *
+       *     `DATABASE_NOT_CONFIGURED`: This deployment has no database yet.
+       *
+       *     `SERVICE_UNAVAILABLE`: The database cannot be reached.
+       *
+       *     `AUTH_NOT_CONFIGURED`: The selected auth provider is not wired.
+       */
+      503: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/problem+json': components['schemas']['Problem']
+        }
+      }
+    }
+  }
+  declineApproval: {
+    parameters: {
+      query?: never
+      header: {
+        /** @description A version 4 or version 7 UUID made by the client for this request. Sending the same request again with the same key returns the first result instead of running the work twice. */
+        'Idempotency-Key': string
+      }
+      path: {
+        /** @description The id of the request. */
+        approvalId: string
+      }
+      cookie?: never
+    }
+    requestBody: {
+      content: {
+        'application/json': {
+          /** @description The `version` the record had when it was loaded. If it has changed since, the request is refused with STALE_RECORD and nothing is changed. */
+          expectedVersion: number
+        }
+      }
+    }
+    responses: {
+      /** @description The request, ended. */
+      200: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['Approval']
+        }
+      }
+      /**
+       * @description `INVALID_JSON`: The body is not valid JSON.
+       *
+       *     `IDEMPOTENCY_KEY_REQUIRED`: The Idempotency-Key header is missing.
+       *
+       *     `IDEMPOTENCY_KEY_INVALID`: The Idempotency-Key is not a version 4 or 7 UUID.
+       */
+      400: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/problem+json': components['schemas']['Problem']
+        }
+      }
+      /** @description `UNAUTHENTICATED`: There is no session, or it has ended. */
+      401: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/problem+json': components['schemas']['Problem']
+        }
+      }
+      /**
+       * @description `CROSS_SITE_REQUEST`: A browser sent this write from another site.
+       *
+       *     `OPS_SESSION_REQUIRED`: The credential is not a person's session, such as an API key. The ops console is for people.
+       *
+       *     `FORBIDDEN`: The caller's role does not hold the permission.
+       *
+       *     `DEMO_OTHER_TOUR`: Demo mode only: the record was made in another visitor's tour. It can be worked only from the browser that made it.
+       */
+      403: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/problem+json': components['schemas']['Problem']
+        }
+      }
+      /** @description `NOT_FOUND`: There is no request with this id, or it is about your own customer account. */
+      404: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/problem+json': components['schemas']['Problem']
+        }
+      }
+      /**
+       * @description `IDEMPOTENCY_CONFLICT`: The key was used before: for a different request, or for one whose answer is no longer kept. Use a new key.
+       *
+       *     `IDEMPOTENCY_IN_PROGRESS`: The first request with this key is still running.
+       *
+       *     `STALE_RECORD`: The record changed since it was loaded. Nothing was changed. Load it again and decide again.
+       *
+       *     `APPROVAL_CLOSED`: The request has ended already.
+       */
+      409: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/problem+json': components['schemas']['Problem']
+        }
+      }
+      /** @description `PAYLOAD_TOO_LARGE`: The body is larger than 64 KiB. */
+      413: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/problem+json': components['schemas']['Problem']
+        }
+      }
+      /** @description `UNSUPPORTED_MEDIA_TYPE`: The body is not application/json. */
+      415: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/problem+json': components['schemas']['Problem']
+        }
+      }
+      /** @description `VALIDATION_FAILED`: A field is missing or wrong. `errors` says which. */
+      422: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/problem+json': components['schemas']['Problem']
+        }
+      }
+      /**
+       * @description `RATE_LIMITED`: Too many requests. `Retry-After` says when to try again.
+       *
+       *     `DEMO_ADDRESS_RATE_LIMITED`: Demo mode only: this address has used the write budget of its window. `Retry-After` says when to try again.
+       *
+       *     `DEMO_ADDRESS_DAILY_LIMITED`: Demo mode only: this address has used the write budget of its UTC day. `Retry-After` says when the day ends.
+       *
+       *     `DEMO_SESSION_RATE_LIMITED`: Demo mode only: this session has used the write budget of its window. `Retry-After` says when to try again.
+       *
+       *     `DEMO_USER_RATE_LIMITED`: Demo mode only: everyone signed in as this person together has used the write budget of its window. `Retry-After` says when to try again.
+       */
+      429: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/problem+json': components['schemas']['Problem']
+        }
+      }
+      /** @description `INTERNAL_ERROR`: Something went wrong on the server. */
+      500: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/problem+json': components['schemas']['Problem']
+        }
+      }
+      /**
+       * @description `DATABASE_NOT_CONFIGURED`: This deployment has no database yet.
+       *
+       *     `SERVICE_UNAVAILABLE`: The database cannot be reached.
+       *
+       *     `AUTH_NOT_CONFIGURED`: The selected auth provider is not wired.
+       */
+      503: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/problem+json': components['schemas']['Problem']
+        }
+      }
+    }
+  }
   getOutboxSummary: {
     parameters: {
       query?: never
@@ -14962,6 +15805,7 @@ export interface operations {
         targetType?:
           | 'api_key'
           | 'api_operation'
+          | 'approval_request'
           | 'conversion'
           | 'customer'
           | 'kyb_application'

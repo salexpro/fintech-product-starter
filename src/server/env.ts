@@ -12,6 +12,7 @@ import {
   withoutEmpty,
   type PublicEnv,
 } from '~lib/env'
+import { SECOND_APPROVAL_FROM_PATTERN } from '~domain/approvals/policy'
 import { MAX_OWNER_THRESHOLD_BPS } from '~domain/business/parties'
 import { AUTH_PROVIDERS } from '~server/auth/provider'
 import {
@@ -204,6 +205,20 @@ export const serverEnvSchema = z.object({
     fallback: 1827,
     unit: 'days',
   }),
+  /**
+   * From how many dollars an ops action that releases money needs a
+   * second person, such as 1000 or 250.50. `0` is every amount, and
+   * unset is off. One ACUSD counts as one dollar. While it is set,
+   * giving someone a staff role that can act needs a second person too.
+   * Demo mode uses an amount of its own. Read it through
+   * getRouteRuntime().secondApprovalFrom (docs/flows/second-approval.md).
+   */
+  SECOND_APPROVAL_FROM: z
+    .string()
+    .regex(SECOND_APPROVAL_FROM_PATTERN, {
+      error: 'must be an amount in dollars, such as 1000 or 250.50',
+    })
+    .optional(),
   /**
    * The public demo. `on` puts a banner on every page and turns on the
    * demo's own routes and scripts. Off unless turned on. Read it

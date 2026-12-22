@@ -1,5 +1,6 @@
 import 'server-only'
 
+import { approvalSweeper } from '~server/approvals/sweeper'
 import { businessCheckSweeper } from '~server/business/sweeper'
 import { conversionSweeper } from '~server/conversions/sweeper'
 import type { Db } from '~server/db/client'
@@ -145,6 +146,9 @@ export const sweepers = createSweeperRegistry()
 // Deposits and withdrawals: src/server/transfers/sweepers.ts
 registerTransferSweepers(sweepers)
 sweepers.register(travelRuleSweeper)
+
+// The requests for a second person that nobody can approve any more
+sweepers.register(approvalSweeper)
 
 // The ledger against the bank, once the transfers have moved
 sweepers.register(reconciliationSweeper)

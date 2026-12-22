@@ -49,6 +49,11 @@ export type AuditTrigger = (typeof AUDIT_TRIGGERS)[number]
  * here, so the full list of audited operations is in one place.
  */
 export const AUDIT_ACTIONS = [
+  'approvals.request.approved',
+  'approvals.request.declined',
+  'approvals.request.filed',
+  'approvals.request.lapsed',
+  'approvals.request.withdrawn',
   'auth.passkey.added',
   'auth.passkey.removed',
   'auth.passkey.renamed',
@@ -124,6 +129,7 @@ export type AuditAction = (typeof AUDIT_ACTIONS)[number]
 export const AUDIT_ENTITY_TYPES = [
   'api_key',
   'api_operation',
+  'approval_request',
   'conversion',
   'customer',
   'kyb_application',

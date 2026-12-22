@@ -17,7 +17,7 @@ export const POST = defineRoute(releaseHoldContract)(async ({
   session,
 }) => {
   // A write route always runs in a transaction
-  const hold = await decideHoldRequest(db as Tx, {
+  const { asked, body: answer } = await decideHoldRequest(db as Tx, {
     holdId: params.holdId,
     action: 'release',
     expectedVersion: body.expectedVersion,
@@ -31,7 +31,9 @@ export const POST = defineRoute(releaseHoldContract)(async ({
     now,
     requestId,
   })
+  // Filed for a second person: nothing about the record has changed
+  if (asked) return { status: 202, body: answer }
   // The flow learns of it from the event, as soon as this commits
   kickBackgroundWork()
-  return { status: 200, body: hold }
+  return { status: 200, body: answer }
 })

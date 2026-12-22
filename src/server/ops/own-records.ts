@@ -4,6 +4,7 @@ import { sql, type SQL } from 'drizzle-orm'
 import type { AnyPgColumn } from 'drizzle-orm/pg-core'
 
 import {
+  approvalRequests,
   auditLog,
   conversions,
   customers,
@@ -36,7 +37,8 @@ import {
  * A record is the person's own when it belongs to the customer record
  * of their user: the customer record itself, its transfers, orders,
  * conversions, identity and business applications, screening holds and
- * withdrawal addresses, its ledger account, every journal with an entry
+ * withdrawal addresses, the requests for a second person's approval
+ * about them, its ledger account, every journal with an entry
  * on that account, the webhook deliveries that tell about its transfers,
  * and the bank lines and reconciliation breaks about its transfers and
  * orders.
@@ -111,6 +113,7 @@ function recordsOfCustomer(customerId: SQL): SQL {
     union all ${ofCustomer('screening_hold', screeningHolds, screeningHolds.customerId)}
     union all ${ofCustomer('withdrawal_destination', withdrawalDestinations, withdrawalDestinations.customerId)}
     union all ${ofCustomer('recon_break', reconBreaks, reconBreaks.customerId)}
+    union all ${ofCustomer('approval_request', approvalRequests, approvalRequests.customerId)}
     union all ${ofCustomer('announcement', transfers, transfers.customerId)}
     union all select 'webhook_delivery'::text, ${webhookDeliveries.id}::text
                 from ${webhookDeliveries}

@@ -2,6 +2,7 @@ import 'server-only'
 
 import { and, eq, inArray } from 'drizzle-orm'
 
+import type { ApprovedRequest } from '~domain/approvals/request'
 import type { AuditActorType } from '~domain/audit/types'
 import type { Journal } from '~domain/ledger/journal'
 import { InvalidTransitionError } from '~domain/shared/state-machine'
@@ -539,6 +540,8 @@ export interface UnparkInput {
   detail?: Record<string, unknown>
   requestId?: string
   now: Date
+  /** The request this carries out, when a second person approved it. */
+  approved?: ApprovedRequest
 }
 
 /**
@@ -582,7 +585,7 @@ export async function unparkTransfer(
   }
   const person: PersonMove = {
     actor: input.actor,
-    detail: input.detail,
+    detail: { ...input.detail, ...input.approved },
     requestId: input.requestId,
   }
 
@@ -617,7 +620,11 @@ export async function unparkTransfer(
     trigger: 'api',
     requestId: input.requestId,
     before: { state: 'parked', parkedFrom, reason: transfer.failureReason },
-    after: { state: moved.state, reason: input.reason ?? null },
+    after: {
+      state: moved.state,
+      reason: input.reason ?? null,
+      ...input.approved,
+    },
   })
   return moved
 }

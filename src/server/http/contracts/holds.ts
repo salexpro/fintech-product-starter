@@ -21,11 +21,13 @@ import { API_ERROR_CODES } from '~lib/api/problem'
 import { defineContract, type RouteProblem } from '../contract'
 import {
   actionGateSchemas,
+  approvalPendingProblem,
   auditTrailSchema,
   decimalAmountSchema,
   expectedVersionSchema,
   staleRecordProblem,
   pageLimit,
+  recordApprovalSchema,
   timelineEntrySchema,
   versionSchema,
 } from './shared'
@@ -130,6 +132,7 @@ export const holdSchema = z
       description: 'The moves of the hold, oldest first, in words for ops.',
     }),
     actions: holdActionsSchema,
+    approval: recordApprovalSchema,
     auditTrail: auditTrailSchema.nullable().meta({
       description:
         "The hold's audit rows, oldest first. Null for a caller whose roles do not read the audit log.",
@@ -243,7 +246,7 @@ export const releaseHoldContract = defineContract({
   path: '/api/ops/v1/holds/{holdId}/release',
   summary: 'Release a screening hold',
   description:
-    'Lets the held movement go ahead. Send the `version` you looked at as `expectedVersion`. Needs a fresh step-up, and is refused for a hold about your own customer account.',
+    'Lets the held movement go ahead. Send the `version` you looked at as `expectedVersion`. Needs a fresh step-up, and is refused for a hold about your own customer account. From the amount of SECOND_APPROVAL_FROM on it changes nothing, files a request for a second person and answers 202.',
   tag: 'Ops',
   auth: 'session',
   permission: 'ops:holds:decide',
@@ -257,8 +260,12 @@ export const releaseHoldContract = defineContract({
   },
   responses: {
     200: { description: 'The hold, released.', body: holdSchema },
+    202: {
+      description: 'Filed for a second person. The hold is still open.',
+      body: holdSchema,
+    },
   },
-  problems: decisionProblems,
+  problems: [...decisionProblems, approvalPendingProblem],
 })
 
 export const rejectHoldContract = defineContract({

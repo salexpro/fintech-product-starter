@@ -26,11 +26,13 @@ import { API_ERROR_CODES } from '~lib/api/problem'
 import { defineContract, type RouteProblem } from '../contract'
 import {
   actionGateSchemas,
+  approvalPendingProblem,
   auditTrailSchema,
   decimalAmountSchema,
   expectedVersionSchema,
   ledgerPostingSchema,
   pageLimit,
+  recordApprovalSchema,
   staleRecordProblem,
   timelineEntrySchema,
   versionSchema,
@@ -258,6 +260,7 @@ export const opsTransferSchema = z
           'The ways out of `parked` the machine allows for this transfer, in order. Empty while it is not parked.',
       }),
     actions: transferActionsSchema,
+    approval: recordApprovalSchema,
   })
   .meta({
     id: 'OpsTransfer',
@@ -356,7 +359,7 @@ export const resolveTransferContract = defineContract({
   path: '/api/ops/v1/transfers/{transferId}/resolve',
   summary: 'Resolve a parked transfer',
   description:
-    'Sends a parked transfer back to the state it was parked from, to carry on, or on to an end: `settled` posts the settlement, `failed` and `returned` undo what was posted. Send one of its `exits` as `to`, why as a note from the fixed list, and the `version` you looked at as `expectedVersion`. Needs a fresh step-up for each one, and is refused for a transfer of your own customer account.',
+    'Sends a parked transfer back to the state it was parked from, to carry on, or on to an end: `settled` posts the settlement, `failed` and `returned` undo what was posted. Send one of its `exits` as `to`, why as a note from the fixed list, and the `version` you looked at as `expectedVersion`. Needs a fresh step-up for each one, and is refused for a transfer of your own customer account. From the amount of SECOND_APPROVAL_FROM on, an end changes nothing, files a request for a second person and answers 202.',
   tag: 'Ops',
   auth: 'session',
   permission: 'ops:transfers:resolve',
@@ -374,10 +377,16 @@ export const resolveTransferContract = defineContract({
   },
   responses: {
     200: { description: 'The transfer, resolved.', body: opsTransferSchema },
+    202: {
+      description:
+        'Filed for a second person. The transfer is still parked. Carrying on never needs one.',
+      body: opsTransferSchema,
+    },
   },
   problems: [
     notFound,
     staleRecordProblem,
+    approvalPendingProblem,
     {
       status: 409,
       code: TRANSFER_OPS_ERROR_CODES.not_parked,

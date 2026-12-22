@@ -8,6 +8,7 @@ import { ORDER_POLLING_MAX_AGE_MS } from '~domain/orders/limits'
 import { TRANSFER_EVENTS } from '~domain/transfers/events'
 import { TRANSFER_AGGREGATE } from '~domain/transfers/transfer'
 import type { WalletHolder } from '~domain/travel-rule/details'
+import { fileApproval } from '~server/approvals/store'
 import { writeAudit } from '~server/audit/write'
 import { submitBusinessApplication } from '~server/business/customer'
 import type { Customer } from '~server/customers/customers'
@@ -23,6 +24,7 @@ import { kycSandbox } from '~server/providers/kyc'
 import { SCREENING_PROVIDER_DEADLINE_MS } from '~server/providers/screening/port'
 import { statementSandbox } from '~server/providers/statements'
 import { addDestination } from '~server/transfers/destinations'
+import { lockTransfer } from '~server/transfers/moves'
 
 import {
   buy,
@@ -374,6 +376,35 @@ async function recent(
   // keeps the reset's round trips down.
   world.clock.advance(2 * world.stepMs)
   await runWork(world)
+  await askToFail(world, people.kofi, sent.id)
+}
+
+/**
+ * Morgan Diaz asked the custodian about Kofi Mensah's parked send, and
+ * asks for a second person to mark it failed. Riley Chen can approve it.
+ */
+async function askToFail(world: World, kofi: Customer, transferId: string) {
+  const transfer = await lockTransfer(world.tx, transferId)
+  if (!transfer?.parkedFrom) throw new Error('The send of Kofi is not parked')
+  await fileApproval(world.tx, {
+    ask: {
+      action: 'transfer.resolve',
+      payload: {
+        to: 'failed',
+        note: 'CONFIRMED_WITH_PROVIDER',
+        kind: transfer.kind,
+        parkedFrom: transfer.parkedFrom,
+      },
+    },
+    subject: {
+      id: transfer.id,
+      version: transfer.version,
+      aboutUserId: kofi.userId,
+      money: transfer,
+    },
+    requestedBy: personaByKey('morgan')!.id,
+    now: world.clock.now,
+  })
 }
 
 /**

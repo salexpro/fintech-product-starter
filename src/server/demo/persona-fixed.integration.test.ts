@@ -356,10 +356,13 @@ describe('roles in the demo', () => {
   })
 
   it('lets a staff role be added to a visitor, and taken away again', async () => {
+    // One that acts is asked for, and waits for a second person
     expect((await assign(visitor, ['customer', 'ops_reviewer'])).status).toBe(
-      200
+      202
     )
-    expect(await rolesOf(visitor)).toEqual(['customer', 'ops_reviewer'])
+    expect(await rolesOf(visitor)).toEqual(['customer'])
+    expect((await assign(visitor, ['customer', 'auditor'])).status).toBe(200)
+    expect(await rolesOf(visitor)).toEqual(['auditor', 'customer'])
     expect((await assign(visitor, ['customer'])).status).toBe(200)
     expect(await rolesOf(visitor)).toEqual(['customer'])
   })

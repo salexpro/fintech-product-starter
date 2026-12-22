@@ -52,6 +52,8 @@ export const READ_POLICY: Partial<Record<OperationId, ReadPolicy>> = {
   listStepUpMethods: { staleTime: 5 * MINUTE },
   // Staff look at this to act on it, so keep it close to live
   listUsers: { staleTime: 15 * SECOND },
+  // Staff ask for a second person on one page and look for it here
+  listApprovals: { staleTime: 0 },
   // Asked to learn the state right now
   getHealth: { staleTime: 0, gcTime: 0 },
 }

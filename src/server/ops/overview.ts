@@ -5,6 +5,7 @@ import { and, count, eq, ne, sql } from 'drizzle-orm'
 import type { Permission } from '~domain/authz/permissions'
 import { holdsPermission } from '~domain/ops/gate'
 import { OUTBOX_PAUSED_SWITCH } from '~domain/outbox/events'
+import { countPendingApprovals } from '~server/approvals/ops-read'
 import { countBusinessReviews } from '~server/business/review'
 import type { ImportProblem } from '~domain/reconciliation/statement'
 import { countOpenHolds } from '~server/compliance/ops'
@@ -27,7 +28,8 @@ import { eventNotAboutViewer, notOwnedBy } from './own-records'
  * Each count is the one its own area keeps, so the home never disagrees
  * with the place it links to:
  *
- * - identity and business reviews, holds, Travel Rule reviews, parked
+ * - identity and business reviews, holds, Travel Rule reviews, requests
+ *   for a second person, parked
  *   transfers, stuck orders and stuck conversions are counted as their lists show them, without the
  *   viewer's own (notOwnedBy);
  * - orders and conversions are counted by their sweepers' own
@@ -54,6 +56,7 @@ export const OVERVIEW_PERMISSIONS = {
   businessReviews: 'ops:kyb:read',
   holds: 'ops:holds:read',
   travelRuleReviews: 'ops:travel-rule:read',
+  approvals: 'ops:approvals:read',
   transfers: 'ops:transfers:read',
   outbox: 'ops:outbox:read',
   orders: 'ops:orders:read',
@@ -69,6 +72,7 @@ export interface OpsOverview {
   businessReviews?: { waiting: number; oldestAt: string | null }
   holds?: { open: number; oldestAt: string | null }
   travelRuleReviews?: { waiting: number; oldestAt: string | null }
+  approvals?: { waiting: number; oldestAt: string | null }
   transfers?: {
     parked: number
     oldestParkedAt: string | null
@@ -165,6 +169,9 @@ export async function opsOverview(
   const travelRule = await when('travelRuleReviews', () =>
     countTravelRuleReviews(db, input.viewerId)
   )
+  const approvals = await when('approvals', () =>
+    countPendingApprovals(db, input.viewerId)
+  )
   const needing = await when('transfers', () =>
     transfersNeedingAPerson(db, input.viewerId)
   )
@@ -200,6 +207,12 @@ export async function opsOverview(
       travelRuleReviews: {
         waiting: travelRule.waiting,
         oldestAt: iso(travelRule.oldestAt),
+      },
+    }),
+    ...(approvals && {
+      approvals: {
+        waiting: approvals.waiting,
+        oldestAt: iso(approvals.oldestAt),
       },
     }),
     ...(needing && {

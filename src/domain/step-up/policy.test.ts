@@ -63,6 +63,7 @@ describe('the step-up policy', () => {
       'ops:transfer:resolve',
       'ops:order:resolve',
       'passkey:add',
+      'ops:approval:decide',
     ])
   })
 

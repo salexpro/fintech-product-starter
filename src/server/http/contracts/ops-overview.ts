@@ -67,6 +67,19 @@ const opsOverviewSchema = z
       })
       .optional()
       .meta({ description: 'With `ops:travel-rule:read`.' }),
+    approvals: z
+      .object({
+        waiting: countSchema.meta({
+          description:
+            'Requests that wait for a second person, without those about your own account.',
+        }),
+        oldestAt: timestampSchema.nullable().meta({
+          description:
+            'When the oldest of those was made. Null when none waits.',
+        }),
+      })
+      .optional()
+      .meta({ description: 'With `ops:approvals:read`.' }),
     transfers: z
       .object({
         parked: countSchema.meta({

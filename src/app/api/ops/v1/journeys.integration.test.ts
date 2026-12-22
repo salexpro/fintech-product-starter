@@ -16,7 +16,9 @@ import { DEFAULT_MAX_ATTEMPTS } from '~domain/outbox/events'
 import { IDEMPOTENCY_KEY_HEADER } from '~lib/api/idempotency'
 import type { Problem } from '~lib/api/problem'
 import { withTx } from '~server/db/client'
+import { fileApproval } from '~server/approvals/store'
 import {
+  customers,
   demoJourneys,
   kycApplications,
   outboxEvents,
@@ -48,6 +50,8 @@ import {
   type OnboardingHarness,
 } from '~test/support/onboarding'
 
+import { POST as approveApproval } from './approvals/[approvalId]/approve/route'
+import { GET as getApproval } from './approvals/[approvalId]/route'
 import { GET as getOpsConversion } from './conversions/[conversionId]/route'
 import { POST as pollConversionAgain } from './conversions/[conversionId]/poll-again/route'
 import { POST as releaseHold } from './holds/[holdId]/release/route'
@@ -123,6 +127,8 @@ const handlers: Record<string, Handler> = {
   releaseHold,
   getTravelRule,
   approveTravelRule,
+  getApproval,
+  approveApproval,
   getOpsTransfer,
   resolveTransfer,
   getOpsOrder,
@@ -154,6 +160,8 @@ beforeAll(async () => {
     db: t.db,
     auth: h.memory.adapter,
     stepUpEnforcement: 'off',
+    // One person acts here. The request below is filed by hand
+    secondApprovalFrom: null,
     now: () => h.now(),
   })
   staff = await h.person(['ops_admin'])
@@ -166,6 +174,8 @@ afterAll(async () => {
 
 beforeEach(() => {
   demo.on = true
+  // Each test has a write budget of its own (DEMO_WRITE_BUDGET)
+  h.advance(601)
 })
 
 interface CallOptions {
@@ -359,6 +369,38 @@ const KINDS: Kind[] = [
       return {
         params: { transferId: transfer.id },
         body: { note: 'DATA_SENT_ANOTHER_WAY', expectedVersion: 2 },
+      }
+    },
+  },
+  {
+    name: 'a request for a second person, through its hold',
+    staff: 'Riley',
+    read: 'getApproval',
+    act: 'approveApproval',
+    action: 'approve',
+    make: async (browser) => {
+      const hold = await openTestHold(t)
+      await madeBy(browser, 'transfer', hold.subjectId)
+      const customer = await t.db.query.customers.findFirst({
+        where: eq(customers.id, hold.customerId),
+      })
+      const asker = await h.person(['ops_reviewer'])
+      const request = await withTx(t.db, (tx) =>
+        fileApproval(tx, {
+          ask: { action: 'hold.release', payload: { direction: 'out' } },
+          subject: {
+            id: hold.id,
+            version: hold.version,
+            aboutUserId: customer!.userId,
+            money: hold,
+          },
+          requestedBy: asker.userId,
+          now: h.now(),
+        })
+      )
+      return {
+        params: { approvalId: request.id },
+        body: { expectedVersion: request.version },
       }
     },
   },

@@ -9,3 +9,4 @@
 # A line counts only in the pull request that adds it. After that it is a
 # record, so leave it, and add new lines at the end. See docs/api.md.
 79ab797766cb POST /api/v1/destinations new-required-request-property: Every send needs to say who holds the wallet and who receives, for the Travel Rule. A client asks the customer and sends the answers as details.
+18a65a28b385 POST /api/v1/step-up/verify request-body-one-of-removed: Nothing is removed. The list of scopes has one more value, ops:approval:decide, in each form of the body, and the check reads a changed form as another one. Every body a client sends today still works.

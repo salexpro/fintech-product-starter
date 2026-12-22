@@ -2,6 +2,7 @@ import 'server-only'
 
 import { z } from 'zod'
 
+import { APPROVAL_ERROR_CODES } from '~domain/approvals/request'
 import {
   AUDIT_ACTOR_TYPES,
   AUDIT_SEVERITIES,
@@ -251,6 +252,35 @@ export const timelineEntrySchema = z
     }),
   })
   .meta({ id: 'TimelineEntry' })
+
+/** On the page of a record whose action can need a second person. */
+export const recordApprovalSchema = z
+  .object({
+    needed: z.boolean().meta({
+      description:
+        'Whether the action that releases money, or ends a parked transfer, needs a second person now. The write then answers 202 and files a request.',
+    }),
+    pending: z
+      .object({
+        id: z.uuid(),
+        requestedBy: z.object({ id: z.string(), name: z.string().nullable() }),
+        expiresAt: z.iso.datetime(),
+      })
+      .nullable()
+      .meta({ description: 'The request that waits for this record, if any.' }),
+  })
+  .meta({
+    id: 'RecordApproval',
+    description: "Where a second person's approval of a record stands.",
+  })
+
+/** For a write that files a request where a second person is needed. */
+export const approvalPendingProblem: RouteProblem = {
+  status: 409,
+  code: APPROVAL_ERROR_CODES.pending,
+  description:
+    'A second person is needed, and a request for this record waits already.',
+}
 
 /** "A", "A or B", "A, B or C": a short list in words. */
 function orList(items: readonly string[]): string {

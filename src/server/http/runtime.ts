@@ -2,6 +2,8 @@ import 'server-only'
 
 import { AsyncLocalStorage } from 'node:async_hooks'
 
+import type { SecondApprovalFrom } from '~domain/approvals/policy'
+import { DEMO_SECOND_APPROVAL_FROM } from '~domain/demo/second-approval'
 import { getAuthAdapter, type AuthAdapter } from '~server/auth'
 import {
   getDb,
@@ -9,6 +11,7 @@ import {
   getMockProviderDb,
   type Db,
 } from '~server/db/client'
+import { demoMode } from '~server/demo/mode'
 import { isDatabaseConfigured, serverEnv } from '~server/env'
 
 /** What a route needs from the outside world. */
@@ -31,6 +34,8 @@ export interface RouteRuntime {
   readonly auth: AuthAdapter
   /** The step-up kill switch. */
   readonly stepUpEnforcement: 'on' | 'off'
+  /** From which amount an action needs a second person. Null is off. */
+  readonly secondApprovalFrom: SecondApprovalFrom
   /** What a scheduler has to send to call a cron route. Unset turns them off. */
   readonly cronSecret: string | undefined
   now(): Date
@@ -61,6 +66,12 @@ const fromEnvironment: RouteRuntime = {
   },
   get stepUpEnforcement() {
     return serverEnv().STEP_UP_ENFORCEMENT
+  },
+  get secondApprovalFrom() {
+    const env = serverEnv()
+    return demoMode(env)
+      ? DEMO_SECOND_APPROVAL_FROM
+      : (env.SECOND_APPROVAL_FROM ?? null)
   },
   get cronSecret() {
     return serverEnv().CRON_SECRET

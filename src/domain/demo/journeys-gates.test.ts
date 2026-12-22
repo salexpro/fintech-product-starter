@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest'
 
 import { permissionsFor } from '../authz/permissions'
+import { APPROVAL_GATE_REASONS, approvalGate } from '../approvals/gate'
 import { KYB_GATE_REASONS, kybActionGate } from '../business/ops-gate'
 import { HOLD_GATE_REASONS, holdActionGate } from '../compliance/gate'
 import { CONVERSION_POLLING_MAX_AGE_MS } from '../conversions/conversion'
@@ -52,6 +53,21 @@ interface GateCase {
   closed: (journey?: JourneyCheck) => AnyGate
 }
 
+const requestGate = (state: 'pending' | 'declined', journey?: JourneyCheck) =>
+  approvalGate({
+    request: {
+      state,
+      expiresAt: new Date(NOW.getTime() + 1),
+      requestedBy: 'user_admin',
+      aboutUserId: CUSTOMER,
+    },
+    subjectUnchanged: true,
+    permissions: reviewer,
+    actorId: ACTOR,
+    now: NOW,
+    journey,
+  })
+
 const travelRuleGate = (
   state: 'in_review' | 'satisfied',
   journey?: JourneyCheck
@@ -100,6 +116,13 @@ const GATES: GateCase[] = [
     reasons: TRAVEL_RULE_GATE_REASONS,
     open: (journey) => travelRuleGate('in_review', journey),
     closed: (journey) => travelRuleGate('satisfied', journey),
+  },
+  {
+    name: 'a request for a second person',
+    staff: 'Riley',
+    reasons: APPROVAL_GATE_REASONS,
+    open: (journey) => requestGate('pending', journey),
+    closed: (journey) => requestGate('declined', journey),
   },
   {
     name: 'an identity application',

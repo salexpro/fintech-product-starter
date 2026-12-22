@@ -22,6 +22,7 @@ export const STEP_UP_SCOPES = [
   'webhook:manage',
   'passkey:add',
   'ops:travel-rule:approve',
+  'ops:approval:decide',
 ] as const
 export type StepUpScope = (typeof STEP_UP_SCOPES)[number]
 
@@ -39,7 +40,8 @@ export interface StepUpRule {
  * Moving money out gets the tightest rule: five minutes and one use, so
  * every withdrawal has its own verification. The ops actions that move
  * or return money outside a flow, resolving a parked transfer and
- * ending an order at the broker, get the same rule. Settings and the
+ * ending an order at the broker, get the same rule, and so does
+ * approving what another person asked for. Settings and the
  * other ops actions come in groups, so one verification covers a short
  * session of them. Adding a webhook endpoint, or a new secret for one,
  * decides where facts about money are sent, so it asks for a code too.
@@ -62,6 +64,7 @@ export const STEP_UP_POLICY: Record<StepUpScope, StepUpRule> = {
   'webhook:manage': { windowSeconds: 300, singleUse: false },
   'passkey:add': { windowSeconds: 300, singleUse: true },
   'ops:travel-rule:approve': { windowSeconds: 600, singleUse: false },
+  'ops:approval:decide': { windowSeconds: 300, singleUse: true },
 }
 
 /** What the person is told they are verifying for. */
@@ -81,6 +84,7 @@ export const STEP_UP_SCOPE_LABELS: Record<StepUpScope, string> = {
   'webhook:manage': 'set up where webhooks go',
   'passkey:add': 'add a passkey',
   'ops:travel-rule:approve': 'approve a Travel Rule record',
+  'ops:approval:decide': 'approve what someone else asked for',
 }
 
 /** How a second factor can be proven. Also a CHECK on `step_up_grants`. */
