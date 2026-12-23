@@ -191,11 +191,14 @@ known and not closed. To report a problem, see
   not fire for them. A balanced pair of entries added by hand to an old
   journal.
   [What the database does not check](ledger.md#what-the-database-does-not-check)
-- **Someone posts to TigerBeetle past the app.** With the ledger there, it
-  refuses a balance below zero and any change of a transfer by itself. But it
-  has no sign-in, so whoever reaches its port can move money. A private network
-  is the only thing that keeps them out. The ledger's health shows the balances
-  that no journal explains, afterwards.
+- **Someone posts to TigerBeetle past the app.** With the ledger there,
+  the database that holds the money has no sign-in. Whoever reaches its port
+  can read all of it and move any of it. It refuses a balance below zero and
+  any change of a transfer, and it does not know who asks. Only the network
+  keeps people out: let the app and its scripts reach that port and nothing
+  else, and nobody else the disks of its replicas. The ledger's health shows
+  a balance that no journal explains, and only afterwards.
+  [What it needs](ledger-tigerbeetle.md#before-you-start-on-it)
 - **A record jumps to a state its flow does not allow.** Each flow
   declares its states and moves as a state machine and asks it before
   every move, and every move is a row in a log that refuses `UPDATE`

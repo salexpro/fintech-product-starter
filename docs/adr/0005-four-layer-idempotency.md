@@ -125,6 +125,10 @@ event handled twice, a webhook replayed by an operator, a backfill
 script run again. None of these has a client key, and all of them end in
 `post`.
 
+With the ledger in TigerBeetle the ids of its transfers are made from the
+same parts, and hold there what the hash holds in Postgres
+([ADR 0021](0021-a-register-next-to-tigerbeetle.md)).
+
 The business object has to have the same id each time. Most journals name
 a record that was committed before them. A fill is written in the commit
 of its own journals, so its id is made from the order and the broker's id
@@ -145,7 +149,11 @@ No row of that table is empty, which is why there are four.
 
 - The work inside `runIdempotent` must do all its writes through the
   transaction it is given. Calls to providers do not belong there: they
-  go through the outbox (ADR 0006).
+  go through the outbox (ADR 0006). With the ledger in TigerBeetle one
+  write is outside, the lock of a request. It is the last write of the work,
+  and a commit that is lost after it leaves the lock there. The same key
+  takes it over. If nobody sends that again, background work gives the money
+  back, and the key is spent: `IDEMPOTENCY_CONFLICT`.
 - A request that waits for a concurrent one holds a database connection
   while it waits, for at most `waitMs`.
 - Only responses the work returns are stored. A thrown error leaves no

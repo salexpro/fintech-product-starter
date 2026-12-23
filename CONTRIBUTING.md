@@ -159,6 +159,13 @@ use a TigerBeetle that is already running, with cluster id 0, set
 `TEST_TIGERBEETLE_ADDRESSES` to its address, such as `127.0.0.1:3001`. One
 with `--development` alone is too small for all of the tests.
 
+What those tests hold is in
+[the ledger in TigerBeetle](docs/ledger-tigerbeetle.md#where-it-can-be-cut-off).
+A change to how a post works, in either store, can also change its speed.
+`pnpm ledger:bench` compares the two, on servers it starts itself. Keep its
+numbers out of the docs, and put them in the pull request with the machine
+it printed.
+
 The end-to-end tests use the TigerBeetle of `docker-compose.yml`, or the one
 `E2E_TIGERBEETLE_ADDRESSES` names:
 

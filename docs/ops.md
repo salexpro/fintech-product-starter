@@ -643,8 +643,8 @@ decisions on a Travel Rule record, an approval and a cancel at the broker:
 lost before the record was saved. The message says what happened to the
 money, that this decision moved none and saved nothing here, and which
 button makes the earlier one again, such as "Mark failed". That settles it,
-and nothing moves twice
-([docs/ledger-tigerbeetle.md](ledger-tigerbeetle.md)).
+and nothing moves twice ([why](ledger-tigerbeetle.md#turns)). "Mark failed"
+itself goes through when a settlement was lost: it undoes that too.
 
 One person resolves a transfer, with a fresh code. From the amount of
 `SECOND_APPROVAL_FROM` on, an end takes a second person
@@ -904,8 +904,9 @@ its reverts, or the first words of a kind, such as `deposit` or
 has its entries in words, the journal it undoes and the one that
 undid it.
 
-With the ledger in TigerBeetle ([guide](ledger-tigerbeetle.md)) the
-balances are its own, and the answer has `tigerBeetle` as well: when
+With the ledger in TigerBeetle
+([how it is compared](ledger-tigerbeetle.md#what-the-sweeper-does-and-what-it-never-does))
+the balances are its own, and the answer has `tigerBeetle` as well: when
 background work last compared it with the journals in Postgres, and the
 journals the two do not agree on (`src/server/ledger/differences.ts`).
 They are grouped by what happened, each with what to do, at most 100

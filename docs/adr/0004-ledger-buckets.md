@@ -28,6 +28,8 @@ Balances come from a double-entry ledger with four tables.
   platform accounts. Each has a normal side.
 - **`ledger_balances`**: the running balance per account, asset and
   bucket. It is a cache of the entries, updated in the same transaction.
+  With the ledger in TigerBeetle this table stays empty, and TigerBeetle
+  has the balances ([ADR 0021](0021-a-register-next-to-tigerbeetle.md)).
 
 Three choices shape it.
 
@@ -62,12 +64,12 @@ event and posts the result.
 - **One signed balance per account, with no buckets.** Pending and locked
   amounts then need side tables or status flags on other records, and
   "what can the customer spend" becomes a query across several of them.
-- **A dedicated ledger service or database.** A good fit at higher
-  volume. For a starter it adds a system to run, and the transaction that
-  moves money could no longer include the transfer row, the audit row and
-  the outbox event. [ADR 0013](0013-ledger-store.md) makes the ledger
-  store a choice made when the app starts, and says when to choose
-  TigerBeetle instead.
+- **A dedicated ledger service or database.** A good fit when a few
+  accounts are busy. For a starter it adds a system to run, and the
+  transaction that moves money could no longer include the transfer row,
+  the audit row and the outbox event. [ADR 0013](0013-ledger-store.md)
+  makes the ledger store a choice made when the app starts, and says when
+  to choose TigerBeetle instead.
 
 ## Consequences
 
@@ -78,9 +80,10 @@ event and posts the result.
   attempt and the reversal.
 - Writing a new flow means writing its posting table first. That is
   slower than `balance += amount`, and it is the point.
-- Hot accounts serialize. Every journal that touches `plat:bank` locks
-  its balance rows, so the throughput of one account is bounded by how
-  fast those transactions commit. The fix when that matters is to shard
-  the platform account or batch its postings, not to drop the lock.
+- Hot accounts serialize in Postgres. Every journal that touches
+  `plat:bank` locks its balance rows, so the throughput of one account is
+  bounded by how fast those transactions commit. The fix when that matters
+  is to shard the platform account or batch its postings, not to drop the
+  lock.
 - Balance rows are locked in a fixed order, all those of a commit point
   at once, so concurrent posts wait for each other and do not deadlock.

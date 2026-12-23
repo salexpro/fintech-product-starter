@@ -357,7 +357,8 @@ From Vercel's own pages, for the Hobby plan:
   every night does not need.
 - **The ledger store,** if it is not to be Postgres. It is chosen before the
   first start and never changes. TigerBeetle needs a cluster on a private
-  network, a few processes that run for long, so not this platform, and more
+  network, a few processes that run for long, so not this platform, a
+  schedule that runs background work every minute or so, and more
   ([before you start on it](ledger-tigerbeetle.md#before-you-start-on-it)).
   `/api/health` then has `"ledger":"ok"` as well, and a 503 with
   `"ledger":"unreachable"` when TigerBeetle does not answer. Point an uptime

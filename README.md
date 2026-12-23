@@ -194,7 +194,7 @@ to read it.
 | --------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------ | --------------------------------------------------------------------------------------------------------------- |
 | Exact money                                   | A float loses cents, and a lost cent is a reconciliation break                                                                                 | [`src/domain/money`](src/domain/money)                                                                             | [ADR 0003](docs/adr/0003-money-as-bigint.md)                                                                    |
 | The double-entry ledger                       | Every balance is explained by journals, and the database refuses a negative one                                                                | [`src/domain/ledger`](src/domain/ledger), [`src/server/ledger`](src/server/ledger)                                 | [The ledger](docs/ledger.md), [ADR 0004](docs/adr/0004-ledger-buckets.md)                                       |
-| The ledger in Postgres or in TigerBeetle      | At high volume a few busy accounts make every transfer wait in line, and a live ledger is hard to move later                                   | [`src/server/ledger`](src/server/ledger)                                                                           | [ADR 0013](docs/adr/0013-ledger-store.md), [TigerBeetle](docs/ledger-tigerbeetle.md)                            |
+| The ledger in Postgres or in TigerBeetle      | At high volume a few busy accounts make every transfer wait in line. A second database ends that, and can disagree with the first              | [`src/server/ledger`](src/server/ledger)                                                                           | [ADR 0013](docs/adr/0013-ledger-store.md), [TigerBeetle](docs/ledger-tigerbeetle.md)                            |
 | Idempotent writes                             | Networks retry and people double click, and money must move once                                                                               | [`src/server/idempotency`](src/server/idempotency), [`src/lib/api/idempotency.ts`](src/lib/api/idempotency.ts)     | [ADR 0005](docs/adr/0005-four-layer-idempotency.md)                                                             |
 | The outbox, and background work on serverless | Follow-up work is saved with the change and retried until it is done or a person takes over, and a repeated provider call carries the same key | [`src/server/outbox`](src/server/outbox), [`src/server/work`](src/server/work)                                     | [ADR 0006](docs/adr/0006-postgres-outbox.md), [ADR 0007](docs/adr/0007-background-work-on-serverless.md)        |
 | State machines with timelines                 | A record moves only the way its flow allows, and the customer reads each step in words                                                         | [`state-machine.ts`](src/domain/shared/state-machine.ts), [`src/server/transitions`](src/server/transitions)       | [Timelines](docs/api.md#a-timeline-for-the-customer)                                                            |
@@ -261,11 +261,14 @@ against it.
 ## Using it as a starter
 
 1. **Choose the ledger store first.** `LEDGER_STORE` is `postgres` unless
-   you say otherwise, and there a money move commits with its record. If
-   moving money at high volume is the product, read [ADR 0013](docs/adr/0013-ledger-store.md) before
-   you build on it: it says when TigerBeetle is the better choice, and
-   [docs/ledger-tigerbeetle.md](docs/ledger-tigerbeetle.md#before-you-start-on-it)
-   says what you need for it. Nothing here moves a live ledger later.
+   you say otherwise, and there a money move commits with its record. If a
+   few accounts will take part in most of your transfers, and there will
+   be many, read [ADR 0013](docs/adr/0013-ledger-store.md) before you build
+   on it. It says when TigerBeetle is the better choice.
+   [The ledger in TigerBeetle](docs/ledger-tigerbeetle.md) says what you
+   need for it and what can go wrong between two databases, and
+   `pnpm ledger:bench` compares the two on your machine. Nothing here moves
+   a live ledger later.
 2. **Rename the product.** `siteConfig` in
    [`src/lib/site.ts`](src/lib/site.ts) holds the name, the brand, the
    addresses and the author the landing page names in demo mode. Three
@@ -348,8 +351,8 @@ GitHub adds to the pull request.
 - [Step-up](docs/step-up.md): from the click to the write.
 - [The ledger](docs/ledger.md): accounts, buckets, each flow's journals
   and what the database enforces.
-  [Choosing TigerBeetle](docs/ledger-tigerbeetle.md) covers the other
-  store.
+- [The ledger in TigerBeetle](docs/ledger-tigerbeetle.md): one money move
+  through two databases, and every point where it can be cut off.
 - [Reconciliation](docs/reconciliation.md): the ledger against the
   bank's statements, the breaks and the proof of a day.
 - [Providers](docs/providers/README.md): ports, mocks and real adapters,
@@ -398,7 +401,8 @@ GitHub adds to the pull request.
   [0017 a business is a customer](docs/adr/0017-a-business-is-a-customer.md),
   [0018 bank reconciliation](docs/adr/0018-bank-reconciliation.md),
   [0019 the Travel Rule before the payout](docs/adr/0019-the-travel-rule-before-the-payout.md),
-  [0020 a second person's approval](docs/adr/0020-a-second-persons-approval.md).
+  [0020 a second person's approval](docs/adr/0020-a-second-persons-approval.md),
+  [0021 a register next to TigerBeetle](docs/adr/0021-a-register-next-to-tigerbeetle.md).
 
 ## Not built yet
 
@@ -424,6 +428,10 @@ GitHub adds to the pull request.
   lost. The difference shows and a person can end it, and the customer's
   money is settled outside the app
   ([why](docs/reconciliation.md#a-return-nothing-can-book)).
+- TigerBeetle on a cluster of replicas, in the tests. They run on one. And
+  a tool that imports a live ledger from Postgres: the store is chosen
+  before the first journal
+  ([what is not kept](docs/ledger-tigerbeetle.md#what-is-not-kept)).
 - Tracing, metrics and alerts. There are logs with a request id.
 - Encryption of customer fields, such as bank account numbers.
 - Pruning of finished outbox rows.

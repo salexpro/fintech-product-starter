@@ -10,6 +10,11 @@ the rules the database enforces.
 - Tables: `src/server/db/schema/ledger.ts`
 - Triggers: `src/server/db/migrations/0002_ledger_guards.sql`
 
+The balances are in Postgres, the default, or in TigerBeetle
+([choosing the store](#choosing-the-ledger-store)). The model and the
+journals are the same. What this page says about balance rows and locks is
+about Postgres.
+
 ## The model
 
 A **journal** records one business event, such as "deposit settled". It
@@ -250,6 +255,11 @@ The balance checks in the database are plain `CHECK` constraints, so they
 hold for a script, a migration or a query typed by hand as much as for
 the application.
 
+With the ledger in TigerBeetle there are no balance rows, and the two
+floors are flags on its accounts, which it checks for every transfer. The
+rows about journals and entries hold there too, for the register that
+Postgres keeps.
+
 ### What the database does not check
 
 - `TRUNCATE` and schema changes. Row triggers do not fire for them. The
@@ -274,7 +284,7 @@ the order the entries were listed in does not change it.
 `post(tx, about, ...journals)` takes the journals of one commit point and
 the record they are about: a transfer, an order or a conversion. Only
 TigerBeetle needs the record
-([docs/ledger-tigerbeetle.md](ledger-tigerbeetle.md)). In Postgres
+([its turns](ledger-tigerbeetle.md#turns)). In Postgres
 (`src/server/ledger/postgres`) this is what a post does:
 
 1. Inserts each journal row with `ON CONFLICT DO NOTHING`.
@@ -338,8 +348,11 @@ demo world is the exception: all its steps are one transaction.
   commit and the run after it post under the same reference. The amount
   can differ in one case: the lock of a market buy, which takes a fresh
   price each time. In Postgres the lost run leaves nothing to collide
-  with. It matters for a ledger
-  outside this transaction.
+  with. In TigerBeetle it can have left its lock, and then the key of the
+  request is spent.
+- **A decision that moves nothing is posted too,** with no journals. In
+  Postgres that does nothing. In TigerBeetle it keeps a lost run that
+  decided something else from landing later.
 - **Every reference is a UUID**: the id of the record, or a made-up one
   where there is no record, as for `pnpm persona:fund`.
 
@@ -351,13 +364,16 @@ lists, all empty when it is healthy:
 - `assetImbalances`: assets whose entries, over the whole ledger, do not
   sum to zero
 - `unbalancedJournals`: journals whose entries do not balance
-- `balanceMismatches`: balance rows that differ from the sum of their
-  entries
+- `balanceMismatches`: balances that differ from the sum of their entries.
+  With the ledger in TigerBeetle these are its own, and one shows here also
+  while a lost request waits for its lock to be given back
+  ([more](ledger-tigerbeetle.md#balances-and-health))
 
 It reads every entry, so run it from a scheduled job or an ops page.
 
 Whether the ledger agrees with the bank is another question, which
-[reconciliation](reconciliation.md) answers from the bank's statements.
+[reconciliation](reconciliation.md) answers from the bank's statements. It
+reads the entries in Postgres, with either store.
 
 `createBook()` in `src/domain/ledger/book.ts` is the same model in
 memory. The contract of a ledger store (`test/contracts/ledger-store.ts`)
@@ -366,13 +382,15 @@ the two to agree on every outcome and every balance.
 
 ## Choosing the ledger store
 
-Which database holds the ledger is chosen once, when the app starts,
-and the choice holds for every flow. This document describes Postgres,
-the default, where a money move commits together with its record, its
-state change, and any audit row and outbox event. A product whose core
-is a high volume of transfers on a few hot accounts may be better served
-by TigerBeetle, a database built for ledgers, chosen from the start.
-[ADR 0013](adr/0013-ledger-store.md) says how to choose, and
-[docs/ledger-tigerbeetle.md](ledger-tigerbeetle.md) describes the
-TigerBeetle choice: how the model maps, how the two databases stay
-consistent, and what you need before you start on it.
+Which database holds the balances is chosen once, when the app first
+starts, and the choice holds for every flow. In Postgres, the default, a
+money move commits together with its record, its state change, and any
+audit row and outbox event. In TigerBeetle it does not: the balances are
+there, the journals are in a register here, and the two can disagree for a
+while. What you get for it is that posts on a busy account do not wait for
+its row.
+
+[ADR 0013](adr/0013-ledger-store.md) says how to choose.
+[The ledger in TigerBeetle](ledger-tigerbeetle.md) says what you need
+before you start on it, how the two databases stay together, and what
+happens at each point where they can come apart.

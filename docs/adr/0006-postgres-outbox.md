@@ -106,6 +106,11 @@ under a fresh event, after a requeue or when a parked record resumes,
 and it must reach the same outside record. Mock providers in this repo
 behave the same way.
 
+The ledger is outside too when it is in TigerBeetle. Its journals carry ids
+made from the record and the step, so a second run finds them there. One
+that decides something else than the run before it is refused
+([ADR 0021](0021-a-register-next-to-tigerbeetle.md)).
+
 ## Alternatives
 
 - **A message broker** (a queue service, Kafka, Redis streams). Better

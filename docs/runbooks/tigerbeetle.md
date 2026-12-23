@@ -33,8 +33,10 @@ A difference is never deleted. It gets an `ended_at` once it is over.
 
 `/api/health` answers 503 with `"ledger":"unreachable"`. So do balances,
 withdrawals, orders and conversions, without that field, and `/ops/ledger`
-cannot check the ledger. The log has `LedgerUnreachableError` for a read
-and `LedgerOutcomeUnknownError` for a write.
+cannot check the ledger. The log has `api.unavailable` for each such
+request, and background work has the lines of its events and
+`work.sweeper.failed`. They name `LedgerUnreachableError` for a read and
+`LedgerOutcomeUnknownError` for a write.
 
 1. Look at the replicas, and at the network between them and the app.
    `TIGERBEETLE_ADDRESSES` has all of them, in the order of the cluster.
@@ -60,6 +62,8 @@ TigerBeetle moved money and the step that moved it was not saved. The page
 lists its journals as "Only in TigerBeetle". Until the step runs again,
 every other decision about the record is refused with `LedgerAheadError`.
 That is on purpose: a withdrawal must not be both settled and given back.
+One decision is not refused: to give back a withdrawal whose settlement was
+lost undoes the settlement too.
 
 - **A step of background work** runs again by itself. If its event is
   dead, requeue it. A transfer or a conversion then ends as TigerBeetle has
@@ -145,8 +149,9 @@ A cluster keeps 64 sessions by default. One more client ends the session
 that was quiet the longest
 ([sessions](https://docs.tigerbeetle.com/reference/sessions/)). The app
 opens a new one and sends the call again, so there is nothing to do for
-one. When the log shows `ERR_CLIENT_EVICTED` again and again, too many
-processes are connected. Run fewer of them, and never one for each request.
+one. TigerBeetle's client writes `session evicted` to the output of the
+process each time. When that comes again and again, too many processes are
+connected. Run fewer of them, and never one for each request.
 
 ## Upgrades
 
