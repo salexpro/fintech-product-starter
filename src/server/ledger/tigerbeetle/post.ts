@@ -1,6 +1,5 @@
 import 'server-only'
 
-import { inArray } from 'drizzle-orm'
 import type { Account, ErrorCodes, Transfer } from 'tigerbeetle-node'
 import {
   CreateAccountStatus,
@@ -14,7 +13,6 @@ import type { Entry, Journal } from '~domain/ledger/journal'
 import { pairsOf, type PairSide } from '~domain/ledger/pairs'
 import type { AssetCode } from '~domain/money/assets'
 import type { Tx } from '~server/db/client'
-import { ledgerJournals } from '~server/db/schema'
 
 import type { LedgerAccount } from '../accounts'
 import { tigerBeetleNamespace } from '../choice'
@@ -24,33 +22,32 @@ import {
   LedgerAheadError,
   PostTooLargeError,
 } from '../errors'
-import type { LedgerPort, PostResult } from '../port'
+import type { LedgerPort, PostResult, RecordRef } from '../port'
 import {
   accountsOf,
   insertEntries,
   insertJournal,
   rebuilt,
+  registered,
   type Line,
 } from '../register'
 import { tigerBeetle } from './client'
 import { accountIdOf, namespaceTag, transferIdOf, uuidToInt } from './ids'
-import { accountRecord, balanceIn, findAll } from './records'
+import { accountRecord, balanceIn, filterOf } from './records'
+import { guardIdOf, guardOf, nextTurn, takeTurn, TURN_ACCOUNTS } from './turns'
 
 /**
  * Posting to TigerBeetle, which has the last word on whether a journal
  * happened. Postgres keeps the register of them, in the caller's
  * transaction. The order is always the same:
  *
- *   1. read what TigerBeetle holds under the references of the call
- *   2. write the register
- *   3. send what is new as one chain, which lands whole or not at all
+ *   1. write the register
+ *   2. take the next turn of the record (turns.ts)
+ *   3. send the guard of that turn and what is new as one chain, which
+ *      lands whole or not at all
  *
  * and then the caller commits. A run that is lost in between is asked for
- * again. Its ids are worked out from the journals, so it finds what it left
- * and moves nothing twice.
- *
- * The register comes right before the chain. A run whose transaction has
- * ended, because its process stood still, fails there and sends nothing.
+ * again. It finds its turn taken, by itself, and moves nothing twice.
  */
 
 /**
@@ -76,8 +73,11 @@ interface Plan {
 
 const keyOf = (reference: bigint, code: number) => `${reference}|${code}`
 
-async function plansFor(tx: Tx, journals: readonly Journal[]): Promise<Plan[]> {
-  const namespace = await tigerBeetleNamespace(tx)
+async function plansFor(
+  tx: Tx,
+  namespace: string,
+  journals: readonly Journal[]
+): Promise<Plan[]> {
   const accounts = await accountsOf(
     tx,
     journals.flatMap(({ entries }) => entries)
@@ -119,30 +119,15 @@ async function plansFor(tx: Tx, journals: readonly Journal[]): Promise<Plan[]> {
   })
 }
 
-/** What TigerBeetle holds under the references of these journals, by key. */
-async function heldFor(plans: readonly Plan[]) {
-  // Each reference once, with the namespace: another database on the cluster
-  // can have the same one
-  const references = new Map(
-    plans.map(({ legs: [leg] }) => [leg.user_data_128, leg.user_data_64])
-  )
-  const found = await Promise.all(
-    [...references].map(([reference, tag]) =>
-      findAll(tigerBeetle.queryTransfers, {
-        user_data_128: reference,
-        user_data_64: tag,
-      })
-    )
-  )
-  return Map.groupBy(found.flat(), (leg) => keyOf(leg.user_data_128, leg.code))
-}
-type Held = Awaited<ReturnType<typeof heldFor>>
-
 /**
- * Whether TigerBeetle holds a journal, leg by leg. The `linked` flag of a
- * leg says where in a chain it was sent, so it is left out.
+ * Whether a journal is among those TigerBeetle holds, leg by leg. The
+ * `linked` flag of a leg says where in a chain it was sent, so it is left
+ * out.
  */
-function isHeld({ journal, key, legs }: Plan, held: Held): boolean {
+function isHeld(
+  { journal, key, legs }: Plan,
+  held: ReadonlyMap<string, Transfer[]>
+): boolean {
   const there = held.get(key)
   if (!there) return false
   const same =
@@ -161,38 +146,26 @@ function isHeld({ journal, key, legs }: Plan, held: Held): boolean {
 }
 
 /**
- * The journals TigerBeetle does not hold. It throws when TigerBeetle holds
- * one under the same reference that neither the register nor this call
- * knows: somebody decided something else, and that has to be settled first.
+ * Which of these journals were posted under a turn. Null when the turn is
+ * free, or when something else was posted under it as well.
  */
-async function notHeld(tx: Tx, plans: readonly Plan[]): Promise<Plan[]> {
-  const held = await heldFor(plans)
-  const known = new Set(plans.map(({ key }) => key))
-  if ([...held.keys()].some((key) => !known.has(key))) {
-    const registered = await tx
-      .select({
-        kind: ledgerJournals.kind,
-        reference: ledgerJournals.reference,
-      })
-      .from(ledgerJournals)
-      .where(
-        inArray(
-          ledgerJournals.reference,
-          plans.map(({ journal }) => journal.reference)
-        )
-      )
-    for (const { kind, reference } of registered) {
-      known.add(keyOf(uuidToInt(reference), journalCode(kind)))
-    }
-    for (const [key, [leg]] of held) {
-      if (known.has(key)) continue
-      throw new LedgerAheadError(
-        plans.find(({ legs }) => legs[0].user_data_128 === leg.user_data_128)!
-          .journal.reference
-      )
-    }
-  }
-  return plans.filter((plan) => !isHeld(plan, held))
+async function postedUnder(
+  guardId: bigint,
+  plans: readonly Plan[]
+): Promise<Plan[] | null> {
+  const [taken] = await tigerBeetle.lookupTransfers([guardId])
+  if (!taken) return null
+  // Its legs are the next that TigerBeetle wrote: a chain is written at once
+  const legs = await tigerBeetle.queryTransfers(
+    filterOf({
+      user_data_64: taken.user_data_64,
+      timestamp_min: taken.timestamp + 1n,
+      limit: taken.user_data_32,
+    })
+  )
+  const held = Map.groupBy(legs, (leg) => keyOf(leg.user_data_128, leg.code))
+  const found = plans.filter((plan) => isHeld(plan, held))
+  return found.length === held.size ? found : null
 }
 
 /** Writes the journals that are not in the register yet, with their entries. */
@@ -228,9 +201,11 @@ async function inOneRequest<T>(answer: Promise<T>): Promise<T> {
 
 /** TigerBeetle refuses a transfer to an account that is not there. */
 async function openAccounts(plans: readonly Plan[]) {
-  if (plans.length === 0) return
   const records = new Map(
-    plans.flatMap(({ lines }) => lines.map(({ record }) => [record.id, record]))
+    [
+      ...TURN_ACCOUNTS,
+      ...plans.flatMap(({ lines }) => lines.map(({ record }) => record)),
+    ].map((record) => [record.id, record])
   )
   const answers = await inOneRequest(
     tigerBeetle.createAccounts([...records.values()])
@@ -278,28 +253,41 @@ async function shortOf(
 }
 
 /**
- * Sends the journals as one chain, until TigerBeetle has all of them or
- * says why not. Every answer but `created` for the whole chain means that
- * none of it was written now.
+ * Sends the journals as one chain behind the guard of the next turn, until
+ * TigerBeetle has all of them or says why not. Every answer but `created`
+ * for the whole chain means that none of it was written now.
+ *
+ * It ends only with a chain of its own, if need be a guard with nothing
+ * behind it. That takes the turn which a run that was lost may have asked for
+ * last, so nothing of it can land any more.
  */
-async function send(tx: Tx, plans: readonly Plan[]): Promise<void> {
-  let chain = plans
-  while (chain.length > 0) {
-    const sent = chain.flatMap((plan) =>
+async function send(
+  tx: Tx,
+  namespace: string,
+  about: RecordRef,
+  plans: readonly Plan[]
+): Promise<void> {
+  let left = plans
+  let turn = await takeTurn(tx, about)
+  for (;;) {
+    const legs = left.flatMap((plan) =>
       plan.legs.map((leg, index) => ({ plan, leg, id: plan.idOf(index) }))
     )
+    const guard = guardOf(namespace, about, turn, legs.length)
+    const chain = [guard, ...legs.map(({ leg, id }) => ({ ...leg, id }))]
     const answers = await inOneRequest(
       tigerBeetle.createTransfers(
-        sent.map(({ leg, id }, index) => ({
-          ...leg,
-          id,
+        chain.map((transfer, index) => ({
+          ...transfer,
           flags:
-            index < sent.length - 1 ? TransferFlags.linked : TransferFlags.none,
+            index < chain.length - 1
+              ? TransferFlags.linked
+              : TransferFlags.none,
         }))
       )
     )
     if (
-      answers.length === sent.length &&
+      answers.length === chain.length &&
       answers.every(({ status }) => status === created)
     ) {
       return
@@ -311,36 +299,46 @@ async function send(tx: Tx, plans: readonly Plan[]): Promise<void> {
     )
     if (at === -1) throw new Error('TigerBeetle did not say what broke a chain')
     const { status } = answers[at]
-    const { plan, leg } = sent[at]
+    const exists = CreateTransferStatus[status].startsWith('exists')
 
-    if (status === exceeds_credits || status === exceeds_debits) {
-      throw await shortOf(
-        chain,
-        plan,
-        status === exceeds_credits
-          ? leg.debit_account_id
-          : leg.credit_account_id
-      )
+    if (at === 0 && exists) {
+      // A lost run had this turn, or the answer to this very chain was lost.
+      // What it posted is written in the register by now. The rest, which
+      // that run may not have known of, goes under the turn after it
+      const found = await postedUnder(guard.id, left)
+      if (!found) throw new LedgerAheadError(about)
+      left = left.filter((plan) => !found.includes(plan))
+      turn = await takeTurn(tx, about)
+      continue
     }
-    if (status === id_already_failed) {
-      // This try was refused before, so it can never happen any more. Only
-      // that makes it safe to begin the next: no two of them can both exist
-      plan.attempt += 1
-      if (plan.attempt < MAX_ATTEMPTS) continue
-      throw new Error(
-        `A ${plan.journal.kind} journal for ${plan.journal.reference} was refused ${MAX_ATTEMPTS} times`
-      )
-    }
-    if (CreateTransferStatus[status].startsWith('exists')) {
-      // The answer to an earlier send was lost, or a lost run's chain came
-      // in since step 1. Reading again tells whether it is this journal
-      chain = await notHeld(tx, chain)
-      if (!chain.includes(plan)) continue
-      // It is under another reference, which only a reversal can be
-      throw new JournalConflictError(
-        'ALREADY_REVERSED',
-        `TigerBeetle holds another journal that undoes what ${plan.journal.kind} for ${plan.journal.reference} does`
-      )
+    if (at > 0) {
+      const { plan, leg } = legs[at - 1]
+      const { kind, reference } = plan.journal
+      if (status === exceeds_credits || status === exceeds_debits) {
+        throw await shortOf(
+          left,
+          plan,
+          status === exceeds_credits
+            ? leg.debit_account_id
+            : leg.credit_account_id
+        )
+      }
+      if (status === id_already_failed) {
+        // This try was refused before, so it can never happen any more. Only
+        // that makes it safe to begin the next: no two of them can both exist
+        plan.attempt += 1
+        if (plan.attempt < MAX_ATTEMPTS) continue
+        throw new Error(
+          `A ${kind} journal for ${reference} was refused ${MAX_ATTEMPTS} times`
+        )
+      }
+      if (exists) {
+        // The turn was free, so nothing about this record has posted it
+        throw new JournalConflictError(
+          'OTHER_RECORD',
+          `What ${kind} for ${reference} does was posted about another record`
+        )
+      }
     }
     throw new Error(
       `TigerBeetle refused a transfer: ${CreateTransferStatus[status]}`
@@ -348,38 +346,37 @@ async function send(tx: Tx, plans: readonly Plan[]): Promise<void> {
   }
 }
 
-export const post: LedgerPort['post'] = async (tx, ...inputs) => {
+export const post: LedgerPort['post'] = async (tx, about, ...inputs) => {
   const journals = rebuilt(inputs)
-  if (journals.length === 0) return []
   return tx.transaction(async (savepoint) => {
-    const plans = await plansFor(savepoint, journals)
-    const missing = new Set(await notHeld(savepoint, plans))
-    await openAccounts([...missing])
+    const namespace = await tigerBeetleNamespace(savepoint)
+    const plans = await plansFor(savepoint, namespace, journals)
     const { results, added } = await register(savepoint, plans)
+    await openAccounts(added)
     // The last thing done, so that nothing here can fail once it is in. What
     // the register had is never sent: it was in TigerBeetle when it was
     // written there, and health() tells when that is no longer so
-    await send(
-      savepoint,
-      added.filter((plan) => missing.has(plan))
-    )
+    await send(savepoint, namespace, about, added)
     return results
   })
 }
 
 /**
- * TigerBeetle can hold more under the same reference, and that is no error
- * here: a lost run may have undone these already. The post that follows
- * names those journals, and finds them.
+ * Lost runs may have posted more about the record, and that is no error
+ * here: one may have undone these already. The post that follows names those
+ * journals, and finds them.
  */
-export const posted: LedgerPort['posted'] = async (tx, ...inputs) => {
+export const posted: LedgerPort['posted'] = async (tx, about, ...inputs) => {
   const journals = rebuilt(inputs)
-  if (journals.length === 0) return []
   return tx.transaction(async (savepoint) => {
-    const plans = await plansFor(savepoint, journals)
-    const held = await heldFor(plans)
-    const found = plans.filter((plan) => isHeld(plan, held))
-    await register(savepoint, found)
-    return found.map(({ journal }) => journal)
+    const namespace = await tigerBeetleNamespace(savepoint)
+    const plans = await plansFor(savepoint, namespace, journals)
+    for (;;) {
+      const turn = await nextTurn(savepoint, about)
+      const found = await postedUnder(guardIdOf(namespace, about, turn), plans)
+      if (!found) return registered(savepoint, journals)
+      await takeTurn(savepoint, about)
+      await register(savepoint, found)
+    }
   })
 }

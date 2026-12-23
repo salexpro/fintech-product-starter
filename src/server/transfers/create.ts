@@ -29,7 +29,7 @@ import { recordTransition } from '~server/transitions/record'
 import { openRecord } from '~server/travel-rule/store'
 
 import { usableDestination, type Destination } from './destinations'
-import { lockJournal, type MoveActor, type Transfer } from './moves'
+import { aboutOf, lockJournal, type MoveActor, type Transfer } from './moves'
 
 /**
  * Creating a transfer: the row in its first state, the journal that
@@ -207,7 +207,7 @@ async function createTransfer(
       // payout run. It is the last write here, so nothing can fail
       // after it and leave money set aside for no transfer
       try {
-        await postNew(savepoint, lockJournal(transfer))
+        await postNew(savepoint, aboutOf(transfer), lockJournal(transfer))
       } catch (error) {
         if (!(error instanceof InsufficientFundsError)) throw error
         throw new ApiProblem({

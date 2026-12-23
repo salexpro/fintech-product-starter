@@ -32,9 +32,9 @@ import { ledgerAccounts, ledgerBalances } from '~server/db/schema'
 import { uuidV5 } from '~server/outbox/event-id'
 import { createTestCustomer } from '~test/setup/test-customer'
 import { createTestDb, type TestDb } from '~test/setup/test-db'
+import { postJournals as post } from '~test/setup/test-ledger'
 
 import { customerBalances } from './balances'
-import { post } from './post'
 
 // Every sequence of templates a flow posts, walked through post() on a
 // real database. After every commit the customer must see at least

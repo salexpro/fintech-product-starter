@@ -1,6 +1,6 @@
 import 'server-only'
 
-import { and, eq, sql } from 'drizzle-orm'
+import { and, eq, inArray, sql } from 'drizzle-orm'
 
 import { buildJournal, type Entry, type Journal } from '~domain/ledger/journal'
 import type { Executor, Tx } from '~server/db/client'
@@ -119,6 +119,34 @@ export async function insertJournal(
   const existing = await findByHash(tx, journal.uniqHash)
   if (existing) return { journal: existing, replayed: true }
   return explainConflict(tx, journal, reversesJournalId)
+}
+
+/** Those of these journals that are in the register, in the order given. */
+export async function registered(
+  tx: Tx,
+  journals: readonly Journal[]
+): Promise<Journal[]> {
+  if (journals.length === 0) return []
+  const rows = await tx
+    .select({ kind: ledgerJournals.kind, reference: ledgerJournals.reference })
+    .from(ledgerJournals)
+    .where(
+      and(
+        inArray(
+          ledgerJournals.reference,
+          journals.map((journal) => journal.reference)
+        ),
+        inArray(
+          ledgerJournals.kind,
+          journals.map((journal) => journal.kind)
+        )
+      )
+    )
+  return journals.filter((journal) =>
+    rows.some(
+      (row) => row.kind === journal.kind && row.reference === journal.reference
+    )
+  )
 }
 
 /** The accounts the entries name, by code. */

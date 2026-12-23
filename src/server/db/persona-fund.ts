@@ -203,7 +203,9 @@ export async function fundPersona(
   }
 
   // Together or not at all: half a conversion would leave dollars locked
-  await withTx(db, (tx) => post(tx, ...journals))
+  await withTx(db, (tx) =>
+    post(tx, { type: 'transfer', id: reference }, ...journals)
+  )
 
   return {
     persona,

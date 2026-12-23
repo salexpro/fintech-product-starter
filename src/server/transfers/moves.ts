@@ -39,6 +39,7 @@ import type { Tx } from '~server/db/client'
 import { transfers } from '~server/db/schema'
 import { getRouteRuntime } from '~server/http/runtime'
 import { InsufficientFundsError } from '~server/ledger/errors'
+import type { RecordRef } from '~server/ledger/port'
 import { post, posted } from '~server/ledger/post'
 import { append } from '~server/outbox/append'
 import { recordTransition } from '~server/transitions/record'
@@ -134,6 +135,11 @@ export async function moveTransfer(
   input: MoveInput
 ): Promise<Transfer> {
   machineFor(transfer.kind).assertTransition(transfer.state, input.to)
+  if (input.to === 'submitting') {
+    // From here on it is paid out. That moves nothing yet, and it rules out
+    // giving the money back, as a run that was lost may have done
+    await post(tx, aboutOf(transfer))
+  }
   const { changes = {} } = input
   const parkedFrom =
     input.to === 'parked'
@@ -196,6 +202,12 @@ export async function moveTransfer(
   }
   return moved
 }
+
+/** What the posts of a transfer are about. */
+export const aboutOf = ({ id }: Transfer): RecordRef => ({
+  type: 'transfer',
+  id,
+})
 
 const depositOf = (transfer: Transfer) => ({
   transferId: transfer.id,
@@ -266,7 +278,11 @@ function stepsOf(transfer: Transfer): Step[] {
  */
 async function revertJournals(tx: Tx, transfer: Transfer): Promise<Journal[]> {
   const steps = stepsOf(transfer)
-  const found = await posted(tx, ...steps.map((step) => step.journal))
+  const found = await posted(
+    tx,
+    aboutOf(transfer),
+    ...steps.map((step) => step.journal)
+  )
   const kinds = new Set(found.map((journal) => journal.kind))
   return steps
     .filter((step) => kinds.has(step.journal.kind))
@@ -280,7 +296,7 @@ async function revertJournals(tx: Tx, transfer: Transfer): Promise<Journal[]> {
  * first back with it.
  */
 async function revertPosted(tx: Tx, transfer: Transfer): Promise<void> {
-  await post(tx, ...(await revertJournals(tx, transfer)))
+  await post(tx, aboutOf(transfer), ...(await revertJournals(tx, transfer)))
 }
 
 /**
@@ -296,7 +312,7 @@ export async function settleTransfer(
   move: PersonMove = {}
 ): Promise<Transfer> {
   machineFor(transfer.kind).assertTransition(transfer.state, 'settled')
-  await post(tx, settledJournal(transfer))
+  await post(tx, aboutOf(transfer), settledJournal(transfer))
   return moveTransfer(tx, transfer, {
     ...move,
     to: 'settled',
@@ -653,6 +669,8 @@ async function resumeTransfer(
     // Asked about at the next run, and then as for a new transfer
     nextAttemptAt = input.now
   } else if (parkedFrom === 'settled') {
+    // It stands, which rules out that a run that was lost took it back
+    await post(tx, aboutOf(transfer))
     // Watched for a return again, for what is left of its window
     nextAttemptAt = nextReturnCheckAt({
       settledAt: transfer.completedAt ?? input.now,

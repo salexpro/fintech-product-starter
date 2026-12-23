@@ -5,6 +5,7 @@ import {
   check,
   foreignKey,
   index,
+  integer,
   pgTable,
   primaryKey,
   text,
@@ -222,6 +223,16 @@ export const ledgerStore = pgTable(
     check('ledger_store_store_check', oneOf(table.store, LEDGER_STORES)),
   ]
 )
+
+/**
+ * How many turns of a record have committed, with TigerBeetle. The next post
+ * about it asks for the one after (src/server/ledger/tigerbeetle/turns.ts).
+ */
+export const ledgerTurns = pgTable('ledger_turns', {
+  /** transfer:<id>, order:<id> or conversion:<id>. */
+  record: text('record').primaryKey(),
+  turn: integer('turn').notNull(),
+})
 
 /**
  * How far TigerBeetle and the register were compared: one row. A run holds

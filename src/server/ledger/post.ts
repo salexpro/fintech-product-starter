@@ -4,6 +4,7 @@ import type { Journal } from '~domain/ledger/journal'
 import type { Tx } from '~server/db/client'
 
 import { JournalConflictError, JournalNotNewError } from './errors'
+import type { RecordRef } from './port'
 import { ledger } from './store'
 
 export const { post, posted } = ledger
@@ -20,10 +21,14 @@ export const { post, posted } = ledger
  *
  * @throws JournalNotNewError, and what post() throws
  */
-export async function postNew(tx: Tx, lock: Journal): Promise<void> {
+export async function postNew(
+  tx: Tx,
+  about: RecordRef,
+  lock: Journal
+): Promise<void> {
   let replayed: boolean
   try {
-    ;[{ replayed }] = await post(tx, lock)
+    ;[{ replayed }] = await post(tx, about, lock)
   } catch (error) {
     if (!(error instanceof JournalConflictError)) throw error
     throw new JournalNotNewError(lock, { cause: error })

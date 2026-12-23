@@ -4,6 +4,8 @@ import type { AssetCode } from '~domain/money/assets'
 import type { Bucket } from '~domain/ledger/buckets'
 import type { Journal } from '~domain/ledger/journal'
 
+import type { RecordRef } from './port'
+
 /** A journal names an account code that has no row in ledger_accounts. */
 export class UnknownAccountError extends Error {
   override name = 'UnknownAccountError'
@@ -33,14 +35,16 @@ export class InsufficientFundsError extends Error {
 
 /**
  * The journal collides with one already posted without being the same
- * journal: the same kind and reference with other entries, or a second
- * reversal of one journal. This is a bug in the caller, never a retry.
+ * journal: the same kind and reference with other entries, a second
+ * reversal of one journal, or one that was posted about another record.
+ * This is a bug in the caller, never a retry.
  */
 export class JournalConflictError extends Error {
   override name = 'JournalConflictError'
 
   constructor(
-    readonly reason: 'DIFFERENT_ENTRIES' | 'ALREADY_REVERSED' | 'NOT_POSTED',
+    readonly reason:
+      'DIFFERENT_ENTRIES' | 'ALREADY_REVERSED' | 'NOT_POSTED' | 'OTHER_RECORD',
     message: string
   ) {
     super(message)
@@ -61,16 +65,18 @@ export class JournalNotNewError extends Error {
 }
 
 /**
- * TigerBeetle holds a journal for this reference that has no record in
- * Postgres, and the call does not name it. A transaction was lost after it
+ * TigerBeetle holds a post about this record that Postgres does not know,
+ * and the call does not name what it moved. A transaction was lost after it
  * had posted, and this one decided something else. Nothing was posted: the
  * two must not mix. It passes once the first is asked for again.
  */
 export class LedgerAheadError extends Error {
   override name = 'LedgerAheadError'
 
-  constructor(readonly reference: string) {
-    super(`TigerBeetle holds a journal for ${reference} that has no record`)
+  constructor(readonly about: RecordRef) {
+    super(
+      `TigerBeetle holds a post about ${about.type} ${about.id} that has no record`
+    )
   }
 }
 

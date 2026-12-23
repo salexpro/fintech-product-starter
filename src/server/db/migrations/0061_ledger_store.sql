@@ -25,6 +25,11 @@ CREATE TABLE "ledger_sweep" (
 	CONSTRAINT "ledger_sweep_singleton_check" CHECK ("ledger_sweep"."singleton")
 );
 --> statement-breakpoint
+CREATE TABLE "ledger_turns" (
+	"record" text PRIMARY KEY NOT NULL,
+	"turn" integer NOT NULL
+);
+--> statement-breakpoint
 CREATE UNIQUE INDEX "ledger_differences_open_key" ON "ledger_differences" USING btree ("kind","reference","type") WHERE "ledger_differences"."ended_at" is null;
 --> statement-breakpoint
 -- Written by hand: Drizzle does not model functions or triggers.

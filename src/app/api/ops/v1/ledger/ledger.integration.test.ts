@@ -12,7 +12,6 @@ import { ledgerAccounts, ledgerBalances } from '~server/db/schema'
 import { contracts } from '~server/http/contracts'
 import type { RouteContext } from '~server/http/define-route'
 import { setRouteRuntime } from '~server/http/runtime'
-import { post } from '~server/ledger/post'
 import {
   createTestAuth,
   createTestUser,
@@ -22,6 +21,7 @@ import {
 } from '~test/setup/test-auth'
 import { createTestCustomer, fundTestCustomer } from '~test/setup/test-customer'
 import { createTestDb, type TestDb } from '~test/setup/test-db'
+import { postJournals as post } from '~test/setup/test-ledger'
 
 import { GET as getLedgerHealth } from './health/route'
 import { GET as getJournal } from './journals/[journalId]/route'

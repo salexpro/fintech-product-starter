@@ -237,6 +237,73 @@ describe.skipIf(!tigerBeetleInfo)('TigerBeetle', () => {
     ])
   })
 
+  // The guard of a chain (turns.ts) is a transfer of nothing. Those below
+  // are what makes it one
+  const guard = (fields: Partial<Transfer> = {}) =>
+    transfer(0n, { user_data_32: 1, flags: linked, ...fields })
+
+  it('takes a transfer of nothing, alone or first in a chain', async () => {
+    const before = await balance()
+    expect(await send(guard({ flags: 0 }))).toEqual(['created'])
+    expect(await send(guard(), spend(1n))).toEqual(['created', 'created'])
+    expect(await balance()).toBe(before - 1n)
+    await send(transfer(1n))
+  })
+
+  it('does not spend the id of a guard when another leg breaks the chain', async () => {
+    const first = guard()
+    for (let refusal = 0; refusal < 3; refusal++) {
+      expect(await send(first, spend(1_000_000n))).toEqual([
+        'linked_event_failed',
+        'exceeds_credits',
+      ])
+    }
+    expect(await client.lookupTransfers([first.id])).toEqual([])
+    expect(await send(first, transfer(1n))).toEqual(['created', 'created'])
+  })
+
+  it('stops a chain at a guard it holds, whatever its fields, and spends no id behind it', async () => {
+    const first = guard()
+    await send(first, transfer(1n))
+    const before = await balance()
+    const next = spend(1n)
+    for (const [fields, answer] of [
+      [{}, 'exists'],
+      [{ user_data_32: 2 }, 'exists_with_different_user_data_32'],
+      [{ user_data_128: newId() }, 'exists_with_different_user_data_128'],
+    ] as const) {
+      expect(await send({ ...first, ...fields }, next)).toEqual([
+        answer,
+        'linked_event_failed',
+      ])
+    }
+    expect(await send({ ...first, flags: 0 })).toEqual([
+      'exists_with_different_flags',
+    ])
+    expect(await balance()).toBe(before)
+    expect(await send(next)).toEqual(['created'])
+  })
+
+  it('writes the legs of a chain right behind its first, whatever else comes at once', async () => {
+    const chains = Array.from({ length: 50 }, (_, n) => [
+      guard({ user_data_32: 1 + (n % 3) }),
+      ...Array.from({ length: 1 + (n % 3) }, (_leg, index) =>
+        transfer(1n, { flags: index < n % 3 ? linked : 0 })
+      ),
+    ])
+    await Promise.all(chains.map((chain) => send(...chain)))
+    for (const [{ id }, ...legs] of chains) {
+      const [first] = await client.lookupTransfers([id])
+      const behind = await client.queryTransfers(
+        filter({
+          timestamp_min: first.timestamp + 1n,
+          limit: first.user_data_32,
+        })
+      )
+      expect(behind.map((leg) => leg.id)).toEqual(legs.map((leg) => leg.id))
+    }
+  })
+
   it('finds transfers by reference and kind, oldest first, and reads 0 as any', async () => {
     const reference = newId()
     const mine = { user_data_128: reference, code: 102 }

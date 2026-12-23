@@ -35,9 +35,14 @@ import {
   ledgerStore,
 } from '~server/db/schema'
 import { createTestDb, type TestDb } from '~test/setup/test-db'
-import { ledgerActions } from '~test/setup/test-ledger'
+import {
+  aboutOf,
+  ledgerActions,
+  postJournals as post,
+} from '~test/setup/test-ledger'
 import {
   createTigerBeetleDb,
+  onNextChain,
   tigerBeetleInfo,
   setTigerBeetleStore,
 } from '~test/setup/test-tigerbeetle'
@@ -57,7 +62,7 @@ import {
   PostTooLargeError,
 } from '../errors'
 import { health } from '../health'
-import { post, posted, postNew } from '../post'
+import { posted, postNew } from '../post'
 import { accountsOf, insertEntries, insertJournal } from '../register'
 import { closeLedger, tigerBeetle } from './client'
 import { namespaceTag, transferIdOf, uuidToInt } from './ids'
@@ -97,17 +102,6 @@ const postAndLose = async (...journals: Journal[]) => {
       throw lost
     })
   ).rejects.toBe(lost)
-}
-
-/** Runs `lose` when the next chain is on its way. */
-function onNextChain(lose: () => void | Promise<void>) {
-  const send = tigerBeetle.createTransfers
-  return vi
-    .spyOn(tigerBeetle, 'createTransfers')
-    .mockImplementationOnce(async (batch) => {
-      await lose()
-      return send(batch)
-    })
 }
 
 describe.skipIf(!tigerBeetleInfo)('posting to TigerBeetle', () => {
@@ -231,10 +225,14 @@ describe.skipIf(!tigerBeetleInfo)('posting to TigerBeetle', () => {
       const journals = journalsOf(customerId)
 
       // TigerBeetle takes it, and the client hears nothing. It sends the
-      // same ids once more, and is told that they are there
+      // same ids once more, and is told that they are there. A guard alone
+      // then takes the turn after it
       const sends = onNextChain(() => proxy.lose('answers'))
       const results = await withTx(t.db, (tx) => post(tx, ...journals))
-      expect(sends).toHaveBeenCalledTimes(1)
+      expect(sends.mock.calls.map(([batch]) => batch.length > 1)).toEqual([
+        true,
+        false,
+      ])
       expect(results.map(({ replayed }) => replayed)).toEqual(
         journals.map(() => false)
       )
@@ -288,8 +286,13 @@ describe.skipIf(!tigerBeetleInfo)('posting to TigerBeetle', () => {
     it.each([
       ['nothing', []],
       ['only that the chain broke', ['linked_event_failed']],
-      ['a refusal it does not expect', ['debit_account_not_found']],
-      ['more than was asked', ['created', 'created']],
+      ['less than was asked', ['created']],
+      [
+        'a refusal it does not expect',
+        ['linked_event_failed', 'debit_account_not_found'],
+      ],
+      ['a refused guard', ['id_already_failed', 'linked_event_failed']],
+      ['more than was asked', ['created', 'created', 'created']],
     ] as const)('is not taken for a success: %s', async (_, names) => {
       const { customerId } = await newCustomer(1_000n)
       const before = await count(ledgerJournals)
@@ -308,15 +311,19 @@ describe.skipIf(!tigerBeetleInfo)('posting to TigerBeetle', () => {
 
     it('stops asking after a hundred refused tries', async () => {
       const { customerId } = await newCustomer(1_000n)
-      const { id_already_failed: status } = CreateTransferStatus
-      const send = vi
-        .spyOn(tigerBeetle, 'createTransfers')
-        .mockResolvedValue([{ status, timestamp: 1n }])
+      const { linked_event_failed, id_already_failed } = CreateTransferStatus
+      const send = vi.spyOn(tigerBeetle, 'createTransfers').mockResolvedValue([
+        { status: linked_event_failed, timestamp: 1n },
+        { status: id_already_failed, timestamp: 1n },
+      ])
       await expect(postOne(lockOf(customerId, 400n))).rejects.toThrow(
         'was refused 100 times'
       )
-      const ids = send.mock.calls.map(([[{ id }]]) => id)
-      expect(new Set(ids).size).toBe(100)
+      // Under one guard, and each with an id of its own
+      const ids = [0, 1].map(
+        (leg) => new Set(send.mock.calls.map(([batch]) => batch[leg].id)).size
+      )
+      expect(ids).toEqual([1, 100])
     })
 
     it('an evicted client', async () => {
@@ -357,7 +364,7 @@ describe.skipIf(!tigerBeetleInfo)('posting to TigerBeetle', () => {
         },
       ])
 
-      await withTx(t.db, (tx) => postNew(tx, lock))
+      await withTx(t.db, (tx) => postNew(tx, aboutOf(lock), lock))
       expect((await snapshot(code))['USD|locked']).toBe(400n)
       expect(await legsFor(lock)).toHaveLength(1)
       expect(await health(t.db)).toMatchObject({ ok: true })
@@ -454,7 +461,9 @@ describe.skipIf(!tigerBeetleInfo)('posting to TigerBeetle', () => {
       /** As returnTransfer does. */
       const giveBack = () =>
         withTx(t.db, async (tx) => {
-          expect(await posted(tx, ...deposit)).toHaveLength(2)
+          expect(
+            await posted(tx, aboutOf(deposit[0]), ...deposit)
+          ).toHaveLength(2)
           await post(tx, ...undo)
         })
       await giveBack()
@@ -470,7 +479,9 @@ describe.skipIf(!tigerBeetleInfo)('posting to TigerBeetle', () => {
       await withTx(t.db, (tx) => post(tx, ...deposit))
       await postAndLose(...undo)
       await withTx(t.db, async (tx) => {
-        expect(await posted(tx, ...deposit)).toHaveLength(2)
+        expect(await posted(tx, aboutOf(deposit[0]), ...deposit)).toHaveLength(
+          2
+        )
         await post(tx, ...undo)
       })
       expect(await snapshot(code)).toEqual({})
@@ -506,9 +517,9 @@ describe.skipIf(!tigerBeetleInfo)('posting to TigerBeetle', () => {
       const before = await count(ledgerJournals)
 
       const moved = buyLocked({ ...order, amount: 401n })
-      await expect(withTx(t.db, (tx) => postNew(tx, moved))).rejects.toThrow(
-        JournalNotNewError
-      )
+      await expect(
+        withTx(t.db, (tx) => postNew(tx, aboutOf(moved), moved))
+      ).rejects.toThrow(JournalNotNewError)
       await expect(postOne(moved)).rejects.toMatchObject({
         name: 'JournalConflictError',
         reason: 'DIFFERENT_ENTRIES',
@@ -528,7 +539,7 @@ describe.skipIf(!tigerBeetleInfo)('posting to TigerBeetle', () => {
       const elsewhere = buildJournal({ ...undo, reference: randomUUID() })
       await expect(postOne(elsewhere)).rejects.toMatchObject({
         name: 'JournalConflictError',
-        reason: 'ALREADY_REVERSED',
+        reason: 'OTHER_RECORD',
       })
       expect(await snapshot(code)).toEqual({ 'USD|available': 1_000n })
       await postOne(undo)
@@ -632,9 +643,9 @@ describe.skipIf(!tigerBeetleInfo)('posting to TigerBeetle', () => {
     it('refuses more legs than one request takes, and keeps none of them', async () => {
       const { customerId, code } = await newCustomer(1_000n)
       const before = await count(ledgerJournals)
-      // One more than TigerBeetle takes at its default. In development it
-      // takes 253
-      const many = Array.from({ length: 8_190 }, () => lockOf(customerId, 1n))
+      // With the guard, one more than TigerBeetle takes at its default. In
+      // development it takes 253
+      const many = Array.from({ length: 8_189 }, () => lockOf(customerId, 1n))
       const last = lockOf(customerId, 5n)
       await withTx(t.db, async (tx) => {
         await expect(post(tx, ...many)).rejects.toThrow(PostTooLargeError)

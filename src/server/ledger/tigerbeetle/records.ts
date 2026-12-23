@@ -72,6 +72,21 @@ export const placeOf = (record: Pick<Account, 'ledger' | 'code'>) => ({
   bucket: nameOf<Bucket>(BUCKET_CODES, record.code),
 })
 
+/** A filter for these fields. TigerBeetle reads 0 as "any". */
+export const filterOf = (
+  fields: Partial<QueryFilter> & Pick<QueryFilter, 'limit'>
+): QueryFilter => ({
+  user_data_128: 0n,
+  user_data_64: 0n,
+  user_data_32: 0,
+  ledger: 0,
+  code: 0,
+  timestamp_min: 0n,
+  timestamp_max: 0n,
+  flags: 0,
+  ...fields,
+})
+
 /**
  * Everything a query finds, oldest first, page by page. The client puts
  * queries of a small page into one request.
@@ -83,18 +98,13 @@ export async function findAll<T extends { timestamp: bigint }>(
 ): Promise<T[]> {
   const found: T[] = []
   for (;;) {
-    const page = await ask({
-      user_data_128: 0n,
-      user_data_64: 0n,
-      user_data_32: 0,
-      ledger: 0,
-      code: 0,
-      timestamp_min: (found.at(-1)?.timestamp ?? -1n) + 1n,
-      timestamp_max: 0n,
-      limit: pageSize,
-      flags: 0,
-      ...filter,
-    })
+    const page = await ask(
+      filterOf({
+        timestamp_min: (found.at(-1)?.timestamp ?? -1n) + 1n,
+        limit: pageSize,
+        ...filter,
+      })
+    )
     found.push(...page)
     if (page.length < pageSize) return found
   }

@@ -8,6 +8,8 @@ import {
   JOURNAL_CODES,
   journalCode,
   REVERTED,
+  TURN_CODE,
+  TURN_LEDGER,
 } from './codes'
 import { LedgerError } from './journal'
 import * as templates from './templates'
@@ -37,12 +39,16 @@ describe('the codes of the ledger', () => {
       // So that no code is also that of a revert
       expect(Math.max(...codes)).toBeLessThan(REVERTED)
     }
+    expect(TURN_LEDGER).toBeGreaterThan(2 * REVERTED)
+    expect(TURN_CODE).toBeGreaterThan(2 * REVERTED)
   })
 
   // A second copy on purpose. These numbers are in ledgers nobody can edit,
   // so a new name is added to both, and no line is changed or taken out
   it('never change and never go to another name', () => {
     expect(REVERTED).toBe(1000)
+    expect(TURN_LEDGER).toBe(1_000_000)
+    expect(TURN_CODE).toBe(10_000)
     expect(ASSET_LEDGERS).toEqual({
       USD: 1,
       ACUSD: 2,

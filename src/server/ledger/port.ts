@@ -7,6 +7,15 @@ import type { AssetCode } from '~domain/money/assets'
 import type { Executor, Tx } from '~server/db/client'
 import type { ledgerJournals } from '~server/db/schema'
 
+/**
+ * The record a post is about: the one whose state it goes with. A fill is
+ * no record of its own here. It is about its order.
+ */
+export interface RecordRef {
+  type: 'transfer' | 'order' | 'conversion'
+  id: string
+}
+
 /** A journal as the ledger keeps it. */
 export type PostedJournal = typeof ledgerJournals.$inferSelect
 
@@ -57,8 +66,14 @@ export interface LedgerPort {
    * `tx` moves. A flow collects them and calls this once. They are
    * taken in the order given, each against the balances the ones before
    * it left, and all of them land or none does. The answer has one
-   * result for each, in the same order. None at all is fine, for a step
-   * that turns out to move nothing.
+   * result for each, in the same order.
+   *
+   * `about` is the record that is decided about. Hold its lock, or have
+   * inserted it in `tx`. With TigerBeetle a run can lose its transaction
+   * and still have its journals on the way there. The next run may decide
+   * something else, and then only one of the two lands: this one, or it
+   * throws LedgerAheadError. A decision that moves nothing is posted with
+   * no journals, so that it counts as well.
    *
    * When it throws, `tx` is as it was before the call and can still be
    * used, for example to record why a transfer failed.
@@ -66,15 +81,24 @@ export interface LedgerPort {
    * @throws UnknownAccountError, InsufficientFundsError, JournalConflictError,
    * and with TigerBeetle LedgerAheadError, PostTooLargeError
    */
-  post(tx: Tx, ...journals: readonly Journal[]): Promise<PostResult[]>
+  post(
+    tx: Tx,
+    about: RecordRef,
+    ...journals: readonly Journal[]
+  ): Promise<PostResult[]>
   /**
    * Which of these journals are in the ledger, in the order given. Ask it
-   * before undoing them. TigerBeetle may hold one whose transaction was
-   * lost: its record is written here, so that it can be undone too.
+   * before undoing them, and then post, even if there is nothing to undo.
+   * TigerBeetle may hold one whose transaction was lost: its record is
+   * written here, so that it can be undone too.
    *
-   * @throws JournalConflictError when one is there with other entries
+   * @throws JournalConflictError when such a one has other entries
    */
-  posted(tx: Tx, ...journals: readonly Journal[]): Promise<Journal[]>
+  posted(
+    tx: Tx,
+    about: RecordRef,
+    ...journals: readonly Journal[]
+  ): Promise<Journal[]>
   /**
    * Every balance of an account, by its code. Buckets the account never
    * used are left out, and a balance can be zero.

@@ -5,6 +5,8 @@ import {
   allowedId,
   namespaceTag,
   transferIdOf,
+  turnAccountIdOf,
+  turnIdOf,
   uuidToInt,
 } from './ids'
 
@@ -33,6 +35,8 @@ describe('ids for TigerBeetle', () => {
       secondLeg: transferIdOf(namespace, settled, 1, 0),
       secondAttempt: transferIdOf(namespace, settled, 0, 1),
       reversal: transferIdOf(namespace, undone, 0, 0),
+      turn: turnIdOf(namespace, `transfer:${reference}`, 1),
+      turnAccounts: [turnAccountIdOf('debit'), turnAccountIdOf('credit')],
       tag: namespaceTag(namespace),
     }).toEqual({
       account: 0xeec761a22a92cd2d90eeff11052d199cn,
@@ -40,6 +44,11 @@ describe('ids for TigerBeetle', () => {
       secondLeg: 0x74c8d8dafff1c10a7dd8cf58a7598cfbn,
       secondAttempt: 0xf8f49f8236bf0b616cbc6b85b3d9d767n,
       reversal: 0x53efa5d6d05b640ac59de5126c2c2a65n,
+      turn: 0xbbfdbe2c7aa7d8ce4cd4605232deeeffn,
+      turnAccounts: [
+        0xfdaf8f72789dc1daa3707fa3f05eec4bn,
+        0xd6a71adc2eb54d5effbd31214aa620ean,
+      ],
       tag: 0xfb07449591f40842n,
     })
   })
@@ -60,6 +69,10 @@ describe('ids for TigerBeetle', () => {
       transferIdOf(namespace, settled, 1, 0),
       transferIdOf(namespace, settled, 0, 1),
       transferIdOf(namespace, undone, 0, 0),
+      turnIdOf(namespace, `transfer:${reference}`, 1),
+      turnIdOf(other, `transfer:${reference}`, 1),
+      turnIdOf(namespace, `order:${reference}`, 1),
+      turnIdOf(namespace, `transfer:${reference}`, 2),
     ]
     expect(new Set(ids).size).toBe(ids.length)
     expect(namespaceTag(other)).not.toBe(namespaceTag(namespace))

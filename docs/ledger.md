@@ -271,8 +271,11 @@ A journal carries a `uniqHash`: the SHA-256 of its kind, its reference
 and its entries in a canonical order. The memo is not part of it, and
 the order the entries were listed in does not change it.
 
-`post(tx, ...journals)` takes the journals of one commit point. In
-Postgres (`src/server/ledger/postgres`) this is what it does:
+`post(tx, about, ...journals)` takes the journals of one commit point and
+the record they are about: a transfer, an order or a conversion. Only
+TigerBeetle needs the record
+([docs/ledger-tigerbeetle.md](ledger-tigerbeetle.md)). In Postgres
+(`src/server/ledger/postgres`) this is what a post does:
 
 1. Inserts each journal row with `ON CONFLICT DO NOTHING`.
 2. A journal whose hash is stored already is answered with that row and

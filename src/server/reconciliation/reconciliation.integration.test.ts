@@ -23,7 +23,6 @@ import {
   transfers,
 } from '~server/db/schema'
 import { setRouteRuntime } from '~server/http/runtime'
-import { post } from '~server/ledger'
 import { placeOrder } from '~server/orders/place'
 import { PROVIDER_ERROR_CODES, ProviderError } from '~server/providers/errors'
 import { railsProvider } from '~server/providers/rails'
@@ -36,6 +35,7 @@ import { lockTransfer, unparkTransfer } from '~server/transfers/moves'
 import { runBackgroundWork } from '~server/work/run'
 import { createTestCustomer, fundTestCustomer } from '~test/setup/test-customer'
 import { createTestDb, type TestDb } from '~test/setup/test-db'
+import { postJournals as post } from '~test/setup/test-ledger'
 import { pgError } from '~test/setup/pg-error'
 
 import { dayFacts, openSource, reconciliationSweeper } from './index'

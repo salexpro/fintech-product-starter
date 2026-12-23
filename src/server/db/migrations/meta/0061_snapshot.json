@@ -1,5 +1,5 @@
 {
-  "id": "a72b5e9e-6e19-4ae0-b6cc-1c594db454ff",
+  "id": "5a3fa35f-0807-4f08-9c83-7c05eca71144",
   "prevId": "63e2e17d-96e4-46df-91ed-c5bfbb37971f",
   "version": "7",
   "dialect": "postgresql",
@@ -4620,6 +4620,31 @@
           "value": "\"ledger_sweep\".\"singleton\""
         }
       },
+      "isRLSEnabled": false
+    },
+    "public.ledger_turns": {
+      "name": "ledger_turns",
+      "schema": "",
+      "columns": {
+        "record": {
+          "name": "record",
+          "type": "text",
+          "primaryKey": true,
+          "notNull": true
+        },
+        "turn": {
+          "name": "turn",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true
+        }
+      },
+      "indexes": {},
+      "foreignKeys": {},
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {},
+      "policies": {},
+      "checkConstraints": {},
       "isRLSEnabled": false
     },
     "public.mock_provider_records": {

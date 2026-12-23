@@ -177,6 +177,7 @@ export async function placeOrder(
     try {
       await postNew(
         savepoint,
+        { type: 'order', id: order.id },
         side === 'buy'
           ? buyLocked({ orderId, customerId, amount: lockedAmount })
           : sellLocked({ orderId, customerId, symbol, quantity })

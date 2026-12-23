@@ -51,7 +51,7 @@ import {
 } from '~server/ledger'
 import { uuidV5 } from '~server/outbox/event-id'
 import type { TestDb } from '~test/setup/test-db'
-import { ledgerActions } from '~test/setup/test-ledger'
+import { aboutOf, ledgerActions } from '~test/setup/test-ledger'
 
 /**
  * The contract every ledger store keeps (src/server/ledger/port.ts), as
@@ -134,8 +134,8 @@ export function describeLedgerStore(
         const second = await postOne(journal)
         // And again inside one transaction, twice
         const third = await withTx(t.db, async (tx) => {
-          await post(tx, journal)
-          return (await post(tx, journal))[0]
+          await post(tx, aboutOf(journal), journal)
+          return (await post(tx, aboutOf(journal), journal))[0]
         })
 
         expect(second.replayed).toBe(true)
@@ -246,10 +246,10 @@ export function describeLedgerStore(
         })
 
         await withTx(t.db, async (tx) => {
-          await expect(post(tx, tooMuch)).rejects.toThrow(
+          await expect(post(tx, aboutOf(tooMuch), tooMuch)).rejects.toThrow(
             InsufficientFundsError
           )
-          await post(tx, fits)
+          await post(tx, aboutOf(fits), fits)
         })
 
         expect(await snapshot(code)).toEqual({
@@ -269,7 +269,7 @@ export function describeLedgerStore(
         const journalsBefore = await count(ledgerJournals)
         await expect(
           withTx(t.db, async (tx) => {
-            await post(tx, lock)
+            await post(tx, aboutOf(lock), lock)
             throw new Error('the commit was lost')
           })
         ).rejects.toThrow('the commit was lost')
@@ -332,7 +332,9 @@ export function describeLedgerStore(
           lockOf(customerId, 9_000n),
         ]
 
-        const results = await withTx(t.db, (tx) => post(tx, ...journals))
+        const results = await withTx(t.db, (tx) =>
+          post(tx, aboutOf(journals[0]), ...journals)
+        )
 
         expect(results.map((result) => result.replayed)).toEqual([
           false,
@@ -356,7 +358,9 @@ export function describeLedgerStore(
         const journalsBefore = await count(ledgerJournals)
 
         await withTx(t.db, async (tx) => {
-          await expect(post(tx, first, second, tooMuch)).rejects.toMatchObject({
+          await expect(
+            post(tx, aboutOf(first), first, second, tooMuch)
+          ).rejects.toMatchObject({
             name: 'InsufficientFundsError',
             account: code,
             bucket: 'available',
@@ -364,7 +368,7 @@ export function describeLedgerStore(
             balance: 1_000n,
             needed: 1_001n,
           })
-          await post(tx, second)
+          await post(tx, aboutOf(second), second)
         })
 
         expect(await count(ledgerJournals)).toBe(journalsBefore + 1)
@@ -383,14 +387,10 @@ export function describeLedgerStore(
         } as const
         await postOne(withdrawalLocked({ ...input, amount: 1_000n }))
 
+        const fits = lockOf(customerId, 2_000n)
+        const other = withdrawalLocked({ ...input, amount: 1_001n })
         await expect(
-          withTx(t.db, (tx) =>
-            post(
-              tx,
-              lockOf(customerId, 2_000n),
-              withdrawalLocked({ ...input, amount: 1_001n })
-            )
-          )
+          withTx(t.db, (tx) => post(tx, aboutOf(fits), fits, other))
         ).rejects.toMatchObject({ reason: 'DIFFERENT_ENTRIES' })
         expect(await snapshot(code)).toEqual({
           'USD|available': 9_000n,
@@ -406,6 +406,7 @@ export function describeLedgerStore(
           withTx(t.db, (tx) =>
             post(
               tx,
+              { type: 'transfer', id: deposit.transferId },
               lockOf(customerId, 9_000n),
               depositInitiated(deposit),
               depositSettled(deposit)
@@ -425,7 +426,7 @@ export function describeLedgerStore(
         const first = await postOne(initiated)
 
         const again = await withTx(t.db, (tx) =>
-          post(tx, initiated, settled, settled)
+          post(tx, aboutOf(initiated), initiated, settled, settled)
         )
 
         expect(again.map((result) => result.replayed)).toEqual([
@@ -439,7 +440,8 @@ export function describeLedgerStore(
 
       it('posts nothing for none', async () => {
         const journalsBefore = await count(ledgerJournals)
-        expect(await withTx(t.db, (tx) => post(tx))).toEqual([])
+        const about = { type: 'transfer', id: randomUUID() } as const
+        expect(await withTx(t.db, (tx) => post(tx, about))).toEqual([])
         expect(await count(ledgerJournals)).toBe(journalsBefore)
       })
 
@@ -448,7 +450,7 @@ export function describeLedgerStore(
         const deposits = Array.from({ length: 100 }, () =>
           depositInitiated({ transferId: randomUUID(), customerId, amount: 1n })
         )
-        await withTx(t.db, (tx) => post(tx, ...deposits))
+        await withTx(t.db, (tx) => post(tx, aboutOf(deposits[0]), ...deposits))
         expect(await snapshot(code)).toEqual({ 'USD|pending': 100n })
         expect(await count(ledgerEntries)).toBeGreaterThanOrEqual(200)
       })
@@ -458,13 +460,14 @@ export function describeLedgerStore(
       it('posts a lock, and refuses it once it is there, given back or not', async () => {
         const { customerId, code } = await newCustomer(10_000n)
         const lock = lockOf(customerId, 4_000n)
-        await withTx(t.db, (tx) => postNew(tx, lock))
+        await withTx(t.db, (tx) => postNew(tx, aboutOf(lock), lock))
         expect(await snapshot(code)).toEqual({
           'USD|available': 6_000n,
           'USD|locked': 4_000n,
         })
 
-        const again = () => withTx(t.db, (tx) => postNew(tx, lock))
+        const again = () =>
+          withTx(t.db, (tx) => postNew(tx, aboutOf(lock), lock))
         await expect(again()).rejects.toThrow(JournalNotNewError)
         await postOne(reverseJournal(lock))
         await expect(again()).rejects.toThrow(JournalNotNewError)
@@ -474,12 +477,13 @@ export function describeLedgerStore(
       it('refuses a lock under the same reference with another amount', async () => {
         const { customerId, code } = await newCustomer(10_000n)
         const order = { orderId: randomUUID(), customerId }
+        const about = { type: 'order', id: order.orderId } as const
         await withTx(t.db, (tx) =>
-          postNew(tx, buyLocked({ ...order, amount: 1_000n }))
+          postNew(tx, about, buyLocked({ ...order, amount: 1_000n }))
         )
         await expect(
           withTx(t.db, (tx) =>
-            postNew(tx, buyLocked({ ...order, amount: 1_001n }))
+            postNew(tx, about, buyLocked({ ...order, amount: 1_001n }))
           )
         ).rejects.toThrow(JournalNotNewError)
         expect((await snapshot(code))['USD|locked']).toBe(1_000n)
@@ -487,8 +491,9 @@ export function describeLedgerStore(
 
       it('says it is short of funds as post does', async () => {
         const { customerId } = await newCustomer(100n)
+        const lock = lockOf(customerId, 101n)
         await expect(
-          withTx(t.db, (tx) => postNew(tx, lockOf(customerId, 101n)))
+          withTx(t.db, (tx) => postNew(tx, aboutOf(lock), lock))
         ).rejects.toThrow(InsufficientFundsError)
       })
     })
@@ -498,9 +503,10 @@ export function describeLedgerStore(
         const { customerId } = await newCustomer()
         const deposit = { transferId: randomUUID(), customerId, amount: 9_000n }
         const steps = [depositInitiated(deposit), depositSettled(deposit)]
+        const about = aboutOf(steps[0])
         const kinds = () =>
           withTx(t.db, async (tx) =>
-            (await posted(tx, ...steps)).map((journal) => journal.kind)
+            (await posted(tx, about, ...steps)).map((journal) => journal.kind)
           )
 
         expect(await kinds()).toEqual([])
@@ -510,7 +516,7 @@ export function describeLedgerStore(
         expect(await kinds()).toEqual(['deposit.initiated', 'deposit.settled'])
         await postOne(reverseJournal(steps[1]))
         expect(await kinds()).toEqual(['deposit.initiated', 'deposit.settled'])
-        expect(await withTx(t.db, (tx) => posted(tx))).toEqual([])
+        expect(await withTx(t.db, (tx) => posted(tx, about))).toEqual([])
       })
     })
 
@@ -541,6 +547,7 @@ export function describeLedgerStore(
           withTx(t.db, (tx) =>
             post(
               tx,
+              { type: 'conversion', id: mint.conversionId },
               mintLocked({ ...mint, conversionId: randomUUID() }),
               mintSubmitted(mint),
               mintLocked(mint)
@@ -556,7 +563,13 @@ export function describeLedgerStore(
         ])
 
         await withTx(t.db, (tx) =>
-          post(tx, mintLocked(mint), mintReserved(mint), mintSubmitted(mint))
+          post(
+            tx,
+            { type: 'conversion', id: mint.conversionId },
+            mintLocked(mint),
+            mintReserved(mint),
+            mintSubmitted(mint)
+          )
         )
         const held = await customerBalances(t.db, customerId)
         expect(
@@ -777,7 +790,7 @@ export function describeLedgerStore(
             mintReserved(failed),
             mintSubmitted(failed),
           ]
-          await withTx(t.db, (tx) => post(tx, ...begun))
+          await withTx(t.db, (tx) => post(tx, aboutOf(begun[0]), ...begun))
           for (const journal of begun) book.apply(journal)
 
           const mint = { conversionId: randomUUID(), customerId, usdAmount }
@@ -811,7 +824,9 @@ export function describeLedgerStore(
         }
 
         const outcomes = await Promise.allSettled(
-          posts.map((journals) => withTx(t.db, (tx) => post(tx, ...journals)))
+          posts.map((journals) =>
+            withTx(t.db, (tx) => post(tx, aboutOf(journals[0]), ...journals))
+          )
         )
 
         expect(
@@ -1003,7 +1018,7 @@ export function describeLedgerStore(
 
             // What the store does
             const actual = await withTx(own.db, (tx) =>
-              post(tx, ...journals)
+              post(tx, aboutOf(journals[0]), ...journals)
             ).then(
               (results) =>
                 results.map((result): Outcome =>

@@ -34,6 +34,7 @@ import {
 } from '~server/travel-rule/store'
 
 import {
+  aboutOf,
   answerWasReadable,
   askAgainLater,
   keepAskingUnreadable,
@@ -278,7 +279,7 @@ async function submitToProvider(
   })
   // The provider has the deposit: it shows as pending from here on
   if (submitted.kind === 'deposit') {
-    await post(tx, initiatedJournal(submitted))
+    await post(tx, aboutOf(submitted), initiatedJournal(submitted))
   }
 }
 

@@ -10,9 +10,9 @@ import {
 } from '~domain/ledger/templates'
 import { withTx } from '~server/db/client'
 import { ledgerPostingSchema } from '~server/http/contracts/shared'
-import { post } from '~server/ledger/post'
 import { createTestCustomer, fundTestCustomer } from '~test/setup/test-customer'
 import { createTestDb, type TestDb } from '~test/setup/test-db'
+import { postJournals as post } from '~test/setup/test-ledger'
 
 import { postingsFor } from './postings'
 

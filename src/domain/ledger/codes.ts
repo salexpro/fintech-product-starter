@@ -53,6 +53,14 @@ export const JOURNAL_CODES: Readonly<Record<string, number>> = {
   'trade.settled': 421,
 }
 
+/**
+ * The ledger and the code of what is no money: the turns of a record in
+ * TigerBeetle (src/server/ledger/tigerbeetle/turns.ts). Both are far above
+ * what an asset, a bucket or a journal is ever given.
+ */
+export const TURN_LEDGER = 1_000_000
+export const TURN_CODE = 10_000
+
 /** Added to the code of a kind for the journal that undoes it. */
 export const REVERTED = 1000
 const REVERTED_SUFFIX = '.reverted'

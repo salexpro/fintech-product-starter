@@ -2,6 +2,7 @@ import { randomUUID } from 'node:crypto'
 import { inject, vi } from 'vitest'
 
 import { chooseLedgerStore } from '~server/ledger/choice'
+import { tigerBeetle } from '~server/ledger/tigerbeetle/client'
 
 import { createTestDb } from './test-db'
 
@@ -36,4 +37,15 @@ export async function createTigerBeetleDb(options?: { poolMax?: number }) {
   const t = await createTestDb(options)
   await chooseLedgerStore(t.db, 'tigerbeetle')
   return t
+}
+
+/** Runs `first` when the next chain is on its way. */
+export function onNextChain(first: () => void | Promise<void>) {
+  const send = tigerBeetle.createTransfers
+  return vi
+    .spyOn(tigerBeetle, 'createTransfers')
+    .mockImplementationOnce(async (batch) => {
+      await first()
+      return send(batch)
+    })
 }

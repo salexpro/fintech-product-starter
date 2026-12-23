@@ -49,7 +49,7 @@ import {
   transfers,
 } from '~server/db/schema'
 import { setRouteRuntime } from '~server/http/runtime'
-import { balanceOf, customerBalances, health, post } from '~server/ledger'
+import { balanceOf, customerBalances, health } from '~server/ledger'
 import { append } from '~server/outbox/append'
 import {
   createHandlerRegistry,
@@ -64,6 +64,7 @@ import { timelineOf } from '~server/transitions/record'
 import { runBackgroundWork } from '~server/work/run'
 import { createTestCustomer, fundTestCustomer } from '~test/setup/test-customer'
 import { createTestDb, type TestDb } from '~test/setup/test-db'
+import { postJournals as post } from '~test/setup/test-ledger'
 import { OWN_WALLET } from '~test/setup/test-transfer'
 
 import {

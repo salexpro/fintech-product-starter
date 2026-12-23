@@ -20,7 +20,6 @@ import {
 import { contracts } from '~server/http/contracts'
 import type { RouteContext } from '~server/http/define-route'
 import { setRouteRuntime } from '~server/http/runtime'
-import { post } from '~server/ledger'
 import { listAuditEntries } from '~server/audit/ops-audit'
 import { reconciliationSweeper } from '~server/reconciliation/sweeper'
 import {
@@ -34,6 +33,7 @@ import {
 import { createTestCustomer, fundTestCustomer } from '~test/setup/test-customer'
 import { openTestBreak, type TestBreakOptions } from '~test/setup/test-break'
 import { createTestDb, type TestDb } from '~test/setup/test-db'
+import { postJournals as post } from '~test/setup/test-ledger'
 import { parkedTestDeposit } from '~test/setup/test-transfer'
 
 import { POST as verifyStepUp } from '../../../v1/step-up/verify/route'

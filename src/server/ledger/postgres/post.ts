@@ -1,11 +1,11 @@
 import 'server-only'
 
-import { and, inArray, sql } from 'drizzle-orm'
+import { sql } from 'drizzle-orm'
 
 import { balanceDelta } from '~domain/ledger/accounts'
 import type { Entry, Journal } from '~domain/ledger/journal'
 import type { Tx } from '~server/db/client'
-import { ledgerBalances, ledgerJournals } from '~server/db/schema'
+import { ledgerBalances } from '~server/db/schema'
 
 import { InsufficientFundsError } from '../errors'
 import type { LedgerPort, PostResult } from '../port'
@@ -14,6 +14,7 @@ import {
   insertEntries,
   insertJournal,
   rebuilt,
+  registered,
   type Line as RegisterLine,
 } from '../register'
 
@@ -59,7 +60,7 @@ const byBalanceRow = (a: Line, b: Line) =>
  *
  * @throws UnknownAccountError, InsufficientFundsError, JournalConflictError
  */
-export const post: LedgerPort['post'] = async (tx, ...inputs) => {
+export const post: LedgerPort['post'] = async (tx, _about, ...inputs) => {
   const journals = rebuilt(inputs)
   if (journals.length === 0) return []
   return tx.transaction((savepoint) => write(savepoint, journals))
@@ -195,26 +196,5 @@ async function write(
   return results
 }
 
-export const posted: LedgerPort['posted'] = async (tx, ...journals) => {
-  if (journals.length === 0) return []
-  const rows = await tx
-    .select({ kind: ledgerJournals.kind, reference: ledgerJournals.reference })
-    .from(ledgerJournals)
-    .where(
-      and(
-        inArray(
-          ledgerJournals.reference,
-          journals.map((journal) => journal.reference)
-        ),
-        inArray(
-          ledgerJournals.kind,
-          journals.map((journal) => journal.kind)
-        )
-      )
-    )
-  return journals.filter((journal) =>
-    rows.some(
-      (row) => row.kind === journal.kind && row.reference === journal.reference
-    )
-  )
-}
+export const posted: LedgerPort['posted'] = (tx, _about, ...journals) =>
+  registered(tx, journals)

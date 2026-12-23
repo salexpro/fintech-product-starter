@@ -99,11 +99,7 @@ async function finish(
       )
     }
   }
-  await post(tx, ...journals)
-  if (released < 0n) {
-    // The checks on the row make this impossible. Stop before it lands.
-    throw new Error(`Order ${orderId} spent more than it set aside`)
-  }
+  await post(tx, { type: 'order', id: orderId }, ...journals)
 
   await tx
     .update(orders)
@@ -223,8 +219,6 @@ export async function applyBrokerOrder(
       quantity: fill.quantity,
       amount,
     }
-    // A buy fill takes its dollars from the lock, and the database
-    // refuses one that would take more than is there
     journals.push(side === 'buy' ? buyFilled(input) : sellFilled(input))
     // The mock broker settles each fill at once. A real one settles in a
     // batch later, and its adapter posts this when the report arrives.
@@ -236,6 +230,15 @@ export async function applyBrokerOrder(
     newFills += 1
     // The same fill twice in one answer is still one fill
     known.add(fill.fillId)
+  }
+  // The checks on the row refuse this too, but only after the post. A ledger
+  // outside this transaction would keep what it posted, out of the lock of
+  // another order
+  if (
+    filledQuantity > order.quantity ||
+    (side === 'buy' && filledAmount > order.lockedAmount)
+  ) {
+    throw new Error(`Order ${orderId} spent more than it set aside`)
   }
 
   // The broker's reason as one of ours, its own words kept in the detail
@@ -305,7 +308,7 @@ export async function applyBrokerOrder(
     case 'partially_filled': {
       if (newFills === 0) return
       orderMachine.assertTransition(order.state, 'partially_filled')
-      await post(tx, ...journals)
+      await post(tx, { type: 'order', id: orderId }, ...journals)
       await tx
         .update(orders)
         .set({ state: 'partially_filled', filledQuantity, filledAmount })

@@ -86,6 +86,17 @@ export const transferIdOf = (
     ])
   )
 
+/** The id of the guard of one turn of a record (turns.ts), counted from 1. */
+export const turnIdOf = (
+  namespace: string,
+  record: string,
+  turn: number
+): bigint => allowedId(hashOf(128, ['turn', namespace, record, turn]))
+
+/** The id of one of the two accounts the guards are between. */
+export const turnAccountIdOf = (side: 'debit' | 'credit'): bigint =>
+  allowedId(hashOf(128, ['turns', side]))
+
 /**
  * What to put in `user_data_64` of every account and transfer, and in every
  * query. A query by account or by reference alone also finds the records of

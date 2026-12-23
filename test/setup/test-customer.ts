@@ -11,9 +11,9 @@ import {
 import { openCustomer, type Customer } from '~server/customers/customers'
 import { withTx } from '~server/db/client'
 import { authUser, customers, userRoles } from '~server/db/schema'
-import { post } from '~server/ledger/post'
 
 import type { TestDb } from './test-db'
+import { postJournals as post } from './test-ledger'
 
 export interface TestCustomerOptions {
   /** The user the customer belongs to. A new id by default. */

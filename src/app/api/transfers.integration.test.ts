@@ -40,7 +40,6 @@ import {
   customerBalances,
   health,
   LedgerOutcomeUnknownError,
-  post,
 } from '~server/ledger'
 import { postgresLedger } from '~server/ledger/postgres'
 import { travelRuleProvider } from '~server/providers/travelRule'
@@ -59,6 +58,7 @@ import {
 } from '~test/setup/test-auth'
 import { fundTestCustomer } from '~test/setup/test-customer'
 import { createTestDb, type TestDb } from '~test/setup/test-db'
+import { postJournals as post } from '~test/setup/test-ledger'
 
 import { POST as createDeposit } from './v1/deposits/route'
 import { DELETE as removeDestination } from './v1/destinations/[destinationId]/route'

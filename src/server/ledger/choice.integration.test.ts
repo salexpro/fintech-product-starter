@@ -6,7 +6,7 @@ import { withTx } from '~server/db/client'
 import { ledgerStore } from '~server/db/schema'
 import { pgError } from '~test/setup/pg-error'
 import { createTestDb, type TestDb } from '~test/setup/test-db'
-import { ledgerActions } from '~test/setup/test-ledger'
+import { aboutOf, ledgerActions } from '~test/setup/test-ledger'
 
 import { chooseLedgerStore, tigerBeetleNamespace } from './choice'
 import { postgresLedger } from './postgres'
@@ -29,7 +29,8 @@ async function postToPostgres(work: () => Promise<unknown> = async () => {}) {
   const { customerId } = await ledgerActions(() => t).newCustomer()
   const deposit = { transferId: randomUUID(), customerId, amount: 100n }
   await withTx(t.db, async (tx) => {
-    await postgresLedger.post(tx, depositInitiated(deposit))
+    const initiated = depositInitiated(deposit)
+    await postgresLedger.post(tx, aboutOf(initiated), initiated)
     await work()
   })
 }

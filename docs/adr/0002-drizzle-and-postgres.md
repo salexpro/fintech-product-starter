@@ -43,7 +43,7 @@ The data layer also has to:
   (`pg_advisory_xact_lock`, row locks), and nothing uses `LISTEN`,
   session variables or named prepared statements. The app therefore
   works behind a transaction pooler such as PgBouncer.
-- **Functions take the client as an argument** (`post(tx, journal)`,
+- **Functions take the client as an argument** (`post(tx, about, journal)`,
   `append(tx, event)`), so a caller can put several writes in one
   transaction and tests can point them at their own database.
 

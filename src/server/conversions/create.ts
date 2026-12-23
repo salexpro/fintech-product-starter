@@ -112,6 +112,7 @@ export async function requestConversion(
     try {
       await postNew(
         savepoint,
+        { type: 'conversion', id: conversion.id },
         direction === 'mint' ? mintLocked(lock) : burnLocked(lock)
       )
     } catch (error) {

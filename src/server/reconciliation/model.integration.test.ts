@@ -24,7 +24,6 @@ import {
   transfers,
 } from '~server/db/schema'
 import { setRouteRuntime } from '~server/http/runtime'
-import { post } from '~server/ledger'
 import type { OutboxEvent } from '~server/outbox/handlers'
 import { railsProvider } from '~server/providers/rails'
 import { statementsProvider } from '~server/providers/statements'
@@ -40,6 +39,7 @@ import {
 } from '~server/transfers/moves'
 import { createTestCustomer, fundTestCustomer } from '~test/setup/test-customer'
 import { createTestDb, type TestDb } from '~test/setup/test-db'
+import { postJournals as post } from '~test/setup/test-ledger'
 
 import {
   bankMovements,

@@ -97,7 +97,7 @@ export const mintSubmitted = defineTemplate(
  * mintReserved then mintSubmitted, that are one step and are posted in
  * one call:
  *
- *   await post(tx, ...mintAccepted(input))
+ *   await post(tx, about, ...mintAccepted(input))
  *
  * Together they keep both sides whole. The dollars stay locked until
  * the ACUSD is due, so the customer never sees the money disappear,

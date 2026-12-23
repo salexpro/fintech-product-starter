@@ -14,11 +14,10 @@ import {
 import { describeLedgerStore } from '~test/contracts/ledger-store'
 import { pgError } from '~test/setup/pg-error'
 import { createTestDb, type TestDb } from '~test/setup/test-db'
-import { ledgerActions } from '~test/setup/test-ledger'
+import { ledgerActions, postJournals as post } from '~test/setup/test-ledger'
 
 import { openCustomerAccount } from './accounts'
 import { health } from './health'
-import { post } from './post'
 
 // The contract of a ledger store, kept by the one in Postgres, and then
 // what is about Postgres itself

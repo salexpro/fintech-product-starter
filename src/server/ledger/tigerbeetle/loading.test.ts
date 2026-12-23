@@ -36,7 +36,10 @@ it('loads nothing of this store while the ledger is in Postgres', async () => {
   const postIn = async (store: string) => {
     vi.stubEnv('LEDGER_STORE', store)
     vi.resetModules()
-    return (await import('~server/ledger')).post({} as Tx)
+    return (await import('~server/ledger')).post({} as Tx, {
+      type: 'transfer',
+      id: '',
+    })
   }
   expect(await postIn('postgres')).toEqual([])
   expect(loaded).toBe(false)

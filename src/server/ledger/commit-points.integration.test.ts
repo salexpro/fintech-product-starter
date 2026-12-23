@@ -30,6 +30,7 @@ import { createDeposit, createWithdrawal } from '~server/transfers/create'
 import { runBackgroundWork } from '~server/work/run'
 import { createTestCustomer, fundTestCustomer } from '~test/setup/test-customer'
 import { createTestDb, type TestDb } from '~test/setup/test-db'
+import { aboutOf } from '~test/setup/test-ledger'
 
 import { customerBalances } from './balances'
 import { JournalNotNewError } from './errors'
@@ -52,7 +53,7 @@ const watch = vi.hoisted(() => ({
 vi.mock('./store', async (importOriginal) => {
   const actual = await importOriginal<typeof import('./store')>()
   const { sql: raw } = await import('drizzle-orm')
-  const post: LedgerPort['post'] = async (tx, ...journals) => {
+  const post: LedgerPort['post'] = async (tx, about, ...journals) => {
     const { rows } = await tx.execute<{ id: string }>(
       raw`SELECT pg_current_xact_id()::text AS id`
     )
@@ -61,7 +62,7 @@ vi.mock('./store', async (importOriginal) => {
       kinds: journals.map((journal) => journal.kind),
     })
     await watch.before?.(tx, journals)
-    const results = await actual.ledger.post(tx, ...journals)
+    const results = await actual.ledger.post(tx, about, ...journals)
     watch.after?.()
     return results
   }
@@ -171,7 +172,8 @@ describe('every commit point', () => {
     [
       'a withdrawal that is paid out',
       withdrawal(),
-      [['withdrawal.locked'], ['withdrawal.settled']],
+      // Cleared for the payout: a decision that moves nothing
+      [['withdrawal.locked'], [], ['withdrawal.settled']],
     ],
     [
       // The mock bank sends an amount that ends in 14 back after it settled
@@ -179,6 +181,7 @@ describe('every commit point', () => {
       withdrawal(40_14n),
       [
         ['withdrawal.locked'],
+        [],
         ['withdrawal.settled'],
         ['withdrawal.settled.reverted', 'withdrawal.locked.reverted'],
       ],
@@ -294,7 +297,7 @@ describe.each([
     const customer = await createTestCustomer(t)
     await fundTestCustomer(t, customer.id, 1_000_00n)
     watch.before = async (tx, journals) => {
-      await postgresLedger.post(tx, ...journals)
+      await postgresLedger.post(tx, aboutOf(journals[0]), ...journals)
     }
     await expect(withTx(t.db, (tx) => make(tx, customer.id))).rejects.toThrow(
       JournalNotNewError

@@ -34,9 +34,9 @@ import {
   settleTransfer,
 } from '~server/transfers/moves'
 import { depositInitiated } from '~domain/ledger/templates'
-import { post } from '~server/ledger/post'
 import { createTestCustomer, fundTestCustomer } from '~test/setup/test-customer'
 import { createTestDb, type TestDb } from '~test/setup/test-db'
+import { postJournals as post } from '~test/setup/test-ledger'
 import { openTestHold } from '~test/setup/test-hold'
 import { parkedTestDeposit, reviewedTestSend } from '~test/setup/test-transfer'
 import { pgError } from '~test/setup/pg-error'

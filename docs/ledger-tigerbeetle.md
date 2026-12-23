@@ -32,20 +32,33 @@ the code replace what it says below:
   exist, and a request may be sent again under the same key.
 - **The register is the table of claims.** Its unique `(kind, reference)`
   lets one transaction own a lock.
+- **Every post takes a turn of its record.** A run can lose its Postgres
+  transaction while its chain is still on its way, and the next run may
+  decide something else: to give back a withdrawal that the first one
+  settles. Only one of the two lands. The posts about a transfer, an order
+  or a conversion are numbered, and Postgres counts those that committed
+  (`ledger_turns`). A chain starts with a transfer of nothing, whose id is
+  made of the record and the next number (`turns.ts`), and TigerBeetle takes
+  an id once. A run that finds its number taken reads what was posted under
+  it. If that is part of what it decided too, it takes that over and posts
+  the rest under the number after. If not, it throws `LedgerAheadError` and
+  posts nothing, until the first decision is made again. A decision that
+  moves nothing and rules out one that does, such as to send a payout, takes
+  a number as well.
 - **One chain is one request.** A post of more legs than TigerBeetle takes
-  in one, 8,189 by default, is refused whole.
+  in one, 8,189 by default with the one that takes the turn, is refused
+  whole.
 - **A copy of the database is refused.** `ledger_store` names the database
   it was written in, so a copy made from a dump cannot move the money of the
   first one. A copy of the server's own files has the same name, and is not
   noticed.
 
-One thing this design does not keep. A run can lose its Postgres
-transaction while its chain is still on its way. If another run then
-decides something else about the same record, such as to give back a
-withdrawal that the first one settles, both can land. `health()` reports
-it. The outbox waits two minutes before it runs a lost event again, so it
-takes a person who acts within those seconds, or a process that stood
-still.
+The turns say what lands in the ledger, not what a provider does. A
+provider may refuse a payout, an order or a conversion, and the run that
+gives the money back may be lost. The next run asks the provider again,
+under the same key. This rests on the provider refusing it again. If it
+took it now, the money would be out and given back. No later post about the
+record would land, and `health()` would report the difference.
 
 ## One ledger, two databases
 

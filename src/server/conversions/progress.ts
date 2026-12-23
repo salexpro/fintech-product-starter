@@ -25,6 +25,7 @@ import { writeAudit } from '~server/audit/write'
 import type { Tx } from '~server/db/client'
 import { conversions } from '~server/db/schema'
 import { getRouteRuntime } from '~server/http/runtime'
+import type { RecordRef } from '~server/ledger/port'
 import { post } from '~server/ledger/post'
 import type { OutboxEvent } from '~server/outbox/handlers'
 import { classifyProviderError } from '~server/providers/errors'
@@ -57,6 +58,9 @@ const STEPS: Record<ConversionDirection, Steps> = {
   mint: { locked: mintLocked, confirmed: mintConfirmed },
   burn: { locked: burnLocked, confirmed: burnConfirmed },
 }
+
+/** What its posts are about. */
+const aboutOf = ({ id }: Conversion): RecordRef => ({ type: 'conversion', id })
 
 const inputOf = (conversion: Conversion): ConversionInput => ({
   conversionId: conversion.id,
@@ -108,7 +112,7 @@ async function fail(
     conversion.state === 'submitted'
       ? [...reservedAndSubmittedReverted(conversion), unlock]
       : [unlock]
-  await post(tx, ...undo)
+  await post(tx, aboutOf(conversion), ...undo)
 
   await tx
     .update(conversions)
@@ -180,7 +184,7 @@ export async function submitConversion(
     })
   }
 
-  await post(tx, ...reservedAndSubmitted(conversion))
+  await post(tx, aboutOf(conversion), ...reservedAndSubmitted(conversion))
   await tx
     .update(conversions)
     .set({
@@ -249,7 +253,11 @@ export async function pollConversion(
   }
 
   conversionMachine.assertTransition(conversion.state, 'confirmed')
-  await post(tx, STEPS[conversion.direction].confirmed(inputOf(conversion)))
+  await post(
+    tx,
+    aboutOf(conversion),
+    STEPS[conversion.direction].confirmed(inputOf(conversion))
+  )
   await tx
     .update(conversions)
     .set({ state: 'confirmed', nextAttemptAt: null })
