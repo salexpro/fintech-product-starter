@@ -1,0 +1,89 @@
+import { describe, expect, it } from 'vitest'
+
+import { ASSET_CODES } from '../money/assets'
+import { BUCKETS } from './buckets'
+import {
+  ASSET_LEDGERS,
+  BUCKET_CODES,
+  JOURNAL_CODES,
+  journalCode,
+  REVERTED,
+} from './codes'
+import { LedgerError } from './journal'
+import * as templates from './templates'
+
+/** Every kind of journal there is a posting template for. */
+const kinds = Object.values(templates).flatMap((value) =>
+  typeof value === 'function' && 'kind' in value ? [value.kind] : []
+)
+
+describe('the codes of the ledger', () => {
+  it('exist for every asset, every bucket and every template', () => {
+    expect(Object.keys(ASSET_LEDGERS).toSorted()).toEqual(
+      ASSET_CODES.toSorted()
+    )
+    expect(Object.keys(BUCKET_CODES).toSorted()).toEqual(BUCKETS.toSorted())
+    expect(kinds).toHaveLength(19)
+    for (const kind of kinds) {
+      expect(journalCode(`${kind}.reverted`)).toBe(journalCode(kind) + REVERTED)
+    }
+  })
+
+  it('are each given once, and fit the field that holds them', () => {
+    for (const table of [ASSET_LEDGERS, BUCKET_CODES, JOURNAL_CODES]) {
+      const codes = Object.values(table)
+      expect(new Set(codes).size).toBe(codes.length)
+      expect(Math.min(...codes)).toBeGreaterThan(0)
+      // So that no code is also that of a revert
+      expect(Math.max(...codes)).toBeLessThan(REVERTED)
+    }
+  })
+
+  // A second copy on purpose. These numbers are in ledgers nobody can edit,
+  // so a new name is added to both, and no line is changed or taken out
+  it('never change and never go to another name', () => {
+    expect(REVERTED).toBe(1000)
+    expect(ASSET_LEDGERS).toEqual({
+      USD: 1,
+      ACUSD: 2,
+      ACME: 3,
+      NOVA: 4,
+      ORBT: 5,
+    })
+    expect(BUCKET_CODES).toEqual({
+      available: 1,
+      locked: 2,
+      reserved: 3,
+      due: 4,
+      pending: 5,
+      circulation: 6,
+    })
+    expect(JOURNAL_CODES).toEqual({
+      'deposit.initiated': 101,
+      'deposit.settled': 102,
+      'withdrawal.locked': 201,
+      'withdrawal.settled': 202,
+      'conversion.mint.locked': 301,
+      'conversion.mint.reserved': 302,
+      'conversion.mint.submitted': 303,
+      'conversion.mint.confirmed': 304,
+      'conversion.burn.locked': 311,
+      'conversion.burn.reserved': 312,
+      'conversion.burn.submitted': 313,
+      'conversion.burn.confirmed': 314,
+      'trade.buy.locked': 401,
+      'trade.buy.filled': 402,
+      'trade.buy.released': 403,
+      'trade.sell.locked': 411,
+      'trade.sell.filled': 412,
+      'trade.sell.released': 413,
+      'trade.settled': 421,
+    })
+  })
+
+  it('are refused for a kind that has none', () => {
+    for (const kind of ['deposit.lost', 'toString', 'deposit', '.reverted']) {
+      expect(() => journalCode(kind)).toThrow(LedgerError)
+    }
+  })
+})
