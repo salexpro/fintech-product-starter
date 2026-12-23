@@ -15,6 +15,7 @@ import {
 import { isWatchedState, type TransferState } from '~domain/transfers/states'
 import { TRANSFER_AGGREGATE } from '~domain/transfers/transfer'
 import { screen } from '~server/compliance/screening'
+import { writeAudit } from '~server/audit/write'
 import type { Tx } from '~server/db/client'
 import { getRouteRuntime } from '~server/http/runtime'
 import { isInTigerBeetle } from '~server/ledger/choice'
@@ -653,16 +654,37 @@ export const transferHandlers: Readonly<Record<string, TransferHandler>> = {
 /**
  * Ends a transfer that the ledger shows as undone, by a run that was lost. A
  * settled one can only have been sent back.
+ *
+ * The provider may say something else by now, and then its money is not where
+ * the transfer says. So a high severity audit row tells staff, with what this
+ * run would have posted.
  */
-async function endAsLostRunDid(tx: Tx, transfer: Transfer): Promise<void> {
+async function endAsLostRunDid(
+  tx: Tx,
+  transfer: Transfer,
+  wanted: readonly string[] = []
+): Promise<void> {
   const now = clock()
-  if (transfer.state === 'settled') {
-    const reason = TRANSFER_REASONS.returned_by_bank
-    await returnTransfer(tx, transfer, { reason, now })
-    return
-  }
-  const reason = TRANSFER_REASONS.ended_by_lost_run
-  await failTransfer(tx, transfer, { to: 'failed', reason, now })
+  const { state } =
+    transfer.state === 'settled'
+      ? await returnTransfer(tx, transfer, {
+          reason: TRANSFER_REASONS.returned_by_bank,
+          now,
+        })
+      : await failTransfer(tx, transfer, {
+          to: 'failed',
+          reason: TRANSFER_REASONS.ended_by_lost_run,
+          now,
+        })
+  await writeAudit(tx, {
+    actor: { type: 'system' },
+    action: 'transfers.transfer.ended_by_lost_run',
+    entity: { type: 'transfer', id: transfer.id },
+    severity: 'high',
+    trigger: 'system',
+    before: { state: transfer.state },
+    after: { state, wanted },
+  })
 }
 
 /**
@@ -693,7 +715,7 @@ async function runAgain(
   // Only a person takes a transfer out of `parked`
   const isLeft = transfer.state === state && state !== 'parked'
   if (isLeft && (await isUndone(tx, transfer))) {
-    return endAsLostRunDid(tx, transfer)
+    return endAsLostRunDid(tx, transfer, refused?.wanted)
   }
   if (refused) throw refused
 }

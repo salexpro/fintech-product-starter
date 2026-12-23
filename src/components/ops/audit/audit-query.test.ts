@@ -58,6 +58,8 @@ describe('actionWords', () => {
       'compliance.hold.rejected': 'Hold rejected',
       'compliance.hold.released': 'Hold released',
       'conversions.conversion.confirmed': 'Conversion confirmed',
+      'conversions.conversion.ended_by_lost_run':
+        'Conversion ended as an earlier run decided',
       'conversions.conversion.failed': 'Conversion failed',
       'conversions.conversion.polling_restarted':
         'Checks with the issuer restarted',
@@ -105,6 +107,8 @@ describe('actionWords', () => {
       'transfers.destination.added': 'Withdrawal address added',
       'transfers.destination.removed': 'Withdrawal address removed',
       'transfers.transfer.created': 'Transfer created',
+      'transfers.transfer.ended_by_lost_run':
+        'Transfer ended as an earlier run decided',
       'transfers.transfer.parked': 'Transfer parked',
       'transfers.transfer.status_unreadable':
         'Transfer status could not be read',

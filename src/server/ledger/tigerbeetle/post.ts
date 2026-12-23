@@ -307,7 +307,10 @@ async function send(
       // What it posted is written in the register by now. The rest, which
       // that run may not have known of, goes under the turn after it
       const { found, others } = (await postedUnder(guard.id, left))!
-      if (others.length > 0) throw new LedgerAheadError(about, others)
+      if (others.length > 0) {
+        const wanted = left.map(({ journal }) => journal.kind)
+        throw new LedgerAheadError(about, others, wanted)
+      }
       left = left.filter((plan) => !found.includes(plan))
       turn = await takeTurn(tx, about)
       continue

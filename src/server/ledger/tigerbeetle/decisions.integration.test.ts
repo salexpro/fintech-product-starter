@@ -1,4 +1,4 @@
-import { eq } from 'drizzle-orm'
+import { and, eq, like } from 'drizzle-orm'
 import type { Client } from 'tigerbeetle-node'
 import { CreateTransferStatus } from 'tigerbeetle-node/dist/bindings.js'
 import {
@@ -21,7 +21,13 @@ import { requestConversion } from '~server/conversions/create'
 import { CONVERSION_EVENTS } from '~server/conversions/events'
 import { pollConversion, submitConversion } from '~server/conversions/progress'
 import { withTx, type Tx } from '~server/db/client'
-import { conversions, ledgerTurns, orders, transfers } from '~server/db/schema'
+import {
+  auditLog,
+  conversions,
+  ledgerTurns,
+  orders,
+  transfers,
+} from '~server/db/schema'
 import { setRouteRuntime } from '~server/http/runtime'
 import { placeOrder } from '~server/orders/place'
 import { applyBrokerOrder, submitOrder } from '~server/orders/progress'
@@ -476,7 +482,7 @@ async function conversion(): Promise<Pair> {
 }
 
 /** What the bank says of every transfer from here on. */
-const bankSays = (status: 'settled' | 'returned') =>
+const bankSays = (status: 'settled' | 'returned' | 'failed') =>
   railsProvider.override({
     ...createMockRails(),
     getTransfer: async (reference) => ({ reference, status }),
@@ -888,6 +894,17 @@ describe.skipIf(!tigerBeetleInfo)('two decisions about one record', () => {
       expect(askedAgain).not.toHaveBeenCalled()
       expect(await snapshot(code)).toEqual(left)
       expect(await health(t.db)).toMatchObject({ ok: true })
+      // It may go against what the provider says now, so staff can find it
+      const told = await t.db
+        .select({ severity: auditLog.severity })
+        .from(auditLog)
+        .where(
+          and(
+            eq(auditLog.entityId, record),
+            like(auditLog.action, '%.ended_by_lost_run')
+          )
+        )
+      expect(told).toEqual([{ severity: 'high' }])
     })
   })
 
@@ -916,29 +933,45 @@ describe.skipIf(!tigerBeetleInfo)('two decisions about one record', () => {
     expect(await health(t.db)).toMatchObject({ ok: true })
   })
 
-  it('parks a deposit the bank took back, though the run that settled it was lost', async () => {
-    const { id: customerId } = await createTestCustomer(t)
-    const { transfer } = await withTx(t.db, (tx) =>
-      createDeposit(tx, {
-        customerId,
-        amount: 400_00n,
-        fundingSourceId: 'fs_demo_checking',
-        actor: system,
-        now,
-      })
-    )
-    const event = { aggregateId: transfer.id, attempt: 1 } as OutboxEvent
-    await withTx(t.db, (tx) => onTransferCreated(tx, event, { maxAttempts: 2 }))
-    bankSays('settled')
-    await loseCommit(askBank(transfer.id))
-    // The money is there to spend, though nothing says that it settled
-    await withTx(t.db, withdraw(customerId, 400_00n))
+  it.each([
+    ['took back', 'returned'],
+    // Its port does not allow this one
+    ['calls failed', 'failed'],
+  ] as const)(
+    'parks a deposit the bank %s, though the run that settled it was lost, and a person can keep it',
+    async (_, says) => {
+      const { id: customerId } = await createTestCustomer(t)
+      const { transfer } = await withTx(t.db, (tx) =>
+        createDeposit(tx, {
+          customerId,
+          amount: 400_00n,
+          fundingSourceId: 'fs_demo_checking',
+          actor: system,
+          now,
+        })
+      )
+      const event = { aggregateId: transfer.id, attempt: 1 } as OutboxEvent
+      await withTx(t.db, (tx) =>
+        onTransferCreated(tx, event, { maxAttempts: 2 })
+      )
+      bankSays('settled')
+      await loseCommit(askBank(transfer.id))
+      // The money is there to spend, though nothing says that it settled
+      await withTx(t.db, withdraw(customerId, 400_00n))
 
-    bankSays('returned')
-    await withTx(t.db, askBank(transfer.id))
-    expect(await stateOf(transfer.id)).toBe('parked')
-    expect(await health(t.db)).toMatchObject({ ok: true })
-  })
+      bankSays(says)
+      await withTx(t.db, askBank(transfer.id))
+      const row = (await withTx(t.db, (tx) => lockTransfer(tx, transfer.id)))!
+      // It did settle, and only then a person can keep it
+      expect(row).toMatchObject({ state: 'parked', parkedFrom: 'settled' })
+
+      const kept = await withTx(t.db, (tx) =>
+        unparkTransfer(tx, row, { to: 'settled', actor: system, now })
+      )
+      expect(kept).toMatchObject({ state: 'settled', nextAttemptAt: null })
+      expect(await health(t.db)).toMatchObject({ ok: true })
+    }
+  )
 
   it('carries on after a settlement that was lost, when a person resumes it', async () => {
     const { id: customerId } = await createTestCustomer(t)

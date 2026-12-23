@@ -270,6 +270,19 @@ export async function pollConversion(
       : 'failed'
 
   if (status === 'pending') return
+  if (answer.status !== 'pending' && answer.status !== status) {
+    // The issuer says something else by now, so its ACUSD or its dollars are
+    // not where the conversion says. Staff have to know
+    await writeAudit(tx, {
+      actor: SYSTEM,
+      action: 'conversions.conversion.ended_by_lost_run',
+      entity: { type: 'conversion', id: conversion.id },
+      severity: 'high',
+      trigger: 'system',
+      before: { state: conversion.state },
+      after: { state: status, issuerSays: answer.status },
+    })
+  }
   if (status === 'failed') {
     // The issuer's reason as one of ours, its own words in the detail
     const { code, providerReason } = conversionReasonFromProvider(

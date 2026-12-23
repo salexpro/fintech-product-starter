@@ -81,7 +81,9 @@ export class LedgerAheadError extends Error {
   constructor(
     readonly about: RecordRef,
     /** The kinds of the journals in that post which the call does not name. */
-    readonly moved: readonly string[]
+    readonly moved: readonly string[],
+    /** The kinds of the journals that this call wanted to post. */
+    readonly wanted: readonly string[] = []
   ) {
     super(
       `TigerBeetle holds a post about ${about.type} ${about.id} that has no record: ${moved.join(', ')}`

@@ -423,6 +423,58 @@ export async function askAgainLater(
     .where(eq(transfers.id, transfer.id))
 }
 
+interface UndoInput {
+  reason: string
+  detail?: Record<string, unknown>
+  now: Date
+  actor?: MoveActor
+  requestId?: string
+}
+
+/** Undoes what a transfer has posted, and ends it. See returnTransfer. */
+async function undoTransfer(
+  tx: Tx,
+  transfer: Transfer,
+  input: UndoInput & { to: 'failed' | 'rejected' | 'returned' }
+): Promise<Transfer> {
+  const { to, reason, detail, now, actor, requestId } = input
+  machineFor(transfer.kind).assertTransition(transfer.state, to)
+  const journals = await revertJournals(tx, transfer)
+  try {
+    return await moveTransfer(tx, transfer, {
+      to,
+      journals,
+      reason,
+      detail,
+      actor,
+      requestId,
+      changes: { failureReason: reason, completedAt: now, nextAttemptAt: null },
+    })
+  } catch (error) {
+    // Refused by the post, which comes first, so nothing of the move is there
+    const spent =
+      transfer.kind === 'deposit' && error instanceof InsufficientFundsError
+    // A person who tries it from `parked` is told that it is still refused
+    if (!spent || transfer.state === 'parked') throw error
+    // Only a deposit that settled can have been spent. When the run that
+    // settled it was lost, its state does not say so yet
+    const settled =
+      transfer.state === 'settled'
+        ? transfer
+        : await settleTransfer(tx, transfer, now)
+    return parkTransfer(tx, settled, {
+      now,
+      reason: TRANSFER_REASONS.late_return_uncovered,
+      detail: {
+        ...detail,
+        returnReason: reason,
+        account: error.account,
+        bucket: error.bucket,
+      },
+    })
+  }
+}
+
 /**
  * The provider says the transfer will not happen, or a person refused
  * it. What it had posted is undone, last journal first, and the
@@ -431,29 +483,9 @@ export async function askAgainLater(
 export async function failTransfer(
   tx: Tx,
   transfer: Transfer,
-  input: {
-    to: 'failed' | 'rejected'
-    reason: string
-    detail?: Record<string, unknown>
-    now: Date
-    actor?: MoveActor
-    requestId?: string
-  }
+  input: UndoInput & { to: 'failed' | 'rejected' }
 ): Promise<Transfer> {
-  machineFor(transfer.kind).assertTransition(transfer.state, input.to)
-  return moveTransfer(tx, transfer, {
-    to: input.to,
-    journals: await revertJournals(tx, transfer),
-    reason: input.reason,
-    detail: input.detail,
-    actor: input.actor,
-    requestId: input.requestId,
-    changes: {
-      failureReason: input.reason,
-      completedAt: input.now,
-      nextAttemptAt: null,
-    },
-  })
+  return undoTransfer(tx, transfer, input)
 }
 
 /**
@@ -507,49 +539,9 @@ export async function parkTransfer(
 export async function returnTransfer(
   tx: Tx,
   transfer: Transfer,
-  input: {
-    reason: string
-    detail?: Record<string, unknown>
-    now: Date
-    actor?: MoveActor
-    requestId?: string
-  }
+  input: UndoInput
 ): Promise<Transfer> {
-  machineFor(transfer.kind).assertTransition(transfer.state, 'returned')
-  const journals = await revertJournals(tx, transfer)
-  try {
-    return await moveTransfer(tx, transfer, {
-      to: 'returned',
-      journals,
-      reason: input.reason,
-      detail: input.detail,
-      actor: input.actor,
-      requestId: input.requestId,
-      changes: {
-        failureReason: input.reason,
-        completedAt: input.now,
-        nextAttemptAt: null,
-      },
-    })
-  } catch (error) {
-    // Refused by the post, which comes first, so nothing of the move is there
-    // Only a deposit that settled can have been spent. Its state may not say
-    // so yet, when the run that settled it was lost
-    const spent =
-      transfer.kind === 'deposit' && error instanceof InsufficientFundsError
-    // A person who tries it from `parked` is told that it is still refused
-    if (!spent || transfer.state === 'parked') throw error
-    return parkTransfer(tx, transfer, {
-      now: input.now,
-      reason: TRANSFER_REASONS.late_return_uncovered,
-      detail: {
-        ...input.detail,
-        returnReason: input.reason,
-        account: error.account,
-        bucket: error.bucket,
-      },
-    })
-  }
+  return undoTransfer(tx, transfer, { ...input, to: 'returned' })
 }
 
 export interface UnparkInput {

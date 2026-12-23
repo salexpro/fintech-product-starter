@@ -102,9 +102,12 @@ What is left of a provider that changes its mind:
   grows and that an end is final. An adapter for a broker that does otherwise
   has to see to it.
 - **The bank or the issuer says that a transfer or a conversion went through,
-  after it said that it did not.** The first answer stands, as it does in
-  Postgres, and the provider is not asked again.
-  [The bank's statement](reconciliation.md) shows such a transfer.
+  after it said that it did not.** The first answer stands, also when the run
+  that heard it was lost. In Postgres nothing is left of a lost run, so there
+  the second answer stands. A high severity row in the audit log names the
+  record (`transfers.transfer.ended_by_lost_run`,
+  `conversions.conversion.ended_by_lost_run`), because the money at the
+  provider is then not where the record says.
 
 What people see of `LedgerAheadError`:
 
