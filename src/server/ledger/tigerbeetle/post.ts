@@ -48,7 +48,7 @@ import {
  * happened. Postgres keeps the register of them, in the caller's
  * transaction. The order is always the same:
  *
- *   1. write the register
+ *   1. write the register, and create the accounts it names in TigerBeetle
  *   2. take the next turn of the record (turns.ts)
  *   3. send the guard of that turn and what is new as one chain, which
  *      lands whole or not at all

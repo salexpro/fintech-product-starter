@@ -751,7 +751,8 @@ describe('step-up through a route', () => {
     }
   })
 
-  it('answers 503 when the database is unreachable', async () => {
+  it('answers 503 when the database is unreachable, and logs it', async () => {
+    const log = vi.spyOn(console, 'error').mockImplementation(() => {})
     const pool = createPool('postgres://acme:acme@127.0.0.1:1/acme', {
       connectionTimeoutMillis: 500,
     })
@@ -762,7 +763,15 @@ describe('step-up through a route', () => {
       expect(response.status).toBe(503)
       expect((await problemOf(response)).code).toBe('SERVICE_UNAVAILABLE')
       expect(calls.write).toBe(0)
+      // The client is told to try again. Somebody has to hear why
+      const [line] = log.mock.calls.map(([text]) => JSON.parse(String(text)))
+      expect(line).toMatchObject({
+        event: 'api.unavailable',
+        operationId: 'testWrite',
+        requestId: response.headers.get('x-request-id'),
+      })
     } finally {
+      log.mockRestore()
       await pool.end()
     }
   })

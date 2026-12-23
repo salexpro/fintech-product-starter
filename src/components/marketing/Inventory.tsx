@@ -67,6 +67,11 @@ export const NOT_BUILT: readonly GapGroup[] = [
         why: 'A payment split into small parts stays under the limit.',
         readme: "Totals over time for a second person's approval",
       },
+      {
+        gap: 'TigerBeetle on a cluster',
+        why: 'Every test runs on one replica, and no tool imports a live ledger.',
+        readme: 'TigerBeetle on a cluster of replicas',
+      },
     ],
   },
   {

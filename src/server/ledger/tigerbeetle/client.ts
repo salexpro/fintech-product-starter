@@ -28,8 +28,8 @@ import { LedgerOutcomeUnknownError, LedgerUnreachableError } from '../errors'
  * - When others are answered and this call is not, it gives up alone, after
  *   twice that time. No call takes longer.
  *
- * This is the only file that loads tigerbeetle-node, and only on the first
- * call. For the names of its flags and statuses import
+ * No other file of the app loads tigerbeetle-node, and this one only on the
+ * first call. For the names of its flags and statuses import
  * `tigerbeetle-node/dist/bindings.js`, which holds no native code.
  */
 

@@ -350,6 +350,23 @@ function jsonResponse(
   })
 }
 
+/** One line for each request that failed on our side, with its request id. */
+const log = (
+  event: 'api.error' | 'api.unavailable',
+  error: unknown,
+  { operationId }: RouteContract,
+  requestId: string
+) =>
+  console.error(
+    JSON.stringify({
+      event,
+      operationId,
+      requestId,
+      error: describeError(error),
+      stack: stackFrames(error),
+    })
+  )
+
 function errorResponse(
   error: unknown,
   contract: RouteContract,
@@ -408,6 +425,8 @@ function errorResponse(
     error instanceof LedgerOutcomeUnknownError ||
     isDatabaseUnavailable(error)
   ) {
+    // Nobody hears of it otherwise: the client only tries again
+    log('api.unavailable', error, contract, requestId)
     return respond({
       status: 503,
       code: API_ERROR_CODES.service_unavailable,
@@ -447,15 +466,7 @@ function errorResponse(
   }
 
   // Anything else is a bug. The client gets no detail; the log does.
-  console.error(
-    JSON.stringify({
-      event: 'api.error',
-      operationId: contract.operationId,
-      requestId,
-      error: describeError(error),
-      stack: stackFrames(error),
-    })
-  )
+  log('api.error', error, contract, requestId)
   return respond({
     status: 500,
     code: API_ERROR_CODES.internal_error,

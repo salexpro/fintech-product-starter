@@ -186,7 +186,7 @@ describe.skipIf(!tigerBeetleInfo)('posting to TigerBeetle', () => {
             await withTx(t.db, (tx) => post(tx, ...depositOf(customerId, 950n)))
           }
 
-          // Both have looked, and found nothing, before either sends
+          // Both are ready to send before either does
           let sending = 0
           let letGo = () => {}
           const both = new Promise<void>((resolve) => (letGo = resolve))
@@ -413,8 +413,8 @@ describe.skipIf(!tigerBeetleInfo)('posting to TigerBeetle', () => {
       const lock = lockOf(customerId, 400n)
       let waiting: Promise<unknown> | undefined
       onNextChain(async () => {
-        // This one looks in TigerBeetle, finds nothing, and then waits for
-        // the journal's row in the register
+        // This one waits for the journal's row in the register, before it
+        // asks TigerBeetle for anything
         waiting = postOne(lock)
         await vi.waitFor(async () => {
           const { rowCount } = await t.pool.query(

@@ -118,7 +118,9 @@ export interface LedgerPort {
   /**
    * Checks the ledger against its own history. A healthy ledger returns
    * `ok: true`. Anything else means a write went around post(), and each
-   * list says where to look.
+   * list says where to look. With TigerBeetle a balance also differs while a
+   * step whose commit was lost has not run again, or while the lock of a lost
+   * request was not given back.
    *
    * It reads every entry, so run it from a scheduled job or an ops page,
    * not on a request path.
