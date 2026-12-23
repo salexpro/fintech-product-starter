@@ -19,10 +19,19 @@ import { pollConversion } from '~server/conversions/progress'
 import { withTx, type Tx } from '~server/db/client'
 import { ledgerTurns } from '~server/db/schema'
 import { setRouteRuntime } from '~server/http/runtime'
-import { applyBrokerOrder } from '~server/orders/progress'
+import { placeOrder } from '~server/orders/place'
+import { applyBrokerOrder, submitOrder } from '~server/orders/progress'
 import { lockOrder } from '~server/orders/store'
 import type { OutboxEvent } from '~server/outbox/handlers'
-import type { BrokerOrder } from '~server/providers/broker'
+import {
+  brokerProvider,
+  createMockBroker,
+  type BrokerOrder,
+  type BrokerPort,
+} from '~server/providers/broker'
+import { PROVIDER_ERROR_CODES, ProviderError } from '~server/providers/errors'
+import { railsProvider } from '~server/providers/rails'
+import { createMockRails } from '~server/providers/rails/mock'
 import {
   createMockIssuer,
   issuerProvider,
@@ -30,7 +39,7 @@ import {
 } from '~server/providers/issuer'
 import { clearScreened } from '~server/transfers/clear'
 import { createDeposit, createWithdrawal } from '~server/transfers/create'
-import { onTransferCreated } from '~server/transfers/handlers'
+import { onStatusDue, onTransferCreated } from '~server/transfers/handlers'
 import {
   failTransfer,
   lockTransfer,
@@ -178,6 +187,94 @@ async function parkedPayout(): Promise<Pair> {
   return { code, lost: unpark('failed'), other: unpark('submitting') }
 }
 
+/** With the bank for too long: a person fails it, or has the bank asked on. */
+async function parkedAtBank(): Promise<Pair> {
+  const { code, made } = await clearedWithdrawal(async (tx, transfer) =>
+    parkTransfer(tx, await moveTransfer(tx, transfer, { to: 'submitted' }), {
+      reason: TRANSFER_REASONS.status_checks_exhausted,
+      now,
+    })
+  )
+  const unpark = (to: 'failed' | 'submitted') =>
+    onTransfer(made, (tx, transfer) =>
+      unparkTransfer(tx, transfer, { to, actor: system, now })
+    )
+  return { code, lost: unpark('failed'), other: unpark('submitted') }
+}
+
+/** A deposit the bank says nothing about: a person fails it, or asks on. */
+async function parkedDeposit(): Promise<Pair> {
+  const { code, made, lost: submit } = await deposit()
+  await withTx(t.db, submit)
+  await withTx(
+    t.db,
+    onTransfer(made, (tx, transfer) =>
+      parkTransfer(tx, transfer, {
+        reason: TRANSFER_REASONS.status_checks_exhausted,
+        now,
+      })
+    )
+  )
+  const unpark = (to: 'failed' | 'submitted') =>
+    onTransfer(made, (tx, transfer) =>
+      unparkTransfer(tx, transfer, { to, actor: system, now })
+    )
+  return { code, lost: unpark('failed'), other: unpark('submitted') }
+}
+
+/** Handed over: the bank refuses the payout, and then takes it after all. */
+async function refusedPayout(): Promise<Pair> {
+  const { code, made } = await clearedWithdrawal(async () => {})
+  return {
+    code,
+    lost: fail(made),
+    other: onTransfer(made, (tx, transfer) =>
+      moveTransfer(tx, transfer, {
+        to: 'submitted',
+        changes: { providerReference: made },
+      })
+    ),
+  }
+}
+
+/** Handed over: the broker refuses the order, and then takes it after all. */
+async function refusedOrder(): Promise<Pair> {
+  const { code, made } = await customerWith(async (customerId) => {
+    await fundTestCustomer(t, customerId, 500_00n)
+    return withTx(t.db, (tx) =>
+      placeOrder(tx, {
+        customerId,
+        symbol: 'NOVA',
+        side: 'buy',
+        type: 'limit',
+        quantity: 1_000_000n,
+        limitPrice: 100_0000n,
+        now,
+        actor: system,
+        trigger: 'manual',
+      })
+    )
+  })
+  const handOver =
+    (placeOrder: BrokerPort['placeOrder']): Decision =>
+    (tx) => {
+      brokerProvider.override({ ...createMockBroker(), placeOrder })
+      return submitOrder(tx, { aggregateId: made.id } as OutboxEvent)
+    }
+  return {
+    code,
+    lost: handOver(async () => {
+      throw new ProviderError({
+        code: PROVIDER_ERROR_CODES.invalid_request,
+        retryable: false,
+        provider: 'broker',
+        message: 'Refused',
+      })
+    }),
+    other: handOver(async () => ({ ref: made.id })),
+  }
+}
+
 /** In review: a person rejects it, or approves it for the payout. */
 async function send(): Promise<Pair> {
   const { code, made } = await customerWith((customerId) =>
@@ -296,6 +393,39 @@ async function conversion(): Promise<Pair> {
   return { code, lost: hear('confirmed'), other: hear('failed') }
 }
 
+/** What the bank says of every transfer from here on. */
+const bankSays = (status: 'settled' | 'returned') =>
+  railsProvider.override({
+    ...createMockRails(),
+    getTransfer: async (reference) => ({ reference, status }),
+  })
+
+/** The bank is asked where a transfer stands. */
+const askBank =
+  (id: string): Decision =>
+  (tx) =>
+    onStatusDue(
+      tx,
+      { aggregateId: id, attempt: 1, payload: { attempt: 1 } } as never,
+      { maxAttempts: 2 }
+    )
+
+const withdraw =
+  (customerId: string, amount: bigint) =>
+  async (tx: Tx): Promise<string> => {
+    const { transfer } = await createWithdrawal(tx, {
+      customerId,
+      amount,
+      fundingSourceId: 'fs_demo_savings',
+      actor: system,
+      now,
+    })
+    return transfer.id
+  }
+
+const stateOf = async (id: string) =>
+  (await withTx(t.db, (tx) => lockTransfer(tx, id)))!.state
+
 /** Runs a decision that lands, and whose transaction is lost after that. */
 async function loseCommit(decide: Decision) {
   const lost = new Error('the commit was lost')
@@ -348,6 +478,8 @@ describe.skipIf(!tigerBeetleInfo)('two decisions about one record', () => {
     client.destroy()
     vi.restoreAllMocks()
     issuerProvider.override(undefined)
+    brokerProvider.override(undefined)
+    railsProvider.override(undefined)
   })
   afterAll(async () => {
     setRouteRuntime(undefined)
@@ -368,6 +500,10 @@ describe.skipIf(!tigerBeetleInfo)('two decisions about one record', () => {
     ['a send is rejected, then approved', send],
     ['a parked payout is failed, then sent again', parkedPayout],
     ['a late return is taken back, then stands', lateReturn],
+    ['a parked payout is failed, then asked about again', parkedAtBank],
+    ['a parked deposit is failed, then asked about again', parkedDeposit],
+    ['a payout is refused by the bank, then taken', refusedPayout],
+    ['an order is refused by the broker, then taken', refusedOrder],
   ])('%s', (_, make) => {
     it('does not let the first, which is lost, land after the second', async () => {
       const { code, lost, other } = await make()
@@ -412,6 +548,68 @@ describe.skipIf(!tigerBeetleInfo)('two decisions about one record', () => {
     expect(await health(t.db)).toMatchObject({ ok: true })
   })
 
+  it('parks a deposit the bank took back, though the run that settled it was lost', async () => {
+    const { id: customerId } = await createTestCustomer(t)
+    const { transfer } = await withTx(t.db, (tx) =>
+      createDeposit(tx, {
+        customerId,
+        amount: 400_00n,
+        fundingSourceId: 'fs_demo_checking',
+        actor: system,
+        now,
+      })
+    )
+    const event = { aggregateId: transfer.id, attempt: 1 } as OutboxEvent
+    await withTx(t.db, (tx) => onTransferCreated(tx, event, { maxAttempts: 2 }))
+    bankSays('settled')
+    await loseCommit(askBank(transfer.id))
+    // The money is there to spend, though nothing says that it settled
+    await withTx(t.db, withdraw(customerId, 400_00n))
+
+    bankSays('returned')
+    await withTx(t.db, askBank(transfer.id))
+    expect(await stateOf(transfer.id)).toBe('parked')
+    expect(await health(t.db)).toMatchObject({ ok: true })
+  })
+
+  it('carries on after a settlement that was lost, when a person resumes it', async () => {
+    const { id: customerId } = await createTestCustomer(t)
+    const code = customerAccountCode(customerId)
+    await fundTestCustomer(t, customerId, 400_00n)
+    const id = await withTx(t.db, withdraw(customerId, 400_00n))
+    await withTx(
+      t.db,
+      onTransfer(id, async (tx, transfer) => {
+        await clearScreened(tx, transfer, {})
+        await moveTransfer(tx, (await lockTransfer(tx, id))!, {
+          to: 'submitted',
+          changes: { providerReference: id },
+        })
+      })
+    )
+    bankSays('settled')
+    await loseCommit(askBank(id))
+
+    const reason = TRANSFER_REASONS.status_checks_exhausted
+    await withTx(
+      t.db,
+      onTransfer(id, (tx, transfer) =>
+        parkTransfer(tx, transfer, { reason, now })
+      )
+    )
+    await withTx(
+      t.db,
+      onTransfer(id, (tx, transfer) =>
+        unparkTransfer(tx, transfer, { to: 'submitted', actor: system, now })
+      )
+    )
+    await withTx(t.db, askBank(id))
+    expect(await stateOf(id)).toBe('settled')
+    // All of it is out
+    expect(await snapshot(code)).toEqual({})
+    expect(await health(t.db)).toMatchObject({ ok: true })
+  })
+
   it('takes over what several lost runs left, each of which knew more', async () => {
     const { code, record, hear } = await brokerOrder()
     await loseCommit(hear('partially_filled', 'one'))
@@ -423,10 +621,10 @@ describe.skipIf(!tigerBeetleInfo)('two decisions about one record', () => {
 
     expect((await snapshot(code))['NOVA|available']).toBe(1_000_000n)
     expect(await health(t.db)).toMatchObject({ ok: true })
-    // The lock, a turn of each lost run, and its own
+    // The lock, the hand-over, a turn of each lost run, and its own
     const turns = eq(ledgerTurns.record, record)
     expect(await t.db.select().from(ledgerTurns).where(turns)).toEqual([
-      { record, turn: 6 },
+      { record, turn: 7 },
     ])
   })
 
@@ -463,5 +661,26 @@ describe.skipIf(!tigerBeetleInfo)('two decisions about one record', () => {
       'USD|available': 499n,
       'USD|locked': 401n,
     })
+  })
+
+  // The last one: the lock it leaves is a difference for every test after it
+  it('says so when two lost runs moved the same amount there and back', async () => {
+    const { id: customerId } = await createTestCustomer(t)
+    await fundTestCustomer(t, customerId, 500_00n)
+    const first = await withTx(t.db, withdraw(customerId, 100_00n))
+    // One locks another 100 dollars, one gives the first 100 back
+    await loseCommit(withdraw(customerId, 100_00n))
+    await loseCommit(fail(first))
+
+    const { ok, balanceMismatches } = await health(t.db)
+    expect(ok).toBe(false)
+    expect(balanceMismatches.map(({ bucket }) => bucket)).toEqual([
+      'available',
+      'locked',
+    ])
+
+    // Both are asked for again. The lock has a new id, so it stays behind
+    await withTx(t.db, fail(first))
+    expect(await health(t.db)).toMatchObject({ ok: false })
   })
 })

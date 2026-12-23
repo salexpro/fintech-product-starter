@@ -173,7 +173,8 @@ describe('every commit point', () => {
       'a withdrawal that is paid out',
       withdrawal(),
       // Cleared for the payout: a decision that moves nothing
-      [['withdrawal.locked'], [], ['withdrawal.settled']],
+      // Sent to the bank and taken by it: two moves with no journals
+      [['withdrawal.locked'], [], [], ['withdrawal.settled']],
     ],
     [
       // The mock bank sends an amount that ends in 14 back after it settled
@@ -181,6 +182,7 @@ describe('every commit point', () => {
       withdrawal(40_14n),
       [
         ['withdrawal.locked'],
+        [],
         [],
         ['withdrawal.settled'],
         ['withdrawal.settled.reverted', 'withdrawal.locked.reverted'],
@@ -200,6 +202,7 @@ describe('every commit point', () => {
       buy,
       [
         ['trade.buy.locked'],
+        [],
         ['trade.buy.filled', 'trade.settled', 'trade.buy.released'],
       ],
     ],

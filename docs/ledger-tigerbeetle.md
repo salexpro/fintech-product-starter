@@ -42,9 +42,9 @@ the code replace what it says below:
   an id once. A run that finds its number taken reads what was posted under
   it. If that is part of what it decided too, it takes that over and posts
   the rest under the number after. If not, it throws `LedgerAheadError` and
-  posts nothing, until the first decision is made again. A decision that
-  moves nothing and rules out one that does, such as to send a payout, takes
-  a number as well.
+  posts nothing, until the first decision is made again. Every change of
+  state takes a number, also one that moves nothing, such as to send a
+  payout or to have the bank asked on. It rules out others that do.
 - **One chain is one request.** A post of more legs than TigerBeetle takes
   in one, 8,189 by default with the one that takes the turn, is refused
   whole.
@@ -57,8 +57,9 @@ The turns say what lands in the ledger, not what a provider does. A
 provider may refuse a payout, an order or a conversion, and the run that
 gives the money back may be lost. The next run asks the provider again,
 under the same key. This rests on the provider refusing it again. If it
-took it now, the money would be out and given back. No later post about the
-record would land, and `health()` would report the difference.
+took it now, the money would be out at the provider and given back here.
+The run that hears of it stops with `LedgerAheadError` if the money is back
+already, so the record does not move on, and a person has to look.
 
 ## One ledger, two databases
 
@@ -315,7 +316,7 @@ ledger only. These are the parts, and what is left of them.
 
 - **The setting.** `LEDGER_STORE` is `postgres` (the default) or
   `tigerbeetle`. The app records the chosen store in the database the
-  first time it starts, and refuses to start if the setting later
+  first time it starts, and does not run if the setting later
   disagrees, so the store cannot change under a running app. This part is
   done.
 - **`src/server/ledger`.** Two adapters behind the ledger port

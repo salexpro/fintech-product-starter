@@ -43,7 +43,10 @@ export interface LedgerHealth {
   assetImbalances: { asset: string; net: bigint }[]
   /** Journals whose own entries do not balance for an asset. */
   unbalancedJournals: { journalId: string; asset: string; net: bigint }[]
-  /** Balances that differ from the sum of their entries. */
+  /**
+   * Balances that differ from the sum of their entries. With TigerBeetle
+   * also one that agrees, when what went in and out of it does not.
+   */
   balanceMismatches: {
     account: string
     asset: string

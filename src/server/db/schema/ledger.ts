@@ -235,8 +235,8 @@ export const ledgerTurns = pgTable('ledger_turns', {
 })
 
 /**
- * How far TigerBeetle and the register were compared: one row. A run holds
- * its lock, so there is one at a time.
+ * How far TigerBeetle and the register were compared: one row, to be locked
+ * by the job that compares them. Nothing uses it yet: that job is not built.
  */
 export const ledgerSweep = pgTable(
   'ledger_sweep',
@@ -252,7 +252,10 @@ export const ledgerSweep = pgTable(
   (table) => [check('ledger_sweep_singleton_check', sql`${table.singleton}`)]
 )
 
-/** A journal the two do not agree on. Open until `ended_at`. */
+/**
+ * A journal the two do not agree on, open until `ended_at`. For the same job,
+ * so nothing uses it yet.
+ */
 export const ledgerDifferences = pgTable(
   'ledger_differences',
   {
@@ -268,7 +271,7 @@ export const ledgerDifferences = pgTable(
       'ledger_differences_type_check',
       oneOf(table.type, LEDGER_DIFFERENCES)
     ),
-    // A run that finds it again adds nothing
+    // Found again, it is still one row
     uniqueIndex('ledger_differences_open_key')
       .on(table.kind, table.reference, table.type)
       .where(sql`${table.endedAt} is null`),

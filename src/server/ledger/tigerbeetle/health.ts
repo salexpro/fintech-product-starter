@@ -45,6 +45,10 @@ const isAhead = (a: Totals, b: Totals = NOTHING) =>
  * missing. The other accounts of the journal show it, if they are not.
  *
  * A lock that a lost request left is a difference until it is given back.
+ *
+ * It lists an account whose totals differ also when the balances agree: the
+ * journals that are missing on one side then moved the same amount there and
+ * back.
  */
 export const health: LedgerPort['health'] = async (db) => {
   const namespace = await tigerBeetleNamespace(db)
@@ -99,7 +103,6 @@ export const health: LedgerPort['health'] = async (db) => {
         entries: net(entries),
       }
     })
-    .filter(({ balance, entries }) => balance !== entries)
     .sort((a, b) =>
       `${a.account} ${a.asset} ${a.bucket}`.localeCompare(
         `${b.account} ${b.asset} ${b.bucket}`

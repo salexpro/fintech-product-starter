@@ -97,7 +97,8 @@ Each of these has a guide already. Follow it rather than a copy here.
 - **An ops screen.** [Adding a screen](docs/ops.md#adding-a-screen), with
   a gate for each action ([gates and actions](docs/ops.md#gates-and-actions)).
 - **A migration.** `pnpm db:generate` writes one from the schema.
-  Triggers and functions go in a migration of their own, made with
+  Triggers and functions are written by hand, at the end of the migration
+  that makes their table or in one of their own, made with
   `pnpm exec drizzle-kit generate --custom --name=<what>`. Never edit a
   migration that has run, and follow expand and contract
   ([ADR 0002](docs/adr/0002-drizzle-and-postgres.md)).

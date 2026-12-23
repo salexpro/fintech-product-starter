@@ -68,10 +68,10 @@ Choose TigerBeetle when most of these hold:
 - The team can run a replicated cluster (TigerBeetle recommends six
   replicas in production) or pay for the managed service, and keep it
   on a private network. TigerBeetle has no authentication of its own.
-- The team accepts two systems from the first day: transfer ids chosen
-  before the first attempt and stored with the business intent, the
-  intent written to Postgres before the transfer is written to
-  TigerBeetle, and a reconciliation between them.
+- The team accepts two systems from the first day: transfer ids worked
+  out from the journal, so a retry sends the same ones, the record
+  written in Postgres before the chain is sent to TigerBeetle and
+  committed after it, and a reconciliation between them.
 
 Choose Postgres when most of these hold:
 
@@ -125,7 +125,7 @@ The demo is in the second group.
   with either store. In TigerBeetle the ids say the same.
 - The setting cannot change under a running app. The app records the
   chosen store in the database (`ledger_store`) the first time it starts,
-  and refuses to start if the setting later disagrees. It also refuses
+  and does not run if the setting later disagrees. It also refuses
   TigerBeetle for a database that has a ledger in Postgres.
 
 ## Sources

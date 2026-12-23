@@ -391,6 +391,9 @@ export async function submitOrder(tx: Tx, event: OutboxEvent): Promise<void> {
     })
   }
 
+  // Moves nothing, and is posted all the same: a run that was lost may have
+  // been refused, and be on its way to give everything back
+  await post(tx, { type: 'order', id: order.id })
   await tx
     .update(orders)
     .set({

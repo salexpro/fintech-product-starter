@@ -17,7 +17,6 @@ import { TRANSFER_AGGREGATE } from '~domain/transfers/transfer'
 import { screen } from '~server/compliance/screening'
 import type { Tx } from '~server/db/client'
 import { getRouteRuntime } from '~server/http/runtime'
-import { post } from '~server/ledger/post'
 import type {
   HandlerOptions,
   HandlerRegistry,
@@ -34,7 +33,6 @@ import {
 } from '~server/travel-rule/store'
 
 import {
-  aboutOf,
   answerWasReadable,
   askAgainLater,
   keepAskingUnreadable,
@@ -270,17 +268,15 @@ async function submitToProvider(
     return
   }
 
-  const submitted = await moveTransfer(tx, transfer, {
+  await moveTransfer(tx, transfer, {
     to: 'submitted',
+    // The provider has the deposit: it shows as pending from here on
+    journals: transfer.kind === 'deposit' ? [initiatedJournal(transfer)] : [],
     changes: {
       providerReference: reference,
       nextAttemptAt: secondsAfter(now, statusCheckDelaySeconds(0)),
     },
   })
-  // The provider has the deposit: it shows as pending from here on
-  if (submitted.kind === 'deposit') {
-    await post(tx, aboutOf(submitted), initiatedJournal(submitted))
-  }
 }
 
 /**
