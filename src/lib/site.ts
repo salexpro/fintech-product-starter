@@ -19,7 +19,7 @@ export const siteConfig = {
     /** Follows "Built by Alex," under the landing page's first buttons. */
     byline: 'a full-stack product engineer in Lisbon.',
     about: [
-      '15 years of shipping products, lately in fintech: a stock trading platform and a stablecoin platform. I cover onboarding, payments, compliance and the tools staff use.',
+      '15 years of shipping products, lately in fintech: stock trading, stablecoins and tokenized assets. I cover onboarding, payments, compliance and the tools staff use.',
       'This starter shows how I work. I can build your product on it, or put the same safeguards into one you already run.',
     ],
     helps: [
