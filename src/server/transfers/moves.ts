@@ -283,6 +283,15 @@ const postedOf = (tx: Tx, transfer: Transfer) =>
   )
 
 /**
+ * Whether the ledger holds a journal that undoes this transfer. Of one that
+ * has not ended, only a run that was lost can have posted it.
+ */
+export async function isUndone(tx: Tx, transfer: Transfer): Promise<boolean> {
+  const undoing = stepsOf(transfer).map(({ revert }) => revert())
+  return (await posted(tx, aboutOf(transfer), ...undoing)).length > 0
+}
+
+/**
  * The journals that undo what a transfer has posted, last one first.
  *
  * What was posted is read from the ledger, not guessed from the state.

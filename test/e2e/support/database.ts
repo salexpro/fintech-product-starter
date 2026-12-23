@@ -2,8 +2,10 @@ import { execFileSync } from 'node:child_process'
 import { Client } from 'pg'
 
 import { PERSONAS } from '~domain/demo/personas'
+import { createDb, createPool } from '~server/db/client'
+import { chooseLedgerStore } from '~server/ledger/choice'
 
-import { appEnv, databaseUrl } from './settings'
+import { appEnv, databaseUrl, onTigerBeetle } from './settings'
 
 /**
  * The database of the app under test, and the template each spec file
@@ -111,12 +113,23 @@ async function assertPersonasIn(database: string) {
 /**
  * Puts the app's database back to the template. The app keeps running:
  * its pools lose their connections and open new ones on the next query.
+ *
+ * Nothing in TigerBeetle can be put back. The new database gets a namespace
+ * of its own there instead, in which nobody has anything yet. The app does
+ * that when it starts, and it does not start again here.
  */
 export async function resetDatabase() {
   await withAdmin(async (admin) => {
     await admin.query(`DROP DATABASE IF EXISTS "${name}" WITH (FORCE)`)
     await admin.query(`CREATE DATABASE "${name}" TEMPLATE "${template}"`)
   })
+  if (!onTigerBeetle) return
+  const pool = createPool(databaseUrl, { max: 1 })
+  try {
+    await chooseLedgerStore(createDb(pool), 'tigerbeetle')
+  } finally {
+    await pool.end()
+  }
 }
 
 /** Ends the cool-off of every address, as the day after would. */

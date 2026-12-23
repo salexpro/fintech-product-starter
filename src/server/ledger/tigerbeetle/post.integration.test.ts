@@ -316,14 +316,17 @@ describe.skipIf(!tigerBeetleInfo)('posting to TigerBeetle', () => {
         { status: linked_event_failed, timestamp: 1n },
         { status: id_already_failed, timestamp: 1n },
       ])
-      await expect(postOne(lockOf(customerId, 400n))).rejects.toThrow(
-        'was refused 100 times'
-      )
+      const lock = lockOf(customerId, 400n)
+      await expect(postOne(lock)).rejects.toThrow('was refused 100 times')
       // Under one guard, and each with an id of its own
       const ids = [0, 1].map(
         (leg) => new Set(send.mock.calls.map(([batch]) => batch[leg].id)).size
       )
       expect(ids).toEqual([1, 100])
+      // The key of a request that took it is spent
+      await expect(
+        withTx(t.db, (tx) => postNew(tx, aboutOf(lock), lock))
+      ).rejects.toThrow(JournalNotNewError)
     })
 
     it('an evicted client', async () => {
@@ -521,8 +524,8 @@ describe.skipIf(!tigerBeetleInfo)('posting to TigerBeetle', () => {
         withTx(t.db, (tx) => postNew(tx, aboutOf(moved), moved))
       ).rejects.toThrow(JournalNotNewError)
       await expect(postOne(moved)).rejects.toMatchObject({
-        name: 'JournalConflictError',
-        reason: 'DIFFERENT_ENTRIES',
+        name: 'LedgerAheadError',
+        moved: ['trade.buy.locked'],
       })
       expect(await count(ledgerJournals)).toBe(before)
       expect((await snapshot(code))['USD|locked']).toBe(400n)

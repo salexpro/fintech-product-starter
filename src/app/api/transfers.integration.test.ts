@@ -1,4 +1,4 @@
-import { and, eq, lt } from 'drizzle-orm'
+import { eq } from 'drizzle-orm'
 import {
   afterAll,
   afterEach,
@@ -30,7 +30,6 @@ import {
   customers,
   auditLog,
   idempotencyRecords,
-  ledgerBalances,
   stepUpGrants,
   transfers,
 } from '~server/db/schema'
@@ -41,7 +40,6 @@ import {
   health,
   LedgerOutcomeUnknownError,
 } from '~server/ledger'
-import { postgresLedger } from '~server/ledger/postgres'
 import { travelRuleProvider } from '~server/providers/travelRule'
 import {
   createMockTravelRule,
@@ -58,7 +56,11 @@ import {
 } from '~test/setup/test-auth'
 import { fundTestCustomer } from '~test/setup/test-customer'
 import { createTestDb, type TestDb } from '~test/setup/test-db'
-import { postJournals as post } from '~test/setup/test-ledger'
+import {
+  customersBelowZero,
+  postJournals as post,
+  storeOfRun,
+} from '~test/setup/test-ledger'
 
 import { POST as createDeposit } from './v1/deposits/route'
 import { DELETE as removeDestination } from './v1/destinations/[destinationId]/route'
@@ -102,16 +104,7 @@ beforeEach(() => overrideScreening(undefined))
 
 afterEach(async () => {
   expect((await health(t.db)).ok).toBe(true)
-  const negative = await t.db
-    .select()
-    .from(ledgerBalances)
-    .where(
-      and(
-        eq(ledgerBalances.accountKind, 'customer'),
-        lt(ledgerBalances.amount, 0n)
-      )
-    )
-  expect(negative).toEqual([])
+  expect(await customersBelowZero(t)).toEqual([])
 })
 
 interface Person {
@@ -519,7 +512,7 @@ describe('POST /api/v1/withdrawals', () => {
     const body = { amount: '75.25', fundingSourceId: checking }
     await verify(jordan, 'withdrawal:create')
 
-    vi.spyOn(postgresLedger, 'post').mockRejectedValueOnce(
+    vi.spyOn(await storeOfRun(), 'post').mockRejectedValueOnce(
       new LedgerOutcomeUnknownError()
     )
     const unknown = await withdraw(jordan, body, key)

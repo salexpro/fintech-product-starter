@@ -1,4 +1,4 @@
-import { and, eq, inArray, like, lt, sql } from 'drizzle-orm'
+import { and, eq, inArray, sql } from 'drizzle-orm'
 import {
   afterAll,
   afterEach,
@@ -35,8 +35,6 @@ import {
   auditLog,
   idempotencyRecords,
   stateTransitions,
-  ledgerAccounts,
-  ledgerBalances,
   ledgerJournals,
   orderFills,
   orders,
@@ -73,6 +71,7 @@ import {
 } from '~test/setup/test-auth'
 import { createTestCustomer, fundTestCustomer } from '~test/setup/test-customer'
 import { createTestDb, type TestDb } from '~test/setup/test-db'
+import { heldBy } from '~test/setup/test-ledger'
 
 import { GET as getQuoteRoute } from '../instruments/[symbol]/quote/route'
 import { GET as listInstrumentsRoute } from '../instruments/route'
@@ -263,14 +262,8 @@ async function expectLedgerClean() {
   const report = await health(t.db)
   expect(report).toMatchObject({ ok: true })
 
-  const negative = await t.db
-    .select({ code: ledgerAccounts.code })
-    .from(ledgerBalances)
-    .innerJoin(ledgerAccounts, eq(ledgerAccounts.id, ledgerBalances.accountId))
-    .where(
-      and(like(ledgerAccounts.code, 'cust:%'), lt(ledgerBalances.amount, 0n))
-    )
-  expect(negative).toEqual([])
+  const held = await heldBy(t, 'customer')
+  expect(held.filter(({ amount }) => amount < 0n)).toEqual([])
 
   const open = await t.db
     .select({ id: orders.id, state: orders.state })
@@ -278,18 +271,9 @@ async function expectLedgerClean() {
     .where(sql`${orders.state} in ('created', 'submitted', 'partially_filled')`)
   expect(open).toEqual([])
 
-  const locked = await t.db
-    .select({ code: ledgerAccounts.code, amount: ledgerBalances.amount })
-    .from(ledgerBalances)
-    .innerJoin(ledgerAccounts, eq(ledgerAccounts.id, ledgerBalances.accountId))
-    .where(
-      and(
-        like(ledgerAccounts.code, 'cust:%'),
-        eq(ledgerBalances.bucket, 'locked'),
-        sql`${ledgerBalances.amount} <> 0`
-      )
-    )
-  expect(locked).toEqual([])
+  expect(
+    held.filter(({ bucket, amount }) => bucket === 'locked' && amount !== 0n)
+  ).toEqual([])
 
   const dead = await t.db
     .select({ id: outboxEvents.id })

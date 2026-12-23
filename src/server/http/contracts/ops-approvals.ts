@@ -21,6 +21,7 @@ import {
   auditTrailSchema,
   decimalAmountSchema,
   expectedVersionSchema,
+  ledgerAheadProblem,
   pageLimit,
   staleRecordProblem,
   timelineEntrySchema,
@@ -223,6 +224,7 @@ export const approveApprovalContract = defineContract({
   problems: [
     notFound,
     staleRecordProblem,
+    ledgerAheadProblem,
     closed,
     {
       status: 409,

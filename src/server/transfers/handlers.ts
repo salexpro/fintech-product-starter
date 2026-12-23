@@ -23,7 +23,10 @@ import type {
   OutboxEvent,
   OutboxHandler,
 } from '~server/outbox/handlers'
-import { classifyProviderError } from '~server/providers/errors'
+import {
+  classifyProviderError,
+  PROVIDER_ERROR_CODES,
+} from '~server/providers/errors'
 import { providerKey } from '~server/providers/key'
 import { timelineOf } from '~server/transitions/record'
 import { onTravelRuleDue } from '~server/travel-rule/handler'
@@ -38,6 +41,7 @@ import {
   keepAskingUnreadable,
   failTransfer,
   initiatedJournal,
+  isUndone,
   lockTransfer,
   moveTransfer,
   parkTransfer,
@@ -188,13 +192,17 @@ async function mayBeAtProvider(
   transfer: Transfer,
   event: OutboxEvent
 ): Promise<boolean> {
-  if (event.attempt > 1 || event.requeues > 0) return true
+  if (ranBefore(event)) return true
   if (transfer.resumes === 0) return false
   return (
     transfer.kind === 'deposit' ||
     (await anEarlierParkSaysProviderMayHave(tx, transfer))
   )
 }
+
+/** Whether this event has run before, and may have been lost on the way. */
+const ranBefore = ({ attempt, requeues }: OutboxEvent) =>
+  attempt > 1 || requeues > 0
 
 /** The transfer of an event, locked. An event without one is a bug, and is retried. */
 async function lockedTransferOf(tx: Tx, event: OutboxEvent): Promise<Transfer> {
@@ -362,15 +370,21 @@ export const onTransferCreated: TransferHandler = async (tx, event, run) => {
  * was parked. A send the custodian cannot have is then stopped and its
  * money given back. One it may have is parked, as above. A bank payout
  * goes to an account that cannot be removed.
+ *
+ * With the ledger outside this transaction, the money can have been given
+ * back by a run that was lost. That run knew that nothing had gone out, which
+ * this one cannot tell from its own answers. So it ends the transfer too, and
+ * asks the provider for nothing.
  */
 export const onTransferCleared: TransferHandler = async (tx, event, run) => {
   const transfer = await lockedTransferOf(tx, event)
   if (transfer.kind !== 'withdrawal' || transfer.state !== 'submitting') return
+  const undone = ranBefore(event) && (await isUndone(tx, transfer))
   if (
     transfer.destinationId !== null &&
     (await isDestinationRemoved(tx, transfer.destinationId))
   ) {
-    if (await mayBeAtProvider(tx, transfer, event)) {
+    if (!undone && (await mayBeAtProvider(tx, transfer, event))) {
       await parkTransfer(tx, transfer, {
         now: clock(),
         reason: TRANSFER_REASONS.destination_removed,
@@ -379,6 +393,14 @@ export const onTransferCleared: TransferHandler = async (tx, event, run) => {
     } else {
       await stopIfAddressRemoved(tx, transfer)
     }
+    return
+  }
+  if (undone) {
+    await failTransfer(tx, transfer, {
+      to: 'failed',
+      reason: PROVIDER_ERROR_CODES.rejected,
+      now: clock(),
+    })
     return
   }
   if (

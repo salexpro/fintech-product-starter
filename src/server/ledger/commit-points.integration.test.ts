@@ -30,13 +30,12 @@ import { createDeposit, createWithdrawal } from '~server/transfers/create'
 import { runBackgroundWork } from '~server/work/run'
 import { createTestCustomer, fundTestCustomer } from '~test/setup/test-customer'
 import { createTestDb, type TestDb } from '~test/setup/test-db'
-import { aboutOf } from '~test/setup/test-ledger'
+import { aboutOf, onPostgres, storeOfRun } from '~test/setup/test-ledger'
 
 import { customerBalances } from './balances'
 import { JournalNotNewError } from './errors'
 import { health } from './health'
 import type { LedgerPort } from './port'
-import { postgresLedger } from './postgres'
 
 // A commit point is one transaction that takes a record from one state
 // to the next. The flows post once at each, with every journal of the
@@ -299,8 +298,11 @@ describe.each([
   it('is refused when it is in the ledger already, with no record', async () => {
     const customer = await createTestCustomer(t)
     await fundTestCustomer(t, customer.id, 1_000_00n)
-    watch.before = async (tx, journals) => {
-      await postgresLedger.post(tx, aboutOf(journals[0]), ...journals)
+    const store = await storeOfRun()
+    watch.before = async (_tx, journals) => {
+      await withTx(t.db, (tx) =>
+        store.post(tx, aboutOf(journals[0]), ...journals)
+      )
     }
     await expect(withTx(t.db, (tx) => make(tx, customer.id))).rejects.toThrow(
       JournalNotNewError
@@ -308,9 +310,13 @@ describe.each([
   })
 
   it.each([
-    ['fails', () => new Error('after the lock')],
+    // TigerBeetle keeps the lock of a request that fails after it. The walk
+    // with lost commits is about that (walk.integration.test.ts)
+    ...(onPostgres
+      ? ([['fails', () => new Error('after the lock')]] as const)
+      : []),
     ['is refused', null],
-  ])(
+  ] as const)(
     'leaves nothing behind when it %s, in a transaction that goes on',
     async (_how, failure) => {
       const customer = await createTestCustomer(t)

@@ -635,6 +635,14 @@ gate and the request all read it through `providerMayHaveOf`. A journal the
 ledger refuses, such as the return of a deposit the customer has spent,
 is 409 `INSUFFICIENT_FUNDS`, and nothing is written.
 
+With the ledger in TigerBeetle there is one more refusal, here and for the
+decisions on a Travel Rule record, an approval and a cancel at the broker:
+409 `LEDGER_AHEAD`. An earlier decision went through in the ledger, and its
+answer was lost before the record was saved. The message names what the
+ledger shows, such as "Withdrawal locked, undone". Making that decision
+again settles it, and nothing moves twice
+([docs/ledger-tigerbeetle.md](ledger-tigerbeetle.md)).
+
 One person resolves a transfer, with a fresh code. From the amount of
 `SECOND_APPROVAL_FROM` on, an end takes a second person
 ([flows/second-approval.md](flows/second-approval.md)). Carrying on

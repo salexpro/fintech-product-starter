@@ -30,6 +30,7 @@ import {
   auditTrailSchema,
   decimalAmountSchema,
   expectedVersionSchema,
+  ledgerAheadProblem,
   ledgerPostingSchema,
   pageLimit,
   recordApprovalSchema,
@@ -392,6 +393,7 @@ export const resolveTransferContract = defineContract({
   problems: [
     notFound,
     staleRecordProblem,
+    ledgerAheadProblem,
     approvalPendingProblem,
     {
       status: 409,

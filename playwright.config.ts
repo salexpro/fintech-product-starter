@@ -8,6 +8,7 @@ import {
   appEnv,
   baseURL,
   grep,
+  onTigerBeetle,
   port,
   remoteBaseUrl,
 } from './test/e2e/support/settings'
@@ -27,6 +28,9 @@ import {
  * One worker: every spec file starts by putting the one database back
  * as it was seeded, so two files cannot run at once. CI splits the
  * files into shards instead, each with its own database and server.
+ *
+ * With E2E_LEDGER_STORE=tigerbeetle the app keeps its ledger in TigerBeetle
+ * (test/e2e/support/settings.ts).
  */
 const ci = Boolean(process.env.CI)
 
@@ -68,10 +72,17 @@ export default defineConfig({
         // E2E_BUILD=skip starts the last build again: a quicker second
         // run, or a CI shard handed the build of its own job. It must
         // have been made by support/build.ts.
-        command:
-          process.env.E2E_BUILD === 'skip'
-            ? `pnpm start --port ${port}`
-            : `pnpm exec tsx test/e2e/support/build.ts && pnpm start --port ${port}`,
+        command: [
+          ...(process.env.E2E_BUILD === 'skip'
+            ? []
+            : ['pnpm exec tsx test/e2e/support/build.ts']),
+          ...(onTigerBeetle
+            ? [
+                'pnpm exec tsx --conditions=react-server test/e2e/support/prepare.ts',
+              ]
+            : []),
+          `pnpm start --port ${port}`,
+        ].join(' && '),
         // A route that answers without the database, which the global
         // setup may still be building
         url: `${baseURL}/api/version`,

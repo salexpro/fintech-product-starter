@@ -3,6 +3,7 @@ import { Client, type Pool } from 'pg'
 import { inject } from 'vitest'
 
 import { createDb, createPool, type Db } from '~server/db/client'
+import { chooseLedgerStore } from '~server/ledger/choice'
 
 import { databaseUrlFor } from './integration.global'
 
@@ -60,9 +61,15 @@ export async function createTestDb(
 
   const url = databaseUrlFor(adminUrl, name)
   const pool = createPool(url, { max: options.poolMax ?? 10 })
+  const db = createDb(pool)
+  // As an app does when it starts: it gives the ledger of this database a
+  // namespace of its own. A copy has the one of its original
+  if (process.env.LEDGER_STORE === 'tigerbeetle' && !options.template) {
+    await chooseLedgerStore(db, 'tigerbeetle')
+  }
 
   return {
-    db: createDb(pool),
+    db,
     pool,
     url,
     name,

@@ -7,6 +7,12 @@ const path = (relative: string) =>
 
 const integrationTests = 'src/**/*.integration.test.ts'
 
+// Demo mode refuses to start with the ledger in TigerBeetle
+// (demoModeProblems in src/server/env.ts), so a run with
+// LEDGER_STORE=tigerbeetle leaves out what is only about the demo
+const demoTests =
+  process.env.LEDGER_STORE === 'tigerbeetle' ? ['src/**/demo*/**'] : []
+
 export default defineConfig({
   // Compiles JSX for both projects (tsconfig keeps it for Next.js)
   plugins: [react()],
@@ -51,13 +57,16 @@ export default defineConfig({
       {
         // Against a real Postgres 17. The global setup starts one
         // container and migrates a template database; each file clones
-        // it (test/setup/test-db.ts). Run with pnpm test:integration.
+        // it (test/setup/test-db.ts). Run with pnpm test:integration, and
+        // with LEDGER_STORE=tigerbeetle before it to have the ledger there.
         extends: true,
         test: {
           name: 'integration',
           environment: 'node',
           include: [integrationTests],
+          exclude: [...configDefaults.exclude, ...demoTests],
           globalSetup: ['./test/setup/integration.global.ts'],
+          setupFiles: ['./test/setup/ledger-store.ts'],
           testTimeout: 30_000,
           hookTimeout: 120_000,
         },

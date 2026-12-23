@@ -55,6 +55,11 @@ export const API_ERROR_CODES = {
    * decide again. Nothing was changed by this request.
    */
   stale_record: 'STALE_RECORD',
+  /**
+   * An earlier decision about the record may have gone through: the ledger
+   * shows it and the record does not. Nothing was changed by this request.
+   */
+  ledger_ahead: 'LEDGER_AHEAD',
   /** The request body is not JSON. */
   invalid_json: 'INVALID_JSON',
   unsupported_media_type: 'UNSUPPORTED_MEDIA_TYPE',

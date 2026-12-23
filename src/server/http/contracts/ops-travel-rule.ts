@@ -27,6 +27,7 @@ import {
   auditTrailSchema,
   decimalAmountSchema,
   expectedVersionSchema,
+  ledgerAheadProblem,
   pageLimit,
   recordApprovalSchema,
   staleRecordProblem,
@@ -224,6 +225,7 @@ const notFound: RouteProblem = {
 const decisionProblems: RouteProblem[] = [
   notFound,
   staleRecordProblem,
+  ledgerAheadProblem,
   {
     status: 409,
     code: TRAVEL_RULE_ERROR_CODES.not_in_review,

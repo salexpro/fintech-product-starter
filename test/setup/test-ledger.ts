@@ -1,20 +1,60 @@
 import { randomUUID } from 'node:crypto'
 
-import { sql } from 'drizzle-orm'
+import { eq, sql } from 'drizzle-orm'
 
-import { customerAccountCode } from '~domain/ledger/accounts'
+import { customerAccountCode, type AccountKind } from '~domain/ledger/accounts'
 import type { Journal } from '~domain/ledger/journal'
 import { depositInitiated, depositSettled } from '~domain/ledger/templates'
 import { withTx, type Tx } from '~server/db/client'
-import type { ledgerEntries, ledgerJournals } from '~server/db/schema'
+import {
+  ledgerAccounts,
+  type ledgerEntries,
+  type ledgerJournals,
+} from '~server/db/schema'
 import {
   balances,
   openCustomerAccount,
   post,
+  type LedgerPort,
   type RecordRef,
 } from '~server/ledger'
+import { postgresLedger } from '~server/ledger/postgres'
 
 import type { TestDb } from './test-db'
+
+/**
+ * Whether this run keeps the ledger in Postgres. For the few tests of what
+ * only that store has: `it.runIf(onPostgres)`, each with its reason.
+ */
+export const onPostgres = process.env.LEDGER_STORE !== 'tigerbeetle'
+
+/** The store of this run itself, to spy on or to post past a watch. */
+export const storeOfRun = async (): Promise<LedgerPort> =>
+  onPostgres
+    ? postgresLedger
+    : (await import('~server/ledger/tigerbeetle')).tigerBeetleLedger
+
+/**
+ * What every customer or every platform account holds. Read through the
+ * port: with TigerBeetle the table ledger_balances is empty, and a test that
+ * looks there finds nothing wrong whatever happened.
+ */
+export async function heldBy({ db }: Pick<TestDb, 'db'>, kind: AccountKind) {
+  const accounts = await db
+    .select({ code: ledgerAccounts.code })
+    .from(ledgerAccounts)
+    .where(eq(ledgerAccounts.kind, kind))
+  const held = await Promise.all(
+    accounts.map(async ({ code }) =>
+      (await balances(db, code)).map((balance) => ({ code, ...balance }))
+    )
+  )
+  return held.flat()
+}
+
+/** The balances of customers that are below zero, of which there are none. */
+export const customersBelowZero = async (t: Pick<TestDb, 'db'>) =>
+  (await heldBy(t, 'customer')).filter(({ amount }) => amount < 0n)
 
 /** The record of a journal that has none, in a test of the ledger alone. */
 export const aboutOf = ({ reference }: Journal): RecordRef => ({

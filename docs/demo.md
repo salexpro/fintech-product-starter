@@ -1058,12 +1058,13 @@ again without building, or pass a file or a title to run less, as in
 they run one at a time: a run with more than one worker stops before
 its first test.
 
-| Setting            | What it does                                                           |
-| ------------------ | ---------------------------------------------------------------------- |
-| `E2E_PORT`         | The port of the app under test. 3100 unless set                        |
-| `E2E_DATABASE_URL` | Its database. The name has to end in `_e2e`, because the tests drop it |
-| `E2E_BUILD`        | `skip` starts the last build of `test/e2e/support/build.ts` again      |
-| `E2E_BASE_URL`     | Runs only the smoke tests, against that address (below)                |
+| Setting            | What it does                                                                           |
+| ------------------ | -------------------------------------------------------------------------------------- |
+| `E2E_PORT`         | The port of the app under test. 3100 unless set                                        |
+| `E2E_DATABASE_URL` | Its database. The name has to end in `_e2e`, because the tests drop it                 |
+| `E2E_BUILD`        | `skip` starts the last build of `test/e2e/support/build.ts` again                      |
+| `E2E_BASE_URL`     | Runs only the smoke tests, against that address (below)                                |
+| `E2E_LEDGER_STORE` | `tigerbeetle` keeps the ledger there ([how](../CONTRIBUTING.md#before-a-pull-request)) |
 
 The app's own settings for the run are in `test/e2e/support/settings.ts`.
 Each one is set there, defaults included, so the shell and `.env`
@@ -1242,6 +1243,9 @@ and one job would take about 235. Each shard also sets itself up
 (install, Postgres, the browser's system libraries) before its tests,
 so three shards cost about two more minutes of runner time than one
 job and finish about two minutes sooner.
+
+The `e2e-tigerbeetle` job starts the same build with its ledger in
+TigerBeetle, and runs every journey on it in one go.
 
 The `e2e-demo` job runs `pnpm test:e2e:demo` after the build job, with
 a Postgres service of its own and a throwaway `AUTH_SECRET` it makes,

@@ -3,7 +3,11 @@ import 'server-only'
 import type { Journal } from '~domain/ledger/journal'
 import type { Tx } from '~server/db/client'
 
-import { JournalConflictError, JournalNotNewError } from './errors'
+import {
+  JournalConflictError,
+  JournalNotNewError,
+  LedgerAheadError,
+} from './errors'
 import type { RecordRef } from './port'
 import { ledger } from './store'
 
@@ -14,7 +18,8 @@ export const { post, posted } = ledger
  * lock that is there already belongs to a request that came before, under
  * the same key: it may have been given back since. So a replay is refused
  * here, and so is one under the same reference with another amount, as a
- * market buy asks for once the price has moved.
+ * market buy asks for once the price has moved. With TigerBeetle, so is
+ * another lock than the one a lost request under that key left there.
  *
  * With TigerBeetle, the lock a lost transaction left is not refused. The
  * record that asks again takes it over.
@@ -30,8 +35,13 @@ export async function postNew(
   try {
     ;[{ replayed }] = await post(tx, about, lock)
   } catch (error) {
-    if (!(error instanceof JournalConflictError)) throw error
-    throw new JournalNotNewError(lock, { cause: error })
+    if (
+      error instanceof JournalConflictError ||
+      error instanceof LedgerAheadError
+    ) {
+      throw new JournalNotNewError(lock, { cause: error })
+    }
+    throw error
   }
   if (replayed) throw new JournalNotNewError(lock)
 }

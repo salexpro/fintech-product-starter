@@ -230,6 +230,18 @@ export const staleRecordProblem: RouteProblem = {
 }
 
 /**
+ * For the `problems` of an ops contract whose route moves money about a
+ * record. It happens only with the ledger in TigerBeetle. A route that does
+ * not list it answers 500 and logs it (define-route.ts).
+ */
+export const ledgerAheadProblem: RouteProblem = {
+  status: 409,
+  code: API_ERROR_CODES.ledger_ahead,
+  description:
+    'An earlier decision about the record may have gone through already: the ledger shows it, and the record does not. The detail names what was posted. Nothing was changed. Make that decision again.',
+}
+
+/**
  * One step of a record's story, for the person whose record it is. A
  * route builds its list with toTimeline in src/server/transitions, and
  * the Timeline component of the UI kit draws it.

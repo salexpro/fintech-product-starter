@@ -1,7 +1,12 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
 
 import { publicEnvSchema } from '~lib/env'
-import { demoModeProblems, parseServerEnv, serverEnvSchema } from '~server/env'
+import {
+  demoModeProblems,
+  parseServerEnv,
+  serverEnvSchema,
+  validateEnv,
+} from '~server/env'
 
 import {
   appEnv,
@@ -79,6 +84,21 @@ describe('the settings of the app under test', () => {
       demoSettingsFrom({ E2E_DEMO_AUTH_SECRET: 'x'.repeat(40) }).appEnv
         .AUTH_SECRET
     ).toBe('x'.repeat(40))
+  })
+
+  it('keeps the ledger in TigerBeetle when asked to, in a way the app starts with', async () => {
+    const { appEnv: env } = settingsFrom({ E2E_LEDGER_STORE: 'tigerbeetle' })
+    expect(validateEnv({ ...env, NODE_ENV: 'production' })).toMatchObject({
+      LEDGER_STORE: 'tigerbeetle',
+      TIGERBEETLE_ADDRESSES: '127.0.0.1:3001',
+    })
+    // The app does not start without its database there
+    const config = await configWith({ E2E_LEDGER_STORE: 'tigerbeetle' })
+    expect(config.webServer).toMatchObject({
+      command: expect.stringMatching(
+        /build\.ts && .*prepare\.ts && pnpm start/
+      ),
+    })
   })
 
   it('points the app at its own address and database', () => {

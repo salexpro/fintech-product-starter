@@ -93,9 +93,8 @@ export interface LedgerPort {
    * Which of these journals are in the ledger, in the order given. Ask it
    * before undoing them, and then post, even if there is nothing to undo.
    * TigerBeetle may hold one whose transaction was lost: its record is
-   * written here, so that it can be undone too.
-   *
-   * @throws JournalConflictError when such a one has other entries
+   * written here, so that it can be undone too. One it holds with other
+   * amounts is not named, and the post that follows throws LedgerAheadError.
    */
   posted(
     tx: Tx,

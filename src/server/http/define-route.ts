@@ -8,6 +8,7 @@ import type { AuditEntry } from '~domain/audit/types'
 import { requestHash } from '~domain/idempotency/hash'
 import { IDEMPOTENCY_ERROR_CODES } from '~domain/idempotency/outcome'
 import { isIdempotencyKey } from '~domain/idempotency/key'
+import { ledgerAheadMessage } from '~domain/ledger/words'
 import type { Json } from '~domain/shared/json'
 import { STEP_UP_SCOPE_LABELS } from '~domain/step-up/policy'
 import { IDEMPOTENCY_KEY_HEADER } from '~lib/api/idempotency'
@@ -51,6 +52,7 @@ import {
 } from '~server/idempotency/store'
 import {
   JournalNotNewError,
+  LedgerAheadError,
   LedgerOutcomeUnknownError,
   LedgerUnreachableError,
 } from '~server/ledger/errors'
@@ -428,6 +430,19 @@ function errorResponse(
       code: IDEMPOTENCY_ERROR_CODES.conflict,
       detail:
         'This idempotency key was used before, and its answer is no longer kept. Use a new key.',
+    })
+  }
+
+  // Said to staff alone, by the routes that list it. A customer's request is
+  // about a record of its own, so there it would be a bug, as below
+  const tellsAhead = contract.problems?.some(
+    ({ code }) => code === API_ERROR_CODES.ledger_ahead
+  )
+  if (tellsAhead && error instanceof LedgerAheadError) {
+    return respond({
+      status: 409,
+      code: API_ERROR_CODES.ledger_ahead,
+      detail: ledgerAheadMessage(error.moved),
     })
   }
 

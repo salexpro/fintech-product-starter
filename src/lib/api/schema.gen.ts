@@ -2381,6 +2381,7 @@ export interface components {
         | 'CROSS_SITE_REQUEST'
         | 'NOT_FOUND'
         | 'STALE_RECORD'
+        | 'LEDGER_AHEAD'
         | 'INVALID_JSON'
         | 'UNSUPPORTED_MEDIA_TYPE'
         | 'PAYLOAD_TOO_LARGE'
@@ -12110,6 +12111,8 @@ export interface operations {
        *
        *     `STALE_RECORD`: The record changed since it was loaded. Nothing was changed. Load it again and decide again.
        *
+       *     `LEDGER_AHEAD`: An earlier decision about the record may have gone through already: the ledger shows it, and the record does not. The detail names what was posted. Nothing was changed. Make that decision again.
+       *
        *     `TRAVEL_RULE_NOT_IN_REVIEW`: The record does not wait for a person.
        *
        *     `APPROVAL_PENDING`: A second person is needed, and a request for this record waits already.
@@ -12287,6 +12290,8 @@ export interface operations {
        *
        *     `STALE_RECORD`: The record changed since it was loaded. Nothing was changed. Load it again and decide again.
        *
+       *     `LEDGER_AHEAD`: An earlier decision about the record may have gone through already: the ledger shows it, and the record does not. The detail names what was posted. Nothing was changed. Make that decision again.
+       *
        *     `TRAVEL_RULE_NOT_IN_REVIEW`: The record does not wait for a person.
        */
       409: {
@@ -12458,6 +12463,8 @@ export interface operations {
        *     `IDEMPOTENCY_IN_PROGRESS`: The first request with this key is still running.
        *
        *     `STALE_RECORD`: The record changed since it was loaded. Nothing was changed. Load it again and decide again.
+       *
+       *     `LEDGER_AHEAD`: An earlier decision about the record may have gone through already: the ledger shows it, and the record does not. The detail names what was posted. Nothing was changed. Make that decision again.
        *
        *     `TRAVEL_RULE_NOT_IN_REVIEW`: The record does not wait for a person.
        *
@@ -12844,6 +12851,8 @@ export interface operations {
        *     `IDEMPOTENCY_IN_PROGRESS`: The first request with this key is still running.
        *
        *     `STALE_RECORD`: The record changed since it was loaded. Nothing was changed. Load it again and decide again.
+       *
+       *     `LEDGER_AHEAD`: An earlier decision about the record may have gone through already: the ledger shows it, and the record does not. The detail names what was posted. Nothing was changed. Make that decision again.
        *
        *     `APPROVAL_PENDING`: A second person is needed, and a request for this record waits already.
        *
@@ -13236,6 +13245,8 @@ export interface operations {
        *     `IDEMPOTENCY_IN_PROGRESS`: The first request with this key is still running.
        *
        *     `STALE_RECORD`: The record changed since it was loaded. Nothing was changed. Load it again and decide again.
+       *
+       *     `LEDGER_AHEAD`: An earlier decision about the record may have gone through already: the ledger shows it, and the record does not. The detail names what was posted. Nothing was changed. Make that decision again.
        *
        *     `ORDER_NOT_OPEN`: The order has ended: filled, cancelled, rejected or expired.
        *
@@ -14559,6 +14570,8 @@ export interface operations {
        *     `IDEMPOTENCY_IN_PROGRESS`: The first request with this key is still running.
        *
        *     `STALE_RECORD`: The record changed since it was loaded. Nothing was changed. Load it again and decide again.
+       *
+       *     `LEDGER_AHEAD`: An earlier decision about the record may have gone through already: the ledger shows it, and the record does not. The detail names what was posted. Nothing was changed. Make that decision again.
        *
        *     `APPROVAL_CLOSED`: The request has ended already.
        *

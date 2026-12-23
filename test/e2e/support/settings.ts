@@ -28,6 +28,26 @@ export const mockSettleSeconds = 3
 /** The tag of the smoke tests, the only ones that run against a deployment. */
 export const SMOKE_TAG = '@smoke'
 
+/**
+ * Where the app keeps its ledger. With E2E_LEDGER_STORE=tigerbeetle it is the
+ * TigerBeetle that docker-compose.yml starts, or the one that
+ * E2E_TIGERBEETLE_ADDRESSES names. The app takes it only from a test, while
+ * nothing repairs that store after a crash (TEST_LEDGER_STORE, src/server/env.ts).
+ */
+function ledgerEnvFrom(
+  env: Record<string, string | undefined>
+): Record<string, string> {
+  return env.E2E_LEDGER_STORE === 'tigerbeetle'
+    ? {
+        LEDGER_STORE: 'tigerbeetle',
+        TIGERBEETLE_ADDRESSES:
+          env.E2E_TIGERBEETLE_ADDRESSES ?? '127.0.0.1:3001',
+        TIGERBEETLE_CLUSTER_ID: '0',
+        TEST_LEDGER_STORE: 'tigerbeetle',
+      }
+    : {}
+}
+
 /** The settings of a run, from the variables it was started with. */
 export function settingsFrom(env: Record<string, string | undefined>) {
   /**
@@ -56,7 +76,7 @@ export function settingsFrom(env: Record<string, string | undefined>) {
      * signs in and moves money, and resets a database of its own.
      */
     grep: remoteBaseUrl ? new RegExp(SMOKE_TAG) : undefined,
-    appEnv: appEnvFor(baseURL, databaseUrl),
+    appEnv: { ...appEnvFor(baseURL, databaseUrl), ...ledgerEnvFrom(env) },
   }
 }
 
@@ -122,6 +142,9 @@ function appEnvFor(
 
 export const { remoteBaseUrl, port, baseURL, databaseUrl, grep, appEnv } =
   settingsFrom(process.env)
+
+/** Whether the app under test keeps its ledger in TigerBeetle. */
+export const onTigerBeetle = appEnv.LEDGER_STORE === 'tigerbeetle'
 
 /**
  * The settings of the run in demo mode (playwright.demo.config.ts): the

@@ -7,6 +7,7 @@ import {
   BUCKET_CODES,
   JOURNAL_CODES,
   journalCode,
+  journalKind,
   REVERTED,
   TURN_CODE,
   TURN_LEDGER,
@@ -28,6 +29,9 @@ describe('the codes of the ledger', () => {
     expect(kinds).toHaveLength(19)
     for (const kind of kinds) {
       expect(journalCode(`${kind}.reverted`)).toBe(journalCode(kind) + REVERTED)
+      for (const each of [kind, `${kind}.reverted`]) {
+        expect(journalKind(journalCode(each))).toBe(each)
+      }
     }
   })
 
@@ -91,5 +95,6 @@ describe('the codes of the ledger', () => {
     for (const kind of ['deposit.lost', 'toString', 'deposit', '.reverted']) {
       expect(() => journalCode(kind)).toThrow(LedgerError)
     }
+    expect(() => journalKind(TURN_CODE)).toThrow(LedgerError)
   })
 })

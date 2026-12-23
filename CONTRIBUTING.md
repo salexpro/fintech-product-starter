@@ -144,16 +144,28 @@ pnpm test:e2e
 pnpm test:e2e:demo      # when the change touches the demo
 ```
 
-`pnpm test:integration` skips the tests that need a TigerBeetle. To run
-them as CI does, ask for one. It takes 1.6 GB of Docker's memory:
+`pnpm test:integration` keeps the ledger in Postgres, and skips the tests
+that need a TigerBeetle. CI also runs all of them with the ledger there. A
+container for it takes 2.2 GB of Docker's memory, and one test starts a
+second one, of 1.6 GB:
 
 ```bash
-TEST_TIGERBEETLE=on pnpm test:integration src/server/ledger/tigerbeetle
+LEDGER_STORE=tigerbeetle pnpm test:integration
 ```
 
-To use a TigerBeetle that is already running, with cluster id 0, set
-`TEST_TIGERBEETLE_ADDRESSES` to its address instead, such as
-`127.0.0.1:3001`.
+A test that crashes the app at random names its seed when it fails.
+`CRASH_SEEDS=17`, or more of them with commas, makes those runs again. To
+use a TigerBeetle that is already running, with cluster id 0, set
+`TEST_TIGERBEETLE_ADDRESSES` to its address, such as `127.0.0.1:3001`. One
+with `--development` alone is too small for all of the tests.
+
+The end-to-end tests use the TigerBeetle of `docker-compose.yml`, or the one
+`E2E_TIGERBEETLE_ADDRESSES` names:
+
+```bash
+docker compose --profile tigerbeetle up -d
+E2E_LEDGER_STORE=tigerbeetle pnpm test:e2e
+```
 
 CI also runs CodeQL, which has no script here. The breaking-change
 check compares the API with `origin/main`. In a fork, name the ref of

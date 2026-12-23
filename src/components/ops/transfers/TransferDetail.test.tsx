@@ -12,12 +12,12 @@ import { beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
 import { LiveRegion } from '@acme/ui'
 import { permissionsFor } from '~domain/authz/permissions'
 import type { Role } from '~domain/authz/roles'
+import { ledgerAheadMessage } from '~domain/ledger/words'
 import { TRANSFER_GATE_MESSAGES } from '~domain/transfers/ops-gate'
 import { meQueryKey } from '~components/auth/use-me'
 import type { Me } from '~lib/api/types'
 
 import { TransferDetail } from './TransferDetail'
-import { journalKindWords } from './TransferRecords'
 import {
   transferQueryOptions,
   type OpsTransfer,
@@ -541,13 +541,6 @@ describe('TransferDetail: what it shows', () => {
       /Reason the bank gave\s*Sent back by the bank/
     )
   })
-
-  it('names the journal kinds in words', () => {
-    expect(journalKindWords('deposit.settled.reverted')).toBe(
-      'Deposit settled, undone'
-    )
-    expect(journalKindWords('withdrawal.locked')).toBe('Withdrawal locked')
-  })
 })
 
 describe('TransferDetail: ways out the gate does not allow', () => {
@@ -645,6 +638,30 @@ describe('TransferDetail: a resolve on an old copy', () => {
       await screen.findByText(/This changed while you were looking at it/)
     ).toBeVisible()
     expect(button(/^Mark failed/)).toBeEnabled()
+  })
+})
+
+describe('TransferDetail: a resolve after one that was lost', () => {
+  it('says that an earlier decision may have gone through, and what to do, and sends nothing more', async () => {
+    const message = ledgerAheadMessage(['withdrawal.settled'])
+    expect(message).toContain('(Withdrawal settled)')
+    fetchMock
+      .mockResolvedValueOnce(problem(409, 'LEDGER_AHEAD', message))
+      .mockResolvedValueOnce(json(parked))
+    renderDetail(parked, me(['ops_admin'], false))
+
+    await failWith('Confirmed with the bank')
+
+    expect(await screen.findByText(message)).toBeVisible()
+    expect(screen.queryByRole('dialog')).toBeNull()
+    // The screen is brought up to date, and the other decision is still open
+    await waitFor(() =>
+      expect(sent()).toEqual([
+        `POST /api/ops/v1/transfers/${TRANSFER_ID}/resolve`,
+        `GET /api/ops/v1/transfers/${TRANSFER_ID}`,
+      ])
+    )
+    expect(button(/^Mark settled/)).toBeEnabled()
   })
 })
 

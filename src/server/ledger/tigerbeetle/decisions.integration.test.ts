@@ -275,8 +275,8 @@ async function refusedOrder(): Promise<Pair> {
   }
 }
 
-/** In review: a person rejects it, or approves it for the payout. */
-async function send(): Promise<Pair> {
+/** In review: a person rejects it, or decides otherwise. */
+const send = (otherwise: TravelRuleDecision) => async (): Promise<Pair> => {
   const { code, made } = await customerWith((customerId) =>
     reviewedTestSend(t, { customerId, now })
   )
@@ -294,9 +294,10 @@ async function send(): Promise<Pair> {
   return {
     code,
     lost: decide({ action: 'reject', note: 'DETAILS_NOT_CONFIRMED' }),
-    other: decide({ action: 'approve', note: 'RECIPIENT_VERIFIED' }),
+    other: decide(otherwise),
   }
 }
+const approve = { action: 'approve', note: 'RECIPIENT_VERIFIED' } as const
 
 /** Just made: the bank takes it, or it fails with nothing to undo. */
 async function deposit(): Promise<Pair & { made: string }> {
@@ -497,7 +498,8 @@ describe.skipIf(!tigerBeetleInfo)('two decisions about one record', () => {
     ['a conversion fails, then is confirmed', reversed(conversion)],
     // The second of these moves nothing, and rules out the first all the same
     ['a deposit is taken by the bank, then fails', deposit],
-    ['a send is rejected, then approved', send],
+    ['a send is rejected, then approved', send(approve)],
+    ['a send is rejected, then tried again', send({ action: 'ask_again' })],
     ['a parked payout is failed, then sent again', parkedPayout],
     ['a late return is taken back, then stands', lateReturn],
     ['a parked payout is failed, then asked about again', parkedAtBank],

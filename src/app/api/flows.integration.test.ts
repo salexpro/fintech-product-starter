@@ -1,4 +1,4 @@
-import { and, eq, inArray, lt, ne } from 'drizzle-orm'
+import { and, eq } from 'drizzle-orm'
 import { afterAll, afterEach, beforeAll, describe, expect, it } from 'vitest'
 
 import type { Role } from '~domain/authz/roles'
@@ -7,12 +7,7 @@ import type { components } from '~lib/api/schema.gen'
 import { setRoles } from '~server/authz/roles'
 import { customerOfUser } from '~server/customers'
 import { withTx } from '~server/db/client'
-import {
-  customers,
-  ledgerAccounts,
-  ledgerBalances,
-  outboxEvents,
-} from '~server/db/schema'
+import { customers, outboxEvents } from '~server/db/schema'
 import { contracts } from '~server/http/contracts'
 import type { RouteContext } from '~server/http/define-route'
 import { setRouteRuntime } from '~server/http/runtime'
@@ -35,6 +30,7 @@ import {
   type TestAuth,
 } from '~test/setup/test-auth'
 import { createTestDb, type TestDb } from '~test/setup/test-db'
+import { customersBelowZero, heldBy } from '~test/setup/test-ledger'
 import { ANSWERS } from '~test/support/onboarding'
 
 import { POST as rejectHold } from './ops/v1/holds/[holdId]/reject/route'
@@ -119,16 +115,7 @@ async function expectLedgerHealthy() {
     unbalancedJournals: [],
     balanceMismatches: [],
   })
-  const negative = await t.db
-    .select()
-    .from(ledgerBalances)
-    .where(
-      and(
-        eq(ledgerBalances.accountKind, 'customer'),
-        lt(ledgerBalances.amount, 0n)
-      )
-    )
-  expect(negative).toEqual([])
+  expect(await customersBelowZero(t)).toEqual([])
 }
 
 afterEach(expectLedgerHealthy)
@@ -488,20 +475,11 @@ async function tradeOne(who: Person, side: 'buy' | 'sell', price: string) {
   )
 }
 
-/** Every customer's locked balance, in every asset, as a sum. */
-async function lockedAnywhere() {
-  const rows = await t.db
-    .select({ amount: ledgerBalances.amount })
-    .from(ledgerBalances)
-    .where(
-      and(
-        eq(ledgerBalances.accountKind, 'customer'),
-        eq(ledgerBalances.bucket, 'locked'),
-        ne(ledgerBalances.amount, 0n)
-      )
-    )
-  return rows
-}
+/** Every customer's locked balance that is not zero, in every asset. */
+const lockedAnywhere = async () =>
+  (await heldBy(t, 'customer')).filter(
+    ({ bucket, amount }) => bucket === 'locked' && amount !== 0n
+  )
 
 // First in the file on purpose: the bank starts empty, so a withdrawal that
 // only the trading gain covers meets the bank's floor if cash is not settled.
@@ -541,14 +519,10 @@ describe('a gain from trading, across onboarding, deposits, orders and withdrawa
     })
     expect(await lockedAnywhere()).toEqual([])
     // Nothing is left owed between the platform and its broker or bank
-    const left = await t.db
-      .select({ amount: ledgerBalances.amount })
-      .from(ledgerBalances)
-      .innerJoin(
-        ledgerAccounts,
-        eq(ledgerAccounts.id, ledgerBalances.accountId)
-      )
-      .where(inArray(ledgerAccounts.code, ['plat:clearing', 'plat:bank']))
+    const left = (await heldBy(t, 'platform')).filter(({ code }) =>
+      ['plat:clearing', 'plat:bank'].includes(code)
+    )
+    expect(left).not.toEqual([])
     expect(left.every((row) => row.amount === 0n)).toBe(true)
     // The afterEach check says the ledger is healthy
   })

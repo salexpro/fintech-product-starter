@@ -7,6 +7,7 @@ import {
   Typography,
   type DataTableColumn,
 } from '@acme/ui'
+import { journalKindWords } from '~domain/ledger/words'
 import { amountDisplayOf, formatTime } from '~components/ops/holds/holds-query'
 
 import type {
@@ -51,16 +52,6 @@ const ENTRY_COLUMNS: DataTableColumn<Entry>[] = [
     cell: (entry) => (entry.side === 'credit' ? amountOf(entry) : ''),
   },
 ]
-
-/** A journal kind in words: `deposit.settled.reverted` as "Deposit settled, undone". */
-export function journalKindWords(kind: string): string {
-  const reverted = kind.endsWith('.reverted')
-  const base = (reverted ? kind.slice(0, -'.reverted'.length) : kind)
-    .replace(/[._]+/g, ' ')
-    .trim()
-  const words = base.charAt(0).toUpperCase() + base.slice(1)
-  return reverted ? `${words}, undone` : words
-}
 
 /** The journals of the transfer, each with its lines. */
 export function TransferPostings({

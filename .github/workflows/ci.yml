@@ -87,17 +87,18 @@ jobs:
 
   integration-tigerbeetle:
     name: Integration tests with TigerBeetle
-    # The part of the integration tests that needs a TigerBeetle. The job
-    # above skips it.
+    # Every integration test again, with the ledger in TigerBeetle, and those
+    # that only it needs, which the job above skips: commits lost at each
+    # step of each flow, crashes at random, and processes that are killed.
     runs-on: ubuntu-latest
-    timeout-minutes: 10
+    timeout-minutes: 20
     env:
       TESTCONTAINERS_RYUK_DISABLED: 'true'
       # Starts a TigerBeetle in Docker next to Postgres, pinned by digest in
       # docker-compose.yml. If a runner ever stops allowing io_uring in a
       # container, start the release binary in a step before the tests, and
-      # name it in TEST_TIGERBEETLE_ADDRESSES instead.
-      TEST_TIGERBEETLE: 'on'
+      # name it in TEST_TIGERBEETLE_ADDRESSES as well.
+      LEDGER_STORE: tigerbeetle
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
@@ -106,7 +107,7 @@ jobs:
           node-version-file: .nvmrc
           cache: pnpm
       - run: pnpm install --frozen-lockfile
-      - run: pnpm test:integration src/server/ledger/tigerbeetle
+      - run: pnpm test:integration
 
   api-drift:
     name: API contract drift
@@ -309,6 +310,73 @@ jobs:
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: e2e-report-${{ matrix.shard }}
+          path: |
+            playwright-report/
+            test-results/
+          retention-days: 14
+
+  e2e-tigerbeetle:
+    name: End-to-end tests with TigerBeetle
+    # The same build as the shards above, with its ledger in TigerBeetle
+    # (test/e2e/support/settings.ts), through every journey in one go.
+    needs: [build, e2e-build]
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    services:
+      postgres:
+        image: postgres:17-alpine
+        env:
+          POSTGRES_USER: acme
+          POSTGRES_PASSWORD: acme
+          POSTGRES_DB: acme
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U acme -d acme"
+          --health-interval 2s
+          --health-timeout 3s
+          --health-retries 30
+    env:
+      E2E_DATABASE_URL: postgres://acme:acme@localhost:5432/acme_e2e
+      E2E_BUILD: skip
+      E2E_LEDGER_STORE: tigerbeetle
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version-file: .nvmrc
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      # A service takes no command, and TigerBeetle has to make its file first
+      - name: Start TigerBeetle
+        run: docker compose --profile tigerbeetle up --detach tigerbeetle
+      - name: Take the build
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: e2e-build
+      - name: Unpack the build
+        run: mkdir .next && tar -xzf e2e-build.tgz -C .next
+      - name: Read the Playwright version
+        id: playwright
+        run: echo "version=$(pnpm exec playwright --version | cut -d ' ' -f 2)" >> "$GITHUB_OUTPUT"
+      - name: Cache the browser
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/.cache/ms-playwright
+          key: playwright-${{ runner.os }}-${{ steps.playwright.outputs.version }}
+      - name: Install the browser
+        run: pnpm exec playwright install --with-deps --only-shell chromium
+      - name: Run the end-to-end tests with TigerBeetle
+        run: pnpm test:e2e
+      - name: Say what TigerBeetle said
+        if: failure()
+        run: docker compose --profile tigerbeetle logs tigerbeetle
+      - name: Keep the report, traces and screenshots
+        if: failure()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: e2e-tigerbeetle-report
           path: |
             playwright-report/
             test-results/

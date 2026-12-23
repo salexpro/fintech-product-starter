@@ -34,6 +34,12 @@ afterAll(async () => {
 })
 
 const RETENTION_DAYS = 1827
+/**
+ * Two of the tests work for 8 and 14 seconds: once years have passed, a run of
+ * background work goes over them. On a busy machine that is several times as
+ * long.
+ */
+const YEARS = { timeout: 120_000 }
 const DAY = 24 * 60 * 60
 const purge = () => purgeBusinessApplications(t.db, h.now(), RETENTION_DAYS)
 const peopleOf = (id: string) =>
@@ -101,46 +107,54 @@ describe('purgeBusinessApplications', () => {
     expect((await b.detail(riley, id)).application.company).toBeNull()
   })
 
-  it('takes the company of every sending, and a draft that was never sent', async () => {
-    const dana = await h.customer()
-    const { id } = await b.toReview(dana, {
-      ...DETAILS,
-      company: 'example_studio',
-    })
-    const ask = () =>
-      b.decide(riley, id, {
-        decision: 'request_changes',
-        reason: 'CHECK_COMPANY',
+  it(
+    'takes the company of every sending, and a draft that was never sent',
+    YEARS,
+    async () => {
+      const dana = await h.customer()
+      const { id } = await b.toReview(dana, {
+        ...DETAILS,
+        company: 'example_studio',
       })
-    await ask()
-    await b.toReview(dana)
-    await ask()
-    await h.call('saveBusinessDraft', dana, {
-      body: { ...DETAILS, company: 'example_freight' },
-    })
-    expect(await companiesOf(id)).toEqual([
-      'Example Studio Ltd',
-      'Example Bakery Lda',
-      'Example Freight GmbH',
-    ])
-    h.advance(UNTOUCHED_DEADLINE_MS / 1000 + 1)
-    await h.work()
-    expect((await b.row(id)).state).toBe('expired')
-    h.advance(RETENTION_DAYS * DAY + 60)
-    await purge()
-    expect(await companiesOf(id)).toEqual([])
-    expect(await peopleOf(id)).toEqual([])
-  })
+      const ask = () =>
+        b.decide(riley, id, {
+          decision: 'request_changes',
+          reason: 'CHECK_COMPANY',
+        })
+      await ask()
+      await b.toReview(dana)
+      await ask()
+      await h.call('saveBusinessDraft', dana, {
+        body: { ...DETAILS, company: 'example_freight' },
+      })
+      expect(await companiesOf(id)).toEqual([
+        'Example Studio Ltd',
+        'Example Bakery Lda',
+        'Example Freight GmbH',
+      ])
+      h.advance(UNTOUCHED_DEADLINE_MS / 1000 + 1)
+      await h.work()
+      expect((await b.row(id)).state).toBe('expired')
+      h.advance(RETENTION_DAYS * DAY + 60)
+      await purge()
+      expect(await companiesOf(id)).toEqual([])
+      expect(await peopleOf(id)).toEqual([])
+    }
+  )
 
-  it('leaves every record of a business that was verified in the end', async () => {
-    const dana = await h.customer()
-    const first = await b.toReview(dana)
-    await reject(first.id)
-    const second = await b.toReview(dana)
-    await b.decide(riley, second.id, { decision: 'approve' })
-    h.advance(2 * RETENTION_DAYS * DAY)
-    expect(await purge()).toBe(0)
-    expect(await companiesOf(first.id)).toEqual(['Example Bakery Lda'])
-    expect(await peopleOf(second.id)).toHaveLength(2)
-  })
+  it(
+    'leaves every record of a business that was verified in the end',
+    YEARS,
+    async () => {
+      const dana = await h.customer()
+      const first = await b.toReview(dana)
+      await reject(first.id)
+      const second = await b.toReview(dana)
+      await b.decide(riley, second.id, { decision: 'approve' })
+      h.advance(2 * RETENTION_DAYS * DAY)
+      expect(await purge()).toBe(0)
+      expect(await companiesOf(first.id)).toEqual(['Example Bakery Lda'])
+      expect(await peopleOf(second.id)).toHaveLength(2)
+    }
+  )
 })

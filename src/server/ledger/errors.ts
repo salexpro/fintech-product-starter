@@ -37,14 +37,19 @@ export class InsufficientFundsError extends Error {
  * The journal collides with one already posted without being the same
  * journal: the same kind and reference with other entries, a second
  * reversal of one journal, or one that was posted about another record.
- * This is a bug in the caller, never a retry.
+ * This is a bug in the caller, never a retry. With TigerBeetle it is also
+ * one that was refused too often, and can never be posted any more.
  */
 export class JournalConflictError extends Error {
   override name = 'JournalConflictError'
 
   constructor(
     readonly reason:
-      'DIFFERENT_ENTRIES' | 'ALREADY_REVERSED' | 'NOT_POSTED' | 'OTHER_RECORD',
+      | 'DIFFERENT_ENTRIES'
+      | 'ALREADY_REVERSED'
+      | 'NOT_POSTED'
+      | 'OTHER_RECORD'
+      | 'REFUSED_TOO_OFTEN',
     message: string
   ) {
     super(message)
@@ -73,9 +78,13 @@ export class JournalNotNewError extends Error {
 export class LedgerAheadError extends Error {
   override name = 'LedgerAheadError'
 
-  constructor(readonly about: RecordRef) {
+  constructor(
+    readonly about: RecordRef,
+    /** The kinds of the journals in that post which the call does not name. */
+    readonly moved: readonly string[]
+  ) {
     super(
-      `TigerBeetle holds a post about ${about.type} ${about.id} that has no record`
+      `TigerBeetle holds a post about ${about.type} ${about.id} that has no record: ${moved.join(', ')}`
     )
   }
 }

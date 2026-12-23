@@ -10,7 +10,9 @@
 #
 #   docker compose --profile tigerbeetle up -d
 #
-# The integration tests use neither. They start containers of their own.
+# The integration tests use neither. They start containers of their own. The
+# end-to-end tests use the first, and the second when asked to
+# (CONTRIBUTING.md).
 services:
   postgres:
     image: postgres:17-alpine

@@ -1,4 +1,3 @@
-import { and, eq, like, sql } from 'drizzle-orm'
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 
 import type { Journal } from '~domain/ledger/journal'
@@ -28,13 +27,13 @@ import {
 import { getInstrument } from '~domain/money/assets'
 import { notional } from '~domain/money/notional'
 import { withTx } from '~server/db/client'
-import { ledgerAccounts, ledgerBalances } from '~server/db/schema'
 import { uuidV5 } from '~server/outbox/event-id'
 import { createTestCustomer } from '~test/setup/test-customer'
 import { createTestDb, type TestDb } from '~test/setup/test-db'
-import { postJournals as post } from '~test/setup/test-ledger'
+import { heldBy, postJournals as post } from '~test/setup/test-ledger'
 
-import { customerBalances } from './balances'
+import { balances, customerBalances } from './balances'
+import type { Balance } from './port'
 
 // Every sequence of templates a flow posts, walked through post() on a
 // real database. After every commit the customer must see at least
@@ -822,15 +821,14 @@ const walks: Record<string, Walk> = {
   },
 }
 
+const dollarsIn = (held: readonly Balance[]): bigint =>
+  held
+    .filter(({ asset }) => asset === 'USD')
+    .reduce((sum, { amount }) => sum + amount, 0n)
+
 /** Cents in every bucket of one account, in USD. */
-async function dollarsAt(code: string): Promise<bigint> {
-  const [row] = await t.db
-    .select({ total: sql<string>`coalesce(sum(${ledgerBalances.amount}), 0)` })
-    .from(ledgerBalances)
-    .innerJoin(ledgerAccounts, eq(ledgerAccounts.id, ledgerBalances.accountId))
-    .where(and(eq(ledgerAccounts.code, code), eq(ledgerBalances.asset, 'USD')))
-  return BigInt(row.total)
-}
+const dollarsAt = async (code: string): Promise<bigint> =>
+  dollarsIn(await balances(t.db, code))
 
 const bankCash = () => dollarsAt('plat:bank')
 
@@ -839,16 +837,8 @@ const bankCash = () => dollarsAt('plat:bank')
  * and the reserve behind the stablecoin. With the broker settled, the
  * bank's cash is exactly this, so a withdrawal is always covered.
  */
-async function dollarsOwed(): Promise<bigint> {
-  const [customers] = await t.db
-    .select({ total: sql<string>`coalesce(sum(${ledgerBalances.amount}), 0)` })
-    .from(ledgerBalances)
-    .innerJoin(ledgerAccounts, eq(ledgerAccounts.id, ledgerBalances.accountId))
-    .where(
-      and(like(ledgerAccounts.code, 'cust:%'), eq(ledgerBalances.asset, 'USD'))
-    )
-  return BigInt(customers.total) + (await dollarsAt('plat:reserve'))
-}
+const dollarsOwed = async (): Promise<bigint> =>
+  dollarsIn(await heldBy(t, 'customer')) + (await dollarsAt('plat:reserve'))
 
 describe('every flow, through post()', () => {
   it.each(Object.entries(walks))(

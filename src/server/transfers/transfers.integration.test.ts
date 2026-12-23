@@ -1,4 +1,4 @@
-import { and, eq, isNotNull, lt, sql } from 'drizzle-orm'
+import { and, eq, isNotNull, sql } from 'drizzle-orm'
 import {
   afterAll,
   afterEach,
@@ -42,7 +42,6 @@ import { isIdempotencyKeyViolation } from '~server/db/errors'
 import {
   auditLog,
   customers,
-  ledgerBalances,
   ledgerJournals,
   mockProviderRecords,
   outboxEvents,
@@ -64,7 +63,10 @@ import { timelineOf } from '~server/transitions/record'
 import { runBackgroundWork } from '~server/work/run'
 import { createTestCustomer, fundTestCustomer } from '~test/setup/test-customer'
 import { createTestDb, type TestDb } from '~test/setup/test-db'
-import { postJournals as post } from '~test/setup/test-ledger'
+import {
+  customersBelowZero,
+  postJournals as post,
+} from '~test/setup/test-ledger'
 import { OWN_WALLET } from '~test/setup/test-transfer'
 
 import {
@@ -130,16 +132,7 @@ async function expectLedgerHealthy() {
     unbalancedJournals: [],
     balanceMismatches: [],
   })
-  const negative = await t.db
-    .select()
-    .from(ledgerBalances)
-    .where(
-      and(
-        eq(ledgerBalances.accountKind, 'customer'),
-        lt(ledgerBalances.amount, 0n)
-      )
-    )
-  expect(negative).toEqual([])
+  expect(await customersBelowZero(t)).toEqual([])
 }
 
 // After every scenario

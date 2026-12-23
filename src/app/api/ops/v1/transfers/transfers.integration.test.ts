@@ -1,4 +1,4 @@
-import { and, asc, count, eq, lt } from 'drizzle-orm'
+import { and, asc, count, eq } from 'drizzle-orm'
 import {
   afterAll,
   afterEach,
@@ -34,7 +34,6 @@ import {
   auditLog,
   customers,
   ledgerAccounts,
-  ledgerBalances,
   ledgerEntries,
   ledgerJournals,
   outboxEvents,
@@ -66,6 +65,7 @@ import {
 } from '~test/setup/test-auth'
 import { createTestCustomer, fundTestCustomer } from '~test/setup/test-customer'
 import { createTestDb, type TestDb } from '~test/setup/test-db'
+import { customersBelowZero } from '~test/setup/test-ledger'
 import { parkedTestDeposit } from '~test/setup/test-transfer'
 
 import { POST as verifyStepUp } from '../../../v1/step-up/verify/route'
@@ -371,16 +371,7 @@ async function expectLedgerHealthy() {
     unbalancedJournals: [],
     balanceMismatches: [],
   })
-  const negative = await t.db
-    .select()
-    .from(ledgerBalances)
-    .where(
-      and(
-        eq(ledgerBalances.accountKind, 'customer'),
-        lt(ledgerBalances.amount, 0n)
-      )
-    )
-  expect(negative).toEqual([])
+  expect(await customersBelowZero(t)).toEqual([])
 }
 
 const journalsOf = async (transferId: string) =>

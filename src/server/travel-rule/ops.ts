@@ -62,6 +62,7 @@ import type {
 import { decodeCursor, encodeCursor } from '~server/http/cursor'
 import { assertFresh } from '~server/http/fresh'
 import { ApiProblem } from '~server/http/problem'
+import { post } from '~server/ledger/post'
 import { auditTrail } from '~server/ops/audit-trail'
 import { notOwnedBy } from '~server/ops/own-records'
 import { usersById } from '~server/ops/people'
@@ -69,6 +70,7 @@ import { append } from '~server/outbox/append'
 import { providerKey } from '~server/providers/key'
 import { clearForPayout } from '~server/transfers/clear'
 import {
+  aboutOf,
   failTransfer,
   lockTransfer,
   type Transfer,
@@ -605,6 +607,9 @@ export async function executeTravelRuleDecision(
       },
     })
     await append(tx, travelRuleDueEvent(transfer.id, steps))
+    // Moves nothing, and is posted all the same: a rejection that was lost
+    // may be on its way to give the money back (moveTransfer)
+    await post(tx, aboutOf(transfer))
   } else {
     to = decision.action === 'approve' ? 'satisfied' : 'declined'
     await moveRecord(tx, record, {

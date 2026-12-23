@@ -18,9 +18,9 @@ const SESSIONS = 64
 
 /**
  * Ends every session that is quiet meanwhile, by filling the table with new
- * ones. It takes about 6 seconds. They come in groups, because the server
- * answers fewer clients at a time than it keeps sessions: 32, for the three
- * test files that may do this at once and the clients of the others.
+ * ones. It takes about 6 seconds. They come in groups, because three test
+ * files may do this at once, and the server answers 64 clients at a time,
+ * those of the other files included.
  */
 export async function evictOthers() {
   const together = 8

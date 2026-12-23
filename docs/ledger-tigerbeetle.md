@@ -14,10 +14,12 @@ path, which is why the choice belongs at the start.
 ## What is built, and where it differs from this guide
 
 The adapter that posts and reads is there
-(`src/server/ledger/tigerbeetle`), and the app still refuses to start with
-it: nothing yet releases a lock whose request was lost, and no flow has
-run on it as a whole. Until this guide is written anew, these points of
-the code replace what it says below:
+(`src/server/ledger/tigerbeetle`). Every flow, route and action of the ops
+console runs on it in the tests
+([how to run them](../CONTRIBUTING.md#before-a-pull-request)), with commits
+lost at every step. The app still refuses to start with it, because nothing
+yet releases a lock whose request was lost. Until this guide is written
+anew, these points of the code replace what it says below:
 
 - **Postgres keeps a register.** `ledger_journals` and `ledger_entries`
   stay, with either store. With TigerBeetle they hold no balance and
@@ -55,11 +57,29 @@ the code replace what it says below:
 
 The turns say what lands in the ledger, not what a provider does. A
 provider may refuse a payout, an order or a conversion, and the run that
-gives the money back may be lost. The next run asks the provider again,
-under the same key. This rests on the provider refusing it again. If it
-took it now, the money would be out at the provider and given back here.
-The run that hears of it stops with `LedgerAheadError` if the money is back
-already, so the record does not move on, and a person has to look.
+gives the money back may be lost. For a payout, the next run looks in the
+ledger first. If the money is back, it ends the payout and asks the
+provider nothing. An order or a conversion is asked for again, under the
+same key. This rests on the provider refusing it again. If it took it now,
+the money would be out at the provider and given back here. The run that
+hears of it stops with `LedgerAheadError` if the money is back already, so
+the record does not move on, and a person has to look. The same holds for a
+payout whose chain was still on its way when the next run looked.
+
+What people see of `LedgerAheadError`:
+
+- **Staff** who decide about such a record get 409 `LEDGER_AHEAD`. The
+  detail names what the ledger shows, and says to make that decision again.
+- **A customer** never gets it. A request that comes again under its key, for
+  something else, is told that the key is spent.
+- **In background work** the event is tried again, and it passes when the
+  provider says again what it said first. If it does not, the event dies
+  after its attempts. Its page in the outbox (`/ops/outbox`) and the
+  `outbox.event.dead` row of the audit log then hold the error, with the id
+  of the record and the kinds of the journals. The later events of the record
+  wait behind it. A person compares the record with the provider, and
+  requeues the event once the provider gives its first answer again. There is
+  no action yet for a provider that never does.
 
 ## One ledger, two databases
 
@@ -337,7 +357,12 @@ ledger only. These are the parts, and what is left of them.
   (`test/contracts/ledger-store.ts`) and the random run against
   `createBook()`. TigerBeetle has no template databases to clone, so its
   tests share one container, and each test database has a namespace of its
-  own in it. What is left is to run every flow on it.
+  own in it. With `LEDGER_STORE=tigerbeetle` all the integration tests run
+  on it, but for those of the demo, and with `E2E_LEDGER_STORE=tigerbeetle`
+  the end-to-end tests do. More of them lose commits: after each chain of
+  every flow (`walk.integration.test.ts`), at random
+  (`crashes.integration.test.ts`), and by killing real processes
+  (`killed-worker` and `killed-server`). This part is done.
 
 ## Sources
 

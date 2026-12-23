@@ -39,6 +39,7 @@ import {
   auditTrailSchema,
   decimalAmountSchema,
   expectedVersionSchema,
+  ledgerAheadProblem,
   ledgerPostingSchema,
   pageLimit,
   staleRecordProblem,
@@ -290,6 +291,7 @@ export const cancelOrderAtBrokerContract = defineContract({
   problems: [
     orderNotFound,
     staleRecordProblem,
+    ledgerAheadProblem,
     {
       status: 409,
       code: ORDER_ERROR_CODES.not_open,

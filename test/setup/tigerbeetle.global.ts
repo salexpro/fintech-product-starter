@@ -20,6 +20,23 @@ const CLUSTER_ID = '0'
 const PORT = 3000
 const FILE = '/tmp/0_0.tigerbeetle'
 
+/**
+ * The command that starts it. --development does without direct access to the
+ * disk and takes less memory. It also has lower limits: 253 legs in one
+ * request, and 8 clients answered at a time, with any more left waiting with
+ * no word.
+ */
+export const tigerBeetleStart = (limits = '') =>
+  `/tigerbeetle start --development ${limits} --addresses=0.0.0.0:${PORT} ${FILE}`
+
+/**
+ * The first is what a server has without --development. An order that filled
+ * in a hundred parts needs 300 legs. The second is for the test files, which
+ * have a client or two each, and three of them open 8 more at once.
+ */
+const RAISED_LIMITS =
+  '--experimental --limit-request=1MiB --limit-pipeline-requests=56'
+
 /** The image docker-compose.yml names, so that it is pinned in one place. */
 const image = () =>
   /image: (ghcr\.io\/tigerbeetle\/\S+)/.exec(
@@ -28,14 +45,9 @@ const image = () =>
 
 /**
  * Starts one TigerBeetle on an empty data file, which goes away with the
- * container.
- *
- * --development does without direct access to the disk and takes less
- * memory. It also answers only 8 clients at a time, and leaves any more
- * waiting with no word. Every test file has a client, so the limit is
- * raised to the 32 a server has without --development.
+ * container. `run` is what the shell in it does once the file is made.
  */
-async function startContainer() {
+export async function startTigerBeetle(run = tigerBeetleStart(RAISED_LIMITS)) {
   const log: string[] = []
   const container = await new GenericContainer(image())
     // Docker's own profile blocks io_uring, which it cannot run without
@@ -45,8 +57,7 @@ async function startContainer() {
     .withEntrypoint(['tini', '-g', '--', 'sh', '-c'])
     .withCommand([
       `/tigerbeetle format --development --cluster=${CLUSTER_ID} --replica=0 --replica-count=1 ${FILE} &&
-       /tigerbeetle start --development --experimental --limit-pipeline-requests=24 --addresses=0.0.0.0:${PORT} ${FILE} ||
-       sleep 5`,
+       ${run} || sleep 5`,
     ])
     .withExposedPorts(PORT)
     .withLogConsumer((stream) =>
@@ -61,6 +72,7 @@ async function startContainer() {
       })
     })
   return {
+    container,
     // The client takes no host name, and Docker publishes on 127.0.0.1
     info: {
       addresses: `127.0.0.1:${container.getMappedPort(PORT)}`,
@@ -74,9 +86,9 @@ async function startContainer() {
 
 /**
  * The TigerBeetle for this run, or none. Asked for with
- * TEST_TIGERBEETLE=on, which starts a container, or with
- * TEST_TIGERBEETLE_ADDRESSES, which uses one that is already running, with
- * cluster id 0.
+ * TEST_TIGERBEETLE=on or LEDGER_STORE=tigerbeetle, which start a container,
+ * or with TEST_TIGERBEETLE_ADDRESSES, which uses one that is already
+ * running, with cluster id 0.
  */
 export async function setUpTigerBeetle(): Promise<{
   info: TigerBeetleInfo | null
@@ -86,7 +98,8 @@ export async function setUpTigerBeetle(): Promise<{
   if (addresses) {
     return { info: { addresses, clusterId: CLUSTER_ID }, stop: async () => {} }
   }
-  return process.env.TEST_TIGERBEETLE === 'on'
-    ? startContainer()
+  return process.env.TEST_TIGERBEETLE === 'on' ||
+    process.env.LEDGER_STORE === 'tigerbeetle'
+    ? startTigerBeetle()
     : { info: null, stop: async () => {} }
 }

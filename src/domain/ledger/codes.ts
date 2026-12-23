@@ -77,3 +77,13 @@ export function journalCode(kind: string): number {
   }
   return JOURNAL_CODES[base] + (reverted ? REVERTED : 0)
 }
+
+/** The kind of journal a code stands for: journalCode() the other way. */
+export function journalKind(code: number): string {
+  const reverted = code > REVERTED
+  const found = Object.entries(JOURNAL_CODES).find(
+    ([, known]) => known === code - (reverted ? REVERTED : 0)
+  )
+  if (!found) throw new LedgerError('INVALID_KIND', `No kind for code ${code}`)
+  return found[0] + (reverted ? REVERTED_SUFFIX : '')
+}

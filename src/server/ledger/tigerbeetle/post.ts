@@ -8,7 +8,7 @@ import {
 } from 'tigerbeetle-node/dist/bindings.js'
 
 import { balanceDelta } from '~domain/ledger/accounts'
-import { ASSET_LEDGERS, journalCode } from '~domain/ledger/codes'
+import { ASSET_LEDGERS, journalCode, journalKind } from '~domain/ledger/codes'
 import type { Entry, Journal } from '~domain/ledger/journal'
 import { pairsOf, type PairSide } from '~domain/ledger/pairs'
 import type { AssetCode } from '~domain/money/assets'
@@ -122,37 +122,32 @@ async function plansFor(
 /**
  * Whether a journal is among those TigerBeetle holds, leg by leg. The
  * `linked` flag of a leg says where in a chain it was sent, so it is left
- * out.
+ * out. One of the same event with other amounts is another journal.
  */
 function isHeld(
-  { journal, key, legs }: Plan,
+  { key, legs }: Plan,
   held: ReadonlyMap<string, Transfer[]>
 ): boolean {
   const there = held.get(key)
-  if (!there) return false
-  const same =
-    there.length === legs.length &&
+  return (
+    there?.length === legs.length &&
     legs.every(
       (leg, index) =>
         leg.debit_account_id === there[index].debit_account_id &&
         leg.credit_account_id === there[index].credit_account_id &&
         leg.amount === there[index].amount
     )
-  if (same) return true
-  throw new JournalConflictError(
-    'DIFFERENT_ENTRIES',
-    `TigerBeetle holds a ${journal.kind} journal for ${journal.reference} with other entries`
   )
 }
 
 /**
- * Which of these journals were posted under a turn. Null when the turn is
- * free, or when something else was posted under it as well.
+ * What was posted under a turn: which of these journals, and the kinds of
+ * any others. Null when the turn is free.
  */
 async function postedUnder(
   guardId: bigint,
   plans: readonly Plan[]
-): Promise<Plan[] | null> {
+): Promise<{ found: Plan[]; others: string[] } | null> {
   const [taken] = await tigerBeetle.lookupTransfers([guardId])
   if (!taken) return null
   // Its legs are the next that TigerBeetle wrote: a chain is written at once
@@ -165,7 +160,11 @@ async function postedUnder(
   )
   const held = Map.groupBy(legs, (leg) => keyOf(leg.user_data_128, leg.code))
   const found = plans.filter((plan) => isHeld(plan, held))
-  return found.length === held.size ? found : null
+  for (const { key } of found) held.delete(key)
+  return {
+    found,
+    others: [...held.values()].map(([leg]) => journalKind(leg.code)),
+  }
 }
 
 /** Writes the journals that are not in the register yet, with their entries. */
@@ -305,8 +304,8 @@ async function send(
       // A lost run had this turn, or the answer to this very chain was lost.
       // What it posted is written in the register by now. The rest, which
       // that run may not have known of, goes under the turn after it
-      const found = await postedUnder(guard.id, left)
-      if (!found) throw new LedgerAheadError(about)
+      const { found, others } = (await postedUnder(guard.id, left))!
+      if (others.length > 0) throw new LedgerAheadError(about, others)
       left = left.filter((plan) => !found.includes(plan))
       turn = await takeTurn(tx, about)
       continue
@@ -328,7 +327,9 @@ async function send(
         // that makes it safe to begin the next: no two of them can both exist
         plan.attempt += 1
         if (plan.attempt < MAX_ATTEMPTS) continue
-        throw new Error(
+        // A request whose lock it is needs a new key by now (postNew)
+        throw new JournalConflictError(
+          'REFUSED_TOO_OFTEN',
           `A ${kind} journal for ${reference} was refused ${MAX_ATTEMPTS} times`
         )
       }
@@ -373,10 +374,12 @@ export const posted: LedgerPort['posted'] = async (tx, about, ...inputs) => {
     const plans = await plansFor(savepoint, namespace, journals)
     for (;;) {
       const turn = await nextTurn(savepoint, about)
-      const found = await postedUnder(guardIdOf(namespace, about, turn), plans)
-      if (!found) return registered(savepoint, journals)
+      const under = await postedUnder(guardIdOf(namespace, about, turn), plans)
+      if (!under || under.others.length > 0) {
+        return registered(savepoint, journals)
+      }
       await takeTurn(savepoint, about)
-      await register(savepoint, found)
+      await register(savepoint, under.found)
     }
   })
 }

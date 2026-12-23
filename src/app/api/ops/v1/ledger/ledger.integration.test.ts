@@ -21,6 +21,7 @@ import {
 } from '~test/setup/test-auth'
 import { createTestCustomer, fundTestCustomer } from '~test/setup/test-customer'
 import { createTestDb, type TestDb } from '~test/setup/test-db'
+import { onPostgres } from '~test/setup/test-ledger'
 import { postJournals as post } from '~test/setup/test-ledger'
 
 import { GET as getLedgerHealth } from './health/route'
@@ -159,8 +160,8 @@ describe('every role against every ledger route', () => {
 })
 
 describe('GET /api/ops/v1/ledger/health', () => {
-  it('says the ledger balances, then reports a cached balance its entries disagree with', async () => {
-    const customer = await fundedCustomer(250_00n)
+  it('says the ledger balances', async () => {
+    await fundedCustomer(250_00n)
     const healthy = (await (
       await call('getLedgerHealth', { cookie: reviewer.cookie })
     ).json()) as LedgerHealth
@@ -172,50 +173,58 @@ describe('GET /api/ops/v1/ledger/health', () => {
       unbalancedJournals: [],
       balanceMismatches: [],
     })
+  })
 
-    // A write that went around post(): the cache says one cent more
-    const code = customerAccountCode(customer.id)
-    const [account] = await t.db
-      .select({ id: ledgerAccounts.id })
-      .from(ledgerAccounts)
-      .where(eq(ledgerAccounts.code, code))
-    const row = and(
-      eq(ledgerBalances.accountId, account.id),
-      eq(ledgerBalances.asset, 'USD'),
-      eq(ledgerBalances.bucket, 'available')
-    )
-    await t.db
-      .update(ledgerBalances)
-      .set({ amount: sql`${ledgerBalances.amount} + 1` })
-      .where(row)
-    try {
-      const response = await call('getLedgerHealth', {
-        cookie: reviewer.cookie,
-      })
-      expect(response.status).toBe(200)
-      const drifted = (await response.json()) as LedgerHealth
-      expect(drifted.balanced).toBe(false)
-      expect(drifted.summary).toContain(
-        '1 cached balance disagrees with the entries'
+  // Nobody can change a balance in TigerBeetle. What can differ there is in
+  // src/server/ledger/tigerbeetle/post.integration.test.ts
+  it.runIf(onPostgres)(
+    'reports a cached balance its entries disagree with',
+    async () => {
+      const customer = await fundedCustomer(250_00n)
+      // A write that went around post(): the cache says one cent more
+      const code = customerAccountCode(customer.id)
+      const [account] = await t.db
+        .select({ id: ledgerAccounts.id })
+        .from(ledgerAccounts)
+        .where(eq(ledgerAccounts.code, code))
+      const row = and(
+        eq(ledgerBalances.accountId, account.id),
+        eq(ledgerBalances.asset, 'USD'),
+        eq(ledgerBalances.bucket, 'available')
       )
-      expect(drifted.assetImbalances).toEqual([])
-      expect(drifted.balanceMismatches).toEqual([
-        {
-          account: { code, name: 'Customer' },
-          asset: 'USD',
-          bucket: { code: 'available', name: 'Available' },
-          cached: '250.01',
-          entries: '250.00',
-          description: `The cache says ${code} holds 250.01 USD in Available, and its entries add up to 250.00 USD.`,
-        },
-      ])
-    } finally {
       await t.db
         .update(ledgerBalances)
-        .set({ amount: sql`${ledgerBalances.amount} - 1` })
+        .set({ amount: sql`${ledgerBalances.amount} + 1` })
         .where(row)
+      try {
+        const response = await call('getLedgerHealth', {
+          cookie: reviewer.cookie,
+        })
+        expect(response.status).toBe(200)
+        const drifted = (await response.json()) as LedgerHealth
+        expect(drifted.balanced).toBe(false)
+        expect(drifted.summary).toContain(
+          '1 cached balance disagrees with the entries'
+        )
+        expect(drifted.assetImbalances).toEqual([])
+        expect(drifted.balanceMismatches).toEqual([
+          {
+            account: { code, name: 'Customer' },
+            asset: 'USD',
+            bucket: { code: 'available', name: 'Available' },
+            cached: '250.01',
+            entries: '250.00',
+            description: `The cache says ${code} holds 250.01 USD in Available, and its entries add up to 250.00 USD.`,
+          },
+        ])
+      } finally {
+        await t.db
+          .update(ledgerBalances)
+          .set({ amount: sql`${ledgerBalances.amount} - 1` })
+          .where(row)
+      }
     }
-  })
+  )
 })
 
 describe('GET /api/ops/v1/ledger/journals', () => {
