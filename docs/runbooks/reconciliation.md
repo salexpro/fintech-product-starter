@@ -70,8 +70,11 @@ no account for fees yet.
   line. Ask the bank to undo it. A return of the same amount under the
   same reference cancels it out. If the cause is known and nothing is
   left to do, an admin accepts it as explained.
-- **The bank returned it after the app stopped asking.** Look at the
-  bank's reference on the transfer's page. If there is one, have the bank
+- **The bank returned it, and a person kept the deposit settled.** That is
+  final: do not have the bank asked again. An admin accepts the break as
+  explained. The platform bears the loss.
+- **The bank returned it after the app stopped asking,** and nobody kept it.
+  Look at the bank's reference on the transfer's page. If there is one, have the bank
   asked once more. The app books the return as it would have in time:
 
   ```sql

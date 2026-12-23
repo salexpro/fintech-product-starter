@@ -126,9 +126,11 @@ the code cannot bring, and you have to:
 
 - **A replicated cluster, or the managed service.** One replica alone loses
   the ledger with its disk. See
-  [what it needs to run](#what-tigerbeetle-needs-to-run). Format each data
-  file without `--development` and with a cluster id of its own: 0 is for
-  tests. The TigerBeetle in `docker-compose.yml` is for a laptop.
+  [what it needs to run](#what-tigerbeetle-needs-to-run). Format every data
+  file without `--development` and with the same cluster id, one you chose: 0
+  is for tests. The TigerBeetle in `docker-compose.yml` is for a laptop.
+- **TigerBeetle 0.18.1 or newer.** The client in `package.json` cannot be
+  newer than the server.
 - **A private network.** TigerBeetle has no sign-in. Whoever reaches its port
   can move all the money, so only the app and its scripts may.
 - **Processes that run for long.** Each one is a client with a session. A
@@ -138,14 +140,15 @@ the code cannot bring, and you have to:
   script.
 - **The schedule for background work.** Something has to call
   `/api/cron/tick` every minute or so. It gives back the money that a lost
-  request locked and compares the two databases, and nothing else does. After a
-  day without it nobody has noticed what went wrong that day.
+  request locked and compares the two databases. A request can start a short
+  run of it too, but do not rely on that.
 - **Backups of both, and a plan for a restore.** TigerBeetle cannot go back in
   time with Postgres. After a restore of Postgres it knows of money that
   Postgres has forgotten, and a person goes through that by hand
   ([the runbook](runbooks/tigerbeetle.md#postgres-was-restored-from-a-backup)).
   Use synchronous replication for Postgres if you can. Then a failover loses
-  nothing.
+  nothing. After any failover no lock is given back until somebody runs
+  `pnpm ledger:compare --give-back`.
 - **Somebody who is told.** Watch `/api/health`, which answers 503 with
   `"ledger": "unreachable"` within two seconds when TigerBeetle does not
   answer, and the `stuck` of each run of background work.

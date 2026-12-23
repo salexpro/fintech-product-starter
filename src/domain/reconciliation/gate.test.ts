@@ -5,6 +5,7 @@ import { isReasonCode } from '../shared/reason-code'
 import {
   BREAK_TYPES,
   nextStepOf,
+  reasonsFor,
   RESOLVE_REASONS,
   type BreakType,
   type NextStepFacts,
@@ -22,6 +23,7 @@ const input = (over: Partial<BreakGateInput> = {}): BreakGateInput => ({
     bankShort: true,
     recordEnded: false,
     cannotAsk: false,
+    kept: false,
     booked: false,
   },
   hasOffset: true,
@@ -53,6 +55,7 @@ const ofType = (
             bankShort,
             recordEnded,
             cannotAsk,
+            kept: false,
             booked: false,
           },
         })
@@ -93,6 +96,7 @@ describe('ending a break', () => {
       bankShort: true,
       recordEnded: false,
       cannotAsk: false,
+      kept: false,
       booked: false,
     } as const
     expect(new Set(Object.values(answers({ break: ended })))).toEqual(
@@ -136,6 +140,7 @@ describe('the next step', () => {
     hasOffset: false,
     recordEnded: false,
     cannotAsk: false,
+    kept: false,
     booked: false,
     ledgerElsewhere: false,
   }
@@ -173,6 +178,11 @@ describe('the next step', () => {
     })
     expect(byHand).toMatch(/no reference to ask the bank by/)
     expect(byHand).not.toMatch(/asked once more/)
+    const kept = { ...facts, transferState: 'settled', kept: true } as const
+    expect(nextStepOf({ ...kept, lineKind: 'return' })).toMatch(
+      /a person kept it settled/
+    )
+    expect(reasonsFor(kept)).toEqual(['EXPLAINED_OUTSIDE'])
     expect(nextStepOf({ ...facts, transferState: null })).toMatch(
       /Open the order/
     )

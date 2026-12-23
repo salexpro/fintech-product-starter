@@ -42,7 +42,9 @@ import {
 } from '~domain/reconciliation'
 import type { TimelineDescription } from '~domain/shared/timeline'
 import { isOrderFinal } from '~domain/orders/order'
+import { TRANSFER_REASONS } from '~domain/transfers/reasons'
 import { isClosedState } from '~domain/transfers/states'
+import { TRANSFER_AGGREGATE } from '~domain/transfers/transfer'
 import { API_ERROR_CODES } from '~lib/api/problem'
 import type { AuthAdapter } from '~server/auth/adapter'
 import type { Executor, Tx } from '~server/db/client'
@@ -582,6 +584,11 @@ export async function breakFacts(db: Executor, row: Break) {
     ? await db.select().from(orders).where(eq(orders.id, row.orderId))
     : []
   const journal = await journalOfLine(db, row)
+  // The last thing that happens to a transfer that a person kept
+  const lastMove =
+    transfer?.state === 'settled'
+      ? (await timelineOf(db, TRANSFER_AGGREGATE, transfer.id)).at(-1)
+      : undefined
   const facts: BreakFacts = {
     type: row.type,
     bankShort:
@@ -591,6 +598,7 @@ export async function breakFacts(db: Executor, row: Break) {
       : order !== undefined && isOrderFinal(order.state),
     cannotAsk:
       transfer?.state === 'settled' && transfer.providerReference === null,
+    kept: lastMove?.reason === TRANSFER_REASONS.resumed,
     booked: journal !== null,
   }
   return { transfer, order, journal, facts }

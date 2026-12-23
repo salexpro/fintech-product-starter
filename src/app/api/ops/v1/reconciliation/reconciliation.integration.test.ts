@@ -22,6 +22,7 @@ import type { RouteContext } from '~server/http/define-route'
 import { setRouteRuntime } from '~server/http/runtime'
 import { listAuditEntries } from '~server/audit/ops-audit'
 import { reconciliationSweeper } from '~server/reconciliation/sweeper'
+import { lockTransfer, unparkTransfer } from '~server/transfers/moves'
 import {
   createTestAuth,
   createTestUser,
@@ -487,6 +488,31 @@ describe('ending a break', () => {
       reasons: ['EXPLAINED_OUTSIDE'],
       nextStep: expect.stringContaining('has ended here'),
     })
+    expect((await resolve(admin, row)).status).toBe(200)
+  })
+
+  it('lets the return of a deposit that a person kept be accepted, and never says to ask the bank', async () => {
+    const admin = await verifiedAdmin()
+    const transfer = await parkedTestDeposit(t)
+    await t.db
+      .update(transfers)
+      .set({ parkedFrom: 'settled', providerReference: 'mock_tr_kept' })
+      .where(eq(transfers.id, transfer.id))
+    await withTx(t.db, async (tx) =>
+      unparkTransfer(tx, (await lockTransfer(tx, transfer.id))!, {
+        to: 'settled',
+        actor: { type: 'operator', id: 'op_morgan' },
+        now: clock,
+      })
+    )
+    const row = await openTestBreak(t, {
+      type: 'not_in_ledger',
+      transferId: transfer.id,
+    })
+    const { nextStep, reasons } = await breakOf(admin, row.id)
+    expect(nextStep).toContain('a person kept it settled')
+    expect(nextStep).not.toContain('asked once more')
+    expect(reasons).toEqual(['EXPLAINED_OUTSIDE'])
     expect((await resolve(admin, row)).status).toBe(200)
   })
 

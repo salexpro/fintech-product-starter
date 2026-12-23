@@ -75,7 +75,7 @@ export const LEDGER_DECISION = {
   title: 'Postgres or TigerBeetle for the ledger',
   why: [
     'Postgres is the default: a money move commits together with its record, its state change and any next step.',
-    'TigerBeetle is for volumes where row locks on a few busy accounts become the limit. You choose once, before you go live. The same tests run on both, and some of them kill the app between its two databases.',
+    'TigerBeetle is for volumes where row locks on a few busy accounts become the limit. You choose once, before you go live. Every money flow is tested on both, and one test kills a worker between the two databases.',
   ],
   choose: 'docs/adr/0013-ledger-store.md',
   guide: 'docs/ledger-tigerbeetle.md',

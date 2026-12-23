@@ -1574,7 +1574,7 @@ describe('POST /api/ops/v1/transfers/{transferId}/resolve', () => {
     expect((await problemOf(response)).code).toBe('INSUFFICIENT_FUNDS')
     expect(await footprintOf(transfer.id)).toEqual(before)
     await expectLedgerHealthy()
-    // Carrying on is still open: it stays settled, watched for a return
+    // Keeping it is still open: it stays settled, and the bank is not asked again
     const kept = await resolve(admin, transfer, {
       to: 'settled',
       note: 'CONFIRMED_WITH_BANK',
