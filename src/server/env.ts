@@ -331,15 +331,8 @@ export function validateEnv(
     )
   }
 
-  if (
-    server.LEDGER_STORE === 'tigerbeetle' &&
-    !isTigerBeetleUnderTest(source, tigerBeetleSettings(server))
-  ) {
-    // What is left is in docs/ledger-tigerbeetle.md
-    throw new EnvError(
-      'LEDGER_STORE is tigerbeetle, and that store is not finished: its last parts are still being built. Set it to postgres.'
-    )
-  }
+  // Refuses a store that has no address
+  if (server.LEDGER_STORE === 'tigerbeetle') tigerBeetleSettings(server)
 
   if (server.NODE_ENV === 'production') {
     const placeholders = findPlaceholders(source, checkedNames)
@@ -488,23 +481,6 @@ export function tigerBeetleSettings(env: ServerEnv = serverEnv()): {
     addresses: env.TIGERBEETLE_ADDRESSES!,
     clusterId: BigInt(env.TIGERBEETLE_CLUSTER_ID!),
   }
-}
-
-/**
- * Whether the app is started by a test of the unfinished TigerBeetle
- * store. An end-to-end test starts a production build, so NODE_ENV does
- * not tell. It takes a variable that is no setting of the app, cluster 0,
- * which TigerBeetle keeps for tests, and a server on this machine.
- */
-function isTigerBeetleUnderTest(
-  source: Record<string, string | undefined>,
-  { addresses, clusterId }: ReturnType<typeof tigerBeetleSettings>
-): boolean {
-  return (
-    source.TEST_LEDGER_STORE === 'tigerbeetle' &&
-    clusterId === 0n &&
-    addresses.split(',').every((address) => address.startsWith('127.0.0.1:'))
-  )
 }
 
 /**

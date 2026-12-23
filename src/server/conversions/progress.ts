@@ -21,12 +21,13 @@ import {
   type ConversionInput,
   type Template,
 } from '~domain/ledger/templates'
+import { ranBefore } from '~domain/outbox/events'
 import { writeAudit } from '~server/audit/write'
 import type { Tx } from '~server/db/client'
 import { conversions } from '~server/db/schema'
 import { getRouteRuntime } from '~server/http/runtime'
 import type { RecordRef } from '~server/ledger/port'
-import { post } from '~server/ledger/post'
+import { leftByLostRun, post } from '~server/ledger/post'
 import type { OutboxEvent } from '~server/outbox/handlers'
 import { classifyProviderError } from '~server/providers/errors'
 import { issuerProvider } from '~server/providers/issuer'
@@ -96,6 +97,14 @@ function reservedAndSubmittedReverted(
     : [burnSubmitted.revert(input), burnReserved.revert(input)]
 }
 
+/** The journals that undo every step a conversion has posted, last one first. */
+function undoOf(conversion: Conversion): readonly Journal[] {
+  const unlock = STEPS[conversion.direction].locked.revert(inputOf(conversion))
+  return conversion.state === 'submitted'
+    ? [...reservedAndSubmittedReverted(conversion), unlock]
+    : [unlock]
+}
+
 /**
  * Fails a conversion: reverts every step it posted, last one first,
  * and writes the failed state with its transition and an audit row.
@@ -107,11 +116,7 @@ async function fail(
   detail: Record<string, unknown> = {}
 ) {
   conversionMachine.assertTransition(conversion.state, 'failed')
-  const unlock = STEPS[conversion.direction].locked.revert(inputOf(conversion))
-  const undo =
-    conversion.state === 'submitted'
-      ? [...reservedAndSubmittedReverted(conversion), unlock]
-      : [unlock]
+  const undo = undoOf(conversion)
   await post(tx, aboutOf(conversion), ...undo)
 
   await tx
@@ -148,7 +153,9 @@ async function fail(
  *   conversion is `submitted`.
  * - A failure worth another try is thrown for the outbox to retry. The
  *   money stays locked meanwhile.
- * - A final refusal fails the conversion and undoes the lock.
+ * - A final refusal fails the conversion and undoes the lock. When a
+ *   run that was lost has undone it, the conversion fails without the
+ *   issuer (leftByLostRun).
  */
 export async function submitConversion(
   tx: Tx,
@@ -157,6 +164,14 @@ export async function submitConversion(
   const conversion = await lockConversion(tx, event.aggregateId)
   if (!conversion || conversion.state !== 'locked') return
   conversionMachine.assertTransition(conversion.state, 'submitted')
+  if (
+    ranBefore(event) &&
+    (await leftByLostRun(tx, aboutOf(conversion), ...undoOf(conversion)))
+      .length > 0
+  ) {
+    // The issuer refused it then, so it is not asked for it again
+    return fail(tx, conversion, CONVERSION_REASONS.issuer_rejected)
+  }
   const now = getRouteRuntime().now()
   const issuer = issuerProvider.get()
   const request = {
@@ -236,9 +251,26 @@ export async function pollConversion(
   const answer = await issuerProvider
     .get()
     .status(conversion.providerRef, getRouteRuntime().now())
+  const confirmed = STEPS[conversion.direction].confirmed(inputOf(conversion))
 
-  if (answer.status === 'pending') return
-  if (answer.status === 'failed') {
+  // Of an end that a lost run has posted, the ledger says which it was, and
+  // no other can be. The issuer is heard for its reason
+  const [left] = ranBefore(event)
+    ? await leftByLostRun(
+        tx,
+        aboutOf(conversion),
+        confirmed,
+        ...undoOf(conversion)
+      )
+    : []
+  const status = !left
+    ? answer.status
+    : left.kind === confirmed.kind
+      ? 'confirmed'
+      : 'failed'
+
+  if (status === 'pending') return
+  if (status === 'failed') {
     // The issuer's reason as one of ours, its own words in the detail
     const { code, providerReason } = conversionReasonFromProvider(
       answer.reason,
@@ -253,11 +285,7 @@ export async function pollConversion(
   }
 
   conversionMachine.assertTransition(conversion.state, 'confirmed')
-  await post(
-    tx,
-    aboutOf(conversion),
-    STEPS[conversion.direction].confirmed(inputOf(conversion))
-  )
+  await post(tx, aboutOf(conversion), confirmed)
   await tx
     .update(conversions)
     .set({ state: 'confirmed', nextAttemptAt: null })

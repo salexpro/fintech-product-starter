@@ -368,12 +368,11 @@ the two to agree on every outcome and every balance.
 
 Which database holds the ledger is chosen once, when the app starts,
 and the choice holds for every flow. This document describes Postgres,
-the store this version ships, where a money move commits together with
-its record,
-its state change, and any audit row and outbox event. A product whose core is a high
-volume of transfers on a few hot accounts may be better served by
-TigerBeetle, a database built for ledgers, chosen from the start.
+the default, where a money move commits together with its record, its
+state change, and any audit row and outbox event. A product whose core
+is a high volume of transfers on a few hot accounts may be better served
+by TigerBeetle, a database built for ledgers, chosen from the start.
 [ADR 0013](adr/0013-ledger-store.md) says how to choose, and
 [docs/ledger-tigerbeetle.md](ledger-tigerbeetle.md) describes the
 TigerBeetle choice: how the model maps, how the two databases stay
-consistent, and what changes in the code.
+consistent, and what you need before you start on it.

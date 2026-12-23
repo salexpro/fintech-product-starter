@@ -92,6 +92,8 @@ describe('the settings of the app under test', () => {
       LEDGER_STORE: 'tigerbeetle',
       TIGERBEETLE_ADDRESSES: '127.0.0.1:3001',
     })
+    // Not the database of a run on Postgres, which the app would refuse
+    expect(env.DATABASE_URL).not.toBe(settingsFrom({}).databaseUrl)
     // The app does not start without its database there
     const config = await configWith({ E2E_LEDGER_STORE: 'tigerbeetle' })
     expect(config.webServer).toMatchObject({

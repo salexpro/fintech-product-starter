@@ -542,30 +542,42 @@ describe.skipIf(!tigerBeetleInfo)('the ledger sweeper', () => {
 
     it('exactly one of the two wins, whoever comes first', async () => {
       const { id, code } = await customer()
-      const wins = { request: 0, sweeper: 0 }
       for (let round = 0; round < 60; round += 1) {
         const request = withdraw(id, 10_00n)
         await loseCommit(request)
-        const [answer] = await Promise.all([
-          sleep(Math.random() * 40).then(() =>
-            withTx(t.db, request).catch((error: unknown) => error)
-          ),
-          sleep(Math.random() * 20).then(() => run()),
-        ])
+        const ask = () => withTx(t.db, request).catch((error: unknown) => error)
+        let answer: unknown
+        // One comes once the other has its chain on the way, or both at once
+        const first = (['request', 'sweeper', 'either'] as const)[round % 3]
+        if (first === 'request') {
+          let swept: Promise<unknown> | undefined
+          onNextChain(() => void (swept = run()))
+          answer = await ask()
+          await swept
+        } else if (first === 'sweeper') {
+          let asked: Promise<unknown> | undefined
+          onNextChain(() => void (asked = ask()))
+          await run()
+          answer = await asked
+        } else {
+          ;[answer] = await Promise.all([
+            sleep(Math.random() * 40).then(ask),
+            sleep(Math.random() * 20).then(() => run()),
+          ])
+        }
         await run()
-        if (answer instanceof JournalNotNewError) {
-          wins.sweeper += 1
+
+        const isGivenBack = answer instanceof JournalNotNewError
+        if (first !== 'either') expect(isGivenBack).toBe(first === 'sweeper')
+        if (isGivenBack) {
           expect(await snapshot(code)).toEqual(FREE)
         } else {
-          wins.request += 1
           expect(answer).toMatchObject({ state: 'created' })
           expect((await snapshot(code))['USD|locked']).toBe(10_00n)
           await withTx(t.db, fail((answer as { id: string }).id))
         }
         expect(await differences()).toEqual([])
       }
-      expect(wins.request).toBeGreaterThan(5)
-      expect(wins.sweeper).toBeGreaterThan(5)
       expect(await health(t.db)).toMatchObject({ ok: true })
     }, 120_000)
   })

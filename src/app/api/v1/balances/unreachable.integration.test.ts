@@ -15,6 +15,7 @@ import {
 } from '~test/setup/test-auth'
 import { createTestDb, type TestDb } from '~test/setup/test-db'
 
+import { GET as getHealth } from '../../health/route'
 import { GET as getLedgerHealth } from '../../ops/v1/ledger/health/route'
 import { GET as listBalances } from './route'
 
@@ -63,4 +64,28 @@ it.each<
   expect(response.headers.get('content-type')).toBe('application/problem+json')
   expect(response.headers.get('retry-after')).toBe('5')
   expect(await response.json()).toMatchObject({ code: 'SERVICE_UNAVAILABLE' })
+})
+
+it('says so in the health check, soon and with no name or address', async () => {
+  setRouteRuntime({
+    databaseConfigured: true,
+    db: t.db,
+    now: () => new Date(),
+  })
+  const askedAt = performance.now()
+  const response = await getHealth(new Request(`${TEST_ORIGIN}/api/health`), {
+    params: Promise.resolve({}),
+  })
+  expect(performance.now() - askedAt).toBeLessThan(2_000)
+  expect(response.status).toBe(503)
+  expect(await response.json()).toEqual({
+    type: 'about:blank',
+    title: 'Service Unavailable',
+    status: 503,
+    code: 'SERVICE_UNAVAILABLE',
+    detail: 'The ledger cannot be reached.',
+    requestId: expect.any(String),
+    retryAfterSeconds: 5,
+    ledger: 'unreachable',
+  })
 })

@@ -46,11 +46,11 @@ flow:
   amounts, and each asset maps to one TigerBeetle ledger.
 - The store is a setting, `LEDGER_STORE`, read when the app starts, as
   `AUTH_PROVIDER` is for sign-in
-  ([ADR 0008](0008-auth-behind-an-adapter.md)). The app refuses to start
-  with `tigerbeetle` until a later milestone finishes that store. Until
-  then the starter ships the Postgres ledger only, and a team that chooses
-  TigerBeetle does the work that
-  [docs/ledger-tigerbeetle.md](../ledger-tigerbeetle.md) lists.
+  ([ADR 0008](0008-auth-behind-an-adapter.md)). The starter has both.
+  What a team has to bring for TigerBeetle, such as a cluster and a private
+  network, is in
+  [docs/ledger-tigerbeetle.md](../ledger-tigerbeetle.md#before-you-start-on-it).
+  Demo mode refuses it.
 
 ## How to choose
 

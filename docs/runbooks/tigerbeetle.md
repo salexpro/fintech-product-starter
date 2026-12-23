@@ -31,7 +31,8 @@ A difference is never deleted. It gets an `ended_at` once it is over.
 
 ## TigerBeetle does not answer
 
-Balances, withdrawals, orders and conversions answer 503, and `/ops/ledger`
+`/api/health` answers 503 with `"ledger":"unreachable"`. So do balances,
+withdrawals, orders and conversions, without that field, and `/ops/ledger`
 cannot check the ledger. The log has `LedgerUnreachableError` for a read
 and `LedgerOutcomeUnknownError` for a write.
 
@@ -61,12 +62,16 @@ every other decision about the record is refused with `LedgerAheadError`.
 That is on purpose: a withdrawal must not be both settled and given back.
 
 - **A step of background work** runs again by itself. If its event is
-  dead, requeue it.
+  dead, requeue it. A transfer or a conversion then ends as TigerBeetle has
+  it, whatever the provider says by now. A transfer with the reason
+  `ENDED_BY_LOST_RUN` ended like that: compare it with the bank's statement.
 - **A decision of a member of staff** has to be made again, the same one.
-  The kind of the journal says which: `withdrawal.settled` is a
-  withdrawal that was settled, and `withdrawal.locked.reverted` one that
-  was failed or rejected. If the page lists nothing for the record, the
-  first decision moved no money, such as an approval.
+  The refusal says what became of the money and names the button. If the
+  page lists nothing for the record, the first decision moved no money, such
+  as an approval.
+- **An order whose event dies again** has a broker that took back a fill or an
+  end it told of. Nothing in the app finishes it. Ask the broker for the order,
+  and have an engineer look.
 - **It is a fill:** `trade.buy.filled`, `trade.sell.filled` or
   `trade.settled`. The reference is the id of the fill, and Postgres does
   not know it yet. It ends when the order's step runs again, so look for a

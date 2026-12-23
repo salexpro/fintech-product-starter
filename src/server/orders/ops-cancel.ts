@@ -123,6 +123,10 @@ export const CANCEL_SENT_READ_REFUSED =
  * on its own: the sweeper leaves an order past its age alone, and a
  * dead event holds its polls back. Its dead event is requeued, if it has
  * one, or an engineer reads the order at the broker.
+ *
+ * With the ledger in TigerBeetle, taking the answer in can be refused with
+ * LEDGER_AHEAD, when an earlier answer was lost on the way. Then the broker
+ * has the cancel too, and nothing is saved here.
  */
 function brokerFailureOf(
   error: unknown,

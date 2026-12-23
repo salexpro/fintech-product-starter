@@ -155,6 +155,10 @@ export const problemSchema = z
       description: 'The scope to verify for, with STEP_UP_REQUIRED.',
     }),
     retryAfterSeconds: z.int().optional(),
+    ledger: z.literal('unreachable').optional().meta({
+      description:
+        'From the health check, when the database of the ledger does not answer.',
+    }),
   })
   .meta({
     id: 'Problem',
@@ -238,7 +242,7 @@ export const ledgerAheadProblem: RouteProblem = {
   status: 409,
   code: API_ERROR_CODES.ledger_ahead,
   description:
-    'An earlier decision about the record may have gone through already: the ledger shows it, and the record does not. The detail names what was posted. Nothing was changed. Make that decision again.',
+    'An earlier decision moved the money of this record and was lost before it was saved: the ledger shows it, and the record does not. The detail says what happened to the money, and which decision to make again. This request moved no money and saved nothing here. A cancel at the broker has reached the broker all the same.',
 }
 
 /**

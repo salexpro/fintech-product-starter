@@ -86,6 +86,13 @@ export const TRANSFER_REASONS = {
    * from, to carry on where it stopped.
    */
   resumed: 'RESUMED',
+  /**
+   * A step ended the transfer and gave the money back, and was lost before
+   * that was saved. The ledger shows that much and not why. It happens only
+   * with the ledger in TigerBeetle, and when the provider does not say the
+   * same again.
+   */
+  ended_by_lost_run: 'ENDED_BY_LOST_RUN',
 } as const
 
 export type TransferReason =

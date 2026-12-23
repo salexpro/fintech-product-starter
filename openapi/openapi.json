@@ -51,7 +51,7 @@
       "get": {
         "operationId": "getHealth",
         "summary": "Whether the app can serve requests",
-        "description": "Answers 200 when the app is up and, if it has a database, can reach it. A deployment without a database reports `not_configured` and is healthy.",
+        "description": "Answers 200 when the app is up and, if it has a database, can reach it. A deployment without a database reports `not_configured` and is healthy. One that keeps its ledger in a database apart has to reach that as well, within two seconds.",
         "tags": ["System"],
         "security": [],
         "parameters": [],
@@ -70,6 +70,11 @@
                     "database": {
                       "type": "string",
                       "enum": ["ok", "not_configured"]
+                    },
+                    "ledger": {
+                      "description": "Only from a deployment whose ledger has a database of its own.",
+                      "type": "string",
+                      "const": "ok"
                     }
                   },
                   "required": ["status", "database"],
@@ -89,7 +94,7 @@
             }
           },
           "503": {
-            "description": "`SERVICE_UNAVAILABLE`: The database is configured and cannot be reached.",
+            "description": "`SERVICE_UNAVAILABLE`: The database is configured and cannot be reached, or that of the ledger does not answer. Then `ledger` is `unreachable`.",
             "content": {
               "application/problem+json": {
                 "schema": {
@@ -7572,7 +7577,7 @@
             }
           },
           "409": {
-            "description": "`IDEMPOTENCY_CONFLICT`: The key was used before: for a different request, or for one whose answer is no longer kept. Use a new key.\n\n`IDEMPOTENCY_IN_PROGRESS`: The first request with this key is still running.\n\n`STALE_RECORD`: The record changed since it was loaded. Nothing was changed. Load it again and decide again.\n\n`LEDGER_AHEAD`: An earlier decision about the record may have gone through already: the ledger shows it, and the record does not. The detail names what was posted. Nothing was changed. Make that decision again.\n\n`TRAVEL_RULE_NOT_IN_REVIEW`: The record does not wait for a person.\n\n`APPROVAL_PENDING`: A second person is needed, and a request for this record waits already.",
+            "description": "`IDEMPOTENCY_CONFLICT`: The key was used before: for a different request, or for one whose answer is no longer kept. Use a new key.\n\n`IDEMPOTENCY_IN_PROGRESS`: The first request with this key is still running.\n\n`STALE_RECORD`: The record changed since it was loaded. Nothing was changed. Load it again and decide again.\n\n`LEDGER_AHEAD`: An earlier decision moved the money of this record and was lost before it was saved: the ledger shows it, and the record does not. The detail says what happened to the money, and which decision to make again. This request moved no money and saved nothing here. A cancel at the broker has reached the broker all the same.\n\n`TRAVEL_RULE_NOT_IN_REVIEW`: The record does not wait for a person.\n\n`APPROVAL_PENDING`: A second person is needed, and a request for this record waits already.",
             "content": {
               "application/problem+json": {
                 "schema": {
@@ -7760,7 +7765,7 @@
             }
           },
           "409": {
-            "description": "`IDEMPOTENCY_CONFLICT`: The key was used before: for a different request, or for one whose answer is no longer kept. Use a new key.\n\n`IDEMPOTENCY_IN_PROGRESS`: The first request with this key is still running.\n\n`STALE_RECORD`: The record changed since it was loaded. Nothing was changed. Load it again and decide again.\n\n`LEDGER_AHEAD`: An earlier decision about the record may have gone through already: the ledger shows it, and the record does not. The detail names what was posted. Nothing was changed. Make that decision again.\n\n`TRAVEL_RULE_NOT_IN_REVIEW`: The record does not wait for a person.",
+            "description": "`IDEMPOTENCY_CONFLICT`: The key was used before: for a different request, or for one whose answer is no longer kept. Use a new key.\n\n`IDEMPOTENCY_IN_PROGRESS`: The first request with this key is still running.\n\n`STALE_RECORD`: The record changed since it was loaded. Nothing was changed. Load it again and decide again.\n\n`LEDGER_AHEAD`: An earlier decision moved the money of this record and was lost before it was saved: the ledger shows it, and the record does not. The detail says what happened to the money, and which decision to make again. This request moved no money and saved nothing here. A cancel at the broker has reached the broker all the same.\n\n`TRAVEL_RULE_NOT_IN_REVIEW`: The record does not wait for a person.",
             "content": {
               "application/problem+json": {
                 "schema": {
@@ -7945,7 +7950,7 @@
             }
           },
           "409": {
-            "description": "`IDEMPOTENCY_CONFLICT`: The key was used before: for a different request, or for one whose answer is no longer kept. Use a new key.\n\n`IDEMPOTENCY_IN_PROGRESS`: The first request with this key is still running.\n\n`STALE_RECORD`: The record changed since it was loaded. Nothing was changed. Load it again and decide again.\n\n`LEDGER_AHEAD`: An earlier decision about the record may have gone through already: the ledger shows it, and the record does not. The detail names what was posted. Nothing was changed. Make that decision again.\n\n`TRAVEL_RULE_NOT_IN_REVIEW`: The record does not wait for a person.\n\n`TRAVEL_RULE_NOTHING_TO_ASK`: Another try would give the same answer.",
+            "description": "`IDEMPOTENCY_CONFLICT`: The key was used before: for a different request, or for one whose answer is no longer kept. Use a new key.\n\n`IDEMPOTENCY_IN_PROGRESS`: The first request with this key is still running.\n\n`STALE_RECORD`: The record changed since it was loaded. Nothing was changed. Load it again and decide again.\n\n`LEDGER_AHEAD`: An earlier decision moved the money of this record and was lost before it was saved: the ledger shows it, and the record does not. The detail says what happened to the money, and which decision to make again. This request moved no money and saved nothing here. A cancel at the broker has reached the broker all the same.\n\n`TRAVEL_RULE_NOT_IN_REVIEW`: The record does not wait for a person.\n\n`TRAVEL_RULE_NOTHING_TO_ASK`: Another try would give the same answer.",
             "content": {
               "application/problem+json": {
                 "schema": {
@@ -8431,7 +8436,7 @@
             }
           },
           "409": {
-            "description": "`IDEMPOTENCY_CONFLICT`: The key was used before: for a different request, or for one whose answer is no longer kept. Use a new key.\n\n`IDEMPOTENCY_IN_PROGRESS`: The first request with this key is still running.\n\n`STALE_RECORD`: The record changed since it was loaded. Nothing was changed. Load it again and decide again.\n\n`LEDGER_AHEAD`: An earlier decision about the record may have gone through already: the ledger shows it, and the record does not. The detail names what was posted. Nothing was changed. Make that decision again.\n\n`APPROVAL_PENDING`: A second person is needed, and a request for this record waits already.\n\n`TRANSFER_NOT_PARKED`: The transfer is not parked. Background work moves it, or it has ended.\n\n`TRANSFER_EXIT_NOT_ALLOWED`: The transfer cannot go to that state from the one it was parked at. Its `exits` list the ones it can.\n\n`TRANSFER_NOT_HANDED_OVER`: The payout never reached the provider, so it cannot be marked settled. Carry on, or mark it failed.\n\n`TRANSFER_PROVIDER_NOT_CONFIRMED`: The provider may have taken the payout. Failing it takes the note CONFIRMED_WITH_PROVIDER, once the provider says it did not.\n\n`INSUFFICIENT_FUNDS`: Undoing the transfer would take back money the customer no longer has, as with a late return of a deposit they spent. Nothing was changed.",
+            "description": "`IDEMPOTENCY_CONFLICT`: The key was used before: for a different request, or for one whose answer is no longer kept. Use a new key.\n\n`IDEMPOTENCY_IN_PROGRESS`: The first request with this key is still running.\n\n`STALE_RECORD`: The record changed since it was loaded. Nothing was changed. Load it again and decide again.\n\n`LEDGER_AHEAD`: An earlier decision moved the money of this record and was lost before it was saved: the ledger shows it, and the record does not. The detail says what happened to the money, and which decision to make again. This request moved no money and saved nothing here. A cancel at the broker has reached the broker all the same.\n\n`APPROVAL_PENDING`: A second person is needed, and a request for this record waits already.\n\n`TRANSFER_NOT_PARKED`: The transfer is not parked. Background work moves it, or it has ended.\n\n`TRANSFER_EXIT_NOT_ALLOWED`: The transfer cannot go to that state from the one it was parked at. Its `exits` list the ones it can.\n\n`TRANSFER_NOT_HANDED_OVER`: The payout never reached the provider, so it cannot be marked settled. Carry on, or mark it failed.\n\n`TRANSFER_PROVIDER_NOT_CONFIRMED`: The provider may have taken the payout. Failing it takes the note CONFIRMED_WITH_PROVIDER, once the provider says it did not.\n\n`INSUFFICIENT_FUNDS`: Undoing the transfer would take back money the customer no longer has, as with a late return of a deposit they spent. Nothing was changed.",
             "content": {
               "application/problem+json": {
                 "schema": {
@@ -8925,7 +8930,7 @@
             }
           },
           "409": {
-            "description": "`IDEMPOTENCY_CONFLICT`: The key was used before: for a different request, or for one whose answer is no longer kept. Use a new key.\n\n`IDEMPOTENCY_IN_PROGRESS`: The first request with this key is still running.\n\n`STALE_RECORD`: The record changed since it was loaded. Nothing was changed. Load it again and decide again.\n\n`LEDGER_AHEAD`: An earlier decision about the record may have gone through already: the ledger shows it, and the record does not. The detail names what was posted. Nothing was changed. Make that decision again.\n\n`ORDER_NOT_OPEN`: The order has ended: filled, cancelled, rejected or expired.\n\n`ORDER_NOT_AT_BROKER`: The order is still `created`: the broker has not taken it as far as this side knows. Its first event is what to look at.\n\n`ORDER_STILL_POLLED`: The sweeper still asks the broker about the order. The detail says how long that has left.",
+            "description": "`IDEMPOTENCY_CONFLICT`: The key was used before: for a different request, or for one whose answer is no longer kept. Use a new key.\n\n`IDEMPOTENCY_IN_PROGRESS`: The first request with this key is still running.\n\n`STALE_RECORD`: The record changed since it was loaded. Nothing was changed. Load it again and decide again.\n\n`LEDGER_AHEAD`: An earlier decision moved the money of this record and was lost before it was saved: the ledger shows it, and the record does not. The detail says what happened to the money, and which decision to make again. This request moved no money and saved nothing here. A cancel at the broker has reached the broker all the same.\n\n`ORDER_NOT_OPEN`: The order has ended: filled, cancelled, rejected or expired.\n\n`ORDER_NOT_AT_BROKER`: The order is still `created`: the broker has not taken it as far as this side knows. Its first event is what to look at.\n\n`ORDER_STILL_POLLED`: The sweeper still asks the broker about the order. The detail says how long that has left.",
             "content": {
               "application/problem+json": {
                 "schema": {
@@ -10538,7 +10543,7 @@
             }
           },
           "409": {
-            "description": "`IDEMPOTENCY_CONFLICT`: The key was used before: for a different request, or for one whose answer is no longer kept. Use a new key.\n\n`IDEMPOTENCY_IN_PROGRESS`: The first request with this key is still running.\n\n`STALE_RECORD`: The record changed since it was loaded. Nothing was changed. Load it again and decide again.\n\n`LEDGER_AHEAD`: An earlier decision about the record may have gone through already: the ledger shows it, and the record does not. The detail names what was posted. Nothing was changed. Make that decision again.\n\n`APPROVAL_CLOSED`: The request has ended already.\n\n`APPROVAL_EXPIRED`: The request ran out of time.\n\n`APPROVAL_SUBJECT_CHANGED`: The record changed after the request was made.\n\n`APPROVAL_REQUESTER_NOT_PERMITTED`: The person who asked no longer has the role for it.",
+            "description": "`IDEMPOTENCY_CONFLICT`: The key was used before: for a different request, or for one whose answer is no longer kept. Use a new key.\n\n`IDEMPOTENCY_IN_PROGRESS`: The first request with this key is still running.\n\n`STALE_RECORD`: The record changed since it was loaded. Nothing was changed. Load it again and decide again.\n\n`LEDGER_AHEAD`: An earlier decision moved the money of this record and was lost before it was saved: the ledger shows it, and the record does not. The detail says what happened to the money, and which decision to make again. This request moved no money and saved nothing here. A cancel at the broker has reached the broker all the same.\n\n`APPROVAL_CLOSED`: The request has ended already.\n\n`APPROVAL_EXPIRED`: The request ran out of time.\n\n`APPROVAL_SUBJECT_CHANGED`: The record changed after the request was made.\n\n`APPROVAL_REQUESTER_NOT_PERMITTED`: The person who asked no longer has the role for it.",
             "content": {
               "application/problem+json": {
                 "schema": {
@@ -17182,6 +17187,11 @@
             "type": "integer",
             "minimum": -9007199254740991,
             "maximum": 9007199254740991
+          },
+          "ledger": {
+            "description": "From the health check, when the database of the ledger does not answer.",
+            "type": "string",
+            "const": "unreachable"
           }
         },
         "required": ["type", "title", "status", "code"],

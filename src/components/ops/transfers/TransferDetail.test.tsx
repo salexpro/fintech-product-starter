@@ -643,8 +643,7 @@ describe('TransferDetail: a resolve on an old copy', () => {
 
 describe('TransferDetail: a resolve after one that was lost', () => {
   it('says that an earlier decision may have gone through, and what to do, and sends nothing more', async () => {
-    const message = ledgerAheadMessage(['withdrawal.settled'])
-    expect(message).toContain('(Withdrawal settled)')
+    const message = ledgerAheadMessage(['withdrawal.locked.reverted'])
     fetchMock
       .mockResolvedValueOnce(problem(409, 'LEDGER_AHEAD', message))
       .mockResolvedValueOnce(json(parked))

@@ -10,6 +10,7 @@ import {
 } from 'vitest'
 import { z } from 'zod'
 
+import { ledgerAheadMessage } from '~domain/ledger/words'
 import { TRANSFER_REASONS } from '~domain/transfers/reasons'
 import type { Problem } from '~lib/api/problem'
 import {
@@ -66,7 +67,8 @@ type Decide = () => Promise<Response>
 interface Pair {
   first: Decide
   other: Decide
-  moved: string
+  /** The kinds of its journals that the other does not have. */
+  moved: string[]
 }
 
 let t: TestDb
@@ -130,7 +132,7 @@ const resolving = (other: string) => async (): Promise<Pair> => {
   return {
     first: resolve(id, 'failed'),
     other: resolve(id, other, world.colleague),
-    moved: 'Withdrawal locked, undone',
+    moved: ['withdrawal.locked.reverted'],
   }
 }
 
@@ -163,7 +165,7 @@ async function approving(): Promise<Pair> {
   return {
     first: () => ask('failed'),
     other: () => ask('settled'),
-    moved: 'Withdrawal locked, undone',
+    moved: ['withdrawal.locked.reverted'],
   }
 }
 
@@ -186,7 +188,7 @@ const deciding = (route: Route, note?: string) => async (): Promise<Pair> => {
   return {
     first: decide(rejectTravelRule, 'CUSTOMER_REQUEST'),
     other: decide(route, note),
-    moved: 'Withdrawal locked, undone',
+    moved: ['withdrawal.locked.reverted'],
   }
 }
 
@@ -226,7 +228,7 @@ async function cancelling(): Promise<Pair> {
   return {
     first: hear([fill]),
     other: hear([]),
-    moved: 'Trade buy filled; Trade settled; Trade buy released',
+    moved: ['trade.buy.filled', 'trade.settled', 'trade.buy.released'],
   }
 }
 
@@ -277,7 +279,7 @@ describe.skipIf(!tigerBeetleInfo)('a decision after one that was lost', () => {
     expect(refused.status).toBe(409)
     expect(await problemOf(refused)).toMatchObject({
       code: 'LEDGER_AHEAD',
-      detail: `An earlier decision about this record may have gone through already. The ledger shows it (${moved}) and the record does not. This one changed nothing. Wait a minute and load the page again. If it looks the same, make that earlier decision again: no money moves twice.`,
+      detail: ledgerAheadMessage(moved),
     })
 
     // Which is what helps

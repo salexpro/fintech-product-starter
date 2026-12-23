@@ -20,6 +20,7 @@ import { TRANSFER_REASONS } from '~domain/transfers/reasons'
 import { parkedExits } from '~domain/transfers/states'
 import { requestConversion } from '~server/conversions/create'
 import { pollConversion, submitConversion } from '~server/conversions/progress'
+import { lockConversion } from '~server/conversions/store'
 import type { Db, Tx } from '~server/db/client'
 import { requestRecordId } from '~server/db/record-id'
 import { conversions, orderFills, orders, transfers } from '~server/db/schema'
@@ -29,11 +30,13 @@ import { lockOrder } from '~server/orders/store'
 import type { OutboxEvent } from '~server/outbox/handlers'
 import { clearScreened } from '~server/transfers/clear'
 import { createDeposit, createWithdrawal } from '~server/transfers/create'
-import { onTransferCreated } from '~server/transfers/handlers'
+import {
+  onTransferCleared,
+  onTransferCreated,
+} from '~server/transfers/handlers'
 import {
   failTransfer,
   lockTransfer,
-  moveTransfer,
   parkTransfer,
   returnTransfer,
   settleTransfer,
@@ -70,6 +73,10 @@ export interface Subject {
   told: number
   /** A mint: whether it fails on chain. */
   fails: boolean
+  /** Whether the customer sends the request once, whatever comes of it. */
+  asksOnce: boolean
+  /** How often it was handed to its provider, for each time staff sent it back. */
+  tries: number[]
   /** What was tried, and what came of it. */
   log: string[]
 }
@@ -110,6 +117,16 @@ const ENDS = 'failed returned rejected filled cancelled confirmed'.split(' ')
 export const hasEnded = (row: NonNullable<Row>, isReturning: boolean) =>
   ENDS.includes(row.state) || (row.state === 'settled' && !isReturning)
 
+/** Whether a record ended because its provider refused it. */
+export async function isRefused(db: Db, subject: Subject): Promise<boolean> {
+  const row = await rowOf(db, subject)
+  // Each table has the reason under a name of its own
+  const { failureReason, reasonCode } = { reasonCode: null, ...row }
+  return /^(PROVIDER|BROKER|ISSUER)_REJECTED$/.test(
+    failureReason ?? reasonCode ?? ''
+  )
+}
+
 /** The request of the customer. The same each time it is sent. */
 export const request =
   ({ kind, customerId, key, amount }: Subject): Step =>
@@ -142,8 +159,28 @@ export const request =
     }
   }
 
+/**
+ * Hands a record to its provider, as the outbox does: one try after the
+ * other, each counted as it starts, and from one again for a new event.
+ */
+const handOver =
+  (
+    lock: (
+      tx: Tx,
+      id: string
+    ) => Promise<{ id: string; resumes?: number } | null>,
+    { tries }: Subject,
+    id: string,
+    handle: (tx: Tx, event: OutboxEvent) => Promise<void>
+  ): Step =>
+  async (tx) => {
+    const { resumes = 0 } = (await lock(tx, id))!
+    tries[resumes] = (tries[resumes] ?? 0) + 1
+    await handle(tx, eventOf(id, tries[resumes]))
+  }
+
 /** What may be decided about a transfer in this state, by name. */
-function transferSteps(row: Transfer): Record<string, Step> {
+function transferSteps(subject: Subject, row: Transfer): Record<string, Step> {
   // As the flows do: lock it, and do nothing when it has moved on
   const on =
     (decide: (tx: Tx, transfer: Transfer) => Promise<unknown>): Step =>
@@ -176,16 +213,14 @@ function transferSteps(row: Transfer): Record<string, Step> {
       return row.kind === 'withdrawal'
         ? { clear: on((tx, transfer) => clearScreened(tx, transfer, {})) }
         : {
-            'hand over': (tx) =>
-              onTransferCreated(tx, eventOf(row.id), { maxAttempts: 9 }),
+            'hand over': handOver(lockTransfer, subject, row.id, (tx, event) =>
+              onTransferCreated(tx, event, NEVER_LAST)
+            ),
           }
     case 'submitting':
       return {
-        'hand over': on((tx, transfer) =>
-          moveTransfer(tx, transfer, {
-            to: 'submitted',
-            changes: { providerReference: transfer.id },
-          })
+        'hand over': handOver(lockTransfer, subject, row.id, (tx, event) =>
+          onTransferCleared(tx, event, NEVER_LAST)
         ),
         park,
       }
@@ -208,8 +243,10 @@ function transferSteps(row: Transfer): Record<string, Step> {
   }
 }
 
-const eventOf = (aggregateId: string) =>
-  ({ aggregateId, attempt: 1, requeues: 0, payload: {} }) as OutboxEvent
+const NEVER_LAST = { maxAttempts: Infinity }
+
+const eventOf = (aggregateId: string, attempt = 1) =>
+  ({ aggregateId, attempt, requeues: 0, payload: {} }) as OutboxEvent
 
 /** The broker tells of the fills so far, and of the end after the last. */
 const hear =
@@ -245,7 +282,14 @@ export function stepsFor(
   const state: string = row.state
   if (subject.kind === 'mint') {
     if (state === 'locked') {
-      return { 'hand over': (tx) => submitConversion(tx, eventOf(row.id)) }
+      return {
+        'hand over': handOver(
+          lockConversion,
+          subject,
+          row.id,
+          submitConversion
+        ),
+      }
     }
     return state === 'submitted'
       ? { ask: (tx) => pollConversion(tx, eventOf(row.id)) }
@@ -253,13 +297,13 @@ export function stepsFor(
   }
   if (subject.kind === 'order') {
     if (state === 'created') {
-      return { 'hand over': (tx) => submitOrder(tx, eventOf(row.id)) }
+      return { 'hand over': handOver(lockOrder, subject, row.id, submitOrder) }
     }
     return state === 'submitted' || state === 'partially_filled'
       ? { [`hear of ${subject.told} fills`]: hear(row.id, subject) }
       : {}
   }
-  return transferSteps(row)
+  return transferSteps(subject, row)
 }
 
 /** The lock a request takes, whether or not there is a record of it. */

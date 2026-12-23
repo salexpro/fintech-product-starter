@@ -58,7 +58,7 @@ import {
 } from '~test/setup/test-auth'
 import { fundTestCustomer } from '~test/setup/test-customer'
 import { createTestDb, type TestDb } from '~test/setup/test-db'
-import { postJournals as post } from '~test/setup/test-ledger'
+import { onPostgres, postJournals as post } from '~test/setup/test-ledger'
 import { openTestBreak } from '~test/setup/test-break'
 import { openTestHold } from '~test/setup/test-hold'
 import { parkedTestDeposit, reviewedTestSend } from '~test/setup/test-transfer'
@@ -947,7 +947,12 @@ describe('system routes', () => {
   it('report health with the database reachable', async () => {
     const response = await call('getHealth')
     expect(response.status).toBe(200)
-    expect(await response.json()).toEqual({ status: 'ok', database: 'ok' })
+    expect(await response.json()).toEqual({
+      status: 'ok',
+      database: 'ok',
+      // Unreachable, it is in v1/balances/unreachable.integration.test.ts
+      ...(!onPostgres && { ledger: 'ok' }),
+    })
   })
 
   it('report health without a database as healthy and not configured', async () => {

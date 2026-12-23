@@ -373,7 +373,7 @@ const RESUME_LINES: Record<
     pending:
       'Carry on from the step it stopped at: the bank is asked where it stands again, with a fresh set of checks.',
     settled:
-      'Keep it settled although the bank took the money back. The customer keeps the money. While its return window is open the bank is asked again, and the return is booked if the customer can cover it by then. After that the platform bears the loss.',
+      'Keep it settled although the bank took the money back. The customer keeps the money and the platform bears the loss. This is final: the bank is not asked about this deposit again.',
   },
   withdrawal: {
     created:
@@ -617,6 +617,8 @@ const REASON_LABELS: Readonly<Record<string, string>> = {
   [TRANSFER_REASONS.travel_rule_not_satisfied]:
     PARK_REASON_COPY[TRANSFER_REASONS.travel_rule_not_satisfied].label,
   [TRANSFER_REASONS.resumed]: 'Sent back to carry on',
+  [TRANSFER_REASONS.ended_by_lost_run]:
+    'Ended by a step that was lost. Only the ledger kept it',
   PROVIDER_REJECTED: 'The provider refused it',
   ...TRANSFER_RESOLVE_NOTE_LABELS,
 }

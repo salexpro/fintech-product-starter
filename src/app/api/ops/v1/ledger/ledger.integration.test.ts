@@ -167,11 +167,14 @@ describe('GET /api/ops/v1/ledger/health', () => {
     ).json()) as LedgerHealth
     expect(healthy).toEqual({
       balanced: true,
-      summary:
-        'The ledger balances, and every cached balance agrees with its entries.',
+      summary: `The ledger balances, and every ${onPostgres ? 'cached balance' : 'balance in TigerBeetle'} agrees with its entries.`,
       assetImbalances: [],
       unbalancedJournals: [],
       balanceMismatches: [],
+      // Nothing has compared the two yet
+      ...(!onPostgres && {
+        tigerBeetle: { comparedAt: null, differences: [] },
+      }),
     })
   })
 

@@ -31,8 +31,7 @@ export const SMOKE_TAG = '@smoke'
 /**
  * Where the app keeps its ledger. With E2E_LEDGER_STORE=tigerbeetle it is the
  * TigerBeetle that docker-compose.yml starts, or the one that
- * E2E_TIGERBEETLE_ADDRESSES names. The app takes it only from a test, while
- * nothing repairs that store after a crash (TEST_LEDGER_STORE, src/server/env.ts).
+ * E2E_TIGERBEETLE_ADDRESSES names.
  */
 function ledgerEnvFrom(
   env: Record<string, string | undefined>
@@ -43,7 +42,6 @@ function ledgerEnvFrom(
         TIGERBEETLE_ADDRESSES:
           env.E2E_TIGERBEETLE_ADDRESSES ?? '127.0.0.1:3001',
         TIGERBEETLE_CLUSTER_ID: '0',
-        TEST_LEDGER_STORE: 'tigerbeetle',
       }
     : {}
 }
@@ -61,10 +59,12 @@ export function settingsFrom(env: Record<string, string | undefined>) {
   /**
    * The database the app under test uses. The global setup builds a
    * template next to it, and each spec file starts from a fresh copy
-   * of that template.
+   * of that template. Each ledger store has its own, because the app
+   * does not start on a database whose ledger is in the other.
    */
   const databaseUrl =
-    env.E2E_DATABASE_URL ?? 'postgres://acme:acme@localhost:5432/acme_e2e'
+    env.E2E_DATABASE_URL ??
+    `postgres://acme:acme@localhost:5432/${env.E2E_LEDGER_STORE === 'tigerbeetle' ? 'acme_tigerbeetle_e2e' : 'acme_e2e'}`
 
   return {
     remoteBaseUrl,

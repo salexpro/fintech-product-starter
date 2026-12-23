@@ -145,9 +145,9 @@ pnpm test:e2e:demo      # when the change touches the demo
 ```
 
 `pnpm test:integration` keeps the ledger in Postgres, and skips the tests
-that need a TigerBeetle. CI also runs all of them with the ledger there. A
-container for it takes 2.2 GB of Docker's memory, and one test starts a
-second one, of 1.6 GB:
+that need a TigerBeetle. CI also runs them with the ledger there, all but
+those of the demo, which refuses that store. A container for it takes
+2.2 GB of Docker's memory, and one test starts a second one, of 1.6 GB:
 
 ```bash
 LEDGER_STORE=tigerbeetle pnpm test:integration

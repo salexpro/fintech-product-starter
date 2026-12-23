@@ -639,10 +639,11 @@ is 409 `INSUFFICIENT_FUNDS`, and nothing is written.
 
 With the ledger in TigerBeetle there is one more refusal, here and for the
 decisions on a Travel Rule record, an approval and a cancel at the broker:
-409 `LEDGER_AHEAD`. An earlier decision went through in the ledger, and its
-answer was lost before the record was saved. The message names what the
-ledger shows, such as "Withdrawal locked, undone". Making that decision
-again settles it, and nothing moves twice
+409 `LEDGER_AHEAD`. An earlier decision went through in the ledger, and was
+lost before the record was saved. The message says what happened to the
+money, that this decision moved none and saved nothing here, and which
+button makes the earlier one again, such as "Mark failed". That settles it,
+and nothing moves twice
 ([docs/ledger-tigerbeetle.md](ledger-tigerbeetle.md)).
 
 One person resolves a transfer, with a fresh code. From the amount of
@@ -757,7 +758,11 @@ reads the order again on its own, since the sweeper leaves an order past
 its age alone and a dead event holds its polls back: requeue its dead
 event if it has one, or ask an engineer. The log has the broker's
 answer. A failure to take the answer in is not the broker's, and answers
-as any failure of the app does. The audit row of the action is
+as any failure of the app does. So does `LEDGER_AHEAD`, with the ledger in
+TigerBeetle: an earlier answer of the broker reached the ledger and was lost
+before the order was saved, and this one leaves something of it out. Then
+the broker has the cancel, and nothing is saved here. The audit row of
+the action is
 `orders.order.broker_cancel_sent`, at high severity, with the note. The
 move and its own audit row are the ones any answer of the broker makes.
 The customer sees the order cancelled, with no reason and no word of who

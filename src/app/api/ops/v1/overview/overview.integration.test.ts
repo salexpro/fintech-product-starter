@@ -41,6 +41,7 @@ import { openTestBreak } from '~test/setup/test-break'
 import { createTestCustomer } from '~test/setup/test-customer'
 import { createTestDb, type TestDb } from '~test/setup/test-db'
 import { openTestHold } from '~test/setup/test-hold'
+import { onPostgres } from '~test/setup/test-ledger'
 import { reviewedTestSend } from '~test/setup/test-transfer'
 import { createMemoryAuth, type MemoryAuth } from '~test/support/memory-auth'
 
@@ -439,6 +440,9 @@ describe('GET /api/ops/v1/overview: what each count says', () => {
 })
 
 describe('GET /api/ops/v1/overview: who sees which count', () => {
+  /** What TigerBeetle and Postgres do not agree on. Postgres alone has none. */
+  const LEDGER = onPostgres ? [] : ['ledger']
+
   /** Every count, as a role that reads every area gets them. */
   const EVERY_COUNT = [
     'approvals',
@@ -447,6 +451,7 @@ describe('GET /api/ops/v1/overview: who sees which count', () => {
     'emergencyStop',
     'holds',
     'identityReviews',
+    ...LEDGER,
     'orders',
     'outbox',
     'reconciliation',
@@ -522,7 +527,7 @@ describe('GET /api/ops/v1/overview: who sees which count', () => {
       ['ops:holds:read', 'ops:outbox:read'],
       ['emergencyStop', 'holds', 'outbox'],
     ],
-    // Permissions of other areas open no count
+    // Permissions of other areas open no count, but for the ledger's
     [
       'users, roles, the ledger and the audit log',
       [
@@ -531,7 +536,7 @@ describe('GET /api/ops/v1/overview: who sees which count', () => {
         'ops:ledger:read',
         'ops:audit:read',
       ],
-      ['emergencyStop'],
+      ['emergencyStop', ...LEDGER],
     ],
   ])('reads %s, and nothing more', async (_, permissions, expected) => {
     const overview = await opsOverview(t.db, {

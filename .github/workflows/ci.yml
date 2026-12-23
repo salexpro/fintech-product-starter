@@ -87,9 +87,10 @@ jobs:
 
   integration-tigerbeetle:
     name: Integration tests with TigerBeetle
-    # Every integration test again, with the ledger in TigerBeetle, and those
-    # that only it needs, which the job above skips: commits lost at each
-    # step of each flow, crashes at random, and processes that are killed.
+    # The integration tests again, all but those of the demo, with the ledger
+    # in TigerBeetle, and those that only it needs, which the job above skips:
+    # commits lost at each step of each flow, crashes at random, and processes
+    # that are killed.
     runs-on: ubuntu-latest
     timeout-minutes: 20
     env:
@@ -97,7 +98,8 @@ jobs:
       # Starts a TigerBeetle in Docker next to Postgres, pinned by digest in
       # docker-compose.yml. If a runner ever stops allowing io_uring in a
       # container, start the release binary in a step before the tests, and
-      # name it in TEST_TIGERBEETLE_ADDRESSES as well.
+      # name it in TEST_TIGERBEETLE_ADDRESSES as well. That does not cover
+      # killed-server.integration.test.ts, which starts a container of its own.
       LEDGER_STORE: tigerbeetle
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1

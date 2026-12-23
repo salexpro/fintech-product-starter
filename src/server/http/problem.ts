@@ -28,6 +28,8 @@ export interface ProblemInit {
   errors?: FieldProblem[]
   scope?: string
   retryAfterSeconds?: number
+  /** From the health check alone, which has the same field when all is well. */
+  ledger?: 'unreachable'
 }
 
 /**
@@ -47,6 +49,7 @@ export class ApiProblem extends Error {
   readonly errors?: FieldProblem[]
   readonly scope?: string
   readonly retryAfterSeconds?: number
+  readonly ledger?: 'unreachable'
 
   constructor(init: ProblemInit) {
     super(init.detail ?? init.code)
@@ -56,10 +59,14 @@ export class ApiProblem extends Error {
     this.errors = init.errors
     this.scope = init.scope
     this.retryAfterSeconds = init.retryAfterSeconds
+    this.ledger = init.ledger
   }
 }
 
-export function problemBody(init: ProblemInit, requestId?: string): Problem {
+export function problemBody(
+  init: ProblemInit,
+  requestId?: string
+): Problem & Pick<ProblemInit, 'ledger'> {
   return {
     type: 'about:blank',
     title: TITLES[init.status] ?? 'Error',
@@ -72,6 +79,7 @@ export function problemBody(init: ProblemInit, requestId?: string): Problem {
     ...(init.retryAfterSeconds !== undefined
       ? { retryAfterSeconds: init.retryAfterSeconds }
       : {}),
+    ...(init.ledger ? { ledger: init.ledger } : {}),
   }
 }
 

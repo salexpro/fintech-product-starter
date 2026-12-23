@@ -91,3 +91,12 @@ export function eventIdentity(input: OutboxEventInput): string {
 export function aggregateLockKey(aggregateType: string, aggregateId: string) {
   return `outbox:${JSON.stringify([aggregateType, aggregateId])}`
 }
+
+/** Whether an event has run before, and may have been lost on the way. */
+export const ranBefore = ({
+  attempt,
+  requeues,
+}: {
+  attempt: number
+  requeues: number
+}): boolean => attempt > 1 || requeues > 0

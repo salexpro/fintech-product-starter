@@ -2,11 +2,14 @@ import { eq } from 'drizzle-orm'
 
 import type { CustomerStatus } from '~domain/customers/customer'
 import {
+  buyFilled,
+  buyLocked,
   depositInitiated,
   depositSettled,
   mintAccepted,
   mintConfirmed,
   mintLocked,
+  tradeSettled,
 } from '~domain/ledger/templates'
 import { openCustomer, type Customer } from '~server/customers/customers'
 import { withTx } from '~server/db/client'
@@ -122,6 +125,25 @@ export async function fundTestAcusd(
       mintLocked(mint),
       ...mintAccepted(mint),
       mintConfirmed(mint)
+    )
+  )
+}
+
+/** Gives a customer NOVA shares, in share units, bought for 1,000 dollars. */
+export async function fundTestShares(
+  t: TestDb,
+  customerId: string,
+  quantity: bigint
+): Promise<void> {
+  const amount = 1_000_00n
+  const fillId = crypto.randomUUID()
+  await fundTestCustomer(t, customerId, amount)
+  await withTx(t.db, (tx) =>
+    post(
+      tx,
+      buyLocked({ orderId: fillId, customerId, amount }),
+      buyFilled({ fillId, customerId, symbol: 'NOVA', quantity, amount }),
+      tradeSettled({ fillId, side: 'buy', amount })
     )
   )
 }

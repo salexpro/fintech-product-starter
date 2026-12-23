@@ -297,6 +297,12 @@ Both are a 409, and they mean different things:
 | Reloading    | Helps: the person sees what changed    | Does not help: the answer stays the same    |
 | What to show | The fresh record, and the choice again | The reason, and no way to repeat the action |
 
+One refusal is an exception, and only with the ledger in TigerBeetle:
+`LEDGER_AHEAD`. An earlier decision about the record moved its money and was
+lost before it was saved. Loading the record again after a minute can show
+it. If it does not, making that earlier decision again helps, and the
+message says which one it was.
+
 Check for a stale row first, then for what the record allows. A person
 whose copy is old should be told to reload, not be given a refusal
 about a state they have not seen.

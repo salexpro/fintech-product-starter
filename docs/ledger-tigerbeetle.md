@@ -18,9 +18,10 @@ The adapter that posts and reads is there
 lock of a lost request and lists every other difference. Every flow, route
 and action of the ops console runs on it in the tests
 ([how to run them](../CONTRIBUTING.md#before-a-pull-request)), with commits
-lost at every step. The app still refuses to start with it, until the last
-parts below are done. Until this guide is written anew, these points of the
-code replace what it says below:
+lost at every step. The app starts on it with the
+[settings](#before-you-start-on-it) below, but for the demo, which refuses it.
+Until this guide is written anew, these points of the code replace what it says
+further down:
 
 - **Postgres keeps a register.** `ledger_journals` and `ledger_entries`
   stay, with either store. With TigerBeetle they hold no balance and
@@ -68,31 +69,86 @@ code replace what it says below:
   first one. A copy of the server's own files has the same name, and is not
   noticed.
 
-The turns say what lands in the ledger, not what a provider does. A
-provider may refuse a payout, an order or a conversion, and the run that
-gives the money back may be lost. For a payout, the next run looks in the
-ledger first. If the money is back, it ends the payout and asks the
-provider nothing. An order or a conversion is asked for again, under the
-same key. This rests on the provider refusing it again. If it took it now,
-the money would be out at the provider and given back here. The run that
-hears of it stops with `LedgerAheadError` if the money is back already, so
-the record does not move on, and a person has to look. The same holds for a
-payout whose chain was still on its way when the next run looked.
+The turns say what lands in the ledger, not what a provider does. So the run
+of a payout, an order or a conversion that is not the first takes the next
+turn before it asks the provider again (`leftByLostRun` in
+`src/server/ledger/post.ts`). The run before may have been refused and have
+given the money back, and only TigerBeetle has that. If it is there, the
+record ends and the provider is not asked. If it is still on its way, it is
+too late to land. A deposit that was refused has moved nothing, so its post is
+an empty turn, and the bank may take it the next time.
+
+In any other step a run that is not the first asks again where the record
+stands. Mostly it hears the same and makes the same decision, with its reason.
+When it does not, and TigerBeetle has the end of the record, the record gets
+that end: a transfer that was given back ends as `failed` with the reason
+`ENDED_BY_LOST_RUN`, or as `returned` when it had settled, and a conversion
+ends as `confirmed` or `failed`. TigerBeetle knows what became of the money,
+and not why.
+
+What is left of a provider that changes its mind:
+
+- **It took a hand-over and refuses it under the same key later.** A payout
+  and a deposit are parked for a person. An order is rejected and its money
+  given back, although the broker may hold it, and so is a conversion with
+  the ledger in Postgres. In TigerBeetle the ledger has that the issuer took
+  it, so the event of the conversion dies instead. The ports of the broker and
+  the issuer do not allow this
+  ([the key of a call](providers/README.md#the-idempotency-key-of-a-call)).
+- **The broker takes back a fill or an end that it told of,** and the run that
+  heard of it was lost. The event of the order dies, and nobody can finish the
+  order in the app: the ledger does not have the price of a fill, or whether an
+  order was cancelled or ran out. The port says that the list of fills only
+  grows and that an end is final. An adapter for a broker that does otherwise
+  has to see to it.
+- **The bank or the issuer says that a transfer or a conversion went through,
+  after it said that it did not.** The first answer stands, as it does in
+  Postgres, and the provider is not asked again.
+  [The bank's statement](reconciliation.md) shows such a transfer.
 
 What people see of `LedgerAheadError`:
 
 - **Staff** who decide about such a record get 409 `LEDGER_AHEAD`. The
-  detail names what the ledger shows, and says to make that decision again.
+  detail says what became of the money, and which decision to make again.
 - **A customer** never gets it. A request that comes again under its key, for
   something else, is told that the key is spent.
-- **In background work** the event is tried again, and it passes when the
-  provider says again what it said first. If it does not, the event dies
-  after its attempts. Its page in the outbox (`/ops/outbox`) and the
-  `outbox.event.dead` row of the audit log then hold the error, with the id
-  of the record and the kinds of the journals. The later events of the record
-  wait behind it. A person compares the record with the provider, and
-  requeues the event once the provider gives its first answer again. There is
-  no action yet for a provider that never does.
+- **In background work** the event is tried again, which ends it but for the
+  cases above. An event that dies all the same has the error on its page in the
+  outbox (`/ops/outbox`) and in the `outbox.event.dead` row of the audit log,
+  with the id of the record and the kinds of the journals. The later events of
+  the record wait behind it.
+
+## Before you start on it
+
+Set `LEDGER_STORE=tigerbeetle`, `TIGERBEETLE_ADDRESSES` and
+`TIGERBEETLE_CLUSTER_ID`, on an empty database. The choice is for good. What
+the code cannot bring, and you have to:
+
+- **A replicated cluster, or the managed service.** One replica alone loses
+  the ledger with its disk. See
+  [what it needs to run](#what-tigerbeetle-needs-to-run). Format each data
+  file without `--development` and with a cluster id of its own: 0 is for
+  tests. The TigerBeetle in `docker-compose.yml` is for a laptop.
+- **A private network.** TigerBeetle has no sign-in. Whoever reaches its port
+  can move all the money, so only the app and its scripts may.
+- **Processes that run for long.** Each one is a client with a session. A
+  platform that starts one for each request runs out of sessions.
+- **Few of them.** A replica answers 32 clients at a time, and one more waits
+  without a word. The app opens one for each process, and so does every
+  script.
+- **The schedule for background work.** Something has to call
+  `/api/cron/tick` every minute or so. It gives back the money that a lost
+  request locked and compares the two databases, and nothing else does. After a
+  day without it nobody has noticed what went wrong that day.
+- **Backups of both, and a plan for a restore.** TigerBeetle cannot go back in
+  time with Postgres. After a restore of Postgres it knows of money that
+  Postgres has forgotten, and a person goes through that by hand
+  ([the runbook](runbooks/tigerbeetle.md#postgres-was-restored-from-a-backup)).
+  Use synchronous replication for Postgres if you can. Then a failover loses
+  nothing.
+- **Somebody who is told.** Watch `/api/health`, which answers 503 with
+  `"ledger": "unreachable"` within two seconds when TigerBeetle does not
+  answer, and the `stuck` of each run of background work.
 
 ## One ledger, two databases
 
@@ -343,9 +399,7 @@ The new failure cases, and what handles each:
 ## What changes in this code
 
 The store is a setting, `LEDGER_STORE`, read when the app starts
-([ADR 0013](adr/0013-ledger-store.md)). TigerBeetle is not finished: the
-app refuses to start with it. Until it is, the starter ships the Postgres
-ledger only. These are the parts, and what is left of them.
+([ADR 0013](adr/0013-ledger-store.md)). These are the parts.
 
 - **The setting.** `LEDGER_STORE` is `postgres` (the default) or
   `tigerbeetle`. The app records the chosen store in the database the

@@ -1,6 +1,7 @@
 import { afterEach, expect, it, vi } from 'vitest'
 
 import type { Tx } from '~server/db/client'
+import { isLedgerReachable } from '~server/ledger/reachable'
 
 /** Native files this process has loaded. */
 const nativeFiles = () =>
@@ -19,6 +20,8 @@ it('loads no native code of TigerBeetle with the ledger, only with the first cal
   const { closeLedger } = await import('./client')
   await import('tigerbeetle-node/dist/bindings.js')
   closeLedger()
+  // The health check asks nothing of an app on Postgres
+  expect(await isLedgerReachable()).toBeNull()
   expect(nativeFiles()).toEqual([])
 
   // The check can see it

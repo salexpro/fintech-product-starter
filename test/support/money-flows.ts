@@ -1,7 +1,6 @@
 import { eq, inArray, ne, sql } from 'drizzle-orm'
 
 import { formatDecimal } from '~domain/money/decimal'
-import { buyFilled, buyLocked, tradeSettled } from '~domain/ledger/templates'
 import { priceBand } from '~domain/market/walk'
 import { ORDER_POLLING_MAX_AGE_MS } from '~domain/orders/limits'
 import { DEMO_BANK_RETURN_WINDOW_HOURS } from '~domain/transfers/schedule'
@@ -31,9 +30,10 @@ import {
   createTestCustomer,
   fundTestAcusd,
   fundTestCustomer,
+  fundTestShares,
 } from '~test/setup/test-customer'
 import type { TestDb } from '~test/setup/test-db'
-import { heldBy, postJournals } from '~test/setup/test-ledger'
+import { heldBy } from '~test/setup/test-ledger'
 
 import { POST as approveApproval } from '~app/api/ops/v1/approvals/[approvalId]/approve/route'
 import { POST as rejectHold } from '~app/api/ops/v1/holds/[holdId]/reject/route'
@@ -571,20 +571,7 @@ export async function createWorld(t: TestDb) {
     // Never nothing: a bucket nobody used is left out of the balances
     await fundTestCustomer(t, customerId, cents + 1n)
     if (acusdCents > 0n) await fundTestAcusd(t, customerId, acusdCents)
-    if (shares > 0n) {
-      const amount = 1_000_00n
-      const fillId = crypto.randomUUID()
-      const fill = { fillId, customerId, symbol: 'NOVA', amount } as const
-      await fundTestCustomer(t, customerId, amount)
-      await withTx(t.db, (tx) =>
-        postJournals(
-          tx,
-          buyLocked({ orderId: fillId, customerId, amount }),
-          buyFilled({ ...fill, quantity: shares }),
-          tradeSettled({ fillId, side: 'buy', amount })
-        )
-      )
-    }
+    if (shares > 0n) await fundTestShares(t, customerId, shares)
     return { ...who, customerId }
   }
 

@@ -4,7 +4,7 @@ import {
   screeningEventPayload,
   screeningEventType,
 } from '~domain/compliance/screening'
-import { DEFAULT_MAX_ATTEMPTS } from '~domain/outbox/events'
+import { DEFAULT_MAX_ATTEMPTS, ranBefore } from '~domain/outbox/events'
 import { statusDueAttempt, TRANSFER_EVENTS } from '~domain/transfers/events'
 import { providerMayHaveOf } from '~domain/transfers/ops-gate'
 import { reasonFromProvider, TRANSFER_REASONS } from '~domain/transfers/reasons'
@@ -17,6 +17,8 @@ import { TRANSFER_AGGREGATE } from '~domain/transfers/transfer'
 import { screen } from '~server/compliance/screening'
 import type { Tx } from '~server/db/client'
 import { getRouteRuntime } from '~server/http/runtime'
+import { isInTigerBeetle } from '~server/ledger/choice'
+import { LedgerAheadError } from '~server/ledger/errors'
 import type {
   HandlerOptions,
   HandlerRegistry,
@@ -200,10 +202,6 @@ async function mayBeAtProvider(
   )
 }
 
-/** Whether this event has run before, and may have been lost on the way. */
-const ranBefore = ({ attempt, requeues }: OutboxEvent) =>
-  attempt > 1 || requeues > 0
-
 /** The transfer of an event, locked. An event without one is a bug, and is retried. */
 async function lockedTransferOf(tx: Tx, event: OutboxEvent): Promise<Transfer> {
   const transfer = await lockTransfer(tx, event.aggregateId)
@@ -339,6 +337,11 @@ export const onTransferCreated: TransferHandler = async (tx, event, run) => {
   const transfer = await lockedTransferOf(tx, event)
   if (transfer.state !== 'created') return
   if (transfer.kind === 'deposit') {
+    // A deposit that was only refused has posted nothing, so there is nothing
+    // to give back twice, and the bank may take it now
+    if (ranBefore(event) && (await isUndone(tx, transfer))) {
+      return endAsLostRunDid(tx, transfer)
+    }
     await submitToProvider(tx, transfer, event, run)
   } else {
     await screenWithdrawal(tx, transfer, event)
@@ -371,10 +374,9 @@ export const onTransferCreated: TransferHandler = async (tx, event, run) => {
  * money given back. One it may have is parked, as above. A bank payout
  * goes to an account that cannot be removed.
  *
- * With the ledger outside this transaction, the money can have been given
- * back by a run that was lost. That run knew that nothing had gone out, which
- * this one cannot tell from its own answers. So it ends the transfer too, and
- * asks the provider for nothing.
+ * A run that was lost may have given the money back, because the provider
+ * refused. Then this one ends the transfer too, and asks the provider for
+ * nothing (leftByLostRun).
  */
 export const onTransferCleared: TransferHandler = async (tx, event, run) => {
   const transfer = await lockedTransferOf(tx, event)
@@ -649,6 +651,54 @@ export const transferHandlers: Readonly<Record<string, TransferHandler>> = {
 }
 
 /**
+ * Ends a transfer that the ledger shows as undone, by a run that was lost. A
+ * settled one can only have been sent back.
+ */
+async function endAsLostRunDid(tx: Tx, transfer: Transfer): Promise<void> {
+  const now = clock()
+  if (transfer.state === 'settled') {
+    const reason = TRANSFER_REASONS.returned_by_bank
+    await returnTransfer(tx, transfer, { reason, now })
+    return
+  }
+  const reason = TRANSFER_REASONS.ended_by_lost_run
+  await failTransfer(tx, transfer, { to: 'failed', reason, now })
+}
+
+/**
+ * Runs a step again, after a run that may have been lost with the ledger in
+ * TigerBeetle. That run may have ended the transfer and given the money back.
+ *
+ * Mostly this one hears the same and ends it too, with the reason. But the
+ * bank may no longer know the transfer, or say something else, and screening
+ * may hold it now. No other decision can land then, and only background work
+ * could make the first one again. So when this run leaves the transfer where
+ * it was, and the money is back, it ends here.
+ */
+async function runAgain(
+  tx: Tx,
+  event: OutboxEvent,
+  step: (tx: Tx) => Promise<void>
+): Promise<void> {
+  const { state } = await lockedTransferOf(tx, event)
+  let refused: LedgerAheadError | undefined
+  try {
+    // In a savepoint, so that nothing stays of a decision the ledger refused
+    await tx.transaction(step)
+  } catch (error) {
+    if (!(error instanceof LedgerAheadError)) throw error
+    refused = error
+  }
+  const transfer = await lockedTransferOf(tx, event)
+  // Only a person takes a transfer out of `parked`
+  const isLeft = transfer.state === state && state !== 'parked'
+  if (isLeft && (await isUndone(tx, transfer))) {
+    return endAsLostRunDid(tx, transfer)
+  }
+  if (refused) throw refused
+}
+
+/**
  * Adds the transfer handlers to a registry. The app's is in
  * outbox/handlers.ts. `options` applies to every one of them, as
  * `register` takes it. Each handler reads its own maximum of attempts
@@ -662,11 +712,15 @@ export function registerTransferHandlers(
   for (const [type, handle] of Object.entries(transferHandlers)) {
     registry.register(
       type,
-      (tx, event) =>
-        handle(tx, event, {
+      (tx, event) => {
+        const run = {
           maxAttempts:
             registry.optionsOf(type).maxAttempts ?? DEFAULT_MAX_ATTEMPTS,
-        }),
+        }
+        return isInTigerBeetle() && ranBefore(event)
+          ? runAgain(tx, event, (step) => handle(step, event, run))
+          : handle(tx, event, run)
+      },
       options
     )
   }

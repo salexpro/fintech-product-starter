@@ -11,7 +11,7 @@ export interface paths {
     }
     /**
      * Whether the app can serve requests
-     * @description Answers 200 when the app is up and, if it has a database, can reach it. A deployment without a database reports `not_configured` and is healthy.
+     * @description Answers 200 when the app is up and, if it has a database, can reach it. A deployment without a database reports `not_configured` and is healthy. One that keeps its ledger in a database apart has to reach that as well, within two seconds.
      */
     get: operations['getHealth']
     put?: never
@@ -2512,6 +2512,11 @@ export interface components {
       /** @description The scope to verify for, with STEP_UP_REQUIRED. */
       scope?: components['schemas']['StepUpScope']
       retryAfterSeconds?: number
+      /**
+       * @description From the health check, when the database of the ledger does not answer.
+       * @constant
+       */
+      ledger?: 'unreachable'
     }
     User: {
       id: string
@@ -5713,6 +5718,11 @@ export interface operations {
             status: 'ok'
             /** @enum {string} */
             database: 'ok' | 'not_configured'
+            /**
+             * @description Only from a deployment whose ledger has a database of its own.
+             * @constant
+             */
+            ledger?: 'ok'
           }
         }
       }
@@ -5725,7 +5735,7 @@ export interface operations {
           'application/problem+json': components['schemas']['Problem']
         }
       }
-      /** @description `SERVICE_UNAVAILABLE`: The database is configured and cannot be reached. */
+      /** @description `SERVICE_UNAVAILABLE`: The database is configured and cannot be reached, or that of the ledger does not answer. Then `ledger` is `unreachable`. */
       503: {
         headers: {
           [name: string]: unknown
@@ -12146,7 +12156,7 @@ export interface operations {
        *
        *     `STALE_RECORD`: The record changed since it was loaded. Nothing was changed. Load it again and decide again.
        *
-       *     `LEDGER_AHEAD`: An earlier decision about the record may have gone through already: the ledger shows it, and the record does not. The detail names what was posted. Nothing was changed. Make that decision again.
+       *     `LEDGER_AHEAD`: An earlier decision moved the money of this record and was lost before it was saved: the ledger shows it, and the record does not. The detail says what happened to the money, and which decision to make again. This request moved no money and saved nothing here. A cancel at the broker has reached the broker all the same.
        *
        *     `TRAVEL_RULE_NOT_IN_REVIEW`: The record does not wait for a person.
        *
@@ -12325,7 +12335,7 @@ export interface operations {
        *
        *     `STALE_RECORD`: The record changed since it was loaded. Nothing was changed. Load it again and decide again.
        *
-       *     `LEDGER_AHEAD`: An earlier decision about the record may have gone through already: the ledger shows it, and the record does not. The detail names what was posted. Nothing was changed. Make that decision again.
+       *     `LEDGER_AHEAD`: An earlier decision moved the money of this record and was lost before it was saved: the ledger shows it, and the record does not. The detail says what happened to the money, and which decision to make again. This request moved no money and saved nothing here. A cancel at the broker has reached the broker all the same.
        *
        *     `TRAVEL_RULE_NOT_IN_REVIEW`: The record does not wait for a person.
        */
@@ -12499,7 +12509,7 @@ export interface operations {
        *
        *     `STALE_RECORD`: The record changed since it was loaded. Nothing was changed. Load it again and decide again.
        *
-       *     `LEDGER_AHEAD`: An earlier decision about the record may have gone through already: the ledger shows it, and the record does not. The detail names what was posted. Nothing was changed. Make that decision again.
+       *     `LEDGER_AHEAD`: An earlier decision moved the money of this record and was lost before it was saved: the ledger shows it, and the record does not. The detail says what happened to the money, and which decision to make again. This request moved no money and saved nothing here. A cancel at the broker has reached the broker all the same.
        *
        *     `TRAVEL_RULE_NOT_IN_REVIEW`: The record does not wait for a person.
        *
@@ -12887,7 +12897,7 @@ export interface operations {
        *
        *     `STALE_RECORD`: The record changed since it was loaded. Nothing was changed. Load it again and decide again.
        *
-       *     `LEDGER_AHEAD`: An earlier decision about the record may have gone through already: the ledger shows it, and the record does not. The detail names what was posted. Nothing was changed. Make that decision again.
+       *     `LEDGER_AHEAD`: An earlier decision moved the money of this record and was lost before it was saved: the ledger shows it, and the record does not. The detail says what happened to the money, and which decision to make again. This request moved no money and saved nothing here. A cancel at the broker has reached the broker all the same.
        *
        *     `APPROVAL_PENDING`: A second person is needed, and a request for this record waits already.
        *
@@ -13281,7 +13291,7 @@ export interface operations {
        *
        *     `STALE_RECORD`: The record changed since it was loaded. Nothing was changed. Load it again and decide again.
        *
-       *     `LEDGER_AHEAD`: An earlier decision about the record may have gone through already: the ledger shows it, and the record does not. The detail names what was posted. Nothing was changed. Make that decision again.
+       *     `LEDGER_AHEAD`: An earlier decision moved the money of this record and was lost before it was saved: the ledger shows it, and the record does not. The detail says what happened to the money, and which decision to make again. This request moved no money and saved nothing here. A cancel at the broker has reached the broker all the same.
        *
        *     `ORDER_NOT_OPEN`: The order has ended: filled, cancelled, rejected or expired.
        *
@@ -14606,7 +14616,7 @@ export interface operations {
        *
        *     `STALE_RECORD`: The record changed since it was loaded. Nothing was changed. Load it again and decide again.
        *
-       *     `LEDGER_AHEAD`: An earlier decision about the record may have gone through already: the ledger shows it, and the record does not. The detail names what was posted. Nothing was changed. Make that decision again.
+       *     `LEDGER_AHEAD`: An earlier decision moved the money of this record and was lost before it was saved: the ledger shows it, and the record does not. The detail says what happened to the money, and which decision to make again. This request moved no money and saved nothing here. A cancel at the broker has reached the broker all the same.
        *
        *     `APPROVAL_CLOSED`: The request has ended already.
        *

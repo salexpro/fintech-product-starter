@@ -56,8 +56,9 @@ export const API_ERROR_CODES = {
    */
   stale_record: 'STALE_RECORD',
   /**
-   * An earlier decision about the record may have gone through: the ledger
-   * shows it and the record does not. Nothing was changed by this request.
+   * An earlier decision about the record has moved its money, and was lost
+   * before it was saved. This request moved none. Load the record again, and
+   * make the earlier decision again if it still does not show.
    */
   ledger_ahead: 'LEDGER_AHEAD',
   /** The request body is not JSON. */

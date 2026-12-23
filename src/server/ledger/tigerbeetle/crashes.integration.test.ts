@@ -1,4 +1,4 @@
-import { sql } from 'drizzle-orm'
+import { isNull, sql } from 'drizzle-orm'
 import { AsyncLocalStorage } from 'node:async_hooks'
 import type { Transfer as Leg } from 'tigerbeetle-node'
 import { CreateTransferStatus } from 'tigerbeetle-node/dist/bindings.js'
@@ -19,11 +19,15 @@ import type { Journal } from '~domain/ledger/journal'
 import { ConversionRefusedError } from '~server/conversions/errors'
 import { withTx, type Tx } from '~server/db/client'
 import { isIdempotencyKeyViolation } from '~server/db/errors'
-import { ledgerJournals } from '~server/db/schema'
+import { ledgerDifferences, ledgerJournals } from '~server/db/schema'
 import { ApiProblem } from '~server/http/problem'
 import { setRouteRuntime } from '~server/http/runtime'
 import { OrderRefusedError } from '~server/orders/errors'
+import { brokerProvider, createMockBroker } from '~server/providers/broker'
+import { PROVIDER_ERROR_CODES, ProviderError } from '~server/providers/errors'
 import { createMockIssuer, issuerProvider } from '~server/providers/issuer'
+import { railsProvider } from '~server/providers/rails'
+import { createMockRails } from '~server/providers/rails/mock'
 import { createTestCustomer, fundTestCustomer } from '~test/setup/test-customer'
 import type { TestDb } from '~test/setup/test-db'
 import { heldBy } from '~test/setup/test-ledger'
@@ -35,6 +39,7 @@ import {
 import {
   hasEnded,
   idOf,
+  isRefused,
   journalsOf,
   KINDS,
   lockOf,
@@ -56,10 +61,12 @@ import { health } from '../health'
 import { closeLedger, tigerBeetle } from './client'
 import { namespaceTag, uuidToInt } from './ids'
 import { findAll } from './records'
+import { giveBackLocks, orphanedLocks, sweep } from './sweeper'
 
-// Random decisions about random records, and every second one goes wrong
-// somewhere between the two databases. Then all is asked for again until it
-// has ended, and the ledger has to be what the records say.
+// Random decisions about random records, with the sweeper at work between them,
+// and every second one goes wrong somewhere between the two databases. Then all
+// is asked for again until it has ended, but for some requests that nobody sends
+// again, and the ledger has to be what the records say.
 //
 // A run is made again by its seed, which is in the name of the test:
 //
@@ -96,11 +103,13 @@ class LostError extends Error {
 
 /** One run of a step, as the chain it sends finds out about it. */
 interface Run {
-  subject: Subject
+  /** Null for a run of the sweeper. */
+  subject: Subject | null
   fault: Fault | null
   /** Which of its chains the fault is for. Most runs send one. */
   chain: number
-  endSession: () => Promise<unknown>
+  /** What becomes of the run once that chain has landed. */
+  landed: () => Promise<unknown>
 }
 const running = new AsyncLocalStorage<Run>()
 
@@ -122,7 +131,7 @@ describe.skipIf(!tigerBeetleInfo)('random crashes', () => {
   let t: TestDb
   const send = tigerBeetle.createTransfers
   /** Chains that are still on the way, and whose record they are about. */
-  let late: { chain: Leg[]; subject: Subject }[] = []
+  let late: { chain: Leg[]; subject: Subject | null }[] = []
 
   beforeAll(() => {
     vi.spyOn(tigerBeetle, 'createTransfers').mockImplementation(
@@ -136,7 +145,7 @@ describe.skipIf(!tigerBeetleInfo)('random crashes', () => {
         }
         if (fault === 'chain late') throw new LostError()
         const answers = await send(chain)
-        if (fault === 'session ended') await run.endSession()
+        await run.landed()
         return answers
       }
     )
@@ -146,12 +155,16 @@ describe.skipIf(!tigerBeetleInfo)('random crashes', () => {
     closeLedger()
   })
   beforeEach(async () => {
+    // The sweeper logs what it could not give back, as it should
+    vi.spyOn(console, 'error').mockImplementation(() => {})
     late = []
     t = await createTigerBeetleDb({ poolMax: 20 })
     setRouteRuntime({ databaseConfigured: true, db: t.db, now: () => NOW })
   })
   afterEach(async () => {
     issuerProvider.override(undefined)
+    brokerProvider.override(undefined)
+    railsProvider.override(undefined)
     setRouteRuntime(undefined)
     await t.close()
   })
@@ -178,9 +191,42 @@ describe.skipIf(!tigerBeetleInfo)('random crashes', () => {
       const wrong: string[] = []
       /** Records the bank took back in a run that may have been lost. */
       const returning = new Set<Subject>()
+      /**
+       * What the providers have. They keep what they took, and may take what
+       * they refused before when it comes again under the same key.
+       */
+      const taken = new Set<string>()
+      const handTo = async (id: string) => {
+        // What an earlier run sent may arrive at this very moment
+        const its = late.findIndex(
+          (one) => one.subject && idOf(one.subject) === id
+        )
+        if (its !== -1 && random() < 0.5) await arrive(its)
+        if (!taken.has(id) && random() < 0.5) {
+          throw new ProviderError({
+            code: PROVIDER_ERROR_CODES.rejected,
+            retryable: false,
+            message: 'Refused',
+          })
+        }
+        taken.add(id)
+        return id
+      }
+      const toBank = async ({ transferId }: { transferId: string }) => ({
+        reference: await handTo(transferId),
+      })
+      railsProvider.override({
+        ...createMockRails(),
+        submitDeposit: toBank,
+        submitPayout: toBank,
+      })
+      brokerProvider.override({
+        ...createMockBroker(),
+        placeOrder: async ({ orderId }) => ({ ref: await handTo(orderId) }),
+      })
       issuerProvider.override({
         ...createMockIssuer(),
-        mint: async ({ conversionId }) => ({ ref: conversionId }),
+        mint: async ({ conversionId }) => ({ ref: await handTo(conversionId) }),
         status: async (ref) => ({
           ref,
           status: subjects.find((subject) => idOf(subject) === ref)!.fails
@@ -199,6 +245,8 @@ describe.skipIf(!tigerBeetleInfo)('random crashes', () => {
           quarters: 1 + Math.floor(random() * 4),
           told: 0,
           fails: random() < 0.3,
+          asksOnce: random() < 0.4,
+          tries: [],
           log: [],
         }
       }
@@ -215,7 +263,8 @@ describe.skipIf(!tigerBeetleInfo)('random crashes', () => {
           subject,
           fault,
           chain: random() < 0.8 ? 0 : 1,
-          endSession: () =>
+          landed: async () =>
+            fault === 'session ended' &&
             t.pool.query('SELECT pg_terminate_backend($1, 5000)', [session]),
         }
         const inTransaction = async (tx: Tx) => {
@@ -244,7 +293,8 @@ describe.skipIf(!tigerBeetleInfo)('random crashes', () => {
               const isKeyUsed =
                 error instanceof JournalNotNewError ||
                 isIdempotencyKeyViolation(error)
-              if (isRefusal || isKeyUsed) return 'refused'
+              if (isKeyUsed) return 'key used'
+              if (isRefusal) return 'refused'
               wrong.push(`${subject.kind}, ${name}: ${error.stack}`)
               return error.message
             }
@@ -253,11 +303,31 @@ describe.skipIf(!tigerBeetleInfo)('random crashes', () => {
         return outcome
       }
 
+      /** Whether no answer to its request is the end of it for the customer. */
+      const hasGivenUp = ({ asksOnce, log }: Subject) =>
+        asksOnce && log.length > 0
+
+      /** The request of a customer, and once more when its answer is lost. */
+      async function ask(subject: Subject, fault: Fault | null) {
+        const send = (which: Fault | null) =>
+          attempt(subject, 'request', request(subject), which)
+        const outcome = await send(fault)
+        // It has a record then, or the sweeper has given its lock back. One that
+        // is only in TigerBeetle was its own to take over
+        if (outcome === 'key used' && !(await isKnown(subject))) {
+          wrong.push(`did not take over its lock:${told(subject)}`)
+        }
+        if (outcome !== 'done' || fault !== 'answer lost') return
+        if ((await send(null)) !== 'key used') {
+          wrong.push(`the same request made two:${told(subject)}`)
+        }
+      }
+
       /** One decision about a record, whichever it is. False once it ended. */
       async function decide(subject: Subject, fault: Fault | null) {
         const row = await rowOf(t.db, subject)
         if (!row) {
-          await attempt(subject, 'request', request(subject), fault)
+          if (!hasGivenUp(subject)) await ask(subject, fault)
           return true
         }
         const steps = Object.entries(stepsFor(subject, row))
@@ -269,8 +339,36 @@ describe.skipIf(!tigerBeetleInfo)('random crashes', () => {
         // A person let it stand, though the bank took it back
         const stands = name === 'resolve: settled' && outcome === 'done'
         if (stands) returning.delete(subject)
+        if (outcome === 'done' && fault === 'answer lost') {
+          const decided = await rowOf(t.db, subject)
+          await attempt(subject, `${label} again`, step, null)
+          // With others at work, one of them may have changed it by now
+          if (workers === 1) {
+            expect(await rowOf(t.db, subject), told(subject)).toEqual(decided)
+          }
+        }
         return true
       }
+
+      /**
+       * A run of background work that gives back what nobody asks for again.
+       * It has a clock of its own, on which every chain is old enough.
+       */
+      const sweepOnce = (fault: Fault | null = null) =>
+        running.run(
+          {
+            subject: null,
+            fault,
+            chain: 0,
+            landed: async () => {
+              if (fault === 'commit lost' || fault === 'session ended') {
+                throw new LostError()
+              }
+            },
+          },
+          () => sweep(t.db, { now: later(), budgetMs: 20_000 })
+        )
+      const later = () => new Date(Date.now() + 120_000)
 
       const ended = async (subject: Subject) => {
         const row = await rowOf(t.db, subject)
@@ -278,18 +376,15 @@ describe.skipIf(!tigerBeetleInfo)('random crashes', () => {
       }
 
       /** Lets a chain arrive that was on the way. */
-      async function arrive() {
-        const [{ chain, subject }] = late.splice(
-          Math.floor(random() * late.length),
-          1
-        )
-        const isOver = await ended(subject)
+      async function arrive(which = Math.floor(random() * late.length)) {
+        const [{ chain, subject }] = late.splice(which, 1)
+        const isOver = subject !== null && (await ended(subject))
         const answers = await send(chain)
         const landed = answers.every(
           ({ status }) => status === CreateTransferStatus.created
         )
-        subject.log.push(`a late chain ${landed ? 'landed' : 'was refused'}`)
-        if (landed && isOver) wrong.push(`landed late:${told(subject)}`)
+        subject?.log.push(`a late chain ${landed ? 'landed' : 'was refused'}`)
+        if (landed && isOver) wrong.push(`landed late:${told(subject!)}`)
       }
 
       const told = ({ kind, log }: Subject) => `\n${kind}: ${log.join('\n  ')}`
@@ -305,21 +400,23 @@ describe.skipIf(!tigerBeetleInfo)('random crashes', () => {
             subject.told += 1
           }
           await decide(subject, random() < 0.5 ? pick(FAULTS) : null)
+          if (random() < 0.1) {
+            await sweepOnce(random() < 0.5 ? pick(FAULTS) : null)
+          }
           if (late.length > 0 && random() < 0.2) await arrive()
         }
       }
       await Promise.all(Array.from({ length: workers }, work))
 
-      // 2. Nothing does, and all is asked for again until it has ended. But
-      // one request in three that got no answer is never sent again
+      // 2. Nothing does, and all is asked for again until it has ended, but for
+      // the requests whose customers gave up
       for (const subject of subjects) {
-        const isAnswered = (await rowOf(t.db, subject)) !== undefined
-        if (!isAnswered && random() < 0.33) continue
+        if (!(await rowOf(t.db, subject)) && hasGivenUp(subject)) continue
         subject.told = subject.quarters
         for (let round = 0; !(await ended(subject)); round += 1) {
-          // Some are refused for good: the customer does not have the money
-          const isRefused = !(await rowOf(t.db, subject)) && round === 5
-          if (isRefused) break
+          // Some are refused for good: the customer does not have the money, or
+          // the sweeper gave the lock back
+          if (round === 5 && !(await rowOf(t.db, subject))) break
           if (round === 100 || !(await decide(subject, null))) {
             wrong.push(`never ended:${told(subject)}`)
             break
@@ -330,19 +427,23 @@ describe.skipIf(!tigerBeetleInfo)('random crashes', () => {
       const log = subjects.map(told).join()
       for (const fault of FAULTS) expect(log).toContain(`, ${fault}: `)
 
-      // 3. What is on one side is on the other, but for the lock of a request
-      // that has no record
-      const locks = new Map<string, Journal>()
-      for (const subject of subjects) {
-        const lock = lockOf(subject)
-        if (lock && !(await rowOf(t.db, subject))) locks.set(nameOf(lock), lock)
-      }
+      // 3. The sweeper gives back every lock that has no record
+      await sweepOnce()
+      // More of them at once than it dares to give back alone
+      await giveBackLocks(t.db, later(), undefined, 1_000)
+      expect(wrong.join('\n')).toBe('')
+      expect(await sweepOnce()).toEqual({ handled: 0, stuck: 0 })
+      expect(await orphanedLocks(t.db, 1)).toEqual([])
+      const open = isNull(ledgerDifferences.endedAt)
+      expect(await t.db.select().from(ledgerDifferences).where(open)).toEqual(
+        []
+      )
+
+      // 4. What is on one side is on the other, with the story of a record
+      // for which it is not
       const postgres = await inPostgres()
       const tigerbeetle = await inTigerBeetle()
-      const orphans = [...tigerbeetle].filter((name) => !postgres.has(name))
-      expect(wrong.join('\n')).toBe('')
-      // With the story of the record, for one that is not
-      const unknown = orphans.filter((name) => !locks.has(name))
+      const unknown = [...tigerbeetle].filter((name) => !postgres.has(name))
       const reference = (subject: Subject) => `${uuidToInt(idOf(subject))}|`
       const stories = unknown.map((name) => [
         name,
@@ -351,13 +452,18 @@ describe.skipIf(!tigerBeetleInfo)('random crashes', () => {
       expect(stories).toEqual([])
       expect([...postgres].filter((name) => !tigerbeetle.has(name))).toEqual([])
 
-      // 4. Every balance is what the records and those locks come to
-      const journals = orphans.map((name) => locks.get(name)!)
+      // 5. Every balance is what the records come to, and what a provider
+      // refused it does not have
+      const journals: Journal[] = []
       for (const subject of subjects) {
         journals.push(...(await journalsOf(t.db, subject)))
+        if ((await isRefused(t.db, subject)) && taken.has(idOf(subject))) {
+          wrong.push(`given back, and at the provider:${told(subject)}`)
+        }
       }
+      expect(wrong.join('\n')).toBe('')
       expect(await holdings()).toEqual(bookOf(funded, journals))
-      expect((await health(t.db)).ok).toBe(orphans.length === 0)
+      expect(await health(t.db)).toMatchObject({ ok: true })
     },
     120_000
   )
@@ -365,6 +471,13 @@ describe.skipIf(!tigerBeetleInfo)('random crashes', () => {
   /** The journals of the register, by name. */
   const inPostgres = async () =>
     new Set((await t.db.select().from(ledgerJournals)).map(nameOf))
+
+  /** Whether Postgres has the record of a request, or the lock it took. */
+  async function isKnown(subject: Subject) {
+    if (await rowOf(t.db, subject)) return true
+    const lock = lockOf(subject)
+    return lock !== null && (await inPostgres()).has(nameOf(lock))
+  }
 
   /** The journals TigerBeetle holds, by name. A guard has no reference. */
   async function inTigerBeetle() {

@@ -162,7 +162,9 @@ balance. If the customer has spent it, the ledger refuses: a customer
 balance never goes below zero. Then the transfer is parked with the
 reason `LATE_RETURN_UNCOVERED`, the ledger stays as it was, and an audit
 row at `high` severity tells staff. The app never forces a negative
-balance. The customer sees the deposit as in review.
+balance. The customer sees the deposit as in review. A person marks it
+returned once the customer has the money again, or keeps it settled. Then
+the platform bears the loss, and the bank is not asked about it any more.
 
 ## The return window
 

@@ -10,9 +10,24 @@ describe('the ledger in words', () => {
     expect(journalKindWords('withdrawal.locked')).toBe('Withdrawal locked')
   })
 
-  it('says of an earlier decision what it did, and what to do now', () => {
-    const message = ledgerAheadMessage(['trade.buy.filled', 'trade.settled'])
-    expect(message).toContain('(Trade buy filled; Trade settled)')
-    expect(message).toContain('make that earlier decision again')
+  it('says of an earlier decision what it did to the money, and which button makes it again', () => {
+    expect(ledgerAheadMessage(['withdrawal.locked.reverted'])).toBe(
+      'The customer has the money of this withdrawal back. An earlier decision did that, and was lost before it was saved. This one moved no money and saved nothing here. Wait a minute and load the page again. If it looks the same, choose Mark failed again, or Reject for a Travel Rule record. No money moves twice. In the ledger: Withdrawal locked, undone.'
+    )
+    expect(
+      ledgerAheadMessage([
+        'deposit.settled.reverted',
+        'deposit.initiated.reverted',
+      ])
+    ).toMatch(
+      /^The money of this deposit is out .+Mark returned or Mark failed/
+    )
+    expect(ledgerAheadMessage(['trade.buy.filled', 'trade.settled'])).toMatch(
+      /^The ledger has a fill .+Trade buy filled; Trade settled\.$/
+    )
+    // Any other kind has words as well
+    expect(ledgerAheadMessage(['conversion.mint.confirmed'])).toMatch(
+      /^The ledger has moved money .+choose what was decided then\./
+    )
   })
 })

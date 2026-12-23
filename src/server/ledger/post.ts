@@ -47,3 +47,29 @@ export async function postNew(
   }
   if (replayed) throw new JournalNotNewError(lock)
 }
+
+/**
+ * What a lost run posted about a record, of these journals. For a run that is
+ * not the first (ranBefore), before it asks a provider to act once more.
+ *
+ * With TigerBeetle, the run before may have given the money back because the
+ * provider refused, and only TigerBeetle has it. Its chain may even still be
+ * on the way. If the provider then took what it had refused, the money would
+ * be out and back at once. So this takes the next turn first, with a post of
+ * nothing: what has not landed by now never will. What has landed is read.
+ *
+ * With Postgres nothing of a lost run is left, and nothing is asked.
+ */
+export async function leftByLostRun(
+  tx: Tx,
+  about: RecordRef,
+  ...journals: readonly Journal[]
+): Promise<Journal[]> {
+  try {
+    await post(tx, about)
+    return []
+  } catch (error) {
+    if (!(error instanceof LedgerAheadError)) throw error
+    return posted(tx, about, ...journals)
+  }
+}

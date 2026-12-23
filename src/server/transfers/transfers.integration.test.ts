@@ -2118,6 +2118,28 @@ describe('a parked transfer', () => {
     expect(events.at(-1)).toMatchObject({ status: 'done', attempts: 1 })
   })
 
+  it('stays settled when a person keeps a late return, also once the customer has the money again', async () => {
+    const customer = await createTestCustomer(t)
+    const created = await deposit(customer.id, 60_14n)
+    await driveUntil(created.id, inState('settled'))
+    const spending = await withdraw(customer.id, 50_00n)
+    await driveUntil(spending.id, inState('settled'))
+    await driveUntil(created.id, inState('parked'))
+
+    const kept = await unpark(created.id, { to: 'settled' })
+    expect(kept).toMatchObject({ state: 'settled', nextAttemptAt: null })
+
+    // The bank would say again that it came back, and it could be booked now
+    await fundTestCustomer(t, customer.id, 100_00n)
+    const before = await usdOf(customer.id)
+    for (let round = 0; round < 3; round += 1) {
+      advance(60 * 60)
+      await work()
+    }
+    expect((await rowOf(created.id)).state).toBe('settled')
+    expect(await usdOf(customer.id)).toEqual(before)
+  })
+
   it('is counted as stuck, found by its state, and moved by the script of the runbook', async () => {
     const customer = await createTestCustomer(t)
     await fundTestCustomer(t, customer.id, 100_00n)

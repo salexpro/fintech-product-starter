@@ -30,7 +30,14 @@ let world: World
 /** Chains TigerBeetle took, and the one after which the session ends. */
 const chains = { taken: 0, loseAfter: 0 }
 
-/** Ends the session of the transaction that waits for TigerBeetle. */
+/** What each call of endSession() ended. */
+let ended: unknown[] = []
+
+/**
+ * Ends the session of the transaction that waits for TigerBeetle. What it
+ * ended is looked at after the flow: whatever is thrown in here is taken for
+ * the fault itself, and tried again.
+ */
 async function endSession() {
   const { rows } = await t.pool.query(
     `SELECT pg_terminate_backend(pid, 5000) AS ended
@@ -38,14 +45,18 @@ async function endSession() {
       WHERE datname = current_database()
         AND state LIKE 'idle in transaction%'`
   )
-  // One transaction, or this ended something else as well
-  expect(rows).toEqual([{ ended: true }])
+  ended.push(rows)
 }
 
-const runFlow = (name: string, loseAfter: number) =>
-  world.run(moneyFlows[name], () =>
+async function runFlow(name: string, loseAfter: number) {
+  ended = []
+  const end = await world.run(moneyFlows[name], () =>
     Object.assign(chains, { taken: 0, loseAfter })
   )
+  // One transaction, or it ended something else as well
+  expect(ended).toEqual(loseAfter > 0 ? [[{ ended: true }]] : [])
+  return end
+}
 
 describe.skipIf(!tigerBeetleInfo)('a commit that is lost', () => {
   beforeAll(async () => {

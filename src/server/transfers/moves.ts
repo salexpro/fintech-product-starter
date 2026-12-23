@@ -40,7 +40,7 @@ import { transfers } from '~server/db/schema'
 import { getRouteRuntime } from '~server/http/runtime'
 import { InsufficientFundsError } from '~server/ledger/errors'
 import type { RecordRef } from '~server/ledger/port'
-import { post, posted } from '~server/ledger/post'
+import { leftByLostRun, post, posted } from '~server/ledger/post'
 import { append } from '~server/outbox/append'
 import { recordTransition } from '~server/transitions/record'
 import { endRecord } from '~server/travel-rule/store'
@@ -283,12 +283,18 @@ const postedOf = (tx: Tx, transfer: Transfer) =>
   )
 
 /**
- * Whether the ledger holds a journal that undoes this transfer. Of one that
- * has not ended, only a run that was lost can have posted it.
+ * Whether a run that was lost has undone this transfer (leftByLostRun). Its
+ * other steps are named too, or one of them would stand in the way.
  */
 export async function isUndone(tx: Tx, transfer: Transfer): Promise<boolean> {
-  const undoing = stepsOf(transfer).map(({ revert }) => revert())
-  return (await posted(tx, aboutOf(transfer), ...undoing)).length > 0
+  const steps = stepsOf(transfer)
+  const left = await leftByLostRun(
+    tx,
+    aboutOf(transfer),
+    ...steps.map(({ journal }) => journal),
+    ...steps.map(({ revert }) => revert())
+  )
+  return left.some(({ reverses }) => reverses !== undefined)
 }
 
 /**
@@ -567,7 +573,8 @@ export interface UnparkInput {
  * Takes a parked transfer out of `parked`, as a person decided, and
  * writes an audit row at high severity.
  *
- * - **Back to `parked_from`**, to carry on where it stopped. The count
+ * - **Back to `parked_from`**, to carry on where it stopped. A late return
+ *   that goes back to `settled` is kept for good, and not watched any more. The count
  *   of status checks starts again from zero, so a transfer parked when
  *   its checks ran out is not parked again at once, and a watched
  *   state is asked about at the next run. Its new checks are keyed
@@ -687,14 +694,10 @@ async function resumeTransfer(
   if (RESUMED_BY_STATUS_CHECKS.includes(parkedFrom)) {
     // Asked about at the next run, and then as for a new transfer
     nextAttemptAt = input.now
-  } else if (parkedFrom === 'settled') {
-    // Watched for a return again, for what is left of its window
-    nextAttemptAt = nextReturnCheckAt({
-      settledAt: transfer.completedAt ?? input.now,
-      now: input.now,
-      windowSeconds: returnWindowSeconds(transfer.rail),
-    })
   }
+  // One that goes back to `settled` is a late return that a person accepts
+  // as a loss. The bank is not asked again: it would say the same, and the
+  // money would be taken after all
   const moved = await moveTransfer(tx, transfer, {
     ...person,
     to: parkedFrom,

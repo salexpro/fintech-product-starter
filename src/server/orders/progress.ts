@@ -22,12 +22,13 @@ import {
   type OrderState,
 } from '~domain/orders/order'
 import { orderPollDelayMs } from '~domain/orders/polling'
+import { ranBefore } from '~domain/outbox/events'
 import { writeAudit } from '~server/audit/write'
 import type { Tx } from '~server/db/client'
 import { fillRecordId } from '~server/db/record-id'
 import { orderFills, orders } from '~server/db/schema'
 import { getRouteRuntime } from '~server/http/runtime'
-import { post } from '~server/ledger/post'
+import { leftByLostRun, post } from '~server/ledger/post'
 import type { OutboxEvent } from '~server/outbox/handlers'
 import { brokerProvider, type BrokerOrder } from '~server/providers/broker'
 import { classifyProviderError } from '~server/providers/errors'
@@ -59,6 +60,24 @@ const FINAL_AUDIT: Partial<Record<OrderState, AuditAction>> = {
   expired: 'orders.order.expired',
 }
 
+/** What the fills of an order did not use, and the journal that gives it back. */
+function releaseOf(
+  { id: orderId, customerId, symbol, side, lockedAmount, quantity }: Order,
+  { filledQuantity = 0n, filledAmount = 0n } = {}
+): { released: bigint; journals: Journal[] } {
+  const released =
+    side === 'buy' ? lockedAmount - filledAmount : quantity - filledQuantity
+  if (released <= 0n) return { released, journals: [] }
+  return {
+    released,
+    journals: [
+      side === 'buy'
+        ? buyReleased({ orderId, customerId, amount: released })
+        : sellReleased({ orderId, customerId, symbol, quantity: released }),
+    ],
+  }
+}
+
 /**
  * Ends an order: posts the release of whatever is still locked, writes
  * the final state with its transition and an audit row. After this the
@@ -81,25 +100,14 @@ async function finish(
   }
 ) {
   orderMachine.assertTransition(order.state, end.state)
-  const { id: orderId, customerId, symbol } = order
-
-  // What the fills did not use comes back
-  let released: bigint
-  const journals = [...(end.fills ?? [])]
-  if (order.side === 'buy') {
-    released = order.lockedAmount - end.filledAmount
-    if (released > 0n) {
-      journals.push(buyReleased({ orderId, customerId, amount: released }))
-    }
-  } else {
-    released = order.quantity - end.filledQuantity
-    if (released > 0n) {
-      journals.push(
-        sellReleased({ orderId, customerId, symbol, quantity: released })
-      )
-    }
-  }
-  await post(tx, { type: 'order', id: orderId }, ...journals)
+  const orderId = order.id
+  const { released, journals } = releaseOf(order, end)
+  await post(
+    tx,
+    { type: 'order', id: orderId },
+    ...(end.fills ?? []),
+    ...journals
+  )
 
   await tx
     .update(orders)
@@ -351,12 +359,27 @@ export async function applyBrokerOrder(
  * called the broker and then crashed, retried or requeued under any
  * event, gets the same order back instead of placing a second one.
  * A failure worth another try is thrown for the outbox to retry. A
- * final refusal rejects the order and gives everything back.
+ * final refusal rejects the order and gives everything back. When a run
+ * that was lost has given it back, the order ends without the broker
+ * (leftByLostRun).
  */
 export async function submitOrder(tx: Tx, event: OutboxEvent): Promise<void> {
   const order = await lockOrder(tx, event.aggregateId)
   if (!order || order.state !== 'created') return
   orderMachine.assertTransition(order.state, 'submitted')
+  const about = { type: 'order', id: order.id } as const
+  if (
+    ranBefore(event) &&
+    (await leftByLostRun(tx, about, ...releaseOf(order).journals)).length > 0
+  ) {
+    // The broker refused it then, so it is not asked for the order again
+    return finish(tx, order, {
+      state: 'rejected',
+      reason: ORDER_REASONS.broker_rejected,
+      filledQuantity: 0n,
+      filledAmount: 0n,
+    })
+  }
   const now = getRouteRuntime().now()
 
   let ref: string
@@ -393,7 +416,7 @@ export async function submitOrder(tx: Tx, event: OutboxEvent): Promise<void> {
 
   // Moves nothing, and is posted all the same: a run that was lost may have
   // been refused, and be on its way to give everything back
-  await post(tx, { type: 'order', id: order.id })
+  await post(tx, about)
   await tx
     .update(orders)
     .set({

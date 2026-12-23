@@ -355,6 +355,14 @@ From Vercel's own pages, for the Hobby plan:
   `AUTH_SECRET` with versions, so their authenticators keep working.
 - **Backups and restores** of the database, which a demo that resets
   every night does not need.
+- **The ledger store,** if it is not to be Postgres. It is chosen before the
+  first start and never changes. TigerBeetle needs a cluster on a private
+  network, a few processes that run for long, so not this platform, and more
+  ([before you start on it](ledger-tigerbeetle.md#before-you-start-on-it)).
+  `/api/health` then has `"ledger":"ok"` as well, and a 503 with
+  `"ledger":"unreachable"` when TigerBeetle does not answer. Point an uptime
+  check at it, but nothing that takes a process out of service: every process
+  gets that answer at once.
 - **No proxy in front without a plan for addresses.** With a CDN or
   another proxy in front of the platform, the platform takes the proxy
   for the client, and every limit per address counts the proxy's few
