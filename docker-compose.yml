@@ -5,8 +5,12 @@
 #   pnpm db:seed              add reference data
 #   docker compose down       stop it (add -v to delete the data)
 #
-# The integration tests do not use this database. They start their own
-# container.
+# TigerBeetle, for work on that ledger store (docs/ledger-tigerbeetle.md).
+# It takes 1.5 GB of memory, so it starts only when it is named:
+#
+#   docker compose --profile tigerbeetle up -d
+#
+# The integration tests use neither. They start containers of their own.
 services:
   postgres:
     image: postgres:17-alpine
@@ -26,5 +30,28 @@ services:
       timeout: 3s
       retries: 30
 
+  tigerbeetle:
+    profiles: [tigerbeetle]
+    # The version of tigerbeetle-node in package.json. A client cannot be
+    # newer than its server. test/setup/tigerbeetle.global.ts reads this line.
+    image: ghcr.io/tigerbeetle/tigerbeetle:0.18.1@sha256:afc62818f58f3ada4dbc806f27cfd02af1734d89dc3657ed3d5ea2e272e604fc
+    # Docker's own profile blocks io_uring, which TigerBeetle cannot run
+    # without.
+    security_opt: ['seccomp=unconfined']
+    # The first start makes the data file. Cluster 0 is the one TigerBeetle
+    # keeps for tests, and --development is not for production.
+    entrypoint: ['tini', '--', 'sh', '-c']
+    command:
+      - |
+        test -f /data/0_0.tigerbeetle || /tigerbeetle format --development --cluster=0 --replica=0 --replica-count=1 /data/0_0.tigerbeetle
+        exec /tigerbeetle start --development --addresses=0.0.0.0:3001 /data/0_0.tigerbeetle
+    ports:
+      # Local only: it has no sign-in of its own. Set TIGERBEETLE_PORT when
+      # 3001 is taken, and use the same port in TIGERBEETLE_ADDRESSES.
+      - '127.0.0.1:${TIGERBEETLE_PORT:-3001}:3001'
+    volumes:
+      - tigerbeetle-data:/data
+
 volumes:
   postgres-data:
+  tigerbeetle-data:

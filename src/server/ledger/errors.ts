@@ -45,3 +45,28 @@ export class JournalConflictError extends Error {
     super(message)
   }
 }
+
+/**
+ * The database that holds the ledger gave no answer to a read, so there is
+ * nothing to show. Nothing changed.
+ */
+export class LedgerUnreachableError extends Error {
+  override name = 'LedgerUnreachableError'
+
+  constructor(options?: ErrorOptions) {
+    super('The ledger did not answer', options)
+  }
+}
+
+/**
+ * A write was sent to the database that holds the ledger and no answer came
+ * back. It may have happened, or may still happen. Only sending the same
+ * ids again tells.
+ */
+export class LedgerOutcomeUnknownError extends Error {
+  override name = 'LedgerOutcomeUnknownError'
+
+  constructor(options?: ErrorOptions) {
+    super('The ledger did not say whether the write happened', options)
+  }
+}

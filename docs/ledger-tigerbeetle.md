@@ -91,7 +91,7 @@ against the version you use.
 
 | This ledger                                                                                 | In TigerBeetle                                                                                                                                                                                                                                                                                                                                                                                |
 | ------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| An asset: USD, ACUSD, each share                                                            | A ledger number, added to the asset list in `src/domain/money/assets.ts` next to the scale and name. TigerBeetle has no record for a ledger, only the number on each account and transfer, so it has nowhere to keep them. The Postgres `assets` table keeps mirroring the list so other tables can point at an asset.                                                                        |
+| An asset: USD, ACUSD, each share                                                            | A ledger number, from the table in `src/domain/ledger/codes.ts`. TigerBeetle has no record for a ledger, only the number on each account and transfer, so the scale and name stay in `src/domain/money/assets.ts`. The Postgres `assets` table keeps mirroring the list so other tables can point at an asset.                                                                                |
 | A balance: account, asset and bucket                                                        | An account, created before its first transfer, with an id chosen and stored in the Postgres account map before it is created. `ledger` is the asset, `code` the bucket, `user_data_128` the customer id. The app caches the map, because TigerBeetle advises that starting a transfer should not require fetching metadata from the general purpose database.                                 |
 | A customer balance never below zero                                                         | `debits_must_not_exceed_credits` on customer accounts and other credit-normal accounts, `credits_must_not_exceed_debits` on debit-normal platform accounts, and no flag on `plat:clearing`, which may go either way.                                                                                                                                                                          |
 | The normal side of an account                                                               | Not stored. The app reads a balance as credits minus debits, or the reverse, from `accountDefinition()`.                                                                                                                                                                                                                                                                                      |
@@ -216,8 +216,11 @@ The new failure cases, and what handles each:
   each replica, and local NVMe storage recommended.
 - **A private network.** TigerBeetle has no authentication. Keep it away
   from the public internet, behind a service you run.
-- **Few, long-lived clients.** A cluster takes 64 client sessions at once
-  by default and evicts the session whose last request is oldest. Each
+- **Few, long-lived clients.** A replica answers 32 connected clients at
+  a time as it starts by default, and 8 with `--development`. One more is
+  not refused: it waits with no answer until another leaves. A cluster
+  keeps 64 sessions, those of clients that have left too, and a new one
+  evicts the session whose last request is oldest. Each
   client starts a session of its own, and serverless platforms start
   and stop many processes, each with its own client, so post from a
   long-running service rather than from serverless functions.
@@ -256,10 +259,12 @@ The new failure cases, and what handles each:
 
 ## What changes in this code
 
-A later milestone makes the store a setting, `LEDGER_STORE`, chosen when
-the app starts ([ADR 0013](adr/0013-ledger-store.md)). Until it lands,
-the starter ships the Postgres ledger only, and these are the changes a
-team that chooses TigerBeetle makes.
+The store is a setting, `LEDGER_STORE`, read when the app starts
+([ADR 0013](adr/0013-ledger-store.md)). TigerBeetle is not finished: the
+app refuses to start with it. The settings, the ids, the codes and the
+client are there (`src/server/ledger/tigerbeetle`), and nothing posts
+through them yet. Until that lands, the starter ships the Postgres ledger
+only, and these are the changes a team that chooses TigerBeetle makes.
 
 - **The setting.** `LEDGER_STORE` is `postgres` (the default) or
   `tigerbeetle`. The app records the chosen store in the database the
@@ -270,8 +275,8 @@ team that chooses TigerBeetle makes.
   adapter is today's `post`, balances and `health()`, and keeps writing
   inside the caller's transaction. The TigerBeetle adapter creates
   accounts, maps journals to chains, reads balances, and reconciles.
-- **`src/domain/ledger`.** Registries from kind and bucket to code, and a
-  check that a journal pairs up. The templates already do.
+- **`src/domain/ledger`.** The codes of kinds, buckets and assets
+  (`codes.ts`), and a journal as pairs (`pairs.ts`). This part is done.
 - **The flows.** They are written once, for either store, and this part
   is done: each collects the journals of a commit point and posts them
   once, and a request posts its lock after all it writes for the record.

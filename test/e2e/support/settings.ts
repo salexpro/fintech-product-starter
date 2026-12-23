@@ -82,6 +82,9 @@ function appEnvFor(
   return {
     DATABASE_URL: databaseUrl,
     DATABASE_POOL_MAX: '5',
+    LEDGER_STORE: 'postgres',
+    TIGERBEETLE_ADDRESSES: '',
+    TIGERBEETLE_CLUSTER_ID: '',
     AUTH_SECRET: authSecret,
     CRON_SECRET: cronSecret,
     NEXT_PUBLIC_SITE_URL: baseURL,

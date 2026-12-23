@@ -46,6 +46,9 @@ demo people only. With demo mode on:
   `STATEMENTS_PROVIDER`.
 - `AUTH_PROVIDER` is `better-auth`, the default.
 - `AUTH_SIGN_UP_ENABLED` is `false`, the default.
+- `LEDGER_STORE` is `postgres`, the default. TigerBeetle has no sign-in
+  of its own and takes few clients, and the demo is public and runs as
+  many short-lived functions.
 - `DATABASE_URL` is set, to the demo's own database. Demo mode never
   falls back to the local database, in development either.
 - `CRON_SECRET` is set: background work and the nightly reset need it.

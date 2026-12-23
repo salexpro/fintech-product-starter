@@ -143,6 +143,17 @@ pnpm test:e2e
 pnpm test:e2e:demo      # when the change touches the demo
 ```
 
+`pnpm test:integration` skips the tests that need a TigerBeetle. To run
+them as CI does, ask for one. It takes 1.6 GB of Docker's memory:
+
+```bash
+TEST_TIGERBEETLE=on pnpm test:integration src/server/ledger/tigerbeetle
+```
+
+To use a TigerBeetle that is already running, with cluster id 0, set
+`TEST_TIGERBEETLE_ADDRESSES` to its address instead, such as
+`127.0.0.1:3001`.
+
 CI also runs CodeQL, which has no script here. The breaking-change
 check compares the API with `origin/main`. In a fork, name the ref of
 this repo instead: `pnpm api:breaking --base upstream/main`. To break a

@@ -47,6 +47,10 @@ const nextConfig: NextConfig = {
   poweredByHeader: false,
   // Workspace packages ship TypeScript source
   transpilePackages: ['@acme/ui'],
+  // It finds its native file by a path next to its own code, which a
+  // bundle would break. Loaded only when the ledger is in TigerBeetle
+  // (src/server/ledger/tigerbeetle/client.ts).
+  serverExternalPackages: ['tigerbeetle-node'],
   images: {
     formats: ['image/avif', 'image/webp'],
   },

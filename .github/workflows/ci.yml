@@ -85,6 +85,29 @@ jobs:
           git diff --exit-code -- src/server/db/migrations
       - run: pnpm test:integration
 
+  integration-tigerbeetle:
+    name: Integration tests with TigerBeetle
+    # The part of the integration tests that needs a TigerBeetle. The job
+    # above skips it.
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    env:
+      TESTCONTAINERS_RYUK_DISABLED: 'true'
+      # Starts a TigerBeetle in Docker next to Postgres, pinned by digest in
+      # docker-compose.yml. If a runner ever stops allowing io_uring in a
+      # container, start the release binary in a step before the tests, and
+      # name it in TEST_TIGERBEETLE_ADDRESSES instead.
+      TEST_TIGERBEETLE: 'on'
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version-file: .nvmrc
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm test:integration src/server/ledger/tigerbeetle
+
   api-drift:
     name: API contract drift
     runs-on: ubuntu-latest

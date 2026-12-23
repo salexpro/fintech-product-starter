@@ -11,6 +11,7 @@ import {
   LOCAL_DATABASE_URL,
   parseServerEnv,
   STEP_UP_OFF_WARNING,
+  tigerBeetleSettings,
   validateEnv,
   validateEnvOrExit,
   type ServerEnv,
@@ -38,6 +39,7 @@ const defaults = {
   NODE_ENV: 'development',
   ANALYTICS_ENABLED: false,
   DATABASE_POOL_MAX: 5,
+  LEDGER_STORE: 'postgres',
   AUTH_PROVIDER: 'better-auth',
   AUTH_SIGN_UP_ENABLED: false,
   STEP_UP_ENFORCEMENT: 'on',
@@ -445,6 +447,82 @@ describe('validateEnv', () => {
   })
 })
 
+describe('the ledger store', () => {
+  const tigerBeetle = {
+    LEDGER_STORE: 'tigerbeetle',
+    TIGERBEETLE_ADDRESSES: '10.0.0.7:3001,10.0.0.8:3001,[fd00::9]:3001',
+    TIGERBEETLE_CLUSTER_ID: '340282366920938463463374607431768211455',
+  }
+
+  it('is Postgres unless TigerBeetle is named, and nothing else', () => {
+    expect(parseServerEnv({}).LEDGER_STORE).toBe('postgres')
+    expect(parseServerEnv(tigerBeetle).LEDGER_STORE).toBe('tigerbeetle')
+    expect(() => parseServerEnv({ LEDGER_STORE: 'mysql' })).toThrow(
+      /LEDGER_STORE/
+    )
+  })
+
+  it('gives the addresses as they are and the cluster id as a number', () => {
+    expect(tigerBeetleSettings(parseServerEnv(tigerBeetle))).toEqual({
+      addresses: tigerBeetle.TIGERBEETLE_ADDRESSES,
+      clusterId: 2n ** 128n - 1n,
+    })
+  })
+
+  it('takes only addresses the client takes, and never prints them', () => {
+    for (const addresses of [
+      'tigerbeetle.internal:3001',
+      'localhost:3001',
+      '10.0.0.7',
+      '4001',
+      '10.0.0.7:0',
+      '10.0.0.7:65536',
+      '10.0.0.777:3001',
+      'fd00::9:3001',
+      '10.0.0.7:3001,',
+      '10.0.0.7:3001, 10.0.0.8:3001',
+      Array.from({ length: 7 }, () => '10.0.0.7:3001').join(','),
+    ]) {
+      const attempt = () => parseServerEnv({ TIGERBEETLE_ADDRESSES: addresses })
+      expect(thrownMessage(attempt), addresses).toMatch(
+        /TIGERBEETLE_ADDRESSES: must be 1 to 6 IP addresses with ports/
+      )
+      expect(thrownMessage(attempt)).not.toContain(addresses)
+    }
+  })
+
+  it('takes a cluster id of up to 128 bits', () => {
+    for (const id of ['-1', '0x10', '1.5', 'one', `${2n ** 128n}`]) {
+      expect(() => parseServerEnv({ TIGERBEETLE_CLUSTER_ID: id })).toThrow(
+        /TIGERBEETLE_CLUSTER_ID: must be a whole number of up to 128 bits/
+      )
+    }
+    const zero = { ...tigerBeetle, TIGERBEETLE_CLUSTER_ID: '0' }
+    expect(tigerBeetleSettings(parseServerEnv(zero)).clusterId).toBe(0n)
+  })
+
+  it('does not start on TigerBeetle without both of its settings, and names what is missing', () => {
+    expect(() => validateEnv({ LEDGER_STORE: 'tigerbeetle' })).toThrow(
+      'The TigerBeetle ledger store needs TIGERBEETLE_ADDRESSES and TIGERBEETLE_CLUSTER_ID.'
+    )
+    expect(() =>
+      validateEnv({ ...tigerBeetle, TIGERBEETLE_CLUSTER_ID: '' })
+    ).toThrow('The TigerBeetle ledger store needs TIGERBEETLE_CLUSTER_ID.')
+  })
+
+  it('does not start on TigerBeetle at all while that store cannot post', () => {
+    for (const NODE_ENV of ['development', 'test', 'production']) {
+      expect(() => validateEnv({ ...tigerBeetle, NODE_ENV })).toThrow(
+        'LEDGER_STORE is tigerbeetle, and that store is not finished: this version cannot post to it. Set it to postgres.'
+      )
+    }
+    // Its settings alone change nothing
+    expect(
+      validateEnv({ ...tigerBeetle, LEDGER_STORE: 'postgres' }).LEDGER_STORE
+    ).toBe('postgres')
+  })
+})
+
 describe('validateEnv in demo mode', () => {
   const cronSecret = 'test-only-cron-secret-0001'
   const demoDatabase = 'postgres://app:s3cret@db.internal:5432/demo'
@@ -517,6 +595,19 @@ describe('validateEnv in demo mode', () => {
         /^Refusing to start in demo mode: DATABASE_URL is not set\. Set it to the database of the demo\.$/
       )
     }
+  })
+
+  it('refuses a ledger in TigerBeetle, and says why', () => {
+    expect(() =>
+      validateEnv({
+        ...demo,
+        LEDGER_STORE: 'tigerbeetle',
+        TIGERBEETLE_ADDRESSES: '10.0.0.7:3001',
+        TIGERBEETLE_CLUSTER_ID: '7',
+      })
+    ).toThrow(
+      /^Refusing to start in demo mode: LEDGER_STORE is not postgres\. Set it to postgres: TigerBeetle has no sign-in of its own, so it needs a private network/
+    )
   })
 
   it('refuses to start without a cron secret, and says to set one', () => {

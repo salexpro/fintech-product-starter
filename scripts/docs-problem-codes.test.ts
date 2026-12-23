@@ -61,8 +61,6 @@ const NOT_IN_THE_CODE = [
   'UPDATE',
   // Read by the identity library itself, not by the app
   'BETTER_AUTH_SECRETS',
-  // A setting a TigerBeetle ledger store would add, not built yet
-  'LEDGER_STORE',
 ]
 
 /**

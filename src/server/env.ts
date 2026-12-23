@@ -51,6 +51,19 @@ const providerAdapter = <Kind extends ProviderKind>(kind: Kind) => {
     .default(MOCK_ADAPTER)
 }
 
+/**
+ * An IP address and a port. TigerBeetle's client takes no host names, and
+ * IPv6 only in brackets.
+ */
+function isReplicaAddress(value: string): boolean {
+  const [, v6, v4, port] = /^(?:\[(.+)\]|([\d.]+)):(\d{1,5})$/.exec(value) ?? []
+  const ip = v6 ? z.ipv6().safeParse(v6) : z.ipv4().safeParse(v4)
+  return ip.success && Number(port) > 0 && Number(port) <= 65_535
+}
+
+/** The most replicas a TigerBeetle cluster can have. */
+const MAX_REPLICAS = 6
+
 /** Server settings. Read them through serverEnv(), never process.env. */
 export const serverEnvSchema = z.object({
   NODE_ENV: z
@@ -77,6 +90,40 @@ export const serverEnvSchema = z.object({
    * for the mock providers.
    */
   DATABASE_POOL_MAX: wholeNumber({ min: 1, max: 50, fallback: 5 }),
+  /**
+   * The database that holds the ledger, for the whole app and for good
+   * (docs/adr/0013-ledger-store.md). TigerBeetle needs the two settings
+   * below as well.
+   */
+  LEDGER_STORE: z.enum(['postgres', 'tigerbeetle']).default('postgres'),
+  /**
+   * Every replica of the TigerBeetle cluster, in the order of the
+   * cluster, split by commas and with no spaces.
+   */
+  TIGERBEETLE_ADDRESSES: z
+    .string()
+    .refine(
+      (value) => {
+        const addresses = value.split(',')
+        return (
+          addresses.length <= MAX_REPLICAS && addresses.every(isReplicaAddress)
+        )
+      },
+      {
+        error: `must be 1 to ${MAX_REPLICAS} IP addresses with ports, split by commas, such as 127.0.0.1:3001. TigerBeetle takes no host names`,
+      }
+    )
+    .optional(),
+  /**
+   * The cluster's id, a whole number of up to 128 bits. With the wrong one
+   * TigerBeetle does not answer at all, so it has no default.
+   */
+  TIGERBEETLE_CLUSTER_ID: z
+    .string()
+    .refine((value) => /^\d{1,39}$/.test(value) && BigInt(value) < 2n ** 128n, {
+      error: 'must be a whole number of up to 128 bits',
+    })
+    .optional(),
   /** The identity provider behind the AuthAdapter. */
   AUTH_PROVIDER: z.enum(AUTH_PROVIDERS).default('better-auth'),
   /**
@@ -283,6 +330,15 @@ export function validateEnv(
     )
   }
 
+  if (server.LEDGER_STORE === 'tigerbeetle') {
+    tigerBeetleSettings(server)
+    // The adapter that posts takes this away. Until then the app would
+    // post to Postgres whatever the setting says
+    throw new EnvError(
+      'LEDGER_STORE is tigerbeetle, and that store is not finished: this version cannot post to it. Set it to postgres.'
+    )
+  }
+
   if (server.NODE_ENV === 'production') {
     const placeholders = findPlaceholders(source, checkedNames)
     if (placeholders.length > 0) {
@@ -322,8 +378,8 @@ export function validateEnv(
  * The demo is open to anyone, so it runs on simulated providers and
  * the demo people only: no real adapter, no other identity provider
  * and no sign-up. It needs a database of its own, never the local
- * fallback, and CRON_SECRET for the background work and the nightly
- * reset.
+ * fallback, with the ledger in it, and CRON_SECRET for the background
+ * work and the nightly reset.
  */
 export function demoModeProblems(env: ServerEnv): string[] {
   if (env.DEMO_MODE !== 'on') return []
@@ -355,6 +411,11 @@ export function demoModeProblems(env: ServerEnv): string[] {
   if (!env.DATABASE_URL) {
     problems.push(
       'DATABASE_URL is not set. Set it to the database of the demo.'
+    )
+  }
+  if (env.LEDGER_STORE !== 'postgres') {
+    problems.push(
+      'LEDGER_STORE is not postgres. Set it to postgres: TigerBeetle has no sign-in of its own, so it needs a private network, and it takes few clients, where the demo runs as many short-lived functions.'
     )
   }
   if (!env.CRON_SECRET) {
@@ -406,6 +467,25 @@ export function databaseUrl(env: ServerEnv = serverEnv()): string {
  */
 export function isDatabaseConfigured(env: ServerEnv = serverEnv()): boolean {
   return env.NODE_ENV !== 'production' || Boolean(env.DATABASE_URL)
+}
+
+/** How to reach TigerBeetle. Both settings are needed, and nothing is guessed. */
+export function tigerBeetleSettings(env: ServerEnv = serverEnv()): {
+  addresses: string
+  clusterId: bigint
+} {
+  const missing = (
+    ['TIGERBEETLE_ADDRESSES', 'TIGERBEETLE_CLUSTER_ID'] as const
+  ).filter((name) => env[name] === undefined)
+  if (missing.length > 0) {
+    throw new EnvError(
+      `The TigerBeetle ledger store needs ${missing.join(' and ')}.`
+    )
+  }
+  return {
+    addresses: env.TIGERBEETLE_ADDRESSES!,
+    clusterId: BigInt(env.TIGERBEETLE_CLUSTER_ID!),
+  }
 }
 
 /**

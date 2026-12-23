@@ -44,10 +44,11 @@ flow:
   same asset and amount, which is the shape of a TigerBeetle transfer.
   Amounts are `bigint` minor units, which fit TigerBeetle's 128-bit
   amounts, and each asset maps to one TigerBeetle ledger.
-- A later milestone makes the store a setting, `LEDGER_STORE`, read when
-  the app starts, as `AUTH_PROVIDER` is for sign-in
-  ([ADR 0008](0008-auth-behind-an-adapter.md)). Until it lands, the
-  starter ships the Postgres ledger only, and a team that chooses
+- The store is a setting, `LEDGER_STORE`, read when the app starts, as
+  `AUTH_PROVIDER` is for sign-in
+  ([ADR 0008](0008-auth-behind-an-adapter.md)). The app refuses to start
+  with `tigerbeetle` until a later milestone finishes that store. Until
+  then the starter ships the Postgres ledger only, and a team that chooses
   TigerBeetle does the work that
   [docs/ledger-tigerbeetle.md](../ledger-tigerbeetle.md) lists.
 
