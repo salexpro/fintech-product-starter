@@ -9,6 +9,7 @@ import {
 } from '~domain/audit/types'
 import { isAccountCode } from '~domain/ledger/accounts'
 import { BUCKETS } from '~domain/ledger/buckets'
+import { LEDGER_DIFFERENCES } from '~domain/ledger/stores'
 import { isEventType, OUTBOX_STATUSES } from '~domain/outbox/events'
 import {
   OUTBOX_EVENT_ACTIONS,
@@ -475,11 +476,49 @@ const bucketRefSchema = z.object({
   name: z.string(),
 })
 
+const ledgerDifferenceSchema = z.object({
+  type: z.enum(LEDGER_DIFFERENCES),
+  description: z.string().meta({ description: 'What happened, in words.' }),
+  whatToDo: z.string(),
+  count: z.int().min(1).meta({
+    description: 'How many journals, those that are not listed included.',
+  }),
+  journals: z
+    .array(
+      z.object({
+        kind: z.string().meta({ description: 'Such as withdrawal.locked.' }),
+        reference: z.string().meta({
+          description:
+            'The record it happened to: a transfer, an order, a fill. For the lock of a lost request there is none.',
+        }),
+        foundAt: z.iso.datetime(),
+        isStuck: z.boolean().meta({
+          description: 'Open for ten minutes or more, so it needs a person.',
+        }),
+      })
+    )
+    .meta({
+      description: 'The oldest first. At most 100 over all differences.',
+    }),
+})
+
+/** TigerBeetle against the register of its journals in Postgres. */
+const ledgerComparisonSchema = z.object({
+  comparedAt: z.iso.datetime().nullable().meta({
+    description:
+      'When background work last compared TigerBeetle with Postgres to the end. Null before the first time.',
+  }),
+  differences: z.array(ledgerDifferenceSchema).meta({
+    description:
+      'The journals the two did not agree on then and that are still open, by what is wrong with them.',
+  }),
+})
+
 export const ledgerHealthSchema = z
   .object({
     balanced: z.boolean().meta({
       description:
-        'True when every asset and every journal balances and every cached balance agrees with its entries.',
+        'True when every asset and every journal balances and every balance agrees with its entries. With the ledger in TigerBeetle, also only when no difference is open.',
     }),
     summary: z.string().meta({ description: 'The answer in a sentence.' }),
     assetImbalances: z.array(
@@ -504,7 +543,8 @@ export const ledgerHealthSchema = z
           asset: z.string(),
           bucket: bucketRefSchema,
           cached: signedAmountSchema.meta({
-            description: 'What the balance row holds.',
+            description:
+              'What the ledger says the bucket holds: its balance row, or TigerBeetle.',
           }),
           entries: signedAmountSchema.meta({
             description: 'What the entries of that bucket add up to.',
@@ -514,8 +554,13 @@ export const ledgerHealthSchema = z
       )
       .meta({
         description:
-          'Balances the cache holds that the entries disagree with, at most 100. With 100, there may be more, and the summary says at least 100.',
+          'Balances that the entries disagree with, at most 100. With 100, there may be more, and the summary says at least 100.',
       }),
+  })
+  .extend({
+    tigerBeetle: ledgerComparisonSchema.optional().meta({
+      description: 'Only when the ledger is in TigerBeetle.',
+    }),
   })
   .meta({ id: 'LedgerHealth' })
 
@@ -557,7 +602,7 @@ export const getLedgerHealthContract = defineContract({
   path: '/api/ops/v1/ledger/health',
   summary: 'Whether the ledger agrees with itself',
   description:
-    'Checks every entry: each asset and each journal must balance, and each cached balance must equal the sum of its entries. It reads the whole ledger, so it is not fast.',
+    'Checks every entry: each asset and each journal must balance, and each balance must equal the sum of its entries. It reads the whole ledger, so it is not fast.',
   tag: 'Ops',
   auth: 'session',
   permission: 'ops:ledger:read',

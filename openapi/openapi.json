@@ -11642,7 +11642,7 @@
       "get": {
         "operationId": "getLedgerHealth",
         "summary": "Whether the ledger agrees with itself",
-        "description": "Checks every entry: each asset and each journal must balance, and each cached balance must equal the sum of its entries. It reads the whole ledger, so it is not fast.",
+        "description": "Checks every entry: each asset and each journal must balance, and each balance must equal the sum of its entries. It reads the whole ledger, so it is not fast.",
         "tags": ["Ops"],
         "security": [
           {
@@ -19220,6 +19220,20 @@
             "required": ["openBreaks", "oldestAt", "importProblem"],
             "additionalProperties": false
           },
+          "ledger": {
+            "description": "With `ops:ledger:read`, and only when the ledger is in TigerBeetle.",
+            "type": "object",
+            "properties": {
+              "stuck": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 9007199254740991,
+                "description": "Journals that TigerBeetle and Postgres have not agreed on for ten minutes or more, in the whole ledger."
+              }
+            },
+            "required": ["stuck"],
+            "additionalProperties": false
+          },
           "emergencyStop": {
             "type": "object",
             "properties": {
@@ -25097,7 +25111,7 @@
         "properties": {
           "balanced": {
             "type": "boolean",
-            "description": "True when every asset and every journal balances and every cached balance agrees with its entries."
+            "description": "True when every asset and every journal balances and every balance agrees with its entries. With the ledger in TigerBeetle, also only when no difference is open."
           },
           "summary": {
             "type": "string",
@@ -25183,7 +25197,7 @@
                   "additionalProperties": false
                 },
                 "cached": {
-                  "description": "What the balance row holds.",
+                  "description": "What the ledger says the bucket holds: its balance row, or TigerBeetle.",
                   "$ref": "#/components/schemas/SignedAmount"
                 },
                 "entries": {
@@ -25204,7 +25218,95 @@
               ],
               "additionalProperties": false
             },
-            "description": "Balances the cache holds that the entries disagree with, at most 100. With 100, there may be more, and the summary says at least 100."
+            "description": "Balances that the entries disagree with, at most 100. With 100, there may be more, and the summary says at least 100."
+          },
+          "tigerBeetle": {
+            "description": "Only when the ledger is in TigerBeetle.",
+            "type": "object",
+            "properties": {
+              "comparedAt": {
+                "anyOf": [
+                  {
+                    "type": "string",
+                    "format": "date-time",
+                    "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z))$"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "description": "When background work last compared TigerBeetle with Postgres to the end. Null before the first time."
+              },
+              "differences": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "type": {
+                      "type": "string",
+                      "enum": [
+                        "orphaned_lock",
+                        "only_in_tigerbeetle",
+                        "only_in_postgres",
+                        "different_entries"
+                      ]
+                    },
+                    "description": {
+                      "type": "string",
+                      "description": "What happened, in words."
+                    },
+                    "whatToDo": {
+                      "type": "string"
+                    },
+                    "count": {
+                      "type": "integer",
+                      "minimum": 1,
+                      "maximum": 9007199254740991,
+                      "description": "How many journals, those that are not listed included."
+                    },
+                    "journals": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "kind": {
+                            "type": "string",
+                            "description": "Such as withdrawal.locked."
+                          },
+                          "reference": {
+                            "type": "string",
+                            "description": "The record it happened to: a transfer, an order, a fill. For the lock of a lost request there is none."
+                          },
+                          "foundAt": {
+                            "type": "string",
+                            "format": "date-time",
+                            "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z))$"
+                          },
+                          "isStuck": {
+                            "type": "boolean",
+                            "description": "Open for ten minutes or more, so it needs a person."
+                          }
+                        },
+                        "required": ["kind", "reference", "foundAt", "isStuck"],
+                        "additionalProperties": false
+                      },
+                      "description": "The oldest first. At most 100 over all differences."
+                    }
+                  },
+                  "required": [
+                    "type",
+                    "description",
+                    "whatToDo",
+                    "count",
+                    "journals"
+                  ],
+                  "additionalProperties": false
+                },
+                "description": "The journals the two did not agree on then and that are still open, by what is wrong with them."
+              }
+            },
+            "required": ["comparedAt", "differences"],
+            "additionalProperties": false
           }
         },
         "required": [

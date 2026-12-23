@@ -7,8 +7,9 @@ export type LedgerStore = (typeof LEDGER_STORES)[number]
  * journal:
  *
  * - `orphaned_lock`: TigerBeetle has the lock of a request whose commit
- *   was lost, and nobody asked again.
- * - `only_in_tigerbeetle`: the same, for any other journal.
+ *   was lost, nobody asked again, and nothing was decided about the record
+ *   since. The only one that is put right without a person.
+ * - `only_in_tigerbeetle`: any other journal whose commit was lost.
  * - `only_in_postgres`: TigerBeetle lost it, or is the wrong one.
  * - `different_entries`: both have it, and not with the same entries.
  */

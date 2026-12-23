@@ -125,6 +125,46 @@ for (const { name, viewport } of WIDTHS) {
   })
 }
 
+test('the ledger page with the ledger in TigerBeetle', async ({ signedIn }) => {
+  const riley = await signedIn('riley')
+  // This app has its ledger in Postgres, so the answer is changed on its way
+  const journal = {
+    foundAt: '2026-03-02T09:00:00.000Z',
+    reference: 'b5d7c1e2-0000-4000-8000-000000000001',
+  }
+  await riley.route('**/api/ops/v1/ledger/health', async (route) => {
+    const response = await route.fetch()
+    const tigerBeetle = {
+      comparedAt: '2026-03-02T09:20:00.000Z',
+      differences: [
+        {
+          type: 'only_in_tigerbeetle',
+          description: 'Postgres has no record of it.',
+          whatToDo: 'Look for a dead event of the record in the outbox.',
+          count: 1,
+          journals: [{ ...journal, kind: 'withdrawal.settled', isStuck: true }],
+        },
+        {
+          type: 'orphaned_lock',
+          description: 'A request was lost after it had locked money.',
+          whatToDo: 'Nothing, for the first ten minutes.',
+          count: 120,
+          journals: [
+            { ...journal, kind: 'withdrawal.locked', isStuck: false },
+            { ...journal, kind: 'trade.buy.locked', isStuck: true },
+          ],
+        },
+      ],
+    }
+    const body = { ...(await response.json()), balanced: false, tigerBeetle }
+    await route.fulfill({ response, json: body })
+  })
+  await checkAtEachWidth(riley, ['/ops/ledger'])
+  await expect(
+    riley.getByRole('heading', { name: 'Only in TigerBeetle: 1 journal' })
+  ).toBeVisible()
+})
+
 test('records and dialogs, at both widths', async ({ signedIn, browser }) => {
   const jordan = await signedIn('jordan')
   await depositAndWait(jordan, '1000.00')

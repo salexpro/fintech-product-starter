@@ -72,6 +72,7 @@ curl --request POST \
 | `dead` above zero                  | An event used its last attempt. See step 3                                               |
 | A sweeper with `status: failed`    | It threw. Search the log for `work.sweeper.failed` and its name                          |
 | `stuck` above zero                 | A record needs a person: past its deadline, or parked. See step 3                        |
+| `stuck` of `ledger.tigerbeetle`    | TigerBeetle and Postgres do not agree. See [its runbook](tigerbeetle.md)                 |
 | All zeros, and the thing is stuck  | Look for a dead event of the record: `outbox.dead` counts only the run's own. See step 3 |
 
 ### Read the queue

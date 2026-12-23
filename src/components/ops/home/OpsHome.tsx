@@ -164,6 +164,17 @@ function cardsOf(overview: OpsOverview, now: Date): CountCard[] {
       linkLabel: 'Open reconciliation',
     })
   }
+  if (overview.ledger) {
+    cards.push({
+      id: 'ledger',
+      title: 'Differences in the ledger',
+      count: overview.ledger.stuck,
+      one: 'journal has not been the same in TigerBeetle and Postgres for ten minutes or more',
+      many: 'journals have not been the same in TigerBeetle and Postgres for ten minutes or more',
+      href: '/ops/ledger',
+      linkLabel: 'Open the ledger',
+    })
+  }
   if (overview.outbox) {
     cards.push({
       id: 'outbox',

@@ -9,6 +9,7 @@ import {
   journalCode,
   journalKind,
   REVERTED,
+  TURN_AGAIN_CODE,
   TURN_CODE,
   TURN_LEDGER,
 } from './codes'
@@ -35,6 +36,17 @@ describe('the codes of the ledger', () => {
     }
   })
 
+  it('lead back to the kind, and to nothing for a code that was given to none', () => {
+    for (const kind of kinds) {
+      for (const name of [kind, `${kind}.reverted`]) {
+        expect(journalKind(journalCode(name))).toBe(name)
+      }
+    }
+    for (const code of [0, 100, REVERTED, 1999, TURN_CODE]) {
+      expect(() => journalKind(code)).toThrow(LedgerError)
+    }
+  })
+
   it('are each given once, and fit the field that holds them', () => {
     for (const table of [ASSET_LEDGERS, BUCKET_CODES, JOURNAL_CODES]) {
       const codes = Object.values(table)
@@ -53,6 +65,7 @@ describe('the codes of the ledger', () => {
     expect(REVERTED).toBe(1000)
     expect(TURN_LEDGER).toBe(1_000_000)
     expect(TURN_CODE).toBe(10_000)
+    expect(TURN_AGAIN_CODE).toBe(10_001)
     expect(ASSET_LEDGERS).toEqual({
       USD: 1,
       ACUSD: 2,

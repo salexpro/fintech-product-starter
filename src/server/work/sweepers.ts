@@ -5,6 +5,7 @@ import { businessCheckSweeper } from '~server/business/sweeper'
 import { conversionSweeper } from '~server/conversions/sweeper'
 import type { Db } from '~server/db/client'
 import { webhookSweeper } from '~server/integrations/sweeper'
+import { ledgerSweeper } from '~server/ledger/sweeper'
 import { onboardingCheckSweeper } from '~server/onboarding/sweeper'
 import { orderSweeper } from '~server/orders/sweeper'
 import { reconciliationSweeper } from '~server/reconciliation/sweeper'
@@ -96,6 +97,12 @@ export interface SweepResult {
 export interface Sweeper {
   /** Dotted lowercase words, such as `transfers.settle`. One per sweeper. */
   name: string
+  /**
+   * Whether this app has work for it at all, for one that goes with a
+   * setting. Without the setting it is no part of a run, not even in the
+   * answer. Always when left out.
+   */
+  isNeeded?(): boolean
   run(db: Db, context: SweepContext): Promise<SweepResult>
 }
 
@@ -103,7 +110,7 @@ export interface SweeperRegistry {
   /** Adds a sweeper. Names are unique. */
   register(sweeper: Sweeper): SweeperRegistry
   get(name: string): Sweeper | undefined
-  /** Every sweeper, in the order they were registered. */
+  /** Every sweeper that is needed, in the order they were registered. */
   all(): Sweeper[]
 }
 
@@ -128,7 +135,8 @@ export function createSweeperRegistry(): SweeperRegistry {
       return registry
     },
     get: (name) => byName.get(name),
-    all: () => [...byName.values()],
+    all: () =>
+      [...byName.values()].filter((sweeper) => sweeper.isNeeded?.() ?? true),
   }
   return registry
 }
@@ -149,6 +157,10 @@ sweepers.register(travelRuleSweeper)
 
 // The requests for a second person that nobody can approve any more
 sweepers.register(approvalSweeper)
+
+// TigerBeetle against its register, with the ledger in TigerBeetle. Before
+// the bank, which is compared with the register
+sweepers.register(ledgerSweeper)
 
 // The ledger against the bank, once the transfers have moved
 sweepers.register(reconciliationSweeper)

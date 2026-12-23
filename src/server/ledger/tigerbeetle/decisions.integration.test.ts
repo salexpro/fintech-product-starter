@@ -626,7 +626,7 @@ describe.skipIf(!tigerBeetleInfo)('two decisions about one record', () => {
     // The lock, the hand-over, a turn of each lost run, and its own
     const turns = eq(ledgerTurns.record, record)
     expect(await t.db.select().from(ledgerTurns).where(turns)).toEqual([
-      { record, turn: 7 },
+      { record, turn: 7, checked: 0 },
     ])
   })
 

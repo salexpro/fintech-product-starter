@@ -12,6 +12,8 @@ import { countOpenHolds } from '~server/compliance/ops'
 import { countStuckConversions } from '~server/conversions/sweeper'
 import type { Executor } from '~server/db/client'
 import { outboxEvents, systemSwitches, transfers } from '~server/db/schema'
+import { isInTigerBeetle } from '~server/ledger/choice'
+import { countStuckDifferences } from '~server/ledger/differences'
 import { countReviewQueue } from '~server/onboarding/review'
 import { countStuckOrders } from '~server/orders/sweeper'
 import { countOpenBreaks } from '~server/reconciliation/ops-read'
@@ -39,9 +41,13 @@ import { eventNotAboutViewer, notOwnedBy } from './own-records'
  * - dead events are the events with the status `dead`, without those of
  *   the viewer's own records, as the outbox list shows them;
  * - open reconciliation breaks are counted as their list shows them,
- *   and the import is judged as its sweeper judges it.
+ *   and the import is judged as its sweeper judges it;
+ * - with the ledger in TigerBeetle, the journals it does not agree on
+ *   with Postgres are counted by the job that compares the two. As with
+ *   the ledger's health, that is the whole ledger: Postgres often has no
+ *   record that says whose such a journal is.
  *
- * No count includes the viewer's own records, and none can be taken
+ * No other count includes the viewer's own records, and none can be taken
  * from another to work out how many of theirs there are. The counts
  * are read in one snapshot, so they agree with each other.
  *
@@ -63,6 +69,7 @@ export const OVERVIEW_PERMISSIONS = {
   // Conversions are read with the orders permission: one area, two lists
   conversions: 'ops:orders:read',
   reconciliation: 'ops:recon:read',
+  ledger: 'ops:ledger:read',
 } as const satisfies Record<string, Permission>
 
 export type OverviewArea = keyof typeof OVERVIEW_PERMISSIONS
@@ -86,6 +93,8 @@ export interface OpsOverview {
     oldestAt: string | null
     importProblem: ImportProblem | null
   }
+  /** Only with the ledger in TigerBeetle. */
+  ledger?: { stuck: number }
   emergencyStop: { on: boolean; changedAt: string | null }
 }
 
@@ -186,6 +195,9 @@ export async function opsOverview(
     breaks: await countOpenBreaks(db, input.viewerId),
     status: await importStatus(db, input.now),
   }))
+  const differences = isInTigerBeetle()
+    ? await when('ledger', () => countStuckDifferences(db, input.now))
+    : undefined
 
   return {
     ...(reviews && {
@@ -232,6 +244,7 @@ export async function opsOverview(
         importProblem: reconciliation.status.problem,
       },
     }),
+    ...(differences !== undefined && { ledger: { stuck: differences } }),
     emergencyStop: stop,
   }
 }

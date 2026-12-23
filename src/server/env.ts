@@ -335,9 +335,9 @@ export function validateEnv(
     server.LEDGER_STORE === 'tigerbeetle' &&
     !isTigerBeetleUnderTest(source, tigerBeetleSettings(server))
   ) {
-    // It posts, but nothing gives back a lock whose request was lost
+    // What is left is in docs/ledger-tigerbeetle.md
     throw new EnvError(
-      'LEDGER_STORE is tigerbeetle, and that store is not finished: nothing repairs what a crash leaves in it. Set it to postgres.'
+      'LEDGER_STORE is tigerbeetle, and that store is not finished: its last parts are still being built. Set it to postgres.'
     )
   }
 

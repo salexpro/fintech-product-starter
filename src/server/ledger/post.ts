@@ -35,13 +35,15 @@ export async function postNew(
   try {
     ;[{ replayed }] = await post(tx, about, lock)
   } catch (error) {
+    // Nobody has decided anything about a new record. So what TigerBeetle has
+    // on it is from the request that came before, or the lock being given back
     if (
-      error instanceof JournalConflictError ||
-      error instanceof LedgerAheadError
+      !(error instanceof JournalConflictError) &&
+      !(error instanceof LedgerAheadError)
     ) {
-      throw new JournalNotNewError(lock, { cause: error })
+      throw error
     }
-    throw error
+    throw new JournalNotNewError(lock, { cause: error })
   }
   if (replayed) throw new JournalNotNewError(lock)
 }

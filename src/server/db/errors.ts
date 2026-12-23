@@ -47,6 +47,17 @@ export function isDatabaseUnavailable(error: unknown): boolean {
   return false
 }
 
+// SQLSTATE lock_not_available: the wait hit lock_timeout
+const LOCK_NOT_AVAILABLE = '55P03'
+
+/** Whether a statement gave up waiting for a lock. Walks the `cause` chain. */
+export function isLockTimeout(error: unknown): boolean {
+  for (let current = error; current instanceof Error; current = current.cause) {
+    if ((current as { code?: unknown }).code === LOCK_NOT_AVAILABLE) return true
+  }
+  return false
+}
+
 /**
  * How a unique index that holds a client's idempotency key ends its
  * name: `<table>_idempotency_key`, as `transfers_idempotency_key` on

@@ -60,6 +60,8 @@ export const JOURNAL_CODES: Readonly<Record<string, number>> = {
  */
 export const TURN_LEDGER = 1_000_000
 export const TURN_CODE = 10_000
+/** Of a turn that decided nothing: all it was asked for was there. */
+export const TURN_AGAIN_CODE = 10_001
 
 /** Added to the code of a kind for the journal that undoes it. */
 export const REVERTED = 1000
@@ -78,12 +80,16 @@ export function journalCode(kind: string): number {
   return JOURNAL_CODES[base] + (reverted ? REVERTED : 0)
 }
 
-/** The kind of journal a code stands for: journalCode() the other way. */
+/** The kind a code was given to: journalCode() the other way round. */
 export function journalKind(code: number): string {
   const reverted = code > REVERTED
-  const found = Object.entries(JOURNAL_CODES).find(
-    ([, known]) => known === code - (reverted ? REVERTED : 0)
+  const base = reverted ? code - REVERTED : code
+  const kind = Object.keys(JOURNAL_CODES).find(
+    (candidate) => JOURNAL_CODES[candidate] === base
   )
-  if (!found) throw new LedgerError('INVALID_KIND', `No kind for code ${code}`)
-  return found[0] + (reverted ? REVERTED_SUFFIX : '')
+  // Left out, it would be money nobody is shown
+  if (!kind) {
+    throw new LedgerError('INVALID_KIND', `No kind of journal for code ${code}`)
+  }
+  return reverted ? `${kind}${REVERTED_SUFFIX}` : kind
 }

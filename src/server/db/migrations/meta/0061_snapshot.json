@@ -1,5 +1,5 @@
 {
-  "id": "5a3fa35f-0807-4f08-9c83-7c05eca71144",
+  "id": "e1e87015-d63c-46d4-a29f-f62e493360cc",
   "prevId": "63e2e17d-96e4-46df-91ed-c5bfbb37971f",
   "version": "7",
   "dialect": "postgresql",
@@ -4196,6 +4196,12 @@
           "notNull": true,
           "default": "now()"
         },
+        "claimed_at": {
+          "name": "claimed_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": false
+        },
         "ended_at": {
           "name": "ended_at",
           "type": "timestamp with time zone",
@@ -4241,6 +4247,10 @@
         "ledger_differences_type_check": {
           "name": "ledger_differences_type_check",
           "value": "\"ledger_differences\".\"type\" in ('orphaned_lock', 'only_in_tigerbeetle', 'only_in_postgres', 'different_entries')"
+        },
+        "ledger_differences_claimed_check": {
+          "name": "ledger_differences_claimed_check",
+          "value": "\"ledger_differences\".\"claimed_at\" is null or \"ledger_differences\".\"type\" = 'orphaned_lock'"
         }
       },
       "isRLSEnabled": false
@@ -4602,9 +4612,15 @@
           "notNull": true,
           "default": "0"
         },
-        "journals_to": {
-          "name": "journals_to",
+        "compared_at": {
+          "name": "compared_at",
           "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "postgres": {
+          "name": "postgres",
+          "type": "text",
           "primaryKey": false,
           "notNull": false
         }
@@ -4637,9 +4653,33 @@
           "type": "integer",
           "primaryKey": false,
           "notNull": true
+        },
+        "checked": {
+          "name": "checked",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true,
+          "default": 0
         }
       },
-      "indexes": {},
+      "indexes": {
+        "ledger_turns_unchecked_idx": {
+          "name": "ledger_turns_unchecked_idx",
+          "columns": [
+            {
+              "expression": "record",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "where": "\"ledger_turns\".\"turn\" > \"ledger_turns\".\"checked\"",
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        }
+      },
       "foreignKeys": {},
       "compositePrimaryKeys": {},
       "uniqueConstraints": {},

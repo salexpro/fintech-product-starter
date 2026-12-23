@@ -1546,7 +1546,7 @@ export interface paths {
     }
     /**
      * Whether the ledger agrees with itself
-     * @description Checks every entry: each asset and each journal must balance, and each cached balance must equal the sum of its entries. It reads the whole ledger, so it is not fast.
+     * @description Checks every entry: each asset and each journal must balance, and each balance must equal the sum of its entries. It reads the whole ledger, so it is not fast.
      */
     get: operations['getLedgerHealth']
     put?: never
@@ -3236,6 +3236,11 @@ export interface components {
         oldestAt: string | null
         /** @description `refused` when a statement did not pass its checks, `no_statement` when none has come for 36 hours. Null when neither. */
         importProblem: ('refused' | 'no_statement') | null
+      }
+      /** @description With `ops:ledger:read`, and only when the ledger is in TigerBeetle. */
+      ledger?: {
+        /** @description Journals that TigerBeetle and Postgres have not agreed on for ten minutes or more, in the whole ledger. */
+        stuck: number
       }
       /** @description For everyone who opens the console. */
       emergencyStop: {
@@ -5061,7 +5066,7 @@ export interface components {
           message: string
         }
     LedgerHealth: {
-      /** @description True when every asset and every journal balances and every cached balance agrees with its entries. */
+      /** @description True when every asset and every journal balances and every balance agrees with its entries. With the ledger in TigerBeetle, also only when no difference is open. */
       balanced: boolean
       /** @description The answer in a sentence. */
       summary: string
@@ -5075,7 +5080,7 @@ export interface components {
         asset: string
         net: components['schemas']['SignedAmount']
       }[]
-      /** @description Balances the cache holds that the entries disagree with, at most 100. With 100, there may be more, and the summary says at least 100. */
+      /** @description Balances that the entries disagree with, at most 100. With 100, there may be more, and the summary says at least 100. */
       balanceMismatches: {
         account: {
           /** @description cust:<customer id> or plat:<name>. */
@@ -5094,12 +5099,42 @@ export interface components {
             | 'circulation'
           name: string
         }
-        /** @description What the balance row holds. */
+        /** @description What the ledger says the bucket holds: its balance row, or TigerBeetle. */
         cached: components['schemas']['SignedAmount']
         /** @description What the entries of that bucket add up to. */
         entries: components['schemas']['SignedAmount']
         description: string
       }[]
+      /** @description Only when the ledger is in TigerBeetle. */
+      tigerBeetle?: {
+        /** @description When background work last compared TigerBeetle with Postgres to the end. Null before the first time. */
+        comparedAt: string | null
+        /** @description The journals the two did not agree on then and that are still open, by what is wrong with them. */
+        differences: {
+          /** @enum {string} */
+          type:
+            | 'orphaned_lock'
+            | 'only_in_tigerbeetle'
+            | 'only_in_postgres'
+            | 'different_entries'
+          /** @description What happened, in words. */
+          description: string
+          whatToDo: string
+          /** @description How many journals, those that are not listed included. */
+          count: number
+          /** @description The oldest first. At most 100 over all differences. */
+          journals: {
+            /** @description Such as withdrawal.locked. */
+            kind: string
+            /** @description The record it happened to: a transfer, an order, a fill. For the lock of a lost request there is none. */
+            reference: string
+            /** Format: date-time */
+            foundAt: string
+            /** @description Open for ten minutes or more, so it needs a person. */
+            isStuck: boolean
+          }[]
+        }[]
+      }
     }
     /**
      * @description An amount as a decimal string with every decimal of its asset, with a minus sign when it is below zero. Never a number.

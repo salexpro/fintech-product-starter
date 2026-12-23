@@ -228,15 +228,30 @@ export const ledgerStore = pgTable(
  * How many turns of a record have committed, with TigerBeetle. The next post
  * about it asks for the one after (src/server/ledger/tigerbeetle/turns.ts).
  */
-export const ledgerTurns = pgTable('ledger_turns', {
-  /** transfer:<id>, order:<id> or conversion:<id>. */
-  record: text('record').primaryKey(),
-  turn: integer('turn').notNull(),
-})
+export const ledgerTurns = pgTable(
+  'ledger_turns',
+  {
+    /** transfer:<id>, order:<id> or conversion:<id>. */
+    record: text('record').primaryKey(),
+    turn: integer('turn').notNull(),
+    /**
+     * The turn it had when its journals were last looked for in TigerBeetle
+     * (src/server/ledger/tigerbeetle/sweeper.ts). A mark on each row and no
+     * position over all of them: transactions do not commit in the order
+     * they began in, so a position would pass by one that commits late.
+     */
+    checked: integer('checked').notNull().default(0),
+  },
+  (table) => [
+    index('ledger_turns_unchecked_idx')
+      .on(table.record)
+      .where(sql`${table.turn} > ${table.checked}`),
+  ]
+)
 
 /**
- * How far TigerBeetle and the register were compared: one row, to be locked
- * by the job that compares them. Nothing uses it yet: that job is not built.
+ * How far TigerBeetle was compared with the register: one row, locked by
+ * the job that compares them.
  */
 export const ledgerSweep = pgTable(
   'ledger_sweep',
@@ -246,16 +261,18 @@ export const ledgerSweep = pgTable(
     transfersTo: bigint('transfers_to', { mode: 'bigint' })
       .notNull()
       .default(sql`0`),
-    /** `posted_at` of the last journal of the register looked for there. */
-    journalsTo: timestamptz('journals_to'),
+    /** When a comparison last got to its end. Null before the first. */
+    comparedAt: timestamptz('compared_at'),
+    /**
+     * The Postgres this was last known to be right in (thisPostgres). One that
+     * went back to a backup, or a standby that took over, is another.
+     */
+    postgres: text('postgres'),
   },
   (table) => [check('ledger_sweep_singleton_check', sql`${table.singleton}`)]
 )
 
-/**
- * A journal the two do not agree on, open until `ended_at`. For the same job,
- * so nothing uses it yet.
- */
+/** A journal the two do not agree on, open until `ended_at`. */
 export const ledgerDifferences = pgTable(
   'ledger_differences',
   {
@@ -264,12 +281,21 @@ export const ledgerDifferences = pgTable(
     kind: text('kind').notNull(),
     reference: text('reference').notNull(),
     foundAt: timestamptz('found_at').notNull().defaultNow(),
+    /**
+     * When the lock was written in the register to be given back. From then
+     * on no request can have it.
+     */
+    claimedAt: timestamptz('claimed_at'),
     endedAt: timestamptz('ended_at'),
   },
   (table) => [
     check(
       'ledger_differences_type_check',
       oneOf(table.type, LEDGER_DIFFERENCES)
+    ),
+    check(
+      'ledger_differences_claimed_check',
+      sql`${table.claimedAt} is null or ${table.type} = 'orphaned_lock'`
     ),
     // Found again, it is still one row
     uniqueIndex('ledger_differences_open_key')

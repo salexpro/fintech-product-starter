@@ -136,6 +136,92 @@ describe('LedgerHealthPanel', () => {
     )
   })
 
+  it('says nothing of a comparison when the ledger is in Postgres', async () => {
+    responses['/api/ops/v1/ledger/health?'] = { status: 200, body: drifted }
+    renderWith(<LedgerHealthPanel />)
+    const table = await screen.findByRole('table')
+    expect(
+      within(table).getByRole('columnheader', { name: 'In the cache' })
+    ).toBeVisible()
+    expect(document.body).not.toHaveTextContent('TigerBeetle')
+    expect(document.body).not.toHaveTextContent('compared')
+  })
+
+  it('says which store holds the balances, and that nothing was compared yet', async () => {
+    responses['/api/ops/v1/ledger/health?'] = {
+      status: 200,
+      body: {
+        ...drifted,
+        summary: '1 balance in TigerBeetle disagrees with the entries.',
+        tigerBeetle: { comparedAt: null, differences: [] },
+      },
+    }
+    renderWith(<LedgerHealthPanel />)
+    expect(
+      await screen.findByText(/The balances are in TigerBeetle/)
+    ).toHaveTextContent('The two have not been compared yet.')
+    const table = screen.getByRole('table')
+    expect(
+      within(table).getByRole('columnheader', { name: 'In TigerBeetle' })
+    ).toBeVisible()
+    expect(document.body).not.toHaveTextContent('cache')
+  })
+
+  it('lists the differences with what to do, and links to a record that is there', async () => {
+    const found = (kind: string, n: number, isStuck: boolean) => ({
+      kind,
+      reference: `b5d7c1e2-0000-4000-8000-${String(n).padStart(12, '0')}`,
+      foundAt: '2026-03-02T09:00:00.000Z',
+      isStuck,
+    })
+    const body: LedgerHealth = {
+      ...healthy,
+      balanced: false,
+      tigerBeetle: {
+        comparedAt: '2026-03-02T09:20:00.000Z',
+        differences: [
+          {
+            type: 'only_in_tigerbeetle',
+            description: 'Postgres has no record of it.',
+            whatToDo: 'Look for a dead event.',
+            count: 1,
+            journals: [found('withdrawal.settled', 1, true)],
+          },
+          {
+            type: 'orphaned_lock',
+            description: 'A request was lost.',
+            whatToDo: 'Nothing.',
+            count: 120,
+            journals: [found('trade.buy.locked', 2, false)],
+          },
+        ],
+      },
+    }
+    responses['/api/ops/v1/ledger/health?'] = { status: 200, body }
+    renderWith(<LedgerHealthPanel />)
+
+    const heading = await screen.findByRole('heading', {
+      name: 'Only in TigerBeetle: 1 journal',
+    })
+    expect(heading).toBeVisible()
+    expect(screen.getByText('Look for a dead event.')).toBeVisible()
+    const [settled, lock] = screen.getAllByRole('table')
+    expect(within(settled).getByText('Needs a person')).toBeVisible()
+    expect(within(settled).getByRole('link')).toHaveAttribute(
+      'href',
+      '/ops/ledger?reference=b5d7c1e2-0000-4000-8000-000000000001'
+    )
+
+    expect(
+      screen.getByRole('heading', {
+        name: 'Locked for a lost request: 120 journals',
+      })
+    ).toBeVisible()
+    expect(screen.getAllByText('Only the oldest are listed.')).toHaveLength(1)
+    expect(within(lock).getByText('Just found')).toBeVisible()
+    expect(within(lock).queryByRole('link')).toBeNull()
+  })
+
   it('checks again when asked', async () => {
     responses['/api/ops/v1/ledger/health?'] = { status: 200, body: healthy }
     renderWith(<LedgerHealthPanel />)

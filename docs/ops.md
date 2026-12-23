@@ -374,6 +374,7 @@ records the person may see. Every count is read in one snapshot
 | Approvals                 | `countPendingApprovals`, as the list shows them                                         | `ops:approvals:read`   |
 | Parked transfers          | Transfers in `parked`, as the list shows them, and `stuckTransfer` for the rest         | `ops:transfers:read`   |
 | Differences with the bank | `countOpenBreaks`, as the breaks list shows them, and whether the import needs a person | `ops:recon:read`       |
+| Differences in the ledger | `countStuckDifferences`, its sweeper's count. Only with the ledger in TigerBeetle       | `ops:ledger:read`      |
 | Dead events               | Outbox events with the status `dead`, as the outbox list shows them                     | `ops:outbox:read`      |
 | Stuck orders              | `countStuckOrders`, the order sweeper's count, as the Stuck list shows them             | `ops:orders:read`      |
 | Stuck conversions         | `countStuckConversions`, the conversion sweeper's count, as the list shows them         | `ops:orders:read`      |
@@ -383,6 +384,7 @@ records the person may see. Every count is read in one snapshot
   lists do, oldest age included, so a member of staff who is also a
   customer sees fewer. No count can be taken from another to work out
   how many of their own there are. The sweepers count every record.
+  Only the ledger is counted whole, as its health is.
 - The oldest parked transfer is the one parked first (`parked_at`),
   the order of the Parked view.
 - The parked card also says how many more transfers the sweeper counts
@@ -896,6 +898,14 @@ its reverts, or the first words of a kind, such as `deposit` or
 `conversion.mint`), the reference and an account. A journal's page
 has its entries in words, the journal it undoes and the one that
 undid it.
+
+With the ledger in TigerBeetle ([guide](ledger-tigerbeetle.md)) the
+balances are its own, and the answer has `tigerBeetle` as well: when
+background work last compared it with the journals in Postgres, and the
+journals the two do not agree on (`src/server/ledger/differences.ts`).
+They are grouped by what happened, each with what to do, at most 100
+journals in all. One that is open for ten minutes needs a person, and
+counts on the home. [The runbook](runbooks/tigerbeetle.md) has the rest.
 
 ## Audit log
 

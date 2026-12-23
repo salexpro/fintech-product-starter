@@ -141,6 +141,18 @@ const opsOverviewSchema = z
       })
       .optional()
       .meta({ description: 'With `ops:recon:read`.' }),
+    ledger: z
+      .object({
+        stuck: countSchema.meta({
+          description:
+            'Journals that TigerBeetle and Postgres have not agreed on for ten minutes or more, in the whole ledger.',
+        }),
+      })
+      .optional()
+      .meta({
+        description:
+          'With `ops:ledger:read`, and only when the ledger is in TigerBeetle.',
+      }),
     emergencyStop: z
       .object({
         on: z.boolean().meta({

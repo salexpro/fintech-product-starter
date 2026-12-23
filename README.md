@@ -370,6 +370,7 @@ GitHub adds to the pull request.
 - [Demo mode](docs/demo.md) and [deploying the demo](docs/deploy.md).
 - Runbooks: [background work is stuck](docs/runbooks/stuck-background-work.md),
   [reconciliation](docs/runbooks/reconciliation.md),
+  [TigerBeetle](docs/runbooks/tigerbeetle.md),
   [the nightly reset](docs/runbooks/demo-reset.md) and
   [rotating a secret](docs/runbooks/secret-rotation.md).
 - Auth: [Better Auth](docs/auth/better-auth.md), the default, and the

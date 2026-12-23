@@ -18,13 +18,15 @@ import { showsLoadError } from '~lib/api/polling'
 
 import { ledgerHealthQueryOptions, type LedgerHealth } from './ledger-query'
 import { LedgerAmount } from './LedgerAmount'
+import { LedgerComparison } from './LedgerComparison'
 
 type Mismatch = LedgerHealth['balanceMismatches'][number]
 
 const LINK =
   'rounded-control text-brand-fg underline-offset-4 outline-none hover:underline focus-visible:ring-2 focus-visible:ring-ring'
 
-const mismatchColumns: DataTableColumn<Mismatch>[] = [
+/** `cached` is what the store of the ledger says: a table, or TigerBeetle. */
+const mismatchColumns = (store: string): DataTableColumn<Mismatch>[] => [
   {
     id: 'account',
     header: 'Account',
@@ -44,7 +46,7 @@ const mismatchColumns: DataTableColumn<Mismatch>[] = [
   },
   {
     id: 'cached',
-    header: 'In the cache',
+    header: store,
     numeric: true,
     cell: (row) => <LedgerAmount amount={row.cached} asset={row.asset} />,
   },
@@ -61,6 +63,9 @@ const mismatchColumns: DataTableColumn<Mismatch>[] = [
  * journal balances, and every balance the cache holds equals its
  * entries. Anything else means a write went around post(), and each
  * list says where to look.
+ *
+ * With the ledger in TigerBeetle the balances are its own, a request that
+ * was lost makes them differ as well, and what to do is said below them.
  */
 export function LedgerHealthPanel() {
   const health = useQuery(ledgerHealthQueryOptions())
@@ -103,15 +108,25 @@ export function LedgerHealthPanel() {
             {data.summary}
           </InfoCard>
 
+          {data.tigerBeetle && (
+            <LedgerComparison comparison={data.tigerBeetle} />
+          )}
+
           {data.balanceMismatches.length > 0 && (
             <Card padding="none" className="overflow-hidden">
               <DataTable
-                columns={mismatchColumns}
+                columns={mismatchColumns(
+                  data.tigerBeetle ? 'In TigerBeetle' : 'In the cache'
+                )}
                 rows={data.balanceMismatches}
                 rowKey={(row) =>
                   `${row.account.code}:${row.asset}:${row.bucket.code}`
                 }
-                caption="Balances the cache holds that the entries disagree with"
+                caption={
+                  data.tigerBeetle
+                    ? 'Balances in TigerBeetle that the entries disagree with'
+                    : 'Balances the cache holds that the entries disagree with'
+                }
                 showCaption
                 empty={{ title: 'None' }}
               />

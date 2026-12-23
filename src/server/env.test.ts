@@ -513,7 +513,7 @@ describe('the ledger store', () => {
   it('does not start on TigerBeetle while that store is not finished', () => {
     for (const NODE_ENV of ['development', 'test', 'production']) {
       expect(() => validateEnv({ ...tigerBeetle, NODE_ENV })).toThrow(
-        'LEDGER_STORE is tigerbeetle, and that store is not finished: nothing repairs what a crash leaves in it. Set it to postgres.'
+        'LEDGER_STORE is tigerbeetle, and that store is not finished: its last parts are still being built. Set it to postgres.'
       )
     }
     // Its settings alone change nothing

@@ -33,8 +33,15 @@ import {
 } from '../register'
 import { tigerBeetle } from './client'
 import { accountIdOf, namespaceTag, transferIdOf, uuidToInt } from './ids'
-import { accountRecord, balanceIn, filterOf } from './records'
-import { guardIdOf, guardOf, nextTurn, takeTurn, TURN_ACCOUNTS } from './turns'
+import { accountRecord, balanceIn } from './records'
+import {
+  guardIdOf,
+  guardOf,
+  legsBehind,
+  nextTurn,
+  takeTurn,
+  TURN_ACCOUNTS,
+} from './turns'
 
 /**
  * Posting to TigerBeetle, which has the last word on whether a journal
@@ -73,7 +80,7 @@ interface Plan {
 
 const keyOf = (reference: bigint, code: number) => `${reference}|${code}`
 
-async function plansFor(
+export async function plansFor(
   tx: Tx,
   namespace: string,
   journals: readonly Journal[]
@@ -144,20 +151,13 @@ function isHeld(
  * What was posted under a turn: which of these journals, and the kinds of
  * any others. Null when the turn is free.
  */
-async function postedUnder(
+export async function postedUnder(
   guardId: bigint,
   plans: readonly Plan[]
 ): Promise<{ found: Plan[]; others: string[] } | null> {
   const [taken] = await tigerBeetle.lookupTransfers([guardId])
   if (!taken) return null
-  // Its legs are the next that TigerBeetle wrote: a chain is written at once
-  const legs = await tigerBeetle.queryTransfers(
-    filterOf({
-      user_data_64: taken.user_data_64,
-      timestamp_min: taken.timestamp + 1n,
-      limit: taken.user_data_32,
-    })
-  )
+  const legs = await legsBehind(taken)
   const held = Map.groupBy(legs, (leg) => keyOf(leg.user_data_128, leg.code))
   const found = plans.filter((plan) => isHeld(plan, held))
   for (const { key } of found) held.delete(key)
@@ -168,7 +168,7 @@ async function postedUnder(
 }
 
 /** Writes the journals that are not in the register yet, with their entries. */
-async function register(tx: Tx, plans: readonly Plan[]) {
+export async function register(tx: Tx, plans: readonly Plan[]) {
   const results: PostResult[] = []
   const added: Plan[] = []
   const lines: Line[] = []
@@ -272,7 +272,9 @@ async function send(
     const legs = left.flatMap((plan) =>
       plan.legs.map((leg, index) => ({ plan, leg, id: plan.idOf(index) }))
     )
-    const guard = guardOf(namespace, about, turn, legs.length)
+    const guard = guardOf(namespace, about, turn, legs.length, {
+      again: plans.length > 0 && left.length === 0,
+    })
     const chain = [guard, ...legs.map(({ leg, id }) => ({ ...leg, id }))]
     const answers = await inOneRequest(
       tigerBeetle.createTransfers(

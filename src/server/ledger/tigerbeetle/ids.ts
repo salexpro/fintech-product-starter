@@ -115,3 +115,10 @@ export function uuidToInt(uuid: string): bigint {
   if (value === 0n) throw new RangeError('Not a UUID that TigerBeetle can hold')
   return value
 }
+
+/** The UUID a number was made from. */
+export const intToUuid = (value: bigint): string =>
+  value
+    .toString(16)
+    .padStart(32, '0')
+    .replace(/^(.{8})(.{4})(.{4})(.{4})(.{12})$/, '$1-$2-$3-$4-$5')

@@ -336,7 +336,9 @@ known and not closed. To report a problem, see
   from the lists. The outcome of a day goes by the same sums, so a day
   whose only open break is about their own account says that a break is
   open, for someone else in ops, and lists none. A proof with a hole in
-  it would prove nothing.
+  it would prove nothing. For the same reason, with the ledger in
+  TigerBeetle, the journals it and Postgres do not agree on are listed and
+  counted for everyone, by kind and reference and with no name or amount.
 - **A difference with the bank is hidden.** A break is ended only by an
   admin with a fresh code, with a reason from a list and an audit row.
   Accepting one posts nothing and leaves the amount in every later day,

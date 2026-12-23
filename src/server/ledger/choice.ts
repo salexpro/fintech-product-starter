@@ -5,7 +5,7 @@ import { sql } from 'drizzle-orm'
 import type { LedgerStore } from '~domain/ledger/stores'
 import { EnvError } from '~lib/env'
 import { getDb, withTx, type Db, type Executor } from '~server/db/client'
-import { ledgerJournals, ledgerStore } from '~server/db/schema'
+import { ledgerJournals, ledgerStore, ledgerSweep } from '~server/db/schema'
 import { isDatabaseConfigured, serverEnv } from '~server/env'
 
 /**
@@ -13,6 +13,12 @@ import { isDatabaseConfigured, serverEnv } from '~server/env'
  * says. It is written the first time the app starts, and a setting that
  * disagrees with it stops the app.
  */
+
+/**
+ * Whether the ledger is in TigerBeetle, for what only that store needs: the
+ * job that compares it with the register, and what staff read of that.
+ */
+export const isInTigerBeetle = () => serverEnv().LEDGER_STORE === 'tigerbeetle'
 
 /**
  * Names this very database: its server and its number there. A copy has
@@ -28,6 +34,19 @@ const thisDatabase = (store: LedgerStore) =>
         SELECT s.system_identifier || '/' || d.oid
           FROM pg_control_system() s, pg_database d
          WHERE d.datname = current_database())`
+
+/**
+ * Names this database as it runs now: thisDatabase, and the timeline of its
+ * log. Postgres begins a new timeline when it is recovered from a backup and
+ * its log, and when a standby takes over. Either may have lost what was
+ * committed last, and TigerBeetle has it still.
+ *
+ * A snapshot of the disk that is put back has the same name, and so has a dump
+ * that is loaded into the same database. The runbook has a step for those.
+ */
+export const thisPostgres = sql<string>`(
+  ${thisDatabase('tigerbeetle')} || '/' ||
+  left(pg_walfile_name(pg_current_wal_lsn()), 8))`
 
 /**
  * Checks that this database's ledger is in `store`, and returns its
@@ -97,6 +116,12 @@ export async function chooseLedgerStore(db: Db, store: LedgerStore) {
       .insert(ledgerStore)
       .values({ store, database: thisDatabase(store) })
       .onConflictDoNothing()
+    if (store === 'tigerbeetle') {
+      await tx
+        .insert(ledgerSweep)
+        .values({ postgres: thisPostgres })
+        .onConflictDoNothing()
+    }
   })
   // Another process may have chosen first
   await namespaceIn(db, store)

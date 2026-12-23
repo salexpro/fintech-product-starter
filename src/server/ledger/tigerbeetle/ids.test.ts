@@ -3,6 +3,7 @@ import { describe, expect, it } from 'vitest'
 import {
   accountIdOf,
   allowedId,
+  intToUuid,
   namespaceTag,
   transferIdOf,
   turnAccountIdOf,
@@ -97,6 +98,12 @@ describe('uuidToInt', () => {
     expect(uuidToInt('00000000-0000-0000-0000-0000000000ff')).toBe(255n)
     expect(uuidToInt(row.toUpperCase())).toBe(uuidToInt(row))
     expect(uuidToInt(row).toString(16)).toBe(row.replaceAll('-', ''))
+  })
+
+  it('goes both ways, with the zeros a number leaves out', () => {
+    for (const uuid of [row, '00000000-0000-4000-8000-0000000000ff']) {
+      expect(intToUuid(uuidToInt(uuid))).toBe(uuid)
+    }
   })
 
   it('refuses what is not a UUID, and the one a query would read as any', () => {

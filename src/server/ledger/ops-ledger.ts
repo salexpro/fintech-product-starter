@@ -23,6 +23,8 @@ import { ApiProblem } from '~server/http/problem'
 import { journalNotAboutViewer } from '~server/ops/own-records'
 import { postingsFor } from '~server/ops/postings'
 
+import { isInTigerBeetle } from './choice'
+import { openDifferences } from './differences'
 import { health } from './health'
 
 /**
@@ -75,34 +77,78 @@ const andList = (items: readonly string[]) =>
  * What health() found, in a sentence, from how long each of its lists
  * is. Every asset is listed, so that count is exact. The journals and
  * the balances stop at HEALTH_LIST_LIMIT.
+ *
+ * `differences` is how many journals TigerBeetle and Postgres do not agree
+ * on, with the ledger in TigerBeetle. Left out, it is in Postgres.
  */
-export function healthSummary(counts: {
-  assetImbalances: number
-  unbalancedJournals: number
-  balanceMismatches: number
-}): string {
+export function healthSummary(
+  counts: {
+    assetImbalances: number
+    unbalancedJournals: number
+    balanceMismatches: number
+  },
+  differences?: number
+): string {
+  const isTigerBeetle = differences !== undefined
   const problems = [
     counts.assetImbalances > 0 &&
       `${counted(counts.assetImbalances, 'asset does', 'assets do', false)} not balance`,
     counts.unbalancedJournals > 0 &&
       `${counted(counts.unbalancedJournals, 'journal does', 'journals do', true)} not balance`,
     counts.balanceMismatches > 0 &&
-      `${counted(counts.balanceMismatches, 'cached balance disagrees', 'cached balances disagree', true)} with the entries`,
+      `${
+        isTigerBeetle
+          ? counted(
+              counts.balanceMismatches,
+              'balance in TigerBeetle disagrees',
+              'balances in TigerBeetle disagree',
+              true
+            )
+          : counted(
+              counts.balanceMismatches,
+              'cached balance disagrees',
+              'cached balances disagree',
+              true
+            )
+      } with the entries`,
+    isTigerBeetle &&
+      differences > 0 &&
+      `${counted(differences, 'journal is', 'journals are', false)} not the same in TigerBeetle and Postgres`,
   ].filter((problem): problem is string => Boolean(problem))
-  return problems.length === 0
-    ? 'The ledger balances, and every cached balance agrees with its entries.'
-    : `The ledger does not agree with itself: ${andList(problems)}. Something wrote to the ledger tables without posting a journal. Find it before anything else.`
+  if (problems.length === 0) {
+    return `The ledger balances, and every ${isTigerBeetle ? 'balance in TigerBeetle' : 'cached balance'} agrees with its entries.`
+  }
+  const cause =
+    !isTigerBeetle ||
+    counts.assetImbalances > 0 ||
+    counts.unbalancedJournals > 0
+      ? 'Something wrote to the ledger tables without posting a journal. Find it before anything else.'
+      : differences > 0
+        ? 'What to do about each journal is below.'
+        : 'A request or an event was most likely lost on its way. Background work looks for its journals, and lists them below.'
+  return `The ledger does not agree with itself: ${andList(problems)}. ${cause}`
 }
 
 /**
  * What health() finds, in words: whether the ledger balances, and each
  * balance the cache holds that its entries disagree with. A healthy
  * ledger has three empty lists.
+ *
+ * With the ledger in TigerBeetle the balances are those it holds, and next to
+ * them is what the last comparison with Postgres found (./differences).
  */
 export async function ledgerHealthView(
-  db: Executor
+  db: Executor,
+  now: Date
 ): Promise<LedgerHealthBody> {
   const report = await health(db)
+  const comparison = isInTigerBeetle()
+    ? await openDifferences(db, now)
+    : undefined
+  const differences = comparison?.groups.reduce(
+    (sum, group) => sum + group.count,
+    0
+  )
   const scales = await scalesOf(db, [
     ...report.assetImbalances.map((row) => row.asset),
     ...report.unbalancedJournals.map((row) => row.asset),
@@ -122,12 +168,15 @@ export async function ledgerHealthView(
   const names = new Map(accounts.map((row) => [row.code, row.name]))
 
   return {
-    balanced: report.ok,
-    summary: healthSummary({
-      assetImbalances: report.assetImbalances.length,
-      unbalancedJournals: report.unbalancedJournals.length,
-      balanceMismatches: report.balanceMismatches.length,
-    }),
+    balanced: report.ok && !differences,
+    summary: healthSummary(
+      {
+        assetImbalances: report.assetImbalances.length,
+        unbalancedJournals: report.unbalancedJournals.length,
+        balanceMismatches: report.balanceMismatches.length,
+      },
+      differences
+    ),
     assetImbalances: report.assetImbalances.map((row) => ({
       asset: row.asset,
       net: amount(row.net, row.asset),
@@ -147,8 +196,20 @@ export async function ledgerHealthView(
         bucket: { code: bucket, name: BUCKET_LABELS[bucket] },
         cached,
         entries,
-        description: `The cache says ${row.account} holds ${cached} ${row.asset} in ${BUCKET_LABELS[bucket]}, and its entries add up to ${entries} ${row.asset}.`,
+        description: `${comparison ? 'TigerBeetle' : 'The cache'} says ${row.account} holds ${cached} ${row.asset} in ${BUCKET_LABELS[bucket]}, and its entries add up to ${entries} ${row.asset}.`,
       }
+    }),
+    ...(comparison && {
+      tigerBeetle: {
+        comparedAt: comparison.comparedAt?.toISOString() ?? null,
+        differences: comparison.groups.map((group) => ({
+          ...group,
+          journals: group.journals.map((journal) => ({
+            ...journal,
+            foundAt: journal.foundAt.toISOString(),
+          })),
+        })),
+      },
     }),
   }
 }

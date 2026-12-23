@@ -106,6 +106,22 @@ describe('OpsHome: one card per count', () => {
     )
   })
 
+  it('counts the differences in the ledger only where it is in TigerBeetle', () => {
+    const { unmount } = renderHome(everything)
+    expect(screen.queryByText('Differences in the ledger')).toBeNull()
+    unmount()
+
+    renderHome({ ...everything, ledger: { stuck: 2 } })
+    const differences = card('Differences in the ledger')
+    expect(differences).toHaveTextContent(
+      '2journals have not been the same in TigerBeetle and Postgres for ten minutes or more'
+    )
+    expect(within(differences).getByRole('link')).toHaveAttribute(
+      'href',
+      '/ops/ledger'
+    )
+  })
+
   it('leads to the open breaks, and to the days when the import has stopped', () => {
     const { unmount } = renderHome(everything)
     const breaks = card('Differences with the bank')

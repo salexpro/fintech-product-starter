@@ -65,6 +65,7 @@
     "demo:reset": "tsx --conditions=react-server scripts/demo/reset.ts",
     "persona:code": "tsx --conditions=react-server scripts/dev/persona-code.ts",
     "persona:fund": "tsx --conditions=react-server scripts/dev/persona-fund.ts",
+    "ledger:compare": "tsx --conditions=react-server scripts/ledger/compare.ts",
     "api:generate": "tsx --conditions=react-server scripts/api/generate.ts",
     "api:check": "tsx --conditions=react-server scripts/api/generate.ts --check",
     "api:breaking": "node scripts/api/breaking.mjs",

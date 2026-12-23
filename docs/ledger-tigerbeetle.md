@@ -14,12 +14,13 @@ path, which is why the choice belongs at the start.
 ## What is built, and where it differs from this guide
 
 The adapter that posts and reads is there
-(`src/server/ledger/tigerbeetle`). Every flow, route and action of the ops
-console runs on it in the tests
+(`src/server/ledger/tigerbeetle`), and so is the job that gives back the
+lock of a lost request and lists every other difference. Every flow, route
+and action of the ops console runs on it in the tests
 ([how to run them](../CONTRIBUTING.md#before-a-pull-request)), with commits
-lost at every step. The app still refuses to start with it, because nothing
-yet releases a lock whose request was lost. Until this guide is written
-anew, these points of the code replace what it says below:
+lost at every step. The app still refuses to start with it, until the last
+parts below are done. Until this guide is written anew, these points of the
+code replace what it says below:
 
 - **Postgres keeps a register.** `ledger_journals` and `ledger_entries`
   stay, with either store. With TigerBeetle they hold no balance and
@@ -47,6 +48,18 @@ anew, these points of the code replace what it says below:
   posts nothing, until the first decision is made again. Every change of
   state takes a number, also one that moves nothing, such as to send a
   payout or to have the bank asked on. It rules out others that do.
+- **Background work compares the two**, and there is no table of claims for
+  locks. The sweeper `ledger.tigerbeetle` (`sweeper.ts`) reads what
+  TigerBeetle wrote since its last run, and what the turns say was posted,
+  and writes down each journal the two do not agree on
+  (`ledger_differences`). The only thing it puts right is the lock of a
+  lost request (`release.ts`). First it writes the lock in the register and
+  takes its turn, as the request would have, and commits. From then on that
+  request answers 409 `IDEMPOTENCY_CONFLICT`. Then it posts the journal
+  that undoes the lock. It leaves out a lock whose record was decided about
+  since, and it gives back none when there are more than five at once: then
+  Postgres most likely went back to a backup.
+  [The runbook](runbooks/tigerbeetle.md) says what to do.
 - **One chain is one request.** A post of more legs than TigerBeetle takes
   in one, 8,189 by default with the one that takes the turn, is refused
   whole.
@@ -349,10 +362,9 @@ ledger only. These are the parts, and what is left of them.
   once, and a request posts its lock after all it writes for the record.
   With Postgres the journals still commit with the record, its state, and
   any audit row and outbox event, a fill included.
-- **Operations.** A reconciliation sweeper, and runbook sections for
-  TigerBeetle being unreachable, orphaned locks, a
-  ledger ahead of its record, an evicted session, and reading the
-  ledger without SQL.
+- **Operations.** The sweeper that compares the two, the differences on the
+  ledger page of the console, and [the runbook](runbooks/tigerbeetle.md).
+  This part is done.
 - **Tests.** Both adapters run the contract
   (`test/contracts/ledger-store.ts`) and the random run against
   `createBook()`. TigerBeetle has no template databases to clone, so its
