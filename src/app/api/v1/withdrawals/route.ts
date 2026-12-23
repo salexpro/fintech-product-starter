@@ -2,12 +2,13 @@ import type { Tx } from '~server/db/client'
 import { requireCapability } from '~server/eligibility'
 import { createWithdrawalContract } from '~server/http/contracts'
 import { defineRoute } from '~server/http/define-route'
+import { idempotencyKeyOf } from '~server/idempotency/request'
 import {
   createWithdrawal,
   isTransferClosed,
   transferViews,
 } from '~server/transfers'
-import { idempotencyKeyOf, readAmount } from '~server/transfers/request'
+import { readAmount } from '~server/transfers/request'
 import { kickBackgroundWork } from '~server/work'
 
 export const POST = defineRoute(createWithdrawalContract, {

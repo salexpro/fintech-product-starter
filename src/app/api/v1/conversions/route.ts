@@ -1,4 +1,3 @@
-import { IDEMPOTENCY_KEY_HEADER } from '~lib/api/idempotency'
 import { API_ERROR_CODES } from '~lib/api/problem'
 import {
   conversionView,
@@ -16,6 +15,7 @@ import {
 } from '~server/http/contracts'
 import { defineRoute } from '~server/http/define-route'
 import { ApiProblem } from '~server/http/problem'
+import { idempotencyKeyOf } from '~server/idempotency/request'
 // The same opaque cursor as the orders list: a time and an id
 import { decodeOrderCursor, encodeOrderCursor } from '~server/orders/store'
 import { kickBackgroundWork } from '~server/work/kick'
@@ -31,7 +31,7 @@ export const POST = defineRoute(createConversionContract, {
       customerId: customer.id,
       direction: body.direction,
       usdAmount: body.amount,
-      idempotencyKey: request.headers.get(IDEMPOTENCY_KEY_HEADER),
+      idempotencyKey: idempotencyKeyOf(request),
       now,
       actor: { type: 'user', id: session.user.id },
       trigger: 'api',
