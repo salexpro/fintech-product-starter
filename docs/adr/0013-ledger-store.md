@@ -108,25 +108,25 @@ The demo is in the second group.
   When that becomes the limit, the first steps are batching and
   splitting the platform account.
 - The flows post the journals of each commit point once, through the port
-  in `src/server/ledger/port.ts`. The `LEDGER_STORE` milestone adds the
-  rest of the port and a TigerBeetle adapter behind it, with ids chosen
-  and stored with the intent and accounts created before their first
-  transfer. The Postgres adapter keeps writing inside the caller's
-  transaction, so with Postgres each commit point's journals still
-  commit with its state, and any audit row and outbox event. A record
-  that is written in the same commit as its journals, such as a fill,
-  stays there with either store: its id is derived from what it is, so a
-  run that starts over posts under the same reference.
-- In that milestone, the ledger tests that describe behaviour, not
-  Postgres itself, become contract tests like
-  `test/contracts/auth-adapter.ts`. Both adapters run them and the
-  random run against `createBook()`, the TigerBeetle one in a CI job of
-  its own against a TigerBeetle container. One journal per event and
-  one reversal per journal stay unique constraints in Postgres, since
-  TigerBeetle's only unique key is the transfer id.
-- The setting cannot change under a running app. The milestone records
-  the chosen store in the database the first time the app starts, and
-  the app refuses to start if the setting later disagrees.
+  in `src/server/ledger/port.ts`. Behind it are the Postgres adapter and
+  the TigerBeetle one, which works its ids out from the journals and
+  creates accounts before their first transfer. The Postgres adapter
+  writes inside the caller's transaction, so with Postgres each commit
+  point's journals still commit with its state, and any audit row and
+  outbox event. A record that is written in the same commit as its
+  journals, such as a fill, stays there with either store: its id is
+  derived from what it is, so a run that starts over posts under the same
+  reference.
+- The ledger tests that describe behaviour, not Postgres itself, are
+  contract tests (`test/contracts/ledger-store.ts`). Both adapters run
+  them and the random run against `createBook()`, the TigerBeetle one in
+  a CI job of its own against a TigerBeetle container. One journal per
+  event and one reversal per journal stay unique constraints in Postgres
+  with either store. In TigerBeetle the ids say the same.
+- The setting cannot change under a running app. The app records the
+  chosen store in the database (`ledger_store`) the first time it starts,
+  and refuses to start if the setting later disagrees. It also refuses
+  TigerBeetle for a database that has a ledger in Postgres.
 
 ## Sources
 

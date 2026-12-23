@@ -11,6 +11,42 @@ this code. A team that moves a live Postgres ledger later needs all of
 it, plus a one-time import of the history, in order. That is the costly
 path, which is why the choice belongs at the start.
 
+## What is built, and where it differs from this guide
+
+The adapter that posts and reads is there
+(`src/server/ledger/tigerbeetle`), and the app still refuses to start with
+it: nothing yet releases a lock whose request was lost, and no flow has
+run on it as a whole. Until this guide is written anew, these points of
+the code replace what it says below:
+
+- **Postgres keeps a register.** `ledger_journals` and `ledger_entries`
+  stay, with either store. With TigerBeetle they hold no balance and
+  refuse nothing for lack of funds, and a trigger refuses every row of
+  `ledger_balances`. The price is that each journal still writes to
+  Postgres.
+- **Ids are worked out, not stored.** Those of accounts and transfers are
+  hashes of what they name (`ids.ts`), so there is no account map and no
+  table of transfer ids. A run that starts over sends the same ids.
+- **A refused id gets a successor.** The next one is sent only once the
+  one before it has answered `id_already_failed`, so two of them never both
+  exist, and a request may be sent again under the same key.
+- **The register is the table of claims.** Its unique `(kind, reference)`
+  lets one transaction own a lock.
+- **One chain is one request.** A post of more legs than TigerBeetle takes
+  in one, 8,189 by default, is refused whole.
+- **A copy of the database is refused.** `ledger_store` names the database
+  it was written in, so a copy made from a dump cannot move the money of the
+  first one. A copy of the server's own files has the same name, and is not
+  noticed.
+
+One thing this design does not keep. A run can lose its Postgres
+transaction while its chain is still on its way. If another run then
+decides something else about the same record, such as to give back a
+withdrawal that the first one settles, both can land. `health()` reports
+it. The outbox waits two minutes before it runs a lost event again, so it
+takes a person who acts within those seconds, or a process that stood
+still.
+
 ## One ledger, two databases
 
 Journals, entries and balances live in one place or the other, never in
@@ -261,20 +297,17 @@ The new failure cases, and what handles each:
 
 The store is a setting, `LEDGER_STORE`, read when the app starts
 ([ADR 0013](adr/0013-ledger-store.md)). TigerBeetle is not finished: the
-app refuses to start with it. The settings, the ids, the codes and the
-client are there (`src/server/ledger/tigerbeetle`), and nothing posts
-through them yet. Until that lands, the starter ships the Postgres ledger
-only, and these are the changes a team that chooses TigerBeetle makes.
+app refuses to start with it. Until it is, the starter ships the Postgres
+ledger only. These are the parts, and what is left of them.
 
 - **The setting.** `LEDGER_STORE` is `postgres` (the default) or
   `tigerbeetle`. The app records the chosen store in the database the
   first time it starts, and refuses to start if the setting later
-  disagrees, so the store cannot change under a running app.
-- **`src/server/ledger`.** Two adapters behind the ledger port, which
-  today holds `post` alone (`port.ts`). The Postgres
-  adapter is today's `post`, balances and `health()`, and keeps writing
-  inside the caller's transaction. The TigerBeetle adapter creates
-  accounts, maps journals to chains, reads balances, and reconciles.
+  disagrees, so the store cannot change under a running app. This part is
+  done.
+- **`src/server/ledger`.** Two adapters behind the ledger port
+  (`port.ts`), in `postgres` and `tigerbeetle`, chosen in `store.ts`. This
+  part is done.
 - **`src/domain/ledger`.** The codes of kinds, buckets and assets
   (`codes.ts`), and a journal as pairs (`pairs.ts`). This part is done.
 - **The flows.** They are written once, for either store, and this part
@@ -282,22 +315,15 @@ only, and these are the changes a team that chooses TigerBeetle makes.
   once, and a request posts its lock after all it writes for the record.
   With Postgres the journals still commit with the record, its state, and
   any audit row and outbox event, a fill included.
-- **Ids.** Transfer ids chosen with the intent and stored, unique
-  constraints that keep one journal per event and one reversal per
-  journal, and the account map, with migrations.
 - **Operations.** A reconciliation sweeper, and runbook sections for
   TigerBeetle being unreachable, orphaned locks, a
   ledger ahead of its record, an evicted session, and reading the
   ledger without SQL.
-- **Tests.** The ledger tests that describe behaviour, not Postgres
-  itself, become contract tests like `test/contracts/auth-adapter.ts`,
-  with journals that carry their transfer ids and UUID references. Both
-  adapters run them and the random run against `createBook()`. The
-  tests of the database on its own (its checks, its triggers, the
-  transaction around a post) stay with the Postgres adapter. TigerBeetle
-  has no
-  template databases to clone, so its tests share one container, with
-  a ledger offset per test file.
+- **Tests.** Both adapters run the contract
+  (`test/contracts/ledger-store.ts`) and the random run against
+  `createBook()`. TigerBeetle has no template databases to clone, so its
+  tests share one container, and each test database has a namespace of its
+  own in it. What is left is to run every flow on it.
 
 ## Sources
 

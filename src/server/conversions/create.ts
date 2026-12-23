@@ -12,7 +12,7 @@ import type { Tx } from '~server/db/client'
 import { requestRecordId } from '~server/db/record-id'
 import { conversions } from '~server/db/schema'
 import { InsufficientFundsError } from '~server/ledger/errors'
-import { post } from '~server/ledger/post'
+import { postNew } from '~server/ledger/post'
 import { append } from '~server/outbox/append'
 import { recordTransition } from '~server/transitions/record'
 
@@ -110,7 +110,7 @@ export async function requestConversion(
     })
 
     try {
-      await post(
+      await postNew(
         savepoint,
         direction === 'mint' ? mintLocked(lock) : burnLocked(lock)
       )

@@ -7,14 +7,17 @@ import {
   describe,
   expect,
   it,
+  vi,
 } from 'vitest'
 
+import { reverseJournal } from '~domain/ledger/journal'
 import {
   depositInitiated,
   depositSettled,
   mintAccepted,
   mintConfirmed,
   mintLocked,
+  withdrawalLocked,
 } from '~domain/ledger/templates'
 import { IDEMPOTENCY_KEY_HEADER } from '~lib/api/idempotency'
 import type { Problem } from '~lib/api/problem'
@@ -22,6 +25,7 @@ import { setRoles } from '~server/authz/roles'
 import { overrideScreening } from '~server/compliance/screening'
 import { customerOfUser } from '~server/customers'
 import { withTx } from '~server/db/client'
+import { requestRecordId } from '~server/db/record-id'
 import {
   customers,
   auditLog,
@@ -32,7 +36,13 @@ import {
 } from '~server/db/schema'
 import type { RouteContext } from '~server/http/define-route'
 import { setRouteRuntime } from '~server/http/runtime'
-import { customerBalances, health, post } from '~server/ledger'
+import {
+  customerBalances,
+  health,
+  LedgerOutcomeUnknownError,
+  post,
+} from '~server/ledger'
+import { postgresLedger } from '~server/ledger/postgres'
 import { travelRuleProvider } from '~server/providers/travelRule'
 import {
   createMockTravelRule,
@@ -502,6 +512,56 @@ describe('POST /api/v1/deposits', () => {
 })
 
 describe('POST /api/v1/withdrawals', () => {
+  it('answers 503 when the ledger does not say whether the lock is in, and takes the same key again', async () => {
+    const jordan = await person()
+    await fundTestCustomer(t, jordan.customerId!, 200_00n)
+    const key = crypto.randomUUID()
+    const body = { amount: '75.25', fundingSourceId: checking }
+    await verify(jordan, 'withdrawal:create')
+
+    vi.spyOn(postgresLedger, 'post').mockRejectedValueOnce(
+      new LedgerOutcomeUnknownError()
+    )
+    const unknown = await withdraw(jordan, body, key)
+    expect(unknown.status).toBe(503)
+    expect(unknown.headers.get('retry-after')).toBe('5')
+    expect((await problemOf(unknown)).code).toBe('SERVICE_UNAVAILABLE')
+    expect(await transfersOf(jordan.customerId!)).toEqual([])
+
+    expect((await withdraw(jordan, body, key)).status).toBe(201)
+    expect(await usdOf(jordan.customerId!)).toEqual({
+      available: 124_75n,
+      locked: 75_25n,
+    })
+  })
+
+  it('answers a key whose lock was given back with no record as spent', async () => {
+    const jordan = await person()
+    const customerId = jordan.customerId!
+    await fundTestCustomer(t, customerId, 200_00n)
+    const key = crypto.randomUUID()
+    // The lock of a request that was lost, released by the platform
+    const lock = withdrawalLocked({
+      transferId: requestRecordId('transfers', customerId, key),
+      customerId,
+      asset: 'USD',
+      amount: 75_25n,
+    })
+    await withTx(t.db, (tx) => post(tx, lock, reverseJournal(lock)))
+    await verify(jordan, 'withdrawal:create')
+
+    const again = await withdraw(
+      jordan,
+      { amount: '75.25', fundingSourceId: checking },
+      key
+    )
+
+    expect(again.status).toBe(409)
+    expect((await problemOf(again)).code).toBe('IDEMPOTENCY_CONFLICT')
+    expect(await transfersOf(customerId)).toEqual([])
+    expect(await usdOf(customerId)).toEqual({ available: 200_00n, locked: 0n })
+  })
+
   it('asks for step-up, then locks the amount with the same key', async () => {
     const jordan = await person()
     await fundTestCustomer(t, jordan.customerId!, 200_00n)

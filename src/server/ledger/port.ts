@@ -1,7 +1,10 @@
 import 'server-only'
 
+import type { Bucket } from '~domain/ledger/buckets'
+import type { CustomerBalance } from '~domain/ledger/customer-balance'
 import type { Journal } from '~domain/ledger/journal'
-import type { Tx } from '~server/db/client'
+import type { AssetCode } from '~domain/money/assets'
+import type { Executor, Tx } from '~server/db/client'
 import type { ledgerJournals } from '~server/db/schema'
 
 /** A journal as the ledger keeps it. */
@@ -9,11 +12,45 @@ export type PostedJournal = typeof ledgerJournals.$inferSelect
 
 export interface PostResult {
   journal: PostedJournal
-  /** True when the journal was already there and nothing changed. */
+  /**
+   * True when a transaction that committed had posted the journal, so it
+   * is as it was. False for one that a lost transaction left in
+   * TigerBeetle: its record is only written now.
+   */
   replayed: boolean
 }
 
-/** What a flow asks of the ledger to move money. */
+export interface Balance {
+  asset: AssetCode
+  bucket: Bucket
+  /** Minor units, on the account's normal side. */
+  amount: bigint
+}
+
+export interface LedgerHealth {
+  /** True when every list below is empty. */
+  ok: boolean
+  /** Assets whose entries, over the whole ledger, do not sum to zero. */
+  assetImbalances: { asset: string; net: bigint }[]
+  /** Journals whose own entries do not balance for an asset. */
+  unbalancedJournals: { journalId: string; asset: string; net: bigint }[]
+  /** Balances that differ from the sum of their entries. */
+  balanceMismatches: {
+    account: string
+    asset: string
+    bucket: string
+    balance: bigint
+    entries: bigint
+  }[]
+}
+
+/**
+ * What the app asks of the ledger, whichever store keeps it. Both stores
+ * keep the same contract (test/contracts/ledger-store.ts).
+ *
+ * TigerBeetle is outside the transaction. Its reads can throw
+ * LedgerUnreachableError, and its posts LedgerOutcomeUnknownError as well.
+ */
 export interface LedgerPort {
   /**
    * Posts the journals of one commit point: everything the transaction
@@ -26,7 +63,39 @@ export interface LedgerPort {
    * When it throws, `tx` is as it was before the call and can still be
    * used, for example to record why a transfer failed.
    *
-   * @throws UnknownAccountError, InsufficientFundsError, JournalConflictError
+   * @throws UnknownAccountError, InsufficientFundsError, JournalConflictError,
+   * and with TigerBeetle LedgerAheadError, PostTooLargeError
    */
   post(tx: Tx, ...journals: readonly Journal[]): Promise<PostResult[]>
+  /**
+   * Which of these journals are in the ledger, in the order given. Ask it
+   * before undoing them. TigerBeetle may hold one whose transaction was
+   * lost: its record is written here, so that it can be undone too.
+   *
+   * @throws JournalConflictError when one is there with other entries
+   */
+  posted(tx: Tx, ...journals: readonly Journal[]): Promise<Journal[]>
+  /**
+   * Every balance of an account, by its code. Buckets the account never
+   * used are left out, and a balance can be zero.
+   */
+  balances(db: Executor, accountCode: string): Promise<Balance[]>
+  /**
+   * The balances of one customer, one entry per asset: what is
+   * available, what is pending and what is locked.
+   *
+   * Only assets the customer has held are listed. One that was held and
+   * is now empty stays, with zeros. A customer who never held anything
+   * gets an empty list.
+   */
+  customerBalances(db: Executor, customerId: string): Promise<CustomerBalance[]>
+  /**
+   * Checks the ledger against its own history. A healthy ledger returns
+   * `ok: true`. Anything else means a write went around post(), and each
+   * list says where to look.
+   *
+   * It reads every entry, so run it from a scheduled job or an ops page,
+   * not on a request path.
+   */
+  health(db: Executor): Promise<LedgerHealth>
 }

@@ -271,7 +271,8 @@ A journal carries a `uniqHash`: the SHA-256 of its kind, its reference
 and its entries in a canonical order. The memo is not part of it, and
 the order the entries were listed in does not change it.
 
-`post(tx, ...journals)` takes the journals of one commit point:
+`post(tx, ...journals)` takes the journals of one commit point. In
+Postgres (`src/server/ledger/postgres`) this is what it does:
 
 1. Inserts each journal row with `ON CONFLICT DO NOTHING`.
 2. A journal whose hash is stored already is answered with that row and
@@ -322,10 +323,10 @@ demo world is the exception: all its steps are one transaction.
 - **A lock is the last write.** A request that sets money aside, for a
   withdrawal, an order or a conversion, writes the record, its first
   transition, the audit row and the outbox event first, and posts the
-  lock last, all in one savepoint. Nothing in it can fail after the lock,
-  and a refused lock takes the rest back. The route then stores its answer
-  in the same transaction, so a failure there takes back all of it, the
-  lock too.
+  lock last (`postNew`), all in one savepoint. Nothing in it can fail
+  after the lock, and a refused lock takes the rest back. The route then
+  stores its answer in the same transaction, so a failure there takes back
+  all of it, the lock too.
 - **A retry is about the same record.** A journal is a replay only under
   the same reference. The id of a fill is made from its order and the
   broker's id for it, and the id of a withdrawal, a deposit, an order or
@@ -356,9 +357,9 @@ Whether the ledger agrees with the bank is another question, which
 [reconciliation](reconciliation.md) answers from the bank's statements.
 
 `createBook()` in `src/domain/ledger/book.ts` is the same model in
-memory. The integration tests post a random run of journals to Postgres
-and to a book, and require the two to agree on every outcome and every
-balance.
+memory. The contract of a ledger store (`test/contracts/ledger-store.ts`)
+posts a random run of journals to the store and to a book, and requires
+the two to agree on every outcome and every balance.
 
 ## Choosing the ledger store
 

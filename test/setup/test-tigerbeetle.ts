@@ -1,5 +1,9 @@
 import { randomUUID } from 'node:crypto'
-import { inject } from 'vitest'
+import { inject, vi } from 'vitest'
+
+import { chooseLedgerStore } from '~server/ledger/choice'
+
+import { createTestDb } from './test-db'
 
 /**
  * The run's TigerBeetle, for one test file, or null when the run did not
@@ -16,3 +20,20 @@ export const tigerBeetleInfo = inject('tigerBeetle')
  * records.
  */
 export const testNamespace = randomUUID()
+
+/**
+ * Puts the ledger of this test file in TigerBeetle, as the settings of an
+ * app would. Call it before anything reads them.
+ */
+export function setTigerBeetleStore(addresses = tigerBeetleInfo?.addresses) {
+  vi.stubEnv('LEDGER_STORE', 'tigerbeetle')
+  vi.stubEnv('TIGERBEETLE_ADDRESSES', addresses)
+  vi.stubEnv('TIGERBEETLE_CLUSTER_ID', tigerBeetleInfo?.clusterId)
+}
+
+/** A database as createTestDb makes it, with a namespace in TigerBeetle. */
+export async function createTigerBeetleDb(options?: { poolMax?: number }) {
+  const t = await createTestDb(options)
+  await chooseLedgerStore(t.db, 'tigerbeetle')
+  return t
+}

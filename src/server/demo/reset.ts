@@ -48,6 +48,8 @@ import { hasDemoWorld, seedDemoWorld } from './world'
 export const KEPT_TABLES: Readonly<Record<string, string>> = {
   demo_meta:
     'The record that makes this database the demo. The reset reads it and moves its epoch on.',
+  ledger_store:
+    'Which database the ledger is in. The app writes it once, when it first starts.',
   rate_limit_buckets:
     'Counts of what each caller may still do. A reset must not hand anyone a fresh allowance, the reset route included.',
   auth_rate_limit:

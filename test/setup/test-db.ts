@@ -38,9 +38,14 @@ async function admin<T>(work: (client: Client) => Promise<T>) {
  *   afterAll(() => t.close())
  */
 export async function createTestDb(
-  options: { poolMax?: number } = {}
+  options: {
+    poolMax?: number
+    /** Another database to copy, with no open connection. */
+    template?: string
+  } = {}
 ): Promise<TestDb> {
-  const { adminUrl, template } = inject('testDb')
+  const { adminUrl, template: migrated } = inject('testDb')
+  const template = options.template ?? migrated
   const name = `t_${randomBytes(8).toString('hex')}`
 
   await admin(async (client) => {

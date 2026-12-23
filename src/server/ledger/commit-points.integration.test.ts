@@ -32,8 +32,10 @@ import { createTestCustomer, fundTestCustomer } from '~test/setup/test-customer'
 import { createTestDb, type TestDb } from '~test/setup/test-db'
 
 import { customerBalances } from './balances'
+import { JournalNotNewError } from './errors'
 import { health } from './health'
 import type { LedgerPort } from './port'
+import { postgresLedger } from './postgres'
 
 // A commit point is one transaction that takes a record from one state
 // to the next. The flows post once at each, with every journal of the
@@ -47,8 +49,8 @@ const watch = vi.hoisted(() => ({
     null | ((tx: Tx, journals: readonly Journal[]) => Promise<void>),
   after: null as null | (() => void),
 }))
-vi.mock('./post', async (importOriginal) => {
-  const actual = await importOriginal<typeof import('./post')>()
+vi.mock('./store', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('./store')>()
   const { sql: raw } = await import('drizzle-orm')
   const post: LedgerPort['post'] = async (tx, ...journals) => {
     const { rows } = await tx.execute<{ id: string }>(
@@ -59,11 +61,11 @@ vi.mock('./post', async (importOriginal) => {
       kinds: journals.map((journal) => journal.kind),
     })
     await watch.before?.(tx, journals)
-    const results = await actual.post(tx, ...journals)
+    const results = await actual.ledger.post(tx, ...journals)
     watch.after?.()
     return results
   }
-  return { ...actual, post }
+  return { ledger: { ...actual.ledger, post } }
 })
 
 const DELAY_SECONDS = 20
@@ -286,6 +288,17 @@ describe.each([
     expect(before).toEqual({ ...all, journals: 0 })
     // And nothing was added after it
     expect(await writtenOf(t.db, id)).toEqual({ ...all, journals: 1 })
+  })
+
+  it('is refused when it is in the ledger already, with no record', async () => {
+    const customer = await createTestCustomer(t)
+    await fundTestCustomer(t, customer.id, 1_000_00n)
+    watch.before = async (tx, journals) => {
+      await postgresLedger.post(tx, ...journals)
+    }
+    await expect(withTx(t.db, (tx) => make(tx, customer.id))).rejects.toThrow(
+      JournalNotNewError
+    )
   })
 
   it.each([

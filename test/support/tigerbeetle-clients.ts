@@ -16,11 +16,12 @@ const SESSIONS = 64
 
 /**
  * Ends every session that is quiet meanwhile, by filling the table with new
- * ones. It takes about 4 seconds. They come in groups, because the server
- * answers fewer clients at a time than it keeps sessions.
+ * ones. It takes about 6 seconds. They come in groups, because the server
+ * answers fewer clients at a time than it keeps sessions: 32, for the three
+ * test files that may do this at once and the clients of the others.
  */
 export async function evictOthers() {
-  const together = 16
+  const together = 8
   for (let opened = 0; opened < SESSIONS; opened += together) {
     const clients = await Promise.all(
       Array.from({ length: together }, openClient)

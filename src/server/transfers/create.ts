@@ -23,7 +23,7 @@ import { requestRecordId } from '~server/db/record-id'
 import { transfers } from '~server/db/schema'
 import { ApiProblem } from '~server/http/problem'
 import { InsufficientFundsError } from '~server/ledger/errors'
-import { post } from '~server/ledger/post'
+import { postNew } from '~server/ledger/post'
 import { append } from '~server/outbox/append'
 import { recordTransition } from '~server/transitions/record'
 import { openRecord } from '~server/travel-rule/store'
@@ -207,7 +207,7 @@ async function createTransfer(
       // payout run. It is the last write here, so nothing can fail
       // after it and leave money set aside for no transfer
       try {
-        await post(savepoint, lockJournal(transfer))
+        await postNew(savepoint, lockJournal(transfer))
       } catch (error) {
         if (!(error instanceof InsufficientFundsError)) throw error
         throw new ApiProblem({

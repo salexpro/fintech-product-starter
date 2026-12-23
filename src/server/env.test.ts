@@ -510,16 +510,38 @@ describe('the ledger store', () => {
     ).toThrow('The TigerBeetle ledger store needs TIGERBEETLE_CLUSTER_ID.')
   })
 
-  it('does not start on TigerBeetle at all while that store cannot post', () => {
+  it('does not start on TigerBeetle while that store is not finished', () => {
     for (const NODE_ENV of ['development', 'test', 'production']) {
       expect(() => validateEnv({ ...tigerBeetle, NODE_ENV })).toThrow(
-        'LEDGER_STORE is tigerbeetle, and that store is not finished: this version cannot post to it. Set it to postgres.'
+        'LEDGER_STORE is tigerbeetle, and that store is not finished: nothing repairs what a crash leaves in it. Set it to postgres.'
       )
     }
     // Its settings alone change nothing
     expect(
       validateEnv({ ...tigerBeetle, LEDGER_STORE: 'postgres' }).LEDGER_STORE
     ).toBe('postgres')
+  })
+
+  it('starts on it for a test, which needs all of what no production has', () => {
+    const underTest = {
+      ...tigerBeetle,
+      TEST_LEDGER_STORE: 'tigerbeetle',
+      TIGERBEETLE_ADDRESSES: '127.0.0.1:3001',
+      TIGERBEETLE_CLUSTER_ID: '0',
+      // An end-to-end test runs a production build
+      NODE_ENV: 'production',
+    }
+    expect(validateEnv(underTest).LEDGER_STORE).toBe('tigerbeetle')
+    for (const change of [
+      { TEST_LEDGER_STORE: undefined },
+      { TEST_LEDGER_STORE: 'postgres' },
+      { TIGERBEETLE_CLUSTER_ID: '7' },
+      { TIGERBEETLE_ADDRESSES: '127.0.0.1:3001,10.0.0.7:3001' },
+    ]) {
+      expect(() => validateEnv({ ...underTest, ...change })).toThrow(
+        'that store is not finished'
+      )
+    }
   })
 })
 

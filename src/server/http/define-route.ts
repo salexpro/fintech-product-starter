@@ -49,6 +49,11 @@ import {
   IdempotencyRecordLostError,
   runIdempotent,
 } from '~server/idempotency/store'
+import {
+  JournalNotNewError,
+  LedgerOutcomeUnknownError,
+  LedgerUnreachableError,
+} from '~server/ledger/errors'
 import { describeError, stackFrames } from '~server/outbox/drain'
 
 import { ContractError, isOpsPath, type RouteContract } from './contract'
@@ -393,8 +398,12 @@ function errorResponse(
       detail: 'This deployment has no database yet.',
     })
   }
+  // After a write with no answer the client sends it again with the same
+  // key, and the ledger finds what is there
   if (
     error instanceof IdempotencyRecordLostError ||
+    error instanceof LedgerUnreachableError ||
+    error instanceof LedgerOutcomeUnknownError ||
     isDatabaseUnavailable(error)
   ) {
     return respond({
@@ -408,8 +417,12 @@ function errorResponse(
   // The record this request creates holds its key under a unique index,
   // and the key is already there: the same request came before, and its
   // idempotency record has since been purged. The work rolled back.
-  // The key is spent, as for any other reuse (ADR 0005, layer 3).
-  if (contract.idempotent && isIdempotencyKeyViolation(error)) {
+  // The key is spent, as for any other reuse (ADR 0005, layer 3). So it is
+  // when the ledger holds the lock of that request and no record does.
+  if (
+    contract.idempotent &&
+    (isIdempotencyKeyViolation(error) || error instanceof JournalNotNewError)
+  ) {
     return respond({
       status: 409,
       code: IDEMPOTENCY_ERROR_CODES.conflict,

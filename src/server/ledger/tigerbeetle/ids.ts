@@ -15,8 +15,9 @@ import { isUuid } from '~domain/shared/uuid'
  * can edit: a change to anything here would make a retry post twice.
  *
  * The namespace is a random UUID each app database has for itself. It
- * keeps two databases apart on one cluster, a copy of one included, since
- * a copy has the same account ids.
+ * keeps two databases apart on one cluster, since both can have the same
+ * account ids. A copy of a database has its namespace too, and is refused
+ * (../choice.ts).
  */
 
 const MAX_ID = 2n ** 128n - 1n

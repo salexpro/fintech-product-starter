@@ -9,6 +9,7 @@ import {
   primaryKey,
   text,
   unique,
+  uniqueIndex,
   uuid,
   type AnyPgColumn,
 } from 'drizzle-orm/pg-core'
@@ -20,6 +21,12 @@ import {
   type Direction,
 } from '../../../domain/ledger/accounts'
 import { BUCKETS, type Bucket } from '../../../domain/ledger/buckets'
+import {
+  LEDGER_DIFFERENCES,
+  LEDGER_STORES,
+  type LedgerDifference,
+  type LedgerStore,
+} from '../../../domain/ledger/stores'
 import { assets } from './assets'
 import { minorUnits, oneOf, timestamptz } from './columns'
 
@@ -183,5 +190,76 @@ export const ledgerBalances = pgTable(
       'ledger_balances_platform_floor_check',
       sql`${table.accountKind} <> 'platform' or ${table.allowNegative} or ${table.amount} >= 0`
     ),
+  ]
+)
+
+/**
+ * Which database this ledger is in: one row, written the first time the
+ * app starts (src/server/ledger/choice.ts). A trigger keeps the store and
+ * the namespace as they are, and while the store is `tigerbeetle` another
+ * one refuses every balance in ledger_balances.
+ */
+export const ledgerStore = pgTable(
+  'ledger_store',
+  {
+    /** Always true, so that there is one row. */
+    singleton: boolean('singleton').primaryKey().default(true),
+    store: text('store').$type<LedgerStore>().notNull(),
+    /**
+     * Part of every id in TigerBeetle. It keeps the databases that share
+     * a cluster apart.
+     */
+    namespace: uuid('namespace').notNull().defaultRandom(),
+    /**
+     * With TigerBeetle, the database this row was written in. In a copy it
+     * is another one.
+     */
+    database: text('database'),
+    chosenAt: timestamptz('chosen_at').notNull().defaultNow(),
+  },
+  (table) => [
+    check('ledger_store_singleton_check', sql`${table.singleton}`),
+    check('ledger_store_store_check', oneOf(table.store, LEDGER_STORES)),
+  ]
+)
+
+/**
+ * How far TigerBeetle and the register were compared: one row. A run holds
+ * its lock, so there is one at a time.
+ */
+export const ledgerSweep = pgTable(
+  'ledger_sweep',
+  {
+    singleton: boolean('singleton').primaryKey().default(true),
+    /** Timestamp of the last transfer looked at, on TigerBeetle's clock. */
+    transfersTo: bigint('transfers_to', { mode: 'bigint' })
+      .notNull()
+      .default(sql`0`),
+    /** `posted_at` of the last journal of the register looked for there. */
+    journalsTo: timestamptz('journals_to'),
+  },
+  (table) => [check('ledger_sweep_singleton_check', sql`${table.singleton}`)]
+)
+
+/** A journal the two do not agree on. Open until `ended_at`. */
+export const ledgerDifferences = pgTable(
+  'ledger_differences',
+  {
+    id: uuid('id').primaryKey().defaultRandom(),
+    type: text('type').$type<LedgerDifference>().notNull(),
+    kind: text('kind').notNull(),
+    reference: text('reference').notNull(),
+    foundAt: timestamptz('found_at').notNull().defaultNow(),
+    endedAt: timestamptz('ended_at'),
+  },
+  (table) => [
+    check(
+      'ledger_differences_type_check',
+      oneOf(table.type, LEDGER_DIFFERENCES)
+    ),
+    // A run that finds it again adds nothing
+    uniqueIndex('ledger_differences_open_key')
+      .on(table.kind, table.reference, table.type)
+      .where(sql`${table.endedAt} is null`),
   ]
 )

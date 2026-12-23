@@ -428,6 +428,13 @@
       "when": 1797897199465,
       "tag": "0060_second_approval",
       "breakpoints": true
+    },
+    {
+      "idx": 61,
+      "version": "7",
+      "when": 1797989886445,
+      "tag": "0061_ledger_store",
+      "breakpoints": true
     }
   ]
 }

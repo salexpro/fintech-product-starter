@@ -1,3 +1,4 @@
+import { ASSET_CODES, type AssetKind } from '../money/assets'
 import type { Bucket } from './buckets'
 
 /**
@@ -39,4 +40,40 @@ export function customerFigures(
     if (figure) figures[figure] += amount
   }
   return figures
+}
+
+/** What a customer holds of one asset, in minor units. */
+export interface CustomerBalance extends CustomerFigures {
+  asset: {
+    code: string
+    name: string
+    kind: AssetKind
+    /** Decimal places of the minor unit the amounts are counted in. */
+    scale: number
+  }
+}
+
+// The order of the asset list: dollars, the stablecoin, then shares
+const position = (code: string) => {
+  const index = (ASSET_CODES as string[]).indexOf(code)
+  return index === -1 ? ASSET_CODES.length : index
+}
+
+/** The bucket rows of one customer as one entry for each asset. */
+export function customerBalancesOf(
+  rows: readonly (CustomerBalance['asset'] & {
+    bucket: Bucket
+    amount: bigint
+  })[]
+): CustomerBalance[] {
+  return [...Map.groupBy(rows, (row) => row.code).values()]
+    .map((buckets) => {
+      const [{ code, name, kind, scale }] = buckets
+      return { asset: { code, name, kind, scale }, ...customerFigures(buckets) }
+    })
+    .sort(
+      (a, b) =>
+        position(a.asset.code) - position(b.asset.code) ||
+        a.asset.code.localeCompare(b.asset.code)
+    )
 }

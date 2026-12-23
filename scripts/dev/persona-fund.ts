@@ -24,6 +24,7 @@ import {
   demoPeoplePlace,
 } from '~server/demo/where-people-go'
 import { customerBalances } from '~server/ledger/balances'
+import { closeLedger } from '~server/ledger/tigerbeetle/client'
 
 async function main() {
   // The refusal comes first, whatever was typed, and before the
@@ -70,6 +71,8 @@ async function main() {
       'These are ledger entries with no transfer behind them. For local use only.'
     )
   } finally {
+    // An open client would keep the script from ending
+    closeLedger()
     await closeDb()
   }
 }

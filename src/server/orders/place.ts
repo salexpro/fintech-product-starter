@@ -21,7 +21,7 @@ import type { Tx } from '~server/db/client'
 import { requestRecordId } from '~server/db/record-id'
 import { orders } from '~server/db/schema'
 import { InsufficientFundsError } from '~server/ledger/errors'
-import { post } from '~server/ledger/post'
+import { postNew } from '~server/ledger/post'
 import { append } from '~server/outbox/append'
 import { marketDataProvider } from '~server/providers/marketData'
 import { recordTransition } from '~server/transitions/record'
@@ -175,7 +175,7 @@ export async function placeOrder(
     })
 
     try {
-      await post(
+      await postNew(
         savepoint,
         side === 'buy'
           ? buyLocked({ orderId, customerId, amount: lockedAmount })

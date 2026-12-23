@@ -1,6 +1,6 @@
 import 'server-only'
 
-import { and, eq, inArray } from 'drizzle-orm'
+import { eq } from 'drizzle-orm'
 
 import type { ParkReason } from '~domain/approvals/policy'
 import type { ApprovedRequest } from '~domain/approvals/request'
@@ -36,10 +36,10 @@ import {
 import { TRANSFER_AGGREGATE } from '~domain/transfers/transfer'
 import { writeAudit } from '~server/audit/write'
 import type { Tx } from '~server/db/client'
-import { ledgerJournals, transfers } from '~server/db/schema'
+import { transfers } from '~server/db/schema'
 import { getRouteRuntime } from '~server/http/runtime'
 import { InsufficientFundsError } from '~server/ledger/errors'
-import { post } from '~server/ledger/post'
+import { post, posted } from '~server/ledger/post'
 import { append } from '~server/outbox/append'
 import { recordTransition } from '~server/transitions/record'
 import { endRecord } from '~server/travel-rule/store'
@@ -234,14 +234,14 @@ export type PersonMove = Pick<
 
 /** One journal a transfer posts on its way, and the one that undoes it. */
 interface Step {
-  kind: string
+  journal: Journal
   revert: () => Journal
 }
 
 /** The journals of a transfer, in the order it posts them. */
 function stepsOf(transfer: Transfer): Step[] {
   const step = <Input>(template: Template<Input>, input: Input): Step => ({
-    kind: template.kind,
+    journal: template(input),
     revert: () => template.revert(input),
   })
   if (transfer.kind === 'deposit') {
@@ -266,21 +266,10 @@ function stepsOf(transfer: Transfer): Step[] {
  */
 async function revertJournals(tx: Tx, transfer: Transfer): Promise<Journal[]> {
   const steps = stepsOf(transfer)
-  const posted = await tx
-    .select({ kind: ledgerJournals.kind })
-    .from(ledgerJournals)
-    .where(
-      and(
-        eq(ledgerJournals.reference, transfer.id),
-        inArray(
-          ledgerJournals.kind,
-          steps.map((step) => step.kind)
-        )
-      )
-    )
-  const kinds = new Set(posted.map((row) => row.kind))
+  const found = await posted(tx, ...steps.map((step) => step.journal))
+  const kinds = new Set(found.map((journal) => journal.kind))
   return steps
-    .filter((step) => kinds.has(step.kind))
+    .filter((step) => kinds.has(step.journal.kind))
     .reverse()
     .map((step) => step.revert())
 }

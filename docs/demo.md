@@ -564,8 +564,9 @@ that makes two resets run one after the other:
    `AUTH_SECRET` than the one it runs with. The route is the exception:
    it runs with the deployment's own secret, the one sign-in reads, so
    it writes them again and repairs what such a script broke.
-4. It empties every table of the schema but three, which it keeps:
-   `demo_meta`, and the counters of what callers may still do,
+4. It empties every table of the schema but four, which it keeps:
+   `demo_meta`, `ledger_store`, which says that the ledger is in
+   Postgres, and the counters of what callers may still do,
    `rate_limit_buckets` and `auth_rate_limit`, so a reset hands nobody
    a fresh allowance. A table added later is emptied unless it is named
    in `KEPT_TABLES`, and a test fails for one that is in the database

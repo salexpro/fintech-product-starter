@@ -2,6 +2,7 @@ import 'server-only'
 
 import type { AssetCode } from '~domain/money/assets'
 import type { Bucket } from '~domain/ledger/buckets'
+import type { Journal } from '~domain/ledger/journal'
 
 /** A journal names an account code that has no row in ledger_accounts. */
 export class UnknownAccountError extends Error {
@@ -43,6 +44,45 @@ export class JournalConflictError extends Error {
     message: string
   ) {
     super(message)
+  }
+}
+
+/**
+ * The lock of a new record is in the ledger already, or one under the same
+ * reference with another amount is. The request came before, so its key is
+ * spent (postNew).
+ */
+export class JournalNotNewError extends Error {
+  override name = 'JournalNotNewError'
+
+  constructor({ kind, reference }: Journal, options?: ErrorOptions) {
+    super(`A ${kind} journal for ${reference} was posted before`, options)
+  }
+}
+
+/**
+ * TigerBeetle holds a journal for this reference that has no record in
+ * Postgres, and the call does not name it. A transaction was lost after it
+ * had posted, and this one decided something else. Nothing was posted: the
+ * two must not mix. It passes once the first is asked for again.
+ */
+export class LedgerAheadError extends Error {
+  override name = 'LedgerAheadError'
+
+  constructor(readonly reference: string) {
+    super(`TigerBeetle holds a journal for ${reference} that has no record`)
+  }
+}
+
+/**
+ * The journals of one post are more than TigerBeetle takes in one request,
+ * so they cannot land together. None of them did.
+ */
+export class PostTooLargeError extends Error {
+  override name = 'PostTooLargeError'
+
+  constructor(options?: ErrorOptions) {
+    super('Too many journals to post at once', options)
   }
 }
 
