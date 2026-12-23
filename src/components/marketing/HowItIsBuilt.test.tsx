@@ -124,14 +124,11 @@ describe('what it handles and the part for engineers, on the landing page', () =
     }
   })
 
-  it('puts the choice of the ledger first, and says TigerBeetle is still to come', () => {
+  it('puts the choice of the ledger first, between two stores that are both there', () => {
     render(<ForEngineers />)
     for (const paragraph of LEDGER_DECISION.why) {
       expect(screen.getByText(paragraph)).toBeVisible()
     }
-    expect(LEDGER_DECISION.why.join(' ')).toMatch(
-      /TigerBeetle comes next and is not built yet\./
-    )
     for (const [name, path] of [
       ['How to choose', LEDGER_DECISION.choose],
       ['The TigerBeetle guide', LEDGER_DECISION.guide],
@@ -142,10 +139,15 @@ describe('what it handles and the part for engineers, on the landing page', () =
         inRepo(path)
       )
     }
-    // Once the store can be chosen in the settings, the page has to say so
-    expect(readFileSync(inRoot(LEDGER_DECISION.choose), 'utf8')).toMatch(
-      /starter ships the Postgres ledger only/
-    )
+    // What the page says of the tests
+    for (const path of [
+      'src/server/ledger/postgres/index.ts',
+      'src/server/ledger/tigerbeetle/index.ts',
+      'test/contracts/ledger-store.ts',
+      'src/server/ledger/tigerbeetle/killed-worker.integration.test.ts',
+    ]) {
+      expect(existsSync(inRoot(path)), path).toBe(true)
+    }
   })
 
   it('gives each decision a card: the easy way, what happens here, and its record', () => {

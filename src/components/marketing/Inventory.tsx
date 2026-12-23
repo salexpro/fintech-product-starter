@@ -26,8 +26,7 @@ export interface GapGroup {
 /**
  * Every gap to close before a launch with real money, by the part of
  * the product it is in. The README lists the same ones under "Not built
- * yet", and a test keeps the two alike. TigerBeetle is not here: the
- * ledger's card above says that it comes next.
+ * yet", and a test keeps the two alike.
  */
 export const NOT_BUILT: readonly GapGroup[] = [
   {

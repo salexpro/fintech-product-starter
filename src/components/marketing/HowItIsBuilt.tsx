@@ -74,8 +74,8 @@ export interface Decision {
 export const LEDGER_DECISION = {
   title: 'Postgres or TigerBeetle for the ledger',
   why: [
-    'The ledger runs on Postgres, so a money move commits together with its record, its state change and any next step.',
-    'TigerBeetle comes next and is not built yet. It is for volumes where row locks on a few busy accounts become the limit in Postgres. The guide covers what changes in the code and which new failures to handle.',
+    'Postgres is the default: a money move commits together with its record, its state change and any next step.',
+    'TigerBeetle is for volumes where row locks on a few busy accounts become the limit. You choose once, before you go live. The same tests run on both, and some of them kill the app between its two databases.',
   ],
   choose: 'docs/adr/0013-ledger-store.md',
   guide: 'docs/ledger-tigerbeetle.md',
@@ -254,7 +254,7 @@ function LedgerCard() {
       </div>
       <div className="flex flex-col gap-3">
         <p className="text-body-sm font-semibold text-fg">
-          Today, Postgres itself refuses{' '}
+          Postgres itself refuses{' '}
           <a
             href={inRepo(shown.file)}
             target="_blank"

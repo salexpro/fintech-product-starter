@@ -38,9 +38,8 @@ describe('what is not built, on the landing page', () => {
     const missing = gaps.filter(
       (gap) => !shown.some(({ readme: opening }) => gap.startsWith(opening))
     )
-    // The ledger's card says that this one comes next
-    expect(missing).toEqual(['A TigerBeetle ledger store.'])
-    expect(shown).toHaveLength(gaps.length - 1)
+    expect(missing).toEqual([])
+    expect(shown).toHaveLength(gaps.length)
   })
 
   it('shows each one with why it matters, and leads to the README for the details', () => {
