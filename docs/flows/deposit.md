@@ -114,10 +114,10 @@ The route is idempotent and names the transfer as its resource. A
 replay under the same key answers the stored 201 while the transfer is
 under way, and 409 `IDEMPOTENCY_RESOURCE_CLOSED` once it failed or was
 returned, so an old success is never sent for money that did not come.
-The transfer keeps the key under the unique index
-`transfers_idempotency_key`, so the same key after its idempotency
-record was purged fails there, and the route answers 409
-`IDEMPOTENCY_CONFLICT`: the key is spent.
+The transfer's id is made from the customer and the key, and the row
+keeps the key under the unique index `transfers_idempotency_key`. So the
+same key after its idempotency record was purged fails there, and the
+route answers 409 `IDEMPOTENCY_CONFLICT`: the key is spent.
 
 ## Background work
 
@@ -148,7 +148,7 @@ watching, then the wait doubles up to a minute (`statusCheckDelaySeconds`).
 ### When the bank sends it back
 
 A return reverts what the ledger holds for the transfer, last journal
-first, in one savepoint. What was posted is read from the ledger, not
+first, in one post. What was posted is read from the ledger, not
 guessed from the state.
 
 The bank's reason is mapped to a code the app knows before it is

@@ -66,7 +66,7 @@ const inputOf = (conversion: Conversion): ConversionInput => ({
 
 /**
  * The journals of reserve and submit, in the order they are posted.
- * Always posted together, in one transaction. A mint takes them from
+ * Always posted together, in one call. A mint takes them from
  * mintAccepted, the one way the ledger posts them, so its reserve is
  * never posted without its submit.
  */
@@ -81,7 +81,7 @@ export function reservedAndSubmitted(
 
 /**
  * The journals that undo reservedAndSubmitted, the submit first. Posted
- * together, in one transaction, as the two they undo were.
+ * together, in one call, as the two they undo were.
  */
 function reservedAndSubmittedReverted(
   conversion: Conversion
@@ -108,7 +108,7 @@ async function fail(
     conversion.state === 'submitted'
       ? [...reservedAndSubmittedReverted(conversion), unlock]
       : [unlock]
-  for (const journal of undo) await post(tx, journal)
+  await post(tx, ...undo)
 
   await tx
     .update(conversions)
@@ -180,9 +180,7 @@ export async function submitConversion(
     })
   }
 
-  for (const journal of reservedAndSubmitted(conversion)) {
-    await post(tx, journal)
-  }
+  await post(tx, ...reservedAndSubmitted(conversion))
   await tx
     .update(conversions)
     .set({

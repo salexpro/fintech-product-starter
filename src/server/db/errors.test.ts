@@ -76,8 +76,17 @@ describe('isIdempotencyKeyViolation', () => {
     ).toBe(true)
   })
 
+  it.each(['transfers_pkey', 'orders_pkey', 'conversions_pkey'])(
+    'finds one of %s, an id made from the key',
+    (constraint) => {
+      expect(isIdempotencyKeyViolation(violation(constraint))).toBe(true)
+    }
+  )
+
   it.each([
     ['another unique index', violation('transfers_reference_key')],
+    ['the primary key of any other table', violation('customers_pkey')],
+    ['a fill reported twice', violation('order_fills_pkey')],
     [
       'another error on that index',
       violation('transfers_idempotency_key', '23503'),

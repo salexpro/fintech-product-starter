@@ -132,6 +132,9 @@ each one:
   When the same key reaches that index after its idempotency record
   was purged, `defineRoute` answers 409 `IDEMPOTENCY_CONFLICT`, which
   tells the client the key is spent. Under another name it would be a 500. A test checks the names of every such index.
+  A table in `REQUEST_TABLES` (`src/server/db/record-id.ts`) also makes
+  its ids from the customer and the key, and its primary key is answered
+  the same.
 - `resource`: the kind of record the route creates, such as
   `'transfer'`, when that record can fail or be cancelled later.
   Otherwise `null`. A route that names one passes a check to

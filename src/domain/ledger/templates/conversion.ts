@@ -95,9 +95,9 @@ export const mintSubmitted = defineTemplate(
  * The issuer accepted the mint: the customer's locked dollars go into
  * the reserve, and the ACUSD becomes due to them. Two journals,
  * mintReserved then mintSubmitted, that are one step and are posted in
- * one transaction:
+ * one call:
  *
- *   for (const journal of mintAccepted(input)) await post(tx, journal)
+ *   await post(tx, ...mintAccepted(input))
  *
  * Together they keep both sides whole. The dollars stay locked until
  * the ACUSD is due, so the customer never sees the money disappear,

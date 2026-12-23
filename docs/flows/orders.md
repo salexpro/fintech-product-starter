@@ -145,10 +145,10 @@ moves the shares and leaves out the dollar legs, and its row in
 POST /api/v1/orders
   requireCapability(trade)
   quote from market data, worst price, amount to lock
-  post the lock                      trade.buy.locked or trade.sell.locked
   insert the order                   created
   transition, audit row
   outbox: order.created
+  post the lock                      trade.buy.locked or trade.sell.locked
   kickBackgroundWork()
   201 with the order, created
 
@@ -167,8 +167,9 @@ orders.poll sweeper                  (each run of background work)
 
 order.poll handler                   (outbox, under the order's lock)
   broker.getOrder
-  each new fill: order_fills row and its journal
-  partially_filled, or the final state and the release
+  each new fill: order_fills row
+  post the journals of the new fills, and the release at the end, at once
+  partially_filled, or the final state
 
 POST /api/v1/orders/{orderId}/cancel
   cancel_requested_at set, audit row
@@ -249,9 +250,11 @@ The four layers of [ADR 0005](../adr/0005-four-layer-idempotency.md):
    order that filled in part before it ended replays its 201: "start
    again with a new key" would invite a second buy of the part that
    went through, so the answer names the order instead.
-3. `orders` keeps the key, unique per customer.
+3. `orders` keeps the key, unique per customer, and the order's id is
+   made from the two.
 4. Every journal is posted once by its kind and reference. A fill is
-   kept once per order and broker fill id.
+   kept once per order and broker fill id, and its id is made from the
+   two.
 
 ## API
 

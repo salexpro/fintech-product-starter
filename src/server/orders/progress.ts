@@ -3,6 +3,7 @@ import 'server-only'
 import { eq } from 'drizzle-orm'
 
 import type { AuditAction } from '~domain/audit/types'
+import type { Journal } from '~domain/ledger/journal'
 import {
   buyFilled,
   buyReleased,
@@ -23,6 +24,7 @@ import {
 import { orderPollDelayMs } from '~domain/orders/polling'
 import { writeAudit } from '~server/audit/write'
 import type { Tx } from '~server/db/client'
+import { fillRecordId } from '~server/db/record-id'
 import { orderFills, orders } from '~server/db/schema'
 import { getRouteRuntime } from '~server/http/runtime'
 import { post } from '~server/ledger/post'
@@ -71,6 +73,11 @@ async function finish(
     filledQuantity: bigint
     filledAmount: bigint
     detail?: Record<string, unknown>
+    /**
+     * The journals of the fills that came with the end. They are posted
+     * in one call with the release, before it.
+     */
+    fills?: readonly Journal[]
   }
 ) {
   orderMachine.assertTransition(order.state, end.state)
@@ -78,20 +85,21 @@ async function finish(
 
   // What the fills did not use comes back
   let released: bigint
+  const journals = [...(end.fills ?? [])]
   if (order.side === 'buy') {
     released = order.lockedAmount - end.filledAmount
     if (released > 0n) {
-      await post(tx, buyReleased({ orderId, customerId, amount: released }))
+      journals.push(buyReleased({ orderId, customerId, amount: released }))
     }
   } else {
     released = order.quantity - end.filledQuantity
     if (released > 0n) {
-      await post(
-        tx,
+      journals.push(
         sellReleased({ orderId, customerId, symbol, quantity: released })
       )
     }
   }
+  await post(tx, ...journals)
   if (released < 0n) {
     // The checks on the row make this impossible. Stop before it lands.
     throw new Error(`Order ${orderId} spent more than it set aside`)
@@ -139,7 +147,10 @@ async function finish(
  * - A fill is a row in order_fills and a journal of its own, with the
  *   row's id as the reference. A fill the broker reports again, in a
  *   later answer or twice in the same one, is recognised by its id and
- *   skipped.
+ *   skipped. The row's id is made from the broker's (fillRecordId), so
+ *   a run that starts over gives the fill the same one.
+ * - The journals of the new fills, and the release when the order ends,
+ *   are posted in one call.
  * - A fill's cents are what the order's fills so far come to, rounded
  *   once, less what the earlier fills moved (fillAmountFor). So a buy
  *   filled in many parts never costs more than its lock, and a fill
@@ -179,6 +190,7 @@ export async function applyBrokerOrder(
   }))
   let { filledQuantity, filledAmount } = order
   let newFills = 0
+  const journals: Journal[] = []
   for (const fill of report.fills) {
     if (known.has(fill.fillId)) continue
     if (fill.quantity <= 0n || fill.price <= 0n) {
@@ -194,19 +206,18 @@ export async function applyBrokerOrder(
       fills: priced,
       recorded: filledAmount,
     })
-    const [row] = await tx
-      .insert(orderFills)
-      .values({
-        orderId,
-        quantity: fill.quantity,
-        price: fill.price,
-        amount,
-        executedAt: fill.executedAt,
-        providerFillId: fill.fillId,
-      })
-      .returning()
+    const fillId = fillRecordId(orderId, fill.fillId)
+    await tx.insert(orderFills).values({
+      id: fillId,
+      orderId,
+      quantity: fill.quantity,
+      price: fill.price,
+      amount,
+      executedAt: fill.executedAt,
+      providerFillId: fill.fillId,
+    })
     const input = {
-      fillId: row.id,
+      fillId,
       customerId,
       symbol,
       quantity: fill.quantity,
@@ -214,11 +225,11 @@ export async function applyBrokerOrder(
     }
     // A buy fill takes its dollars from the lock, and the database
     // refuses one that would take more than is there
-    await post(tx, side === 'buy' ? buyFilled(input) : sellFilled(input))
+    journals.push(side === 'buy' ? buyFilled(input) : sellFilled(input))
     // The mock broker settles each fill at once. A real one settles in a
     // batch later, and its adapter posts this when the report arrives.
     if (amount > 0n) {
-      await post(tx, tradeSettled({ fillId: row.id, side, amount }))
+      journals.push(tradeSettled({ fillId, side, amount }))
     }
     filledQuantity += fill.quantity
     filledAmount += amount
@@ -253,6 +264,7 @@ export async function applyBrokerOrder(
         reason: null,
         filledQuantity,
         filledAmount,
+        fills: journals,
       })
     case 'cancelled':
       return finish(tx, order, {
@@ -264,6 +276,7 @@ export async function applyBrokerOrder(
         ),
         filledQuantity,
         filledAmount,
+        fills: journals,
       })
     case 'expired':
       return finish(tx, order, {
@@ -271,6 +284,7 @@ export async function applyBrokerOrder(
         reason: ORDER_REASONS.time_expired,
         filledQuantity,
         filledAmount,
+        fills: journals,
       })
     case 'rejected':
       // A broker refuses an order whole, before any of it fills. A
@@ -291,6 +305,7 @@ export async function applyBrokerOrder(
     case 'partially_filled': {
       if (newFills === 0) return
       orderMachine.assertTransition(order.state, 'partially_filled')
+      await post(tx, ...journals)
       await tx
         .update(orders)
         .set({ state: 'partially_filled', filledQuantity, filledAmount })

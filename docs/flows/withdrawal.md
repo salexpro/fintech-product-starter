@@ -74,9 +74,10 @@ In one transaction the route:
 1. asks `requireCapability(db, session, 'withdraw')`. Withdrawing also
    needs a second factor set up,
 2. checks the amount, 1.00 to 10,000.00 dollars, and the account,
-3. writes the row as `created` and posts `withdrawal.locked`,
+3. writes the row as `created`,
 4. records the first transition, an audit row and `transfer.created`,
-5. answers 201 with the transfer, which is `processing`.
+5. posts `withdrawal.locked`, as the last write of the withdrawal,
+6. answers 201 with the transfer, which is `processing`.
 
 When the customer does not have the amount available, the ledger
 refuses the lock and the route answers 409 `INSUFFICIENT_FUNDS`, with

@@ -80,10 +80,10 @@ the dollars in `plat:reserve` equal the ACUSD in `plat:circulation`.
 ```
 POST /api/v1/conversions
   requireCapability(convert)
-  post the lock                      conversion.<direction>.locked
   insert the conversion              locked
   transition, audit row
   outbox: conversion.created
+  post the lock                      conversion.<direction>.locked
   kickBackgroundWork()
   201 with the conversion, locked
 

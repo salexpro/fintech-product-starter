@@ -32,7 +32,7 @@ sequenceDiagram
     actor Ops as Person in ops
 
     Customer->>T: Asks for a withdrawal
-    T->>DB: Saves it, locks the money, appends its event
+    T->>DB: Saves it, appends its event, locks the money
     Note over T,DB: The outbox runs the event's handler
     T->>S: screen(tx, request) in the handler's transaction
     S->>DB: Lock this subject, look for an earlier hold

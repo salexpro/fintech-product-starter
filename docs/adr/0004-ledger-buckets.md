@@ -82,5 +82,5 @@ event and posts the result.
   its balance rows, so the throughput of one account is bounded by how
   fast those transactions commit. The fix when that matters is to shard
   the platform account or batch its postings, not to drop the lock.
-- Balance rows are locked in a fixed order, so concurrent journals wait
-  for each other and do not deadlock.
+- Balance rows are locked in a fixed order, all those of a commit point
+  at once, so concurrent posts wait for each other and do not deadlock.

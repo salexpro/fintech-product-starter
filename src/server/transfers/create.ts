@@ -19,6 +19,7 @@ import {
 import { API_ERROR_CODES } from '~lib/api/problem'
 import { writeAudit } from '~server/audit/write'
 import type { Tx } from '~server/db/client'
+import { requestRecordId } from '~server/db/record-id'
 import { transfers } from '~server/db/schema'
 import { ApiProblem } from '~server/http/problem'
 import { InsufficientFundsError } from '~server/ledger/errors'
@@ -57,10 +58,11 @@ export interface CreateTransferContext {
   now: Date
   /**
    * The key of the request, kept on the transfer under the unique
-   * index `transfers_idempotency_key`. A second call with the same
-   * customer and key fails on that index and writes nothing; a route
-   * answers it 409 IDEMPOTENCY_CONFLICT (ADR 0005, layer 3). Leave it
-   * out for a call that is made once.
+   * index `transfers_idempotency_key`. The transfer's id is made from
+   * it (requestRecordId). A second call with the same customer and key
+   * fails on that id and writes nothing; a route answers it 409
+   * IDEMPOTENCY_CONFLICT (ADR 0005, layer 3). Leave it out for a call
+   * that is made once.
    */
   idempotencyKey?: string | null
 }
@@ -108,10 +110,10 @@ interface NewTransfer extends CreateTransferContext {
 }
 
 /**
- * The row. A second row under the same customer and key fails on
- * `transfers_idempotency_key`: the request came before and its
- * idempotency record has gone, so the key is spent. defineRoute
- * answers that unique violation 409 IDEMPOTENCY_CONFLICT.
+ * The row. A second row under the same customer and key has the same id
+ * and fails on it: the request came before and its idempotency record
+ * has gone, so the key is spent. defineRoute answers that unique
+ * violation 409 IDEMPOTENCY_CONFLICT.
  */
 async function insertTransfer(
   tx: Tx,
@@ -121,6 +123,7 @@ async function insertTransfer(
   const [inserted] = await tx
     .insert(transfers)
     .values({
+      id: requestRecordId('transfers', input.customerId, input.idempotencyKey),
       customerId: input.customerId,
       kind: input.kind,
       rail: input.rail,
@@ -166,22 +169,6 @@ async function createTransfer(
   return tx.transaction(async (savepoint) => {
     const transfer = await insertTransfer(savepoint, input, asset)
 
-    if (transfer.kind === 'withdrawal') {
-      // The amount is set aside now, in the transaction of the
-      // request, so it cannot be spent twice while the checks and the
-      // payout run
-      try {
-        await post(savepoint, lockJournal(transfer))
-      } catch (error) {
-        if (!(error instanceof InsufficientFundsError)) throw error
-        throw new ApiProblem({
-          status: 409,
-          code: TRANSFER_ERROR_CODES.insufficient_funds,
-          detail: `You do not have ${formatMoney(transfer.amount, asset)} available.`,
-        })
-      }
-    }
-
     // What the customer said about the address, copied to the send
     if (destination) await openRecord(savepoint, transfer, destination)
 
@@ -213,6 +200,23 @@ async function createTransfer(
       savepoint,
       transferCreatedEvent(transfer.id, { requestId: input.requestId })
     )
+
+    if (transfer.kind === 'withdrawal') {
+      // The amount is set aside now, in the transaction of the
+      // request, so it cannot be spent twice while the checks and the
+      // payout run. It is the last write here, so nothing can fail
+      // after it and leave money set aside for no transfer
+      try {
+        await post(savepoint, lockJournal(transfer))
+      } catch (error) {
+        if (!(error instanceof InsufficientFundsError)) throw error
+        throw new ApiProblem({
+          status: 409,
+          code: TRANSFER_ERROR_CODES.insufficient_funds,
+          detail: `You do not have ${formatMoney(transfer.amount, asset)} available.`,
+        })
+      }
+    }
     return { transfer }
   })
 }

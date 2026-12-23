@@ -89,9 +89,9 @@ export const orders = pgTable(
     cancelRequestedAt: timestamptz('cancel_requested_at'),
     /**
      * The Idempotency-Key of the request that placed it. The unique
-     * index below is the third of the four layers (ADR 0005): a second
-     * insert under the same key fails here even if the record of the
-     * request is gone.
+     * index below, and the id made from the key (requestRecordId), are
+     * the third of the four layers (ADR 0005): a second insert under the
+     * same key fails even if the record of the request is gone.
      */
     idempotencyKey: text('idempotency_key'),
     version: rowVersion(),
@@ -160,9 +160,10 @@ export const orders = pgTable(
 )
 
 /**
- * One row per execution the broker reports. Its id is the reference of
- * the ledger journal that moves the dollars and the shares, so a fill
- * is posted once.
+ * One row per execution the broker reports. Its id is made from the
+ * order and the broker's id for it (fillRecordId). It is the reference
+ * of the ledger journal that moves the dollars and the shares, so a
+ * fill is posted once.
  */
 export const orderFills = pgTable(
   'order_fills',

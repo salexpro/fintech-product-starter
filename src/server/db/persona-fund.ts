@@ -83,7 +83,7 @@ export interface FundPersonaResult {
   asset: FundableAsset
   /** What was added, in minor units of the asset. */
   amount: bigint
-  /** The made-up reference the journals were posted under. New every run. */
+  /** The made-up id the journals were posted under. New every run. */
   reference: string
   /** The kinds of the journals that were posted, in order. */
   journals: string[]
@@ -183,7 +183,7 @@ export async function fundPersona(
     )
   }
 
-  const reference = `dev_fund_${crypto.randomUUID()}`
+  const reference = crypto.randomUUID()
   const deposit = {
     transferId: reference,
     customerId: customer.id,
@@ -203,9 +203,7 @@ export async function fundPersona(
   }
 
   // Together or not at all: half a conversion would leave dollars locked
-  await withTx(db, async (tx) => {
-    for (const journal of journals) await post(tx, journal)
-  })
+  await withTx(db, (tx) => post(tx, ...journals))
 
   return {
     persona,

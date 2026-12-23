@@ -15,6 +15,8 @@ import { z } from 'zod'
 import { isSpentIdempotencyKeyError } from '~lib/api/idempotency'
 import { PROBLEM_CONTENT_TYPE, type Problem } from '~lib/api/problem'
 import type { Tx } from '~server/db/client'
+import { isIdempotencyKeyViolation } from '~server/db/errors'
+import { REQUEST_TABLES } from '~server/db/record-id'
 import { idempotencyRecords } from '~server/db/schema'
 import { createTestDb, type TestDb } from '~test/setup/test-db'
 import { createMemoryAuth, type MemoryAuth } from '~test/support/memory-auth'
@@ -183,6 +185,24 @@ describe('a key whose idempotency record is gone', () => {
     expect(logged).toContain('api.error')
     expect(logged).toContain('test_payments_reference_key')
     expect(logged).not.toContain(reference)
+  })
+})
+
+describe('the primary keys made from an idempotency key', () => {
+  it('are the ones a repeated key is recognised by, under the names in the database', async () => {
+    const { rows } = await t.db.execute<{ name: string; table: string }>(sql`
+      SELECT conname AS name, conrelid::regclass::text AS table
+        FROM pg_constraint
+       WHERE contype = 'p' AND connamespace = current_schema()::regnamespace
+    `)
+    const recognised = rows
+      .filter(({ name }) =>
+        isIdempotencyKeyViolation(
+          Object.assign(new Error('x'), { code: '23505', constraint: name })
+        )
+      )
+      .map((row) => row.table)
+    expect(recognised.sort()).toEqual([...REQUEST_TABLES].sort())
   })
 })
 

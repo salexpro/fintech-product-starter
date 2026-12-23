@@ -1537,9 +1537,7 @@ describe('GET /api/v1/balances', () => {
   }
 
   const postAll = (...journals: Journal[]) =>
-    withTx(t.db, async (tx) => {
-      for (const journal of journals) await post(tx, journal)
-    })
+    withTx(t.db, (tx) => post(tx, ...journals))
 
   const usd = { code: 'USD', name: 'US dollar', kind: 'fiat', scale: 2 }
   const acusd = {
@@ -1557,7 +1555,7 @@ describe('GET /api/v1/balances', () => {
   it('shows a deposit as pending, and as available once it settles', async () => {
     const jordan = await customerPerson()
     const deposit = {
-      transferId: `dep_${jordan.customerId}`,
+      transferId: crypto.randomUUID(),
       customerId: jordan.customerId,
       amount: 125_00n,
     }
@@ -1585,7 +1583,7 @@ describe('GET /api/v1/balances', () => {
     expect(await kicked()).toBe(0)
 
     const deposit = {
-      transferId: `dep_${jordan.customerId}`,
+      transferId: crypto.randomUUID(),
       customerId: jordan.customerId,
       amount: 125_00n,
     }
@@ -1595,7 +1593,7 @@ describe('GET /api/v1/balances', () => {
     expect(await kicked()).toBe(0)
 
     const withdrawal = {
-      transferId: `wd_${jordan.customerId}`,
+      transferId: crypto.randomUUID(),
       customerId: jordan.customerId,
       asset: 'USD',
       amount: 20_00n,
@@ -1609,7 +1607,7 @@ describe('GET /api/v1/balances', () => {
   it('shows what a withdrawal has locked, and takes it away once it is sent', async () => {
     const jordan = await customerPerson()
     const withdrawal = {
-      transferId: `wd_${jordan.customerId}`,
+      transferId: crypto.randomUUID(),
       customerId: jordan.customerId,
       asset: 'USD',
       amount: 120_50n,
@@ -1630,7 +1628,7 @@ describe('GET /api/v1/balances', () => {
   it('shows stablecoin on its way as pending, with every decimal of the asset', async () => {
     const jordan = await customerPerson()
     const mint = {
-      conversionId: `mint_${jordan.customerId}`,
+      conversionId: crypto.randomUUID(),
       customerId: jordan.customerId,
       usdAmount: 50_00n,
     }
@@ -1660,20 +1658,20 @@ describe('GET /api/v1/balances', () => {
   it('lists dollars, then the stablecoin, then shares, and keeps an emptied asset at zero', async () => {
     const jordan = await customerPerson()
     const order = {
-      orderId: `ord_${jordan.customerId}`,
+      orderId: crypto.randomUUID(),
       customerId: jordan.customerId,
       amount: 300_00n,
     }
     // One and a half shares at 200 dollars each
     const fill = {
-      fillId: `fill_${jordan.customerId}`,
+      fillId: crypto.randomUUID(),
       customerId: jordan.customerId,
       symbol: 'NOVA',
       quantity: 1_500_000n,
       amount: 300_00n,
     } as const
     const mint = {
-      conversionId: `mint_${jordan.customerId}`,
+      conversionId: crypto.randomUUID(),
       customerId: jordan.customerId,
       usdAmount: 700_00n,
     }
@@ -1715,7 +1713,7 @@ describe('GET /api/v1/balances', () => {
   it('sends amounts as strings, exact far past what a float holds', async () => {
     const jordan = await customerPerson()
     const deposit = {
-      transferId: `dep_${jordan.customerId}`,
+      transferId: crypto.randomUUID(),
       customerId: jordan.customerId,
       // More cents than a double can count one by one
       amount: 90_071_992_547_409_930_01n,
@@ -1734,7 +1732,7 @@ describe('GET /api/v1/balances', () => {
     const jordan = await customerPerson()
     const sam = await customerPerson()
     const deposit = {
-      transferId: `dep_${jordan.customerId}`,
+      transferId: crypto.randomUUID(),
       customerId: jordan.customerId,
       amount: 42_00n,
     }
@@ -1757,7 +1755,7 @@ describe('GET /api/v1/balances', () => {
   it('still shows the balances of a closed account', async () => {
     const jordan = await customerPerson()
     const deposit = {
-      transferId: `dep_${jordan.customerId}`,
+      transferId: crypto.randomUUID(),
       customerId: jordan.customerId,
       amount: 10_00n,
     }

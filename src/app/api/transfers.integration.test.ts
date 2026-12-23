@@ -257,7 +257,7 @@ const checking = 'fs_demo_checking'
 
 /** ACUSD for a customer, minted from dollars as the product does. */
 async function fundAcusdFor(who: Person, cents: bigint) {
-  const reference = `test_mint_${crypto.randomUUID()}`
+  const reference = crypto.randomUUID()
   const customerId = who.customerId!
   const deposit = { transferId: reference, customerId, amount: cents }
   const mint = { conversionId: reference, customerId, usdAmount: cents }
@@ -403,13 +403,49 @@ describe('POST /api/v1/deposits', () => {
     expect(await transfersOf(jordan.customerId!)).toHaveLength(1)
   })
 
-  it('answers a key whose record was purged as spent, from the unique index on the transfer', async () => {
+  it('answers a key whose record was purged as spent, from the id of the transfer', async () => {
     const jordan = await person()
     const key = crypto.randomUUID()
     const body = { amount: '12.00', fundingSourceId: checking }
     expect((await deposit(jordan, body, key)).status).toBe(201)
     // As the daily job does after 24 hours
     await t.db.delete(idempotencyRecords).where(eq(idempotencyRecords.key, key))
+
+    const again = await deposit(jordan, body, key)
+
+    expect(again.status).toBe(409)
+    expect((await problemOf(again)).code).toBe('IDEMPOTENCY_CONFLICT')
+    expect(await transfersOf(jordan.customerId!)).toHaveLength(1)
+  })
+
+  it('takes a key in capital letters as the same key, also after its record was purged', async () => {
+    const jordan = await person()
+    const key = crypto.randomUUID()
+    const body = { amount: '12.00', fundingSourceId: checking }
+    expect((await deposit(jordan, body, key)).status).toBe(201)
+    const replay = await deposit(jordan, body, key.toUpperCase())
+    expect(replay.headers.get('idempotent-replayed')).toBe('true')
+    // As the daily job does after 24 hours
+    await t.db.delete(idempotencyRecords).where(eq(idempotencyRecords.key, key))
+
+    const again = await deposit(jordan, body, key.toUpperCase())
+
+    expect(again.status).toBe(409)
+    expect((await problemOf(again)).code).toBe('IDEMPOTENCY_CONFLICT')
+    expect(await transfersOf(jordan.customerId!)).toHaveLength(1)
+  })
+
+  it('answers a key that a record with another id holds as spent, from the index on the key', async () => {
+    const jordan = await person()
+    const body = { amount: '12.00', fundingSourceId: checking }
+    expect((await deposit(jordan, body)).status).toBe(201)
+    const [made] = await transfersOf(jordan.customerId!)
+    // A record from before ids were made from the key
+    const key = crypto.randomUUID()
+    await t.db
+      .update(transfers)
+      .set({ idempotencyKey: key })
+      .where(eq(transfers.id, made.id))
 
     const again = await deposit(jordan, body, key)
 

@@ -486,9 +486,14 @@ describe('a deposit', () => {
       // Buy one share at 100.00 and sell it at 150.00, each fill
       // settled at once, as the mock broker does
       const customerId = customer.id
-      const buy = { orderId: 'ord-late-buy', customerId, amount: 100_00n }
+      const [bought, sold] = [crypto.randomUUID(), crypto.randomUUID()]
+      const buy = {
+        orderId: crypto.randomUUID(),
+        customerId,
+        amount: 100_00n,
+      }
       const sell = {
-        orderId: 'ord-late-sell',
+        orderId: crypto.randomUUID(),
         customerId,
         symbol: 'ACME' as const,
         quantity: 1_000_000n,
@@ -502,17 +507,17 @@ describe('a deposit', () => {
       })
       await withTx(t.db, async (tx) => {
         await post(tx, buyLocked(buy))
-        await post(tx, buyFilled(fillOf('fil-late-buy', 100_00n)))
+        await post(tx, buyFilled(fillOf(bought, 100_00n)))
         await post(
           tx,
-          tradeSettled({ fillId: 'fil-late-buy', side: 'buy', amount: 100_00n })
+          tradeSettled({ fillId: bought, side: 'buy', amount: 100_00n })
         )
         await post(tx, sellLocked(sell))
-        await post(tx, sellFilled(fillOf('fil-late-sell', 150_00n)))
+        await post(tx, sellFilled(fillOf(sold, 150_00n)))
         await post(
           tx,
           tradeSettled({
-            fillId: 'fil-late-sell',
+            fillId: sold,
             side: 'sell',
             amount: 150_00n,
           })
@@ -1197,8 +1202,9 @@ describe('a withdrawal', () => {
         })
       )
 
-    // The second waits on the key's unique index, then fails on it:
-    // a route answers that 409 IDEMPOTENCY_CONFLICT (ADR 0005, layer 3)
+    // Both rows have the id the key gives. The second waits on it, then
+    // fails: a route answers that 409 IDEMPOTENCY_CONFLICT (ADR 0005,
+    // layer 3)
     const results = await Promise.allSettled([once(), once()])
     expect(results.map((result) => result.status).sort()).toEqual([
       'fulfilled',
@@ -1667,7 +1673,7 @@ describe('the ledger behind a customer', () => {
 
 /** Gives a customer ACUSD the way the product does: dollars in, then a mint. */
 async function fundAcusd(customerId: string, cents: bigint) {
-  const reference = `test_mint_${crypto.randomUUID()}`
+  const reference = crypto.randomUUID()
   const deposit = { transferId: reference, customerId, amount: cents }
   const mint = { conversionId: reference, customerId, usdAmount: cents }
   await withTx(t.db, async (tx) => {

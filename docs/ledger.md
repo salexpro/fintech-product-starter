@@ -271,20 +271,23 @@ A journal carries a `uniqHash`: the SHA-256 of its kind, its reference
 and its entries in a canonical order. The memo is not part of it, and
 the order the entries were listed in does not change it.
 
-`post(tx, journal)`:
+`post(tx, ...journals)` takes the journals of one commit point:
 
-1. Inserts the journal row with `ON CONFLICT DO NOTHING`.
-2. If a row with that hash already exists, returns it with
-   `replayed: true` and stops. No entry is written and no balance moves.
-3. Otherwise looks up the accounts, creates any missing balance rows at
-   zero and locks the rows with `SELECT ... FOR UPDATE`, ordered by
-   account, asset and bucket.
-4. Refuses the journal with `InsufficientFundsError` if a balance would
-   go below its floor.
-5. Updates the balances and inserts the entries.
+1. Inserts each journal row with `ON CONFLICT DO NOTHING`.
+2. A journal whose hash is stored already is answered with that row and
+   `replayed: true`. None of its entries is written and no balance moves
+   for it.
+3. For the new ones, looks up the accounts, creates any missing balance
+   rows at zero and locks every row they touch at once, with
+   `SELECT ... FOR UPDATE`, ordered by account, asset and bucket.
+4. Takes the journals in the order given, each against the balances the
+   ones before it left. It refuses with `InsufficientFundsError` if a
+   balance would go below its floor at any of them.
+5. Updates each balance once and inserts the entries.
 
-All of it runs inside the caller's transaction, in a savepoint, so a
-refused journal leaves nothing behind and the caller can carry on.
+All of it runs inside the caller's transaction, in a savepoint, so when
+one journal is refused the others of the call go back with it, nothing
+is left behind and the caller can carry on.
 
 Consequences:
 
@@ -297,11 +300,44 @@ Consequences:
   is unique too, so `deposit.settled` for one transfer cannot be posted
   with a different amount. `post` throws `JournalConflictError`, because
   that is a bug and not a retry.
-- **Journals on the same rows queue up.** They lock balance rows in one
-  fixed order, so they wait for each other instead of deadlocking.
+- **Posts on the same rows queue up.** Each locks its balance rows at
+  once and in one fixed order, so they wait for each other instead of
+  deadlocking. That holds for a transaction that posts once. One that
+  posts twice holds the rows of the first call while it waits for those
+  of the second.
 
 The ledger hash is the last of four idempotency layers. See
 [ADR 0005](adr/0005-four-layer-idempotency.md).
+
+## One post at each commit point
+
+A commit point is one transaction that takes a record from one state to
+the next. A flow collects the journals of the step and posts them with
+one call: a fill with its cash settlement and the release of what is
+left, or the reverts of everything a failed conversion posted.
+`src/server/ledger/commit-points.integration.test.ts` walks the flows
+and checks that none posts twice in one transaction. The build of the
+demo world is the exception: all its steps are one transaction.
+
+- **A lock is the last write.** A request that sets money aside, for a
+  withdrawal, an order or a conversion, writes the record, its first
+  transition, the audit row and the outbox event first, and posts the
+  lock last, all in one savepoint. Nothing in it can fail after the lock,
+  and a refused lock takes the rest back. The route then stores its answer
+  in the same transaction, so a failure there takes back all of it, the
+  lock too.
+- **A retry is about the same record.** A journal is a replay only under
+  the same reference. The id of a fill is made from its order and the
+  broker's id for it, and the id of a withdrawal, a deposit, an order or
+  a conversion from the customer and the idempotency key
+  (`src/server/db/record-id.ts`). So a run that was lost before its
+  commit and the run after it post under the same reference. The amount
+  can differ in one case: the lock of a market buy, which takes a fresh
+  price each time. In Postgres the lost run leaves nothing to collide
+  with. It matters for a ledger
+  outside this transaction.
+- **Every reference is a UUID**: the id of the record, or a made-up one
+  where there is no record, as for `pnpm persona:fund`.
 
 ## Checking the ledger
 

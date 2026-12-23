@@ -623,10 +623,9 @@ describe('the statements', () => {
       customerId: customer.id,
       amount: 100_00n,
     }
-    const { journal } = await withTx(t.db, async (tx) => {
-      await post(tx, depositInitiated(deposit))
-      return post(tx, depositSettled(deposit))
-    })
+    const [, { journal }] = await withTx(t.db, (tx) =>
+      post(tx, depositInitiated(deposit), depositSettled(deposit))
+    )
     await t.db
       .update(reconBreaks)
       .set({

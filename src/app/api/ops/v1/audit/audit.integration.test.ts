@@ -1,4 +1,4 @@
-import { eq, like } from 'drizzle-orm'
+import { eq } from 'drizzle-orm'
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 
 import type { AuditEntry } from '~domain/audit/types'
@@ -596,11 +596,11 @@ describe('a member of staff who is also a customer', () => {
       .update(outboxEvents)
       .set({ status: 'dead', attempts: 33 })
       .where(eq(outboxEvents.eventId, eventId))
-    await fundTestCustomer(t, customerId, 10_00n)
+    const funding = await fundTestCustomer(t, customerId, 10_00n)
     const journals = await t.db
       .select({ id: ledgerJournals.id, reference: ledgerJournals.reference })
       .from(ledgerJournals)
-      .where(like(ledgerJournals.reference, `test_funding_%_${customerId}`))
+      .where(eq(ledgerJournals.reference, funding))
     const rows = [
       await write({
         action: 'onboarding.application.decided',

@@ -649,6 +649,96 @@ describe('POST /api/ops/v1/orders/{orderId}/cancel-at-broker', () => {
     expect(await health(t.db)).toMatchObject({ ok: true })
   })
 
+  it('takes in two answers as one, with the fill both of them name', async () => {
+    const admin = await verifiedAdmin()
+    const order = await stuckOrder()
+    const report = (status: BrokerOrderStatus) => async () => ({
+      ref: order.providerRef!,
+      status,
+      fills: [
+        {
+          fillId: 'exec-1',
+          quantity: 400_000n,
+          price: order.worstPrice,
+          executedAt: clock,
+        },
+      ],
+      reason: null,
+    })
+    brokerProvider.override({
+      ...mockBroker(),
+      cancelOrder: report('partially_filled'),
+      getOrder: report('cancelled'),
+    })
+
+    const response = await cancel(admin, order)
+
+    expect(response.status).toBe(200)
+    const body = (await response.json()) as OpsOrder
+    expect(body).toMatchObject({
+      state: 'cancelled',
+      filledQuantity: '0.400000',
+    })
+    expect(body.fills).toHaveLength(1)
+    // One move and one post, not a partial fill and then an end
+    expect(body.timeline.map((step) => step.state)).toEqual([
+      'created',
+      'submitted',
+      'cancelled',
+    ])
+    expect((body.postings ?? []).map((posting) => posting.kind)).toEqual([
+      'trade.buy.locked',
+      'trade.buy.filled',
+      'trade.settled',
+      'trade.buy.released',
+    ])
+    expect((await balancesOf(order.customerId)).USD.locked).toBe(0n)
+    expect(await health(t.db)).toMatchObject({ ok: true })
+  })
+
+  it.each([
+    // The later answer ends the order, and has lost the fill
+    { later: 'cancelled', state: 'cancelled', released: true },
+    { later: 'expired', state: 'expired', released: true },
+    { later: 'accepted', state: 'partially_filled', released: false },
+  ] as const)(
+    'keeps a fill the first answer has and a later $later one leaves out',
+    async ({ later, state, released }) => {
+      const admin = await verifiedAdmin()
+      const order = await stuckOrder()
+      const fill = {
+        fillId: 'exec-1',
+        quantity: 400_000n,
+        price: order.worstPrice,
+        executedAt: clock,
+      }
+      const answer = { ref: order.providerRef!, reason: null }
+      brokerProvider.override({
+        ...mockBroker(),
+        cancelOrder: async () => ({
+          ...answer,
+          status: 'partially_filled',
+          fills: [fill],
+        }),
+        getOrder: async () => ({ ...answer, status: later, fills: [] }),
+      })
+
+      const response = await cancel(admin, order)
+
+      expect(response.status).toBe(200)
+      const body = (await response.json()) as OpsOrder
+      expect(body).toMatchObject({ state, filledQuantity: '0.400000' })
+      expect(body.fills).toHaveLength(1)
+      // The shares were bought, so their dollars do not come back
+      const after = await findOrder(order.id)
+      expect(after.filledAmount).toBeGreaterThan(0n)
+      expect((await balancesOf(order.customerId)).USD.locked).toBe(
+        released ? 0n : order.lockedAmount - after.filledAmount
+      )
+      expect(await health(t.db)).toMatchObject({ ok: true })
+    }
+  )
+
   it('does not ask again when the answer to the cancel is final', async () => {
     const admin = await verifiedAdmin()
     const order = await stuckOrder()

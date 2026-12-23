@@ -96,7 +96,7 @@ against the version you use.
 | A customer balance never below zero                                                         | `debits_must_not_exceed_credits` on customer accounts and other credit-normal accounts, `credits_must_not_exceed_debits` on debit-normal platform accounts, and no flag on `plat:clearing`, which may go either way.                                                                                                                                                                          |
 | The normal side of an account                                                               | Not stored. The app reads a balance as credits minus debits, or the reverse, from `accountDefinition()`.                                                                                                                                                                                                                                                                                      |
 | A journal                                                                                   | A linked chain of transfers, one per pair of a debit and a credit. Every posting template already pairs up this way. A conversion or a trade, with legs in two assets, is one chain across two ledgers.                                                                                                                                                                                       |
-| `kind` and `reference`                                                                      | `code` and `user_data_128`. Memos stay in Postgres. References that are not a UUID today, in `src/server/db/persona-fund.ts`, the test helpers and the ledger tests, change to one.                                                                                                                                                                                                           |
+| `kind` and `reference`                                                                      | `code` and `user_data_128`. Memos stay in Postgres. Every reference this code posts under is a UUID.                                                                                                                                                                                                                                                                                          |
 | `uniq_hash` and the unique `(kind, reference)`                                              | Transfer ids chosen before the first attempt and stored in Postgres with the step: one id from `id()` for each transfer in the step's chain. A chain sent again answers as above, and the adapter reads that answer as a replay. TigerBeetle has no unique key on `code` and `user_data_128`, so one journal per event is kept by a unique constraint on the Postgres rows that hold the ids. |
 | A revert journal                                                                            | Correcting transfers with debit and credit swapped, with ids of their own, chosen and stored the same way. Checking that the original was posted becomes a lookup first, and one reversal per journal is kept by a unique constraint in Postgres.                                                                                                                                             |
 | Journals posted together: `mintAccepted`, a fill with its `trade.settled`, a set of reverts | One linked chain.                                                                                                                                                                                                                                                                                                                                                                             |
@@ -118,10 +118,12 @@ changes in nine ways.
   same end today by being derived from the record and the step
   ([ADR 0011](adr/0011-mock-providers-by-default.md)). Ledger ids are
   stored instead, because they come from `id()`, one for each transfer,
-  so they increase over time. The one exception is a lock taken in the
-  request, below. A record that today is created in the same commit as
-  its journals, such as a fill, is committed first with its transfer
-  ids, as the intent, or a retry posts twice.
+  so they increase over time. There are two exceptions, where nothing in
+  Postgres holds the ids when a retry starts over. One is a lock taken in
+  the request, below. The other is a record created in the same commit as
+  its journals, such as a fill. The fill's own id is derived from its
+  order and the broker's id for it (`src/server/db/record-id.ts`), so its
+  transfer ids are derived from that one.
 - **Accounts first.** TigerBeetle refuses a transfer to an account that
   does not exist (`debit_account_not_found`, `credit_account_not_found`),
   and that refusal is transient, so the transfer's id is spent. Choose
@@ -154,9 +156,10 @@ changes in nine ways.
   `IDEMPOTENCY_CONFLICT`: the client then drops the key, and the next
   submit goes through under a new one. If the commit fails after the
   lock is written, the lock has no record. The record's id is derived
-  from the same three values, because the lock carries it in
-  `user_data_128`: a retry has to send identical fields, or TigerBeetle
-  answers `exists_with_different_user_data_128` instead of `exists`.
+  too, from its table, the customer and the key (`requestRecordId`),
+  because the lock carries it in `user_data_128`: a retry has to send
+  identical fields, or TigerBeetle answers
+  `exists_with_different_user_data_128` instead of `exists`.
 - **Releasing a lock with no record.** The reconciliation may release
   one, but never by age alone. A slow request could commit after the
   release, and a retry would get `exists` for a lock that is gone, so
@@ -262,21 +265,18 @@ team that chooses TigerBeetle makes.
   `tigerbeetle`. The app records the chosen store in the database the
   first time it starts, and refuses to start if the setting later
   disagrees, so the store cannot change under a running app.
-- **`src/server/ledger`.** A ledger port with two adapters. The Postgres
+- **`src/server/ledger`.** Two adapters behind the ledger port, which
+  today holds `post` alone (`port.ts`). The Postgres
   adapter is today's `post`, balances and `health()`, and keeps writing
   inside the caller's transaction. The TigerBeetle adapter creates
   accounts, maps journals to chains, reads balances, and reconciles.
 - **`src/domain/ledger`.** Registries from kind and bucket to code, and a
   check that a journal pairs up. The templates already do.
-- **The flows.** They are written once and work with either store. A
-  record that has to be committed before its journals, such as a fill,
-  is committed first with Postgres too, so there it no longer commits
-  together with its journals; each commit point's journals still commit
-  with its state, and any audit row and outbox event. Every `post()` call
-  becomes "collect the journals of this commit
-  point and post them once", in `src/server/transfers`,
-  `src/server/orders`, `src/server/conversions`,
-  `src/server/db/persona-fund.ts` and the test helpers.
+- **The flows.** They are written once, for either store, and this part
+  is done: each collects the journals of a commit point and posts them
+  once, and a request posts its lock after all it writes for the record.
+  With Postgres the journals still commit with the record, its state, and
+  any audit row and outbox event, a fill included.
 - **Ids.** Transfer ids chosen with the intent and stored, unique
   constraints that keep one journal per event and one reversal per
   journal, and the account map, with migrations.

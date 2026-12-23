@@ -114,8 +114,8 @@ async function journals(query: Record<string, string>) {
 /** A funded customer: two journals, deposit.initiated and deposit.settled. */
 async function fundedCustomer(cents = 100_00n) {
   const customer = await createTestCustomer(t)
-  await fundTestCustomer(t, customer.id, cents)
-  return customer
+  const funding = await fundTestCustomer(t, customer.id, cents)
+  return { ...customer, funding }
 }
 
 describe('every role against every ledger route', () => {
@@ -243,7 +243,7 @@ describe('GET /api/ops/v1/ledger/journals', () => {
     expect(new Set(seen.map((journal) => journal.id)).size).toBe(2)
     const settled = seen.find((journal) => journal.kind === 'deposit.settled')
     expect(settled).toMatchObject({
-      reference: expect.stringContaining(customer.id),
+      reference: customer.funding,
       reversesJournalId: null,
       // A deposit of 100.00: the journal posts it to two pairs of
       // accounts, and the list shows it once
@@ -312,10 +312,9 @@ describe('GET /api/ops/v1/ledger/journals/{journalId}', () => {
       customerId: customer.id,
       amount: 42_50n,
     }
-    const { original, revert } = await withTx(t.db, async (tx) => ({
-      original: await post(tx, depositInitiated(input)),
-      revert: await post(tx, depositInitiated.revert(input)),
-    }))
+    const [original, revert] = await withTx(t.db, (tx) =>
+      post(tx, depositInitiated(input), depositInitiated.revert(input))
+    )
 
     const response = await call('getJournal', {
       cookie: reviewer.cookie,

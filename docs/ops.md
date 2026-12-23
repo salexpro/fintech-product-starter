@@ -731,7 +731,7 @@ order's later events back, so an event appended now would never run.
 
 An answer to the cancel that is not final can be what the broker said
 to an earlier cancel under the same key, so the request then asks the
-broker where the order stands, with `getOrder`, and takes that in too.
+broker where the order stands, with `getOrder`, and takes that in instead.
 An order the broker still holds stays open, and its page says to look
 again later.
 

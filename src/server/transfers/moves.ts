@@ -287,15 +287,11 @@ async function revertJournals(tx: Tx, transfer: Transfer): Promise<Journal[]> {
 
 /**
  * Undoes everything the transfer has posted, or nothing at all: the
- * journals go in one savepoint, so a refusal of the second takes the
+ * journals are posted together, so a refusal of the second takes the
  * first back with it.
  */
 async function revertPosted(tx: Tx, transfer: Transfer): Promise<void> {
-  const journals = await revertJournals(tx, transfer)
-  if (journals.length === 0) return
-  await tx.transaction(async (savepoint) => {
-    for (const journal of journals) await post(savepoint, journal)
-  })
+  await post(tx, ...(await revertJournals(tx, transfer)))
 }
 
 /**

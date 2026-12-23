@@ -161,9 +161,9 @@ describe('postingsFor', () => {
       asset: 'USD' as const,
       amount: 2_500n,
     }
-    const [locked] = await withTx(t.db, async (tx) => [
-      await post(tx, withdrawalLocked(withdrawal)),
-    ])
+    const [locked] = await withTx(t.db, (tx) =>
+      post(tx, withdrawalLocked(withdrawal))
+    )
     await withTx(t.db, async (tx) => {
       await post(tx, withdrawalLocked.revert(withdrawal))
     })

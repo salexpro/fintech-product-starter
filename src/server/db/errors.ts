@@ -1,5 +1,7 @@
 import 'server-only'
 
+import { REQUEST_TABLES } from './record-id'
+
 // Node and driver errors that mean "could not reach the database"
 const CONNECTION_CODES = new Set([
   'ECONNREFUSED',
@@ -54,11 +56,21 @@ export function isDatabaseUnavailable(error: unknown): boolean {
 export const IDEMPOTENCY_KEY_INDEX_SUFFIX = '_idempotency_key'
 
 /**
+ * The primary keys that are derived from an idempotency key
+ * (requestRecordId). Postgres checks a primary key before the index on
+ * the key, so the same key again fails here first.
+ */
+const KEYED_PRIMARY_KEYS: readonly string[] = REQUEST_TABLES.map(
+  (table) => `${table}_pkey`
+)
+
+/**
  * Whether an error is a unique violation (SQLSTATE 23505) of an index
- * that holds an idempotency key: the same key reached the table a
- * second time. That is layer 3 of idempotency (ADR 0005) doing its job
- * after the idempotency record has gone, not a bug. It walks the
- * `cause` chain, as Drizzle wraps the driver's error.
+ * that holds an idempotency key, or of a primary key made from one: the
+ * same key reached the table a second time. That is layer 3 of
+ * idempotency (ADR 0005) doing its job after the idempotency record has
+ * gone, not a bug. It walks the `cause` chain, as Drizzle wraps the
+ * driver's error.
  */
 export function isIdempotencyKeyViolation(error: unknown): boolean {
   const seen = new Set<unknown>()
@@ -75,7 +87,8 @@ export function isIdempotencyKeyViolation(error: unknown): boolean {
     if (
       code === '23505' &&
       typeof constraint === 'string' &&
-      constraint.endsWith(IDEMPOTENCY_KEY_INDEX_SUFFIX)
+      (constraint.endsWith(IDEMPOTENCY_KEY_INDEX_SUFFIX) ||
+        KEYED_PRIMARY_KEYS.includes(constraint))
     ) {
       return true
     }

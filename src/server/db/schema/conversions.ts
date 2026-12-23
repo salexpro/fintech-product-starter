@@ -58,7 +58,8 @@ export const conversions = pgTable(
     reasonCode: text('reason_code'),
     /**
      * The Idempotency-Key of the request that made it. Unique per
-     * customer: the third of the four layers (ADR 0005).
+     * customer, and the id is made from the two (requestRecordId): the
+     * third of the four layers (ADR 0005).
      */
     idempotencyKey: text('idempotency_key'),
     version: rowVersion(),

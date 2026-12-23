@@ -86,22 +86,19 @@ export async function createTestCustomer(
 /**
  * Gives a customer dollars they can spend, in cents, the way a deposit
  * does: through the posting templates, so the ledger stays balanced.
+ * Returns the reference of the two journals.
  */
 export async function fundTestCustomer(
   t: TestDb,
   customerId: string,
   cents: bigint
-): Promise<void> {
-  count += 1
-  const deposit = {
-    transferId: `test_funding_${count}_${customerId}`,
-    customerId,
-    amount: cents,
-  }
-  await withTx(t.db, async (tx) => {
-    await post(tx, depositInitiated(deposit))
-    await post(tx, depositSettled(deposit))
-  })
+): Promise<string> {
+  const transferId = crypto.randomUUID()
+  const deposit = { transferId, customerId, amount: cents }
+  await withTx(t.db, (tx) =>
+    post(tx, depositInitiated(deposit), depositSettled(deposit))
+  )
+  return transferId
 }
 
 /**
@@ -114,18 +111,17 @@ export async function fundTestAcusd(
   customerId: string,
   cents: bigint
 ): Promise<void> {
-  const reference = `test_mint_${crypto.randomUUID()}`
+  const reference = crypto.randomUUID()
   const deposit = { transferId: reference, customerId, amount: cents }
   const mint = { conversionId: reference, customerId, usdAmount: cents }
-  await withTx(t.db, async (tx) => {
-    for (const journal of [
+  await withTx(t.db, (tx) =>
+    post(
+      tx,
       depositInitiated(deposit),
       depositSettled(deposit),
       mintLocked(mint),
       ...mintAccepted(mint),
-      mintConfirmed(mint),
-    ]) {
-      await post(tx, journal)
-    }
-  })
+      mintConfirmed(mint)
+    )
+  )
 }

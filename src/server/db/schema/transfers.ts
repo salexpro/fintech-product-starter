@@ -184,7 +184,8 @@ export const transfers = pgTable(
     /**
      * The key the request was sent with. Layer three of four
      * (ADR 0005): should the idempotency record be gone or skipped, a
-     * second insert under the same key still fails on the index below.
+     * second insert under the same key still fails, on the id made from
+     * it (requestRecordId) or on the index below.
      */
     idempotencyKey: text('idempotency_key'),
     version: rowVersion(),
