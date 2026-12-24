@@ -41,6 +41,7 @@ import { writeAudit } from '~server/audit/write'
 import type { AuthAdapter } from '~server/auth/adapter'
 import { accessOf } from '~server/authz/roles'
 import type { Executor, Tx } from '~server/db/client'
+import { newestFirst } from '~server/db/newest-first'
 import {
   apiKeys,
   apiKeyUses,
@@ -216,7 +217,7 @@ export async function listApiKeys(
         ? sql`(${apiKeys.createdAt}, ${apiKeys.id}) < (${cursor.at.toISOString()}::timestamptz, ${cursor.id}::uuid)`
         : undefined
     )
-    .orderBy(desc(apiKeys.createdAt), desc(apiKeys.id))
+    .orderBy(...newestFirst(apiKeys.createdAt, apiKeys.id))
     .limit(input.limit + 1)
   const page = rows.slice(0, input.limit)
   const last = page.at(-1)
@@ -529,7 +530,7 @@ export async function listWebhookEndpoints(
         ? sql`(${webhookEndpoints.createdAt}, ${webhookEndpoints.id}) < (${cursor.at.toISOString()}::timestamptz, ${cursor.id}::uuid)`
         : undefined
     )
-    .orderBy(desc(webhookEndpoints.createdAt), desc(webhookEndpoints.id))
+    .orderBy(...newestFirst(webhookEndpoints.createdAt, webhookEndpoints.id))
     .limit(input.limit + 1)
   const page = rows.slice(0, input.limit)
   const last = page.at(-1)
@@ -860,7 +861,7 @@ export async function listWebhookDeliveries(
           : undefined
       )
     )
-    .orderBy(desc(webhookDeliveries.createdAt), desc(webhookDeliveries.id))
+    .orderBy(...newestFirst(webhookDeliveries.createdAt, webhookDeliveries.id))
     .limit(input.limit + 1)
   const page = rows.slice(0, input.limit)
   const ids = page.map((row) => row.delivery.id)

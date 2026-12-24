@@ -1,6 +1,6 @@
 import 'server-only'
 
-import { and, asc, desc, eq, or, sql, type SQL } from 'drizzle-orm'
+import { and, asc, eq, or, sql, type SQL } from 'drizzle-orm'
 import type { z } from 'zod'
 
 import type { Permission } from '~domain/authz/permissions'
@@ -43,6 +43,7 @@ import {
 import type { AuthAdapter, AuthUser } from '~server/auth/adapter'
 import { businessNameOf } from '~server/customers/legal-name'
 import type { Executor, Tx } from '~server/db/client'
+import { newestFirst } from '~server/db/newest-first'
 import {
   customers,
   outboxEvents,
@@ -248,7 +249,7 @@ export async function listOpsTransfers(
     .from(t)
     .where(and(...conditions))
     .orderBy(
-      ...(parkedFirst ? [asc(sortAt), asc(t.id)] : [desc(sortAt), desc(t.id)])
+      ...(parkedFirst ? [asc(sortAt), asc(t.id)] : newestFirst(sortAt, t.id))
     )
     // One more than asked for, to learn whether there is a next page
     .limit(limit + 1)

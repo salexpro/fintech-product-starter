@@ -1,6 +1,6 @@
 import 'server-only'
 
-import { and, desc, eq, inArray, sql } from 'drizzle-orm'
+import { and, eq, inArray, sql } from 'drizzle-orm'
 
 import { getAsset } from '~domain/money/assets'
 import { formatDecimal } from '~domain/money/decimal'
@@ -30,6 +30,7 @@ import {
 } from '~domain/transfers/transfer'
 import type { Db, Executor, Tx } from '~server/db/client'
 import { readSnapshot } from '~server/db/snapshot'
+import { newestFirst } from '~server/db/newest-first'
 import { transfers, withdrawalDestinations } from '~server/db/schema'
 import {
   decodeCursor,
@@ -224,7 +225,7 @@ export async function listTransfers(
           : undefined
       )
     )
-    .orderBy(desc(transfers.createdAt), desc(transfers.id))
+    .orderBy(...newestFirst(transfers.createdAt, transfers.id))
     // One more than asked for, to learn whether there is a next page
     .limit(limit + 1)
 

@@ -1,6 +1,6 @@
 import 'server-only'
 
-import { asc, desc, eq, sql } from 'drizzle-orm'
+import { asc, eq, sql } from 'drizzle-orm'
 
 import {
   webhookBody,
@@ -9,6 +9,7 @@ import {
 import { getAsset } from '~domain/money/assets'
 import { formatDecimal } from '~domain/money/decimal'
 import type { Executor } from '~server/db/client'
+import { newestFirst } from '~server/db/newest-first'
 import { integrationEvents, transfers } from '~server/db/schema'
 import { decodeCursor, encodeCursor } from '~server/http/cursor'
 import { invalidCursor } from '~server/orders/ops-shared'
@@ -55,7 +56,7 @@ export async function listPartnerTransfers(
         ? sql`(${transfers.createdAt}, ${transfers.id}) < (${cursor.at.toISOString()}::timestamptz, ${cursor.id}::uuid)`
         : undefined
     )
-    .orderBy(desc(transfers.createdAt), desc(transfers.id))
+    .orderBy(...newestFirst(transfers.createdAt, transfers.id))
     .limit(input.limit + 1)
   const page = rows.slice(0, input.limit)
   const last = page.at(-1)

@@ -24,6 +24,7 @@ import { writeAudit } from '~server/audit/write'
 import type { AuthAdapter } from '~server/auth/adapter'
 import { accessOf } from '~server/authz/roles'
 import type { Executor, Tx } from '~server/db/client'
+import { newestFirst } from '~server/db/newest-first'
 import { alertMessages, alerts, alertWatch } from '~server/db/schema'
 import type {
   AlertListView,
@@ -187,7 +188,7 @@ export async function listAlerts(
           sql`(${alerts.closedAt}, ${alerts.id}) < (${cursor.at.toISOString()}::timestamptz, ${cursor.id}::uuid)`
       )
     )
-    .orderBy(desc(alerts.closedAt), desc(alerts.id))
+    .orderBy(...newestFirst(alerts.closedAt, alerts.id))
     .limit(limit + 1)
   const page = rows.slice(0, limit)
   const last = page.at(-1)

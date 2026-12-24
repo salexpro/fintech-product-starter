@@ -1,6 +1,6 @@
 import 'server-only'
 
-import { and, asc, count, desc, eq, min, sql, type SQL } from 'drizzle-orm'
+import { and, asc, count, eq, min, sql, type SQL } from 'drizzle-orm'
 import type { z } from 'zod'
 
 import type { ApprovedRequest } from '~domain/approvals/request'
@@ -42,6 +42,7 @@ import { writeAudit } from '~server/audit/write'
 import type { AuthAdapter } from '~server/auth/adapter'
 import { accessOf } from '~server/authz/roles'
 import type { Executor, Tx } from '~server/db/client'
+import { newestFirst } from '~server/db/newest-first'
 import {
   customers,
   transfers,
@@ -202,7 +203,7 @@ export async function listTravelRule(
     .orderBy(
       ...(queue
         ? [asc(sortAt), asc(t.transferId)]
-        : [desc(sortAt), desc(t.transferId)])
+        : newestFirst(sortAt, t.transferId))
     )
     .limit(limit + 1)
 

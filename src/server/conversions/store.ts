@@ -1,8 +1,9 @@
 import 'server-only'
 
-import { and, desc, eq, lt, or } from 'drizzle-orm'
+import { and, eq, lt, or } from 'drizzle-orm'
 
 import type { Executor, Tx } from '~server/db/client'
+import { newestFirst } from '~server/db/newest-first'
 import { conversions } from '~server/db/schema'
 
 export type Conversion = typeof conversions.$inferSelect
@@ -85,7 +86,7 @@ export async function listCustomerConversions(
           : undefined
       )
     )
-    .orderBy(desc(conversions.createdAt), desc(conversions.id))
+    .orderBy(...newestFirst(conversions.createdAt, conversions.id))
     .limit(input.limit + 1)
   const page = rows.slice(0, input.limit)
   const last = page.at(-1)
