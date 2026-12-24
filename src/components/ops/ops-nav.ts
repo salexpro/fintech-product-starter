@@ -71,6 +71,7 @@ export const OPS_NAV: readonly OpsNavGroup[] = [
   {
     label: 'System',
     links: [
+      { href: '/ops/alerts', label: 'Alerts', permission: 'ops:alerts:read' },
       { href: '/ops/outbox', label: 'Outbox', permission: 'ops:outbox:read' },
       { href: '/ops/ledger', label: 'Ledger', permission: 'ops:ledger:read' },
       { href: '/ops/audit', label: 'Audit log', permission: 'ops:audit:read' },

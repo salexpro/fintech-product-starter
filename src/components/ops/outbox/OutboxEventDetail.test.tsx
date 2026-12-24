@@ -175,6 +175,20 @@ describe('OutboxEventDetail: the event', () => {
     expect(screen.getByText('2 times')).toBeVisible()
   })
 
+  it.each([
+    ['pending', true, /^This event runs again by itself/],
+    // The two that an alert about late work sends somebody to
+    ['pending', false, /^No handler in this version takes this event/],
+    ['processing', true, /started an hour ago, the worker stands still/],
+    ['done', true, /^This event was handled/],
+  ] as const)(
+    'says what becomes of one that is %s, with a handler: %s',
+    (status, handled, words) => {
+      renderDetail({ ...dead, status, handled })
+      expect(screen.getByText(words)).toBeVisible()
+    }
+  )
+
   it('names a record that has no page without a link', () => {
     renderDetail({
       ...dead,

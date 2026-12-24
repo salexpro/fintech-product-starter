@@ -152,6 +152,22 @@ function RequeueAction({
   )
 }
 
+/** What becomes of an event, and whether somebody has to do something. */
+function outlookOf({ status, handled }: OutboxEvent): string {
+  switch (status) {
+    case 'dead':
+      return 'This event used every attempt. It holds back the later events of its record until someone requeues it.'
+    case 'done':
+      return 'This event was handled.'
+    case 'processing':
+      return 'A worker has this event. It is done in seconds, or runs again by itself. If its run started an hour ago, the worker stands still.'
+    case 'pending':
+      return handled
+        ? 'This event runs again by itself. Nothing needs doing.'
+        : 'No handler in this version takes this event. It waits until a release brings one back.'
+  }
+}
+
 function EventView({ event }: { event: OutboxEvent }) {
   const pill = OUTBOX_STATUS_PILLS[event.status]
   const headingId = useId()
@@ -166,13 +182,7 @@ function EventView({ event }: { event: OutboxEvent }) {
           </Typography>
           <StatusPill status={pill.status} label={pill.label} />
         </div>
-        <Typography tone="muted">
-          {event.status === 'dead'
-            ? 'This event used every attempt. It holds back the later events of its record until someone requeues it.'
-            : event.status === 'done'
-              ? 'This event was handled.'
-              : 'This event runs again by itself. Nothing needs doing.'}
-        </Typography>
+        <Typography tone="muted">{outlookOf(event)}</Typography>
       </div>
 
       <div className="grid grid-cols-1 gap-6 md:grid-cols-2">

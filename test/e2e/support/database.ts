@@ -132,15 +132,30 @@ export async function resetDatabase() {
   }
 }
 
-/** Ends the cool-off of every address, as the day after would. */
-export async function endCoolOffs() {
+async function query(...statements: string[]) {
   const client = new Client({ connectionString: urlFor(name) })
   await client.connect()
   try {
-    await client.query(
-      'update withdrawal_destinations set usable_after = created_at'
-    )
+    for (const statement of statements) await client.query(statement)
   } finally {
     await client.end()
   }
+}
+
+/** Ends the cool-off of every address, as the day after would. */
+export const endCoolOffs = () =>
+  query('update withdrawal_destinations set usable_after = created_at')
+
+/**
+ * Lets time pass for the switches and the alerts: each of their times is
+ * moved back by so many minutes, as it would be that much later.
+ */
+export function minutesPass(minutes: number) {
+  const back = (column: string) =>
+    `${column} = ${column} - interval '${minutes} minutes'`
+  return query(
+    `update system_switches set ${back('updated_at')}`,
+    `update alerts set ${['opened_at', 'clear_since', 'taken_at', 'remind_at'].map(back).join(', ')} where closed_at is null`,
+    `update alert_watch set ${['checked_at', 'next_check_at', 'scheduled_run_at'].map(back).join(', ')}`
+  )
 }

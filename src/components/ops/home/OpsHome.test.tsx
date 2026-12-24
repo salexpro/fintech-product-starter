@@ -21,6 +21,7 @@ const json = (body: unknown, status = 200) =>
   })
 
 const everything: OpsOverview = {
+  alerts: { open: 2, oldestAt: '2026-03-02T11:40:00.000Z' },
   identityReviews: { waiting: 3, oldestAt: '2026-03-02T09:00:00.000Z' },
   businessReviews: { waiting: 1, oldestAt: '2026-03-02T11:00:00.000Z' },
   holds: { open: 1, oldestAt: '2026-02-28T12:00:00.000Z' },
@@ -74,6 +75,16 @@ describe('OpsHome: one card per count', () => {
     expect(
       within(reviews).getByRole('link', { name: 'Open identity reviews' })
     ).toHaveAttribute('href', '/ops/kyc')
+
+    // First, whatever else waits
+    const [first] = screen.getAllByRole('region')
+    expect(first).toBe(card('Alerts'))
+    expect(first).toHaveTextContent('2problems of the platform are open')
+    expect(first).toHaveTextContent('The oldest has been open for 20 minutes.')
+    expect(within(first).getByRole('link')).toHaveAttribute(
+      'href',
+      '/ops/alerts'
+    )
 
     expect(card('Business reviews')).toHaveTextContent(
       '1business waits for a reviewer'
@@ -256,7 +267,7 @@ describe('ageOf', () => {
     ['2026-03-02T11:59:30.000Z', 'less than a minute'],
     ['2026-03-02T11:59:00.000Z', '1 minute'],
     ['2026-03-02T10:00:00.000Z', '2 hours'],
-    ['2026-03-01T11:00:00.000Z', '1 day'],
+    ['2026-03-01T11:00:00.000Z', '25 hours'],
     ['not a time', 'less than a minute'],
   ])('writes %s as %s', (iso, words) => {
     expect(ageOf(iso, NOW)).toBe(words)

@@ -80,6 +80,7 @@ const OPS_PAGES = [
   '/ops/reconciliation',
   '/ops/orders',
   '/ops/conversions',
+  '/ops/alerts',
   '/ops/outbox',
   '/ops/ledger',
   '/ops/audit',

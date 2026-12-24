@@ -16,28 +16,18 @@ import {
 } from '@acme/ui'
 import { formatTime } from '~components/ops/holds/holds-query'
 import { TEXT_LINK } from '~components/ops/text-link'
+import { durationInWords } from '~domain/shared/time-words'
 import { errorMessage } from '~lib/api/errors'
 import { showsLoadError } from '~lib/api/polling'
 
 import { opsOverviewQueryOptions, type OpsOverview } from './overview-query'
 
-const MINUTE = 60_000
-const HOUR = 60 * MINUTE
-const DAY = 24 * HOUR
-
 const plural = (count: number, one: string, many: string) =>
   `${count} ${count === 1 ? one : many}`
 
 /** How long ago a time was, in words: "3 hours". */
-export function ageOf(iso: string, now: Date): string {
-  const elapsed = now.getTime() - new Date(iso).getTime()
-  if (Number.isNaN(elapsed) || elapsed < MINUTE) return 'less than a minute'
-  if (elapsed < HOUR) {
-    return plural(Math.floor(elapsed / MINUTE), 'minute', 'minutes')
-  }
-  if (elapsed < DAY) return plural(Math.floor(elapsed / HOUR), 'hour', 'hours')
-  return plural(Math.floor(elapsed / DAY), 'day', 'days')
-}
+export const ageOf = (iso: string, now: Date): string =>
+  durationInWords(now.getTime() - new Date(iso).getTime())
 
 /** One card of the home: a count, what it is, and where to go. */
 interface CountCard {
@@ -59,6 +49,19 @@ function cardsOf(overview: OpsOverview, now: Date): CountCard[] {
   const oldest = (at: string | null, verb: string) =>
     at ? `The oldest has ${verb} ${ageOf(at, now)}.` : undefined
 
+  // First: it says whether the rest can be waited for
+  if (overview.alerts) {
+    cards.push({
+      id: 'alerts',
+      title: 'Alerts',
+      count: overview.alerts.open,
+      one: 'problem of the platform is open',
+      many: 'problems of the platform are open',
+      detail: oldest(overview.alerts.oldestAt, 'been open for'),
+      href: '/ops/alerts',
+      linkLabel: 'Open alerts',
+    })
+  }
   if (overview.identityReviews) {
     cards.push({
       id: 'identity-reviews',

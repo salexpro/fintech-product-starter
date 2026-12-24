@@ -32,7 +32,7 @@ describe('the ops nav', () => {
         '/ops/reconciliation',
       ],
       ['/ops/orders', '/ops/conversions'],
-      ['/ops/outbox', '/ops/ledger', '/ops/audit'],
+      ['/ops/alerts', '/ops/outbox', '/ops/ledger', '/ops/audit'],
       ['/ops/users', '/ops/integrations'],
     ])
   })
