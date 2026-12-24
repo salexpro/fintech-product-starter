@@ -1,5 +1,6 @@
 import { sql } from 'drizzle-orm'
 import { integer, pgTable } from 'drizzle-orm/pg-core'
+import { Client } from 'pg'
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 
 import { ASSET_CODES } from '~domain/money/assets'
@@ -110,5 +111,32 @@ describe('withTx', () => {
       .from(probe)
       .where(sql`${probe.id} = 11`)
     expect(rows).toHaveLength(0)
+  })
+})
+
+describe('a connection that the server closed while nobody used it', () => {
+  // As a hosted Postgres does to an app that was frozen for a while. The
+  // library kept it when the transaction could not begin, so every such time
+  // took one more from the pool (patches/drizzle-orm@0.45.4.patch)
+  it('is not kept from the others by the transaction that finds it', async () => {
+    const small = await createTestDb({ poolMax: 2 })
+    const closer = new Client({ connectionString: small.url })
+    await closer.connect()
+    try {
+      for (let times = 0; times < 4; times += 1) {
+        await small.db.execute(sql`SELECT 1`)
+        await closer.query(
+          `SELECT pg_terminate_backend(pid) FROM pg_stat_activity
+            WHERE datname = current_database() AND pid <> pg_backend_pid()`
+        )
+        // Before the pool has heard of it. The first request pays for that
+        await withTx(small.db, async () => {}).catch(() => {})
+      }
+      expect(small.pool.totalCount - small.pool.idleCount).toBe(0)
+      expect(await withTx(small.db, async () => 'it works')).toBe('it works')
+    } finally {
+      await closer.end()
+      await small.close()
+    }
   })
 })
