@@ -450,7 +450,9 @@ GitHub adds to the pull request.
   ([what is not kept](docs/ledger-tigerbeetle.md#what-is-not-kept)).
 - Tracing and metrics. There are logs with a request id, and
   [alerts](docs/alerts.md) for money that stops.
-- Encryption of customer fields, such as bank account numbers.
+- Encryption of customer fields. Names, emails, wallet addresses and the
+  owners of a business are in plain columns. A whole bank account number is
+  never stored.
 - Pruning of finished outbox rows.
 - An enforced content security policy. It reports and does not block,
   and covers the public pages only.

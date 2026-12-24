@@ -94,7 +94,7 @@ export const NOT_BUILT: readonly GapGroup[] = [
     gaps: [
       {
         gap: 'Encryption of customer fields',
-        why: 'Such as bank account numbers, for the day a copy of the database leaks.',
+        why: "Names, emails, wallet addresses and a business's owners can be read in a copy of the database.",
         readme: 'Encryption of customer fields',
       },
       {
@@ -114,7 +114,7 @@ export const NOT_BUILT: readonly GapGroup[] = [
     gaps: [
       {
         gap: 'Tracing and metrics',
-        why: 'Somebody is told when money stops. Why a page is slow takes reading logs.',
+        why: 'Somebody is told when money stops. To find out why a page is slow, they have to read logs.',
         readme: 'Tracing and metrics',
       },
       {

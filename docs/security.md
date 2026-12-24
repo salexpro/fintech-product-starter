@@ -707,9 +707,10 @@ Stated plainly, as they are today:
   not add up send a message, once `ALERTS_PROVIDER` is set
   ([alerts](alerts.md)). A `critical` audit row only shows in the log. There
   is one channel, nobody is on call by turns, and there is no tracing.
-- **Customer data is stored in plain columns.** Bank account numbers,
-  addresses, identity answers and the names in Travel Rule records are
-  not encrypted field by field.
+- **Customer data is stored in plain columns.** Names, emails, wallet
+  addresses, identity answers, the owners of a business and the names in
+  Travel Rule records are not encrypted field by field. A whole bank account
+  number is never stored: a hold keeps its last four digits.
 - **The Travel Rule message is short of what the rules ask for.** The
   sender's address, document number and date of birth are not collected,
   the ledger address and the institution it leaves from are not said, and
