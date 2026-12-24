@@ -1,15 +1,32 @@
-import { Fragment, type ComponentProps } from 'react'
-import { ArrowUpRight } from 'lucide-react'
+import { Fragment, type ComponentProps, type ReactNode } from 'react'
+import {
+  ArrowUpRight,
+  Coins,
+  Database,
+  FileDiff,
+  Fingerprint,
+  Hourglass,
+  IdCard,
+  KeyRound,
+  Landmark,
+  MousePointerClick,
+  Repeat,
+  Scale,
+  ShieldAlert,
+  Undo2,
+} from 'lucide-react'
 
 import { Badge, Button, Typography } from '@acme/ui'
 import { siteConfig } from '~lib/site'
 
 import { inRepo, linkClass, NotBuiltYet, README_PATTERNS } from './Inventory'
+import { IconTile } from './IconTile'
 import { NobodyNotices } from './NobodyNotices'
 
 export { inRepo }
 
 export interface HardProblem {
+  icon: ReactNode
   /** What goes wrong, as someone who runs a money product says it. */
   problem: string
   /** What happens here, in a line or two: a first visit scans, and does not read. */
@@ -22,18 +39,21 @@ export interface HardProblem {
 
 export const HARD_PROBLEMS: readonly HardProblem[] = [
   {
+    icon: <IdCard />,
     problem: "You don't know who is signing up",
     answer: 'People and businesses are checked before they can move money.',
     shows: { label: 'Being checked', tone: 'neutral' },
     path: 'docs/flows/onboarding.md',
   },
   {
+    icon: <MousePointerClick />,
     problem: 'A customer clicks twice',
     answer: 'The money moves once.',
     shows: { label: 'Completed', tone: 'success' },
     path: 'docs/adr/0005-four-layer-idempotency.md',
   },
   {
+    icon: <Landmark />,
     problem: 'The bank is down',
     answer:
       'The payment waits and tries again. Nothing shows as paid on a guess.',
@@ -41,18 +61,21 @@ export const HARD_PROBLEMS: readonly HardProblem[] = [
     path: 'docs/adr/0006-postgres-outbox.md',
   },
   {
+    icon: <ShieldAlert />,
     problem: 'A withdrawal looks wrong',
     answer: 'It stops until someone on your team decides.',
     shows: { label: 'In review', tone: 'warning' },
     path: 'docs/flows/screening-holds.md',
   },
   {
+    icon: <Fingerprint />,
     problem: 'Someone gets into an account',
     answer: 'Taking money out still needs a fresh code or a passkey.',
     shows: { label: 'Verify it is you', tone: 'neutral' },
     path: 'docs/step-up.md',
   },
   {
+    icon: <Scale />,
     problem: "Your books don't match the bank's",
     answer: 'You see each difference, how much it is, and what to do next.',
     shows: { label: '2 differences', tone: 'warning' },
@@ -61,6 +84,7 @@ export const HARD_PROBLEMS: readonly HardProblem[] = [
 ]
 
 export interface Decision {
+  icon: ReactNode
   /** The moment it is about, as it happens in a live product. */
   title: string
   /** The answer that looks right, and how it goes wrong. */
@@ -84,36 +108,42 @@ export const LEDGER_DECISION = {
 
 export const DECISIONS: readonly Decision[] = [
   {
+    icon: <Hourglass />,
     title: 'The bank never answers',
     easy: 'Give the money back. If the bank did pay, you have paid twice.',
     here: 'The payout is sent again under the same key. If that fails too, the money stays locked until a person asks the bank.',
     path: 'docs/flows/withdrawal.md#the-retry-lane',
   },
   {
+    icon: <Undo2 />,
     title: 'A deposit comes back weeks later',
     easy: 'Call it done when it lands. A bank can still take it back for weeks.',
     here: 'The app keeps asking the bank for 60 days. If the money is already spent when it goes back, a person decides.',
     path: 'docs/flows/deposit.md#the-return-window',
   },
   {
+    icon: <Repeat />,
     title: 'The same request comes twice',
     easy: 'Look for a copy first. Two that arrive together both find none.',
     here: 'A unique index decides, with three more layers around it. A test sends 20 at once, and one transfer comes out.',
     path: 'docs/adr/0005-four-layer-idempotency.md',
   },
   {
+    icon: <KeyRound />,
     title: 'A thief has an open session',
     easy: 'Ask for a code at sign-in. An open session is already past it.',
     here: 'Each withdrawal needs its own fresh code or passkey, used up in the transaction that creates the withdrawal.',
     path: 'docs/adr/0009-step-up-grants-on-the-server.md',
   },
   {
+    icon: <Coins />,
     title: 'Coins leave for another exchange',
     easy: 'Send first and report later. A send on a chain cannot be called back.',
     here: 'The payout waits for a record of who pays whom and checks it again. This is part of the Travel Rule, not all of it yet.',
     path: 'docs/adr/0019-the-travel-rule-before-the-payout.md',
   },
   {
+    icon: <FileDiff />,
     title: "The bank's statement disagrees",
     easy: 'Match by amount and date. Two customers can pay the same amount on one day.',
     here: 'Only an exact reference and amount match. The rest stays listed with its amount until it matches or staff explain it.',
@@ -187,10 +217,13 @@ export function WhatItHandles() {
             className="flex flex-col gap-3 rounded-card border border-border bg-surface p-6 shadow-card"
           >
             <dt className="flex flex-col items-start gap-4 text-h4 text-fg">
-              {/* A picture of the screen, not a part of the term's name */}
-              <Badge tone={item.shows.tone} aria-hidden>
-                {item.shows.label}
-              </Badge>
+              {/* Pictures of the moment, not a part of the term's name */}
+              <span className="flex w-full items-center justify-between gap-3">
+                <IconTile>{item.icon}</IconTile>
+                <Badge tone={item.shows.tone} aria-hidden>
+                  {item.shows.label}
+                </Badge>
+              </span>
               {item.problem}
             </dt>
             <dd className="flex grow flex-col items-start justify-between gap-4">
@@ -225,6 +258,9 @@ function LedgerCard() {
   return (
     <div className="grid grid-cols-[minmax(0,1fr)] gap-8 rounded-card border border-brand/50 bg-surface p-6 shadow-card sm:p-8 lg:grid-cols-[minmax(0,1fr)_minmax(0,1.1fr)] lg:gap-10">
       <div className="flex flex-col items-start gap-4">
+        <IconTile>
+          <Database />
+        </IconTile>
         <Typography variant="h3" as="h3">
           {LEDGER_DECISION.title}
         </Typography>
@@ -328,7 +364,7 @@ export function ForEngineers({
         <Typography tone="muted">
           First the choice of ledger. Then six problems where the easy answer
           looks right and fails later, and what this does instead. Built with
-          Next.js, React, TypeScript and Postgres.
+          Next.js, React, TypeScript, Postgres, Drizzle and Better Auth.
         </Typography>
       </div>
 
@@ -340,7 +376,10 @@ export function ForEngineers({
               key={item.title}
               className="flex flex-col gap-3 rounded-card border border-border bg-surface p-6 shadow-card"
             >
-              <dt className="text-h4 text-fg">{item.title}</dt>
+              <dt className="flex flex-col items-start gap-4 text-h4 text-fg">
+                <IconTile>{item.icon}</IconTile>
+                {item.title}
+              </dt>
               <dd className="flex grow flex-col items-start justify-between gap-4">
                 <div className="flex flex-col gap-3 text-body text-fg-muted">
                   <p>

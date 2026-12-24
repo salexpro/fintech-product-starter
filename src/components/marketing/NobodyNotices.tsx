@@ -1,9 +1,10 @@
-import { ArrowUpRight, Bell } from 'lucide-react'
+import { ArrowUpRight, Bell, EyeOff } from 'lucide-react'
 
 import { Badge } from '@acme/ui'
 import { messageText } from '~domain/alerts/words'
 import { siteConfig } from '~lib/site'
 
+import { IconTile } from './IconTile'
 import { inRepo, linkClass } from './Inventory'
 
 /** The one thing that goes wrong without a sign, and what the app does. */
@@ -41,10 +42,15 @@ export function NobodyNotices() {
   return (
     <div className="grid grid-cols-[minmax(0,1fr)] gap-x-10 gap-y-3 rounded-card border border-border bg-surface p-6 shadow-card sm:col-span-2 lg:col-span-3 lg:grid-cols-[minmax(0,1fr)_minmax(0,1.4fr)] lg:grid-rows-[auto_1fr]">
       <dt className="flex flex-col items-start gap-4 text-h4 text-fg">
-        {/* A picture of the screen, not a part of the term's name */}
-        <Badge tone="danger" aria-hidden>
-          Alert
-        </Badge>
+        {/* Pictures of the moment, not a part of the term's name */}
+        <span className="flex w-full items-center justify-between gap-3">
+          <IconTile>
+            <EyeOff />
+          </IconTile>
+          <Badge tone="danger" aria-hidden>
+            Alert
+          </Badge>
+        </span>
         {problem}
       </dt>
       <dd className="flex flex-col items-start justify-between gap-4 lg:row-start-2">
