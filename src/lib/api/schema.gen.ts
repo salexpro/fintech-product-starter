@@ -2558,6 +2558,8 @@ export interface components {
       | 'ops:outbox:manage'
       | 'ops:ledger:read'
       | 'ops:audit:read'
+      | 'ops:alerts:read'
+      | 'ops:alerts:take'
       | 'ops:integrations:read'
       | 'ops:integrations:manage'
     Capabilities: {

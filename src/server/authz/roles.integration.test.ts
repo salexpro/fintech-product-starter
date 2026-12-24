@@ -124,6 +124,8 @@ describe('reading roles', () => {
         'ops:outbox:manage',
         'ops:ledger:read',
         'ops:audit:read',
+        'ops:alerts:read',
+        'ops:alerts:take',
         'ops:integrations:read',
         'ops:integrations:manage',
       ],

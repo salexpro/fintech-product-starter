@@ -38,6 +38,8 @@ to change the other.
 | `ops:outbox:manage`       | No       | No       | Yes   | No      | A requeue or a switch changes what background work does for all    |
 | `ops:ledger:read`         | No       | Yes      | Yes   | Yes     | The journals are the final word on what money moved                |
 | `ops:audit:read`          | No       | No       | Yes   | Yes     | The log shows what every member of staff did, reviewers among them |
+| `ops:alerts:read`         | No       | Yes      | Yes   | Yes     | Everyone on staff can see what is wrong and who has it             |
+| `ops:alerts:take`         | No       | Yes      | Yes   | No      | Taking an alert says who is on it. It ends nothing                 |
 | `ops:integrations:read`   | No       | No       | Yes   | Yes     | Keys and webhooks are about other systems, not a reviewer's queues |
 | `ops:integrations:manage` | No       | No       | Yes   | No      | A key reads every transfer, and an endpoint decides where facts go |
 

@@ -192,6 +192,18 @@ describe('the permission matrix', () => {
       ops_admin: true,
       auditor: true,
     },
+    'ops:alerts:read': {
+      customer: false,
+      ops_reviewer: true,
+      ops_admin: true,
+      auditor: true,
+    },
+    'ops:alerts:take': {
+      customer: false,
+      ops_reviewer: true,
+      ops_admin: true,
+      auditor: false,
+    },
     'ops:integrations:read': {
       customer: false,
       ops_reviewer: false,
@@ -298,6 +310,7 @@ describe('the permission matrix', () => {
       'ops:outbox:read',
       'ops:ledger:read',
       'ops:audit:read',
+      'ops:alerts:read',
       'ops:integrations:read',
     ])
     expect(permissionsFor(['auditor', 'ops_admin'])).toEqual([...PERMISSIONS])

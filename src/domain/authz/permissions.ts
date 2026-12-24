@@ -56,6 +56,10 @@ export const PERMISSIONS = [
   'ops:ledger:read',
   /** See the audit log. */
   'ops:audit:read',
+  /** See what is wrong with the platform, and who is on it. */
+  'ops:alerts:read',
+  /** Take an alert: say who is on it. It ends nothing. */
+  'ops:alerts:take',
   /** See API keys, webhook endpoints and their deliveries. Never a secret. */
   'ops:integrations:read',
   /** Make, rotate and revoke keys, and set up where webhooks go. */
@@ -75,6 +79,7 @@ export const WRITE_PERMISSIONS: readonly Permission[] = [
   'ops:recon:resolve',
   'ops:approvals:decide',
   'ops:outbox:manage',
+  'ops:alerts:take',
   'ops:integrations:manage',
 ]
 
@@ -113,6 +118,8 @@ export const ROLE_PERMISSIONS: Record<Role, readonly Permission[]> = {
     'ops:approvals:decide',
     'ops:outbox:read',
     'ops:ledger:read',
+    'ops:alerts:read',
+    'ops:alerts:take',
   ],
   ops_admin: [
     'ops:console:access',
@@ -138,6 +145,8 @@ export const ROLE_PERMISSIONS: Record<Role, readonly Permission[]> = {
     'ops:outbox:manage',
     'ops:ledger:read',
     'ops:audit:read',
+    'ops:alerts:read',
+    'ops:alerts:take',
     'ops:integrations:read',
     'ops:integrations:manage',
   ],
@@ -155,6 +164,7 @@ export const ROLE_PERMISSIONS: Record<Role, readonly Permission[]> = {
     'ops:outbox:read',
     'ops:ledger:read',
     'ops:audit:read',
+    'ops:alerts:read',
     'ops:integrations:read',
   ],
 }
