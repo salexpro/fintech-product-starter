@@ -153,6 +153,19 @@ const opsOverviewSchema = z
         description:
           'With `ops:ledger:read`, and only when the ledger is in TigerBeetle.',
       }),
+    alerts: z
+      .object({
+        open: countSchema.meta({
+          description:
+            'Problems of the platform that are still there. The same for everyone.',
+        }),
+        oldestAt: timestampSchema.nullable().meta({
+          description:
+            'When the oldest of those was found. Null when none is open.',
+        }),
+      })
+      .optional()
+      .meta({ description: 'With `ops:alerts:read`.' }),
     emergencyStop: z
       .object({
         on: z.boolean().meta({

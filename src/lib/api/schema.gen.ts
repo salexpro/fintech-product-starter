@@ -1417,6 +1417,66 @@ export interface paths {
     patch?: never
     trace?: never
   }
+  '/api/ops/v1/alerts': {
+    parameters: {
+      query?: never
+      header?: never
+      path?: never
+      cookie?: never
+    }
+    /**
+     * Alerts, a page at a time
+     * @description The open ones (`view=open`, the default) come most urgent first, then oldest first, all on one page. The ones that are over come newest first. Pass `nextCursor` back as `cursor` for the next page.
+     */
+    get: operations['listAlerts']
+    put?: never
+    post?: never
+    delete?: never
+    options?: never
+    head?: never
+    patch?: never
+    trace?: never
+  }
+  '/api/ops/v1/alerts/watch': {
+    parameters: {
+      query?: never
+      header?: never
+      path?: never
+      cookie?: never
+    }
+    /**
+     * What is watched, and how it stands
+     * @description Every check with its reading of now, where messages go, and whether they get there.
+     */
+    get: operations['getAlertWatch']
+    put?: never
+    post?: never
+    delete?: never
+    options?: never
+    head?: never
+    patch?: never
+    trace?: never
+  }
+  '/api/ops/v1/alerts/{alertId}/take': {
+    parameters: {
+      query?: never
+      header?: never
+      path?: never
+      cookie?: never
+    }
+    get?: never
+    put?: never
+    /**
+     * Say that you are on it
+     * @description Shows the others who has the alert. One with the severity `now` is then said again less often. It ends nothing: the alert is over when its problem is. Somebody else can take it from you. Send the `version` you looked at as `expectedVersion`.
+     */
+    post: operations['takeAlert']
+    delete?: never
+    options?: never
+    head?: never
+    patch?: never
+    trace?: never
+  }
   '/api/ops/v1/outbox/summary': {
     parameters: {
       query?: never
@@ -2469,6 +2529,8 @@ export interface components {
         | 'RECON_REASON_NOT_ALLOWED'
         | 'RECON_NO_OFFSET_LINE'
         | 'RECON_OWN_CUSTOMER'
+        | 'ALERT_OVER'
+        | 'ALERT_ALREADY_YOURS'
         | 'APPROVAL_PENDING'
         | 'APPROVAL_CLOSED'
         | 'APPROVAL_EXPIRED'
@@ -3249,6 +3311,13 @@ export interface components {
         /** @description Journals that TigerBeetle and Postgres have not agreed on for ten minutes or more, in the whole ledger. */
         stuck: number
       }
+      /** @description With `ops:alerts:read`. */
+      alerts?: {
+        /** @description Problems of the platform that are still there. The same for everyone. */
+        open: number
+        /** @description When the oldest of those was found. Null when none is open. */
+        oldestAt: string | null
+      }
       /** @description For everyone who opens the console. */
       emergencyStop: {
         /** @description While on, no outbox event is handled and no sweeper runs. */
@@ -3407,6 +3476,9 @@ export interface components {
           | 'overlap'
           | 'host'
           | 'eventTypes'
+          | 'check'
+          | 'subject'
+          | 'takenBy'
         label: string
         before: string | null
         after: string | null
@@ -4897,6 +4969,115 @@ export interface components {
           /** @description The same, in a sentence. */
           message: string
         }
+    /** @description Something that is wrong, or was. */
+    Alert: {
+      /** Format: uuid */
+      id: string
+      /** @description What found it: `work_stopped`, `job_failing`, `work_behind`, `schedule_late`, `flow_quiet`, `ledger_off`, `ledger_unproven`, `work_failed`, `money_waiting`, `statements_late`, or one of another version of the app. docs/alerts.md says what each looks at. */
+      check: string
+      /** @description What of it: the key of a switch, a flow, a queue. */
+      subject: string
+      /**
+       * @description `now` is a stop, which reaches more customers the longer it lasts. `today` is work that waits.
+       * @enum {string}
+       */
+      severity: 'now' | 'today'
+      title: string
+      detail: string
+      /** @description What to do about it. */
+      todo: string
+      /** @description The path of the screen of the console to do it on, with its view. */
+      screen: string
+      /** Format: date-time */
+      openedAt: string
+      /** @description When it was over. An alert ends when its problem is gone, and nobody can close one. */
+      closedAt: string | null
+      /** @description Who is on it. Null for nobody. */
+      taken: {
+        by: {
+          id: string
+          name: string | null
+        }
+        /** Format: date-time */
+        at: string
+      } | null
+      /** @description What was said about it, the latest first: that it is over, the last reminder, and that it began. */
+      messages: components['schemas']['AlertMessage'][]
+      /** @description Goes up by one every time the record changes. Send it back as `expectedVersion` when you act on the record. */
+      version: number
+      actions: components['schemas']['AlertActions']
+    }
+    AlertMessage: {
+      id: string
+      /**
+       * @description `opened`: it began. `reminder`: it goes on. `closed`: it is over.
+       * @enum {string}
+       */
+      kind: 'opened' | 'reminder' | 'closed'
+      /** @description How often this was said. Only a reminder is said more than once, and the latest of them is here. */
+      times: number
+      /** @description The text, as it leaves the app. */
+      text: string
+      /** Format: date-time */
+      createdAt: string
+      /** @description When the channel took it. Null while it has not. */
+      sentAt: string | null
+      /** @description Why the last try failed, as a code, while it has not got out. */
+      lastError: string | null
+    }
+    AlertActions: {
+      take: components['schemas']['AlertActionAnswer']
+    }
+    /** @description Whether the caller may take one action on the alert now, and if not, why. The server asks the same rules when the action is sent. */
+    AlertActionAnswer:
+      | {
+          /** @constant */
+          allowed: true
+        }
+      | {
+          /** @constant */
+          allowed: false
+          /**
+           * @description Why not, as a stable code: ALERT_OVER, ALERT_TAKE_NOT_PERMITTED or ALERT_ALREADY_YOURS.
+           * @enum {string}
+           */
+          reason:
+            'ALERT_OVER' | 'ALERT_TAKE_NOT_PERMITTED' | 'ALERT_ALREADY_YOURS'
+          /** @description The same, in a sentence. */
+          message: string
+        }
+    /** @description What is watched, and how it stands. */
+    AlertWatch: {
+      /** @description When the app last looked. Null before the first time. */
+      checkedAt: string | null
+      /** @description Where messages go. */
+      channel: {
+        /** @description The adapter of `ALERTS_PROVIDER`. `mock` tells nobody. */
+        adapter: string
+        /** @description Since when the oldest message waits that does not get out: one that was tried in vain, or has waited for 15 minutes. Null for none. */
+        waitingSince: string | null
+        /** @description Why it has not, as a code. */
+        lastError: string | null
+      }
+      /** @description The service that tells somebody when the app itself falls silent. */
+      outside: {
+        /** @description Whether `HEARTBEAT_URL` is set. */
+        isSet: boolean
+        /** @description The last call that was answered. */
+        calledAt: string | null
+      }
+      watched: {
+        id: string
+        name: string
+        toldWhen: string
+        now: string
+        /**
+         * @description `soon`: not as it should be, and somebody is told if it goes on. `alert`: one about it is open. `cannot_tell`: there is nothing to tell it from, or not enough.
+         * @enum {string}
+         */
+        status: 'fine' | 'soon' | 'alert' | 'cannot_tell'
+      }[]
+    }
     OutboxSummary: {
       counts: {
         pending: number
@@ -5284,6 +5465,9 @@ export interface components {
           | 'overlap'
           | 'host'
           | 'eventTypes'
+          | 'check'
+          | 'subject'
+          | 'takenBy'
         label: string
         before: string | null
         after: string | null
@@ -14897,6 +15081,346 @@ export interface operations {
       }
     }
   }
+  listAlerts: {
+    parameters: {
+      query?: {
+        /** @description `open` when left out. */
+        view?: 'open' | 'past'
+        /** @description The `nextCursor` of the page before. For `view=past`. */
+        cursor?: string
+        /** @description Past alerts per page, 25 by default. */
+        limit?: number
+      }
+      header?: never
+      path?: never
+      cookie?: never
+    }
+    requestBody?: never
+    responses: {
+      /** @description One page of alerts. */
+      200: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': {
+            alerts: components['schemas']['Alert'][]
+            /** @description Null on the last page. */
+            nextCursor: string | null
+          }
+        }
+      }
+      /** @description `UNAUTHENTICATED`: There is no session, or it has ended. */
+      401: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/problem+json': components['schemas']['Problem']
+        }
+      }
+      /**
+       * @description `OPS_SESSION_REQUIRED`: The credential is not a person's session, such as an API key. The ops console is for people.
+       *
+       *     `FORBIDDEN`: The caller's role does not hold the permission.
+       */
+      403: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/problem+json': components['schemas']['Problem']
+        }
+      }
+      /** @description `VALIDATION_FAILED`: A field is missing or wrong. `errors` says which. */
+      422: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/problem+json': components['schemas']['Problem']
+        }
+      }
+      /** @description `RATE_LIMITED`: Too many requests. `Retry-After` says when to try again. */
+      429: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/problem+json': components['schemas']['Problem']
+        }
+      }
+      /** @description `INTERNAL_ERROR`: Something went wrong on the server. */
+      500: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/problem+json': components['schemas']['Problem']
+        }
+      }
+      /**
+       * @description `DATABASE_NOT_CONFIGURED`: This deployment has no database yet.
+       *
+       *     `SERVICE_UNAVAILABLE`: The database cannot be reached.
+       *
+       *     `AUTH_NOT_CONFIGURED`: The selected auth provider is not wired.
+       */
+      503: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/problem+json': components['schemas']['Problem']
+        }
+      }
+    }
+  }
+  getAlertWatch: {
+    parameters: {
+      query?: never
+      header?: never
+      path?: never
+      cookie?: never
+    }
+    requestBody?: never
+    responses: {
+      /** @description The watch. */
+      200: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['AlertWatch']
+        }
+      }
+      /** @description `UNAUTHENTICATED`: There is no session, or it has ended. */
+      401: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/problem+json': components['schemas']['Problem']
+        }
+      }
+      /**
+       * @description `OPS_SESSION_REQUIRED`: The credential is not a person's session, such as an API key. The ops console is for people.
+       *
+       *     `FORBIDDEN`: The caller's role does not hold the permission.
+       */
+      403: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/problem+json': components['schemas']['Problem']
+        }
+      }
+      /** @description `RATE_LIMITED`: Too many requests. `Retry-After` says when to try again. */
+      429: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/problem+json': components['schemas']['Problem']
+        }
+      }
+      /** @description `INTERNAL_ERROR`: Something went wrong on the server. */
+      500: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/problem+json': components['schemas']['Problem']
+        }
+      }
+      /**
+       * @description `DATABASE_NOT_CONFIGURED`: This deployment has no database yet.
+       *
+       *     `SERVICE_UNAVAILABLE`: The database cannot be reached.
+       *
+       *     `AUTH_NOT_CONFIGURED`: The selected auth provider is not wired.
+       */
+      503: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/problem+json': components['schemas']['Problem']
+        }
+      }
+    }
+  }
+  takeAlert: {
+    parameters: {
+      query?: never
+      header: {
+        /** @description A version 4 or version 7 UUID made by the client for this request. Sending the same request again with the same key returns the first result instead of running the work twice. */
+        'Idempotency-Key': string
+      }
+      path: {
+        /** @description The id of the alert. */
+        alertId: string
+      }
+      cookie?: never
+    }
+    requestBody: {
+      content: {
+        'application/json': {
+          /** @description The `version` the record had when it was loaded. If it has changed since, the request is refused with STALE_RECORD and nothing is changed. */
+          expectedVersion: number
+        }
+      }
+    }
+    responses: {
+      /** @description The alert, taken by you. */
+      200: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['Alert']
+        }
+      }
+      /**
+       * @description `INVALID_JSON`: The body is not valid JSON.
+       *
+       *     `IDEMPOTENCY_KEY_REQUIRED`: The Idempotency-Key header is missing.
+       *
+       *     `IDEMPOTENCY_KEY_INVALID`: The Idempotency-Key is not a version 4 or 7 UUID.
+       */
+      400: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/problem+json': components['schemas']['Problem']
+        }
+      }
+      /** @description `UNAUTHENTICATED`: There is no session, or it has ended. */
+      401: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/problem+json': components['schemas']['Problem']
+        }
+      }
+      /**
+       * @description `CROSS_SITE_REQUEST`: A browser sent this write from another site.
+       *
+       *     `OPS_SESSION_REQUIRED`: The credential is not a person's session, such as an API key. The ops console is for people.
+       *
+       *     `FORBIDDEN`: The caller's role does not hold the permission.
+       */
+      403: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/problem+json': components['schemas']['Problem']
+        }
+      }
+      /** @description `NOT_FOUND`: There is no alert with this id. */
+      404: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/problem+json': components['schemas']['Problem']
+        }
+      }
+      /**
+       * @description `IDEMPOTENCY_CONFLICT`: The key was used before: for a different request, or for one whose answer is no longer kept. Use a new key.
+       *
+       *     `IDEMPOTENCY_IN_PROGRESS`: The first request with this key is still running.
+       *
+       *     `STALE_RECORD`: The record changed since it was loaded. Nothing was changed. Load it again and decide again.
+       *
+       *     `ALERT_OVER`: Its problem is gone already.
+       *
+       *     `ALERT_ALREADY_YOURS`: You have taken it.
+       */
+      409: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/problem+json': components['schemas']['Problem']
+        }
+      }
+      /** @description `PAYLOAD_TOO_LARGE`: The body is larger than 64 KiB. */
+      413: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/problem+json': components['schemas']['Problem']
+        }
+      }
+      /** @description `UNSUPPORTED_MEDIA_TYPE`: The body is not application/json. */
+      415: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/problem+json': components['schemas']['Problem']
+        }
+      }
+      /** @description `VALIDATION_FAILED`: A field is missing or wrong. `errors` says which. */
+      422: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/problem+json': components['schemas']['Problem']
+        }
+      }
+      /**
+       * @description `RATE_LIMITED`: Too many requests. `Retry-After` says when to try again.
+       *
+       *     `DEMO_ADDRESS_RATE_LIMITED`: Demo mode only: this address has used the write budget of its window. `Retry-After` says when to try again.
+       *
+       *     `DEMO_ADDRESS_DAILY_LIMITED`: Demo mode only: this address has used the write budget of its UTC day. `Retry-After` says when the day ends.
+       *
+       *     `DEMO_SESSION_RATE_LIMITED`: Demo mode only: this session has used the write budget of its window. `Retry-After` says when to try again.
+       *
+       *     `DEMO_USER_RATE_LIMITED`: Demo mode only: everyone signed in as this person together has used the write budget of its window. `Retry-After` says when to try again.
+       */
+      429: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/problem+json': components['schemas']['Problem']
+        }
+      }
+      /** @description `INTERNAL_ERROR`: Something went wrong on the server. */
+      500: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/problem+json': components['schemas']['Problem']
+        }
+      }
+      /**
+       * @description `DATABASE_NOT_CONFIGURED`: This deployment has no database yet.
+       *
+       *     `SERVICE_UNAVAILABLE`: The database cannot be reached.
+       *
+       *     `AUTH_NOT_CONFIGURED`: The selected auth provider is not wired.
+       */
+      503: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/problem+json': components['schemas']['Problem']
+        }
+      }
+    }
+  }
   getOutboxSummary: {
     parameters: {
       query?: never
@@ -15886,6 +16410,7 @@ export interface operations {
         action?: string
         /** @description The kind of record, such as transfer. */
         targetType?:
+          | 'alert'
           | 'api_key'
           | 'api_operation'
           | 'approval_request'

@@ -1,19 +1,28 @@
 import 'server-only'
 
+import { eq } from 'drizzle-orm'
+
+import { ALERT_TIMINGS } from '~domain/alerts/timings'
 import { CONVERSION_POLLING_MAX_AGE_MS } from '~domain/conversions/conversion'
 import { DEMO_WEBHOOK_URL } from '~domain/demo/limits'
 import { personaByKey } from '~domain/demo/personas'
 import { WEBHOOK_EVENT_TYPES } from '~domain/integrations/webhooks'
 import { ORDER_POLLING_MAX_AGE_MS } from '~domain/orders/limits'
+import { OUTBOX_PAUSED_SWITCH } from '~domain/outbox/events'
+import type { OutboxSwitchNote } from '~domain/outbox/ops-gate'
 import { TRANSFER_EVENTS } from '~domain/transfers/events'
 import { TRANSFER_AGGREGATE } from '~domain/transfers/transfer'
 import type { WalletHolder } from '~domain/travel-rule/details'
+import { endScheduledRun, runWatch } from '~server/alerts'
+import { takeAlert } from '~server/alerts/ops'
 import { fileApproval } from '~server/approvals/store'
 import { writeAudit } from '~server/audit/write'
+import { getAuthAdapter } from '~server/auth'
 import { submitBusinessApplication } from '~server/business/customer'
 import type { Customer } from '~server/customers/customers'
 import type { Tx } from '~server/db/client'
-import { webhookEndpoints } from '~server/db/schema'
+import { alerts, webhookEndpoints } from '~server/db/schema'
+import { getRouteRuntime, withRouteRuntime } from '~server/http/runtime'
 import { sealSecret } from '~server/integrations/secret-box'
 import { newWebhookSecret } from '~server/integrations/signature'
 import { applicationById } from '~server/onboarding/applications'
@@ -23,8 +32,10 @@ import { PROVIDER_ERROR_CODES, ProviderError } from '~server/providers/errors'
 import { kycSandbox } from '~server/providers/kyc'
 import { SCREENING_PROVIDER_DEADLINE_MS } from '~server/providers/screening/port'
 import { statementSandbox } from '~server/providers/statements'
+import { setSwitch } from '~server/system/switches'
 import { addDestination } from '~server/transfers/destinations'
 import { lockTransfer } from '~server/transfers/moves'
+import { newWorkerId } from '~server/work/run'
 
 import {
   buy,
@@ -79,7 +90,8 @@ import {
  *   0. A day before A: Elena Ruiz and Ines Moreau each make a deposit,
  *      and nothing else happens. Its bank statement agrees with the
  *      ledger to the cent. It is 25 hours before A, so the two are on
- *      different days in UTC whatever the hour.
+ *      different days in UTC whatever the hour. Later on, Morgan Diaz
+ *      stops background work and forgets it: the one alert that is over.
  *   A. Two days and more before `now`: Elena Ruiz places an order and
  *      Ines Moreau asks for a withdrawal. Nobody asks about the order
  *      again, so by `now` it is past the age at which the broker is
@@ -181,6 +193,7 @@ export function buildDemoWorld(
   return inWorld(tx, timeline.cleanDay, async (world) => {
     const people = await openPeople(world)
     await cleanDay(world, people)
+    await forgottenStop(world)
 
     world.clock.moveTo(timeline.longAgo)
     const wallets = await longAgo(world, people)
@@ -192,6 +205,12 @@ export function buildDemoWorld(
     // Told about everything from here on
     await openSink(world)
     await recent(world, people, wallets)
+    // The schedule came, and the ledger adds up. Nobody outside is called
+    // for a run that never was
+    await endScheduledRun(world.db, {
+      now: world.clock.now,
+      isWatchWell: false,
+    })
 
     if (world.clock.now.getTime() > input.now.getTime()) {
       throw new Error('The demo world ran past the moment it was built at')
@@ -229,6 +248,65 @@ async function cleanDay(world: World, people: People) {
   await deposit(world, people.ines, ines.deposit)
   await drainOnly(world)
   await nextRound(world)
+}
+
+/**
+ * Later in stretch 0, while nothing else is wrong. Morgan Diaz turned the
+ * emergency stop on for a piece of work and left it on. After half an hour
+ * the app told somebody, Riley Chen took it, Morgan turned the stop off,
+ * and it was over.
+ *
+ * It goes by the timings of the product. Those of the demo are for a
+ * visitor who waits, and would tell a stranger story here.
+ */
+async function forgottenStop(world: World) {
+  const { scheduleLateMs } = getRouteRuntime().alertTimings
+  const alertTimings = { ...ALERT_TIMINGS, scheduleLateMs }
+  const [morgan, riley] = [personaId('morgan'), personaId('riley')]
+  const later = (minutes: number) => world.clock.advance(minutes * 60_000)
+  const look = async () => {
+    const run = await runWatch(world.db, {
+      now: world.clock.now,
+      workerId: newWorkerId('demo-world'),
+      budgetMs: Infinity,
+    })
+    if (run.status === 'failed') {
+      throw new Error('The watch failed while the demo world was built')
+    }
+  }
+  const stop = (value: boolean, note: OutboxSwitchNote) =>
+    setSwitch(world.tx, {
+      key: OUTBOX_PAUSED_SWITCH,
+      value,
+      actor: { type: 'operator', id: morgan },
+      trigger: 'api',
+      note,
+    })
+
+  await withRouteRuntime({ alertTimings }, async () => {
+    await stop(true, 'PLANNED_WORK')
+    later(31)
+    await look()
+    later(4)
+    const [alert] = await world.tx
+      .select()
+      .from(alerts)
+      .where(eq(alerts.check, 'work_stopped'))
+    await takeAlert(world.tx, {
+      alertId: alert.id,
+      expectedVersion: alert.version,
+      viewer: { id: riley, permissions: [] },
+      auth: getAuthAdapter(),
+      requestId: 'demo-world',
+      now: world.clock.now,
+    })
+    later(8)
+    await stop(false, 'PLANNED_WORK_DONE')
+    later(2)
+    await look()
+    later(10)
+    await look()
+  })
 }
 
 /**

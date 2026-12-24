@@ -49,6 +49,7 @@ export type AuditTrigger = (typeof AUDIT_TRIGGERS)[number]
  * here, so the full list of audited operations is in one place.
  */
 export const AUDIT_ACTIONS = [
+  'alerts.alert.taken',
   'approvals.request.approved',
   'approvals.request.declined',
   'approvals.request.filed',
@@ -129,6 +130,7 @@ export type AuditAction = (typeof AUDIT_ACTIONS)[number]
 
 /** The kind of record the action touched. */
 export const AUDIT_ENTITY_TYPES = [
+  'alert',
   'api_key',
   'api_operation',
   'approval_request',

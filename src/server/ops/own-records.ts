@@ -32,9 +32,14 @@ import {
  * about their money, or a reason a customer is never told, never
  * reaches them. Each condition here leaves those records out of a
  * query, and the routes answer 404 for one, as for an id that names
- * nothing, before anything else is said about it. What proves that two
- * ledgers agree is whole for everyone: the sums of a day in reconciliation,
- * and the journals that TigerBeetle and Postgres differ on.
+ * nothing, before anything else is said about it.
+ *
+ * Two things are whole for everyone. What proves that two ledgers agree:
+ * the sums of a day in reconciliation, and the journals that TigerBeetle and
+ * Postgres differ on. And the alerts, since the same message goes to a chat
+ * that all of them read. An alert says that a queue waits, and never how
+ * many are in it or since when. Somebody whose own list of it is empty can
+ * still tell from that that something of theirs is in there.
  *
  * A record is the person's own when it belongs to the customer record
  * of their user: the customer record itself, its transfers, orders,

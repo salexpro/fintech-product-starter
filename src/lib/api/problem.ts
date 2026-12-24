@@ -1,3 +1,4 @@
+import { ALERT_ERROR_CODES } from '~domain/alerts/gate'
 import { APPROVAL_ERROR_CODES } from '~domain/approvals/request'
 import { BUSINESS_ERROR_CODES } from '~domain/business/errors'
 import { HOLD_ERROR_CODES } from '~domain/compliance/holds'
@@ -114,6 +115,7 @@ export const PROBLEM_CODES = [
   ...Object.values(CONVERSION_OPS_ERROR_CODES),
   ...Object.values(OUTBOX_OPS_ERROR_CODES),
   ...Object.values(RECON_ERROR_CODES),
+  ...Object.values(ALERT_ERROR_CODES),
   ...Object.values(APPROVAL_ERROR_CODES),
   ...Object.values(INTEGRATION_ERROR_CODES),
   // The public demo's limits, answered in demo mode only

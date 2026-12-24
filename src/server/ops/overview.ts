@@ -1,6 +1,6 @@
 import 'server-only'
 
-import { and, count, eq, ne, sql } from 'drizzle-orm'
+import { and, count, eq, isNull, min, ne, sql } from 'drizzle-orm'
 
 import type { Permission } from '~domain/authz/permissions'
 import { holdsPermission } from '~domain/ops/gate'
@@ -11,7 +11,12 @@ import type { ImportProblem } from '~domain/reconciliation/statement'
 import { countOpenHolds } from '~server/compliance/ops'
 import { countStuckConversions } from '~server/conversions/sweeper'
 import type { Executor } from '~server/db/client'
-import { outboxEvents, systemSwitches, transfers } from '~server/db/schema'
+import {
+  alerts,
+  outboxEvents,
+  systemSwitches,
+  transfers,
+} from '~server/db/schema'
 import { isInTigerBeetle } from '~server/ledger/choice'
 import { countStuckDifferences } from '~server/ledger/differences'
 import { countReviewQueue } from '~server/onboarding/review'
@@ -47,6 +52,9 @@ import { eventNotAboutViewer, notOwnedBy } from './own-records'
  *   the ledger's health, that is the whole ledger: Postgres often has no
  *   record that says whose such a journal is.
  *
+ * Open alerts are the whole platform's too. They name no record, and do not
+ * say how many are behind them.
+ *
  * No other count includes the viewer's own records, and none can be taken
  * from another to work out how many of theirs there are. The counts
  * are read in one snapshot, so they agree with each other.
@@ -70,6 +78,7 @@ export const OVERVIEW_PERMISSIONS = {
   conversions: 'ops:orders:read',
   reconciliation: 'ops:recon:read',
   ledger: 'ops:ledger:read',
+  alerts: 'ops:alerts:read',
 } as const satisfies Record<string, Permission>
 
 export type OverviewArea = keyof typeof OVERVIEW_PERMISSIONS
@@ -95,6 +104,7 @@ export interface OpsOverview {
   }
   /** Only with the ledger in TigerBeetle. */
   ledger?: { stuck: number }
+  alerts?: { open: number; oldestAt: string | null }
   emergencyStop: { on: boolean; changedAt: string | null }
 }
 
@@ -142,6 +152,15 @@ async function deadEvents(db: Executor, viewerId: string): Promise<number> {
     .from(outboxEvents)
     .where(and(eq(outboxEvents.status, 'dead'), eventNotAboutViewer(viewerId)))
   return row.dead
+}
+
+/** Alerts whose problem is still there, for everyone who reads them. */
+async function openAlerts(db: Executor) {
+  const [row] = await db
+    .select({ open: count(), oldestAt: min(alerts.openedAt) })
+    .from(alerts)
+    .where(isNull(alerts.closedAt))
+  return row
 }
 
 async function emergencyStop(db: Executor) {
@@ -195,6 +214,7 @@ export async function opsOverview(
     breaks: await countOpenBreaks(db, input.viewerId),
     status: await importStatus(db, input.now),
   }))
+  const alerting = await when('alerts', () => openAlerts(db))
   const differences = isInTigerBeetle()
     ? await when('ledger', () => countStuckDifferences(db, input.now))
     : undefined
@@ -245,6 +265,9 @@ export async function opsOverview(
       },
     }),
     ...(differences !== undefined && { ledger: { stuck: differences } }),
+    ...(alerting && {
+      alerts: { open: alerting.open, oldestAt: iso(alerting.oldestAt) },
+    }),
     emergencyStop: stop,
   }
 }

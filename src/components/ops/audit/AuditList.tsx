@@ -50,6 +50,7 @@ const ACTOR_OPTIONS = [
 
 /** The kinds of record the log names, in words. */
 export const TARGET_LABELS: Record<AuditEntityType, string> = {
+  alert: 'Alert',
   api_key: 'API key',
   api_operation: 'API operation',
   approval_request: 'Approval request',

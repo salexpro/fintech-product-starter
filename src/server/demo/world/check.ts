@@ -1,12 +1,14 @@
 import 'server-only'
 
-import { asc, count, eq, min, ne, sql } from 'drizzle-orm'
+import { and, asc, count, eq, isNotNull, min, ne, sql } from 'drizzle-orm'
 
 import { PERSONAS, personaByKey } from '~domain/demo/personas'
 import { permissionsFor } from '~domain/authz/permissions'
 import { formatDecimal } from '~domain/money/decimal'
 import type { Executor } from '~server/db/client'
 import {
+  alertMessages,
+  alerts,
   conversions,
   customers,
   externalStatements,
@@ -288,6 +290,32 @@ async function reconciliationProblems(
   ].filter((line) => typeof line === 'string')
 }
 
+/** The one alert there is: the stop Morgan forgot, which Riley took. */
+async function alertProblems(db: Executor): Promise<string[]> {
+  const found = await db
+    .select({
+      check: alerts.check,
+      closedAt: alerts.closedAt,
+      takenBy: alerts.takenBy,
+      said: db.$count(
+        alertMessages,
+        and(
+          eq(alertMessages.alertId, alerts.id),
+          isNotNull(alertMessages.sentAt)
+        )
+      ),
+    })
+    .from(alerts)
+  const [one, ...others] = found
+  const isPlanned =
+    others.length === 0 &&
+    one?.check === 'work_stopped' &&
+    one.closedAt !== null &&
+    one.takenBy === personaByKey('riley')!.id &&
+    one.said === 2
+  return isPlanned ? [] : [`The alerts are ${JSON.stringify(found)}.`]
+}
+
 /**
  * Checks that the world came out as planned, and throws with every
  * difference when it did not: the ledger balances, every customer's
@@ -386,6 +414,7 @@ export async function checkWorld(
   }
 
   problems.push(...(await reconciliationProblems(db, input.now)))
+  problems.push(...(await alertProblems(db)))
 
   if (problems.length > 0) {
     throw new Error(

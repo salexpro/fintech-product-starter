@@ -445,6 +445,7 @@ describe('GET /api/ops/v1/overview: who sees which count', () => {
 
   /** Every count, as a role that reads every area gets them. */
   const EVERY_COUNT = [
+    'alerts',
     'approvals',
     'businessReviews',
     'conversions',
@@ -513,6 +514,7 @@ describe('GET /api/ops/v1/overview: who sees which count', () => {
       ['ops:travel-rule:read'],
       ['emergencyStop', 'travelRuleReviews'],
     ],
+    ['alerts', ['ops:alerts:read'], ['alerts', 'emergencyStop']],
     ['approvals', ['ops:approvals:read'], ['approvals', 'emergencyStop']],
     ['transfers', ['ops:transfers:read'], ['emergencyStop', 'transfers']],
     ['the outbox', ['ops:outbox:read'], ['emergencyStop', 'outbox']],

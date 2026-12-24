@@ -43,6 +43,7 @@ describe('actionWords', () => {
       'auth.step_up.failed': 'Step-up failed',
       'auth.step_up.verified': 'Step-up passed',
       'authz.roles.changed': 'Roles changed',
+      'alerts.alert.taken': 'Alert taken',
       'approvals.request.approved': 'Request approved',
       'approvals.request.declined': 'Request declined',
       'approvals.request.filed': 'Second person asked for',

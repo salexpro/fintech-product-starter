@@ -83,6 +83,9 @@ import { GET as getOpsConversion } from './ops/v1/conversions/[conversionId]/rou
 import { GET as listOpsConversions } from './ops/v1/conversions/route'
 import { GET as getAuditEntry } from './ops/v1/audit/[auditId]/route'
 import { GET as listAuditEntries } from './ops/v1/audit/route'
+import { POST as takeAlert } from './ops/v1/alerts/[alertId]/take/route'
+import { GET as listAlerts } from './ops/v1/alerts/route'
+import { GET as getAlertWatch } from './ops/v1/alerts/watch/route'
 import { POST as approveApproval } from './ops/v1/approvals/[approvalId]/approve/route'
 import { POST as declineApproval } from './ops/v1/approvals/[approvalId]/decline/route'
 import { GET as getApproval } from './ops/v1/approvals/[approvalId]/route'
@@ -258,6 +261,9 @@ const handlers: Record<string, Handler> = {
   listReconBreaks,
   getReconBreak,
   resolveReconBreak,
+  listAlerts,
+  getAlertWatch,
+  takeAlert,
   getOutboxSummary,
   listOutboxEvents,
   getOutboxEvent,
@@ -789,6 +795,13 @@ const samples: Record<string, (target: Person) => Sample> = {
   resolveReconBreak: () => ({
     params: { breakId: nextOf(openBreaks, 'breaks') },
     body: { reason: 'EXPLAINED_OUTSIDE', expectedVersion: 1 },
+  }),
+  listAlerts: () => ({}),
+  getAlertWatch: () => ({}),
+  takeAlert: () => ({
+    params: { alertId: crypto.randomUUID() },
+    body: { expectedVersion: 1 },
+    alsoAccept: [404],
   }),
   getOutboxSummary: () => ({}),
   listOutboxEvents: () => ({}),

@@ -58,6 +58,11 @@ import {
   getApprovalContract,
   listApprovalsContract,
 } from './ops-approvals'
+import {
+  getAlertWatchContract,
+  listAlertsContract,
+  takeAlertContract,
+} from './ops-alerts'
 import { getOpsOverviewContract } from './ops-overview'
 import {
   getOpsTransferContract,
@@ -164,6 +169,7 @@ export * from './market'
 export * from './me'
 export * from './onboarding'
 export * from './ops'
+export * from './ops-alerts'
 export * from './ops-approvals'
 export * from './ops-integrations'
 export * from './ops-transfers'
@@ -260,6 +266,9 @@ export const contracts: readonly RouteContract[] = [
   getApprovalContract,
   approveApprovalContract,
   declineApprovalContract,
+  listAlertsContract,
+  getAlertWatchContract,
+  takeAlertContract,
   getOutboxSummaryContract,
   listOutboxEventsContract,
   getOutboxEventContract,
