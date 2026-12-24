@@ -96,6 +96,11 @@ describe('OpsHome: one card per count', () => {
     expect(card('Parked transfers')).toHaveTextContent(
       '3 more need a person, behind a dead event or an answer that cannot be read.'
     )
+    // Where those are listed too
+    expect(within(card('Parked transfers')).getByRole('link')).toHaveAttribute(
+      'href',
+      '/ops/transfers?view=stuck'
+    )
     expect(card('Dead events')).toHaveTextContent(
       '0events used their last attempt'
     )

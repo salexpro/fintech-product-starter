@@ -8050,6 +8050,16 @@
           },
           {
             "in": "query",
+            "name": "view",
+            "schema": {
+              "description": "`stuck`: only those that do not go on without a person, as the home of the console counts them. Parked, behind a dead outbox event, or with an answer of the provider that cannot be read.",
+              "type": "string",
+              "enum": ["stuck"]
+            },
+            "description": "`stuck`: only those that do not go on without a person, as the home of the console counts them. Parked, behind a dead outbox event, or with an answer of the provider that cannot be read."
+          },
+          {
+            "in": "query",
             "name": "kind",
             "schema": {
               "description": "`deposit` or `withdrawal`. Both when left out.",

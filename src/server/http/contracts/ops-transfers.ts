@@ -309,6 +309,10 @@ export const listOpsTransfersContract = defineContract({
       state: opsTransferStateSchema.optional().meta({
         description: 'One state, such as `parked`. Every state when left out.',
       }),
+      view: z.enum(['stuck']).optional().meta({
+        description:
+          '`stuck`: only those that do not go on without a person, as the home of the console counts them. Parked, behind a dead outbox event, or with an answer of the provider that cannot be read.',
+      }),
       kind: z.enum(TRANSFER_KINDS).optional().meta({
         description: '`deposit` or `withdrawal`. Both when left out.',
       }),

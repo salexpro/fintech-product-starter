@@ -554,10 +554,12 @@ what needs two people and why.
 **Parked** view: transfers that background work could not finish, by
 when each was last parked (`parked_at`), the one that has waited
 longest first. A late return parked today waits behind a payout parked
-yesterday, however old the deposit is. **All** lists every state,
-newest first, and filters by kind and state. Choosing the parked state
-there gives the queue's order. Both views find one transfer by
-its id or by its provider's reference, and the link "Every transfer of
+yesterday, however old the deposit is. **Stuck** has every transfer that
+does not go on without a person (`stuckTransfer`): the parked ones, those
+behind a dead event, and those with an answer that cannot be read.
+**All** lists every state, newest first, and filters by kind and state.
+Choosing the parked state there gives the queue's order. Each view finds
+one transfer by its id or by its provider's reference, and the link "Every transfer of
 this customer" on a detail narrows the list to that customer. The view,
 the filters and the page are in the query string.
 

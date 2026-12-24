@@ -135,7 +135,7 @@ function cardsOf(overview: OpsOverview, now: Date): CountCard[] {
         ]
           .filter(Boolean)
           .join(' ') || undefined,
-      href: '/ops/transfers',
+      href: others > 0 ? '/ops/transfers?view=stuck' : '/ops/transfers',
       linkLabel: 'Open transfers',
     })
   }

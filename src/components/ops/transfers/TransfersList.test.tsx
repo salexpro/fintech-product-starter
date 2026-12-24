@@ -281,6 +281,18 @@ describe('TransfersList: the full list and its filters', () => {
   })
 })
 
+describe('TransfersList: the stuck view', () => {
+  it('opens from a link, and says when nothing is in it', async () => {
+    fakeBrowser.reset('/ops/transfers', 'view=stuck')
+    pages['view=stuck'] = { transfers: [], nextCursor: null }
+    renderList()
+    const panel = await screen.findByRole('tabpanel', { name: 'Stuck' })
+    expect(await within(panel).findByText('Nothing is stuck')).toBeVisible()
+    expect(asked()).toEqual(['view=stuck'])
+    expect(within(panel).queryByRole('combobox', { name: 'State' })).toBeNull()
+  })
+})
+
 describe('listQueryOf', () => {
   const values = {
     kind: 'any',
@@ -291,6 +303,10 @@ describe('listQueryOf', () => {
 
   it('asks the parked view for parked transfers, whatever state was chosen', () => {
     expect(listQueryOf('parked', values, null)).toEqual({ state: 'parked' })
+  })
+
+  it('asks the stuck view for those that wait for a person, in any state', () => {
+    expect(listQueryOf('stuck', values, null)).toEqual({ view: 'stuck' })
   })
 
   it('leaves out every filter that is at its default', () => {

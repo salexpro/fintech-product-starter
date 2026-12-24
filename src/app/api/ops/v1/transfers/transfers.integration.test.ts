@@ -705,6 +705,42 @@ describe('GET /api/ops/v1/transfers', () => {
     }
   })
 
+  it('lists the stuck ones: parked, behind a dead event, or with an answer nobody can read', async () => {
+    const reviewer = await person(['ops_reviewer'])
+    const customer = await createTestCustomer(t)
+    const make = () =>
+      parkedTestDeposit(t, { customerId: customer.id, now: clock })
+    const change = (id: string, values: Partial<Transfer>) =>
+      t.db.update(transfers).set(values).where(eq(transfers.id, id))
+    const [parked, behind, unread, moving] = [
+      await make(),
+      await make(),
+      await make(),
+      await make(),
+    ]
+    const goesOn = { parkedFrom: null, parkedAt: null, failureReason: null }
+    await change(behind.id, { ...goesOn, state: 'pending' })
+    await change(moving.id, { ...goesOn, state: 'pending' })
+    await change(unread.id, {
+      ...goesOn,
+      state: 'settled',
+      failureReason: TRANSFER_REASONS.status_unreadable,
+    })
+    await t.db
+      .update(outboxEvents)
+      .set({ status: 'dead' })
+      .where(eq(outboxEvents.aggregateId, behind.id))
+
+    const response = await list(reviewer, {
+      customerId: customer.id,
+      view: 'stuck',
+    })
+    const body = (await response.json()) as { transfers: OpsTransferSummary[] }
+    expect(new Set(body.transfers.map(({ id }) => id))).toEqual(
+      new Set([parked.id, behind.id, unread.id])
+    )
+  })
+
   it("never lists a transfer of the caller's own customer account", async () => {
     const both = await person(['ops_admin', 'customer'])
     const own = (await customerOfUser(t.db, both.id))!

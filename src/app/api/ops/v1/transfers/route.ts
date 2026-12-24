@@ -37,6 +37,7 @@ export const GET = defineRoute(listOpsTransfersContract)(async ({
   const page = await listOpsTransfers(db, {
     filters: {
       state: query.state,
+      isStuck: query.view === 'stuck',
       kind: query.kind,
       customerId: query.customerId,
       search: query.search,

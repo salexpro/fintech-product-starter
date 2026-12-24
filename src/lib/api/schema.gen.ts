@@ -12600,6 +12600,8 @@ export interface operations {
       query?: {
         /** @description One state, such as `parked`. Every state when left out. */
         state?: components['schemas']['OpsTransferState']
+        /** @description `stuck`: only those that do not go on without a person, as the home of the console counts them. Parked, behind a dead outbox event, or with an answer of the provider that cannot be read. */
+        view?: 'stuck'
         /** @description `deposit` or `withdrawal`. Both when left out. */
         kind?: 'deposit' | 'withdrawal'
         /** @description The transfers of one customer. */

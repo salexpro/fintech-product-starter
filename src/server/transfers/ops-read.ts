@@ -68,6 +68,7 @@ import { toTimeline } from '~server/transitions/timeline'
 import { whyNotPayable } from './clear'
 import { handOverKey } from './handlers'
 import type { Transfer } from './moves'
+import { stuckTransfer } from './sweepers'
 
 /**
  * What the ops console reads of transfers, for the routes under
@@ -175,6 +176,8 @@ export function decodeOpsTransferCursor(text: string, order: OpsListOrder) {
 
 export interface OpsTransferFilters {
   state?: TransferState
+  /** Only those that wait for a person (stuckTransfer). */
+  isStuck?: boolean
   kind?: TransferKind
   customerId?: string
   /** An exact transfer id, or a provider's reference. */
@@ -218,6 +221,7 @@ export async function listOpsTransfers(
 
   const conditions: SQL[] = [notOwnedBy(input.viewerId, transfers.customerId)]
   if (filters.state) conditions.push(eq(t.state, filters.state))
+  if (filters.isStuck) conditions.push(stuckTransfer())
   if (filters.kind) conditions.push(eq(t.kind, filters.kind))
   if (filters.customerId) conditions.push(eq(t.customerId, filters.customerId))
   if (filters.search) {

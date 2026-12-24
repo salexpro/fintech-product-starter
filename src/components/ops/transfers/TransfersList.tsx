@@ -44,7 +44,7 @@ import {
 } from './transfers-query'
 import { Code } from '~components/ops/Code'
 
-const VIEWS = ['parked', 'all'] as const
+const VIEWS = ['parked', 'stuck', 'all'] as const
 type View = (typeof VIEWS)[number]
 
 const isView = (value: string): value is View =>
@@ -84,13 +84,15 @@ export function listQueryOf(
   values: Filters,
   cursor: string | null
 ): TransferListQuery {
+  // A chosen state narrows the full list alone
   const state =
     view === 'parked'
       ? 'parked'
-      : values.state === 'any'
-        ? undefined
-        : values.state
+      : view === 'all' && values.state !== 'any'
+        ? values.state
+        : undefined
   return {
+    ...(view === 'stuck' ? { view } : {}),
     ...(state ? { state } : {}),
     ...(values.kind === 'any' ? {} : { kind: values.kind }),
     ...(values.customer ? { customerId: values.customer } : {}),
@@ -99,15 +101,57 @@ export function listQueryOf(
   }
 }
 
-const VIEW_LABELS = { parked: 'Parked', all: 'All' } as const satisfies Record<
-  View,
-  string
->
+const VIEW_LABELS = {
+  parked: 'Parked',
+  stuck: 'Stuck',
+  all: 'All',
+} as const satisfies Record<View, string>
 
 /** What the table holds, in the order the server sorts it in. */
 const CAPTIONS: Record<OpsListOrder, string> = {
   parked_first: 'Parked transfers, the one that has waited longest first',
   newest: 'Transfers, the newest first',
+}
+const STUCK_CAPTION =
+  'Transfers that do not go on without a person, the newest first'
+
+/** What a view says with nothing in it, and with nothing that matches. */
+const EMPTY: Record<
+  View,
+  Record<'none' | 'noMatch', { title: string; description: string }>
+> = {
+  parked: {
+    none: {
+      title: 'Nothing is parked',
+      description:
+        'A transfer that background work could not finish waits here for a person.',
+    },
+    noMatch: {
+      title: 'No parked transfer matches',
+      description: 'Try other filters, or look for it among all transfers.',
+    },
+  },
+  stuck: {
+    none: {
+      title: 'Nothing is stuck',
+      description:
+        'Here are the parked ones, those behind a dead event, and those with an answer that cannot be read.',
+    },
+    noMatch: {
+      title: 'No stuck transfer matches',
+      description: 'Try other filters, or look for it among all transfers.',
+    },
+  },
+  all: {
+    none: {
+      title: 'No transfers yet',
+      description: 'Deposits and withdrawals show up here.',
+    },
+    noMatch: {
+      title: 'No transfers match',
+      description: 'Try other filters, or clear them.',
+    },
+  },
 }
 
 const KIND_OPTIONS = [
@@ -234,8 +278,8 @@ export function TransfersList() {
 }
 
 /**
- * The filters as one view uses them. The parked view is one state, so
- * a state chosen in the full list neither applies nor counts there.
+ * The filters as one view uses them. The other views are about states of
+ * their own, so one chosen in the full list neither applies nor counts there.
  */
 function filtersOf(view: View, filters: UrlState<Shape>): UrlState<Shape> {
   if (view === 'all') return filters
@@ -265,33 +309,17 @@ function TransfersPanel({
   // The order the server sorts in, so the caption and columns say it
   const order = opsListOrderOf(listQuery.state)
   const rows = query.data?.transfers
-  const empty =
-    view === 'parked'
-      ? filters.filtered
-        ? {
-            title: 'No parked transfer matches',
-            description:
-              'Try other filters, or look for it among all transfers.',
-            action: (
-              <Button variant="outline" size="sm" onClick={onShowAll}>
-                Look in all transfers
-              </Button>
-            ),
-          }
-        : {
-            title: 'Nothing is parked',
-            description:
-              'A transfer that background work could not finish waits here for a person.',
-          }
-      : filters.filtered
-        ? {
-            title: 'No transfers match',
-            description: 'Try other filters, or clear them.',
-          }
-        : {
-            title: 'No transfers yet',
-            description: 'Deposits and withdrawals show up here.',
-          }
+  const empty = {
+    ...EMPTY[view][filters.filtered ? 'noMatch' : 'none'],
+    ...(filters.filtered &&
+      view !== 'all' && {
+        action: (
+          <Button variant="outline" size="sm" onClick={onShowAll}>
+            Look in all transfers
+          </Button>
+        ),
+      }),
+  }
 
   return (
     <div className="flex flex-col">
@@ -352,7 +380,7 @@ function TransfersPanel({
         rowKey={(transfer) => transfer.id}
         rowHref={(transfer) => `/ops/transfers/${transfer.id}`}
         linkAs={RowLink}
-        caption={CAPTIONS[order]}
+        caption={view === 'stuck' ? STUCK_CAPTION : CAPTIONS[order]}
         loading={query.isPending}
         error={
           showsLoadError(query)
