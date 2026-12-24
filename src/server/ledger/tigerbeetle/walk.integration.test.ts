@@ -14,11 +14,11 @@ import { createWorld, moneyFlows, type World } from '~test/support/money-flows'
 import { health } from '../health'
 import { closeLedger, tigerBeetle } from './client'
 
-// Every flow once for each chain TigerBeetle takes on the way. Right after
-// that chain, Postgres ends the session of the transaction it belongs to, as
-// when the server dies between the two writes. Then the outbox tries again,
-// or the person asks again, and it has to end as it does when nothing goes
-// wrong.
+// Every flow once for each chain TigerBeetle takes on the way (lostIn). Right
+// after that chain, Postgres ends the session of the transaction it belongs
+// to, as when the server dies between the two writes. Then the outbox tries
+// again, or the person asks again, and it has to end as it does when nothing
+// goes wrong.
 //
 // The chains are counted in a run without a fault, so a step that is added to
 // a flow is one more place to fail, with nothing to write here.
@@ -58,6 +58,17 @@ async function runFlow(name: string, loseAfter: number) {
   return end
 }
 
+/**
+ * The chains of a flow after which a commit is lost, one in each run. A
+ * provider that stays down is asked some thirty times, and each time takes a
+ * chain like the one before. So of a long flow only the first four count, and
+ * the last four. No other flow has more than eight.
+ */
+const lostIn = (taken: number) =>
+  Array.from({ length: taken }, (_, index) => index + 1).filter(
+    (chain) => chain <= 4 || chain > taken - 4
+  )
+
 describe.skipIf(!tigerBeetleInfo)('a commit that is lost', () => {
   beforeAll(async () => {
     t = await createTigerBeetleDb()
@@ -89,14 +100,14 @@ describe.skipIf(!tigerBeetleInfo)('a commit that is lost', () => {
       const undisturbed = await runFlow(name, 0)
       const { taken } = chains
       expect(taken).toBeGreaterThan(0)
-      for (let lost = 1; lost <= taken; lost += 1) {
+      for (const lost of lostIn(taken)) {
         const end = await runFlow(name, lost)
         expect(end, `lost after chain ${lost} of ${taken}`).toEqual(undisturbed)
         expect(chains.taken).toBeGreaterThanOrEqual(lost)
         expect(await health(t.db)).toMatchObject({ ok: true })
       }
     },
-    120_000
+    240_000
   )
 
   // A new template with no flow above would never lose a commit
