@@ -10,6 +10,7 @@ import {
   LOCAL_AUTH_SECRET,
   LOCAL_DATABASE_URL,
   parseServerEnv,
+  NOBODY_TOLD_WARNING,
   STEP_UP_OFF_WARNING,
   tigerBeetleSettings,
   validateEnv,
@@ -53,6 +54,8 @@ const defaults = {
   MARKET_DATA_PROVIDER: 'mock',
   STATEMENTS_PROVIDER: 'mock',
   TRAVEL_RULE_PROVIDER: 'mock',
+  ALERTS_PROVIDER: 'mock',
+  SCHEDULE_LATE_AFTER_MINUTES: 45,
   MOCK_SETTLE_SECONDS: 20,
   DESTINATION_COOL_OFF_HOURS: 24,
   BENEFICIAL_OWNER_THRESHOLD_BPS: 2500,
@@ -562,6 +565,7 @@ describe('validateEnv in demo mode', () => {
         BROKER_PROVIDER: 'mock',
         MARKET_DATA_PROVIDER: 'mock',
         TRAVEL_RULE_PROVIDER: 'mock',
+        ALERTS_PROVIDER: 'mock',
       })
     ).not.toThrow()
   })
@@ -718,6 +722,7 @@ describe('demoModeProblems', () => {
       'BROKER_PROVIDER',
       'MARKET_DATA_PROVIDER',
       'TRAVEL_RULE_PROVIDER',
+      'ALERTS_PROVIDER',
     ]) {
       expect(demoModeProblems(withAdapter({ [name]: 'real' }))).toEqual([
         `${name} is not the mock. Set it to mock.`,
@@ -770,6 +775,57 @@ describe('databaseUrl', () => {
   })
 })
 
+describe('who is told when money stops moving', () => {
+  const CHAT = 'https://chat.example.org/hooks/secret-of-the-channel'
+  const chat = { ALERTS_PROVIDER: 'webhook', ALERT_WEBHOOK_URL: CHAT }
+
+  it('takes a chat by its address, and a watcher outside', () => {
+    const watcher = { HEARTBEAT_URL: 'https://watch.example.org/ping/1' }
+    expect(validateEnv({ ...chat, ...watcher })).toMatchObject({
+      ...chat,
+      ...watcher,
+    })
+    expect(validateEnv(watcher)).toMatchObject({ ALERTS_PROVIDER: 'mock' })
+  })
+
+  it('refuses half a setup, where somebody counts on a message that never comes', () => {
+    expect(() => validateEnv({ ALERTS_PROVIDER: 'webhook' })).toThrow(
+      /ALERT_WEBHOOK_URL is not set/
+    )
+    const attempt = () => validateEnv({ ALERT_WEBHOOK_URL: CHAT })
+    expect(attempt).toThrow(/no message would leave the app/)
+    expect(thrownMessage(attempt)).not.toContain(CHAT)
+  })
+
+  it.each(['ALERT_WEBHOOK_URL', 'HEARTBEAT_URL'])(
+    'refuses a %s it could not call, and does not repeat it',
+    (name) => {
+      for (const address of [
+        CHAT.replace('https', 'http'),
+        CHAT.replace('//', '//user:secret@'),
+        `${CHAT}#here`,
+        'secret-of-the-channel',
+      ]) {
+        const attempt = () => parseServerEnv({ [name]: address })
+        expect(attempt, address).toThrow(
+          new RegExp(`${name}: must be an https:// address`)
+        )
+        expect(thrownMessage(attempt)).not.toContain('secret')
+      }
+    }
+  )
+
+  it('waits for the schedule between five minutes and a week', () => {
+    const late = (value: string) => () =>
+      parseServerEnv({ SCHEDULE_LATE_AFTER_MINUTES: value })
+        .SCHEDULE_LATE_AFTER_MINUTES
+    expect(late('5')()).toBe(5)
+    expect(late('10080')()).toBe(10_080)
+    expect(late('4')).toThrow(/SCHEDULE_LATE_AFTER_MINUTES/)
+    expect(late('10081')).toThrow(/SCHEDULE_LATE_AFTER_MINUTES/)
+  })
+})
+
 describe('validateEnvOrExit', () => {
   it('starts quietly with step-up on', () => {
     const warn = vi.spyOn(console, 'warn').mockImplementation(() => {})
@@ -783,6 +839,33 @@ describe('validateEnvOrExit', () => {
     validateEnvOrExit({ STEP_UP_ENFORCEMENT: 'off' })
     expect(warn).toHaveBeenCalledExactlyOnceWith(STEP_UP_OFF_WARNING)
     warn.mockRestore()
+  })
+
+  it('says out loud when nobody would be told that money has stopped', () => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {})
+    const live = {
+      NODE_ENV: 'production',
+      DATABASE_URL: 'postgres://app:s3cret-enough@db.example.org/app',
+      AUTH_SECRET: configured,
+      NEXT_PUBLIC_SITE_URL: 'https://app.example.org',
+    }
+    validateEnvOrExit(live)
+    expect(warn).toHaveBeenCalledExactlyOnceWith(NOBODY_TOLD_WARNING)
+
+    warn.mockClear()
+    const chat = {
+      ALERTS_PROVIDER: 'webhook',
+      ALERT_WEBHOOK_URL: 'https://chat.example.org/hooks/1',
+    }
+    validateEnvOrExit({ ...live, ...chat })
+    // Nor where there is no money: a build without a database, the demo
+    validateEnvOrExit({ ...live, DATABASE_URL: '' })
+    validateEnvOrExit({
+      ...live,
+      DEMO_MODE: 'on',
+      CRON_SECRET: 'a-secret-of-the-schedule',
+    })
+    expect(warn).not.toHaveBeenCalled()
   })
 
   it('prints the reason and stops on a bad setting', () => {

@@ -1,6 +1,13 @@
 import 'server-only'
 
 import { OUTBOX_PAUSED_SWITCH } from '~domain/outbox/events'
+import {
+  endScheduledRun,
+  NOT_WATCHED,
+  noteJobs,
+  runWatch,
+  type WatchRun,
+} from '~server/alerts'
 import type { Db } from '~server/db/client'
 import { demoMode } from '~server/demo/mode'
 import { releaseDemoSwitches } from '~server/demo/switches'
@@ -21,7 +28,8 @@ export interface BackgroundWorkOptions {
   /**
    * How long the run may take. Set it below the time limit of the
    * function it runs in. It is checked between units of work, so a slow
-   * handler can take the run past it.
+   * handler can take the run past it. The messages of the watch come on
+   * top (WATCH_BUDGET_SHARE).
    */
   budgetMs: number
   /**
@@ -29,10 +37,22 @@ export interface BackgroundWorkOptions {
    * Unique: make it with newWorkerId.
    */
   workerId: string
+  /**
+   * True for a run the schedule asked for, and not one that follows a
+   * request. The app watches that these come, and calls the watcher outside
+   * at the end of each, unless it could not tell anybody what is wrong
+   * (src/server/alerts).
+   */
+  isScheduled?: boolean
   /** Defaults to the app's outbox handlers. Tests pass their own. */
   handlers?: HandlerRegistry
   /** Defaults to the app's sweepers. Tests pass their own. */
   sweepers?: SweeperRegistry
+  /**
+   * False leaves out the watch, which then neither looks nor tells
+   * anybody. For the demo's world while it is built.
+   */
+  isWatched?: boolean
   /**
    * The clock each sweeper is handed a reading of. Defaults to the
    * app's own, the one routes use, so a test that moves that clock
@@ -49,8 +69,8 @@ export interface SweeperRun {
   /** Rows it moved along. Zero unless it finished. */
   handled: number
   /**
-   * Rows past a deadline of their flow that it had to leave, because an
-   * outbox event of theirs is unfinished. They wait for a person.
+   * Rows it had to leave for a person: past a deadline of their flow, and
+   * held back by an outbox event of theirs (SweepResult).
    */
   stuck: number
   /**
@@ -66,6 +86,8 @@ export interface BackgroundWorkResult {
   stopped: boolean
   /** True when work was left because the budget ran out. */
   outOfTime: boolean
+  /** What the watch found, and whether anyone was told. */
+  alerts: WatchRun
   /** What the outbox drain did. */
   outbox: DrainResult
   /** What each sweeper did, in the order they ran. */
@@ -84,6 +106,13 @@ export interface BackgroundWorkResult {
  * every run whole, and nothing would ever ask a provider for a status.
  */
 export const OUTBOX_BUDGET_SHARE = 0.6
+
+/**
+ * How long the watch may go on sending messages, as a share of the budget
+ * and on top of it: a chat that is slow takes no time from the money's own
+ * work. One message always goes, and may take as long as a webhook may.
+ */
+export const WATCH_BUDGET_SHARE = 0.25
 
 const DEFAULT_BATCH_SIZE = 20
 
@@ -124,13 +153,15 @@ export function newWorkerId(trigger: string, requestId?: string): string {
  *   starve the last.
  * - **In demo mode** a switch that has been on for ten minutes is
  *   turned back off first (src/server/demo/switches.ts).
+ * - **The watch** goes before all other work, and the emergency stop does
+ *   not hold it back (src/server/alerts).
  * - **The emergency stop.** The `outbox_paused` switch stops all of
  *   it, not only the drain. It is read before every outbox batch and
  *   before every sweeper, so turning it on takes effect within one unit
  *   of work. Events and due rows stay where they are, and are handled
  *   once it is off.
  * - **A sweeper that throws** is logged and counted, and the others
- *   still run.
+ *   still run. The watch is told, and tells somebody when it goes on.
  *
  * A failure of the run itself, such as the database being unreachable,
  * is thrown to the caller.
@@ -139,20 +170,32 @@ export async function runBackgroundWork(
   db: Db,
   options: BackgroundWorkOptions
 ): Promise<BackgroundWorkResult> {
-  const deadline = deadlineAfter(options.budgetMs)
   const clock = options.now ?? (() => getRouteRuntime().now())
   const list = (options.sweepers ?? appSweepers).all()
+
+  const { workerId, isScheduled = false, isWatched = true } = options
 
   // The demo turns a switch a visitor left on back off, before it is read
   if (demoMode()) await releaseDemoSwitches(db, clock())
 
+  // First, and whatever the switches say: an alert about the stop cannot
+  // wait behind it
+  const alerts = isWatched
+    ? await runWatch(db, {
+        now: clock(),
+        workerId,
+        budgetMs: options.budgetMs * WATCH_BUDGET_SHARE,
+      })
+    : NOT_WATCHED
+
+  const deadline = deadlineAfter(options.budgetMs)
   const outbox = await drain(db, {
     budgetMs:
       list.length > 0
         ? Math.floor(options.budgetMs * OUTBOX_BUDGET_SHARE)
         : options.budgetMs,
     batchSize: options.batchSize ?? DEFAULT_BATCH_SIZE,
-    workerId: options.workerId,
+    workerId,
     handlers: options.handlers ?? outboxHandlers,
     // Webhooks wait on other systems, so the webhook sweeper drains
     // them after the rest, with its own share (src/server/integrations)
@@ -199,7 +242,7 @@ export async function runBackgroundWork(
         JSON.stringify({
           event: 'work.sweeper.failed',
           sweeper: sweeper.name,
-          workerId: options.workerId,
+          workerId,
           error: describeError(error),
           stack: stackFrames(error),
         })
@@ -208,9 +251,16 @@ export async function runBackgroundWork(
     }
   }
 
+  if (isWatched) await noteJobs(db, runs, clock())
+  if (isScheduled) {
+    const isWatchWell = alerts.status === 'done'
+    await endScheduledRun(db, { now: clock(), isWatchWell })
+  }
+
   return {
     stopped,
     outOfTime,
+    alerts,
     outbox,
     sweepers: runs,
     handled: runs.reduce((sum, run) => sum + run.handled, 0),

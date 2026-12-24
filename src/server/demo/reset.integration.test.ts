@@ -30,6 +30,8 @@ import {
   type Tx,
 } from '~server/db/client'
 import {
+  alertMessages,
+  alertWatch,
   apiKeys,
   apiKeyUses,
   authSession,
@@ -635,6 +637,26 @@ describe('resetDemo', () => {
     expect((await demoMeta(t.db))!.epoch).toBe(before.epoch + 1)
     // One world, not two
     expect(await worldSnapshot(t.db)).toEqual(first)
+  }, 120_000)
+
+  it('waits for a look of the watch that is under way, and neither ends the other', async () => {
+    let resetting: ReturnType<typeof reset> | undefined
+    await withTx(t.db, async (tx) => {
+      // As a look does: this table first, and the others after it
+      await tx.select().from(alertWatch).for('update')
+      resetting = reset(now)
+      await vi.waitFor(async () => {
+        const { rows } = await t.db.execute(
+          sql`select 1 from pg_stat_activity where datname = current_database() and wait_event_type = 'Lock'`
+        )
+        expect(rows).toHaveLength(1)
+      })
+      // Emptied before the watch's own table, and after it
+      await tx.select().from(alertMessages)
+      await tx.select().from(customers)
+      await tx.select().from(transfers)
+    })
+    expect((await resetting)?.status).toBe('reset')
   }, 120_000)
 
   it('gives up on another reset that holds the lock past its bound, and changes nothing', async () => {

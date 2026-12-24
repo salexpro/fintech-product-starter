@@ -291,6 +291,10 @@ export const transfers = pgTable(
     index('transfers_parked_idx').on(table.state, table.parkedAt, table.id),
     // The ops console's list of every transfer, newest first
     index('transfers_created_idx').on(table.createdAt.desc(), table.id.desc()),
+    // How many settled lately (src/server/alerts)
+    index('transfers_settled_idx')
+      .on(table.settledAt)
+      .where(sql`${table.settledAt} is not null`),
     // The ops console finds a transfer by its provider's reference
     index('transfers_provider_reference_idx')
       .on(table.providerReference)

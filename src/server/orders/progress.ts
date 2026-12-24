@@ -185,6 +185,7 @@ export async function applyBrokerOrder(
   }
   const { id: orderId, customerId, symbol, side } = order
 
+  const now = getRouteRuntime().now()
   const earlier = await fillsOf(tx, orderId)
   const known = new Set(earlier.map((fill) => fill.providerFillId))
   // The exact parts so far, which the next fill's cents are worked out from
@@ -218,6 +219,7 @@ export async function applyBrokerOrder(
       price: fill.price,
       amount,
       executedAt: fill.executedAt,
+      createdAt: now,
       providerFillId: fill.fillId,
     })
     const input = {

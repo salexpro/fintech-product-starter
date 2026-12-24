@@ -153,6 +153,7 @@ describe('POST /api/cron/tick', () => {
     expect(await response.json()).toEqual({
       stopped: false,
       outOfTime: false,
+      alerts: { status: 'done', opened: 0, closed: 0, sent: 0 },
       outbox: {
         claimed: 2,
         done: 2,

@@ -248,9 +248,8 @@ export async function pollConversion(
   ) {
     return
   }
-  const answer = await issuerProvider
-    .get()
-    .status(conversion.providerRef, getRouteRuntime().now())
+  const now = getRouteRuntime().now()
+  const answer = await issuerProvider.get().status(conversion.providerRef, now)
   const confirmed = STEPS[conversion.direction].confirmed(inputOf(conversion))
 
   // Of an end that a lost run has posted, the ledger says which it was, and
@@ -301,7 +300,7 @@ export async function pollConversion(
   await post(tx, aboutOf(conversion), confirmed)
   await tx
     .update(conversions)
-    .set({ state: 'confirmed', nextAttemptAt: null })
+    .set({ state: 'confirmed', confirmedAt: now, nextAttemptAt: null })
     .where(eq(conversions.id, conversion.id))
   await recordTransition(tx, {
     aggregateType: CONVERSION_AGGREGATE,

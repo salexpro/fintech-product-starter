@@ -874,6 +874,23 @@ describe('PUT /api/ops/v1/switches/{key}', () => {
     })
   })
 
+  it('says who turned it on and when, also after somebody set it on once more', async () => {
+    const [first, second] = [await verifiedAdmin(), await verifiedAdmin()]
+    const set = async (admin: typeof first) =>
+      (await (await setSwitch(admin, NOOP_SWITCH, true)).json()) as OutboxSwitch
+    const on = await set(first)
+    const again = await set(second)
+    // How long it has been on goes by this (src/server/alerts)
+    expect(again).toMatchObject({
+      changedBy: { id: first.id },
+      changedAt: on.changedAt,
+      version: on.version + 1,
+    })
+    const audit = await auditOf(NOOP_SWITCH, 'system.switch.changed')
+    expect(audit.at(-1)?.actorId).toBe(second.id)
+    await setSwitch(first, NOOP_SWITCH, false)
+  })
+
   it('refuses a key the code does not know, and writes nothing', async () => {
     const admin = await verifiedAdmin()
     for (const key of [

@@ -54,6 +54,12 @@ export const conversions = pgTable(
     pollingSince: timestamptz('polling_since'),
     /** The issuer's reference. Null until the issuer has accepted it. */
     providerRef: text('provider_ref'),
+    /**
+     * When the app learned that it was confirmed, on the app's clock. Null
+     * for one from before this column was there. Nothing changes a confirmed
+     * one, so `updated_at` says it for those.
+     */
+    confirmedAt: timestamptz('confirmed_at'),
     /** Why it failed, as a stable code. */
     reasonCode: text('reason_code'),
     /**
@@ -100,6 +106,10 @@ export const conversions = pgTable(
       table.createdAt.desc(),
       table.id.desc()
     ),
+    // How many went through lately (src/server/alerts)
+    index('conversions_confirmed_idx')
+      .on(sql`coalesce(${table.confirmedAt}, ${table.updatedAt})`)
+      .where(sql`${table.state} = 'confirmed'`),
     // What the sweeper scans
     index('conversions_due_idx')
       .on(table.nextAttemptAt)

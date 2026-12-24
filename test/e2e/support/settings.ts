@@ -123,6 +123,11 @@ function appEnvFor(
     MARKET_DATA_PROVIDER: 'mock',
     STATEMENTS_PROVIDER: 'mock',
     TRAVEL_RULE_PROVIDER: 'mock',
+    ALERTS_PROVIDER: 'mock',
+    ALERT_WEBHOOK_URL: '',
+    HEARTBEAT_URL: '',
+    // No schedule calls the app under test
+    SCHEDULE_LATE_AFTER_MINUTES: '10080',
     MOCK_SETTLE_SECONDS: String(mockSettleSeconds),
     DESTINATION_COOL_OFF_HOURS: '24',
     // One hour with the mock bank

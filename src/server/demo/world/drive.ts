@@ -173,6 +173,9 @@ export async function runWork(world: World): Promise<void> {
       budgetMs: RUN_BUDGET_MS,
       workerId: newWorkerId('demo-world'),
       now: () => world.clock.now,
+      // The world is watched once it is there. Meanwhile each look would
+      // cost the reset another thirty round trips
+      isWatched: false,
     })
     if (result.failed > 0 || result.outbox.dead > 0) {
       throw new Error(

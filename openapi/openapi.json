@@ -15238,7 +15238,7 @@
       "post": {
         "operationId": "runCronTick",
         "summary": "Run background work once",
-        "description": "Drains the outbox, then runs each sweeper, within a budget of 20 seconds, and answers with what it did. Safe to call at any time and from several callers at once. With the emergency stop on it runs nothing and says so.",
+        "description": "Looks whether money has stopped moving and tells somebody, then drains the outbox and runs each sweeper within a budget of 20 seconds, and answers with what it did. Safe to call at any time and from several callers at once. With the emergency stop on it does the first part only, and says so.",
         "tags": ["Cron"],
         "security": [
           {
@@ -26725,6 +26725,9 @@
             "type": "boolean",
             "description": "Whether work was left because the budget ran out. The next run picks it up."
           },
+          "alerts": {
+            "$ref": "#/components/schemas/AlertWatchRun"
+          },
           "outbox": {
             "$ref": "#/components/schemas/OutboxDrain"
           },
@@ -26746,7 +26749,7 @@
                   "type": "integer",
                   "minimum": 0,
                   "maximum": 9007199254740991,
-                  "description": "Rows past a deadline of their flow that it had to leave, because an outbox event of theirs is unfinished. They wait for a person."
+                  "description": "Rows past a deadline of their flow that it had to leave, because an outbox event of theirs is unfinished, or for some flows dead. They wait for a person."
                 },
                 "status": {
                   "type": "string",
@@ -26768,7 +26771,7 @@
             "type": "integer",
             "minimum": 0,
             "maximum": 9007199254740991,
-            "description": "Overdue rows the sweepers had to leave behind an unfinished event, all together. See the runbook for background work."
+            "description": "Overdue rows the sweepers had to leave, all together. See the runbook for background work."
           },
           "failed": {
             "type": "integer",
@@ -26780,6 +26783,7 @@
         "required": [
           "stopped",
           "outOfTime",
+          "alerts",
           "outbox",
           "sweepers",
           "handled",
@@ -26788,6 +26792,37 @@
         ],
         "additionalProperties": false,
         "description": "What one run of background work did, as counts."
+      },
+      "AlertWatchRun": {
+        "type": "object",
+        "properties": {
+          "status": {
+            "type": "string",
+            "enum": ["done", "failed"],
+            "description": "`failed`: the watch threw, and the log has the error. The rest of the run went on, and the watcher outside is not called."
+          },
+          "opened": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 9007199254740991,
+            "description": "Problems it found that were not known."
+          },
+          "closed": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 9007199254740991,
+            "description": "Problems that are over."
+          },
+          "sent": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 9007199254740991,
+            "description": "Messages the channel took."
+          }
+        },
+        "required": ["status", "opened", "closed", "sent"],
+        "additionalProperties": false,
+        "description": "What the watch did. It looks every few minutes at most, so most runs count nothing."
       },
       "OutboxDrain": {
         "type": "object",

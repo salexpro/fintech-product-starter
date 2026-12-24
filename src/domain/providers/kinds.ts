@@ -28,6 +28,8 @@ export const PROVIDER_KINDS = [
   'statements',
   /** Travel Rule messages to the provider that receives a send. */
   'travelRule',
+  /** Where a message goes when money stops moving: a chat, a pager. */
+  'alerts',
 ] as const
 export type ProviderKind = (typeof PROVIDER_KINDS)[number]
 
@@ -59,4 +61,7 @@ export const PROVIDER_DEADLINE_MS = {
   marketData: 3_000,
   statements: 10_000,
   travelRule: 5_000,
+  // More than the call inside gives itself (WEBHOOK_TIMEOUT_MS), so the
+  // reason it says is the one that is kept
+  alerts: 6_000,
 } as const satisfies Record<ProviderKind, number>

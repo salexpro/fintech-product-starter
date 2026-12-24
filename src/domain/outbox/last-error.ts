@@ -36,6 +36,7 @@ const PROVIDER_WORDS: Record<ProviderKind, string> = {
   marketData: 'market data',
   statements: 'the bank statements',
   travelRule: 'the Travel Rule vendor',
+  alerts: 'the channel for alerts',
 }
 
 /** The codes a chain can carry, in a word or two. */

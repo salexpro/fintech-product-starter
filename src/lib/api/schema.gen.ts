@@ -1891,7 +1891,7 @@ export interface paths {
     put?: never
     /**
      * Run background work once
-     * @description Drains the outbox, then runs each sweeper, within a budget of 20 seconds, and answers with what it did. Safe to call at any time and from several callers at once. With the emergency stop on it runs nothing and says so.
+     * @description Looks whether money has stopped moving and tells somebody, then drains the outbox and runs each sweeper within a budget of 20 seconds, and answers with what it did. Safe to call at any time and from several callers at once. With the emergency stop on it does the first part only, and says so.
      */
     post: operations['runCronTick']
     delete?: never
@@ -5633,12 +5633,13 @@ export interface components {
       stopped: boolean
       /** @description Whether work was left because the budget ran out. The next run picks it up. */
       outOfTime: boolean
+      alerts: components['schemas']['AlertWatchRun']
       outbox: components['schemas']['OutboxDrain']
       sweepers: {
         name: string
         /** @description Rows it moved along. */
         handled: number
-        /** @description Rows past a deadline of their flow that it had to leave, because an outbox event of theirs is unfinished. They wait for a person. */
+        /** @description Rows past a deadline of their flow that it had to leave, because an outbox event of theirs is unfinished, or for some flows dead. They wait for a person. */
         stuck: number
         /**
          * @description `failed`: it threw, and the log has the error. `skipped`: the stop was on or no time was left.
@@ -5648,10 +5649,24 @@ export interface components {
       }[]
       /** @description Rows the sweepers moved along, all together. */
       handled: number
-      /** @description Overdue rows the sweepers had to leave behind an unfinished event, all together. See the runbook for background work. */
+      /** @description Overdue rows the sweepers had to leave, all together. See the runbook for background work. */
       stuck: number
       /** @description Sweepers that threw. */
       failed: number
+    }
+    /** @description What the watch did. It looks every few minutes at most, so most runs count nothing. */
+    AlertWatchRun: {
+      /**
+       * @description `failed`: the watch threw, and the log has the error. The rest of the run went on, and the watcher outside is not called.
+       * @enum {string}
+       */
+      status: 'done' | 'failed'
+      /** @description Problems it found that were not known. */
+      opened: number
+      /** @description Problems that are over. */
+      closed: number
+      /** @description Messages the channel took. */
+      sent: number
     }
     OutboxDrain: {
       /** @description Events this run claimed. */

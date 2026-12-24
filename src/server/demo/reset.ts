@@ -168,6 +168,21 @@ async function startDemoWork(
   }
 }
 
+/**
+ * Builds the world, and then sets the limits of this transaction again: the
+ * watch runs in it, and leaves tighter ones behind (limitTx).
+ */
+async function buildWorld(
+  tx: Tx,
+  input: Parameters<typeof seedDemoWorld>[1] & {
+    limits?: DemoTransactionLimits
+  }
+): Promise<void> {
+  const { limits, ...world } = input
+  await seedDemoWorld(tx, world)
+  await boundDemoTransaction(tx, limits)
+}
+
 /** Demo mode is off, so demo work must not touch this database. */
 export class DemoModeOffError extends Error {
   override name = 'DemoModeOffError'
@@ -300,13 +315,18 @@ export async function resetDemo(
     // on the database is the demo's, and emptying it is demo work
     const marked = meta ?? (await markDemoDatabase(tx, now))
     const tables = tablesToEmpty()
+    // The watch holds this one while it reads the others. Taken first, so
+    // that the two never wait for each other
+    await tx.execute(
+      sql`LOCK TABLE ${schema.alertWatch} IN ACCESS EXCLUSIVE MODE`
+    )
     await tx.execute(
       sql`TRUNCATE TABLE ${sql.join(
         tables.map((name) => sql.identifier(name)),
         sql`, `
       )}`
     )
-    await seedDemoWorld(tx, { now, provision })
+    await buildWorld(tx, { now, provision, limits: options.limits })
     return meta
       ? { status: 'reset' as const, meta: await bumpDemoEpoch(tx, now) }
       : { status: 'built' as const, meta: marked }
@@ -336,7 +356,7 @@ export async function buildMissingWorld(
     if (!(await demoMeta(tx))) throw new NotDemoDatabaseError()
     await assertOnlyDemoPeople(tx)
     if (await hasDemoWorld(tx)) return 'present'
-    await seedDemoWorld(tx, { now, provision })
+    await buildWorld(tx, { now, provision, limits: options.limits })
     return 'built'
   })
 }

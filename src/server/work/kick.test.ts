@@ -19,6 +19,7 @@ const db = { name: 'the pool' } as unknown as Db
 const nothingDone: BackgroundWorkResult = {
   stopped: false,
   outOfTime: false,
+  alerts: { status: 'done', opened: 0, closed: 0, sent: 0 },
   outbox: {
     claimed: 0,
     done: 0,

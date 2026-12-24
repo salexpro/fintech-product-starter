@@ -183,9 +183,11 @@ export const orderFills = pgTable(
      * worth less than a cent.
      */
     amount: minorUnits('amount').notNull(),
+    /** When it filled, on the broker's clock. */
     executedAt: timestamptz('executed_at').notNull(),
     /** The broker's id for the fill. */
     providerFillId: text('provider_fill_id').notNull(),
+    /** When the app learned of it, on the app's clock. */
     createdAt: timestamptz('created_at').notNull().defaultNow(),
   },
   (table) => [
@@ -193,6 +195,8 @@ export const orderFills = pgTable(
       'order_fills_values_check',
       sql`${table.quantity} > 0 and ${table.price} > 0 and ${table.amount} >= 0`
     ),
+    // How many came in lately (src/server/alerts)
+    index('order_fills_created_idx').on(table.createdAt),
     // The broker reports a fill again on every poll. It is kept once.
     unique('order_fills_order_provider_fill_key').on(
       table.orderId,

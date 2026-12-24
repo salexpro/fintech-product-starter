@@ -2,7 +2,9 @@ import 'server-only'
 
 import { AsyncLocalStorage } from 'node:async_hooks'
 
+import { ALERT_TIMINGS, type AlertTimings } from '~domain/alerts/timings'
 import type { SecondApprovalFrom } from '~domain/approvals/policy'
+import { DEMO_ALERT_TIMINGS } from '~domain/demo/alerts'
 import { DEMO_SECOND_APPROVAL_FROM } from '~domain/demo/second-approval'
 import { getAuthAdapter, type AuthAdapter } from '~server/auth'
 import {
@@ -38,6 +40,10 @@ export interface RouteRuntime {
   readonly secondApprovalFrom: SecondApprovalFrom
   /** What a scheduler has to send to call a cron route. Unset turns them off. */
   readonly cronSecret: string | undefined
+  /** After how long something is a problem, and how often it is said. */
+  readonly alertTimings: AlertTimings
+  /** Who is called at the end of a scheduled run (src/server/alerts/outside.ts). Unset is nobody. */
+  readonly heartbeatUrl: string | undefined
   now(): Date
 }
 
@@ -75,6 +81,15 @@ const fromEnvironment: RouteRuntime = {
   },
   get cronSecret() {
     return serverEnv().CRON_SECRET
+  },
+  get alertTimings() {
+    const env = serverEnv()
+    if (demoMode(env)) return DEMO_ALERT_TIMINGS
+    const scheduleLateMs = env.SCHEDULE_LATE_AFTER_MINUTES * 60_000
+    return { ...ALERT_TIMINGS, scheduleLateMs }
+  },
+  get heartbeatUrl() {
+    return serverEnv().HEARTBEAT_URL
   },
   now: () => new Date(),
 }

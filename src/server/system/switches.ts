@@ -6,6 +6,7 @@ import type { AuditActorType, AuditTrigger } from '~domain/audit/types'
 import { writeAudit } from '~server/audit/write'
 import type { Executor } from '~server/db/client'
 import { systemSwitches } from '~server/db/schema'
+import { getRouteRuntime } from '~server/http/runtime'
 
 /** Whether a switch is on. A switch nobody has set is off. */
 export async function isSwitchOn(db: Executor, key: string): Promise<boolean> {
@@ -43,8 +44,13 @@ export interface SetSwitchInput {
  * Turns a switch on or off and records who did it. The switch and its
  * audit row are written together, at high severity: flipping one changes
  * how the whole system behaves.
+ *
+ * Its time is the app's clock, which is what everything that asks how long
+ * a switch has been on goes by. Set to the value it has already, it keeps
+ * the time and the person of the last change. The audit log has both.
  */
 export async function setSwitch(db: Executor, input: SetSwitchInput) {
+  const updatedAt = getRouteRuntime().now()
   await db.transaction(async (tx) => {
     const [before] = await tx
       .select({ value: systemSwitches.value })
@@ -58,13 +64,16 @@ export async function setSwitch(db: Executor, input: SetSwitchInput) {
         key: input.key,
         value: input.value,
         updatedBy: input.actor.id,
+        updatedAt,
       })
       .onConflictDoUpdate({
         target: systemSwitches.key,
         set: {
           value: input.value,
-          updatedBy: input.actor.id,
-          updatedAt: new Date(),
+          ...(before?.value !== input.value && {
+            updatedBy: input.actor.id,
+            updatedAt,
+          }),
         },
       })
 

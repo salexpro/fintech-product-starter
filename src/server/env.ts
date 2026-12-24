@@ -14,6 +14,8 @@ import {
 } from '~lib/env'
 import { SECOND_APPROVAL_FROM_PATTERN } from '~domain/approvals/policy'
 import { MAX_OWNER_THRESHOLD_BPS } from '~domain/business/parties'
+import { checkWebhookUrl } from '~domain/integrations/webhook-url'
+import { SCHEDULE_LATE_AFTER_MINUTES } from '~domain/alerts/timings'
 import { LEDGER_STORES } from '~domain/ledger/stores'
 import { AUTH_PROVIDERS } from '~server/auth/provider'
 import {
@@ -51,6 +53,19 @@ const providerAdapter = <Kind extends ProviderKind>(kind: Kind) => {
     .enum(names, { error: `must be one of: ${names.join(', ')}` })
     .default(MOCK_ADAPTER)
 }
+
+/**
+ * An address the app calls, with a secret in it. It is checked at boot the
+ * way it is before a call (sendWebhook), and the error never repeats it.
+ */
+const secretAddress = () =>
+  z
+    .string()
+    .refine((value) => checkWebhookUrl(value).ok, {
+      error:
+        'must be an https:// address, with no user name, password or # in it',
+    })
+    .optional()
 
 /**
  * An IP address and a port. TigerBeetle's client takes no host names, and
@@ -165,6 +180,29 @@ export const serverEnvSchema = z.object({
   MARKET_DATA_PROVIDER: providerAdapter('marketData'),
   STATEMENTS_PROVIDER: providerAdapter('statements'),
   TRAVEL_RULE_PROVIDER: providerAdapter('travelRule'),
+  ALERTS_PROVIDER: providerAdapter('alerts'),
+  /**
+   * Where `ALERTS_PROVIDER=webhook` sends a message: the incoming webhook
+   * of a chat. Whoever has the address can write there, so it is a secret.
+   */
+  ALERT_WEBHOOK_URL: secretAddress(),
+  /**
+   * An address outside that is called at the end of every scheduled run,
+   * unless the app could not tell anybody what is wrong. A service that
+   * expects the calls tells somebody when they stop (docs/alerts.md). It is
+   * a secret too.
+   */
+  HEARTBEAT_URL: secretAddress(),
+  /**
+   * After how many minutes without a scheduled run somebody is told. Three
+   * times what the schedule promises is a good value.
+   */
+  SCHEDULE_LATE_AFTER_MINUTES: wholeNumber({
+    min: 5,
+    max: 10_080,
+    fallback: SCHEDULE_LATE_AFTER_MINUTES,
+    unit: 'minutes',
+  }),
   /**
    * How long a mock provider takes to settle what it accepted, in
    * seconds. Zero settles at once, which the tests use.
@@ -328,6 +366,18 @@ export function validateEnv(
   if (demoProblems.length > 0) {
     throw new EnvError(
       `Refusing to start in demo mode: ${demoProblems.join(' ')}`
+    )
+  }
+
+  // An alert that goes nowhere is worse than none: somebody counts on it
+  if (server.ALERTS_PROVIDER === 'webhook' && !server.ALERT_WEBHOOK_URL) {
+    throw new EnvError(
+      'ALERTS_PROVIDER is webhook, but ALERT_WEBHOOK_URL is not set. Set the address the messages go to.'
+    )
+  }
+  if (server.ALERTS_PROVIDER !== 'webhook' && server.ALERT_WEBHOOK_URL) {
+    throw new EnvError(
+      'ALERT_WEBHOOK_URL is set, but ALERTS_PROVIDER is not webhook, so no message would leave the app. Set it to webhook, or remove the address.'
     )
   }
 
@@ -500,6 +550,17 @@ export function authSecret(env: ServerEnv = serverEnv()): string {
 export const STEP_UP_OFF_WARNING =
   'STEP_UP_ENFORCEMENT is off. Protected requests pass without a fresh second factor, and each one is written to the audit log as critical. Turn it back on as soon as the second factor works again.'
 
+/** What the server prints at boot when an alert would reach nobody. */
+export const NOBODY_TOLD_WARNING =
+  'ALERTS_PROVIDER is mock. When money stops moving, the ops console says so and nobody is told. Set it to webhook, with ALERT_WEBHOOK_URL.'
+
+/** Whether alerts of this deployment stay in the console, and should not. */
+const isNobodyTold = (env: ServerEnv) =>
+  env.NODE_ENV === 'production' &&
+  Boolean(env.DATABASE_URL) &&
+  env.DEMO_MODE === 'off' &&
+  env.ALERTS_PROVIDER === MOCK_ADAPTER
+
 /**
  * validateEnv() for server boot: on a bad setting it prints the reason
  * and stops the process, so the server never starts half configured.
@@ -511,6 +572,7 @@ export function validateEnvOrExit(
   try {
     const env = validateEnv(source)
     if (env.STEP_UP_ENFORCEMENT === 'off') console.warn(STEP_UP_OFF_WARNING)
+    if (isNobodyTold(env)) console.warn(NOBODY_TOLD_WARNING)
   } catch (error) {
     console.error(error instanceof Error ? error.message : error)
     process.exit(1)
