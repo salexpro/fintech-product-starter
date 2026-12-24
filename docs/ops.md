@@ -706,8 +706,8 @@ What each type of break means, and how the comparison works, is in
   (`stuckOrders` in `src/server/orders/sweeper.ts`). That is an order
   the broker holds two days after it was placed
   (`ORDER_POLLING_MAX_AGE_MS`), shown as "Polling ended", and an order
-  past its end that an unfinished event holds back, shown as "Held back
-  by an event".
+  past its end that a dead event holds back, shown as "Held back by an
+  event".
 - **All**, newest first.
 
 The filters, the view and the page are in the URL: state, side, share,

@@ -58,6 +58,7 @@ import {
   submitOrder,
 } from '~server/orders/progress'
 import { lockOrder } from '~server/orders/store'
+import { countStuckOrders } from '~server/orders/sweeper'
 import { providerKey } from '~server/providers/key'
 import type { OutboxEvent, OutboxHandler } from '~server/outbox/handlers'
 import { requeueDead } from '~server/outbox/requeue'
@@ -1299,10 +1300,15 @@ describe('the end of polling', () => {
     await work()
     await advance(5)
     const poll = (await eventsOf(order.id)).at(-1)!
+    // One that waits for its turn ends the order by itself, however late
+    const pastItsEnd = new Date(clock.getTime() + 20 * 60_000)
+    expect(poll).toMatchObject({ type: 'order.poll', status: 'pending' })
+    expect(await countStuckOrders(t.db, pastItsEnd)).toBe(0)
     await t.db
       .update(outboxEvents)
       .set({ status: 'dead' })
       .where(eq(outboxEvents.eventId, poll.eventId))
+    expect(await countStuckOrders(t.db, pastItsEnd)).toBe(1)
 
     clock = new Date(clock.getTime() + 10 * 60_000)
     expect(sweptOf(await work())).toMatchObject({ stuck: 0 })

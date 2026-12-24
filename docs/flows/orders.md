@@ -163,7 +163,7 @@ orders.poll sweeper                  (each run of background work)
     or, once, for a market order past its 15 minutes:
   outbox: order.time_ended, key time_ended
   counts as stuck: orders two days old, and orders past their end
-    behind an unfinished event
+    behind a dead event
 
 order.poll handler                   (outbox, under the order's lock)
   broker.getOrder
@@ -222,7 +222,7 @@ order.time_ended handler
   (`ORDER_POLLING_MAX_AGE_MS`), a day past the end of the longest
   order. An order still open then is left for a person: the sweeper
   counts it under `stuck` on every run, as it does an order past its
-  end that an unfinished event holds back. See
+  end that a dead event holds back. See
   [the runbook](../runbooks/stuck-background-work.md).
 - Waiting on the broker is polling. Polls come after 2, 2, 3, 5, 8, 12,
   20, 30 and 45 seconds, and then once a minute (`orderPollDelayMs`),

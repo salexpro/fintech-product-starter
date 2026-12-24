@@ -39,9 +39,10 @@ export interface SweepResult {
   /** Rows this run moved along. */
   handled: number
   /**
-   * Rows past a deadline of the flow that this run had to leave,
-   * because an outbox event of theirs is unfinished. They wait for a
-   * person. Zero when left out.
+   * Rows past a deadline of the flow that this run had to leave for a
+   * person, because an outbox event of theirs holds them back. Which one
+   * does is up to the flow: any that is unfinished, or only a dead one,
+   * when the outbox ends the row by itself otherwise. Zero when left out.
    */
   stuck?: number
 }
@@ -84,7 +85,8 @@ export interface SweepResult {
  *   hold all the same. When the record is free, the sweeper applies it
  *   in its own transaction. When it is held back by an unfinished
  *   event, the sweeper leaves it for a person, appends nothing, and
- *   counts it in `stuck`: `not(noUnfinishedEvent(...))` finds those.
+ *   counts it in `stuck`: `not(noUnfinishedEvent(...))` finds those, or
+ *   `hasDeadEvent(...)` when the event ends the row by itself.
  *
  * - Move the row and record the transition in that same transaction.
  * - On a failure that is worth another try, push `next_attempt_at` out

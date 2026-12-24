@@ -81,7 +81,7 @@ function pollingSentence(order: OpsOrder): string {
     return 'The sweeper stopped asking the broker about this order. It waits for a person.'
   }
   if (order.stuck === 'held_back') {
-    return 'An event holds this order back past its end. Look at its events below.'
+    return 'A dead event holds this order back past its end. Look at its events below.'
   }
   if (order.state === 'created') {
     return 'The broker has not taken this order yet.'

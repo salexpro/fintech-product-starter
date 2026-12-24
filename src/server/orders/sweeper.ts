@@ -1,17 +1,6 @@
 import 'server-only'
 
-import {
-  and,
-  asc,
-  eq,
-  gt,
-  inArray,
-  lte,
-  not,
-  or,
-  sql,
-  type SQL,
-} from 'drizzle-orm'
+import { and, asc, eq, gt, inArray, lte, or, sql, type SQL } from 'drizzle-orm'
 
 import {
   MARKET_ORDER_LIFETIME_MS,
@@ -26,7 +15,7 @@ import { notOwnedBy } from '~server/ops/own-records'
 import { append } from '~server/outbox/append'
 import { deadlineAfter } from '~server/work/budget'
 import type { Sweeper } from '~server/work/sweepers'
-import { noUnfinishedEvent } from '~server/work/unfinished'
+import { hasDeadEvent, noUnfinishedEvent } from '~server/work/unfinished'
 
 import { ORDER_AGGREGATE, ORDER_EVENTS, ORDER_SWEEPER } from './events'
 
@@ -34,7 +23,6 @@ import { ORDER_AGGREGATE, ORDER_EVENTS, ORDER_SWEEPER } from './events'
 const BATCH = 20
 
 const atBroker = inArray(orders.state, [...ORDER_STATES_AT_BROKER])
-const free = noUnfinishedEvent(ORDER_AGGREGATE, orders.id)
 
 /**
  * The condition "the sweeper leaves this order for a person", for the
@@ -42,10 +30,12 @@ const free = noUnfinishedEvent(ORDER_AGGREGATE, orders.id)
  *
  * - placed longer ago than ORDER_POLLING_MAX_AGE_MS, which are no
  *   longer polled;
- * - past their end (orderEndsAt) and held back by an unfinished outbox
- *   event, so nothing can stop them at the broker until a person
- *   requeues the event.
+ * - past their end (orderEndsAt) and held back by a dead outbox event,
+ *   so nothing can stop them at the broker until a person requeues the
+ *   event.
  *
+ * One whose event is only waiting for its turn, or for its next try, is
+ * not in it: the outbox handles that by itself, and ends the order then.
  * The sweeper counts these under `stuck` on every run, and the ops list
  * of stuck orders and the console's home show the same rows
  * (countStuckOrders).
@@ -58,7 +48,7 @@ export function stuckOrders(now: Date): SQL {
     or(
       lte(orders.createdAt, tooOld),
       and(
-        not(free),
+        hasDeadEvent(ORDER_AGGREGATE, orders.id),
         or(
           and(eq(orders.type, 'market'), lte(orders.createdAt, marketEnded)),
           and(eq(orders.type, 'limit'), lte(orders.expiresAt, now))
@@ -124,8 +114,6 @@ export const orderSweeper: Sweeper = {
   name: ORDER_SWEEPER,
   async run(db, { now, budgetMs }) {
     const deadline = deadlineAfter(budgetMs)
-    // Counted before this run appends anything, so an event it is about
-    // to append does not count as one that holds an order back
     const stuck = await countStuckOrders(db, now)
     const marketEnded = new Date(now.getTime() - MARKET_ORDER_LIFETIME_MS)
     const tooOld = new Date(now.getTime() - ORDER_POLLING_MAX_AGE_MS)
@@ -148,7 +136,7 @@ export const orderSweeper: Sweeper = {
               gt(orders.createdAt, tooOld),
               // A poll or a cancel still queued holds the next one
               // back: leave the order until it is done
-              free
+              noUnfinishedEvent(ORDER_AGGREGATE, orders.id)
             )
           )
           .orderBy(asc(orders.nextAttemptAt), asc(orders.id))

@@ -4256,7 +4256,7 @@ export interface components {
       /** @description Goes up by one every time the record changes. Send it back as `expectedVersion` when you act on the record. */
       version: number
     }
-    /** @description Why the sweeper leaves the record for a person: `polling_ended` when it is no longer polled, `held_back` when an outbox event holds it back (an unfinished one past the end of an order, a dead one for a conversion). Null when it is not stuck. */
+    /** @description Why the sweeper leaves the record for a person: `polling_ended` when it is no longer polled, `held_back` when a dead outbox event holds it back (for an order, only once it is past its end). Null when it is not stuck. */
     OpsStuckReason: ('polling_ended' | 'held_back') | null
     /** @description An order, with what ops needs to understand and end it. */
     OpsOrder: {

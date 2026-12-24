@@ -32,13 +32,13 @@ import { postingsFor } from '~server/ops'
 import { auditTrail } from '~server/ops/audit-trail'
 import { notOwnedBy } from '~server/ops/own-records'
 import { timelineOf, toTimeline } from '~server/transitions'
+import { hasDeadEvent } from '~server/work/unfinished'
 
 import { ORDER_AGGREGATE } from './events'
 import {
   afterCursor,
   customerRowOf,
   customerViewOf,
-  deadEventOf,
   decodeOpsCursor,
   encodeOpsCursor,
   eventFlagsOf,
@@ -174,7 +174,7 @@ export async function listOpsOrders(
     .select({
       order: orders,
       stuck: sql<boolean>`${stuck}`,
-      dead: sql<boolean>`${deadEventOf(ORDER_AGGREGATE, orders.id)}`,
+      dead: sql<boolean>`${hasDeadEvent(ORDER_AGGREGATE, orders.id)}`,
     })
     .from(orders)
     .where(and(...conditions))

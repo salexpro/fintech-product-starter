@@ -60,7 +60,7 @@ const viewQuery = z.enum(OPS_LIST_VIEWS).optional()
 const stuckSchema = z.enum(['polling_ended', 'held_back']).nullable().meta({
   id: 'OpsStuckReason',
   description:
-    'Why the sweeper leaves the record for a person: `polling_ended` when it is no longer polled, `held_back` when an outbox event holds it back (an unfinished one past the end of an order, a dead one for a conversion). Null when it is not stuck.',
+    'Why the sweeper leaves the record for a person: `polling_ended` when it is no longer polled, `held_back` when a dead outbox event holds it back (for an order, only once it is past its end). Null when it is not stuck.',
 })
 
 const customerSchema = z

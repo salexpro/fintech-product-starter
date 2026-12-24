@@ -13,7 +13,7 @@ import { type JourneyCaller } from '~server/demo/journeys'
 import type { opsRecordEventSchema } from '~server/http/contracts/ops-orders'
 import { decodeCursor, encodeCursor } from '~server/http/cursor'
 import { ApiProblem } from '~server/http/problem'
-import { noUnfinishedEvent } from '~server/work/unfinished'
+import { hasDeadEvent, noUnfinishedEvent } from '~server/work/unfinished'
 
 /**
  * What the ops screens of orders and conversions share: who is asking,
@@ -78,19 +78,6 @@ export async function recordEventsOf(
   }))
 }
 
-/**
- * The condition "this record has a dead outbox event", for a query on
- * the record's table. The same as the conversion sweeper's.
- */
-export function deadEventOf(aggregateType: string, idColumn: AnyPgColumn): SQL {
-  return sql`exists (
-    select 1 from ${outboxEvents}
-     where ${outboxEvents.aggregateType} = ${aggregateType}
-       and ${outboxEvents.aggregateId} = ${idColumn}::text
-       and ${outboxEvents.status} = 'dead'
-  )`
-}
-
 /** What the outbox holds for one record, as a gate needs it. */
 export interface RecordEventFlags {
   /** One of its events is dead. */
@@ -117,7 +104,7 @@ export async function eventFlagsOf(
   const { table, idColumn, aggregateType, id } = record
   const [row] = await db
     .select({
-      dead: sql<boolean>`${deadEventOf(aggregateType, idColumn)}`,
+      dead: sql<boolean>`${hasDeadEvent(aggregateType, idColumn)}`,
       unfinished: sql<boolean>`not ${noUnfinishedEvent(aggregateType, idColumn)}`,
     })
     .from(table)

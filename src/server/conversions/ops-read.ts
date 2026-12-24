@@ -35,7 +35,6 @@ import {
   afterCursor,
   customerRowOf,
   customerViewOf,
-  deadEventOf,
   decodeOpsCursor,
   encodeOpsCursor,
   eventFlagsOf,
@@ -46,6 +45,7 @@ import {
   type OpsViewer,
 } from '~server/orders/ops-shared'
 import { timelineOf, toTimeline } from '~server/transitions'
+import { hasDeadEvent } from '~server/work/unfinished'
 
 import { CONVERSION_AGGREGATE } from './events'
 import type { Conversion } from './store'
@@ -170,7 +170,7 @@ export async function listOpsConversions(
     .select({
       conversion: t,
       stuck: sql<boolean>`${stuck}`,
-      dead: sql<boolean>`${deadEventOf(CONVERSION_AGGREGATE, t.id)}`,
+      dead: sql<boolean>`${hasDeadEvent(CONVERSION_AGGREGATE, t.id)}`,
     })
     .from(t)
     .where(and(...conditions))
