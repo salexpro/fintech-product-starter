@@ -1,7 +1,7 @@
 import 'server-only'
 
 import type { Db } from '~server/db/client'
-import { describeError, stackFrames } from '~server/outbox/drain'
+import { describeError, stackFrames } from '~server/describe-error'
 import { deadlineAfter } from '~server/work/budget'
 
 import { sendMessages } from './send'

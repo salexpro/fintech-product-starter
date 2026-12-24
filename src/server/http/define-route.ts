@@ -29,6 +29,7 @@ import {
   StepUpUnavailableError,
 } from '~server/auth/step-up-guard'
 import { accessOf } from '~server/authz/roles'
+import { describeError, stackFrames } from '~server/describe-error'
 import {
   authenticateApiKey,
   type ApiKeyCaller,
@@ -56,7 +57,6 @@ import {
   LedgerOutcomeUnknownError,
   LedgerUnreachableError,
 } from '~server/ledger/errors'
-import { describeError, stackFrames } from '~server/outbox/drain'
 
 import { ContractError, isOpsPath, type RouteContract } from './contract'
 import { assertCronCaller } from './cron-auth'

@@ -4,7 +4,7 @@ import type { ProviderKind } from '../providers/kinds'
  * What a screen shows of an outbox event's last error.
  *
  * The drain stores the chain of causes, root first, for the log and for
- * engineers (describeError in src/server/outbox/drain.ts). Staff read a
+ * engineers (src/server/describe-error.ts). Staff read a
  * shorter form: the first line, never a stack frame, and nothing a
  * provider said. A provider's own words can hold an account number or
  * a reason it gave about a person, so a failed provider call becomes a

@@ -1,10 +1,10 @@
 import { DrizzleQueryError } from 'drizzle-orm'
 import { describe, expect, it } from 'vitest'
 
-import { describeError, MAX_ERROR_LENGTH } from './drain'
+import { describeError, MAX_ERROR_LENGTH } from './describe-error'
 
-// No database here. What the drain stores is tested against Postgres
-// in outbox.integration.test.ts.
+// No database here. What the outbox stores of it is tested against Postgres
+// in outbox/outbox.integration.test.ts.
 
 /** An error as pg throws it for a failed statement. */
 function databaseError(message: string, code: string) {

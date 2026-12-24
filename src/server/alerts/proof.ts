@@ -4,9 +4,9 @@ import { eq, isNull, lte, or } from 'drizzle-orm'
 
 import { withTx, type Db } from '~server/db/client'
 import { alertWatch } from '~server/db/schema'
+import { describeError } from '~server/describe-error'
 import { isInTigerBeetle } from '~server/ledger/choice'
 import { health } from '~server/ledger/health'
-import { describeError } from '~server/outbox/drain'
 
 import { isAhead, limitTx } from './limits'
 

@@ -20,7 +20,7 @@ import {
   ledgerTurns,
   orderFills,
 } from '~server/db/schema'
-import { describeError, stackFrames } from '~server/outbox/drain'
+import { describeError, stackFrames } from '~server/describe-error'
 import { deadlineAfter, type Deadline } from '~server/work/budget'
 import type { SweepContext, SweepResult } from '~server/work/sweepers'
 

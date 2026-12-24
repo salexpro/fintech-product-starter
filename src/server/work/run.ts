@@ -11,13 +11,9 @@ import {
 import type { Db } from '~server/db/client'
 import { demoMode } from '~server/demo/mode'
 import { releaseDemoSwitches } from '~server/demo/switches'
+import { describeError, stackFrames } from '~server/describe-error'
 import { getRouteRuntime } from '~server/http/runtime'
-import {
-  describeError,
-  drain,
-  stackFrames,
-  type DrainResult,
-} from '~server/outbox/drain'
+import { drain, type DrainResult } from '~server/outbox/drain'
 import { outboxHandlers, type HandlerRegistry } from '~server/outbox/handlers'
 import { isSwitchOn } from '~server/system/switches'
 
