@@ -5,6 +5,7 @@ import { Badge, Button, Typography } from '@acme/ui'
 import { siteConfig } from '~lib/site'
 
 import { inRepo, linkClass, NotBuiltYet, README_PATTERNS } from './Inventory'
+import { NobodyNotices } from './NobodyNotices'
 
 export { inRepo }
 
@@ -208,6 +209,7 @@ export function WhatItHandles() {
             </dd>
           </div>
         ))}
+        <NobodyNotices />
       </dl>
     </section>
   )
@@ -377,7 +379,7 @@ export function ForEngineers({
           >
             The README has every pattern
           </a>
-          , with its code and its docs. The bank, identity checks and eight more
+          , with its code and its docs. The bank, identity checks and nine more
           vendors sit behind interfaces, so you can bring your own. Unit tests,
           tests against a real Postgres and browser tests run on every pull
           request. MIT licensed: clone it, rename {siteConfig.brand} and build

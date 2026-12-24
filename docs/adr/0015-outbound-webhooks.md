@@ -146,5 +146,5 @@ that matter for money:
   and spends five seconds of its run on each try. A person pauses a
   hanging endpoint early ([runbook](../runbooks/stuck-background-work.md#5-a-webhook-endpoint-that-keeps-failing)).
 - **A try waits for a run of background work.** On a quiet deployment
-  that is the tick, every 15 minutes, so the first waits are longer
-  than the table says.
+  that is the scheduled tick, so the first waits are longer than the
+  table says.

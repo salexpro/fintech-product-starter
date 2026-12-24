@@ -42,8 +42,10 @@ demo people only. With demo mode on:
 - Every provider setting is `mock`, the default: `KYC_PROVIDER`,
   `KYB_PROVIDER`, `TRAVEL_RULE_PROVIDER`,
   `SCREENING_PROVIDER`, `RAILS_PROVIDER`, `CUSTODY_PROVIDER`,
-  `ISSUER_PROVIDER`, `BROKER_PROVIDER`, `MARKET_DATA_PROVIDER` and
-  `STATEMENTS_PROVIDER`.
+  `ISSUER_PROVIDER`, `BROKER_PROVIDER`, `MARKET_DATA_PROVIDER`,
+  `STATEMENTS_PROVIDER` and `ALERTS_PROVIDER`. An alert of the demo stays
+  on its page. `HEARTBEAT_URL` can be set: the call says nothing but that
+  the demo is alive.
 - `AUTH_PROVIDER` is `better-auth`, the default.
 - `AUTH_SIGN_UP_ENABLED` is `false`, the default.
 - `LEDGER_STORE` is `postgres`, the default. TigerBeetle has no sign-in
@@ -506,6 +508,16 @@ the statement of the evening is in as well. Priya Nair's returned
 deposit is then a third break, and a true one: the bank took the $600.14
 back and the ledger could not. A break of the world can be ended once
 until the reset, as its other records.
+
+Under Alerts (`/ops/alerts`) four are open a moment after the first look: for
+the dead event, the transfers, the order and the conversion that are stuck. The
+decisions have not waited for a day, and no money waits in a review. Under
+"Over" is the stop that Morgan Diaz forgot: turned on for a piece of work on
+the first day, told after half an hour, taken by Riley Chen, and over ten
+minutes after Morgan turned it off. A visitor sees one begin by turning the
+stop on as Morgan: the demo looks every 20 seconds and tells after a minute
+(`DEMO_ALERT_TIMINGS`), where a product takes half an hour. Its schedule comes
+once a day, so only a day and a half without a run is late there.
 
 Under Integrations (`/ops/integrations`) there is no API key and one
 webhook endpoint, which Morgan Diaz added a few minutes before the
@@ -1135,6 +1147,10 @@ sees:
 - **Access.** A customer is refused the console, a reviewer the audit
   log, and an auditor reads a hold with no button to decide it. Each
   refusal is checked on the API too.
+- **Alerts.** Morgan turns on the emergency stop and forgets it. Half an hour
+  later a message says so, although the stop holds back everything else. Riley
+  takes it, Morgan sees who has it, and it is over ten minutes after the stop
+  is off, and not before. The database is told that the time has passed.
 - **Integrations.** Morgan makes an API key behind a code and sees its
   secret once. The key reads the partner API, is refused a scope it was
   not given and an ops route, and its secret is gone once the page is
@@ -1218,8 +1234,8 @@ runs last.
 - **Background work** moves as it does in production: the kicks the app
   makes after a write and while a screen polls, and the tick route,
   `POST /api/cron/tick` with `CRON_SECRET`, where nobody is watching.
-  No test reaches into the database. The mocks settle in three seconds
-  for the run (`MOCK_SETTLE_SECONDS`).
+  The tests write to the database only to let time pass. The mocks settle
+  in three seconds for the run (`MOCK_SETTLE_SECONDS`).
 - **No sleeps.** A test waits for what the screen says, with a time
   limit. The one screen that writes ages in words, the console home,
   is read with the browser's clock frozen.

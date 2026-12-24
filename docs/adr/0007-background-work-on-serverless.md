@@ -52,9 +52,9 @@ and how many sweepers failed.
    money is pending or locked. It does not ask why, so it also kicks for
    a withdrawal that waits for a person, and that run finds nothing to do.
 3. **From a scheduled tick.** `POST /api/cron/tick` runs once with a
-   budget of 20 seconds. A workflow, `.github/workflows/tick.yml`, calls
-   it every 15 minutes. This catches retries whose wait has passed and
-   work that no one is watching.
+   budget of 20 seconds. A workflow, `.github/workflows/tick.yml`, asks
+   for one every 15 minutes. This catches retries whose wait has passed
+   and work that no one is watching.
 4. **From the daily job.** The platform's own cron calls
    `/api/cron/daily` once a day (`vercel.json`). It removes expired
    step-up grants, rate limit counters and idempotency records, and
@@ -112,8 +112,12 @@ Both routes are built by `defineRoute` from contracts with
   each gets the remaining time divided by the sweepers still to run. A
   busy outbox cannot keep the sweepers from running, and a slow first
   sweeper cannot starve the last.
-- **One stop for everything.** The `outbox_paused` switch stops the
-  sweepers as well as the drain. It is read before every outbox batch
+- **The watch comes first, and on top.** Before anything else a run looks
+  whether money has stopped moving, and tells somebody
+  ([ADR 0022](0022-alerts-go-past-what-they-watch.md)). The time its
+  messages take is not taken from the budget.
+- **One stop for everything but the watch.** The `outbox_paused` switch
+  stops the sweepers as well as the drain. It is read before every outbox batch
   and before every sweeper. Events keep being appended and rows stay
   due while it is on, and are handled when it is turned off. The daily
   clean-up still runs: removing expired rows moves no flow along.
@@ -133,10 +137,12 @@ idColumn)` from `src/server/work/unfinished.ts`, a `NOT EXISTS` on
   events are held. A free record past its deadline is moved on in the
   sweeper's own transaction. One held back by an unfinished event is
   left for a person and counted as `stuck` in the run's result; it
-  moves once the event is requeued and handled.
+  moves once the event is requeued and handled. Where the event itself
+  ends the record, only a dead one counts.
 - **A failure stays where it happened.** A sweeper that throws is
   logged with its name and counted in the result, and the others still
-  run. A failed kick is logged and cannot fail the request, which has
+  run. One that goes on throwing is told to somebody
+  ([alerts](../alerts.md)). A failed kick is logged and cannot fail the request, which has
   been answered by then.
 - **A killed invocation is expected.** If the platform stops a function
   mid-handler, the connection drops and the transaction rolls back. The
@@ -167,11 +173,13 @@ change to them.
   hour or two of waits (ADR 0006). On a deployment that only the tick
   wakes, each attempt waits for the next tick as well, so the window is
   longer, never shorter.
-- The 15 minute tick depends on a second system. The workflow runs late
-  when its host is busy, and is turned off in a repository with no
-  activity for 60 days. With it off, a deployment falls back to kicks
-  and the daily run. A team on a plan with finer cron jobs should add
-  the tick to `vercel.json` and drop the workflow.
+- The tick depends on a second system, and that one does not keep its
+  times. The workflow asks for a run every 15 minutes. On the public demo
+  it came 54 times in 18 days, where about 1,700 were due. It is also
+  turned off in a repository with no activity for 60 days. A deployment
+  then falls back to kicks and the daily run. A product needs a scheduler
+  that keeps its times
+  ([which](../deploy.md#the-tick-has-to-keep-its-times)).
 - Runs share the request's region and limits. Handlers and sweepers
   must stay short: one that needs minutes belongs on a platform with a
   real worker.

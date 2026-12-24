@@ -180,7 +180,7 @@ Eight tries over about a day and a third (`WEBHOOK_RETRY_WAITS_MS` in
 `src/domain/integrations/webhooks.ts`). Up to a tenth is added to each
 wait at random, so endpoints that failed together are not all tried
 again at once. A try runs on the first run of background work after it
-is due: after a request, or from the scheduled tick every 15 minutes
+is due: after a request, or from the scheduled tick
 ([ADR 0007](adr/0007-background-work-on-serverless.md)), so on a quiet
 deployment a short wait can last until the next tick.
 

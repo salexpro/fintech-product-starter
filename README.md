@@ -80,6 +80,13 @@ now. A real product asks your own authenticator app.
   the change that causes it, retried, then marked dead for a person. The
   console shows what is stuck and has an emergency stop, and a runbook
   says what to do. [Runbook](docs/runbooks/stuck-background-work.md)
+- **Payments that stop, and nobody notices.** A job that is switched off
+  by mistake raises no error: money only stops coming. The app compares
+  each flow with the same hours of the last four weeks and sends a message
+  to your team's chat. It tells of stuck money, a job that fails and a
+  ledger that does not add up the same way. Messages do not go through the
+  queue they watch, so you also hear when that queue is stopped.
+  [Alerts](docs/alerts.md)
 - **Telling another system what happened.** Webhooks are signed by the
   Standard Webhooks spec, retried from the outbox and sent only to
   public addresses, and a read-only partner API with scoped, hashed API
@@ -208,6 +215,7 @@ to read it.
 | Contracts and the drift check                 | The server, the docs and the client describe the same API                                                                                      | [`src/server/http`](src/server/http), [`openapi.json`](openapi/openapi.json)                                       | [The API](docs/api.md), [ADR 0010](docs/adr/0010-openapi-from-zod-contracts.md)                                 |
 | Providers behind ports, with mocks            | Pending, returned and held states are real from the first flow, with no vendor account                                                         | [`src/server/providers`](src/server/providers)                                                                     | [Providers](docs/providers/README.md), [ADR 0011](docs/adr/0011-mock-providers-by-default.md)                   |
 | Reconciliation with the bank                  | The ledger can agree with itself and still be wrong about the bank, so each difference is shown, explained to the cent and never booked away   | [`src/domain/reconciliation`](src/domain/reconciliation), [`src/server/reconciliation`](src/server/reconciliation) | [Reconciliation](docs/reconciliation.md), [ADR 0018](docs/adr/0018-bank-reconciliation.md)                      |
+| Alerts that go past what they watch           | The worst faults raise no error, so the app reports silence too. An alert about a stopped queue does not wait in it                            | [`src/domain/alerts`](src/domain/alerts), [`src/server/alerts`](src/server/alerts)                                 | [Alerts](docs/alerts.md), [ADR 0022](docs/adr/0022-alerts-go-past-what-they-watch.md)                           |
 | No optimistic success for money               | A customer who sees "sent" acts on it, so nothing shows as done before the ledger says so                                                      | [`polling.ts`](src/lib/api/polling.ts), [`query-policy.ts`](src/lib/api/query-policy.ts)                           | [ADR 0012](docs/adr/0012-no-optimistic-ui-for-money.md)                                                         |
 | The append-only audit log                     | Who did what is kept, with secrets removed, in a table that refuses edits                                                                      | [`src/server/audit`](src/server/audit), [`redact.ts`](src/domain/audit/redact.ts)                                  | [Audit log](docs/ops.md#audit-log)                                                                              |
 | The ops console                               | Staff work holds, reviews and stuck money through the same rules as the API                                                                    | [`src/app/(ops)/ops`](<src/app/(ops)/ops>), [`src/components/ops`](src/components/ops)                             | [The ops console](docs/ops.md)                                                                                  |
@@ -288,14 +296,18 @@ against it.
    adapter: [Auth0](docs/auth/auth0.md) or [Clerk](docs/auth/clerk.md).
    Their claim mapping is written and tested, and the routes, the
    step-up guard and the tests do not change.
-5. **Keep demo mode off.** It is off unless `DEMO_MODE` is `on`. With it
+5. **Have somebody told.** Set `ALERTS_PROVIDER` to `webhook` with the
+   address of your team's chat, and give `HEARTBEAT_URL` a service that
+   expects a call after every scheduled run
+   ([alerts](docs/alerts.md#setting-it-up)).
+6. **Keep demo mode off.** It is off unless `DEMO_MODE` is `on`. With it
    off, every demo route answers 404, the banner is gone and the demo
    scripts refuse to run. Remove the `/api/cron/demo-reset` entry from
    `vercel.json`, and [docs/deploy.md](docs/deploy.md) says what else a
    real deployment changes. `pnpm db:seed` adds the demo people only to
    a database on this machine or in demo mode, and `pnpm persona:fund`
    runs only there.
-6. **Delete what you do not need.** The demo's own modules sit in
+7. **Delete what you do not need.** The demo's own modules sit in
    folders and files named `demo`, and those that act ask `demoMode()`
    first. Other files call in at the edges, and these are examples, not
    the whole list: the root layout, the landing page, the app shell and
@@ -355,6 +367,8 @@ GitHub adds to the pull request.
   through two databases, and every point where it can be cut off.
 - [Reconciliation](docs/reconciliation.md): the ledger against the
   bank's statements, the breaks and the proof of a day.
+- [Alerts](docs/alerts.md): what is watched, how silence is found, who is
+  told and how to set it up.
 - [Providers](docs/providers/README.md): ports, mocks and real adapters,
   with a page per kind.
 - Flows: [onboarding](docs/flows/onboarding.md),
@@ -371,7 +385,8 @@ GitHub adds to the pull request.
 - [The ops console](docs/ops.md): who can do what, every route, gates
   and actions, and how to add a screen.
 - [Demo mode](docs/demo.md) and [deploying the demo](docs/deploy.md).
-- Runbooks: [background work is stuck](docs/runbooks/stuck-background-work.md),
+- Runbooks: [an alert came](docs/runbooks/alerts.md),
+  [background work is stuck](docs/runbooks/stuck-background-work.md),
   [reconciliation](docs/runbooks/reconciliation.md),
   [TigerBeetle](docs/runbooks/tigerbeetle.md),
   [the nightly reset](docs/runbooks/demo-reset.md) and
@@ -402,7 +417,8 @@ GitHub adds to the pull request.
   [0018 bank reconciliation](docs/adr/0018-bank-reconciliation.md),
   [0019 the Travel Rule before the payout](docs/adr/0019-the-travel-rule-before-the-payout.md),
   [0020 a second person's approval](docs/adr/0020-a-second-persons-approval.md),
-  [0021 a register next to TigerBeetle](docs/adr/0021-a-register-next-to-tigerbeetle.md).
+  [0021 a register next to TigerBeetle](docs/adr/0021-a-register-next-to-tigerbeetle.md),
+  [0022 alerts go past what they watch](docs/adr/0022-alerts-go-past-what-they-watch.md).
 
 ## Not built yet
 
@@ -432,7 +448,8 @@ GitHub adds to the pull request.
   a tool that imports a live ledger from Postgres: the store is chosen
   before the first journal
   ([what is not kept](docs/ledger-tigerbeetle.md#what-is-not-kept)).
-- Tracing, metrics and alerts. There are logs with a request id.
+- Tracing and metrics. There are logs with a request id, and
+  [alerts](docs/alerts.md) for money that stops.
 - Encryption of customer fields, such as bank account numbers.
 - Pruning of finished outbox rows.
 - An enforced content security policy. It reports and does not block,

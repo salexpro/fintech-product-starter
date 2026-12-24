@@ -35,6 +35,10 @@ Why it is built this way is in
 | `marketData` | Prices for the instruments                    | `MARKET_DATA_PROVIDER` |
 | `travelRule` | Messages to the provider that receives a send | `TRAVEL_RULE_PROVIDER` |
 | `statements` | Statements of the platform's bank account     | `STATEMENTS_PROVIDER`  |
+| `alerts`     | Telling somebody when money stops moving      | `ALERTS_PROVIDER`      |
+
+`alerts` is the one kind with an adapter that is real, `webhook`
+([why](alerts.md)). Every other has only its mock.
 
 Each setting names the adapter to use and defaults to `mock`. The
 environment check reads the allowed names from `PROVIDER_ADAPTERS` in

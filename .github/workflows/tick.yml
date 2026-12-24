@@ -12,9 +12,11 @@ name: Tick
 # variable the job is skipped and no runner starts. Without the secret
 # it says so and passes.
 #
-# GitHub runs schedules late when it is busy, and turns them off in a
-# repository with no activity for 60 days. Neither matters much: every
-# request that writes also kicks a run of its own.
+# GitHub does not keep these times. In 18 days of December 2026 this ran
+# 54 times, where about 1,700 were due, and it is turned off in a
+# repository with no activity for 60 days. That will do for a demo, since
+# every request that writes also kicks a run of its own. A product needs a
+# scheduler that keeps its times: docs/deploy.md has the choices.
 
 on:
   schedule:

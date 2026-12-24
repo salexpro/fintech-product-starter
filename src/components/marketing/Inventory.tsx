@@ -113,9 +113,9 @@ export const NOT_BUILT: readonly GapGroup[] = [
     title: 'Daily work',
     gaps: [
       {
-        gap: 'Tracing, metrics and alerts',
-        why: 'There are logs with a request id, and nobody is woken up.',
-        readme: 'Tracing, metrics and alerts',
+        gap: 'Tracing and metrics',
+        why: 'Somebody is told when money stops. Why a page is slow takes reading logs.',
+        readme: 'Tracing and metrics',
       },
       {
         gap: 'Freezing an account, and assigning a case',

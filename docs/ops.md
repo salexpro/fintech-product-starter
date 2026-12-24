@@ -123,6 +123,9 @@ one with a step-up scope asks for a fresh code first
 | `GET /api/ops/v1/conversions`                                 | `listOpsConversions`       | `ops:orders:read`         | None                      |
 | `GET /api/ops/v1/conversions/{conversionId}`                  | `getOpsConversion`         | `ops:orders:read`         | None                      |
 | `POST /api/ops/v1/conversions/{conversionId}/poll-again`      | `pollConversionAgain`      | `ops:orders:resolve`      | None                      |
+| `GET /api/ops/v1/alerts`                                      | `listAlerts`               | `ops:alerts:read`         | None                      |
+| `GET /api/ops/v1/alerts/watch`                                | `getAlertWatch`            | `ops:alerts:read`         | None                      |
+| `POST /api/ops/v1/alerts/{alertId}/take`                      | `takeAlert`                | `ops:alerts:take`         | None                      |
 | `GET /api/ops/v1/outbox/summary`                              | `getOutboxSummary`         | `ops:outbox:read`         | None                      |
 | `GET /api/ops/v1/outbox/events`                               | `listOutboxEvents`         | `ops:outbox:read`         | None                      |
 | `GET /api/ops/v1/outbox/events/{eventId}`                     | `getOutboxEvent`           | `ops:outbox:read`         | None                      |
@@ -282,6 +285,11 @@ the answers into buttons:
     account (`journalNotAboutViewer`). The ledger's health reads the
     whole ledger and stays as it is.
 
+  Alerts are the exception. The same message goes to a chat that all of
+  them read, so one about a queue is there for everyone, also when the
+  only record in it is the reader's own. It says neither how many wait nor
+  since when.
+
   The page and the action of one answer 404, as for an id that names
   nothing, before anything else is said about it. Each gate of a
   customer's record keeps an own-record rule as its last, which a route
@@ -369,6 +377,7 @@ records the person may see. Every count is read in one snapshot
 
 | Card                      | Counted by                                                                              | Needs                  |
 | ------------------------- | --------------------------------------------------------------------------------------- | ---------------------- |
+| Alerts                    | The open rows of `alerts`, the same for everyone                                        | `ops:alerts:read`      |
 | Identity reviews          | `countReviewQueue`, as the queue lists them                                             | `ops:kyc:read`         |
 | Business reviews          | `countBusinessReviews`, as the queue lists them                                         | `ops:kyb:read`         |
 | Holds                     | `countOpenHolds`, as the holds list shows them                                          | `ops:holds:read`       |
@@ -386,7 +395,8 @@ records the person may see. Every count is read in one snapshot
   lists do, oldest age included, so a member of staff who is also a
   customer sees fewer. No count can be taken from another to work out
   how many of their own there are. The sweepers count every record.
-  Only the ledger is counted whole, as its health is.
+  Only the ledger is counted whole, as its health is, and the alerts,
+  which do not say how many are behind them.
 - The oldest parked transfer is the one parked first (`parked_at`),
   the order of the Parked view.
 - The parked card also says how many more transfers the sweeper counts
@@ -810,6 +820,28 @@ day of polling.
 
 Its audit row is `conversions.conversion.polling_restarted`, at high
 severity, with the note.
+
+## Alerts
+
+`/ops/alerts` says what is wrong with the platform as a whole, what is
+watched and how each part stands, and what was wrong before. It reads with
+`ops:alerts:read`. What is behind it is in [docs/alerts.md](alerts.md).
+
+- **Wrong now.** A card for each open alert, the urgent ones first: what is
+  wrong, what to do, a link to the screen to do it on, and the messages, word
+  for word. Of the reminders it shows the last, and how many there were.
+  **I'm on it** (`ops:alerts:take`) tells the others who has it. Somebody else
+  can take it over. It hides nothing and ends nothing, so it asks for no fresh
+  code. It is written to the audit log.
+- **What is watched.** A line for each check with how it stands now. Nothing
+  the app finds wrong is called fine, also before the next look opens an alert
+  about it. Above the lines it says when the app last looked, where messages
+  go, whether they get out, and who notices when the app itself falls silent.
+- **Over.** The past alerts, the newest first, with who was on each and how
+  long it lasted.
+
+`GET /api/ops/v1/alerts/watch` starts a run of background work when a look is
+due, so the page keeps the watch going on a day on which nothing else does.
 
 ## Outbox
 

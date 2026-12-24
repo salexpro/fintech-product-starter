@@ -194,10 +194,10 @@ describe('what it handles and the part for engineers, on the landing page', () =
       /it is 60 days \(1440 hours\)/
     )
     render(<ForEngineers />)
-    // The bank, identity checks and eight more are ten
-    expect(screen.getByText(/and eight more\s+vendors/)).toBeVisible()
+    // The bank, identity checks and nine more are eleven
+    expect(screen.getByText(/and nine more\s+vendors/)).toBeVisible()
     expect(
       readFileSync(inRoot('docs/adr/0011-mock-providers-by-default.md'), 'utf8')
-    ).toMatch(/There are ten kinds/)
+    ).toMatch(/There are eleven kinds/)
   })
 })

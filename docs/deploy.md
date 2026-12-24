@@ -18,10 +18,12 @@ one: plans change.
   It gives two connection strings: a pooled one, through a pooler in
   transaction mode (PgBouncer, `pool_mode=transaction`), and a direct
   one, straight to Postgres.
-- **The tick** runs background work every 15 minutes from GitHub
-  Actions (`.github/workflows/tick.yml`). The platform's own cron runs
-  the daily route once a day (`vercel.json`). Why there are two is in
-  [ADR 0007](adr/0007-background-work-on-serverless.md).
+- **The tick** runs background work from GitHub Actions
+  (`.github/workflows/tick.yml`), which is asked for a run every 15
+  minutes and comes far less often
+  ([what that means](#the-tick-has-to-keep-its-times)). The platform's
+  own cron runs the daily route once a day (`vercel.json`). Why there are
+  two is in [ADR 0007](adr/0007-background-work-on-serverless.md).
 - **The nightly reset** empties the demo and builds its world again. See
   "The demo world and its reset" in [docs/demo.md](demo.md).
 
@@ -131,11 +133,13 @@ and code, and add new ones.
 Leave every provider setting (`KYC_PROVIDER`, `KYB_PROVIDER`, `SCREENING_PROVIDER`,
 `RAILS_PROVIDER`, `CUSTODY_PROVIDER`, `ISSUER_PROVIDER`,
 `BROKER_PROVIDER`, `MARKET_DATA_PROVIDER`, `STATEMENTS_PROVIDER`,
-`TRAVEL_RULE_PROVIDER`), the `TRAVEL_RULE_*` amounts and days,
-`AUTH_PROVIDER`, `LEDGER_STORE` and
+`TRAVEL_RULE_PROVIDER`, `ALERTS_PROVIDER`), the `TRAVEL_RULE_*` amounts
+and days, `AUTH_PROVIDER`, `LEDGER_STORE` and
 `AUTH_SIGN_UP_ENABLED` unset. Their defaults are what the demo needs,
 and in demo mode the app refuses to start on anything else
-([docs/demo.md](demo.md)).
+([docs/demo.md](demo.md)). `HEARTBEAT_URL` works in the demo too: a
+service outside then tells you when its background work has stopped
+([docs/alerts.md](alerts.md#who-tells-you-when-what-breaks)).
 
 Make the two secrets on your own machine and paste them straight into
 the setting. Keep no copy in a file.
@@ -313,9 +317,9 @@ From Vercel's own pages, for the Hobby plan:
 
 - **Scheduled jobs:** the platform's cron runs at most once a day, and
   only to the hour: a job for 04:00 runs at some time between 04:00 and
-  04:59. That is why the tick runs from GitHub Actions, which runs
-  schedules late when it is busy. Pro runs jobs as often as once a
-  minute, on the minute.
+  04:59. That is why the tick runs from GitHub Actions, which has times of
+  its own ([below](#the-tick-has-to-keep-its-times)). Pro runs jobs as
+  often as once a minute, on the minute.
 - **Function duration:** 300 seconds at most, which is also the
   default. Background work keeps its budget below it (ADR 0007), and
   the nightly reset has to finish well inside it.
@@ -340,6 +344,11 @@ From Vercel's own pages, for the Hobby plan:
   `pnpm demo:seed` on a real database: the personas' password and
   authenticator secrets are public. `pnpm db:seed` leaves them out of a
   database that is not on this machine while demo mode is off.
+- **Somebody who is told.** Set `ALERTS_PROVIDER` to `webhook`, with the
+  address of a chat in `ALERT_WEBHOOK_URL`, and give `HEARTBEAT_URL` a
+  service that expects a call after every scheduled run. Try it on a
+  staging deployment: turn on the emergency stop, leave it on, and see the
+  message arrive ([docs/alerts.md](alerts.md#setting-it-up)).
 - **Real providers.** Set each provider setting to a real adapter
   ([docs/providers](providers/README.md)), with its own credentials.
 - **Sign-up.** Set `AUTH_SIGN_UP_ENABLED` to `true` if people create
@@ -349,7 +358,7 @@ From Vercel's own pages, for the Hobby plan:
   product's limits are in `src/domain/transfers/limits.ts`,
   `src/domain/orders/limits.ts` and `src/domain/conversions`.
 - **A paid plan,** for commercial use and for a cron that can run the
-  tick itself, which ADR 0007 describes.
+  tick itself ([below](#the-tick-has-to-keep-its-times)).
 - **Secrets you can rotate.** See
   [the runbook](runbooks/secret-rotation.md): with real people, rotate
   `AUTH_SECRET` with versions, so their authenticators keep working.
@@ -368,3 +377,34 @@ From Vercel's own pages, for the Hobby plan:
   another proxy in front of the platform, the platform takes the proxy
   for the client, and every limit per address counts the proxy's few
   addresses for everyone behind it.
+
+## The tick has to keep its times
+
+`/api/cron/tick` is one run of background work. It moves on what no request
+was there for: a retry whose wait is over, a deposit nobody is watching, a
+statement of the bank. How late money can be in a quiet hour is how far apart
+two ticks are.
+
+**GitHub's schedule does not keep its times.** It starts a scheduled workflow
+when it has room, and says so. `tick.yml` asks for a run every 15 minutes. On
+the public demo it came 54 times in 18 days of December 2026, where about
+1,700 were due. Half of the gaps were longer than six and a half hours, and
+one was 20. That is enough for a demo, where the requests of a visitor do the
+work, and not for a product.
+
+Any scheduler will do that can send a `POST` with a bearer token and keeps its
+times:
+
+- **The platform's own.** On a plan whose cron runs as often as you need, add
+  the tick to `vercel.json`, let the route answer `GET` as the daily one does,
+  and delete `tick.yml`.
+- **A scheduler of a cloud** you already use, or a cron service. Give it the
+  `CRON_SECRET`, a time limit above a minute, and no retry: the next tick comes
+  anyway.
+- **A process of your own** that calls `runBackgroundWork` in a loop, on a
+  platform that has processes ([ADR 0007](adr/0007-background-work-on-serverless.md)).
+  Pass `isScheduled: true`, or the app takes the schedule for dead.
+
+Every minute is a good interval for a product, and every 15 minutes the most.
+Set `SCHEDULE_LATE_AFTER_MINUTES` to three times what you choose, and to 5 at the
+least. Somebody is then told when it stops ([docs/alerts.md](alerts.md)).

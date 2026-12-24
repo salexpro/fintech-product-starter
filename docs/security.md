@@ -347,6 +347,16 @@ known and not closed. To report a problem, see
   it would prove nothing. For the same reason, with the ledger in
   TigerBeetle, the journals it and Postgres do not agree on are listed and
   counted for everyone, by kind and reference and with no name or amount.
+  An alert about a queue is there for everyone as well. It does not say how
+  many wait or since when, but somebody whose own list is empty can tell that
+  something of theirs is in there.
+- **An alert carries a customer's data to a chat.** A message says what is
+  wrong with the platform and links to the console. It has no name, no record
+  and no amount, and does not say how many wait. A test reads the words of
+  every one for numbers: only the one about a quiet flow has some, how many
+  payments usually come. The address of the chat and of the watcher outside are
+  secrets: neither is in a log line, an error or an answer.
+  [Alerts](alerts.md#from-a-problem-to-a-message)
 - **A difference with the bank is hidden.** A break is ended only by an
   admin with a fresh code, with a reason from a list and an audit row.
   Accepting one posts nothing and leaves the amount in every later day,
@@ -509,8 +519,8 @@ known and not closed. To report a problem, see
   [ADR 0007](adr/0007-background-work-on-serverless.md)
 - **One bad event blocks everything.** An event that fails every try is
   marked dead and holds back its own record only. The console shows it,
-  a requeue sends it again, and an emergency stop halts all background
-  work. [The runbook](runbooks/stuck-background-work.md#2-the-emergency-stop)
+  [an alert](alerts.md) tells somebody, a requeue sends it again, and an
+  emergency stop halts all background work. [The runbook](runbooks/stuck-background-work.md#2-the-emergency-stop)
 - **A slow or dead endpoint holds up other work.** Webhook tries run
   in an outbox lane of their own, after the money's work and with what
   is left of the run, and no transfer waits for one to commit. But a
@@ -693,9 +703,10 @@ Stated plainly, as they are today:
   to be told before.
 - **Every refused request still costs the database.** Rate limits are
   counted in Postgres, and nothing filters a flood before the app.
-- **Nothing pages a person.** A dead event, a `critical` audit row or a
-  ledger that does not balance shows on a screen or in a log. There is
-  no alert and no tracing.
+- **Not everything bad tells a person.** A dead event and a ledger that does
+  not add up send a message, once `ALERTS_PROVIDER` is set
+  ([alerts](alerts.md)). A `critical` audit row only shows in the log. There
+  is one channel, nobody is on call by turns, and there is no tracing.
 - **Customer data is stored in plain columns.** Bank account numbers,
   addresses, identity answers and the names in Travel Rule records are
   not encrypted field by field.

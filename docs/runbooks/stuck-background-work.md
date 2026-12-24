@@ -1,7 +1,8 @@
 # Runbook: background work is stuck
 
 Use this when something that should have moved on has not: a transfer
-that stays pending, an order that never fills, a queue that grows.
+that stays pending, an order that never fills, a queue that grows. If an
+alert sent you here, [its own page](alerts.md) says what each one means.
 
 Background work is the outbox and the sweepers. How it is triggered and
 why is in [ADR 0007](../adr/0007-background-work-on-serverless.md). The
@@ -55,6 +56,7 @@ curl --request POST \
 {
   "stopped": false,
   "outOfTime": false,
+  "alerts": { "status": "done", "opened": 0, "closed": 0, "sent": 0 },
   "outbox": { "claimed": 3, "done": 2, "retried": 1, "dead": 0, "...": 0 },
   "sweepers": [{ "name": "transfers.settle", "handled": 5, "status": "done" }],
   "handled": 5,
@@ -67,6 +69,7 @@ curl --request POST \
 | `503 CRON_NOT_CONFIGURED`          | The deployment has no `CRON_SECRET`. Nothing scheduled can run                           |
 | `401`                              | The secret you sent is not the deployment's                                              |
 | `stopped: true`                    | The emergency stop is on. See step 2                                                     |
+| `alerts` with `status: failed`     | The watch threw, so nothing new is found. Search the log for `work.alerts.failed`        |
 | `outOfTime: true`, again and again | There is more work than a run can do. Call the tick a few more times                     |
 | `retried` above zero               | A handler failed and will be tried again. See "Read the failures"                        |
 | `dead` above zero                  | An event used its last attempt. See step 3                                               |
