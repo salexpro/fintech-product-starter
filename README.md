@@ -87,7 +87,7 @@ why it matters, its code and its page.
   OpenAPI document and the typed client come from the same contracts.
   [How](docs/adr/0010-openapi-from-zod-contracts.md)
 - **Being tied to one vendor.** The bank, identity checks, custody, the
-  broker and seven more sit behind ports with a mock each, and sign-in
+  broker and eight more sit behind ports with a mock each, and sign-in
   behind an adapter. [How](docs/providers/README.md)
 - **Another system that has to know.** Webhooks are signed, retried and
   sent only to public addresses, and a system that missed some can catch
@@ -126,7 +126,7 @@ flowchart TB
         server["src/server<br/>auth, ledger, audit, idempotency,<br/>transfers, orders, conversions, holds,<br/>Travel Rule, ops"]
         work["Background work<br/>outbox drain, sweepers"]
         domain["src/domain<br/>pure rules: money, ledger templates,<br/>state machines, gates, step-up policy"]
-        ports["Provider ports<br/>kyc, kyb, screening, rails, custody,<br/>issuer, broker, market data,<br/>bank statements, Travel Rule"]
+        ports["Provider ports<br/>kyc, kyb, screening, rails, custody,<br/>issuer, broker, market data,<br/>bank statements, Travel Rule,<br/>alerts, mail"]
     end
 
     subgraph db ["Postgres"]

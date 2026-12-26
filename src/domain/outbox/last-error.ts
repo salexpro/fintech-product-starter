@@ -37,6 +37,7 @@ const PROVIDER_WORDS: Record<ProviderKind, string> = {
   statements: 'the bank statements',
   travelRule: 'the Travel Rule vendor',
   alerts: 'the channel for alerts',
+  email: 'the mail service',
 }
 
 /** The codes a chain can carry, in a word or two. */

@@ -35,6 +35,7 @@ describe('the kinds', () => {
       'statements',
       'travelRule',
       'alerts',
+      'email',
     ])
   })
 

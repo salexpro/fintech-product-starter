@@ -35,6 +35,7 @@ export const PROVIDER_ADAPTERS = {
   // The one kind with an adapter that is real: it needs no account and no
   // SDK, only the address of a chat that takes incoming webhooks
   alerts: [MOCK_ADAPTER, 'webhook'],
+  email: [MOCK_ADAPTER],
 } as const satisfies Record<
   ProviderKind,
   readonly [typeof MOCK_ADAPTER, ...string[]]
@@ -56,6 +57,7 @@ export const PROVIDER_ENV = {
   statements: 'STATEMENTS_PROVIDER',
   travelRule: 'TRAVEL_RULE_PROVIDER',
   alerts: 'ALERTS_PROVIDER',
+  email: 'EMAIL_PROVIDER',
 } as const satisfies Record<ProviderKind, string>
 
 export type ProviderEnvName = (typeof PROVIDER_ENV)[ProviderKind]

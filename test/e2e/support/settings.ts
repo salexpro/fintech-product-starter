@@ -126,6 +126,7 @@ function appEnvFor(
     ALERTS_PROVIDER: 'mock',
     ALERT_WEBHOOK_URL: '',
     HEARTBEAT_URL: '',
+    EMAIL_PROVIDER: 'mock',
     // No schedule calls the app under test
     SCHEDULE_LATE_AFTER_MINUTES: '10080',
     MOCK_SETTLE_SECONDS: String(mockSettleSeconds),

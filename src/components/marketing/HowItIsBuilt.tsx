@@ -428,7 +428,7 @@ function ReadFirst() {
           >
             Every pattern is in one table
           </a>
-          , with its code and its docs. The bank, identity checks and nine more
+          , with its code and its docs. The bank, identity checks and ten more
           vendors sit behind interfaces, so you can bring your own. Unit tests,
           tests against a real Postgres and browser tests run on every pull
           request.

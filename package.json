@@ -65,6 +65,7 @@
     "demo:reset": "tsx --conditions=react-server scripts/demo/reset.ts",
     "demo:screens": "tsx scripts/demo/screens.ts",
     "persona:code": "tsx --conditions=react-server scripts/dev/persona-code.ts",
+    "mail:last": "tsx --conditions=react-server scripts/dev/mail-last.ts",
     "persona:fund": "tsx --conditions=react-server scripts/dev/persona-fund.ts",
     "ledger:compare": "tsx --conditions=react-server scripts/ledger/compare.ts",
     "ledger:bench": "tsx --conditions=react-server scripts/ledger/bench.ts",

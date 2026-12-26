@@ -3,6 +3,7 @@ import { existsSync, readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { describe, expect, it } from 'vitest'
 
+import { PROVIDER_KINDS } from '~domain/providers/kinds'
 import { siteConfig } from '~lib/site'
 
 import {
@@ -218,10 +219,11 @@ describe('what it handles and the part for engineers, on the landing page', () =
       /it is 60 days \(1440 hours\)/
     )
     render(<ForEngineers />)
-    // The bank, identity checks and nine more are eleven
-    expect(screen.getByText(/and nine more\s+vendors/)).toBeVisible()
+    // The bank, identity checks and ten more
+    expect(PROVIDER_KINDS).toHaveLength(12)
+    expect(screen.getByText(/and ten more\s+vendors/)).toBeVisible()
     expect(
       readFileSync(inRoot('docs/adr/0011-mock-providers-by-default.md'), 'utf8')
-    ).toMatch(/There are eleven kinds/)
+    ).toMatch(/There are twelve kinds/)
   })
 })

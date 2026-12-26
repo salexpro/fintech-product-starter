@@ -36,9 +36,11 @@ Why it is built this way is in
 | `travelRule` | Messages to the provider that receives a send | `TRAVEL_RULE_PROVIDER` |
 | `statements` | Statements of the platform's bank account     | `STATEMENTS_PROVIDER`  |
 | `alerts`     | Telling somebody when money stops moving      | `ALERTS_PROVIDER`      |
+| `email`      | Mail to a person who has an account           | `EMAIL_PROVIDER`       |
 
 `alerts` is the one kind with an adapter that is real, `webhook`
-([why](alerts.md)). Every other has only its mock.
+([why](alerts.md)). Every other has only its mock. For
+[`email`](email.md) the page has a whole adapter to copy.
 
 Each setting names the adapter to use and defaults to `mock`. The
 environment check reads the allowed names from `PROVIDER_ADAPTERS` in

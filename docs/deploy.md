@@ -132,7 +132,7 @@ another host cannot use them. People then sign in with their password
 and code, and add new ones.
 
 Leave every provider setting (`KYC_PROVIDER`, `KYB_PROVIDER`, `SCREENING_PROVIDER`,
-`RAILS_PROVIDER`, `CUSTODY_PROVIDER`, `ISSUER_PROVIDER`,
+`RAILS_PROVIDER`, `CUSTODY_PROVIDER`, `ISSUER_PROVIDER`, `EMAIL_PROVIDER`,
 `BROKER_PROVIDER`, `MARKET_DATA_PROVIDER`, `STATEMENTS_PROVIDER`,
 `TRAVEL_RULE_PROVIDER`, `ALERTS_PROVIDER`), the `TRAVEL_RULE_*` amounts
 and days, `AUTH_PROVIDER`, `LEDGER_STORE` and

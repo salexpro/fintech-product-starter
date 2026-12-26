@@ -20,6 +20,7 @@ declare namespace NodeJS {
     MARKET_DATA_PROVIDER?: string
     STATEMENTS_PROVIDER?: string
     TRAVEL_RULE_PROVIDER?: string
+    EMAIL_PROVIDER?: string
     TRAVEL_RULE_EXCHANGE_FROM?: string
     TRAVEL_RULE_CONTROL_FROM?: string
     TRAVEL_RULE_ANSWER_HOURS?: string

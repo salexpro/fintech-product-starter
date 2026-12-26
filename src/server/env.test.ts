@@ -10,6 +10,7 @@ import {
   LOCAL_AUTH_SECRET,
   LOCAL_DATABASE_URL,
   parseServerEnv,
+  NO_MAIL_WARNING,
   NOBODY_TOLD_WARNING,
   STEP_UP_OFF_WARNING,
   tigerBeetleSettings,
@@ -55,6 +56,7 @@ const defaults = {
   STATEMENTS_PROVIDER: 'mock',
   TRAVEL_RULE_PROVIDER: 'mock',
   ALERTS_PROVIDER: 'mock',
+  EMAIL_PROVIDER: 'mock',
   SCHEDULE_LATE_AFTER_MINUTES: 45,
   MOCK_SETTLE_SECONDS: 20,
   DESTINATION_COOL_OFF_HOURS: 24,
@@ -858,7 +860,8 @@ describe('validateEnvOrExit', () => {
       NEXT_PUBLIC_SITE_URL: 'https://app.example.org',
     }
     validateEnvOrExit(live)
-    expect(warn).toHaveBeenCalledExactlyOnceWith(NOBODY_TOLD_WARNING)
+    // No mail leaves such an app either
+    expect(warn.mock.calls).toEqual([[NOBODY_TOLD_WARNING], [NO_MAIL_WARNING]])
 
     warn.mockClear()
     const chat = {
@@ -866,6 +869,8 @@ describe('validateEnvOrExit', () => {
       ALERT_WEBHOOK_URL: 'https://chat.example.org/hooks/1',
     }
     validateEnvOrExit({ ...live, ...chat })
+    expect(warn.mock.calls).toEqual([[NO_MAIL_WARNING]])
+    warn.mockClear()
     // Nor where there is no money: a build without a database, the demo
     validateEnvOrExit({ ...live, DATABASE_URL: '' })
     validateEnvOrExit({

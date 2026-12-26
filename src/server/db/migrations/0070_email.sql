@@ -1,0 +1,2 @@
+ALTER TABLE "mock_provider_records" DROP CONSTRAINT "mock_provider_records_kind_check";--> statement-breakpoint
+ALTER TABLE "mock_provider_records" ADD CONSTRAINT "mock_provider_records_kind_check" CHECK ("mock_provider_records"."kind" in ('kyc', 'kyb', 'screening', 'rails', 'custody', 'issuer', 'broker', 'marketData', 'statements', 'travelRule', 'alerts', 'email'));

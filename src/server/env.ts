@@ -181,6 +181,7 @@ export const serverEnvSchema = z.object({
   STATEMENTS_PROVIDER: providerAdapter('statements'),
   TRAVEL_RULE_PROVIDER: providerAdapter('travelRule'),
   ALERTS_PROVIDER: providerAdapter('alerts'),
+  EMAIL_PROVIDER: providerAdapter('email'),
   /**
    * Where `ALERTS_PROVIDER=webhook` sends a message: the incoming webhook
    * of a chat. Whoever has the address can write there, so it is a secret.
@@ -566,12 +567,16 @@ export const STEP_UP_OFF_WARNING =
 export const NOBODY_TOLD_WARNING =
   'ALERTS_PROVIDER is mock. When money stops moving, the ops console says so and nobody is told. Set it to webhook, with ALERT_WEBHOOK_URL.'
 
-/** Whether alerts of this deployment stay in the console, and should not. */
-const isNobodyTold = (env: ServerEnv) =>
+/** What the server prints at boot when no mail would leave the app. */
+export const NO_MAIL_WARNING =
+  'EMAIL_PROVIDER is mock. Nobody gets a mail, so nobody who forgot their password gets back in, and nobody is told when somebody else did. Write an adapter for your provider (docs/providers/email.md).'
+
+/** Whether real people use this deployment, with a mock where they notice. */
+const isMockForPeople = (env: ServerEnv, selected: string) =>
   env.NODE_ENV === 'production' &&
   Boolean(env.DATABASE_URL) &&
   env.DEMO_MODE === 'off' &&
-  env.ALERTS_PROVIDER === MOCK_ADAPTER
+  selected === MOCK_ADAPTER
 
 /**
  * validateEnv() for server boot: on a bad setting it prints the reason
@@ -584,7 +589,10 @@ export function validateEnvOrExit(
   try {
     const env = validateEnv(source)
     if (env.STEP_UP_ENFORCEMENT === 'off') console.warn(STEP_UP_OFF_WARNING)
-    if (isNobodyTold(env)) console.warn(NOBODY_TOLD_WARNING)
+    if (isMockForPeople(env, env.ALERTS_PROVIDER)) {
+      console.warn(NOBODY_TOLD_WARNING)
+    }
+    if (isMockForPeople(env, env.EMAIL_PROVIDER)) console.warn(NO_MAIL_WARNING)
   } catch (error) {
     console.error(error instanceof Error ? error.message : error)
     process.exit(1)
