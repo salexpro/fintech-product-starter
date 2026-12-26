@@ -42,7 +42,7 @@ async function sent() {
   )
 }
 
-const submit = () => screen.getByRole('button', { name: 'Deposit' })
+const submit = () => screen.getByRole('button', { name: /^Deposit/ })
 
 describe('DepositForm', () => {
   it('says the product limits, or the demo cap in demo mode', () => {
@@ -155,7 +155,12 @@ describe('DepositForm', () => {
 
   it('asks for an amount and an account', async () => {
     renderWith(<DepositForm onCreated={vi.fn()} />, seededClient())
+    // On, and says only what it does until there is an amount to send
+    expect(submit()).toBeEnabled()
+    expect(submit()).toHaveTextContent(/^Deposit$/)
+    expect(submit()).toHaveClass('h-12', 'w-full')
     await userEvent.click(submit())
+    await waitFor(() => expect(screen.getByLabelText('Amount')).toHaveFocus())
 
     const alerts = await screen.findAllByRole('alert')
     expect(alerts.map((alert) => alert.textContent)).toEqual([
@@ -173,7 +178,8 @@ describe('DepositForm', () => {
     const onCreated = vi.fn()
     renderWith(<DepositForm onCreated={onCreated} />, seededClient())
 
-    const user = await fillTransfer('120.50')
+    const user = await fillTransfer('1,120.5')
+    expect(submit()).toHaveTextContent(/^Deposit \$1,120\.50$/)
     await user.click(submit())
 
     await waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(1))
@@ -186,12 +192,12 @@ describe('DepositForm', () => {
     expect(write).toEqual({
       url: '/api/v1/deposits',
       key: expect.stringMatching(/^[0-9a-f-]{36}$/),
-      body: { amount: '120.50', fundingSourceId: 'fs_demo_checking' },
+      body: { amount: '1120.5', fundingSourceId: 'fs_demo_checking' },
     })
     // Nothing on screen claims success before the server answers
     expect(onCreated).not.toHaveBeenCalled()
 
-    answer(json({ transfer: transfer({ amount: '120.50' }) }, 201))
+    answer(json({ transfer: transfer({ amount: '1120.50' }) }, 201))
     await waitFor(() => expect(onCreated).toHaveBeenCalledWith(transfer().id))
   })
 

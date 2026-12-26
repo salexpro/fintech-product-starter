@@ -115,8 +115,9 @@ const json = (body: unknown, status = 200) =>
   })
 
 const sharesField = () => screen.getByRole('textbox', { name: 'Shares' })
-const button = () =>
-  screen.getByRole('button', { name: /^(Buy|Sell|Enter|Placing)/ })
+const button = () => screen.getByRole('button', { name: /^(Buy|Sell)/ })
+/** What the form says is wrong. Each of these is said once. */
+const alerts = () => screen.queryAllByRole('alert').map((a) => a.textContent)
 
 const problem = (status: number, code: string) =>
   json(
@@ -134,7 +135,7 @@ function expectTabsWithPanels() {
   const active = screen.getByRole('tabpanel')
   expect(within(active).getByRole('textbox')).toBeVisible()
   expect(
-    within(active).getByRole('button', { name: /^(Buy|Sell|Enter|Convert)/ })
+    within(active).getByRole('button', { name: /^(Buy|Sell)/ })
   ).toBeVisible()
 }
 
@@ -149,13 +150,31 @@ describe('OrderForm', () => {
     expect(sharesField()).not.toHaveAccessibleDescription(/demo/)
   })
 
-  it('names the demo cap as the reason when an order is past it, in demo mode', async () => {
+  it('says the demo cap under the field when an order is past it, in demo mode', async () => {
     renderForm({ demoCaps: true })
     await userEvent.type(sharesField(), '30')
-    expect(button()).toBeDisabled()
-    expect(button()).toHaveAccessibleDescription(
-      'In the demo, an order is at most 25 shares.'
+    expect(button()).toHaveTextContent('Buy ACME')
+    expect(button()).toBeEnabled()
+
+    await userEvent.click(button())
+    expect(sharesField()).toHaveAccessibleDescription(
+      expect.stringContaining('In the demo, an order is at most 25 shares.')
     )
+    expect(alerts()).toEqual(['In the demo, an order is at most 25 shares.'])
+    expect(posts()).toEqual([])
+  })
+
+  it('fills in with Max all their shares, and in demo mode no more than the cap', async () => {
+    const max = async (demoCaps: boolean) => {
+      const { unmount } = renderForm({ demoCaps, shares: '40.500000' })
+      await userEvent.click(screen.getByRole('tab', { name: 'Sell' }))
+      await userEvent.click(screen.getByRole('button', { name: 'Max' }))
+      const value = (sharesField() as HTMLInputElement).value
+      unmount()
+      return value
+    }
+    expect(await max(false)).toBe('40.500000')
+    expect(await max(true)).toBe('25.000000')
   })
 
   it('renders the panel of each side under its tab', async () => {
@@ -165,14 +184,23 @@ describe('OrderForm', () => {
     expectTabsWithPanels()
   })
 
-  it('asks for a quantity first, then offers the order with its cost', async () => {
+  it('says under the field what is missing after a press, then offers the order with its cost', async () => {
     renderForm()
-    expect(button()).toHaveTextContent('Enter a quantity')
-    expect(button()).toBeDisabled()
-
-    await userEvent.type(sharesField(), '2')
     expect(button()).toHaveTextContent('Buy ACME')
     expect(button()).toBeEnabled()
+    expect(alerts()).toEqual([])
+
+    await userEvent.click(button())
+    expect(alerts()).toEqual(['Enter how many shares.'])
+    expect(sharesField()).toHaveAccessibleDescription(
+      expect.stringContaining('Enter how many shares.')
+    )
+    await waitFor(() => expect(sharesField()).toHaveFocus())
+    expect(posts()).toEqual([])
+
+    await userEvent.type(sharesField(), '2')
+    expect(alerts()).toEqual([])
+    expect(button()).toHaveTextContent('Buy 2 ACME')
     expect(screen.getByText('Estimated cost').parentElement).toHaveTextContent(
       '$256.80'
     )
@@ -184,11 +212,10 @@ describe('OrderForm', () => {
   it('says when the dollars are not enough, and does not send', async () => {
     renderForm({ dollars: '100.00' })
     await userEvent.type(sharesField(), '1')
-    expect(button()).toBeDisabled()
-    expect(button()).toHaveAccessibleDescription(
-      'You do not have enough dollars for this order.'
-    )
+    // It cannot be placed, so the button does not say it can
+    expect(button()).toHaveTextContent('Buy ACME')
     await userEvent.click(button())
+    expect(alerts()).toEqual(['You do not have enough dollars for this order.'])
     expect(posts()).toEqual([])
   })
 
@@ -196,13 +223,13 @@ describe('OrderForm', () => {
     renderForm({ shares: '1.500000' })
     await userEvent.click(screen.getByRole('tab', { name: 'Sell' }))
     await userEvent.type(sharesField(), '2')
-    expect(button()).toHaveAccessibleDescription(
-      'You do not have that many ACME shares to sell.'
-    )
+    await userEvent.click(button())
+    expect(alerts()).toEqual(['You do not have that many ACME shares to sell.'])
+    expect(posts()).toEqual([])
     await userEvent.clear(sharesField())
     await userEvent.type(sharesField(), '1.5')
-    expect(button()).toHaveTextContent('Sell ACME')
-    expect(button()).toBeEnabled()
+    expect(alerts()).toEqual([])
+    expect(button()).toHaveTextContent('Sell 1.5 ACME')
   })
 
   it('says why a paste was refused, on the field, until the next change', async () => {
@@ -221,19 +248,25 @@ describe('OrderForm', () => {
     expect(sharesField()).not.toHaveAttribute('aria-invalid')
   })
 
-  it('asks for a price for a limit order', async () => {
+  it('asks for a price for a limit order, with everything else that is missing', async () => {
     renderForm()
     await userEvent.click(screen.getByRole('radio', { name: /Limit/ }))
+    await userEvent.click(button())
+    expect(alerts()).toEqual(['Enter how many shares.', 'Enter your price.'])
+
     await userEvent.type(sharesField(), '1')
-    expect(button()).toHaveTextContent('Enter a limit price')
-    await userEvent.type(
-      screen.getByRole('textbox', { name: 'Limit price' }),
-      '120'
-    )
-    expect(button()).toHaveTextContent('Buy ACME')
+    await userEvent.click(button())
+    const price = screen.getByRole('textbox', { name: 'Limit price' })
+    expect(alerts()).toEqual(['Enter your price.'])
+    await waitFor(() => expect(price).toHaveFocus())
+
+    await userEvent.type(price, '120')
+    expect(alerts()).toEqual([])
+    expect(button()).toHaveTextContent('Buy 1 ACME')
     expect(screen.getByText('Your price').parentElement).toHaveTextContent(
       '$120.0000'
     )
+    expect(posts()).toEqual([])
   })
 
   it('says when the price did not load, and loads it again on request', async () => {
@@ -256,7 +289,8 @@ describe('OrderForm', () => {
     expect(button()).not.toHaveAttribute('aria-busy', 'true')
 
     await userEvent.click(screen.getByRole('button', { name: 'Try again' }))
-    await waitFor(() => expect(button()).toHaveTextContent('Enter a quantity'))
+    await waitFor(() => expect(button()).toBeEnabled())
+    expect(button()).toHaveTextContent('Buy ACME')
     expect(quoteReads).toBe(2)
     expect(screen.queryByRole('button', { name: 'Try again' })).toBeNull()
   })
@@ -281,7 +315,8 @@ describe('OrderForm', () => {
     await userEvent.type(sharesField(), '2')
     await userEvent.click(button())
 
-    await waitFor(() => expect(button()).toHaveTextContent('Placing order'))
+    await waitFor(() => expect(button()).toHaveAttribute('aria-busy', 'true'))
+    expect(button()).toHaveTextContent('Buy 2 ACME')
     expect(posts()).toHaveLength(1)
     const [request] = posts()
     expect(new URL(request.url).pathname).toBe('/api/v1/orders')
@@ -310,15 +345,15 @@ describe('OrderForm', () => {
     [
       'buy',
       'ORDER_INSUFFICIENT_FUNDS',
-      'You do not have enough dollars for this order.',
+      'You do not have enough dollars available for this order.',
     ],
     [
       'sell',
       'ORDER_INSUFFICIENT_SHARES',
-      'You do not have that many ACME shares to sell.',
+      'You do not have enough shares available for this order.',
     ],
   ] as const)(
-    'loads the balances again after a %s refused for %s, and closes the button',
+    'loads the balances again after a %s refused for %s, and says it once',
     async (side, code, reason) => {
       let balanceReads = 0
       fetchMock.mockImplementation(async (input) => {
@@ -330,7 +365,7 @@ describe('OrderForm', () => {
               title: 'Conflict',
               status: 409,
               code,
-              detail: 'The balance changed.',
+              detail: reason,
             },
             409
           )
@@ -362,15 +397,25 @@ describe('OrderForm', () => {
         await userEvent.click(screen.getByRole('tab', { name: 'Sell' }))
       }
       await userEvent.type(sharesField(), '1')
-      expect(button()).toBeEnabled()
       await userEvent.click(button())
 
+      // Under the field, in the words of the server, and nowhere else
+      await waitFor(() => expect(alerts()).toEqual([reason]))
+      expect(sharesField()).toHaveAccessibleDescription(
+        expect.stringContaining(reason)
+      )
+      await waitFor(() => expect(sharesField()).toHaveFocus())
       await waitFor(() => expect(balanceReads).toBe(1))
-      await waitFor(() => expect(button()).toBeDisabled())
-      expect(button()).toHaveAccessibleDescription(reason)
-      // A second press sends nothing more
+      // Checked against the balance the ledger has now: nothing more is
+      // sent, and it still says it once
+      await waitFor(() =>
+        expect(button()).toHaveTextContent(
+          side === 'buy' ? 'Buy ACME' : 'Sell ACME'
+        )
+      )
       await userEvent.click(button())
       expect(posts()).toHaveLength(1)
+      expect(alerts()).toEqual([reason])
     }
   )
 

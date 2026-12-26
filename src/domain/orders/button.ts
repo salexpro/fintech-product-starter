@@ -10,11 +10,15 @@ import {
 import type { OrderSide, OrderType } from './order'
 
 /**
- * The button that places an order has one state at a time, worked out
- * from everything that can stand in the way of the order. The label,
- * whether it can be pressed and the sentence under it all come from
- * that one state, so they cannot disagree: there is never a live button
- * next to a reason for it being off, or a dead one with no reason.
+ * The form that places an order has one state at a time, worked out from
+ * everything that can stand in the way of the order. What its button
+ * says, whether it can be pressed, and what is wrong with a field all come
+ * from that one state, so they cannot disagree.
+ *
+ * What a person typed never turns the button off. It stays on, and a
+ * press says what is wrong under the field it is about. Only what they
+ * cannot change there turns it off, with the reason: an account that may
+ * not trade, or a price that did not load.
  *
  * The order of the list is the order the rules are checked in. When
  * several things stand in the way, the person is told the first.
@@ -111,86 +115,119 @@ export function orderButtonState(facts: OrderButtonFacts): OrderButtonState {
   return 'ready'
 }
 
+/** The fields of the form that can stand in the way. */
+export type OrderField = 'quantity' | 'limitPrice'
+
 /** What the button shows in one state. */
 export interface OrderButtonView {
   state: OrderButtonState
+  /** "Buy 2 ACME" once that can be placed, and "Buy ACME" before. */
   label: string
-  /** Why it cannot be pressed. Null only when it can. */
+  /** Why the button is off, which is never what was typed. Null when it is on. */
   reason: string | null
   disabled: boolean
-  /** Whether to show a spinner: work is under way. */
+  /** Whether work is under way that the person can only wait for. */
   busy: boolean
+  /**
+   * What is wrong with the fields. The button is on all the same, and a
+   * press says this under each of them.
+   */
+  problems: Partial<Record<OrderField, string>>
 }
 
 export interface OrderButtonContext {
   side: OrderSide
   symbol: InstrumentSymbol
+  /** The quantity entered, in share units. */
+  quantity: bigint | null
+  /** Whether a limit order has no price yet. Said with a missing quantity. */
+  needsPrice?: boolean
   /**
    * Why the account may not trade, in the words of the eligibility
    * rules. Used for `not_eligible`, with a plain sentence when absent.
    */
   ineligibleMessage?: string | null
+  /**
+   * What to say of a quantity past a cap of this deployment's own, such as
+   * the demo's. It takes the place of the product's limit and of what
+   * comes after it.
+   */
+  overCap?: string | null
 }
+
+const PRICE_MISSING = 'Enter your price.'
 
 /** The label, the reason and the rest for one state of the button. */
 export function orderButtonView(
   state: OrderButtonState,
   context: OrderButtonContext
 ): OrderButtonView {
-  const { side, symbol } = context
-  const action = `${side === 'buy' ? 'Buy' : 'Sell'} ${symbol}`
-  const off = (label: string, reason: string, busy = false) => ({
+  const { side, symbol, quantity } = context
+  const verb = side === 'buy' ? 'Buy' : 'Sell'
+  const on = (problems: OrderButtonView['problems'] = {}) => ({
     state,
-    label,
+    label: `${verb} ${symbol}`,
+    reason: null,
+    disabled: false,
+    busy: false,
+    problems,
+  })
+  const off = (reason: string, busy = false) => ({
+    ...on(),
     reason,
     disabled: true,
     busy,
   })
 
+  const isAboutSize =
+    state === 'above_maximum' ||
+    state === 'insufficient_funds' ||
+    state === 'insufficient_shares' ||
+    state === 'ready'
+  if (context.overCap && isAboutSize) return on({ quantity: context.overCap })
+
   switch (state) {
-    case 'submitting':
-      return off('Placing order', 'Your order is on its way to us.', true)
     case 'checking':
-      return off(action, 'Checking what your account can do.', true)
+      return off('Checking what your account can do.', true)
     case 'not_eligible':
       return off(
-        action,
         context.ineligibleMessage || 'Your account cannot trade right now.'
       )
     case 'load_failed':
-      return off(action, 'The price or your balance did not load.')
+      return off('The price or your balance did not load.')
     case 'loading':
-      return off(action, 'Loading the price and your balance.', true)
+      return off('Loading the price and your balance.', true)
     case 'enter_quantity':
-      return off('Enter a quantity', 'Say how many shares.')
+      return on({
+        quantity: 'Enter how many shares.',
+        ...(context.needsPrice && { limitPrice: PRICE_MISSING }),
+      })
     case 'enter_price':
-      return off('Enter a limit price', 'A limit order needs your price.')
+      return on({ limitPrice: PRICE_MISSING })
     case 'limit_price_too_high':
-      return off(
-        action,
-        `The highest limit price is ${MAX_LIMIT_PRICE_TEXT} a share.`
-      )
+      return on({
+        limitPrice: `The highest limit price is ${MAX_LIMIT_PRICE_TEXT} a share.`,
+      })
     case 'below_minimum':
-      return off(
-        action,
-        `The smallest order is ${formatMoney(MIN_ORDER_QUANTITY, symbol)}.`
-      )
+      return on({
+        quantity: `The smallest order is ${formatMoney(MIN_ORDER_QUANTITY, symbol)}.`,
+      })
     case 'above_maximum':
-      return off(
-        action,
-        `The largest order is ${formatMoney(MAX_ORDER_QUANTITY, symbol)}.`
-      )
+      return on({
+        quantity: `The largest order is ${formatMoney(MAX_ORDER_QUANTITY, symbol)}.`,
+      })
     case 'insufficient_funds':
-      return off(action, 'You do not have enough dollars for this order.')
+      return on({ quantity: 'You do not have enough dollars for this order.' })
     case 'insufficient_shares':
-      return off(action, `You do not have that many ${symbol} shares to sell.`)
-    case 'ready':
-      return {
-        state,
-        label: action,
-        reason: null,
-        disabled: false,
-        busy: false,
-      }
+      return on({
+        quantity: `You do not have that many ${symbol} shares to sell.`,
+      })
+    case 'submitting':
+    case 'ready': {
+      const view = { ...on(), busy: state === 'submitting' }
+      return quantity === null
+        ? view
+        : { ...view, label: `${verb} ${formatMoney(quantity, symbol)}` }
+    }
   }
 }

@@ -9,6 +9,7 @@ import {
   ORDER_BUTTON_STATES,
   orderButtonState,
   orderButtonView,
+  type OrderButtonContext,
   type OrderButtonFacts,
   type OrderButtonState,
 } from './button'
@@ -285,89 +286,154 @@ const stringify = (_key: string, value: unknown) =>
   typeof value === 'bigint' ? value.toString() : value
 
 describe('orderButtonView', () => {
-  const views = ORDER_SIDES.flatMap((side) =>
-    ORDER_BUTTON_STATES.map((state) =>
-      orderButtonView(state, { side, symbol: 'ACME' })
-    )
-  )
+  const viewOf = (
+    state: OrderButtonState,
+    patch: Partial<OrderButtonContext> = {}
+  ) =>
+    orderButtonView(state, {
+      side: 'buy',
+      symbol: 'ACME',
+      quantity: 2_000_000n,
+      ...patch,
+    })
 
-  it('has a label for every state', () => {
-    for (const view of views) expect(view.label).toMatch(/^[A-Z]/)
-  })
+  // What the person cannot change in the form
+  const OFF: readonly OrderButtonState[] = [
+    'checking',
+    'not_eligible',
+    'load_failed',
+    'loading',
+  ]
 
-  it('can be pressed in one state only, and says why not in every other', () => {
-    for (const view of views) {
-      expect(view.disabled).toBe(view.state !== 'ready')
-      if (view.disabled) expect(view.reason).toMatch(/\.$/)
-      else expect(view.reason).toBeNull()
+  it('is off only for what the person cannot change, with the reason', () => {
+    for (const state of ORDER_BUTTON_STATES) {
+      const view = viewOf(state)
+      const off = OFF.includes(state)
+      expect(view.disabled, state).toBe(off)
+      if (off) {
+        expect(view.reason, state).toMatch(/\.$/)
+        expect(view.problems, state).toEqual({})
+      } else {
+        // A press says it under the field, not beside the button
+        expect(view.reason, state).toBeNull()
+      }
     }
   })
 
-  it('names the side and the symbol when it can be pressed', () => {
+  it('says how many shares once the order can be placed', () => {
+    expect(viewOf('ready').label).toBe('Buy 2 ACME')
+    expect(viewOf('ready').problems).toEqual({})
     expect(
-      orderButtonView('ready', { side: 'buy', symbol: 'ACME' }).label
-    ).toBe('Buy ACME')
+      viewOf('ready', { side: 'sell', symbol: 'NOVA', quantity: 500_000n })
+        .label
+    ).toBe('Sell 0.5 NOVA')
+    // And while it is on its way
+    expect(viewOf('submitting').label).toBe('Buy 2 ACME')
+  })
+
+  it('says only what it does until then', () => {
+    for (const state of ORDER_BUTTON_STATES) {
+      if (state === 'ready' || state === 'submitting') continue
+      expect(viewOf(state).label, state).toBe('Buy ACME')
+      expect(viewOf(state, { side: 'sell' }).label, state).toBe('Sell ACME')
+    }
+  })
+
+  it.each<
+    [
+      OrderButtonState,
+      Partial<OrderButtonContext>,
+      Partial<Record<'quantity' | 'limitPrice', string>>,
+    ]
+  >([
+    [
+      'enter_quantity',
+      { quantity: null },
+      { quantity: 'Enter how many shares.' },
+    ],
+    [
+      'enter_quantity',
+      { quantity: null, needsPrice: true },
+      { quantity: 'Enter how many shares.', limitPrice: 'Enter your price.' },
+    ],
+    ['enter_price', { needsPrice: true }, { limitPrice: 'Enter your price.' }],
+    [
+      'limit_price_too_high',
+      {},
+      { limitPrice: 'The highest limit price is $1,000,000 a share.' },
+    ],
+    ['below_minimum', {}, { quantity: 'The smallest order is 0.01 ACME.' }],
+    [
+      'above_maximum',
+      { symbol: 'ORBT' },
+      { quantity: 'The largest order is 1,000 ORBT.' },
+    ],
+    [
+      'insufficient_funds',
+      {},
+      { quantity: 'You do not have enough dollars for this order.' },
+    ],
+    [
+      'insufficient_shares',
+      { side: 'sell' },
+      { quantity: 'You do not have that many ACME shares to sell.' },
+    ],
+  ])(
+    'says %s under its field, and can still be pressed',
+    (state, patch, problems) => {
+      expect(viewOf(state, patch)).toMatchObject({
+        disabled: false,
+        reason: null,
+        problems,
+      })
+    }
+  )
+
+  it('says the cap of the demo in place of the limit or the balance', () => {
+    const overCap = 'The demo takes at most 100 shares.'
+    const states: OrderButtonState[] = [
+      'above_maximum',
+      'insufficient_funds',
+      'insufficient_shares',
+      'ready',
+    ]
+    for (const state of states) {
+      expect(viewOf(state, { overCap }), state).toMatchObject({
+        label: 'Buy ACME',
+        disabled: false,
+        problems: { quantity: overCap },
+      })
+    }
+    // What comes before the size is said as it was
     expect(
-      orderButtonView('ready', { side: 'sell', symbol: 'NOVA' }).label
-    ).toBe('Sell NOVA')
+      viewOf('enter_price', { overCap, needsPrice: true }).problems
+    ).toEqual({ limitPrice: 'Enter your price.' })
   })
 
   it('shows a spinner only while something is under way', () => {
-    for (const view of views) {
-      expect(view.busy).toBe(
-        ['submitting', 'checking', 'loading'].includes(view.state)
+    for (const state of ORDER_BUTTON_STATES) {
+      expect(viewOf(state).busy, state).toBe(
+        ['submitting', 'checking', 'loading'].includes(state)
       )
     }
   })
 
   it('says a failed load is not a wait', () => {
-    const view = orderButtonView('load_failed', { side: 'buy', symbol: 'ACME' })
+    const view = viewOf('load_failed')
     expect(view.reason).toBe('The price or your balance did not load.')
     expect(view.busy).toBe(false)
   })
 
-  it('says the highest limit price in dollars', () => {
-    expect(
-      orderButtonView('limit_price_too_high', { side: 'buy', symbol: 'ACME' })
-        .reason
-    ).toBe('The highest limit price is $1,000,000 a share.')
-  })
-
-  it('says the limits in shares of the instrument', () => {
-    const context = { side: 'buy', symbol: 'ORBT' } as const
-    expect(orderButtonView('below_minimum', context).reason).toBe(
-      'The smallest order is 0.01 ORBT.'
-    )
-    expect(orderButtonView('above_maximum', context).reason).toBe(
-      'The largest order is 1,000 ORBT.'
-    )
-  })
-
   it('gives the reason of the eligibility rules, or a plain one without it', () => {
-    const context = { side: 'buy', symbol: 'ACME' } as const
     expect(
-      orderButtonView('not_eligible', {
-        ...context,
+      viewOf('not_eligible', {
         ineligibleMessage: 'Verify your identity first.',
       }).reason
     ).toBe('Verify your identity first.')
-    expect(orderButtonView('not_eligible', context).reason).toBe(
-      'Your account cannot trade right now.'
-    )
-    expect(
-      orderButtonView('not_eligible', { ...context, ineligibleMessage: null })
-        .reason
-    ).toBe('Your account cannot trade right now.')
-  })
-
-  it('blames dollars for a buy and shares for a sell', () => {
-    expect(
-      orderButtonView('insufficient_funds', { side: 'buy', symbol: 'ACME' })
-        .reason
-    ).toMatch(/dollars/)
-    expect(
-      orderButtonView('insufficient_shares', { side: 'sell', symbol: 'ACME' })
-        .reason
-    ).toMatch(/ACME shares/)
+    for (const ineligibleMessage of [undefined, null]) {
+      expect(viewOf('not_eligible', { ineligibleMessage }).reason).toBe(
+        'Your account cannot trade right now.'
+      )
+    }
   })
 })

@@ -22,6 +22,7 @@ import { writePolicy } from '~lib/api/query-policy'
 import { useSubmitGuard } from '~lib/api/submit-guard'
 
 import {
+  actionLabel,
   issuesOf,
   transferFormSchema,
   type TransferFormValues,
@@ -41,6 +42,9 @@ export interface TransferFormProps {
 
 /**
  * A deposit from a linked bank account.
+ *
+ * The button names the amount once it is one that can be sent, and can
+ * be pressed before that: a press says what is missing, under its field.
  *
  * The form is checked first, with the server's own limits. Then the
  * request goes out under the idempotency key of its content, so a
@@ -148,8 +152,8 @@ export function DepositForm({ onCreated }: TransferFormProps = {}) {
               {formError}
             </p>
           )}
-          <Button type="submit" loading={busy} className="self-start">
-            Deposit
+          <Button type="submit" size="lg" fullWidth loading={busy}>
+            {actionLabel('Deposit', 'USD', amount, schema)}
           </Button>
         </div>
       </ActionGate>

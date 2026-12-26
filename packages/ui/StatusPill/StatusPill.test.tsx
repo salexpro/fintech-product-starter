@@ -26,6 +26,18 @@ describe('StatusPill', () => {
     expect(screen.queryByText('Failed')).not.toBeInTheDocument()
   })
 
+  it('shows what waits for a person in amber, and never in green', () => {
+    render(
+      <>
+        <StatusPill status="review" />
+        <StatusPill status="held" />
+      </>
+    )
+    for (const label of ['In review', 'On hold']) {
+      expect(screen.getByText(label).className).toContain('text-warning-100')
+    }
+  })
+
   it('uses a different tone for settled and failed', () => {
     render(
       <>

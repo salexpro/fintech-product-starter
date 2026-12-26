@@ -27,6 +27,29 @@ export function statusOf(page: Page) {
   return page.getByRole('main').locator('span[data-status]').first()
 }
 
+/** An amount as the buttons and the dialogs write it: "$1,500.00". */
+export const inDollars = (amount: string) =>
+  Number(amount).toLocaleString('en-US', { style: 'currency', currency: 'USD' })
+
+/**
+ * Answers the dialog that asks for a code. Where the code is for one
+ * payment, the dialog is named after it: "Withdraw $57.66".
+ */
+export async function enterFreshCode(
+  page: Page,
+  who: PersonaKey,
+  title = 'Verify it is you',
+  /** Called while the dialog asks, before the code is typed. */
+  whileAsked?: (dialog: Locator) => Promise<void>
+) {
+  const dialog = page.getByRole('dialog', { name: title, exact: true })
+  await expect(dialog).toBeVisible()
+  await whileAsked?.(dialog)
+  await dialog
+    .getByRole('textbox', { name: 'Authenticator code' })
+    .fill(await freshCode(who))
+}
+
 /**
  * Asks for a deposit from the first linked account and ends on the
  * transfer's own page. Returns the transfer's id.
@@ -36,8 +59,9 @@ export async function requestDeposit(page: Page, amount: string) {
   await page.getByRole('textbox', { name: 'Amount' }).fill(amount)
   await page.getByRole('combobox', { name: 'From' }).click()
   await page.getByRole('option', { name: /^Everyday checking/ }).click()
-  // It says how much: "Deposit $500.00"
-  await page.getByRole('button', { name: /^Deposit \$/ }).click()
+  await page
+    .getByRole('button', { name: `Deposit ${inDollars(amount)}`, exact: true })
+    .click()
   await expect(page).toHaveURL(/\/app\/transfers\/[\w-]+$/)
   return page.url().split('/').pop() as string
 }
@@ -118,14 +142,14 @@ export async function requestWithdrawal(
   await page.getByRole('textbox', { name: 'Amount' }).fill(amount)
   await page.getByRole('combobox', { name: 'To' }).click()
   await page.getByRole('option', { name: /^Everyday checking/ }).click()
-  const withdraw = `Withdraw $${amount}`
-  await page.getByRole('button', { name: withdraw, exact: true }).click()
+  const action = `Withdraw ${inDollars(amount)}`
+  await page.getByRole('button', { name: action, exact: true }).click()
 
-  const dialog = await codeFor(page, withdraw, 'Everyday checking')
-  await whileAsked?.(dialog)
-  await dialog
-    .getByRole('textbox', { name: 'Authenticator code' })
-    .fill(await freshCode(who))
+  // The code is for this amount to this account, and the dialog says so
+  await enterFreshCode(page, who, action, async (dialog) => {
+    await expect(dialog.getByText(/^Everyday checking, /)).toBeVisible()
+    await whileAsked?.(dialog)
+  })
   await expect(page).toHaveURL(/\/app\/transfers\/[\w-]+$/)
   return page.url().split('/').pop() as string
 }
@@ -137,7 +161,9 @@ export async function requestWithdrawal(
 export async function buyAtMarket(page: Page, symbol: string, shares: string) {
   await page.goto(`/app/trade/${symbol}`)
   await page.getByRole('textbox', { name: 'Shares' }).fill(shares)
-  await page.getByRole('button', { name: `Buy ${symbol}` }).click()
+  await page
+    .getByRole('button', { name: `Buy ${shares} ${symbol}`, exact: true })
+    .click()
   await expect(page).toHaveURL(/\/app\/orders\/[\w-]+$/)
   return page.url().split('/').pop() as string
 }
@@ -151,7 +177,9 @@ export async function convertToAcusd(page: Page, amount: string) {
   await page.getByRole('textbox', { name: 'Amount' }).fill(amount)
   // The form says what it gives before anything is sent
   await expect(page.getByText(`${amount} ACUSD`)).toBeVisible()
-  await page.getByRole('button', { name: 'Convert to ACUSD' }).click()
+  await page
+    .getByRole('button', { name: `Convert ${inDollars(amount)}`, exact: true })
+    .click()
   await expect(page).toHaveURL(/[?&]conversion=[\w-]+/)
   return new URL(page.url()).searchParams.get('conversion') as string
 }
@@ -361,12 +389,9 @@ export async function sendToAddress(
   await page.getByRole('textbox', { name: 'Amount' }).fill(amount)
   await page.getByRole('combobox', { name: 'To', exact: true }).click()
   await page.getByRole('option', { name: new RegExp(`^${label}, `) }).click()
-  const send = `Send ${amount} ACUSD`
-  await page.getByRole('button', { name: send, exact: true }).click()
-  const dialog = await codeFor(page, send, label)
-  await dialog
-    .getByRole('textbox', { name: 'Authenticator code' })
-    .fill(await freshCode(who))
+  const action = `Send ${amount} ACUSD`
+  await page.getByRole('button', { name: action, exact: true }).click()
+  await enterFreshCode(page, who, action)
   await expect(page).toHaveURL(/\/app\/transfers\/[\w-]+$/)
   return page.url().split('/').pop() as string
 }

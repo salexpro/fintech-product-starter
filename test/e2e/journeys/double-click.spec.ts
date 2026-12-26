@@ -1,5 +1,6 @@
 import type { Locator, Page, Request } from '@playwright/test'
 
+import { inDollars } from '../support/flows'
 import { expect, test } from '../support/test'
 
 /**
@@ -21,7 +22,10 @@ async function depositForm(page: Page, amount: string) {
   await page.getByRole('combobox', { name: 'From' }).click()
   await page.getByRole('option', { name: /^Everyday checking/ }).click()
   return {
-    button: page.getByRole('button', { name: 'Deposit', exact: true }),
+    button: page.getByRole('button', {
+      name: `Deposit ${inDollars(amount)}`,
+      exact: true,
+    }),
     sent,
   }
 }

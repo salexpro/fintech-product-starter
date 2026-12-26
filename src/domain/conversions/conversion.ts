@@ -1,3 +1,5 @@
+import { ASSETS } from '../money/assets'
+import { rescale } from '../money/decimal'
 import { formatMoney } from '../money/format'
 import { defineStateMachine } from '../shared/state-machine'
 import type { TimelineDescription } from '../shared/timeline'
@@ -262,9 +264,9 @@ function conversionWords(
 }
 
 /**
- * The button that starts a conversion has one state at a time, as the
- * order button does: the label, whether it can be pressed and the
- * sentence under it all come from it.
+ * The form that starts a conversion has one state at a time, as the order
+ * form does: what its button says, whether it can be pressed, and what is
+ * wrong with the amount all come from it.
  */
 export const CONVERSION_BUTTON_STATES = [
   'submitting',
@@ -313,57 +315,86 @@ export function conversionButtonState(
 
 export interface ConversionButtonView {
   state: ConversionButtonState
+  /** "Convert $20.00" once that can be sent, and "Convert" before. */
   label: string
+  /** Why the button is off, which is never what was typed. Null when it is on. */
   reason: string | null
   disabled: boolean
+  /**
+   * What is wrong with the amount. The button is on all the same, and a
+   * press says this under the field.
+   */
+  problem: string | null
 }
 
 export function conversionButtonView(
   state: ConversionButtonState,
-  context: { direction: ConversionDirection; ineligibleMessage?: string | null }
+  context: {
+    direction: ConversionDirection
+    /** The amount entered, in cents. */
+    cents: bigint | null
+    ineligibleMessage?: string | null
+    /**
+     * What to say of an amount past a cap of this deployment's own, such as
+     * the demo's. It takes the place of the product's limit and of what
+     * comes after it.
+     */
+    overCap?: string | null
+  }
 ): ConversionButtonView {
-  const action =
-    context.direction === 'mint' ? 'Convert to ACUSD' : 'Convert to dollars'
-  const off = (label: string, reason: string): ConversionButtonView => ({
+  const { direction, cents } = context
+  const { from } = conversionAssets(direction)
+  const on = (problem: string | null) => ({
     state,
-    label,
+    label: 'Convert',
+    reason: null,
+    disabled: false,
+    problem,
+  })
+  const off = (reason: string) => ({
+    ...on(null),
     reason,
     disabled: true,
   })
+  const isAboutSize =
+    state === 'above_maximum' ||
+    state === 'insufficient_funds' ||
+    state === 'ready'
+  if (context.overCap && isAboutSize) return on(context.overCap)
+
   switch (state) {
-    case 'submitting':
-      return off('Converting', 'Your request is on its way to us.')
     case 'checking':
-      return off(action, 'Checking what your account can do.')
+      return off('Checking what your account can do.')
     case 'not_eligible':
       return off(
-        action,
         context.ineligibleMessage || 'Your account cannot convert right now.'
       )
     case 'load_failed':
-      return off(action, 'Your balance did not load.')
+      return off('Your balance did not load.')
     case 'loading':
-      return off(action, 'Loading your balance.')
+      return off('Loading your balance.')
     case 'enter_amount':
-      return off('Enter an amount', 'Say how much to convert.')
+      return on('Enter an amount.')
     case 'below_minimum':
-      return off(
-        action,
+      return on(
         `The smallest conversion is ${formatMoney(MIN_CONVERSION_CENTS, 'USD')}.`
       )
     case 'above_maximum':
-      return off(
-        action,
+      return on(
         `The largest conversion is ${formatMoney(MAX_CONVERSION_CENTS, 'USD')}.`
       )
     case 'insufficient_funds':
-      return off(
-        action,
-        context.direction === 'mint'
+      return on(
+        direction === 'mint'
           ? 'You do not have enough dollars for this.'
           : 'You do not have enough ACUSD for this.'
       )
-    case 'ready':
-      return { state, label: action, reason: null, disabled: false }
+    case 'submitting':
+    case 'ready': {
+      if (cents === null) return on(null)
+      // Exact: ACUSD has more decimals than a dollar
+      const units = rescale(cents, ASSETS.USD.scale, ASSETS[from].scale, 'down')
+      return { ...on(null), label: `Convert ${formatMoney(units, from)}` }
+    }
   }
 }

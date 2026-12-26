@@ -16,7 +16,7 @@ export const STATUS_PILL_STATUSES = [
 
 export type StatusPillStatus = (typeof STATUS_PILL_STATUSES)[number]
 
-type Tone = 'neutral' | 'info' | 'success' | 'danger' | 'warning' | 'brand'
+type Tone = 'neutral' | 'info' | 'success' | 'danger' | 'warning'
 
 const statusConfig: Record<
   StatusPillStatus,
@@ -27,7 +27,8 @@ const statusConfig: Record<
   settled: { label: 'Settled', tone: 'success', dot: 'solid' },
   failed: { label: 'Failed', tone: 'danger', dot: 'solid' },
   held: { label: 'On hold', tone: 'warning', dot: 'solid' },
-  review: { label: 'In review', tone: 'brand', dot: 'pulse' },
+  // Amber as on hold is: both wait for a person
+  review: { label: 'In review', tone: 'warning', dot: 'pulse' },
   cancelled: { label: 'Cancelled', tone: 'neutral', dot: 'hollow' },
 }
 
@@ -41,7 +42,6 @@ export const statusPillVariants = cva(
         success: 'bg-success-10 text-success-100',
         danger: 'bg-danger-10 text-danger-100',
         warning: 'bg-warning-10 text-warning-100',
-        brand: 'bg-brand-subtle text-brand-fg',
       },
     },
   }
