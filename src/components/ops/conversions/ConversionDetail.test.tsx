@@ -143,37 +143,78 @@ const json = (body: unknown, status = 200) =>
     },
   })
 
-const pollButton = () => screen.getByRole('button', { name: 'Poll again' })
+const askButton = () =>
+  screen.getByRole('button', { name: 'Ask the issuer again' })
 
-async function pollWith(note: string) {
-  await userEvent.click(pollButton())
+async function askWith(note: string) {
+  await userEvent.click(askButton())
   const dialog = await screen.findByRole('dialog')
   await userEvent.click(within(dialog).getByRole('combobox', { name: /Why/ }))
   await userEvent.click(await screen.findByRole('option', { name: note }))
   await userEvent.click(
-    within(dialog).getByRole('button', { name: 'Poll again' })
+    within(dialog).getByRole('button', { name: 'Ask again' })
   )
 }
 
 describe('ConversionDetail', () => {
-  it('shows the conversion, why it is stuck and where it stands with the issuer', () => {
+  it('says what it is, how much and whose, why it is stuck and where it stands with the issuer', () => {
     renderDetail(stuck)
     expect(screen.getByRole('heading', { level: 1 })).toHaveTextContent(
-      'Dollars to ACUSD, $250.00'
+      /^Conversion of \$250\.00 to ACUSD, Jordan Lee$/
     )
     expect(screen.getByText('Past its time')).toBeVisible()
-    expect(screen.getByText('mock_iss_1')).toBeVisible()
+    expect(
+      screen.getByText(
+        'It is still open at the issuer, and nothing asks about it any more. It waits for a person.'
+      )
+    ).toBeVisible()
+    const terms = screen.getByRole('region', { name: 'Conversion' })
+    expect(terms).toHaveTextContent(/From\$250\.00To250\.00 ACUSD/)
+    expect(
+      screen.getByRole('button', {
+        name: "Copy the issuer's reference mock_iss_1",
+      })
+    ).toBeVisible()
     expect(
       screen.getByText('Your role does not read the audit log.')
     ).toBeVisible()
-    expect(screen.getByText('Nothing was posted for it yet.')).toBeVisible()
+    expect(
+      screen.getByText('It has moved no money in the ledger.')
+    ).toBeVisible()
   })
 
-  it('closes the button with the time polling has left', () => {
+  it('goes by the name of a business, with the person who applied beside it', () => {
+    renderDetail({ ...stuck, customerName: 'Harbour Goods' })
+    expect(screen.getByRole('heading', { level: 1 })).toHaveTextContent(
+      /, Harbour Goods$/
+    )
+    expect(screen.getByRole('region', { name: 'Customer' })).toHaveTextContent(
+      /BusinessHarbour GoodsApplicantJordan Lee/
+    )
+  })
+
+  it('names the ACUSD first when they go in, and says why one failed', () => {
+    renderDetail({
+      ...stuck,
+      direction: 'burn',
+      state: 'failed',
+      stuck: null,
+      reasonCode: 'CHAIN_FAILED',
+    })
+    expect(screen.getByRole('heading', { level: 1 })).toHaveTextContent(
+      /^Conversion of 250\.00 ACUSD to dollars, Jordan Lee$/
+    )
+    expect(
+      screen.getByText(/^It did not complete on chain\./)
+    ).toHaveTextContent(/ CHAIN_FAILED$/)
+    expect(screen.queryByRole('region', { name: 'What to do' })).toBeNull()
+  })
+
+  it('closes the button with the time the issuer is still asked', () => {
     renderDetail(pollingAgain)
-    expect(pollButton()).toBeDisabled()
-    expect(pollButton()).toHaveAccessibleDescription(
-      'The issuer is still asked about this conversion. That stops in 1 day.'
+    expect(askButton()).toBeDisabled()
+    expect(askButton()).toHaveAccessibleDescription(
+      /The issuer is still asked about this conversion\. That stops in 1 day\.$/
     )
   })
 
@@ -181,11 +222,11 @@ describe('ConversionDetail', () => {
     fetchMock.mockResolvedValueOnce(json(pollingAgain))
     renderDetail(stuck)
 
-    await pollWith('An outage at the issuer is over')
+    await askWith('An outage at the issuer is over')
 
     expect(
       await screen.findByText(
-        'Polling takes it up again. The issuer is asked on the next run.'
+        'The issuer is asked about it again on the next run of background work.'
       )
     ).toBeVisible()
     const [post] = fetchMock.mock.calls[0] as [Request]
@@ -193,23 +234,21 @@ describe('ConversionDetail', () => {
       expectedVersion: 1452,
       note: 'ISSUER_OUTAGE_OVER',
     })
-    await waitFor(() => expect(pollButton()).toBeDisabled())
+    await waitFor(() => expect(askButton()).toBeDisabled())
     await waitFor(() =>
-      expect(
-        screen.getByRole('heading', { name: 'Poll it again' })
-      ).toHaveFocus()
+      expect(screen.getByRole('heading', { name: 'What to do' })).toHaveFocus()
     )
   })
 
-  it('puts the actions right after the facts, and the records after them', () => {
+  it('puts what to do first, then what matters for it, and the past at the end', () => {
     renderDetail(stuck)
     expect(
       screen.getAllByRole('heading', { level: 2 }).map((h) => h.textContent)
     ).toEqual([
-      'The conversion',
-      'The issuer',
+      'What to do',
+      'Conversion',
       'Customer',
-      'Poll it again',
+      'Issuer',
       'Timeline',
       'Postings',
       'Outbox events',
@@ -234,13 +273,13 @@ describe('ConversionDetail', () => {
       .mockResolvedValueOnce(json({ ...stuck, version: 1460 }))
     renderDetail(stuck)
 
-    await pollWith('What stopped the polls is fixed')
+    await askWith('What stopped the checks is fixed')
 
     expect(
       await screen.findByText(
         'This changed while you were looking at it. The latest version is shown now. Check it, then decide again.'
       )
     ).toBeVisible()
-    expect(pollButton()).toBeEnabled()
+    expect(askButton()).toBeEnabled()
   })
 })

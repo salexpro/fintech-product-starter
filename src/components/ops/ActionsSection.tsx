@@ -1,9 +1,9 @@
 import type { ReactNode } from 'react'
 
-import { Card, CardContent, CardHeader, CardTitle } from '@acme/ui'
+import { Section } from '~components/ops/record/parts'
 
 /**
- * The actions of a record on its detail page, right after its facts.
+ * What can be done with a record, first on its page, right under what it is.
  * Its heading is the `focusOnClose` target of OpsActions: when an
  * answer closes the button that had focus, focus moves here, so the
  * answer said next to the buttons is on screen, at 320 px too.
@@ -19,18 +19,8 @@ export function ActionsSection({
   children: ReactNode
 }) {
   return (
-    <Card role="region" aria-labelledby={headingId}>
-      <CardHeader>
-        <CardTitle
-          as="h2"
-          id={headingId}
-          tabIndex={-1}
-          className="rounded-control outline-none focus-visible:ring-2 focus-visible:ring-ring"
-        >
-          {title}
-        </CardTitle>
-      </CardHeader>
-      <CardContent>{children}</CardContent>
-    </Card>
+    <Section title={title} headingId={headingId}>
+      {children}
+    </Section>
   )
 }

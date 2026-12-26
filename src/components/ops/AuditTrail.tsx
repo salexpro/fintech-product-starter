@@ -1,31 +1,22 @@
 import Link from 'next/link'
-import { useId } from 'react'
 
-import { Badge, Card, CardContent, CardHeader, CardTitle } from '@acme/ui'
+import { Badge } from '@acme/ui'
 import { formatTime } from '~components/ops/format'
 import {
   actionWords,
   actorText,
   SEVERITY_BADGES,
 } from '~components/ops/audit/audit-query'
-import { TEXT_LINK } from '~components/ops/text-link'
+import {
+  ChangeInWords,
+  namesOf,
+  shownChanges,
+} from '~components/ops/record/ChangeValue'
+import { MUTED, Section } from '~components/ops/record/parts'
 import type { components } from '~lib/api/schema.gen'
 
 export type AuditTrailData = components['schemas']['AuditTrail']
 type Entry = AuditTrailData['entries'][number]
-
-/**
- * One field before and after, in words. A first value, or one that did
- * not change, is shown alone.
- */
-function changeOf(change: Entry['changes'][number]): string {
-  if (change.before === null || change.before === change.after) {
-    return change.after ?? 'None'
-  }
-  return `${change.before} to ${change.after ?? 'None'}`
-}
-
-const muted = 'text-body-sm text-fg-muted'
 
 /**
  * A record's audit trail, the same on every detail page of the console:
@@ -34,73 +25,80 @@ const muted = 'text-body-sm text-fg-muted'
  * The API sends the trail only to the roles that read the audit log.
  * For the others it is null, and the card says so in one line.
  */
-export function AuditTrail({
-  trail,
-  headingLevel = 'h2',
-}: {
-  trail: AuditTrailData | null
-  headingLevel?: 'h2' | 'h3'
-}) {
-  const headingId = useId()
+export function AuditTrail({ trail }: { trail: AuditTrailData | null }) {
+  if (trail === null || trail.entries.length === 0) {
+    return (
+      <Section title="Audit trail">
+        <p className={MUTED}>
+          {trail === null
+            ? 'Your role does not read the audit log.'
+            : 'Nothing about this record is in the audit log yet.'}
+        </p>
+      </Section>
+    )
+  }
+  // A row keeps the ids of the people in it. Those who acted have a name here
+  const names = namesOf(trail.entries.map(({ actor }) => actor))
   return (
-    <Card role="region" aria-labelledby={headingId}>
-      <CardHeader>
-        <CardTitle as={headingLevel} id={headingId}>
-          Audit trail
-        </CardTitle>
-      </CardHeader>
-      <CardContent className="flex flex-col gap-3">
-        {trail === null ? (
-          <p className={muted}>Your role does not read the audit log.</p>
-        ) : trail.entries.length === 0 ? (
-          <p className={muted}>
-            Nothing about this record is in the audit log yet.
-          </p>
-        ) : (
-          <>
-            {trail.truncated && (
-              <p className={muted}>
-                Only the latest rows are shown. The audit log has them all.
-              </p>
-            )}
-            <ol className="flex flex-col divide-y divide-border">
-              {trail.entries.map((entry) => (
-                <AuditTrailRow key={entry.id} entry={entry} />
-              ))}
-            </ol>
-          </>
-        )}
-      </CardContent>
-    </Card>
+    <Section title="Audit trail" flush>
+      {trail.truncated && (
+        <p className={`border-b border-border px-4 py-3 ${MUTED}`}>
+          Only the latest rows are shown. The audit log has them all.
+        </p>
+      )}
+      <ol className="flex flex-col divide-y divide-border">
+        {trail.entries.map((entry) => (
+          <AuditTrailRow key={entry.id} entry={entry} names={names} />
+        ))}
+      </ol>
+    </Section>
   )
 }
 
-function AuditTrailRow({ entry }: { entry: Entry }) {
+function AuditTrailRow({
+  entry,
+  names,
+}: {
+  entry: Entry
+  names: ReadonlyMap<string, string>
+}) {
   const severity = SEVERITY_BADGES[entry.severity]
+  const { asset, changes } = shownChanges(entry.changes)
   return (
-    <li className="flex flex-col gap-1 py-3 first:pt-0 last:pb-0">
-      <p className="text-body-sm [overflow-wrap:anywhere] text-fg">
-        <Link
-          href={`/ops/audit/${entry.id}`}
-          className={`font-medium ${TEXT_LINK}`}
-        >
-          {actionWords(entry.action)}
-        </Link>{' '}
-        by {actorText(entry.actor)}
-      </p>
-      <p className="flex flex-wrap items-center gap-2 text-caption text-fg-muted">
-        <span>{formatTime(entry.at)}</span>
-        <Badge tone={severity.tone} size="sm">
-          {severity.label}
-        </Badge>
-      </p>
-      {entry.changes.length > 0 && (
-        <dl className="grid grid-cols-[auto_minmax(0,1fr)] gap-x-3 gap-y-0.5 text-caption">
-          {entry.changes.map((change) => (
-            <div key={change.field} className="contents">
-              <dt className="text-fg-muted">{change.label}</dt>
-              <dd className="[overflow-wrap:anywhere] text-fg">
-                {changeOf(change)}
+    <li className="flex flex-col gap-1 px-4 py-3">
+      <div className="flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1">
+        <div className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1">
+          <p className="text-body-sm [overflow-wrap:anywhere] text-fg">
+            <Link
+              href={`/ops/audit/${entry.id}`}
+              className="rounded-control font-medium underline-offset-4 outline-none hover:underline focus-visible:ring-2 focus-visible:ring-ring"
+            >
+              {actionWords(entry.action)}
+            </Link>{' '}
+            by {actorText(entry.actor)}
+          </p>
+          {/* Most rows are of the everyday kind: only the others say so */}
+          {severity.tone !== 'neutral' && (
+            <Badge tone={severity.tone} size="sm">
+              {severity.label}
+            </Badge>
+          )}
+        </div>
+        <time dateTime={entry.at} className="text-caption text-fg-muted">
+          {formatTime(entry.at)}
+        </time>
+      </div>
+      {changes.length > 0 && (
+        <dl className="flex flex-wrap gap-x-4 gap-y-0.5 text-caption">
+          {changes.map((change) => (
+            <div key={change.field} className="flex min-w-0 gap-1.5">
+              <dt className="shrink-0 text-fg-muted">{change.label}</dt>
+              <dd className="min-w-0 [overflow-wrap:anywhere] text-fg">
+                <ChangeInWords
+                  change={change}
+                  asset={asset?.after}
+                  names={names}
+                />
               </dd>
             </div>
           ))}

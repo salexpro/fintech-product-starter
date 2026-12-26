@@ -15,6 +15,7 @@ import type { Role } from '~domain/authz/roles'
 import { orderGateMessage } from '~domain/orders/ops-gate'
 import { meQueryKey } from '~components/auth/use-me'
 import type { Me } from '~lib/api/types'
+import { answersPrompts, wantsCode } from '~test/support/code-prompt'
 
 import { OrderDetail } from './OrderDetail'
 import { opsOrderQueryOptions, type OpsOrder } from './orders-query'
@@ -189,6 +190,8 @@ const json = (body: unknown, status = 200) =>
 const problem = (status: number, code: string, detail: string) =>
   json({ type: 'about:blank', title: 'Conflict', status, code, detail }, status)
 
+const section = (name: string) => screen.getByRole('region', { name })
+
 const cancelButton = () =>
   screen.getByRole('button', { name: /^Cancel at the broker/ })
 
@@ -210,29 +213,65 @@ async function cancelWith(note: string) {
 }
 
 describe('OrderDetail: the order', () => {
-  it('shows the order, why it is stuck, the customer, the journals and the events', () => {
+  it('goes by the name of a business, with the person who applied beside it', () => {
+    renderDetail({ ...stuck, customerName: 'Harbour Goods' })
+    expect(screen.getByRole('heading', { level: 1 })).toHaveTextContent(
+      /^Buy 2\.5 NOVA, Harbour Goods$/
+    )
+    expect(section('Customer')).toHaveTextContent(
+      /BusinessHarbour GoodsApplicantJordan Lee/
+    )
+  })
+
+  it('says what it is and whose, why it is stuck, then the terms, the journals and the events', () => {
     renderDetail(stuck)
     expect(screen.getByRole('heading', { level: 1 })).toHaveTextContent(
-      'Buy 2.5 NOVA'
+      /^Buy 2\.5 NOVA, Jordan Lee$/
     )
     expect(screen.getByText('At the broker')).toBeVisible()
     expect(screen.getByText('Past its time')).toBeVisible()
     expect(
       screen.getByText(
-        'The sweeper stopped asking the broker about this order. It waits for a person.'
+        'It is still open at the broker, and nothing asks about it any more. It waits for a person.'
       )
     ).toBeVisible()
-    expect(screen.getByText('Jordan Lee')).toBeVisible()
-    expect(screen.getByRole('link', { name: 'Their orders' })).toHaveAttribute(
-      'href',
-      '/ops/orders?view=all&id=c0ffee00-0000-4000-8000-000000000001'
-    )
-    expect(screen.getByText('trade.buy.locked')).toBeVisible()
+    const href = '/ops/orders?view=all&id=c0ffee00-0000-4000-8000-000000000001'
+    for (const link of [
+      ...screen.getAllByRole('link', { name: 'Jordan Lee' }),
+      screen.getByRole('link', { name: 'All their orders' }),
+    ]) {
+      expect(link).toHaveAttribute('href', href)
+    }
+    const terms = section('Order')
+    expect(terms).toHaveTextContent(/Filled0 of 2\.5 shares/)
+    expect(terms).toHaveTextContent(/Limit price\$10\.0000/)
+    // The limit of a limit order is its worst price: said once
+    expect(within(terms).queryByText('Worst price')).toBeNull()
+    expect(screen.getByRole('link', { name: 'Buy locked' })).toBeVisible()
     expect(screen.getByText('Dead')).toBeVisible()
     expect(
       screen.getByText(/A dead event holds back the ones after it/)
     ).toBeVisible()
-    expect(screen.getByText('Nothing has filled')).toBeVisible()
+    // Nothing has filled, so there is no table of fills
+    expect(screen.queryByRole('region', { name: 'Fills' })).toBeNull()
+  })
+
+  it('says why an order ended in the words of staff, with the code small', () => {
+    renderDetail({
+      ...stuck,
+      state: 'cancelled',
+      stuck: null,
+      reasonCode: 'CANCELLED_BY_CUSTOMER',
+    })
+    // Once, beside the title, and the dollars are not set aside any more
+    expect(screen.getByText(/^The customer cancelled it\./)).toHaveTextContent(
+      /^The customer cancelled it\. CANCELLED_BY_CUSTOMER$/
+    )
+    expect(section('Order')).toHaveTextContent(/Was set aside\$25\.00/)
+    // The words a customer reads say "you"
+    expect(document.body).not.toHaveTextContent(/\bYou\b/)
+    // It has ended: there is nothing to press
+    expect(screen.queryByRole('region', { name: 'What to do' })).toBeNull()
   })
 
   it('says so when the role does not read the audit log', () => {
@@ -291,6 +330,38 @@ describe('OrderDetail: an action the gate does not allow', () => {
   })
 })
 
+describe('OrderDetail: the code for ending an order', () => {
+  const prompt = answersPrompts()
+
+  it('is asked for this order, in words that say which, whose and why', async () => {
+    fetchMock
+      .mockResolvedValueOnce(wantsCode('ops:order:resolve'))
+      .mockImplementation(async () => json(filledMeanwhile))
+    renderDetail(stuck)
+    await cancelWith('The broker gave no final answer')
+
+    expect(
+      await screen.findByText(
+        'The broker answered. The order below shows where it stands.'
+      )
+    ).toBeVisible()
+    expect(prompt).toHaveBeenCalledExactlyOnceWith({
+      scope: 'ops:order:resolve',
+      request: {
+        params: { orderId: stuck.id },
+        body: { expectedVersion: 1902, note: 'BROKER_NO_FINAL_ANSWER' },
+      },
+      approval: {
+        title: 'Cancel at the broker: Buy 2.5 NOVA',
+        facts: [
+          { label: 'Customer', value: 'Jordan Lee' },
+          { label: 'Why', value: 'The broker gave no final answer' },
+        ],
+      },
+    })
+  })
+})
+
 describe('OrderDetail: ending an order', () => {
   it('sends the note and the version, and shows the order the broker left', async () => {
     fetchMock.mockResolvedValueOnce(json(filledMeanwhile))
@@ -312,25 +383,25 @@ describe('OrderDetail: ending an order', () => {
     })
     expect(post.headers.get('idempotency-key')).toMatch(/^[0-9a-f-]{36}$/)
     await waitFor(() => expect(cancelButton()).toBeDisabled())
-    expect(screen.getByText('Filled')).toBeVisible()
+    // The pill beside the title
+    expect(
+      screen.getByRole('heading', { level: 1 }).nextElementSibling
+    ).toHaveTextContent('Filled')
     // Next to the answer, on screen at any width
     await waitFor(() =>
-      expect(
-        screen.getByRole('heading', { name: 'End it at the broker' })
-      ).toHaveFocus()
+      expect(screen.getByRole('heading', { name: 'What to do' })).toHaveFocus()
     )
   })
 
-  it('puts the actions right after the facts, and the records after them', () => {
+  it('puts what to do first, then what matters for it, and the past at the end', () => {
     renderDetail(stuck)
     expect(
       screen.getAllByRole('heading', { level: 2 }).map((h) => h.textContent)
     ).toEqual([
-      'The order',
-      'The broker',
+      'What to do',
+      'Order',
       'Customer',
-      'Fills',
-      'End it at the broker',
+      'Broker',
       'Timeline',
       'Postings',
       'Outbox events',

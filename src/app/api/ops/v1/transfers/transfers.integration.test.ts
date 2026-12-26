@@ -878,6 +878,8 @@ describe('GET /api/ops/v1/transfers/{transferId}', () => {
     expect(body.state).toBe('created')
     expect(body.events).toEqual([
       expect.objectContaining({
+        // The id its page in the outbox is found by
+        eventId: event.eventId,
         type: 'transfer.created',
         status: 'pending',
         attempts: 1,

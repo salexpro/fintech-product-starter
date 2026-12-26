@@ -15,7 +15,6 @@ import {
   sayingAsked,
   SecondPersonNotice,
 } from '~components/ops/approvals/SecondPerson'
-import { opsOverviewQueryOptions } from '~components/ops/home/overview-query'
 import { opsAction, OpsActions } from '~components/ops/OpsAction'
 import { api } from '~lib/api/client'
 import { approving } from '~lib/auth/with-step-up'
@@ -26,7 +25,7 @@ import {
   releaseApproval,
   releaseEffect,
 } from './hold-words'
-import { holdListsKey, holdQueryOptions, type Hold } from './holds-query'
+import { holdQueryOptions, type Hold } from './holds-query'
 
 const RELEASE = '/api/ops/v1/holds/{holdId}/release'
 const REJECT = '/api/ops/v1/holds/{holdId}/reject'
@@ -100,15 +99,8 @@ export function HoldActions({
 
   const refetch = () =>
     queryClient.refetchQueries({ queryKey: detail.queryKey })
-  const afterDecision = async (decided: Hold) => {
+  const afterDecision = (decided: Hold) => {
     queryClient.setQueryData(detail.queryKey, decided)
-    // The lists, and the home that counts what waits
-    await Promise.all([
-      queryClient.invalidateQueries({ queryKey: holdListsKey }),
-      queryClient.invalidateQueries({
-        queryKey: opsOverviewQueryOptions().queryKey,
-      }),
-    ])
   }
   const staleMessage = () => {
     // Loaded again before this is asked, so this is the fresh copy

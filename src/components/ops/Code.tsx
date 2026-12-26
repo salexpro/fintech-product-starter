@@ -9,7 +9,7 @@ import { cn } from '@acme/ui'
  * `…WATCHE` then `D`.
  */
 export function breakable(text: string): ReactNode {
-  return text.split(/(?<=[_.:/-])/).map((part, index) => (
+  return text.split(/(?<=[_.:/@-])/).map((part, index) => (
     // The parts of one text never change order
 
     <Fragment key={index}>

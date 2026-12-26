@@ -23428,6 +23428,12 @@
             "type": "string",
             "description": "The order it was appended in."
           },
+          "eventId": {
+            "type": "string",
+            "format": "uuid",
+            "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$",
+            "description": "The id the outbox knows it by: `getOutboxEvent` takes it."
+          },
           "type": {
             "type": "string",
             "description": "Such as transfer.status_due."
@@ -23470,6 +23476,7 @@
         },
         "required": [
           "id",
+          "eventId",
           "type",
           "status",
           "attempts",

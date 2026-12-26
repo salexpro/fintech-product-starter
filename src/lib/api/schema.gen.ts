@@ -4447,6 +4447,11 @@ export interface components {
     TransferOutboxEvent: {
       /** @description The order it was appended in. */
       id: string
+      /**
+       * Format: uuid
+       * @description The id the outbox knows it by: `getOutboxEvent` takes it.
+       */
+      eventId: string
       /** @description Such as transfer.status_due. */
       type: string
       /** @enum {string} */

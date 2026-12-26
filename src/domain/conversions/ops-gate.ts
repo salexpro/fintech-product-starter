@@ -101,7 +101,7 @@ export type ConversionPollNote = (typeof CONVERSION_POLL_NOTES)[number]
 export const CONVERSION_POLL_NOTE_LABELS: Record<ConversionPollNote, string> = {
   ISSUER_STILL_WORKING: 'The issuer says it is still working on it',
   ISSUER_OUTAGE_OVER: 'An outage at the issuer is over',
-  CAUSE_FIXED: 'What stopped the polls is fixed',
+  CAUSE_FIXED: 'What stopped the checks is fixed',
 }
 
 export interface ConversionGateInput {
@@ -161,8 +161,9 @@ const NOT_SUBMITTED_MESSAGES: Record<
 > = {
   locked:
     'The issuer has not taken this conversion yet. If its first event died, requeue it.',
-  confirmed: 'This conversion is confirmed. There is nothing to poll.',
-  failed: 'This conversion failed. There is nothing to poll.',
+  confirmed:
+    'This conversion is confirmed. There is nothing to ask the issuer.',
+  failed: 'This conversion failed. There is nothing to ask the issuer.',
 }
 
 /** The sentence for a reason, for a conversion in the given state. */
@@ -183,13 +184,13 @@ export function conversionGateMessage(
     case 'CONVERSION_STILL_POLLED': {
       const endsAt = conversionPollingEndsAt(input.conversion)
       return endsAt === null
-        ? 'Polling of this conversion has not started.'
+        ? 'The issuer has not been asked about this conversion yet.'
         : `The issuer is still asked about this conversion. That stops in ${timeLeftText(endsAt.getTime() - input.now.getTime())}.`
     }
     case 'CONVERSION_RESOLVE_NOT_PERMITTED':
-      return 'Your role can look at conversions but cannot have them polled again.'
+      return 'Your role can look at conversions but cannot have the issuer asked again.'
     case 'CONVERSION_OWN_CUSTOMER':
-      return 'This conversion is about your own account. Someone else in ops has to poll it again.'
+      return 'This conversion is about your own account. Someone else in ops has to have the issuer asked again.'
     case 'DEMO_OTHER_TOUR':
       return otherTourMessage('Morgan')
   }

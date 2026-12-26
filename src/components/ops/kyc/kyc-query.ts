@@ -117,7 +117,7 @@ const FLOW_REASONS: Record<string, string> = {
  */
 export function reasonWords(code: string): string {
   if (isDeclineReason(code)) return `${DECLINE_REASONS[code].label}.`
-  return FLOW_REASONS[code] ?? code
+  return Object.hasOwn(FLOW_REASONS, code) ? FLOW_REASONS[code] : code
 }
 
 /** The name of who applied, or what is known of them. */

@@ -1,57 +1,45 @@
 'use client'
 
 import { useQuery } from '@tanstack/react-query'
-import Link from 'next/link'
-import { useId, type ReactNode } from 'react'
+import { useId, useState } from 'react'
 
-import {
-  AmountDisplay,
-  Card,
-  CardContent,
-  CardHeader,
-  CardTitle,
-  ContentState,
-  InfoList,
-  InfoRow,
-  ShortId,
-  Skeleton,
-  StatusPill,
-  Timeline,
-  Typography,
-} from '@acme/ui'
+import { AmountDisplay, ShortId, StatusPill, Timeline } from '@acme/ui'
 import { ActionsSection } from '~components/ops/ActionsSection'
 import { AuditTrail } from '~components/ops/AuditTrail'
+import { amountDisplayOf } from '~components/ops/format'
+import {
+  CustomerCard,
+  customerTitle,
+} from '~components/ops/record/CustomerCard'
+import { Decided } from '~components/ops/record/Decided'
+import {
+  Fact,
+  Facts,
+  InWords,
+  MoreLink,
+  Section,
+} from '~components/ops/record/parts'
+import {
+  RecordHeader,
+  RecordLayout,
+  RecordPage,
+} from '~components/ops/record/RecordPage'
+import { customerTransfersHref } from '~components/ops/transfers/transfers-query'
 import { providerMatchLabel } from '~domain/compliance/hold-details'
 import { houseRuleLabel } from '~domain/compliance/rules'
-import { errorMessage, isApiError } from '~lib/api/errors'
-import { showsLoadError } from '~lib/api/polling'
 
-import { holdCustomer } from './hold-words'
 import { HoldActions } from './HoldActions'
 import {
-  amountDisplayOf,
   COUNTERPARTY_KIND_LABELS,
-  DIRECTION_LABELS,
-  formatTime,
   HOLD_STATE_PILLS,
   holdQueryOptions,
   type Hold,
 } from './holds-query'
-import { Code } from '~components/ops/Code'
-import { TEXT_LINK } from '~components/ops/text-link'
 
-const SUBJECT_LABELS = { transfer: 'Transfer' } as const
-
-/** What the held movement is, for the heading. */
+/** Only transfers are held today (HoldSubjectType). */
 const MOVEMENT_TITLES = { out: 'Withdrawal of', in: 'Deposit of' } as const
 
-const CUSTOMER_STATUS_LABELS = {
-  active: 'Active',
-  restricted: 'Restricted',
-  closed: 'Closed',
-} as const
-
-/** `listedAs` as `listed as`, and `matched` as `matched`. */
+/** A key of the details in words: `providerListedAs` as "provider listed as". */
 const words = (key: string) =>
   key
     .replace(/([a-z0-9])([A-Z])/g, '$1 $2')
@@ -116,181 +104,120 @@ export function detailRows(
   )
 }
 
-/**
- * A value that may hold a long run with no spaces, such as JSON or an
- * email address. It breaks anywhere rather than widen a phone screen.
- */
-function Wrapping({ children }: { children: ReactNode }) {
-  return <span className="[overflow-wrap:anywhere]">{children}</span>
+/** What was screened: where the money goes or comes from, and since when. */
+function Movement({ hold }: { hold: Hold }) {
+  const { counterparty, subject } = hold
+  return (
+    <Section title="Transfer">
+      <Facts>
+        <Fact label={hold.direction === 'out' ? 'To' : 'From'}>
+          {counterparty ? (
+            <>
+              {COUNTERPARTY_KIND_LABELS[counterparty.kind]}
+              <span className="block text-fg-muted">
+                {counterparty.reference}
+              </span>
+            </>
+          ) : (
+            'Not named'
+          )}
+        </Fact>
+        <Fact label="Held since" at={hold.openedAt} />
+        <Fact label="Transfer id">
+          <ShortId value={subject.id} label="transfer id" />
+        </Fact>
+      </Facts>
+      <MoreLink href={`/ops/transfers/${subject.id}`}>
+        Open the transfer
+      </MoreLink>
+    </Section>
+  )
 }
 
-function Section({ title, children }: { title: string; children: ReactNode }) {
+function Found({ hold }: { hold: Hold }) {
   return (
-    <Card>
-      <CardHeader>
-        <CardTitle as="h2">{title}</CardTitle>
-      </CardHeader>
-      <CardContent>{children}</CardContent>
-    </Card>
+    <Section title="What the check found">
+      <Facts>
+        <Fact label="Reason">
+          <InWords words={hold.reasonLabel} code={hold.reason} />
+        </Fact>
+        <Fact label="Reference">
+          {hold.providerReference ? (
+            <ShortId
+              value={hold.providerReference}
+              label="provider's reference"
+            />
+          ) : (
+            'The provider could not check it'
+          )}
+        </Fact>
+        {detailRows(hold.details).map(({ label, text }) => (
+          <Fact key={label} label={label}>
+            {text}
+          </Fact>
+        ))}
+      </Facts>
+    </Section>
   )
 }
 
 function HoldView({ hold }: { hold: Hold }) {
-  const pill = HOLD_STATE_PILLS[hold.state]
-  const details = detailRows(hold.details)
   const headingId = useId()
+  const { customer, decision } = hold
+  const href = customerTransfersHref(customer.id)
+  // The buttons stay on the page after one was pressed, with the answer
+  const [wasOpen] = useState(hold.state === 'open')
 
   return (
-    <div className="flex flex-col gap-6">
-      <div className="flex flex-col gap-2">
-        <div className="flex flex-wrap items-center gap-3">
-          <Typography variant="h2" as="h1" className="[overflow-wrap:anywhere]">
+    <>
+      <RecordHeader
+        title={
+          <>
             {MOVEMENT_TITLES[hold.direction]}{' '}
             <AmountDisplay
               value={hold.amount}
               {...amountDisplayOf(hold.asset)}
             />
-            {`, ${holdCustomer(hold)}`}
-          </Typography>
-          <StatusPill status={pill.status} label={pill.label} />
-        </div>
-        <Typography tone="muted">
-          {hold.reasonLabel}. {hold.reasonMeaning}
-        </Typography>
-      </div>
-
-      <ActionsSection title="Decision" headingId={headingId}>
-        {hold.decision ? (
-          <InfoList className="mb-4">
-            <InfoRow
-              label="Decided by"
-              value={hold.decision.by.name ?? hold.decision.by.id}
+          </>
+        }
+        owner={{ id: customer.id, name: customerTitle(customer), href }}
+        status={<StatusPill {...HOLD_STATE_PILLS[hold.state]} />}
+      >
+        {hold.reasonLabel}. {hold.reasonMeaning}
+      </RecordHeader>
+      <RecordLayout
+        aside={
+          <>
+            <CustomerCard
+              customer={customer}
+              href={href}
+              more="All their transfers"
             />
-            <InfoRow label="When" value={formatTime(hold.decision.at)} />
-            {hold.decision.noteLabel && (
-              <InfoRow label="Why" value={hold.decision.noteLabel} />
-            )}
-          </InfoList>
-        ) : null}
-        <HoldActions hold={hold} headingId={headingId} />
-      </ActionsSection>
-
-      <div className="grid grid-cols-1 gap-6 md:grid-cols-2">
-        <Section title="The movement">
-          <InfoList>
-            <InfoRow
-              label="Amount"
-              numeric
-              value={
-                <AmountDisplay
-                  value={hold.amount}
-                  {...amountDisplayOf(hold.asset)}
-                />
-              }
+            <Movement hold={hold} />
+          </>
+        }
+        past={
+          <>
+            <Section title="Timeline">
+              <Timeline steps={hold.timeline} />
+            </Section>
+            <AuditTrail trail={hold.auditTrail} />
+          </>
+        }
+      >
+        <ActionsSection title="Decision" headingId={headingId}>
+          {decision && (
+            <Decided
+              by={decision.by.name ?? decision.by.id}
+              at={decision.at}
+              why={decision.noteLabel}
             />
-            <InfoRow
-              label="Direction"
-              value={DIRECTION_LABELS[hold.direction]}
-            />
-            <InfoRow
-              label="Other side"
-              value={
-                <Wrapping>
-                  {hold.counterparty
-                    ? `${COUNTERPARTY_KIND_LABELS[hold.counterparty.kind]} ${hold.counterparty.reference}`
-                    : 'None named'}
-                </Wrapping>
-              }
-            />
-            <InfoRow
-              label={SUBJECT_LABELS[hold.subject.type]}
-              value={
-                // The record the hold is on, with its history and postings
-                <span className="inline-flex flex-wrap items-center justify-end gap-x-2">
-                  <Link
-                    href={`/ops/transfers/${hold.subject.id}`}
-                    className={TEXT_LINK}
-                  >
-                    Open the transfer
-                  </Link>
-                  <ShortId value={hold.subject.id} label="transfer id" />
-                </span>
-              }
-            />
-            <InfoRow label="Held since" value={formatTime(hold.openedAt)} />
-          </InfoList>
-        </Section>
-
-        <Section title="Customer">
-          <InfoList>
-            {hold.customer.businessName && (
-              <InfoRow
-                label="Business"
-                value={<Wrapping>{hold.customer.businessName}</Wrapping>}
-              />
-            )}
-            <InfoRow
-              label="Name"
-              value={<Wrapping>{hold.customer.name ?? 'Unknown'}</Wrapping>}
-            />
-            <InfoRow
-              label="Email"
-              value={<Wrapping>{hold.customer.email ?? 'Unknown'}</Wrapping>}
-            />
-            <InfoRow
-              label="Account"
-              value={CUSTOMER_STATUS_LABELS[hold.customer.status]}
-            />
-            <InfoRow
-              label="Identity"
-              value={hold.customer.verified ? 'Verified' : 'Not verified'}
-            />
-          </InfoList>
-        </Section>
-
-        <Section title="What the check found">
-          <InfoList>
-            <InfoRow
-              label="Reason"
-              value={
-                <>
-                  {hold.reasonLabel}
-                  <Code className="block text-caption text-fg-muted">
-                    {hold.reason}
-                  </Code>
-                </>
-              }
-            />
-            <InfoRow
-              label="Provider reference"
-              value={
-                hold.providerReference ? (
-                  <ShortId
-                    value={hold.providerReference}
-                    label="provider's reference"
-                  />
-                ) : (
-                  'None: the provider could not check it'
-                )
-              }
-            />
-            {details.map(({ label, text }) => (
-              <InfoRow
-                key={label}
-                label={label}
-                value={<Wrapping>{text}</Wrapping>}
-              />
-            ))}
-          </InfoList>
-        </Section>
-      </div>
-
-      <Section title="Timeline">
-        <Timeline steps={hold.timeline} />
-      </Section>
-
-      <AuditTrail trail={hold.auditTrail} />
-    </div>
+          )}
+          {wasOpen && <HoldActions hold={hold} headingId={headingId} />}
+        </ActionsSection>
+        <Found hold={hold} />
+      </RecordLayout>
+    </>
   )
 }
 
@@ -303,45 +230,13 @@ function HoldView({ hold }: { hold: Hold }) {
  */
 export function HoldDetail({ holdId }: { holdId: string }) {
   const hold = useQuery(holdQueryOptions(holdId))
-  const missing = isApiError(hold.error) && hold.error.status === 404
-
   return (
-    <div className="flex flex-col gap-4">
-      <Link
-        href="/ops/holds"
-        className="self-start rounded-control text-body-sm text-brand-fg underline-offset-4 outline-none hover:underline focus-visible:ring-2 focus-visible:ring-ring"
-      >
-        All holds
-      </Link>
-      {/* A load that failed with a hold on screen keeps the hold */}
-      {hold.isError && hold.data && (
-        <Typography variant="body-sm" tone="muted">
-          This hold could not be loaded again. It is shown as it was when it
-          last loaded.
-        </Typography>
-      )}
-      <ContentState
-        status={
-          hold.isPending ? 'loading' : showsLoadError(hold) ? 'error' : 'ready'
-        }
-        minHeight="16rem"
-        loadingLabel="Loading the hold"
-        loading={
-          <div className="flex flex-col gap-4">
-            <Skeleton className="h-9 w-2/3" />
-            <Skeleton className="h-40 w-full" />
-          </div>
-        }
-        error={{
-          title: missing ? 'There is no such hold' : 'The hold did not load',
-          description: missing
-            ? 'Check the link, or go back to the list.'
-            : errorMessage(hold.error, 'Try again in a moment.'),
-          onRetry: missing ? undefined : () => void hold.refetch(),
-        }}
-      >
-        {hold.data && <HoldView hold={hold.data} />}
-      </ContentState>
-    </div>
+    <RecordPage
+      back={{ href: '/ops/holds', label: 'All holds' }}
+      noun="hold"
+      query={hold}
+    >
+      {(data) => <HoldView hold={data} />}
+    </RecordPage>
   )
 }

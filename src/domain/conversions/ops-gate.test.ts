@@ -152,7 +152,7 @@ describe('the polling age', () => {
     ).toEqual({
       allowed: false,
       reason: 'CONVERSION_STILL_POLLED',
-      message: 'Polling of this conversion has not started.',
+      message: 'The issuer has not been asked about this conversion yet.',
     })
   })
 

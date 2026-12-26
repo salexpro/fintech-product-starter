@@ -3,22 +3,14 @@ import {
   HOLD_RELEASE_NOTE_LABELS,
   type HoldReleaseNote,
 } from '~domain/compliance/holds'
-import { ASSETS, isAssetCode } from '~domain/money/assets'
-import { parseDecimal } from '~domain/money/decimal'
-import { formatMoney } from '~domain/money/format'
+import { moneyInWords } from '~components/ops/format'
 import type { StepUpApproval } from '~lib/auth/step-up-ui'
 
 import { COUNTERPARTY_KIND_LABELS, type Hold } from './holds-query'
 
 /** The amount of a hold in a sentence: "$6,000.00", "250.00 ACUSD". */
-export function holdMoney({
-  asset,
-  amount,
-}: Pick<Hold, 'asset' | 'amount'>): string {
-  return isAssetCode(asset)
-    ? formatMoney(parseDecimal(amount, ASSETS[asset].scale), asset)
-    : `${amount} ${asset}`
-}
+export const holdMoney = ({ asset, amount }: Pick<Hold, 'asset' | 'amount'>) =>
+  moneyInWords(amount, asset)
 
 /** Whose money it is, as the page names them: the business, or the person. */
 export const holdCustomer = ({ customer }: Pick<Hold, 'customer'>): string =>

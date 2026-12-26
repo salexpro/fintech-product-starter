@@ -517,6 +517,7 @@ async function eventsOf(
   const rows = await db
     .select({
       id: outboxEvents.id,
+      eventId: outboxEvents.eventId,
       type: outboxEvents.type,
       status: outboxEvents.status,
       attempts: outboxEvents.attempts,
@@ -535,6 +536,7 @@ async function eventsOf(
     .orderBy(asc(outboxEvents.id))
   return rows.map((row) => ({
     id: row.id.toString(),
+    eventId: row.eventId,
     type: row.type,
     status: row.status,
     attempts: row.attempts,

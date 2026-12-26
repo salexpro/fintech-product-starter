@@ -117,6 +117,9 @@ export const opsTransferSummarySchema = z.object(opsTransferSummaryShape).meta({
 const transferOutboxEventSchema = z
   .object({
     id: z.string().meta({ description: 'The order it was appended in.' }),
+    eventId: z.uuid().meta({
+      description: 'The id the outbox knows it by: `getOutboxEvent` takes it.',
+    }),
     type: z.string().meta({ description: 'Such as transfer.status_due.' }),
     status: z.enum(OUTBOX_STATUSES),
     attempts: z.int().min(0),

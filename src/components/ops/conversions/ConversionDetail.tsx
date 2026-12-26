@@ -1,213 +1,189 @@
 'use client'
 
 import { useQuery } from '@tanstack/react-query'
-import Link from 'next/link'
-import { useId } from 'react'
+import { useId, useState } from 'react'
 
-import {
-  AmountDisplay,
-  ContentState,
-  InfoList,
-  InfoRow,
-  Skeleton,
-  StatusPill,
-  Timeline,
-  Typography,
-} from '@acme/ui'
-import { amountDisplayOf, formatTime } from '~components/ops/format'
-import {
-  EventsList,
-  Id,
-  PostingsList,
-  Section,
-  STUCK_LABELS,
-} from '~components/ops/orders/record-parts'
+import { AmountDisplay, ShortId, StatusPill, Timeline } from '@acme/ui'
 import { ActionsSection } from '~components/ops/ActionsSection'
 import { AuditTrail } from '~components/ops/AuditTrail'
-import { errorMessage, isApiError } from '~lib/api/errors'
-import { showsLoadError } from '~lib/api/polling'
+import { amountDisplayOf, formatTime } from '~components/ops/format'
+import { STUCK_LABELS } from '~components/ops/orders/record-parts'
+import {
+  CustomerCard,
+  namedCustomer,
+} from '~components/ops/record/CustomerCard'
+import { Events } from '~components/ops/record/Events'
+import {
+  Fact,
+  Facts,
+  InWords,
+  Section,
+  times,
+} from '~components/ops/record/parts'
+import { Postings } from '~components/ops/record/Postings'
+import { reasonInWords } from '~components/ops/record/reason-words'
+import {
+  RecordHeader,
+  RecordLayout,
+  RecordPage,
+} from '~components/ops/record/RecordPage'
+import { isConversionFinal } from '~domain/conversions/conversion'
 
 import { ConversionActions } from './ConversionActions'
 import {
   CONVERSION_STATE_LABELS,
   CONVERSION_STATE_PILLS,
   customerConversionsHref,
-  DIRECTION_LABELS,
   opsConversionQueryOptions,
   type OpsConversion,
 } from './conversions-query'
 
-const CUSTOMER_STATUS_LABELS = {
-  active: 'Active',
-  restricted: 'Restricted',
-  closed: 'Closed',
-} as const
+/** The two sides of it: what goes in, and what comes out. */
+function sidesOf(conversion: OpsConversion) {
+  const usd = (
+    <AmountDisplay value={conversion.usdAmount} {...amountDisplayOf('USD')} />
+  )
+  const acusd = (
+    <AmountDisplay
+      value={conversion.acusdAmount}
+      {...amountDisplayOf('ACUSD')}
+    />
+  )
+  return conversion.direction === 'mint'
+    ? { from: usd, to: acusd, into: 'ACUSD' }
+    : { from: acusd, to: usd, into: 'dollars' }
+}
 
-/** Where the conversion stands with the sweeper, in one sentence. */
-function pollingSentence(conversion: OpsConversion): string {
+/** Where the conversion stands, in a sentence. */
+function Standing({ conversion }: { conversion: OpsConversion }) {
+  if (isConversionFinal(conversion.state)) {
+    return conversion.reasonCode ? (
+      <InWords
+        words={`${reasonInWords(conversion.reasonCode)}.`}
+        code={conversion.reasonCode}
+      />
+    ) : (
+      'It has ended.'
+    )
+  }
   if (conversion.stuck === 'polling_ended') {
-    return 'The sweeper stopped asking the issuer about this conversion. It waits for a person.'
+    return 'It is still open at the issuer, and nothing asks about it any more. It waits for a person.'
   }
   if (conversion.stuck === 'held_back') {
-    return 'A dead event holds this conversion back. Requeue it from the outbox.'
+    return 'A dead event holds it back. Requeue the event: it is below.'
   }
-  if (conversion.state === 'locked') {
-    return 'The issuer has not taken this conversion yet.'
-  }
-  if (conversion.state === 'submitted') {
-    return `The sweeper asks the issuer about it until ${formatTime(conversion.pollingEndsAt)}.`
-  }
-  return 'This conversion has ended.'
+  return conversion.state === 'locked'
+    ? 'The issuer has not taken it yet.'
+    : `The issuer is asked about it until ${formatTime(conversion.pollingEndsAt)}.`
+}
+
+function Terms({ conversion }: { conversion: OpsConversion }) {
+  const { from, to } = sidesOf(conversion)
+  return (
+    <Section title="Conversion">
+      <Facts>
+        <Fact label="From">{from}</Fact>
+        <Fact label="To">{to}</Fact>
+        <Fact label="Requested" at={conversion.createdAt} />
+      </Facts>
+    </Section>
+  )
+}
+
+/** What the issuer knows it by, and how it is asked about. */
+function Issuer({ conversion }: { conversion: OpsConversion }) {
+  const asked = !conversion.stuck && !isConversionFinal(conversion.state)
+  return (
+    <Section title="Issuer">
+      <Facts>
+        <Fact label="Reference">
+          {conversion.issuerReference ? (
+            <ShortId
+              value={conversion.issuerReference}
+              label="issuer's reference"
+            />
+          ) : (
+            'Not taken yet'
+          )}
+        </Fact>
+        <Fact label="Asked">{times(conversion.attempt)}</Fact>
+        {asked && <Fact label="Next time" at={conversion.nextAttemptAt} />}
+        {asked && <Fact label="Asked until" at={conversion.pollingEndsAt} />}
+        {conversion.stuck && (
+          <Fact label="Asking stopped" at={conversion.pollingEndsAt} />
+        )}
+        <Fact label="Conversion id">
+          <ShortId value={conversion.id} label="conversion id" />
+        </Fact>
+      </Facts>
+    </Section>
+  )
 }
 
 function ConversionView({ conversion }: { conversion: OpsConversion }) {
   const headingId = useId()
-  const link =
-    'self-start rounded-control text-body-sm text-brand-fg underline-offset-4 outline-none hover:underline focus-visible:ring-2 focus-visible:ring-ring'
+  const { customer } = conversion
+  const { from, into } = sidesOf(conversion)
+  const href = customerConversionsHref(customer.id)
+  // The button stays on the page after its answer, also when it ended
+  const [wasOpen] = useState(() => !isConversionFinal(conversion.state))
 
   return (
-    <div className="flex flex-col gap-6">
-      <div className="flex flex-col gap-2">
-        <div className="flex flex-wrap items-center gap-3">
-          <Typography variant="h2" as="h1">
-            {DIRECTION_LABELS[conversion.direction]},{' '}
-            <AmountDisplay
-              value={conversion.usdAmount}
-              {...amountDisplayOf('USD')}
+    <>
+      <RecordHeader
+        title={
+          <>
+            Conversion of {from} to {into}
+          </>
+        }
+        owner={{ id: customer.id, name: conversion.customerName, href }}
+        status={
+          <>
+            <StatusPill
+              status={CONVERSION_STATE_PILLS[conversion.state]}
+              label={CONVERSION_STATE_LABELS[conversion.state]}
             />
-          </Typography>
-          <StatusPill
-            status={CONVERSION_STATE_PILLS[conversion.state]}
-            label={CONVERSION_STATE_LABELS[conversion.state]}
-          />
-          {conversion.stuck && (
-            <StatusPill status="held" label={STUCK_LABELS[conversion.stuck]} />
-          )}
-        </div>
-        <Typography tone="muted">{pollingSentence(conversion)}</Typography>
-      </div>
-
-      <div className="grid grid-cols-1 gap-6 md:grid-cols-2">
-        <Section title="The conversion">
-          <InfoList>
-            <InfoRow label="Conversion" value={<Id>{conversion.id}</Id>} />
-            <InfoRow
-              label="Dollars"
-              numeric
-              value={
-                <AmountDisplay
-                  value={conversion.usdAmount}
-                  {...amountDisplayOf('USD')}
-                />
-              }
-            />
-            <InfoRow
-              label="ACUSD"
-              numeric
-              value={
-                <AmountDisplay
-                  value={conversion.acusdAmount}
-                  {...amountDisplayOf('ACUSD')}
-                />
-              }
-            />
-            <InfoRow
-              label="Requested"
-              value={formatTime(conversion.createdAt)}
-            />
-            {conversion.reasonCode && (
-              <InfoRow
-                label="Reason"
-                value={<Id>{conversion.reasonCode}</Id>}
+            {conversion.stuck && (
+              <StatusPill
+                status="held"
+                label={STUCK_LABELS[conversion.stuck]}
               />
             )}
-          </InfoList>
-        </Section>
-
-        <Section title="The issuer">
-          <InfoList>
-            <InfoRow
-              label="Issuer reference"
-              value={
-                conversion.issuerReference ? (
-                  <Id>{conversion.issuerReference}</Id>
-                ) : (
-                  'None yet'
-                )
-              }
+          </>
+        }
+      >
+        <Standing conversion={conversion} />
+      </RecordHeader>
+      <RecordLayout
+        aside={
+          <>
+            <CustomerCard
+              customer={namedCustomer(customer, conversion.customerName)}
+              href={href}
+              more="All their conversions"
             />
-            <InfoRow label="Times asked" numeric value={conversion.attempt} />
-            <InfoRow
-              label="Next ask"
-              value={formatTime(conversion.nextAttemptAt)}
-            />
-            <InfoRow
-              label="Polling since"
-              value={formatTime(conversion.pollingSince)}
-            />
-            <InfoRow
-              label="Polling stops"
-              value={formatTime(conversion.pollingEndsAt)}
-            />
-          </InfoList>
-        </Section>
-
-        <Section title="Customer">
-          <InfoList>
-            <InfoRow
-              label="Name"
-              value={
-                <span className="[overflow-wrap:anywhere]">
-                  {conversion.customer.name ?? 'Unknown'}
-                </span>
-              }
-            />
-            <InfoRow
-              label="Email"
-              value={
-                <span className="[overflow-wrap:anywhere]">
-                  {conversion.customer.email ?? 'Unknown'}
-                </span>
-              }
-            />
-            <InfoRow
-              label="Account"
-              value={CUSTOMER_STATUS_LABELS[conversion.customer.status]}
-            />
-            <InfoRow
-              label="Customer"
-              value={<Id>{conversion.customer.id}</Id>}
-            />
-          </InfoList>
-          <Link
-            href={customerConversionsHref(conversion.customer.id)}
-            className={link}
-          >
-            Their conversions
-          </Link>
-        </Section>
-      </div>
-
-      <ActionsSection title="Poll it again" headingId={headingId}>
-        <ConversionActions conversion={conversion} headingId={headingId} />
-      </ActionsSection>
-
-      <Section title="Timeline">
-        <Timeline steps={conversion.timeline} />
-      </Section>
-
-      <div className="grid grid-cols-1 gap-6 md:grid-cols-2">
-        <Section title="Postings">
-          <PostingsList postings={conversion.postings} />
-        </Section>
-
-        <Section title="Outbox events">
-          <EventsList events={conversion.events} />
-        </Section>
-      </div>
-
-      <AuditTrail trail={conversion.auditTrail} />
-    </div>
+            <Issuer conversion={conversion} />
+          </>
+        }
+        past={
+          <>
+            <Section title="Timeline">
+              <Timeline steps={conversion.timeline} />
+            </Section>
+            <Postings postings={conversion.postings} />
+            <Events events={conversion.events} />
+            <AuditTrail trail={conversion.auditTrail} />
+          </>
+        }
+      >
+        {wasOpen && (
+          <ActionsSection title="What to do" headingId={headingId}>
+            <ConversionActions conversion={conversion} headingId={headingId} />
+          </ActionsSection>
+        )}
+        <Terms conversion={conversion} />
+      </RecordLayout>
+    </>
   )
 }
 
@@ -218,51 +194,13 @@ function ConversionView({ conversion }: { conversion: OpsConversion }) {
  */
 export function ConversionDetail({ conversionId }: { conversionId: string }) {
   const conversion = useQuery(opsConversionQueryOptions(conversionId))
-  const missing =
-    isApiError(conversion.error) && conversion.error.status === 404
-
   return (
-    <div className="flex flex-col gap-4">
-      <Link
-        href="/ops/conversions"
-        className="self-start rounded-control text-body-sm text-brand-fg underline-offset-4 outline-none hover:underline focus-visible:ring-2 focus-visible:ring-ring"
-      >
-        All conversions
-      </Link>
-      {conversion.isError && conversion.data && (
-        <Typography variant="body-sm" tone="muted">
-          This conversion could not be loaded again. It is shown as it was when
-          it last loaded.
-        </Typography>
-      )}
-      <ContentState
-        status={
-          conversion.isPending
-            ? 'loading'
-            : showsLoadError(conversion)
-              ? 'error'
-              : 'ready'
-        }
-        minHeight="16rem"
-        loadingLabel="Loading the conversion"
-        loading={
-          <div className="flex flex-col gap-4">
-            <Skeleton className="h-9 w-2/3" />
-            <Skeleton className="h-40 w-full" />
-          </div>
-        }
-        error={{
-          title: missing
-            ? 'There is no such conversion'
-            : 'The conversion did not load',
-          description: missing
-            ? 'Check the link, or go back to the list.'
-            : errorMessage(conversion.error, 'Try again in a moment.'),
-          onRetry: missing ? undefined : () => void conversion.refetch(),
-        }}
-      >
-        {conversion.data && <ConversionView conversion={conversion.data} />}
-      </ContentState>
-    </div>
+    <RecordPage
+      back={{ href: '/ops/conversions', label: 'All conversions' }}
+      noun="conversion"
+      query={conversion}
+    >
+      {(data) => <ConversionView conversion={data} />}
+    </RecordPage>
   )
 }

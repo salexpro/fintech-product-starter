@@ -15,7 +15,12 @@ const entry = (overrides: Partial<Entry> = {}): Entry => ({
   requestId: 'req_1',
   changes: [
     { field: 'state', label: 'State', before: 'parked', after: 'failed' },
-    { field: 'note', label: 'Note', before: null, after: 'DUPLICATE' },
+    {
+      field: 'note',
+      label: 'Note',
+      before: null,
+      after: 'CONFIRMED_WITH_PROVIDER',
+    },
   ],
   ...overrides,
 })
@@ -36,9 +41,65 @@ describe('AuditTrail', () => {
         .parentElement
     ).toHaveTextContent(/^Transfer unparked by Morgan Diaz$/)
     expect(within(trail).getByText('High')).toBeVisible()
-    expect(within(trail).getByText('parked to failed')).toBeVisible()
-    // A first value is shown alone
-    expect(within(trail).getByText('DUPLICATE')).toBeVisible()
+    expect(within(trail).getByText('Parked to failed')).toBeVisible()
+    // A first value is shown alone, in words, with its code beside them
+    expect(within(trail).getByText('Note').parentElement).toHaveTextContent(
+      /^NoteConfirmed with the provider CONFIRMED_WITH_PROVIDER$/
+    )
+  })
+
+  it('leaves out what has nothing to say: an everyday severity, an empty field, the asset of an amount', () => {
+    render(
+      <AuditTrail
+        trail={{
+          entries: [
+            entry({
+              severity: 'info',
+              changes: [
+                { field: 'reason', label: 'Reason', before: null, after: null },
+                { field: 'asset', label: 'Asset', before: null, after: 'USD' },
+                {
+                  field: 'amount',
+                  label: 'Amount',
+                  before: null,
+                  after: '1250.00',
+                },
+              ],
+            }),
+          ],
+          truncated: false,
+        }}
+      />
+    )
+    const trail = within(region())
+    expect(trail.queryByText('Info')).toBeNull()
+    expect(trail.queryByText('Reason')).toBeNull()
+    expect(trail.queryByText('Asset')).toBeNull()
+    expect(trail.getByText('$1,250.00')).toBeVisible()
+  })
+
+  it('names somebody a row holds by id, when the trail has their name', () => {
+    const asked = (after: string) => ({
+      field: 'requestedBy' as const,
+      label: 'Asked for by',
+      before: null,
+      after,
+    })
+    render(
+      <AuditTrail
+        trail={{
+          entries: [
+            entry({ changes: [asked('user_morgan')] }),
+            entry({ id: '13', changes: [asked('user_gone')] }),
+          ],
+          truncated: false,
+        }}
+      />
+    )
+    const [known, unknown] = within(region()).getAllByText('Asked for by')
+    expect(known.nextElementSibling).toHaveTextContent('Morgan Diaz')
+    // An id nobody here goes by stays an id
+    expect(unknown.nextElementSibling).toHaveTextContent('user_gone')
   })
 
   it('shows a field that did not change once, never "x to x"', () => {
@@ -61,8 +122,8 @@ describe('AuditTrail', () => {
         }}
       />
     )
-    expect(within(region()).getByText('open')).toBeVisible()
-    expect(within(region()).queryByText('open to open')).toBeNull()
+    expect(within(region()).getByText('Open')).toBeVisible()
+    expect(within(region()).queryByText(/open to open/i)).toBeNull()
   })
 
   it('names the system and keeps the id of a person it cannot name', () => {
@@ -106,12 +167,12 @@ describe('AuditTrail', () => {
   })
 
   it('says so to a role that does not read the audit log', () => {
-    render(<AuditTrail trail={null} headingLevel="h3" />)
+    render(<AuditTrail trail={null} />)
     expect(
       within(region()).getByText('Your role does not read the audit log.')
     ).toBeVisible()
     expect(
-      screen.getByRole('heading', { level: 3, name: 'Audit trail' })
+      screen.getByRole('heading', { level: 2, name: 'Audit trail' })
     ).toBeVisible()
   })
 })

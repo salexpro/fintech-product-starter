@@ -249,8 +249,16 @@ describe('HoldDetail: the snapshot', () => {
       /^Withdrawal of \$250\.66, Jordan Lee$/
     )
     expect(screen.getByText('Open')).toBeVisible()
-    expect(screen.getByText('Jordan Lee')).toBeVisible()
-    expect(screen.getByText('Bank account ****4321')).toBeVisible()
+    // In the title and in the card, as a link to what else there is of them
+    for (const link of screen.getAllByRole('link', { name: 'Jordan Lee' })) {
+      expect(link).toHaveAttribute(
+        'href',
+        `/ops/transfers?view=all&customer=${openHold.customer.id}`
+      )
+    }
+    expect(screen.getByRole('region', { name: 'Transfer' })).toHaveTextContent(
+      /ToBank account\*\*\*\*4321/
+    )
     expect(screen.getByText('mock_scr_1')).toBeVisible()
     expect(screen.getByRole('list')).toHaveTextContent('Held for review')
   })
@@ -295,9 +303,7 @@ describe('HoldDetail: the snapshot', () => {
         provider: { error: 'PROVIDER_INVALID_REQUEST' },
       },
     })
-    expect(
-      screen.getByText('None: the provider could not check it')
-    ).toBeVisible()
+    expect(screen.getByText('The provider could not check it')).toBeVisible()
     expect(screen.queryByText(/a rule of the app/)).toBeNull()
   })
 })
@@ -309,9 +315,9 @@ describe('HoldDetail: the audit trail', () => {
       screen.getAllByRole('heading', { level: 2 }).map((h) => h.textContent)
     ).toEqual([
       'Decision',
-      'The movement',
-      'Customer',
       'What the check found',
+      'Customer',
+      'Transfer',
       'Timeline',
       'Audit trail',
     ])
@@ -452,16 +458,6 @@ describe('HoldDetail: at phone width', () => {
     details: { provider: listedAs },
   }
 
-  it('stacks the sections in one column that can shrink below its content', () => {
-    renderDetail(watched)
-    const grid = screen
-      .getByRole('heading', { name: 'The movement' })
-      .closest('.grid')
-    // grid-cols-1 is minmax(0, 1fr): without it the one implicit column
-    // is as wide as the longest value
-    expect(grid).toHaveClass('grid-cols-1', 'md:grid-cols-2')
-  })
-
   it('breaks the reason code and the values that have no spaces', () => {
     renderDetail(watched)
     // Between its words, where a narrow screen needs a break: never
@@ -472,10 +468,12 @@ describe('HoldDetail: at phone width', () => {
     expect(reason.querySelectorAll('wbr')).toHaveLength(2)
     for (const value of [
       'Demo watch list, entry C',
-      'Address on chain 0xbad0...0001',
+      '0xbad0...0001',
       'jordan.lee@example.org',
     ]) {
-      expect(screen.getByText(value)).toHaveClass('[overflow-wrap:anywhere]')
+      expect(screen.getByText(value).closest('dd')).toHaveClass(
+        '[overflow-wrap:anywhere]'
+      )
     }
   })
 })
@@ -487,28 +485,13 @@ describe('HoldDetail: actions the gate does not allow', () => {
     expect(rejectButton()).toBeEnabled()
   })
 
-  it.each([
-    ['released', 'This hold was released already. A hold is decided once.'],
-    ['rejected', 'This hold was rejected already. A hold is decided once.'],
-  ] as const)(
-    'closes both on a hold that was %s, and says why',
-    (state, message) => {
-      renderDetail({
-        ...decidedElsewhere,
-        state,
-        actions: {
-          release: refused('HOLD_DECIDED', state),
-          reject: refused('HOLD_DECIDED', state),
-        },
-      })
-      for (const button of [releaseButton(), rejectButton()]) {
-        expect(button).toBeDisabled()
-        expect(button).toHaveAccessibleDescription(
-          expect.stringContaining(message)
-        )
-      }
-      // One sentence for both, not one each
-      expect(screen.getAllByText(message)).toHaveLength(1)
+  it.each(['released', 'rejected'] as const)(
+    'says who decided on a hold that was %s, with nothing left to press',
+    (state) => {
+      renderDetail({ ...decidedElsewhere, state })
+      const decision = screen.getByRole('region', { name: 'Decision' })
+      expect(decision).toHaveTextContent(/Decided by/)
+      expect(within(decision).queryByRole('button')).toBeNull()
     }
   )
 

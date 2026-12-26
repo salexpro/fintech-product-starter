@@ -1,8 +1,9 @@
 'use client'
 
 import { useQueryClient } from '@tanstack/react-query'
-import { useState, type ReactNode } from 'react'
+import { useState } from 'react'
 
+import { ShortId } from '@acme/ui'
 import {
   exitLabelOf,
   exitLineOf,
@@ -10,6 +11,7 @@ import {
   resolveNotesFor,
   TRANSFER_RESOLVE_NOTE_LABELS,
   type ExitEffect,
+  type TransferResolveNote,
 } from '~domain/transfers/ops-gate'
 import {
   ASK_LINE,
@@ -17,15 +19,19 @@ import {
   sayingAsked,
   SecondPersonNotice,
 } from '~components/ops/approvals/SecondPerson'
+import { moneyInWords } from '~components/ops/format'
 import { opsAction, OpsActions } from '~components/ops/OpsAction'
+import { customerTitle } from '~components/ops/record/CustomerCard'
+import { Notice } from '~components/ops/record/parts'
 import { api } from '~lib/api/client'
+import type { StepUpApproval } from '~lib/auth/step-up-ui'
+import { approving } from '~lib/auth/with-step-up'
 
 import {
-  transferListsKey,
+  KIND_LABELS,
   transferQueryOptions,
   type OpsTransfer,
 } from './transfers-query'
-import { Code } from '~components/ops/Code'
 
 const RESOLVE = '/api/ops/v1/transfers/{transferId}/resolve'
 
@@ -46,6 +52,28 @@ const shownOf = (transfer: OpsTransfer) => ({
 /** "Mark failed" as a request: "Ask to mark failed". */
 const asking = (words: string) =>
   `Ask to ${words.charAt(0).toLowerCase()}${words.slice(1)}`
+
+/**
+ * What the code for a way out is for, for a person to check above it. It is
+ * good for this transfer, this way out and this reason, and nothing else.
+ */
+function resolveApproval(
+  { kind, amount, asset, customer }: OpsTransfer,
+  label: string,
+  note: TransferResolveNote
+): StepUpApproval {
+  const money = moneyInWords(amount, asset)
+  return {
+    title: `${label}: ${KIND_LABELS[kind].toLowerCase()} of ${money}`,
+    facts: [
+      {
+        label: 'Customer',
+        value: customerTitle(customer) ?? customer.email ?? 'Unknown',
+      },
+      { label: 'Why', value: TRANSFER_RESOLVE_NOTE_LABELS[note] },
+    ],
+  }
+}
 
 /** What the person is told once the server has answered. */
 function successOf(transfer: OpsTransfer, effect: ExitEffect): string {
@@ -79,37 +107,16 @@ const notesFor = (
     })
   )
 
-/** One notice above the actions, in the tone of what it warns of. */
-function Notice({
-  tone,
-  children,
-}: {
-  tone: 'info' | 'warning'
-  children: ReactNode
-}) {
-  return (
-    <p
-      className={
-        tone === 'warning'
-          ? 'rounded-control border border-warning-100 bg-warning-10 px-4 py-3 text-body-sm text-warning-100'
-          : 'rounded-control border border-border-strong bg-surface-muted px-4 py-3 text-body-sm text-fg'
-      }
-    >
-      {children}
-    </p>
-  )
-}
-
 /**
  * The ways out of `parked` for one transfer, each disabled with the
  * gate's reason when the server would refuse it. Each asks why, from a
  * fixed list, and a fresh authenticator code, before anything is sent.
  * The rest, from the write to what the person is told, is OpsActions.
  *
- * Above the buttons, one plain line per way out says what it does to
- * the transfer and the money. For a payout that can go back to the
- * provider, it also says whether the customer can be paid right now,
- * and whether the provider may have taken it already.
+ * Beside each button one plain line says what it does to the transfer
+ * and the money. Above them, for a payout that can go back to the
+ * provider, stands whether the customer can be paid right now, and
+ * whether the provider may have taken it already.
  *
  * Once the transfer leaves `parked`, here or elsewhere, its buttons
  * stay, closed with the gate's reason, as a decided hold's do. The
@@ -136,9 +143,8 @@ export function TransferActions({
 
   const refetch = () =>
     queryClient.refetchQueries({ queryKey: detail.queryKey })
-  const afterResolve = async (resolved: OpsTransfer) => {
+  const afterResolve = (resolved: OpsTransfer) => {
     queryClient.setQueryData(detail.queryKey, resolved)
-    await queryClient.invalidateQueries({ queryKey: transferListsKey })
   }
   const staleMessage = () => {
     // Loaded again before this is asked, so this is the fresh copy
@@ -180,23 +186,6 @@ export function TransferActions({
 
   return (
     <div className="flex flex-col gap-4">
-      {parked ? (
-        <dl className="flex flex-col gap-3 text-body-sm">
-          {exits.map(({ to }) => (
-            <div key={to} className="flex flex-col gap-0.5">
-              <dt className="text-label text-fg">{labelOf(to)}</dt>
-              <dd className="text-fg-muted">{lineOf(to)}</dd>
-            </div>
-          ))}
-        </dl>
-      ) : (
-        exits.length === 0 && (
-          <p className="text-body-sm text-fg-muted">
-            Only a parked transfer is resolved here. Background work moves this
-            one, or it has ended.
-          </p>
-        )
-      )}
       {goesBackToPayout && transfer.payout && (
         <Notice tone={transfer.payout.payable ? 'info' : 'warning'}>
           {notPayable ?? 'The customer can be paid right now.'}
@@ -205,8 +194,9 @@ export function TransferActions({
       {parked && transfer.park?.providerMayHave && (
         <Notice tone="warning">
           The provider may have taken this payout. Ask it for a payout under{' '}
-          <Code>{transfer.providerKey}</Code> first. Settle it if there is one.
-          Failing a payout the provider took pays the customer twice.
+          <ShortId value={transfer.providerKey} label="key of the payout" />{' '}
+          first. Settle it if there is one. Failing a payout the provider took
+          pays the customer twice.
         </Notice>
       )}
       <SecondPersonNotice
@@ -225,14 +215,15 @@ export function TransferActions({
         permission="ops:transfers:resolve"
         readOnlyMessage="Your role can look at transfers but cannot resolve them."
         actions={exits.map(({ to, effect, secondPerson: asks }) => {
-          const label = labelOf(to)
+          const label = asks ? asking(labelOf(to)) : labelOf(to)
           const title =
             lateReturn && effect === 'resume'
               ? 'Keep this transfer settled?'
               : CONFIRM_TITLES[effect]
           return opsAction({
             id: to,
-            label: asks ? asking(label) : label,
+            label,
+            description: lineOf(to),
             gate: asks
               ? gateWhileAsked(transfer.actions[to], transfer.approval)
               : transfer.actions[to],
@@ -266,10 +257,14 @@ export function TransferActions({
               },
             },
             send: async (body, header) => {
-              const { data } = await api.POST(RESOLVE, {
-                params: { path: { transferId: transfer.id }, header },
-                body: { ...body, to },
-              })
+              const { data } = await approving(
+                resolveApproval(transfer, label, body.note),
+                api.POST(RESOLVE, {
+                  params: { path: { transferId: transfer.id }, header },
+                  // It said so, so it does no more than that
+                  body: asks ? { ...body, to, onlyAsk: true } : { ...body, to },
+                })
+              )
               // A failure is thrown by the client, so an answer is here
               if (!data) throw new Error('No answer')
               return data

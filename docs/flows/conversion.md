@@ -176,8 +176,8 @@ by the same condition (`stuckConversions`), and each page shows the
 journals, outbox events and audit trail
 ([docs/ops.md](../ops.md#conversions)).
 
-Once the cause is fixed, an admin has a conversion past its day of
-polling polled again with **Poll again**:
+Once the cause is fixed, an admin has the issuer asked about a conversion
+past its day of polling, with **Ask the issuer again** on its page:
 `POST /api/ops/v1/conversions/{conversionId}/poll-again`, operation
 `pollConversionAgain`, with `ops:orders:resolve` and no code. It sets
 `polling_since` to now, counts the next attempt and queues its

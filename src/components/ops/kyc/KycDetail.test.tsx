@@ -364,7 +364,7 @@ describe('KycDetail: what a reviewer reads', () => {
       })
     ).toBeVisible()
     expect(within(trail).getByText(/by Sam Patel/)).toBeVisible()
-    expect(within(trail).getByText('draft to submitted')).toBeVisible()
+    expect(within(trail).getByText('Draft to submitted')).toBeVisible()
   })
 })
 

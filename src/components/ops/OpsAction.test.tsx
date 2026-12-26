@@ -182,6 +182,7 @@ function setup({
     </QueryClientProvider>
   )
   return {
+    client,
     retry,
     fail,
     refetch,
@@ -206,6 +207,32 @@ async function failWith(label: string | null) {
   await userEvent.click(within(dialog).getByRole('button', { name: 'Fail' }))
   return dialog
 }
+
+describe('OpsAction: what else the console keeps', () => {
+  const LIST = ['the list of transfers']
+  const isOld = (client: QueryClient) =>
+    client.getQueryState(LIST)?.isInvalidated
+
+  it('is old once an action went through, whichever record it was about', async () => {
+    const { client } = setup()
+    client.setQueryData(LIST, ['tr_1'])
+    await userEvent.click(retryButton())
+    expect(await screen.findByText('Sent to the bank again.')).toBeVisible()
+    expect(isOld(client)).toBe(true)
+  })
+
+  it('stays as it is when nothing was done', async () => {
+    const { client } = setup({
+      retry: vi.fn(async () => {
+        throw problem(500, 'INTERNAL', 'Something went wrong.')
+      }),
+    })
+    client.setQueryData(LIST, ['tr_1'])
+    await userEvent.click(retryButton())
+    expect(await screen.findByText(/went wrong/)).toBeVisible()
+    expect(isOld(client)).toBe(false)
+  })
+})
 
 describe('OpsAction: an action the gate does not allow', () => {
   it('is disabled, with the reason as text next to it', () => {
@@ -752,7 +779,7 @@ describe('OpsAction: step-up enforced', () => {
       expiresAt: new Date(Date.now() + 600_000),
       singleUse: false,
     })
-    const { send, button } = renderRelease(false, 'requeueOutboxEvent')
+    const { send, button } = renderRelease(false, 'setOutboxSwitch')
     send.mockReset()
     send.mockResolvedValue({ ...RECORD, version: 4 })
 

@@ -367,7 +367,7 @@ describe('OutboxEventDetail: the audit trail', () => {
       within(trail).getByRole('link', { name: 'Outbox event marked dead' })
     ).toHaveAttribute('href', '/ops/audit/41')
     expect(within(trail).getByText('Status')).toBeVisible()
-    expect(within(trail).getByText('dead')).toBeVisible()
+    expect(within(trail).getByText('Dead')).toBeVisible()
   })
 
   it('says so to a role that does not', () => {

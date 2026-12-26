@@ -1,6 +1,6 @@
 'use client'
 
-import { useMutation } from '@tanstack/react-query'
+import { useMutation, useQueryClient } from '@tanstack/react-query'
 import {
   useEffect,
   useId,
@@ -115,6 +115,12 @@ export interface OpsActionSpec<Note extends string = string, Result = unknown> {
    * such as the row a button of a list belongs to: Pause, order.created.
    */
   hiddenLabel?: string
+  /**
+   * What the action does to the record and the money, in a sentence or two.
+   * With it on any action of a record, each has a line of its own: the words
+   * first, and the button at the end of the line they are about.
+   */
+  description?: ReactNode
   /** The answer of the record's gate for this action, from the API. */
   gate: GateAnswer
   /**
@@ -232,8 +238,9 @@ function useRefusals(actions: readonly OpsActionSpec[]) {
 }
 
 /**
- * The actions of one record, side by side, with their reasons under
- * them and one notice above them.
+ * The actions of one record, side by side, or on a line each with what it
+ * does (`description`), with their reasons under them and one notice above
+ * them.
  */
 export function OpsActions({
   record,
@@ -315,18 +322,48 @@ export function OpsActions({
     </p>
   ))
 
+  const words = useId()
+  const controlOf = (action: OpsActionSpec) => (
+    <OpsActionControl
+      key={action.id}
+      action={action}
+      group={group}
+      // What it does, and why it is closed: a button may be reached alone
+      describedBy={
+        [
+          action.description && `${words}-${action.id}`,
+          refusals.describedBy[action.id],
+        ]
+          .filter(Boolean)
+          .join(' ') || undefined
+      }
+    />
+  )
+
   const controls = (
-    <div className="flex flex-col gap-2">
-      <div className="flex flex-wrap items-center gap-3">
-        {actions.map((action) => (
-          <OpsActionControl
-            key={action.id}
-            action={action}
-            group={group}
-            describedBy={refusals.describedBy[action.id]}
-          />
-        ))}
-      </div>
+    <div className="flex flex-col gap-3">
+      {actions.some(({ description }) => description) ? (
+        <ul className="flex flex-col divide-y divide-border">
+          {actions.map((action) => (
+            <li
+              key={action.id}
+              className="flex flex-col gap-3 py-3.5 first:pt-0 last:pb-0 sm:flex-row sm:items-center sm:justify-between sm:gap-6"
+            >
+              <div
+                id={`${words}-${action.id}`}
+                className="min-w-0 text-body-sm text-fg"
+              >
+                {action.description}
+              </div>
+              <div className="shrink-0">{controlOf(action)}</div>
+            </li>
+          ))}
+        </ul>
+      ) : (
+        <div className="flex flex-wrap items-center gap-3">
+          {actions.map(controlOf)}
+        </div>
+      )}
       {reasons}
     </div>
   )
@@ -375,6 +412,7 @@ function OpsActionControl({
   group: Group
   describedBy?: string
 }) {
+  const queryClient = useQueryClient()
   const scope = stepUpScopeOfOperation(action.operationId)
   const note = action.confirm?.note
   const [keys] = useState(() => createIdempotencyKeys<WriteBody>())
@@ -443,6 +481,10 @@ function OpsActionControl({
         setVerifying(false)
       }
       const result = await write.mutateAsync(body)
+      // An action changes more than its record: the records beside it, the
+      // lists, what the home counts. All that is kept of the console is read
+      // again when it is next shown
+      await queryClient.invalidateQueries({ refetchType: 'none' })
       if (action.onDone) await action.onDone(result)
       else await group.refetch()
       if (action.answerHoldsSecret) write.reset()
