@@ -7,6 +7,7 @@ import type { InstrumentSymbol } from '~domain/money/assets'
 import { withTx } from '~server/db/client'
 import {
   conversions,
+  customers,
   ledgerJournals,
   orders,
   outboxEvents,
@@ -313,6 +314,8 @@ beforeAll(async () => {
     auth: auth.adapter,
     stepUpEnforcement: 'off',
     secondApprovalFrom: null,
+    // A deposit can leave at once: this is about what is counted
+    depositHoldDays: 0,
     now: () => now,
   })
   marketDataProvider.override({
@@ -339,6 +342,11 @@ beforeAll(async () => {
   const customer = async (): Promise<Person> => {
     const who = await signedIn(t, auth)
     const { id } = await createTestCustomer(t, { userId: who.id })
+    // Known for a while, so the limits of a new customer are not in the way
+    await t.db
+      .update(customers)
+      .set({ verifiedAt: may(-90) })
+      .where(eq(customers.id, id))
     return { ...who, customerId: id }
   }
   ana = await customer()

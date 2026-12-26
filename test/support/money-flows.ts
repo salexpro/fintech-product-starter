@@ -546,6 +546,8 @@ export async function createWorld(t: TestDb) {
     auth: testAuth.adapter,
     // A fresh code is another matter, with tests of its own
     stepUpEnforcement: 'off',
+    // And so is how long a deposit cannot leave: a flow here spends one
+    depositHoldDays: 0,
     get secondApprovalFrom() {
       return secondApprovalFrom
     },

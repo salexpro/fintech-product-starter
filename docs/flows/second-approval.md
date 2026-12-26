@@ -18,6 +18,7 @@ It is off unless you set `SECOND_APPROVAL_FROM`. The decision is in
 | Keep a late return settled                            | From the amount                 | The customer keeps money the bank took back              |
 | Carry on after `CUSTOMER_NOT_PAYABLE`                 | From the amount                 | It pays someone the system had refused to pay            |
 | Give a role that can act (reviewer, admin)            | Always, while the setting is on | Otherwise one admin makes their own second person        |
+| Put a customer on the level Raised                    | Always, while the setting is on | More can leave from then on, and no amount says how much |
 | Reject a hold or a record, ask again about a record   | No                              | Nothing leaves the platform                              |
 | Take a role away, or give Auditor                     | No                              | Taking away must work at once, and an auditor only reads |
 | End an order at the broker, poll a conversion again   | No                              | The broker or the issuer decides how it ends             |

@@ -98,7 +98,9 @@ export function journeyCookieValue(id: string): string {
  * none, or a value the server did not sign: of another shape, with no
  * signature, or with one that does not match.
  */
-export function journeyIdOf(request: Request): string | null {
+export function journeyIdOf(request: {
+  headers: Pick<Headers, 'get'>
+}): string | null {
   const name = journeyCookieName()
   for (const pair of (request.headers.get('cookie') ?? '').split(';')) {
     const at = pair.indexOf('=')
@@ -143,7 +145,7 @@ export interface JourneyCaller {
 
 /** The caller of a request, for the journey rule. Demo mode only. */
 export function journeyCallerOf(
-  request: Request,
+  request: { headers: Pick<Headers, 'get'> },
   demo: boolean = demoMode()
 ): JourneyCaller | null {
   if (!demo) return null

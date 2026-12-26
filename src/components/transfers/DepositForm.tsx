@@ -12,6 +12,8 @@ import {
 } from '@acme/ui'
 import { ActionGate } from '~components/auth/ActionGate'
 import { useDemoCaps } from '~components/demo/demo-caps'
+import { limitsQueryKey } from '~components/limits/limits-query'
+import { useRoom } from '~components/limits/use-room'
 import { api } from '~lib/api/client'
 import { errorMessage, isApiError } from '~lib/api/errors'
 import {
@@ -23,7 +25,9 @@ import { useSubmitGuard } from '~lib/api/submit-guard'
 
 import {
   actionLabel,
+  isAmountRefused,
   issuesOf,
+  refusalOnAmount,
   transferFormSchema,
   type TransferFormValues,
 } from './transfer-form'
@@ -64,7 +68,14 @@ export function DepositForm({ onCreated }: TransferFormProps = {}) {
   const { guard, inFlight } = useSubmitGuard()
   const formRef = useRef<HTMLFormElement>(null)
   // In the demo the form refuses past the demo's cap, as its hint says
-  const schema = transferFormSchema('deposit', 'USD', undefined, useDemoCaps())
+  const room = useRoom('deposit', 'USD')
+  const schema = transferFormSchema(
+    'deposit',
+    'USD',
+    undefined,
+    useDemoCaps(),
+    room?.refusalFor
+  )
   const focusAfter = useFocusAfter()
   // After a refusal: the first field it marked, or the button, so focus
   // is never left on the page
@@ -84,8 +95,15 @@ export function DepositForm({ onCreated }: TransferFormProps = {}) {
           body: request,
         })
         return bodyOf(data)
+      }).catch((error: unknown) => {
+        // The room changed under the page: read it again
+        if (isAmountRefused(error)) {
+          void queryClient.invalidateQueries({ queryKey: limitsQueryKey })
+        }
+        return refusalOnAmount(error)
       }),
     onSuccess: async ({ transfer }) => {
+      void queryClient.invalidateQueries({ queryKey: limitsQueryKey })
       await queryClient.invalidateQueries({ queryKey: transfersQueryKey })
       if (onCreated) onCreated(transfer.id)
       else router.push(`/app/transfers/${transfer.id}`)

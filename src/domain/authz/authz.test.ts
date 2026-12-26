@@ -120,6 +120,18 @@ describe('the permission matrix', () => {
       ops_admin: true,
       auditor: false,
     },
+    'ops:limits:read': {
+      customer: false,
+      ops_reviewer: true,
+      ops_admin: true,
+      auditor: true,
+    },
+    'ops:limits:change': {
+      customer: false,
+      ops_reviewer: false,
+      ops_admin: true,
+      auditor: false,
+    },
     'ops:travel-rule:read': {
       customer: false,
       ops_reviewer: true,
@@ -268,11 +280,12 @@ describe('the permission matrix', () => {
     )
   })
 
-  it('leaves the actions that move or return money, and background work, to admins', () => {
+  it('leaves the actions that move or return money, limits, and background work, to admins', () => {
     for (const permission of [
       'ops:transfers:resolve',
       'ops:orders:resolve',
       'ops:recon:resolve',
+      'ops:limits:change',
       'ops:outbox:manage',
     ] as const) {
       expect(
@@ -307,6 +320,7 @@ describe('the permission matrix', () => {
       'ops:orders:read',
       'ops:recon:read',
       'ops:approvals:read',
+      'ops:limits:read',
       'ops:outbox:read',
       'ops:ledger:read',
       'ops:audit:read',

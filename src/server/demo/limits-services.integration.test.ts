@@ -1,3 +1,4 @@
+import { eq } from 'drizzle-orm'
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest'
 
 import {
@@ -9,6 +10,7 @@ import {
 import { SHARE_SCALE } from '~domain/money/assets'
 import { requestConversion } from '~server/conversions'
 import { withTx } from '~server/db/client'
+import { customers } from '~server/db/schema'
 import { placeOrder } from '~server/orders'
 import {
   addDestination,
@@ -36,6 +38,12 @@ const system = { type: 'system' } as const
 beforeAll(async () => {
   t = await createTestDb()
   customerId = (await createTestCustomer(t)).id
+  // No longer a new customer, whose limits over time are below what is
+  // asked for here. Those hold for a service too (docs/limits.md)
+  await t.db
+    .update(customers)
+    .set({ verifiedAt: new Date(now.getTime() - 100 * 24 * 3_600_000) })
+    .where(eq(customers.id, customerId))
   await fundTestCustomer(t, customerId, 50_000_00n)
 })
 

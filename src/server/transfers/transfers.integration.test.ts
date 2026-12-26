@@ -61,7 +61,11 @@ import { railsProvider } from '~server/providers/rails'
 import { setSwitch } from '~server/system/switches'
 import { timelineOf } from '~server/transitions/record'
 import { runBackgroundWork } from '~server/work/run'
-import { createTestCustomer, fundTestCustomer } from '~test/setup/test-customer'
+import {
+  buyTestShares,
+  createTestCustomer,
+  fundTestCustomer,
+} from '~test/setup/test-customer'
 import { createTestDb, type TestDb } from '~test/setup/test-db'
 import {
   customersBelowZero,
@@ -916,9 +920,12 @@ describe('a deposit', () => {
     const created = await deposit(customer.id, 60_14n)
     await driveUntil(created.id, inState('settled'))
 
-    // Most of it goes out again before the bank takes it back
-    const spending = await withdraw(customer.id, 50_00n)
-    await driveUntil(spending.id, inState('settled'))
+    // Most of it goes into shares before the bank takes it back. It cannot
+    // leave yet
+    await expect(withdraw(customer.id, 50_00n)).rejects.toMatchObject({
+      code: 'DEPOSIT_NOT_CLEARED',
+    })
+    await buyTestShares(t, customer.id, { cents: 50_00n })
     const before = await usdOf(customer.id)
     expect(before.available).toBe(10_14n)
 
@@ -2122,8 +2129,7 @@ describe('a parked transfer', () => {
     const customer = await createTestCustomer(t)
     const created = await deposit(customer.id, 60_14n)
     await driveUntil(created.id, inState('settled'))
-    const spending = await withdraw(customer.id, 50_00n)
-    await driveUntil(spending.id, inState('settled'))
+    await buyTestShares(t, customer.id, { cents: 50_00n })
     await driveUntil(created.id, inState('parked'))
 
     const kept = await unpark(created.id, { to: 'settled' })

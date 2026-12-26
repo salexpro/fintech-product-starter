@@ -13,6 +13,7 @@ import {
   type ApprovedRequest,
 } from '~domain/approvals/request'
 import { HOLD_DECIDE_PERMISSION } from '~domain/compliance/gate'
+import { LEVEL_CHANGE_PERMISSION } from '~domain/limits/level-gate'
 import { TRANSFER_RESOLVE_PERMISSION } from '~domain/transfers/ops-gate'
 import { TRAVEL_RULE_DECIDE_PERMISSION } from '~domain/travel-rule/ops-gate'
 import { API_ERROR_CODES } from '~lib/api/problem'
@@ -34,6 +35,11 @@ import {
 } from '~server/demo/journeys'
 import { assertFresh } from '~server/http/fresh'
 import { ApiProblem } from '~server/http/problem'
+import {
+  checkLevelChange,
+  executeLevelChange,
+  lockLevel,
+} from '~server/limits/level'
 import { lockTransfer } from '~server/transfers/moves'
 import {
   checkTransferResolve,
@@ -96,13 +102,15 @@ export async function approvalActions(
   })
 }
 
-/** In demo mode, the tour of the record. A role belongs to none. */
+/** In demo mode, the tour of the record. A role and a level belong to none. */
 async function journeyOf(
   db: Executor,
   row: ApprovalRow,
   caller: JourneyCaller | null | undefined
 ) {
-  if (!caller || row.action === 'role.grant') return undefined
+  if (!caller || row.action === 'role.grant' || row.action === 'level.raise') {
+    return undefined
+  }
   if (row.action !== 'hold.release') {
     return journeyCheckOf(db, caller, { type: 'transfer', id: row.subjectId })
   }
@@ -258,6 +266,17 @@ async function lockAction(
         check: () =>
           checkRoleChange(tx, { ...change, actorId: row.requestedBy, auth }),
         execute: (by) => executeRoleChange(tx, { ...change, requestId, ...by }),
+      }
+    }
+    case 'level.raise': {
+      const subject = await lockLevel(tx, row.subjectId)
+      const change = { subject, to: ask.payload.after, note: ask.payload.note }
+      return {
+        permission: LEVEL_CHANGE_PERMISSION,
+        check: () =>
+          checkLevelChange(tx, { ...change, expectedVersion, viewer, now }),
+        execute: (by) =>
+          executeLevelChange(tx, { ...change, now, requestId, ...by }),
       }
     }
   }

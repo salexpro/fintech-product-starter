@@ -23,6 +23,7 @@ import type { Json } from '../shared/json'
 export const AUDIT_SUMMARY_FIELDS = {
   state: 'State',
   status: 'Status',
+  level: 'Level',
   reason: 'Reason',
   note: 'Note',
   outcome: 'Outcome',

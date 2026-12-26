@@ -26,6 +26,7 @@ declare namespace NodeJS {
     TRAVEL_RULE_RETENTION_DAYS?: string
     MOCK_SETTLE_SECONDS?: string
     BANK_RETURN_WINDOW_HOURS?: string
+    DEPOSIT_HOLD_DAYS?: string
     DEMO_MODE?: 'on' | 'off'
     VERCEL_GIT_COMMIT_SHA?: string
     NEXT_PUBLIC_SITE_URL?: string

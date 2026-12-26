@@ -569,6 +569,13 @@ known and not closed. To report a problem, see
   on, and so does giving a role that can act. The database refuses an
   approval by the person who asked. Off by default.
   [A second person's approval](flows/second-approval.md)
+- **An account is emptied in many small payments.** What leaves is limited
+  over 24 hours and over 30 days, for bank and chain together, and the sums
+  are read behind the customer's row, so requests at the same moment do not
+  slip past. A deposit cannot leave for the first days, while the bank can
+  still take it back. Raising a customer's limits takes an admin with a
+  fresh code, and a second person while `SECOND_APPROVAL_FROM` is set.
+  [What may leave](limits.md)
 - **Someone changes their own access.** A role change needs
   `ops:roles:assign`, which only admins hold, and a fresh code. An admin
   cannot remove their own admin role, and every change is audited.

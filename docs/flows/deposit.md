@@ -38,7 +38,7 @@ stateDiagram-v2
 | `created`   | The customer asked. Nothing was sent yet            | Nothing                                 |
 | `submitted` | The bank took the instruction                       | `deposit.initiated`: pending on both    |
 | `pending`   | The bank says the money is on its way               | As before                               |
-| `settled`   | The money arrived and can be spent                  | `deposit.settled`: pending to available |
+| `settled`   | The money arrived. It cannot leave for some days    | `deposit.settled`: pending to available |
 | `returned`  | The bank sent it back. An end                       | Both journals reverted                  |
 | `failed`    | The bank refused it or reported it failed. An end   | Whatever was posted is reverted         |
 | `parked`    | Background work stopped. A person decides what next | Left as it was                          |
@@ -100,11 +100,15 @@ of a linked account. In one transaction it:
 1. asks `requireCapability(db, session, 'deposit')`, which also locks
    the customer row against a change of status at the same moment,
 2. checks the amount against the fixed limits, 1.00 to 25,000.00
-   dollars, and the account against the list,
+   dollars, then whether the customer's limits for 24 hours and for 30 days
+   have room for it, and the account against the list,
 3. writes the row as `created`, under the request's idempotency key,
 4. records the first transition, an audit row and the
    `transfer.created` event,
 5. answers 201 with the transfer, which is `processing`.
+
+Without room it answers 409 `LIMIT_REACHED`, with how much may come in now
+and when more may. [What may leave](../limits.md) has the limits.
 
 After the answer, `kickBackgroundWork()` runs a short drain, so the
 bank usually has the deposit a moment later. The ledger is not touched
@@ -209,14 +213,17 @@ park, has nobody to ask and starts no watch.
 
 A return within the window takes the amount back out of the customer's
 available balance. If they spent it, the ledger refuses and the
-transfer is parked (above). A product can avoid that case by holding
-deposited money from withdrawal until the window has passed, and
-letting it be spent inside the platform meanwhile. The starter does not
-do that by default: with a window of 60 days it would keep a new
-customer's first deposit out of reach for two months, and which money
-to hold, for how long and for whom is a decision about risk that each
-product makes for itself. The parked late return is the place where
-such a rule would show its worth.
+transfer is parked (above).
+
+To make that rare, a deposit cannot leave for the first
+`DEPOSIT_HOLD_DAYS` days, 5 unless you set it. It can be traded and
+converted meanwhile. A return in those days finds the value on the platform,
+unless the customer bought shares with it. As dollars it is booked at once,
+and as ACUSD it is parked for a person. The hold is much shorter than the
+window: 60 days would keep a new customer's first deposit out of reach for
+two months. So a return after the hold can still find the money gone. How long to hold,
+and for whom, is a decision about risk that each product makes for itself
+([what may leave](../limits.md#money-the-bank-can-still-take-back)).
 
 ## The retry lane
 

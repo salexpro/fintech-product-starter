@@ -122,6 +122,7 @@ redeploy after.
 | `NEXT_PUBLIC_SITE_URL`  | the address people browse, such as `https://demo.example.org`                                              | yes                 |
 | `MIGRATE_ON_DEPLOY`     | `on`, to apply migrations while the production deployment builds                                           | yes, for this setup |
 | `DATABASE_POOL_MAX`     | leave unset for 5                                                                                          | no                  |
+| `DEPOSIT_HOLD_DAYS`     | leave unset for 5: the days in which a deposit cannot leave. `0` turns that off ([limits](limits.md))      | no                  |
 | `ANALYTICS_ENABLED`     | `true` for Vercel Web Analytics on the marketing pages                                                     | no                  |
 
 Choose `NEXT_PUBLIC_SITE_URL` with care: a passkey belongs to its exact

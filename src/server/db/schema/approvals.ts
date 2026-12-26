@@ -39,7 +39,10 @@ export const approvalRequests = pgTable(
     action: text('action').$type<ApprovalAction>().notNull(),
     subjectType: text('subject_type').$type<ApprovalSubjectType>().notNull(),
     subjectId: text('subject_id').notNull(),
-    /** The version the person who asked looked at. Null for a role. */
+    /**
+     * The version the person who asked looked at. Null for a role, and 0 for
+     * the level of a customer nobody has set one for.
+     */
     subjectVersion: integer('subject_version'),
     /** The checked body of the action, and what words need. Codes only. */
     payload: jsonb('payload').$type<{ [key: string]: Json }>().notNull(),
@@ -74,16 +77,17 @@ export const approvalRequests = pgTable(
         sql` or `
       )
     ),
-    // Money has a customer, an amount and a version. A role has none
+    // Money has a customer, a version and an amount. A level has the first
+    // two, and a role none
     check(
       'approval_requests_money_check',
-      sql`num_nonnulls(${table.customerId}, ${table.asset}, ${table.amount}, ${table.subjectVersion}) = case when ${table.action} = 'role.grant' then 0 else 4 end`
+      sql`num_nonnulls(${table.customerId}, ${table.subjectVersion}) = case when ${table.action} = 'role.grant' then 0 else 2 end and num_nonnulls(${table.asset}, ${table.amount}) = case when ${table.action} in ('role.grant', 'level.raise') then 0 else 2 end`
     ),
     check(
       'approval_requests_two_people_check',
       sql`${table.state} <> 'approved' or (${table.closedBy} is not null and ${table.closedBy} <> ${table.requestedBy} and ${table.closedBy} <> ${table.aboutUserId})`
     ),
-    // Nobody asks for their own money. An admin may ask for a role
+    // Nobody asks for their own money or limits. An admin may ask for a role
     check(
       'approval_requests_own_money_check',
       sql`${table.action} = 'role.grant' or ${table.requestedBy} <> ${table.aboutUserId}`

@@ -1,6 +1,8 @@
 import type { Role } from '../authz/roles'
 import type { HoldReleaseNote } from '../compliance/holds'
 import type { ScreeningDirection } from '../compliance/screening'
+import type { LevelNote } from '../limits/level-gate'
+import type { LimitLevel } from '../limits/levels'
 import { defineStateMachine } from '../shared/state-machine'
 import type { TransferExit, TransferResolveNote } from '../transfers/ops-gate'
 import type { TransferState } from '../transfers/states'
@@ -22,6 +24,7 @@ export const APPROVAL_ACTIONS = [
   'transfer.resolve',
   'travel_rule.approve',
   'role.grant',
+  'level.raise',
 ] as const
 export type ApprovalAction = (typeof APPROVAL_ACTIONS)[number]
 
@@ -31,6 +34,7 @@ export const APPROVAL_SUBJECTS = {
   'transfer.resolve': 'transfer',
   'travel_rule.approve': 'travel_rule_record',
   'role.grant': 'user',
+  'level.raise': 'customer',
 } as const satisfies Record<ApprovalAction, string>
 export type ApprovalSubjectType =
   (typeof APPROVAL_SUBJECTS)[keyof typeof APPROVAL_SUBJECTS]
@@ -121,3 +125,7 @@ export type ApprovalAsk =
     }
   | { action: 'travel_rule.approve'; payload: { note: TravelRuleApproveNote } }
   | { action: 'role.grant'; payload: { before: Role[]; after: Role[] } }
+  | {
+      action: 'level.raise'
+      payload: { before: LimitLevel; after: LimitLevel; note: LevelNote }
+    }

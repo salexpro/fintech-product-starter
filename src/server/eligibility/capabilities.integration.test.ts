@@ -1,4 +1,4 @@
-import { eq, sql } from 'drizzle-orm'
+import { eq } from 'drizzle-orm'
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 
 import type { CustomerStatus } from '~domain/customers/customer'
@@ -14,6 +14,7 @@ import { customers, kycApplications } from '~server/db/schema'
 import { ApiProblem } from '~server/http/problem'
 import { createTestCustomer } from '~test/setup/test-customer'
 import { createTestDb, type TestDb } from '~test/setup/test-db'
+import { doneOrWaitingOnLock } from '~test/support/lock-wait'
 
 import { capabilitiesOf, requireCapability } from './capabilities'
 
@@ -44,24 +45,6 @@ async function customer(
     customer: row,
     session: sessionOf(row.userId, options.secondFactor ?? true),
   }
-}
-
-/**
- * Waits until `done()` holds, or until a session of this test's database
- * waits on a lock: whichever comes first. A statement that waits for
- * another's lock is then known to wait, with no guess at how long.
- */
-async function doneOrWaitingOnLock(done: () => boolean) {
-  for (let round = 0; round < 500; round += 1) {
-    if (done()) return
-    const waiting = await t.db.execute<{ count: number }>(
-      sql`SELECT count(*)::int AS count FROM pg_stat_activity
-           WHERE datname = current_database() AND wait_event_type = 'Lock'`
-    )
-    if (waiting.rows[0].count > 0) return
-    await new Promise((resolve) => setTimeout(resolve, 20))
-  }
-  throw new Error('Nothing finished and nothing waits on a lock')
 }
 
 const refusal = async (attempt: Promise<Customer>) => {
@@ -258,7 +241,7 @@ describe('requireCapability', () => {
       ).then(() => {
         removed = true
       })
-      await doneOrWaitingOnLock(() => removed)
+      await doneOrWaitingOnLock(t, () => removed)
 
       // It waits for the write, so it has not committed yet
       expect(removed).toBe(false)
@@ -273,19 +256,36 @@ describe('requireCapability', () => {
     ).toBe('CUSTOMER_REQUIRED')
   })
 
-  it('does not make two writes of one customer wait for each other', async () => {
+  it('does not make an order and a conversion of one customer wait for each other', async () => {
     const jordan = await customer()
-    const started = Date.now()
-
     await withTx(t.db, async (first) => {
-      await requireCapability(first, jordan.session, 'deposit')
-      // A second write of the same customer checks while the first is open
+      await requireCapability(first, jordan.session, 'trade')
+      // Both check while the first is open
       await withTx(t.db, async (second) => {
         await requireCapability(second, jordan.session, 'trade')
+        await requireCapability(second, jordan.session, 'convert')
       })
     })
+  })
 
-    expect(Date.now() - started).toBeLessThan(2_000)
+  it('has everything else of the customer wait while a withdrawal is asked for, since it adds up what they moved', async () => {
+    const jordan = await customer()
+    for (const action of ACTIONS) {
+      let checked = false
+      let other: Promise<void> | undefined
+      await withTx(t.db, async (first) => {
+        await requireCapability(first, jordan.session, 'withdraw')
+        other = withTx(t.db, (second) =>
+          requireCapability(second, jordan.session, action)
+        ).then(() => {
+          checked = true
+        })
+        await doneOrWaitingOnLock(t, () => checked)
+        expect(checked, action).toBe(false)
+      })
+      await other
+      expect(checked, action).toBe(true)
+    }
   })
 })
 

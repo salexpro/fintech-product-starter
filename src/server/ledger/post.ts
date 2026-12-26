@@ -48,6 +48,33 @@ export async function postNew(
   if (replayed) throw new JournalNotNewError(lock)
 }
 
+class Undo extends Error {}
+
+/**
+ * Whether the lock of a record that is being made is in the ledger already.
+ * Only with TigerBeetle, and only when the same request ran before and was
+ * lost after its lock was in. The post that follows takes it over (postNew).
+ *
+ * To ask is to write down what is found, so that is undone here and left to
+ * the post.
+ */
+export async function isLockOfLostRun(
+  tx: Tx,
+  about: RecordRef,
+  lock: Journal
+): Promise<boolean> {
+  let found = false
+  try {
+    await tx.transaction(async (savepoint) => {
+      found = (await posted(savepoint, about, lock)).length > 0
+      throw new Undo()
+    })
+  } catch (error) {
+    if (!(error instanceof Undo)) throw error
+  }
+  return found
+}
+
 /**
  * What a lost run posted about a record, of these journals. For a run that is
  * not the first (ranBefore), before it asks a provider to act once more.

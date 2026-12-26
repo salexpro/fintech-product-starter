@@ -11,6 +11,7 @@ import {
 } from 'vitest'
 
 import type { Journal } from '~domain/ledger/journal'
+import { buyLocked } from '~domain/ledger/templates'
 import { createMockIssuer, issuerProvider } from '~server/providers/issuer'
 import { requestConversion } from '~server/conversions/create'
 import { withTx, type Tx } from '~server/db/client'
@@ -320,12 +321,23 @@ describe.each([
     'leaves nothing behind when it %s, in a transaction that goes on',
     async (_how, failure) => {
       const customer = await createTestCustomer(t)
-      // Not enough for any of them, for the lock the ledger refuses
-      await fundTestCustomer(t, customer.id, failure ? 1_000_00n : 1_00n)
-      const held = await customerBalances(t.db, customer.id)
+      const cents = 1_000_00n
+      await fundTestCustomer(t, customer.id, cents)
+      const store = await storeOfRun()
+      let held = await customerBalances(t.db, customer.id)
       let reference = ''
       watch.before = async (_tx, [lock]) => {
         reference = lock.reference
+        if (failure) return
+        // Something else takes the money at the last moment, after every
+        // check of the request, so it is the ledger that refuses
+        const taken = buyLocked({
+          orderId: crypto.randomUUID(),
+          customerId: customer.id,
+          amount: cents,
+        })
+        await withTx(t.db, (tx) => store.post(tx, aboutOf(taken), taken))
+        held = await customerBalances(t.db, customer.id)
       }
       watch.after = () => {
         if (failure) throw failure()

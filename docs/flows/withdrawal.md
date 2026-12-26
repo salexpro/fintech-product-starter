@@ -65,24 +65,31 @@ stateDiagram-v2
 ## The request
 
 `POST /api/v1/withdrawals` is behind step-up. Each withdrawal needs a
-fresh code from the authenticator app: the grant for
-`withdrawal:create` is spent by the write it unlocks, in the same
-transaction. If the write fails, the grant is not spent.
+fresh code from the authenticator app, asked for this amount and this
+payee: the grant for `withdrawal:create` is spent by the write it unlocks,
+in the same transaction. If the write fails, the grant is not spent.
 
 In one transaction the route:
 
 1. asks `requireCapability(db, session, 'withdraw')`. Withdrawing also
    needs a second factor set up,
-2. checks the amount, 1.00 to 10,000.00 dollars, and the account,
+2. checks the amount, 1.00 to 10,000.00 dollars, then whether there is room
+   for it, and the account,
 3. writes the row as `created`,
 4. records the first transition, an audit row and `transfer.created`,
 5. posts `withdrawal.locked`, as the last write of the withdrawal,
 6. answers 201 with the transfer, which is `processing`.
 
-When the customer does not have the amount available, the ledger
-refuses the lock and the route answers 409 `INSUFFICIENT_FUNDS`, with
-nothing written and the grant kept. Sent again under the same key once
-the money is there, the same request goes through.
+There is room for what the customer has, less what their limits and new
+deposits keep back ([what may leave](../limits.md)). Without it the answer
+is 409: `LIMIT_REACHED` for a limit of 24 hours or 30 days,
+`DEPOSIT_NOT_CLEARED` for money the bank can still take back. Both say how
+much may leave now and when more may. For more than the customer has it is
+409 `INSUFFICIENT_FUNDS`, and the ledger refuses the lock too, should an
+order have taken the money in between.
+
+After each of these nothing is written and the grant is kept. Sent again
+under the same key once there is room, the same request goes through.
 
 ## Screening
 
@@ -331,7 +338,8 @@ For ACUSD to an address, pass `destinationId` in place of
 `fundingSourceId`, with the amount in minor units of ACUSD.
 
 It locks the amount and throws an `ApiProblem` with the code
-`INSUFFICIENT_FUNDS` when it is not there,
+`INSUFFICIENT_FUNDS` when it is not there, `LIMIT_REACHED` or
+`DEPOSIT_NOT_CLEARED` when there is no room for it,
 `DESTINATION_COOLING_OFF` for an address still in its cool-off, or
 `DESTINATION_DETAILS_NEEDED` for one that says nothing of its holder. It does not check step-up
 or the customer's capability: those belong to the route.

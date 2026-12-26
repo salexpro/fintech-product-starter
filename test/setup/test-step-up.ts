@@ -37,6 +37,10 @@ const REQUESTS: Partial<Record<StepUpScope, ApprovedRequest>> = {
     params: { approvalId: NOBODY },
     body: { expectedVersion: 1 },
   },
+  'ops:limits:change': {
+    params: { customerId: NOBODY },
+    body: { to: 'standard', note: 'CUSTOMER_REQUEST', expectedVersion: 0 },
+  },
   'ops:outbox:requeue': {
     params: { eventId: NOBODY },
     body: { note: 'FIX_RELEASED', expectedVersion: 1 },

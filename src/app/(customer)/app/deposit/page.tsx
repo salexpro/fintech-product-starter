@@ -1,4 +1,5 @@
 import { HydrationBoundary } from '@tanstack/react-query'
+import { headers } from 'next/headers'
 
 import { Card } from '@acme/ui'
 import { LATEST } from '~components/activity/latest'
@@ -6,6 +7,7 @@ import { Columns } from '~components/app/Columns'
 import { GateNotice } from '~components/app/GateNotice'
 import { NextSteps } from '~components/app/NextSteps'
 import { PageHeader } from '~components/app/PageHeader'
+import { LimitsCard } from '~components/limits/LimitsCard'
 import { DepositForm } from '~components/transfers/DepositForm'
 import { LatestTransfers } from '~components/transfers/LatestTransfers'
 import {
@@ -20,6 +22,7 @@ import { getMeta } from '~lib/metadata'
 import { getDb } from '~server/db/client'
 import { demoMode } from '~server/demo/mode'
 import { capabilitiesOf } from '~server/eligibility'
+import { getRouteRuntime } from '~server/http/runtime'
 import { getPageAccess } from '~server/pages/access'
 import { getPageCustomer } from '~server/pages/customer'
 import { formState } from '~server/pages/forms'
@@ -32,6 +35,14 @@ export const metadata = getMeta({
 })
 
 const BACK = { href: '/app/transfers', label: 'Transfers' }
+
+/** What the money is good for once it is there. */
+function arrivedNote(): string {
+  const days = getRouteRuntime().depositHoldDays
+  return days === 0
+    ? 'You can spend it from then on.'
+    : `You can trade and convert it from then on. It can leave ${days === 1 ? 'a day' : `${days} days`} later.`
+}
 
 export default async function DepositPage() {
   const access = await getPageAccess()
@@ -46,7 +57,10 @@ export default async function DepositPage() {
     )
   }
   const [state, may] = await Promise.all([
-    formState(getDb(), customer.id, { latest: LATEST }),
+    formState(getDb(), customer.id, {
+      latest: LATEST,
+      limits: { headers: await headers() },
+    }),
     capabilitiesOf(getDb(), access.session),
   ])
   const { min, max } = TRANSFER_LIMITS.deposit.USD
@@ -67,7 +81,7 @@ export default async function DepositPage() {
                   },
                   {
                     title: `It arrives${seconds === null ? '' : ` ${withinWords(seconds)}`}`,
-                    description: 'You can spend it from then on.',
+                    description: arrivedNote(),
                   },
                 ]}
                 facts={[
@@ -82,6 +96,7 @@ export default async function DepositPage() {
                   { label: 'Fee', value: 'None' },
                 ]}
               />
+              <LimitsCard kind="deposit" />
               <LatestTransfers />
             </>
           }

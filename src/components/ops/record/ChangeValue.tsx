@@ -29,6 +29,7 @@ const REQUEST_LABELS: Record<ApprovalAction, string> = {
   'transfer.resolve': 'End a parked transfer',
   'travel_rule.approve': 'Approve a Travel Rule record',
   'role.grant': 'Give a staff role',
+  'level.raise': 'Raise the limits of a customer',
 }
 
 const METHOD_LABELS: Record<StepUpMethod, string> = {

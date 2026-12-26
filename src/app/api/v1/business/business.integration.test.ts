@@ -106,6 +106,8 @@ describe('a business that is approved', () => {
       await h.work()
       h.advance(30)
     }
+    // Until the bank can no longer take it back
+    h.advance(5 * 24 * 3600)
     const body = { amount: '40.00', fundingSourceId: 'fs_demo_checking' }
     expect(
       (

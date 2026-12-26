@@ -399,6 +399,86 @@
         }
       }
     },
+    "/api/v1/me/limits": {
+      "get": {
+        "operationId": "getLimits",
+        "summary": "How much the customer may move",
+        "description": "The limits for 24 hours and for 30 days with what is used of each, the deposits that cannot leave yet, and how much may move now. The interface shows it under an amount. Every deposit and withdrawal asks again, so this is a hint and never the gate.",
+        "tags": ["Account"],
+        "security": [
+          {
+            "session": []
+          }
+        ],
+        "x-rate-limit": {
+          "limit": 120,
+          "windowSeconds": 60
+        },
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": "The limits.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Limits"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "`UNAUTHENTICATED`: There is no session, or it has ended.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "`CUSTOMER_REQUIRED`: The signed-in user has no customer record, as with a member of staff.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "`RATE_LIMITED`: Too many requests. `Retry-After` says when to try again.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "`INTERNAL_ERROR`: Something went wrong on the server.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "`DATABASE_NOT_CONFIGURED`: This deployment has no database yet.\n\n`SERVICE_UNAVAILABLE`: The database cannot be reached.\n\n`AUTH_NOT_CONFIGURED`: The selected auth provider is not wired.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/me/sessions/revoke-others": {
       "post": {
         "operationId": "revokeOtherSessions",
@@ -4443,7 +4523,7 @@
       "post": {
         "operationId": "createDeposit",
         "summary": "Deposit dollars from a linked bank account",
-        "description": "Starts a bank transfer in. The answer is a transfer that is `processing`. The amount shows as pending in the balances once the bank has taken the instruction, and as available once the transfer settles. An amount below the smallest or above the largest deposit, and a funding source that is not one of the customer's, are answered 422 with the field in `errors`.",
+        "description": "Starts a bank transfer in. The answer is a transfer that is `processing`. The amount shows as pending in the balances once the bank has taken the instruction, and as available once the transfer settles. An amount below the smallest or above the largest deposit, and a funding source that is not one of the customer's, are answered 422 with the field in `errors`. What comes in has a limit for 24 hours and one for 30 days (`GET /api/v1/me/limits`).",
         "tags": ["Transfers"],
         "security": [
           {
@@ -4538,7 +4618,7 @@
             }
           },
           "409": {
-            "description": "`IDEMPOTENCY_CONFLICT`: The key was used before: for a different request, or for one whose answer is no longer kept. Use a new key.\n\n`IDEMPOTENCY_IN_PROGRESS`: The first request with this key is still running.\n\n`IDEMPOTENCY_RESOURCE_CLOSED`: The stored result is for a record that has since failed or been cancelled.",
+            "description": "`IDEMPOTENCY_CONFLICT`: The key was used before: for a different request, or for one whose answer is no longer kept. Use a new key.\n\n`IDEMPOTENCY_IN_PROGRESS`: The first request with this key is still running.\n\n`IDEMPOTENCY_RESOURCE_CLOSED`: The stored result is for a record that has since failed or been cancelled.\n\n`LIMIT_REACHED`: The amount is over what is left of a limit for 24 hours or for 30 days. `room` says how much may move now and when more may. Nothing was written.",
             "content": {
               "application/problem+json": {
                 "schema": {
@@ -4614,7 +4694,7 @@
       "post": {
         "operationId": "createWithdrawal",
         "summary": "Withdraw dollars to a bank account, or ACUSD to an address",
-        "description": "Starts a transfer out: dollars to a linked bank account with `fundingSourceId`, or ACUSD to an address on the customer's list with `destinationId`. The amount is in the asset of that choice, and is locked in the same transaction, so it cannot be spent twice. The answer is a transfer that is `processing`. Each withdrawal needs a verification of its own: the grant for `withdrawal:create` covers one. An amount outside the limits of one withdrawal, and an account or an address that is not one of the customer's, are answered 422 with the field in `errors`.",
+        "description": "Starts a transfer out: dollars to a linked bank account with `fundingSourceId`, or ACUSD to an address on the customer's list with `destinationId`. The amount is in the asset of that choice, and is locked in the same transaction, so it cannot be spent twice. The answer is a transfer that is `processing`. Each withdrawal needs a verification of its own: the grant for `withdrawal:create` covers one. An amount outside the limits of one withdrawal, and an account or an address that is not one of the customer's, are answered 422 with the field in `errors`. What leaves has a limit for 24 hours and one for 30 days, dollars and ACUSD together, and money the bank can still take back cannot leave (`GET /api/v1/me/limits`).",
         "tags": ["Transfers"],
         "security": [
           {
@@ -4732,7 +4812,7 @@
             }
           },
           "409": {
-            "description": "`IDEMPOTENCY_CONFLICT`: The key was used before: for a different request, or for one whose answer is no longer kept. Use a new key.\n\n`IDEMPOTENCY_IN_PROGRESS`: The first request with this key is still running.\n\n`IDEMPOTENCY_RESOURCE_CLOSED`: The stored result is for a record that has since failed or been cancelled.\n\n`DESTINATION_COOLING_OFF`: The address was added too recently. `detail` says from when it can be used.\n\n`DESTINATION_DETAILS_NEEDED`: The address was added before the app asked who receives there. Remove it and add it again.\n\n`INSUFFICIENT_FUNDS`: The customer does not have the amount available. Nothing was locked.",
+            "description": "`IDEMPOTENCY_CONFLICT`: The key was used before: for a different request, or for one whose answer is no longer kept. Use a new key.\n\n`IDEMPOTENCY_IN_PROGRESS`: The first request with this key is still running.\n\n`IDEMPOTENCY_RESOURCE_CLOSED`: The stored result is for a record that has since failed or been cancelled.\n\n`DESTINATION_COOLING_OFF`: The address was added too recently. `detail` says from when it can be used.\n\n`DESTINATION_DETAILS_NEEDED`: The address was added before the app asked who receives there. Remove it and add it again.\n\n`INSUFFICIENT_FUNDS`: The customer does not have the amount available. Nothing was locked.\n\n`LIMIT_REACHED`: The amount is over what is left of a limit for 24 hours or for 30 days. `room` says how much may move now and when more may. Nothing was written.\n\n`DEPOSIT_NOT_CLEARED`: A bank can still take back a deposit of the last days, and the customer would no longer have the money. `room` says how much may leave now and when more may. Nothing was written.",
             "content": {
               "application/problem+json": {
                 "schema": {
@@ -5946,6 +6026,322 @@
           },
           "409": {
             "description": "`IDEMPOTENCY_CONFLICT`: The key was used before: for a different request, or for one whose answer is no longer kept. Use a new key.\n\n`IDEMPOTENCY_IN_PROGRESS`: The first request with this key is still running.\n\n`ROLE_CHANGE_OWN_ADMIN`: An admin tried to remove their own admin role.\n\n`STALE_RECORD`: The record changed since it was loaded. Nothing was changed. Load it again and decide again.\n\n`APPROVAL_PENDING`: A second person is needed, and a request for this record waits already.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "413": {
+            "description": "`PAYLOAD_TOO_LARGE`: The body is larger than 64 KiB.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "415": {
+            "description": "`UNSUPPORTED_MEDIA_TYPE`: The body is not application/json.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "`VALIDATION_FAILED`: A field is missing or wrong. `errors` says which.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "`RATE_LIMITED`: Too many requests. `Retry-After` says when to try again.\n\n`DEMO_ADDRESS_RATE_LIMITED`: Demo mode only: this address has used the write budget of its window. `Retry-After` says when to try again.\n\n`DEMO_ADDRESS_DAILY_LIMITED`: Demo mode only: this address has used the write budget of its UTC day. `Retry-After` says when the day ends.\n\n`DEMO_SESSION_RATE_LIMITED`: Demo mode only: this session has used the write budget of its window. `Retry-After` says when to try again.\n\n`DEMO_USER_RATE_LIMITED`: Demo mode only: everyone signed in as this person together has used the write budget of its window. `Retry-After` says when to try again.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "`INTERNAL_ERROR`: Something went wrong on the server.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "`STEP_UP_UNAVAILABLE`: The grant could not be checked. Nothing was changed.\n\n`DATABASE_NOT_CONFIGURED`: This deployment has no database yet.\n\n`SERVICE_UNAVAILABLE`: The database cannot be reached.\n\n`AUTH_NOT_CONFIGURED`: The selected auth provider is not wired.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/ops/v1/customers/{customerId}/limits": {
+      "get": {
+        "operationId": "getCustomerLimits",
+        "summary": "The limits of one customer",
+        "description": "What the customer sees of them, who last changed the level and why, and which levels the caller may choose.",
+        "tags": ["Ops"],
+        "security": [
+          {
+            "session": []
+          }
+        ],
+        "x-permission": "ops:limits:read",
+        "x-rate-limit": {
+          "limit": 120,
+          "windowSeconds": 60
+        },
+        "parameters": [
+          {
+            "in": "path",
+            "name": "customerId",
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$",
+              "description": "The id of the customer."
+            },
+            "required": true,
+            "description": "The id of the customer."
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The limits.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CustomerLimits"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "`UNAUTHENTICATED`: There is no session, or it has ended.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "`OPS_SESSION_REQUIRED`: The credential is not a person's session, such as an API key. The ops console is for people.\n\n`FORBIDDEN`: The caller's role does not hold the permission.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "`NOT_FOUND`: There is no customer with this id, or it is your own customer account.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "`VALIDATION_FAILED`: A field is missing or wrong. `errors` says which.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "`RATE_LIMITED`: Too many requests. `Retry-After` says when to try again.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "`INTERNAL_ERROR`: Something went wrong on the server.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "`DATABASE_NOT_CONFIGURED`: This deployment has no database yet.\n\n`SERVICE_UNAVAILABLE`: The database cannot be reached.\n\n`AUTH_NOT_CONFIGURED`: The selected auth provider is not wired.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/ops/v1/customers/{customerId}/level": {
+      "post": {
+        "operationId": "changeCustomerLevel",
+        "summary": "Put a customer on another level of limits",
+        "description": "Counts from the next deposit or withdrawal on. A level that staff set stays until staff change it. Send why, as a note from the fixed list, and the `version` you looked at as `expectedVersion`. Needs a fresh step-up for each one. While SECOND_APPROVAL_FROM is set, `raised` changes nothing, files a request for a second person and answers 202.",
+        "tags": ["Ops"],
+        "security": [
+          {
+            "session": []
+          }
+        ],
+        "x-permission": "ops:limits:change",
+        "x-step-up": "ops:limits:change",
+        "x-idempotent": true,
+        "x-rate-limit": {
+          "limit": 30,
+          "windowSeconds": 60
+        },
+        "parameters": [
+          {
+            "in": "path",
+            "name": "customerId",
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$",
+              "description": "The id of the customer."
+            },
+            "required": true,
+            "description": "The id of the customer."
+          },
+          {
+            "in": "header",
+            "name": "Idempotency-Key",
+            "schema": {
+              "type": "string",
+              "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[47][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$",
+              "description": "A version 4 or version 7 UUID made by the client for this request. Sending the same request again with the same key returns the first result instead of running the work twice."
+            },
+            "required": true,
+            "description": "A version 4 or version 7 UUID made by the client for this request. Sending the same request again with the same key returns the first result instead of running the work twice."
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "to": {
+                    "$ref": "#/components/schemas/LimitLevel"
+                  },
+                  "note": {
+                    "$ref": "#/components/schemas/LevelNote"
+                  },
+                  "expectedVersion": {
+                    "type": "integer",
+                    "minimum": 0,
+                    "maximum": 9007199254740991,
+                    "description": "The `version` the limits had when they were loaded, 0 when staff never changed them. If it has changed since, the request is refused with STALE_RECORD."
+                  }
+                },
+                "required": ["to", "note", "expectedVersion"]
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "The limits, changed.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CustomerLimits"
+                }
+              }
+            }
+          },
+          "202": {
+            "description": "Filed for a second person. The level is as it was.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CustomerLimits"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "`INVALID_JSON`: The body is not valid JSON.\n\n`IDEMPOTENCY_KEY_REQUIRED`: The Idempotency-Key header is missing.\n\n`IDEMPOTENCY_KEY_INVALID`: The Idempotency-Key is not a version 4 or 7 UUID.\n\n`STEP_UP_NOT_SUPPORTED`: The credential cannot show a prompt, so it can never verify.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "`UNAUTHENTICATED`: There is no session, or it has ended.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "`CROSS_SITE_REQUEST`: A browser sent this write from another site.\n\n`OPS_SESSION_REQUIRED`: The credential is not a person's session, such as an API key. The ops console is for people.\n\n`FORBIDDEN`: The caller's role does not hold the permission.\n\n`STEP_UP_REQUIRED`: There is no step-up grant that covers this request. Verify for `scope`, then send the request again with the same key.\n\n`LEVEL_OWN_CUSTOMER`: They are the caller's own limits. Someone else has to change them.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "`NOT_FOUND`: There is no customer with this id, or it is your own customer account.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "`IDEMPOTENCY_CONFLICT`: The key was used before: for a different request, or for one whose answer is no longer kept. Use a new key.\n\n`IDEMPOTENCY_IN_PROGRESS`: The first request with this key is still running.\n\n`STALE_RECORD`: The record changed since it was loaded. Nothing was changed. Load it again and decide again.\n\n`APPROVAL_PENDING`: A second person is needed, and a request for this record waits already.\n\n`LEVEL_UNCHANGED`: The customer is on this level already.",
             "content": {
               "application/problem+json": {
                 "schema": {
@@ -17226,7 +17622,8 @@
           "webhook:manage",
           "passkey:add",
           "ops:travel-rule:approve",
-          "ops:approval:decide"
+          "ops:approval:decide",
+          "ops:limits:change"
         ],
         "description": "What a step-up verification is for."
       },
@@ -17252,7 +17649,7 @@
             "additionalProperties": {}
           }
         },
-        "description": "The one request the person approves. Needed for a scope whose grant covers one request: `withdrawal:create`, `destination:add`, `ops:hold:release`, `ops:role:assign`, `ops:transfer:resolve`, `ops:order:resolve`, `ops:outbox:requeue`, `ops:travel-rule:approve`, `ops:approval:decide`. The grant is good for exactly this: another amount, payee or record is answered STEP_UP_REQUIRED. Not read for the other scopes."
+        "description": "The one request the person approves. Needed for a scope whose grant covers one request: `withdrawal:create`, `destination:add`, `ops:hold:release`, `ops:role:assign`, `ops:transfer:resolve`, `ops:order:resolve`, `ops:outbox:requeue`, `ops:travel-rule:approve`, `ops:approval:decide`, `ops:limits:change`. The grant is good for exactly this: another amount, payee or record is answered STEP_UP_REQUIRED. Not read for the other scopes."
       },
       "PasskeyAssertion": {
         "type": "object",
@@ -17833,6 +18230,22 @@
         ],
         "description": "Who holds the wallet behind an address, and who receives money there. Every send to the address uses it."
       },
+      "LimitLevel": {
+        "type": "string",
+        "enum": ["new", "standard", "raised"],
+        "description": "`new` for the first 30 days after the checks passed, then `standard`. Staff can put a customer on any level, and `raised` is given in no other way."
+      },
+      "LevelNote": {
+        "type": "string",
+        "enum": [
+          "FUNDS_CONFIRMED",
+          "LONG_HISTORY",
+          "CUSTOMER_REQUEST",
+          "UNUSUAL_ACTIVITY",
+          "REVIEW_OVERDUE"
+        ],
+        "description": "Why, from a fixed list. One that does not fit the change is answered 422."
+      },
       "KycDeclineReason": {
         "type": "string",
         "enum": [
@@ -18069,6 +18482,10 @@
               "DESTINATION_COOLING_OFF",
               "DESTINATION_EXISTS",
               "DESTINATION_DETAILS_NEEDED",
+              "LIMIT_REACHED",
+              "DEPOSIT_NOT_CLEARED",
+              "LEVEL_UNCHANGED",
+              "LEVEL_OWN_CUSTOMER",
               "TRANSFER_NOT_PARKED",
               "TRANSFER_EXIT_NOT_ALLOWED",
               "TRANSFER_NOT_HANDED_OVER",
@@ -18165,6 +18582,10 @@
             "minimum": -9007199254740991,
             "maximum": 9007199254740991
           },
+          "room": {
+            "description": "With LIMIT_REACHED and DEPOSIT_NOT_CLEARED.",
+            "$ref": "#/components/schemas/Room"
+          },
           "ledger": {
             "description": "From the health check, when the database of the ledger does not answer.",
             "type": "string",
@@ -18174,6 +18595,52 @@
         "required": ["type", "title", "status", "code"],
         "additionalProperties": false,
         "description": "A problem document (RFC 9457) with a stable code."
+      },
+      "Room": {
+        "type": "object",
+        "properties": {
+          "now": {
+            "description": "The most that may move now, in the asset it is about.",
+            "$ref": "#/components/schemas/Amount"
+          },
+          "stop": {
+            "type": "string",
+            "enum": [
+              "BALANCE",
+              "LIMIT_24_HOURS",
+              "LIMIT_30_DAYS",
+              "DEPOSIT_NOT_CLEARED"
+            ],
+            "description": "What keeps it from being more. `BALANCE`: the customer has no more. `LIMIT_24_HOURS` and `LIMIT_30_DAYS`: the limits over time. `DEPOSIT_NOT_CLEARED`: the bank can still take the rest back."
+          },
+          "next": {
+            "anyOf": [
+              {
+                "type": "object",
+                "properties": {
+                  "at": {
+                    "type": "string",
+                    "format": "date-time",
+                    "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z))$"
+                  },
+                  "more": {
+                    "description": "How much more than `now` may move from then on.",
+                    "$ref": "#/components/schemas/Amount"
+                  }
+                },
+                "required": ["at", "more"],
+                "additionalProperties": false
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "When more may move if nothing else happens. Null when time alone brings no more."
+          }
+        },
+        "required": ["now", "stop", "next"],
+        "additionalProperties": false,
+        "description": "How much may move now, and when more may."
       },
       "User": {
         "type": "object",
@@ -18222,6 +18689,8 @@
           "ops:recon:resolve",
           "ops:approvals:read",
           "ops:approvals:decide",
+          "ops:limits:read",
+          "ops:limits:change",
           "ops:outbox:read",
           "ops:outbox:manage",
           "ops:ledger:read",
@@ -18294,6 +18763,140 @@
           "SECOND_FACTOR_REQUIRED"
         ],
         "description": "Why an action is not open to the caller. The same code is the `code` of the 403 a write answers with."
+      },
+      "Limits": {
+        "type": "object",
+        "properties": {
+          "level": {
+            "$ref": "#/components/schemas/LimitLevel"
+          },
+          "nextLevel": {
+            "anyOf": [
+              {
+                "type": "object",
+                "properties": {
+                  "level": {
+                    "$ref": "#/components/schemas/LimitLevel"
+                  },
+                  "at": {
+                    "type": "string",
+                    "format": "date-time",
+                    "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z))$"
+                  }
+                },
+                "required": ["level", "at"],
+                "additionalProperties": false
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "What the level turns into by itself, and when. Null for one that stays."
+          },
+          "withdrawal": {
+            "type": "object",
+            "properties": {
+              "day": {
+                "description": "The last 24 hours.",
+                "$ref": "#/components/schemas/LimitUse"
+              },
+              "month": {
+                "description": "The last 30 days.",
+                "$ref": "#/components/schemas/LimitUse"
+              },
+              "room": {
+                "type": "object",
+                "properties": {
+                  "USD": {
+                    "$ref": "#/components/schemas/Room"
+                  },
+                  "ACUSD": {
+                    "$ref": "#/components/schemas/Room"
+                  }
+                },
+                "required": ["USD", "ACUSD"],
+                "additionalProperties": false,
+                "description": "How much of each asset may leave now. What leaves in one is gone from the other."
+              }
+            },
+            "required": ["day", "month", "room"],
+            "additionalProperties": false,
+            "description": "What leaves, to a bank and on chain together."
+          },
+          "deposit": {
+            "type": "object",
+            "properties": {
+              "day": {
+                "description": "The last 24 hours.",
+                "$ref": "#/components/schemas/LimitUse"
+              },
+              "month": {
+                "description": "The last 30 days.",
+                "$ref": "#/components/schemas/LimitUse"
+              },
+              "room": {
+                "type": "object",
+                "properties": {
+                  "USD": {
+                    "$ref": "#/components/schemas/Room"
+                  }
+                },
+                "required": ["USD"],
+                "additionalProperties": false
+              }
+            },
+            "required": ["day", "month", "room"],
+            "additionalProperties": false,
+            "description": "What comes in from a bank."
+          },
+          "held": {
+            "type": "object",
+            "properties": {
+              "amount": {
+                "$ref": "#/components/schemas/Amount"
+              },
+              "clearAt": {
+                "anyOf": [
+                  {
+                    "type": "string",
+                    "format": "date-time",
+                    "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z))$"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "description": "When all of it may leave. Null when nothing is held, or when a part of it waits for no date."
+              },
+              "days": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 9007199254740991,
+                "description": "How many days a deposit cannot leave after it arrived. 0 when the rule is off."
+              }
+            },
+            "required": ["amount", "clearAt", "days"],
+            "additionalProperties": false,
+            "description": "Deposits the bank can still take back, in dollars. They can be traded and converted, and cannot leave."
+          }
+        },
+        "required": ["level", "nextLevel", "withdrawal", "deposit", "held"],
+        "additionalProperties": false,
+        "description": "How much a customer may move, how far it is used, and what may move now."
+      },
+      "LimitUse": {
+        "type": "object",
+        "properties": {
+          "limit": {
+            "$ref": "#/components/schemas/Amount"
+          },
+          "used": {
+            "$ref": "#/components/schemas/Amount"
+          }
+        },
+        "required": ["limit", "used"],
+        "additionalProperties": false,
+        "description": "A limit in dollars, and how much of it is used. One ACUSD counts as one dollar."
       },
       "Passkey": {
         "type": "object",
@@ -20584,6 +21187,302 @@
         "required": ["id", "name", "email", "twoFactorEnabled", "roles"],
         "additionalProperties": false
       },
+      "CustomerLimits": {
+        "type": "object",
+        "properties": {
+          "customerId": {
+            "type": "string",
+            "format": "uuid",
+            "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+          },
+          "level": {
+            "$ref": "#/components/schemas/LimitLevel"
+          },
+          "nextLevel": {
+            "anyOf": [
+              {
+                "type": "object",
+                "properties": {
+                  "level": {
+                    "$ref": "#/components/schemas/LimitLevel"
+                  },
+                  "at": {
+                    "type": "string",
+                    "format": "date-time",
+                    "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z))$"
+                  }
+                },
+                "required": ["level", "at"],
+                "additionalProperties": false
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "What the level turns into by itself, and when. Null for one that stays."
+          },
+          "withdrawal": {
+            "type": "object",
+            "properties": {
+              "day": {
+                "description": "The last 24 hours.",
+                "$ref": "#/components/schemas/LimitUse"
+              },
+              "month": {
+                "description": "The last 30 days.",
+                "$ref": "#/components/schemas/LimitUse"
+              },
+              "room": {
+                "type": "object",
+                "properties": {
+                  "USD": {
+                    "$ref": "#/components/schemas/Room"
+                  },
+                  "ACUSD": {
+                    "$ref": "#/components/schemas/Room"
+                  }
+                },
+                "required": ["USD", "ACUSD"],
+                "additionalProperties": false,
+                "description": "How much of each asset may leave now. What leaves in one is gone from the other."
+              }
+            },
+            "required": ["day", "month", "room"],
+            "additionalProperties": false,
+            "description": "What leaves, to a bank and on chain together."
+          },
+          "deposit": {
+            "type": "object",
+            "properties": {
+              "day": {
+                "description": "The last 24 hours.",
+                "$ref": "#/components/schemas/LimitUse"
+              },
+              "month": {
+                "description": "The last 30 days.",
+                "$ref": "#/components/schemas/LimitUse"
+              },
+              "room": {
+                "type": "object",
+                "properties": {
+                  "USD": {
+                    "$ref": "#/components/schemas/Room"
+                  }
+                },
+                "required": ["USD"],
+                "additionalProperties": false
+              }
+            },
+            "required": ["day", "month", "room"],
+            "additionalProperties": false,
+            "description": "What comes in from a bank."
+          },
+          "held": {
+            "type": "object",
+            "properties": {
+              "amount": {
+                "$ref": "#/components/schemas/Amount"
+              },
+              "clearAt": {
+                "anyOf": [
+                  {
+                    "type": "string",
+                    "format": "date-time",
+                    "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z))$"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "description": "When all of it may leave. Null when nothing is held, or when a part of it waits for no date."
+              },
+              "days": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 9007199254740991,
+                "description": "How many days a deposit cannot leave after it arrived. 0 when the rule is off."
+              }
+            },
+            "required": ["amount", "clearAt", "days"],
+            "additionalProperties": false,
+            "description": "Deposits the bank can still take back, in dollars. They can be traded and converted, and cannot leave."
+          },
+          "set": {
+            "anyOf": [
+              {
+                "type": "object",
+                "properties": {
+                  "level": {
+                    "$ref": "#/components/schemas/LimitLevel"
+                  },
+                  "noteLabel": {
+                    "type": "string"
+                  },
+                  "by": {
+                    "type": "object",
+                    "properties": {
+                      "id": {
+                        "type": "string"
+                      },
+                      "name": {
+                        "type": ["string", "null"]
+                      }
+                    },
+                    "required": ["id", "name"],
+                    "additionalProperties": false
+                  },
+                  "at": {
+                    "type": "string",
+                    "format": "date-time",
+                    "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z))$"
+                  }
+                },
+                "required": ["level", "noteLabel", "by", "at"],
+                "additionalProperties": false
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The last change by staff. Null when nobody changed the level, and time decides."
+          },
+          "actions": {
+            "description": "For each level, whether the caller may choose it now.",
+            "$ref": "#/components/schemas/LevelActions"
+          },
+          "approval": {
+            "description": "Whether a raise takes a second person, and the one that waits.",
+            "$ref": "#/components/schemas/RecordApproval"
+          },
+          "version": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 9007199254740991,
+            "description": "Goes up by one with each change by staff. 0 before the first. Send it back as `expectedVersion`."
+          }
+        },
+        "required": [
+          "customerId",
+          "level",
+          "nextLevel",
+          "withdrawal",
+          "deposit",
+          "held",
+          "set",
+          "actions",
+          "approval",
+          "version"
+        ],
+        "additionalProperties": false,
+        "description": "A customer's limits, for the staff who can change them."
+      },
+      "LevelActionAnswer": {
+        "oneOf": [
+          {
+            "type": "object",
+            "properties": {
+              "allowed": {
+                "type": "boolean",
+                "const": true
+              }
+            },
+            "required": ["allowed"],
+            "additionalProperties": false
+          },
+          {
+            "type": "object",
+            "properties": {
+              "allowed": {
+                "type": "boolean",
+                "const": false
+              },
+              "reason": {
+                "type": "string",
+                "enum": [
+                  "LEVEL_UNCHANGED",
+                  "LEVEL_CHANGE_NOT_PERMITTED",
+                  "LEVEL_OWN_CUSTOMER"
+                ],
+                "description": "Why not, as a stable code: LEVEL_UNCHANGED, LEVEL_CHANGE_NOT_PERMITTED or LEVEL_OWN_CUSTOMER."
+              },
+              "message": {
+                "type": "string",
+                "description": "The same, in a sentence."
+              }
+            },
+            "required": ["allowed", "reason", "message"],
+            "additionalProperties": false
+          }
+        ],
+        "description": "Whether the caller may take one action on the limits now, and if not, why. The server asks the same rules when the action is sent.",
+        "type": "object"
+      },
+      "LevelActions": {
+        "type": "object",
+        "properties": {
+          "new": {
+            "$ref": "#/components/schemas/LevelActionAnswer"
+          },
+          "standard": {
+            "$ref": "#/components/schemas/LevelActionAnswer"
+          },
+          "raised": {
+            "$ref": "#/components/schemas/LevelActionAnswer"
+          }
+        },
+        "required": ["new", "standard", "raised"],
+        "additionalProperties": false
+      },
+      "RecordApproval": {
+        "type": "object",
+        "properties": {
+          "needed": {
+            "type": "boolean",
+            "description": "Whether the action that releases money, or ends a parked transfer, needs a second person now. The write then answers 202 and files a request."
+          },
+          "pending": {
+            "anyOf": [
+              {
+                "type": "object",
+                "properties": {
+                  "id": {
+                    "type": "string",
+                    "format": "uuid",
+                    "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+                  },
+                  "requestedBy": {
+                    "type": "object",
+                    "properties": {
+                      "id": {
+                        "type": "string"
+                      },
+                      "name": {
+                        "type": ["string", "null"]
+                      }
+                    },
+                    "required": ["id", "name"],
+                    "additionalProperties": false
+                  },
+                  "expiresAt": {
+                    "type": "string",
+                    "format": "date-time",
+                    "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z))$"
+                  }
+                },
+                "required": ["id", "requestedBy", "expiresAt"],
+                "additionalProperties": false
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The request that waits for this record, if any."
+          }
+        },
+        "required": ["needed", "pending"],
+        "additionalProperties": false,
+        "description": "Where a second person's approval of a record stands."
+      },
       "KycApplication": {
         "type": "object",
         "properties": {
@@ -20919,6 +21818,7 @@
                   "enum": [
                     "state",
                     "status",
+                    "level",
                     "reason",
                     "note",
                     "outcome",
@@ -22076,56 +22976,6 @@
         ],
         "description": "Whether the caller may take one action on the hold now, and if not, why. The server asks the same rules when the action is sent.",
         "type": "object"
-      },
-      "RecordApproval": {
-        "type": "object",
-        "properties": {
-          "needed": {
-            "type": "boolean",
-            "description": "Whether the action that releases money, or ends a parked transfer, needs a second person now. The write then answers 202 and files a request."
-          },
-          "pending": {
-            "anyOf": [
-              {
-                "type": "object",
-                "properties": {
-                  "id": {
-                    "type": "string",
-                    "format": "uuid",
-                    "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
-                  },
-                  "requestedBy": {
-                    "type": "object",
-                    "properties": {
-                      "id": {
-                        "type": "string"
-                      },
-                      "name": {
-                        "type": ["string", "null"]
-                      }
-                    },
-                    "required": ["id", "name"],
-                    "additionalProperties": false
-                  },
-                  "expiresAt": {
-                    "type": "string",
-                    "format": "date-time",
-                    "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z))$"
-                  }
-                },
-                "required": ["id", "requestedBy", "expiresAt"],
-                "additionalProperties": false
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "description": "The request that waits for this record, if any."
-          }
-        },
-        "required": ["needed", "pending"],
-        "additionalProperties": false,
-        "description": "Where a second person's approval of a record stands."
       },
       "TravelRuleSummary": {
         "type": "object",
@@ -25514,7 +26364,8 @@
               "hold.release",
               "transfer.resolve",
               "travel_rule.approve",
-              "role.grant"
+              "role.grant",
+              "level.raise"
             ],
             "description": "What approving does, as a code."
           },
@@ -25534,7 +26385,7 @@
                 "type": "null"
               }
             ],
-            "description": "Null for a change of roles."
+            "description": "Null for a change of roles or of a level."
           },
           "customerId": {
             "anyOf": [
@@ -25635,7 +26486,8 @@
               "hold.release",
               "transfer.resolve",
               "travel_rule.approve",
-              "role.grant"
+              "role.grant",
+              "level.raise"
             ],
             "description": "What approving does, as a code."
           },
@@ -25655,7 +26507,7 @@
                 "type": "null"
               }
             ],
-            "description": "Null for a change of roles."
+            "description": "Null for a change of roles or of a level."
           },
           "customerId": {
             "anyOf": [
@@ -25736,7 +26588,8 @@
                   "screening_hold",
                   "transfer",
                   "travel_rule_record",
-                  "user"
+                  "user",
+                  "customer"
                 ]
               },
               "id": {
@@ -27312,6 +28165,7 @@
                   "enum": [
                     "state",
                     "status",
+                    "level",
                     "reason",
                     "note",
                     "outcome",

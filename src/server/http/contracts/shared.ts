@@ -19,6 +19,7 @@ import {
 import { ROLES } from '~domain/authz/roles'
 import { ACCOUNT_KINDS, DIRECTIONS } from '~domain/ledger/accounts'
 import { BUCKETS } from '~domain/ledger/buckets'
+import { ROOM_STOPS } from '~domain/limits/room'
 import {
   AUDIT_SUMMARY_FIELDS,
   type AuditSummaryField,
@@ -126,6 +127,33 @@ export const userSchema = z
   })
   .meta({ id: 'User' })
 
+export const roomSchema = z
+  .object({
+    now: decimalAmountSchema.meta({
+      description: 'The most that may move now, in the asset it is about.',
+    }),
+    stop: z.enum(ROOM_STOPS).meta({
+      description:
+        'What keeps it from being more. `BALANCE`: the customer has no more. `LIMIT_24_HOURS` and `LIMIT_30_DAYS`: the limits over time. `DEPOSIT_NOT_CLEARED`: the bank can still take the rest back.',
+    }),
+    next: z
+      .object({
+        at: z.iso.datetime(),
+        more: decimalAmountSchema.meta({
+          description: 'How much more than `now` may move from then on.',
+        }),
+      })
+      .nullable()
+      .meta({
+        description:
+          'When more may move if nothing else happens. Null when time alone brings no more.',
+      }),
+  })
+  .meta({
+    id: 'Room',
+    description: 'How much may move now, and when more may.',
+  })
+
 /** Every error the API answers with. See src/lib/api/problem.ts. */
 export const problemSchema = z
   .object({
@@ -155,6 +183,9 @@ export const problemSchema = z
       description: 'The scope to verify for, with STEP_UP_REQUIRED.',
     }),
     retryAfterSeconds: z.int().optional(),
+    room: roomSchema.optional().meta({
+      description: 'With LIMIT_REACHED and DEPOSIT_NOT_CLEARED.',
+    }),
     ledger: z.literal('unreachable').optional().meta({
       description:
         'From the health check, when the database of the ledger does not answer.',

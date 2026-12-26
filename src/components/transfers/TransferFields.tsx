@@ -14,6 +14,8 @@ import {
   useAnnounce,
 } from '@acme/ui'
 import { useDemoCaps } from '~components/demo/demo-caps'
+import { RoomNote } from '~components/limits/RoomNote'
+import { useMostNow } from '~components/limits/use-room'
 import { demoTransferHint } from '~domain/demo/limits'
 import { ASSETS } from '~domain/money/assets'
 import { describeFundingSource } from '~domain/transfers/funding-sources'
@@ -57,6 +59,7 @@ export function TransferFields({
 }: TransferFieldsProps) {
   const sources = useQuery(fundingSourcesQueryOptions)
   const demoCaps = useDemoCaps()
+  const mostNow = useMostNow(kind, 'USD', available)
   const accountError =
     errors.fundingSourceId ??
     (sources.isError
@@ -73,7 +76,12 @@ export function TransferFields({
       <Field
         label="Amount"
         hint={
-          demoCaps ? demoTransferHint(kind, 'USD') : limitsHint(kind, 'USD')
+          <>
+            {demoCaps ? demoTransferHint(kind, 'USD') : limitsHint(kind, 'USD')}
+            {!amountError && (
+              <RoomNote kind={kind} asset="USD" amount={amount} />
+            )}
+          </>
         }
         error={
           amountError ? <span role="alert">{amountError}</span> : undefined
@@ -95,6 +103,7 @@ export function TransferFields({
           currencyKind={usd.kind}
           maxDecimals={usd.scale}
           available={available}
+          maxAmount={mostNow}
           availableLabel={available === undefined ? undefined : 'Available'}
           disabled={disabled}
           placeholder="0.00"

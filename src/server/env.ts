@@ -235,6 +235,18 @@ export const serverEnvSchema = z.object({
     unit: 'hours',
   }).optional(),
   /**
+   * How many days a deposit cannot leave after it arrived, since the bank
+   * can still take it back. It can be traded and converted. Zero lets it
+   * leave at once. Read it through getRouteRuntime().depositHoldDays
+   * (docs/limits.md).
+   */
+  DEPOSIT_HOLD_DAYS: wholeNumber({
+    min: 0,
+    max: 90,
+    fallback: 5,
+    unit: 'days',
+  }),
+  /**
    * The share at which a person counts as an owner of a business, in
    * hundredths of a percent. 2500 is 25%, which is also the most it
    * takes. An application keeps the one it was sent under.

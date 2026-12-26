@@ -18,6 +18,8 @@ import {
   ORDER_BROKER_ERROR_CODES,
   ORDER_OPS_ERROR_CODES,
 } from '~domain/orders/ops-gate'
+import { LEVEL_ERROR_CODES } from '~domain/limits/level-gate'
+import { ROOM_ERROR_CODES } from '~domain/limits/room'
 import { ORDER_ERROR_CODES } from '~domain/orders/order'
 import { OUTBOX_OPS_ERROR_CODES } from '~domain/outbox/ops-gate'
 import { PASSKEY_ERROR_CODES } from '~domain/passkeys/passkey'
@@ -107,6 +109,8 @@ export const PROBLEM_CODES = [
   ...Object.values(MARKET_ERROR_CODES),
   ...Object.values(CONVERSION_ERROR_CODES),
   ...Object.values(TRANSFER_ERROR_CODES),
+  ...Object.values(ROOM_ERROR_CODES),
+  ...Object.values(LEVEL_ERROR_CODES),
   ...Object.values(TRANSFER_OPS_ERROR_CODES),
   ...Object.values(TRANSFER_RESOLVE_ERROR_CODES),
   ...Object.values(TRAVEL_RULE_ERROR_CODES),

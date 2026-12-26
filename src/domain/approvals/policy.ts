@@ -1,5 +1,6 @@
 import { ROLE_PERMISSIONS, WRITE_PERMISSIONS } from '../authz/permissions'
 import type { Role } from '../authz/roles'
+import type { LimitLevel } from '../limits/levels'
 import { ASSETS, isAssetCode } from '../money/assets'
 import { parseDecimal } from '../money/decimal'
 import { exitEffectOf, type TransferExit } from '../transfers/ops-gate'
@@ -96,6 +97,15 @@ const actsOnRecords = (role: Role): boolean =>
   ROLE_PERMISSIONS[role].some((permission) =>
     WRITE_PERMISSIONS.includes(permission)
   )
+
+/**
+ * Whether putting a customer on a level needs a second person: always, while
+ * the setting is on, for `raised`. No amount says how much it lets through.
+ */
+export const levelNeedsSecondPerson = (
+  from: SecondApprovalFrom,
+  to: LimitLevel
+): boolean => from !== null && to === 'raised'
 
 /**
  * Whether adding these roles needs a second person: always, while the

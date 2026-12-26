@@ -67,7 +67,9 @@ Errors are problem documents (RFC 9457), sent as
 Branch on `code`. It is stable. `detail` is written for people and may
 change. `requestId` is also the `x-request-id` response header and the
 `request_id` of every audit row the request wrote. A validation error
-carries `errors`, a list of `{ path, message }`.
+carries `errors`, a list of `{ path, message }`. A payment there is no room
+for carries `room`: how much may move now, and when more may
+([what may leave](limits.md#when-there-is-no-room)).
 
 The codes are listed in `src/lib/api/problem.ts`. The API reference
 shows, per operation, which ones it can answer with.

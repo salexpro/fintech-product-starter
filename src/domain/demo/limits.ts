@@ -272,7 +272,10 @@ export function checkDemoWebhookUrl(url: string): DemoCheck {
 }
 
 /** The demo's cap on one transfer of a kind and asset, in minor units. */
-function demoTransferCap(kind: TransferKind, asset: TransferAsset): bigint {
+export function demoTransferCap(
+  kind: TransferKind,
+  asset: TransferAsset
+): bigint {
   return kind === 'deposit' ? DEMO_MAX_DEPOSIT : DEMO_MAX_WITHDRAWAL[asset]
 }
 

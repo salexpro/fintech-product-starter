@@ -8,6 +8,8 @@ import { LiveRegion } from '@acme/ui'
 import { capabilitiesQueryKey } from '~components/auth/use-capabilities'
 import { meQueryKey } from '~components/auth/use-me'
 import { balancesQueryKey } from '~components/balances/balances-query'
+import { limitsQueryKey, type Limits } from '~components/limits/limits-query'
+import { limitsBody } from '~components/limits/test-helpers'
 import {
   ACTIONS,
   type Capabilities,
@@ -34,6 +36,8 @@ export interface SeedOptions {
   capabilities?: Capabilities
   /** USD available, as the balances route would send it. */
   available?: string
+  /** How much may move. As good as no limit by default. */
+  limits?: Limits
   stepUpEnforced?: boolean
 }
 
@@ -57,6 +61,7 @@ export function seededClient(options: SeedOptions = {}) {
       },
     ],
   })
+  client.setQueryData(limitsQueryKey, options.limits ?? limitsBody())
   client.setQueryData(meQueryKey, {
     user: {
       id: 'user_jordan',

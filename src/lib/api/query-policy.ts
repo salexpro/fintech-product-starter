@@ -45,6 +45,8 @@ export const READ_POLICY: Partial<Record<OperationId, ReadPolicy>> = {
   // Money. A flow that moves it refreshes this when it is done, and a
   // short life covers a change made somewhere else.
   listBalances: { staleTime: 10 * SECOND },
+  // How much may move goes with it
+  getLimits: { staleTime: 10 * SECOND },
   getPortfolio: { staleTime: 10 * SECOND },
   // The past keeps its shape. A new point comes every minute at most
   getPortfolioHistory: { staleTime: MINUTE },

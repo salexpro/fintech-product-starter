@@ -1,5 +1,9 @@
 import { ROLE_LABELS, type Role } from '../authz/roles'
 import { HOLD_RELEASE_NOTE_LABELS } from '../compliance/holds'
+import { LEVEL_NOTE_LABELS } from '../limits/level-gate'
+import { LEVEL_LABELS, LEVEL_LIMITS } from '../limits/levels'
+import { outOfDollars } from '../money/dollars'
+import { formatMoney } from '../money/format'
 import {
   exitEffectOf,
   exitLabelOf,
@@ -26,6 +30,8 @@ const listOf = (roles: readonly Role[]) =>
   roles.length > 0
     ? roles.map((role) => ROLE_LABELS[role]).join(', ')
     : 'no role'
+
+const usd = (sum: bigint) => formatMoney(outOfDollars('USD', sum), 'USD')
 
 export function approvalCopy(ask: ApprovalAsk): ApprovalCopy {
   switch (ask.action) {
@@ -69,5 +75,15 @@ export function approvalCopy(ask: ApprovalAsk): ApprovalCopy {
         note: null,
         warning: null,
       }
+    case 'level.raise': {
+      const { before, after, note } = ask.payload
+      const { day, month } = LEVEL_LIMITS[after].withdrawal
+      return {
+        title: 'Raise the limits of a customer',
+        effect: `The level changes from ${LEVEL_LABELS[before]} to ${LEVEL_LABELS[after]}. Up to ${usd(day)} may then leave in 24 hours, and ${usd(month)} in 30 days.`,
+        note: LEVEL_NOTE_LABELS[note],
+        warning: null,
+      }
+    }
   }
 }

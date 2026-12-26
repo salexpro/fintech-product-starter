@@ -24,6 +24,7 @@ import type { AuthAdapter } from '~server/auth/adapter'
 import type { Executor, Tx } from '~server/db/client'
 import {
   approvalRequests,
+  customerLevels,
   screeningHolds,
   transfers,
   travelRuleRecords,
@@ -76,6 +77,8 @@ export interface ApprovalSubject {
   version: number | null
   aboutUserId: string
   money: { customerId: string; asset: string; amount: bigint } | null
+  /** For what has no amount and is about a customer all the same: a level. */
+  customerId?: string
 }
 
 const facts = (row: ApprovalRow) => ({
@@ -158,6 +161,8 @@ export const subjectUnchanged = (): SQL<boolean> => {
     when 'hold.release' then ${versionIn(screeningHolds, screeningHolds.id, screeningHolds.version)}
     when 'transfer.resolve' then ${versionIn(transfers, transfers.id, transfers.version)}
     when 'travel_rule.approve' then ${versionIn(travelRuleRecords, travelRuleRecords.transferId, travelRuleRecords.version)}
+    when 'level.raise' then ${t.subjectVersion} = coalesce(
+      (select ${customerLevels.version} from ${customerLevels} where ${customerLevels.customerId} = ${t.subjectId}::uuid), 0)
     when 'role.grant' then
       array(select ${userRoles.role} from ${userRoles} where ${userRoles.userId} = ${t.subjectId} order by 1)
       = array(select jsonb_array_elements_text(${t.payload} -> 'before') order by 1)
@@ -275,7 +280,7 @@ export async function fileApproval(
       subjectVersion: subject.version,
       payload: ask.payload as unknown as { [key: string]: Json },
       aboutUserId: subject.aboutUserId,
-      customerId: subject.money?.customerId,
+      customerId: subject.money?.customerId ?? subject.customerId,
       asset: subject.money?.asset,
       amount: subject.money?.amount,
       requestedBy: input.requestedBy,

@@ -34,6 +34,8 @@ to change the other.
 | `ops:recon:resolve`       | No       | No       | Yes   | No      | Ending a break ends the work on a difference with the bank         |
 | `ops:approvals:read`      | No       | Yes      | Yes   | Yes     | Requests for a second person are a queue for all who approve       |
 | `ops:approvals:decide`    | No       | Yes      | Yes   | No      | One admin and one reviewer are enough for two people               |
+| `ops:limits:read`         | No       | Yes      | Yes   | Yes     | How much a customer may move explains why a payment was refused    |
+| `ops:limits:change`       | No       | No       | Yes   | No      | A higher level lets more money leave from then on                  |
 | `ops:outbox:read`         | No       | Yes      | Yes   | Yes     | A stuck record is often explained by a failed event                |
 | `ops:outbox:manage`       | No       | No       | Yes   | No      | A requeue or a switch changes what background work does for all    |
 | `ops:ledger:read`         | No       | Yes      | Yes   | Yes     | The journals are the final word on what money moved                |
@@ -50,12 +52,12 @@ Three rules hold the matrix together, and tests check each one:
 - An admin holds everything a reviewer holds.
 - The writes that move or return money outside a flow, resolving a
   parked transfer and ending an order at the broker, ending a
-  reconciliation break, and the switches of background work, are for
-  admins only. A reviewer's release of a hold, or approval of a Travel
-  Rule record, sends a withdrawal on within its flow, and asks for a
-  fresh code. From a set amount on each of these but the last three
-  takes two people, and a reviewer may be the second one
-  ([flows/second-approval.md](flows/second-approval.md)).
+  reconciliation break, a customer's limits, and the switches of
+  background work, are for admins only. A reviewer's release of a hold, or
+  approval of a Travel Rule record, sends a withdrawal on within its flow,
+  and asks for a fresh code. From a set amount on a release, an approval and
+  the end of a parked transfer take two people, and a reviewer may be the
+  second one ([flows/second-approval.md](flows/second-approval.md)).
 
 Conversions are read with `ops:orders:read`: one area, two lists.
 
@@ -70,6 +72,7 @@ The console's actions that ask for a fresh code (see
 | `ops:role:assign`         | 300 s | One request | Changing a user's roles                            |
 | `ops:transfer:resolve`    | 300 s | One request | Resolving a parked transfer                        |
 | `ops:order:resolve`       | 300 s | One request | Ending an order at the broker                      |
+| `ops:limits:change`       | 300 s | One request | Changing how much a customer may move              |
 | `ops:outbox:requeue`      | 300 s | One request | Requeueing a dead event                            |
 | `ops:recon:resolve`       | 600 s | Many        | Ending a reconciliation break                      |
 | `ops:outbox:switch`       | 600 s | Many        | Turning an outbox switch on or off                 |
@@ -117,6 +120,8 @@ one with a step-up scope asks for a fresh code first
 | `GET /api/ops/v1/transfers`                                   | `listOpsTransfers`         | `ops:transfers:read`      | None                      |
 | `GET /api/ops/v1/transfers/{transferId}`                      | `getOpsTransfer`           | `ops:transfers:read`      | None                      |
 | `POST /api/ops/v1/transfers/{transferId}/resolve`             | `resolveTransfer`          | `ops:transfers:resolve`   | `ops:transfer:resolve`    |
+| `GET /api/ops/v1/customers/{customerId}/limits`               | `getCustomerLimits`        | `ops:limits:read`         | None                      |
+| `POST /api/ops/v1/customers/{customerId}/level`               | `changeCustomerLevel`      | `ops:limits:change`       | `ops:limits:change`       |
 | `GET /api/ops/v1/reconciliation/statements`                   | `listReconStatements`      | `ops:recon:read`          | None                      |
 | `GET /api/ops/v1/reconciliation/statements/{statementId}`     | `getReconStatement`        | `ops:recon:read`          | None                      |
 | `GET /api/ops/v1/reconciliation/breaks`                       | `listReconBreaks`          | `ops:recon:read`          | None                      |
@@ -758,6 +763,23 @@ goes to the provider. When the park says the provider may have taken the
 payout, the page says to ask the provider first. Each warning is said
 again in the confirm of the way out it is about. The runbook has the
 steps: [A parked transfer](runbooks/stuck-background-work.md#a-parked-transfer).
+
+## The limits of a customer
+
+How much a customer may move goes by their level
+([what may leave](limits.md)). `GET /api/ops/v1/customers/{customerId}/limits`
+shows staff what the customer sees: the level, how far each limit is used,
+and the deposits that cannot leave yet. It also says who changed the level
+last and why.
+
+An admin puts a customer on another level with a reason from a list and a
+fresh code, which is good for that customer and that level alone. The change
+counts from the next deposit or withdrawal on. Raised takes a second person
+while `SECOND_APPROVAL_FROM` is set, and waits under
+[Approvals](#approvals) until then.
+
+Lowering a level stops nothing that was asked for already. It counts
+against the lower limit, so nothing more leaves until there is room again.
 
 ## Reconciliation
 

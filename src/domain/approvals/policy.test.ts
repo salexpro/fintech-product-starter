@@ -1,10 +1,12 @@
 import { describe, expect, it } from 'vitest'
 
+import { LIMIT_LEVELS } from '../limits/levels'
 import {
   amountNeedsSecondPerson,
   CARRY_ON_DECIDES,
   exitNeedsSecondPerson,
   grantNeedsSecondPerson,
+  levelNeedsSecondPerson,
   SECOND_APPROVAL_FROM_PATTERN,
 } from './policy'
 
@@ -97,5 +99,16 @@ describe('the setting', () => {
     for (const bad of ['', '-1', '1e3', '1,000', '0.001', '01', 'off', '5\n']) {
       expect(SECOND_APPROVAL_FROM_PATTERN.test(bad), bad).toBe(false)
     }
+  })
+})
+
+describe('levelNeedsSecondPerson', () => {
+  it('asks for a raise alone, whatever the amount of the setting', () => {
+    for (const from of ['0', '1000000']) {
+      expect(
+        LIMIT_LEVELS.filter((to) => levelNeedsSecondPerson(from, to))
+      ).toEqual(['raised'])
+    }
+    expect(levelNeedsSecondPerson(null, 'raised')).toBe(false)
   })
 })

@@ -9,7 +9,7 @@ import { randomUUID } from 'node:crypto'
 import type { PersonaKey } from '~domain/demo/personas'
 import { eventTypeWords } from '~domain/outbox/words'
 
-import { endCoolOffs } from './database'
+import { endCoolOffs, endDepositHolds } from './database'
 import { dollars } from './money'
 import { freshCode } from './personas'
 
@@ -64,10 +64,14 @@ export async function requestDeposit(page: Page, amount: string) {
   return page.url().split('/').pop() as string
 }
 
-/** A deposit that has arrived: asked for, and waited for on its page. */
+/**
+ * A deposit that has arrived: asked for, and waited for on its page. It can
+ * leave as well, since the days in which it could not are over.
+ */
 export async function depositAndWait(page: Page, amount: string) {
   const id = await requestDeposit(page, amount)
   await expect(statusOf(page)).toHaveText('Completed', BACKGROUND)
+  await endDepositHolds()
   return id
 }
 

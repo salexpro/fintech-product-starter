@@ -7,6 +7,7 @@ import { MoneyError, parseDecimal } from '~domain/money/decimal'
 import { formatMoney } from '~domain/money/format'
 import { checkAddress, checkLabel } from '~domain/transfers/destinations'
 import { checkDemoDeposit, checkDemoWithdrawal } from '~domain/demo/limits'
+import { ROOM_ERROR_CODES } from '~domain/limits/room'
 import { checkTransferAmount } from '~domain/transfers/limits'
 import {
   TRANSFER_ERROR_CODES,
@@ -28,15 +29,22 @@ function unitsOf(text: string, scale: number): bigint | null {
 }
 
 /**
+ * What to say of an amount, in minor units, that there is no room for under
+ * the limits over time (useRoom). Null for one there is room for.
+ */
+export type RefusalFor = (units: bigint) => string | null
+
+/**
  * The amount of a transfer, checked with the server's own limits and
- * words, and against what the customer has available when the form
- * knows it. The server checks again, and its answer wins.
+ * words, and against what the customer has available and may move now when
+ * the form knows it. The server checks again, and its answer wins.
  */
 function amountRule(
   kind: TransferKind,
   asset: TransferAsset,
   available?: string,
-  demoCaps = false
+  demoCaps = false,
+  refusalFor?: RefusalFor
 ) {
   const { scale } = ASSETS[asset]
   return z.string().superRefine((value, context) => {
@@ -78,7 +86,10 @@ function amountRule(
         code: 'custom',
         message: `You have ${formatMoney(spendable, asset)} available.`,
       })
+      return
     }
+    const refusal = refusalFor?.(units)
+    if (refusal) context.addIssue({ code: 'custom', message: refusal })
   })
 }
 
@@ -94,10 +105,11 @@ export function transferFormSchema(
   /** What the customer can spend, for a withdrawal. A decimal string. */
   available?: string,
   /** Whether the demo's caps apply, as the form's hint says (useDemoCaps). */
-  demoCaps = false
+  demoCaps = false,
+  refusalFor?: RefusalFor
 ) {
   return z.object({
-    amount: amountRule(kind, asset, available, demoCaps),
+    amount: amountRule(kind, asset, available, demoCaps, refusalFor),
     fundingSourceId: z.string().min(1, { error: 'Choose an account.' }),
   })
 }
@@ -107,10 +119,11 @@ export function chainWithdrawalSchema(
   /** ACUSD the customer can spend. A decimal string. */
   available?: string,
   /** Whether the demo's caps apply (useDemoCaps). */
-  demoCaps = false
+  demoCaps = false,
+  refusalFor?: RefusalFor
 ) {
   return z.object({
-    amount: amountRule('withdrawal', 'ACUSD', available, demoCaps),
+    amount: amountRule('withdrawal', 'ACUSD', available, demoCaps, refusalFor),
     destinationId: z.string().min(1, { error: 'Choose an address.' }),
   })
 }
@@ -240,22 +253,28 @@ export function issuesOf(error: {
   return errors
 }
 
-/** Whether an error is the server's refusal for lack of money. */
-export function isInsufficientFunds(error: unknown): boolean {
-  return (
-    isApiError(error) && error.code === TRANSFER_ERROR_CODES.insufficient_funds
-  )
+/** The refusals that another amount would not get. */
+const ABOUT_THE_AMOUNT: readonly string[] = [
+  TRANSFER_ERROR_CODES.insufficient_funds,
+  ...Object.values(ROOM_ERROR_CODES),
+]
+
+/**
+ * Whether an error is the server's refusal of the amount: for lack of
+ * money, or of room under the limits.
+ */
+export function isAmountRefused(error: unknown): boolean {
+  return isApiError(error) && ABOUT_THE_AMOUNT.includes(error.code)
 }
 
 /**
- * A refusal for lack of money is about the amount, so the form shows
- * it under that field, as it shows its own check. Any other error goes
- * on as it came.
+ * Such a refusal is shown under the amount, as the form shows its own
+ * check. Any other error goes on as it came.
  */
-export function insufficientFundsOnAmount(error: unknown): never {
+export function refusalOnAmount(error: unknown): never {
   if (
     isApiError(error) &&
-    isInsufficientFunds(error) &&
+    isAmountRefused(error) &&
     error.problem &&
     Object.keys(error.fieldErrors).length === 0
   ) {

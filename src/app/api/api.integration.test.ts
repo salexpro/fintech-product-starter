@@ -58,7 +58,7 @@ import {
   type TestAuth,
   sessionOf,
 } from '~test/setup/test-auth'
-import { fundTestCustomer } from '~test/setup/test-customer'
+import { createTestCustomer, fundTestCustomer } from '~test/setup/test-customer'
 import { createTestDb, type TestDb } from '~test/setup/test-db'
 import { onPostgres, postJournals as post } from '~test/setup/test-ledger'
 import { openTestBreak } from '~test/setup/test-break'
@@ -84,6 +84,8 @@ import { GET as getOpenApi } from './openapi.json/route'
 import { POST as pollConversionAgain } from './ops/v1/conversions/[conversionId]/poll-again/route'
 import { GET as getOpsConversion } from './ops/v1/conversions/[conversionId]/route'
 import { GET as listOpsConversions } from './ops/v1/conversions/route'
+import { POST as changeCustomerLevel } from './ops/v1/customers/[customerId]/level/route'
+import { GET as getCustomerLimits } from './ops/v1/customers/[customerId]/limits/route'
 import { GET as getAuditEntry } from './ops/v1/audit/[auditId]/route'
 import { GET as listAuditEntries } from './ops/v1/audit/route'
 import { POST as takeAlert } from './ops/v1/alerts/[alertId]/take/route'
@@ -151,6 +153,7 @@ import {
 } from './v1/destinations/route'
 import { GET as listFundingSources } from './v1/funding-sources/route'
 import { GET as getCapabilities } from './v1/me/capabilities/route'
+import { GET as getLimits } from './v1/me/limits/route'
 import { GET as getMe } from './v1/me/route'
 import { PATCH as renamePasskey } from './v1/me/passkeys/[passkeyId]/route'
 import { POST as removePasskey } from './v1/me/passkeys/[passkeyId]/remove/route'
@@ -206,6 +209,7 @@ const handlers: Record<string, Handler> = {
   getOpenApi,
   getMe,
   getCapabilities,
+  getLimits,
   revokeOtherSessions,
   listPasskeys,
   startPasskeyEnrolment,
@@ -261,6 +265,8 @@ const handlers: Record<string, Handler> = {
   listOpsTransfers,
   getOpsTransfer,
   resolveTransfer,
+  getCustomerLimits,
+  changeCustomerLevel,
   listOpsOrders,
   getOpsOrder,
   cancelOrderAtBroker,
@@ -356,6 +362,16 @@ beforeAll(async () => {
   readTransferId = (await parkedTestDeposit(t)).id
   for (let i = 0; i < 16; i += 1) {
     parkedTransfers.push((await parkedTestDeposit(t)).id)
+  }
+})
+// Customers on the level everybody starts on, one per call for the route
+// that changes it
+const newCustomers: string[] = []
+let readCustomerId = ''
+beforeAll(async () => {
+  readCustomerId = (await createTestCustomer(t)).id
+  for (let i = 0; i < 12; i += 1) {
+    newCustomers.push((await createTestCustomer(t)).id)
   }
 })
 // Sends whose Travel Rule record waits for a person, one per call too
@@ -656,6 +672,7 @@ const requestOf = (sample: Sample): CallOptions => ({
 const samples: Record<string, (target: Person) => Sample> = {
   getMe: () => ({}),
   getCapabilities: () => ({}),
+  getLimits: () => ({}),
   revokeOtherSessions: () => ({}),
   listPasskeys: () => ({}),
   startPasskeyEnrolment: () => ({}),
@@ -783,6 +800,11 @@ const samples: Record<string, (target: Person) => Sample> = {
     params: { transferId: nextParkedTransfer() },
     // Created and then parked: version 2
     body: { to: 'failed', note: 'DUPLICATE', expectedVersion: 2 },
+  }),
+  getCustomerLimits: () => ({ params: { customerId: readCustomerId } }),
+  changeCustomerLevel: () => ({
+    params: { customerId: nextOf(newCustomers, 'customers') },
+    body: { to: 'standard', note: 'LONG_HISTORY', expectedVersion: 0 },
   }),
   listOpsOrders: () => ({}),
   getOpsOrder: () => ({
@@ -1401,6 +1423,8 @@ describe('GET /api/v1/me', () => {
         'ops:recon:resolve',
         'ops:approvals:read',
         'ops:approvals:decide',
+        'ops:limits:read',
+        'ops:limits:change',
         'ops:outbox:read',
         'ops:outbox:manage',
         'ops:ledger:read',

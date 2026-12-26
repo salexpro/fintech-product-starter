@@ -408,6 +408,31 @@ With the ledger in TigerBeetle the balances are there, and the entries are
 still read here. What happens when one is ahead:
 [what a chart shows meanwhile](ledger-tigerbeetle.md#what-a-chart-shows-meanwhile).
 
+## The order of locks
+
+Two transactions that take the same two locks in another order wait for each
+other for ever, until Postgres ends one of them. So everything takes them in
+one order, and leaves out what it does not need:
+
+1. **The record**: a transfer, a hold, an order, a conversion. For a Travel
+   Rule record, its transfer first.
+2. **The customer's row.** Whoever adds up what the customer moved, or
+   changes what that comes to, has it alone (`lockCustomerMoney`): a deposit
+   or a withdrawal that is asked for, a deposit that settles or comes back,
+   staff who let money go or change a level. An order and a conversion share
+   it with each other (`requireCapability`).
+3. **An address, or a request for a second person.**
+4. **The ledger**: the balance rows of a post, sorted by account, asset and
+   bucket.
+
+What belongs to one request alone, its idempotency record and its code,
+comes before all of them.
+
+Whoever will need the customer's row alone takes it so at once. Two that
+share it first and then both want it alone would each wait for the other.
+It is taken with `FOR NO KEY UPDATE`, so a row of another table that only
+points at the customer is written meanwhile.
+
 ## Checking the ledger
 
 `health(db)` compares the ledger with its own history and returns three

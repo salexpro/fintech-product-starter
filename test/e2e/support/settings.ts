@@ -132,6 +132,7 @@ function appEnvFor(
     DESTINATION_COOL_OFF_HOURS: '24',
     // One hour with the mock bank
     BANK_RETURN_WINDOW_HOURS: '',
+    DEPOSIT_HOLD_DAYS: '5',
     BENEFICIAL_OWNER_THRESHOLD_BPS: '2500',
     KYB_RETENTION_DAYS: '1827',
     TRAVEL_RULE_EXCHANGE_FROM: '0',

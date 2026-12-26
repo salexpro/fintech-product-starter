@@ -23,6 +23,34 @@ export async function customerOfUser(
 }
 
 /**
+ * Takes a customer's row until the transaction ends. Whoever adds up what
+ * the customer moved, or changes what that comes to, takes it first: a
+ * deposit or a withdrawal that is asked for, a deposit that settles or comes
+ * back, staff who let a payment go or change a level. So they go one after
+ * the other. Read in a statement after this one, and it sees what the one
+ * before wrote.
+ *
+ * **The order of locks, everywhere:** the record first (a transfer, a
+ * hold), then its customer, then an address or a request for approval, and
+ * the ledger last (docs/ledger.md#the-order-of-locks).
+ *
+ * Whoever will need it takes it at once, and never FOR SHARE before it. Two
+ * that share the row and both want it for themselves wait for each other for
+ * ever. It is weaker than FOR UPDATE: a row of another table that points at
+ * the customer is written meanwhile, and waits for nothing.
+ */
+export async function lockCustomerMoney(
+  tx: Tx,
+  customerId: string
+): Promise<void> {
+  await tx
+    .select({ id: customers.id })
+    .from(customers)
+    .where(eq(customers.id, customerId))
+    .for('no key update')
+}
+
+/**
  * Opens the customer record of a user and its ledger account, or
  * returns the record that is already there. Safe to call again, and
  * from two transactions at once: the unique index on `user_id` lets one

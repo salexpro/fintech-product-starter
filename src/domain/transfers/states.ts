@@ -228,8 +228,12 @@ export const IN_FLIGHT_STATES: readonly TransferState[] = [
  * answer for a transfer in one of them must not be sent again as a
  * success (ADR 0005).
  */
-const CLOSED: readonly TransferState[] = ['failed', 'rejected', 'returned']
+export const CLOSED_STATES: readonly TransferState[] = [
+  'failed',
+  'rejected',
+  'returned',
+]
 
 export function isClosedState(state: TransferState): boolean {
-  return CLOSED.includes(state)
+  return CLOSED_STATES.includes(state)
 }

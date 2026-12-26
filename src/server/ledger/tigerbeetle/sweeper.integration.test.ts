@@ -1064,10 +1064,11 @@ describe.skipIf(!tigerBeetleInfo)('the ledger sweeper', () => {
     })
 
     it('has a transaction in it that began before and commits after', async () => {
-      const { id } = await customer()
+      // Two, since the withdrawals of one customer go one after the other
+      const [{ id }, other] = [await customer(), await customer()]
       forgetNextChain()
       const commit = await holdOpen(withdraw(id, 400_00n))
-      await withTx(t.db, withdraw(id, 100_00n))
+      await withTx(t.db, withdraw(other.id, 100_00n))
       expect(await run()).toEqual({ handled: 0, stuck: 0 })
       await commit()
       await run()

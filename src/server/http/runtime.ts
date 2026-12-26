@@ -38,6 +38,8 @@ export interface RouteRuntime {
   readonly stepUpEnforcement: 'on' | 'off'
   /** From which amount an action needs a second person. Null is off. */
   readonly secondApprovalFrom: SecondApprovalFrom
+  /** How many days a deposit cannot leave after it arrived. 0 is off. */
+  readonly depositHoldDays: number
   /** What a scheduler has to send to call a cron route. Unset turns them off. */
   readonly cronSecret: string | undefined
   /** After how long something is a problem, and how often it is said. */
@@ -78,6 +80,9 @@ const fromEnvironment: RouteRuntime = {
     return demoMode(env)
       ? DEMO_SECOND_APPROVAL_FROM
       : (env.SECOND_APPROVAL_FROM ?? null)
+  },
+  get depositHoldDays() {
+    return serverEnv().DEPOSIT_HOLD_DAYS
   },
   get cronSecret() {
     return serverEnv().CRON_SECRET

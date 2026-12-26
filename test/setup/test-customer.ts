@@ -135,9 +135,22 @@ export async function fundTestShares(
   customerId: string,
   quantity: bigint
 ): Promise<void> {
-  const amount = 1_000_00n
+  const cents = 1_000_00n
+  await fundTestCustomer(t, customerId, cents)
+  await buyTestShares(t, customerId, { cents, quantity })
+}
+
+/**
+ * Turns dollars a customer has into NOVA shares, one unless told otherwise.
+ * It is how a deposit that just arrived can be spent: it cannot leave yet
+ * (docs/limits.md).
+ */
+export async function buyTestShares(
+  t: TestDb,
+  customerId: string,
+  { cents: amount, quantity = 1_000000n }: { cents: bigint; quantity?: bigint }
+): Promise<void> {
   const fillId = crypto.randomUUID()
-  await fundTestCustomer(t, customerId, amount)
   await withTx(t.db, (tx) =>
     post(
       tx,

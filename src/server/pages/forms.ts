@@ -11,8 +11,11 @@ import {
   findCustomerConversion,
 } from '~server/conversions'
 import type { Db } from '~server/db/client'
+import { journeyCallerOf } from '~server/demo/journeys'
 import { readSnapshot } from '~server/db/snapshot'
+import { getRouteRuntime } from '~server/http/runtime'
 import { customerBalances } from '~server/ledger/balances'
+import { limitsOf } from '~server/limits/room'
 import { timelineOf } from '~server/transitions/record'
 
 import { conversionsSeed, transfersSeed } from './customer-seeds'
@@ -41,6 +44,9 @@ const conversionSeed = (db: Db, customerId: string, conversionId: string) =>
  * beside it, or the one conversion the page is open at. What the customer
  * may do is left to the browser: until it has the answer the form stays
  * off, so it cannot be sent before the page is live.
+ *
+ * A form that goes by the limits over time gets those too. In the demo they
+ * are those of the browser that asks, so it hands over the request's headers.
  */
 export function formState(
   db: Db,
@@ -48,7 +54,12 @@ export function formState(
   {
     latest,
     conversionId = null,
-  }: { latest: number; conversionId?: string | null }
+    limits,
+  }: {
+    latest: number
+    conversionId?: string | null
+    limits?: { headers: Pick<Headers, 'get'> }
+  }
 ): Promise<DehydratedState> {
   return seededState([
     seedOf('/api/v1/balances', {}, async () => ({
@@ -66,6 +77,15 @@ export function formState(
       {},
       { fundingSources: [...FUNDING_SOURCES] }
     ),
+    limits
+      ? seedOf('/api/v1/me/limits', {}, () =>
+          limitsOf(db, {
+            customerId,
+            now: getRouteRuntime().now(),
+            journey: journeyCallerOf(limits),
+          })
+        )
+      : null,
     transfersSeed(db, customerId, latest),
     conversionsSeed(db, customerId, latest),
     conversionId ? conversionSeed(db, customerId, conversionId) : null,

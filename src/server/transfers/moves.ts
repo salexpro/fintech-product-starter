@@ -35,6 +35,7 @@ import {
 } from '~domain/transfers/states'
 import { TRANSFER_AGGREGATE } from '~domain/transfers/transfer'
 import { writeAudit } from '~server/audit/write'
+import { lockCustomerMoney } from '~server/customers/customers'
 import type { Tx } from '~server/db/client'
 import { transfers } from '~server/db/schema'
 import { getRouteRuntime } from '~server/http/runtime'
@@ -143,8 +144,14 @@ export async function moveTransfer(
   input: MoveInput
 ): Promise<Transfer> {
   machineFor(transfer.kind).assertTransition(transfer.state, input.to)
-  await post(tx, aboutOf(transfer), ...(input.journals ?? []))
-  const { changes = {} } = input
+  const { changes = {}, journals = [] } = input
+  // A deposit that settles or comes back changes what may leave. A
+  // withdrawal asked for at this moment reads the deposits and the balance
+  // before it or after it, and never one of each
+  if (transfer.kind === 'deposit' && journals.length > 0) {
+    await lockCustomerMoney(tx, transfer.customerId)
+  }
+  await post(tx, aboutOf(transfer), ...journals)
   const parkedFrom =
     input.to === 'parked'
       ? transfer.state

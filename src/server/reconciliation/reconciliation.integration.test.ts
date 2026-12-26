@@ -55,7 +55,13 @@ let clock: Date
 beforeEach(async () => {
   t = await createTestDb({ poolMax: 10 })
   clock = START
-  setRouteRuntime({ databaseConfigured: true, db: t.db, now: () => clock })
+  setRouteRuntime({
+    databaseConfigured: true,
+    db: t.db,
+    // A day here has a deposit and a payout of its money
+    depositHoldDays: 0,
+    now: () => clock,
+  })
 })
 afterEach(async () => {
   statementsProvider.override(undefined)

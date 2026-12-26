@@ -31,6 +31,7 @@ describe('the functions that act', () => {
     ['unparkTransfer', ['server/transfers/ops-resolve.ts']],
     ['executeTransferResolve', [DECIDE, 'server/transfers/ops-resolve.ts']],
     ['executeTravelRuleDecision', [DECIDE, 'server/travel-rule/ops.ts']],
+    ['executeLevelChange', [DECIDE, 'server/limits/level.ts']],
     [
       'executeRoleChange',
       ['app/api/ops/v1/users/[userId]/roles/route.ts', DECIDE],

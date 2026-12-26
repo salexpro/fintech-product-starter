@@ -1,4 +1,5 @@
 import { HydrationBoundary } from '@tanstack/react-query'
+import { headers } from 'next/headers'
 
 import { Card } from '@acme/ui'
 import { LATEST } from '~components/activity/latest'
@@ -6,6 +7,7 @@ import { Columns } from '~components/app/Columns'
 import { GateNotice } from '~components/app/GateNotice'
 import { NextSteps } from '~components/app/NextSteps'
 import { PageHeader } from '~components/app/PageHeader'
+import { LimitsCard } from '~components/limits/LimitsCard'
 import { DestinationsCard } from '~components/transfers/DestinationsCard'
 import { LatestTransfers } from '~components/transfers/LatestTransfers'
 import {
@@ -61,7 +63,10 @@ export default async function WithdrawPage() {
     )
   }
   const [state, may] = await Promise.all([
-    formState(getDb(), customer.id, { latest: LATEST }),
+    formState(getDb(), customer.id, {
+      latest: LATEST,
+      limits: { headers: await headers() },
+    }),
     capabilitiesOf(getDb(), access.session),
   ])
   const demo = demoMode()
@@ -101,6 +106,7 @@ export default async function WithdrawPage() {
                   { label: 'Fee', value: 'None' },
                 ]}
               />
+              <LimitsCard kind="withdrawal" />
               <LatestTransfers />
             </>
           }

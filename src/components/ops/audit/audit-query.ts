@@ -103,6 +103,7 @@ const ACTION_WORDS = {
   'conversions.conversion.requested': 'Conversion requested',
   'conversions.conversion.submitted': 'Conversion sent to the issuer',
   'customers.customer.kind_changed': 'Customer changed to a business',
+  'customers.customer.level_changed': 'Limits of a customer changed',
   'customers.customer.status_changed': 'Customer status changed',
   'customers.customer.verified': 'Customer verified',
   'integrations.api_key.created': 'Partner API key made',

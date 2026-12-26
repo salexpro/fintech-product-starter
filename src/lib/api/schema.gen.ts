@@ -96,6 +96,26 @@ export interface paths {
     patch?: never
     trace?: never
   }
+  '/api/v1/me/limits': {
+    parameters: {
+      query?: never
+      header?: never
+      path?: never
+      cookie?: never
+    }
+    /**
+     * How much the customer may move
+     * @description The limits for 24 hours and for 30 days with what is used of each, the deposits that cannot leave yet, and how much may move now. The interface shows it under an amount. Every deposit and withdrawal asks again, so this is a hint and never the gate.
+     */
+    get: operations['getLimits']
+    put?: never
+    post?: never
+    delete?: never
+    options?: never
+    head?: never
+    patch?: never
+    trace?: never
+  }
   '/api/v1/me/sessions/revoke-others': {
     parameters: {
       query?: never
@@ -653,7 +673,7 @@ export interface paths {
     put?: never
     /**
      * Deposit dollars from a linked bank account
-     * @description Starts a bank transfer in. The answer is a transfer that is `processing`. The amount shows as pending in the balances once the bank has taken the instruction, and as available once the transfer settles. An amount below the smallest or above the largest deposit, and a funding source that is not one of the customer's, are answered 422 with the field in `errors`.
+     * @description Starts a bank transfer in. The answer is a transfer that is `processing`. The amount shows as pending in the balances once the bank has taken the instruction, and as available once the transfer settles. An amount below the smallest or above the largest deposit, and a funding source that is not one of the customer's, are answered 422 with the field in `errors`. What comes in has a limit for 24 hours and one for 30 days (`GET /api/v1/me/limits`).
      */
     post: operations['createDeposit']
     delete?: never
@@ -673,7 +693,7 @@ export interface paths {
     put?: never
     /**
      * Withdraw dollars to a bank account, or ACUSD to an address
-     * @description Starts a transfer out: dollars to a linked bank account with `fundingSourceId`, or ACUSD to an address on the customer's list with `destinationId`. The amount is in the asset of that choice, and is locked in the same transaction, so it cannot be spent twice. The answer is a transfer that is `processing`. Each withdrawal needs a verification of its own: the grant for `withdrawal:create` covers one. An amount outside the limits of one withdrawal, and an account or an address that is not one of the customer's, are answered 422 with the field in `errors`.
+     * @description Starts a transfer out: dollars to a linked bank account with `fundingSourceId`, or ACUSD to an address on the customer's list with `destinationId`. The amount is in the asset of that choice, and is locked in the same transaction, so it cannot be spent twice. The answer is a transfer that is `processing`. Each withdrawal needs a verification of its own: the grant for `withdrawal:create` covers one. An amount outside the limits of one withdrawal, and an account or an address that is not one of the customer's, are answered 422 with the field in `errors`. What leaves has a limit for 24 hours and one for 30 days, dollars and ACUSD together, and money the bank can still take back cannot leave (`GET /api/v1/me/limits`).
      */
     post: operations['createWithdrawal']
     delete?: never
@@ -837,6 +857,46 @@ export interface paths {
      * @description Replaces the roles of the user with the ones given. An empty list removes them all. An admin cannot remove their own admin role. While SECOND_APPROVAL_FROM is set, a change that adds a role that can act changes nothing, files a request for a second person and answers 202.
      */
     post: operations['assignRoles']
+    delete?: never
+    options?: never
+    head?: never
+    patch?: never
+    trace?: never
+  }
+  '/api/ops/v1/customers/{customerId}/limits': {
+    parameters: {
+      query?: never
+      header?: never
+      path?: never
+      cookie?: never
+    }
+    /**
+     * The limits of one customer
+     * @description What the customer sees of them, who last changed the level and why, and which levels the caller may choose.
+     */
+    get: operations['getCustomerLimits']
+    put?: never
+    post?: never
+    delete?: never
+    options?: never
+    head?: never
+    patch?: never
+    trace?: never
+  }
+  '/api/ops/v1/customers/{customerId}/level': {
+    parameters: {
+      query?: never
+      header?: never
+      path?: never
+      cookie?: never
+    }
+    get?: never
+    put?: never
+    /**
+     * Put a customer on another level of limits
+     * @description Counts from the next deposit or withdrawal on. A level that staff set stays until staff change it. Send why, as a note from the fixed list, and the `version` you looked at as `expectedVersion`. Needs a fresh step-up for each one. While SECOND_APPROVAL_FROM is set, `raised` changes nothing, files a request for a second person and answers 202.
+     */
+    post: operations['changeCustomerLevel']
     delete?: never
     options?: never
     head?: never
@@ -2205,7 +2265,8 @@ export interface components {
       | 'passkey:add'
       | 'ops:travel-rule:approve'
       | 'ops:approval:decide'
-    /** @description The one request the person approves. Needed for a scope whose grant covers one request: `withdrawal:create`, `destination:add`, `ops:hold:release`, `ops:role:assign`, `ops:transfer:resolve`, `ops:order:resolve`, `ops:outbox:requeue`, `ops:travel-rule:approve`, `ops:approval:decide`. The grant is good for exactly this: another amount, payee or record is answered STEP_UP_REQUIRED. Not read for the other scopes. */
+      | 'ops:limits:change'
+    /** @description The one request the person approves. Needed for a scope whose grant covers one request: `withdrawal:create`, `destination:add`, `ops:hold:release`, `ops:role:assign`, `ops:transfer:resolve`, `ops:order:resolve`, `ops:outbox:requeue`, `ops:travel-rule:approve`, `ops:approval:decide`, `ops:limits:change`. The grant is good for exactly this: another amount, payee or record is answered STEP_UP_REQUIRED. Not read for the other scopes. */
     ApprovedRequest: {
       /** @description What the path of the request names, such as `holdId`. Left out for a path that names nothing. */
       params?: {
@@ -2397,6 +2458,21 @@ export interface components {
           /** @description The full name of the person who receives the money there. Empty and meaningless names are refused. */
           recipientName: string
         }
+    /**
+     * @description `new` for the first 30 days after the checks passed, then `standard`. Staff can put a customer on any level, and `raised` is given in no other way.
+     * @enum {string}
+     */
+    LimitLevel: 'new' | 'standard' | 'raised'
+    /**
+     * @description Why, from a fixed list. One that does not fit the change is answered 422.
+     * @enum {string}
+     */
+    LevelNote:
+      | 'FUNDS_CONFIRMED'
+      | 'LONG_HISTORY'
+      | 'CUSTOMER_REQUEST'
+      | 'UNUSUAL_ACTIVITY'
+      | 'REVIEW_OVERDUE'
     /**
      * @description Why the application is rejected. Some reasons let the person apply again, and some are never shown to them.
      * @enum {string}
@@ -2609,6 +2685,10 @@ export interface components {
         | 'DESTINATION_COOLING_OFF'
         | 'DESTINATION_EXISTS'
         | 'DESTINATION_DETAILS_NEEDED'
+        | 'LIMIT_REACHED'
+        | 'DEPOSIT_NOT_CLEARED'
+        | 'LEVEL_UNCHANGED'
+        | 'LEVEL_OWN_CUSTOMER'
         | 'TRANSFER_NOT_PARKED'
         | 'TRANSFER_EXIT_NOT_ALLOWED'
         | 'TRANSFER_NOT_HANDED_OVER'
@@ -2680,11 +2760,31 @@ export interface components {
       /** @description The scope to verify for, with STEP_UP_REQUIRED. */
       scope?: components['schemas']['StepUpScope']
       retryAfterSeconds?: number
+      /** @description With LIMIT_REACHED and DEPOSIT_NOT_CLEARED. */
+      room?: components['schemas']['Room']
       /**
        * @description From the health check, when the database of the ledger does not answer.
        * @constant
        */
       ledger?: 'unreachable'
+    }
+    /** @description How much may move now, and when more may. */
+    Room: {
+      /** @description The most that may move now, in the asset it is about. */
+      now: components['schemas']['Amount']
+      /**
+       * @description What keeps it from being more. `BALANCE`: the customer has no more. `LIMIT_24_HOURS` and `LIMIT_30_DAYS`: the limits over time. `DEPOSIT_NOT_CLEARED`: the bank can still take the rest back.
+       * @enum {string}
+       */
+      stop:
+        'BALANCE' | 'LIMIT_24_HOURS' | 'LIMIT_30_DAYS' | 'DEPOSIT_NOT_CLEARED'
+      /** @description When more may move if nothing else happens. Null when time alone brings no more. */
+      next: {
+        /** Format: date-time */
+        at: string
+        /** @description How much more than `now` may move from then on. */
+        more: components['schemas']['Amount']
+      } | null
     }
     User: {
       id: string
@@ -2722,6 +2822,8 @@ export interface components {
       | 'ops:recon:resolve'
       | 'ops:approvals:read'
       | 'ops:approvals:decide'
+      | 'ops:limits:read'
+      | 'ops:limits:change'
       | 'ops:outbox:read'
       | 'ops:outbox:manage'
       | 'ops:ledger:read'
@@ -2758,6 +2860,51 @@ export interface components {
       | 'IDENTITY_NOT_VERIFIED'
       | 'IDENTITY_DECLINED'
       | 'SECOND_FACTOR_REQUIRED'
+    /** @description How much a customer may move, how far it is used, and what may move now. */
+    Limits: {
+      level: components['schemas']['LimitLevel']
+      /** @description What the level turns into by itself, and when. Null for one that stays. */
+      nextLevel: {
+        level: components['schemas']['LimitLevel']
+        /** Format: date-time */
+        at: string
+      } | null
+      /** @description What leaves, to a bank and on chain together. */
+      withdrawal: {
+        /** @description The last 24 hours. */
+        day: components['schemas']['LimitUse']
+        /** @description The last 30 days. */
+        month: components['schemas']['LimitUse']
+        /** @description How much of each asset may leave now. What leaves in one is gone from the other. */
+        room: {
+          USD: components['schemas']['Room']
+          ACUSD: components['schemas']['Room']
+        }
+      }
+      /** @description What comes in from a bank. */
+      deposit: {
+        /** @description The last 24 hours. */
+        day: components['schemas']['LimitUse']
+        /** @description The last 30 days. */
+        month: components['schemas']['LimitUse']
+        room: {
+          USD: components['schemas']['Room']
+        }
+      }
+      /** @description Deposits the bank can still take back, in dollars. They can be traded and converted, and cannot leave. */
+      held: {
+        amount: components['schemas']['Amount']
+        /** @description When all of it may leave. Null when nothing is held, or when a part of it waits for no date. */
+        clearAt: string | null
+        /** @description How many days a deposit cannot leave after it arrived. 0 when the rule is off. */
+        days: number
+      }
+    }
+    /** @description A limit in dollars, and how much of it is used. One ACUSD counts as one dollar. */
+    LimitUse: {
+      limit: components['schemas']['Amount']
+      used: components['schemas']['Amount']
+    }
     /** @description One of the caller's passkeys. */
     Passkey: {
       /** Format: uuid */
@@ -3529,6 +3676,106 @@ export interface components {
       twoFactorEnabled: boolean
       roles: components['schemas']['Role'][]
     }
+    /** @description A customer's limits, for the staff who can change them. */
+    CustomerLimits: {
+      /** Format: uuid */
+      customerId: string
+      level: components['schemas']['LimitLevel']
+      /** @description What the level turns into by itself, and when. Null for one that stays. */
+      nextLevel: {
+        level: components['schemas']['LimitLevel']
+        /** Format: date-time */
+        at: string
+      } | null
+      /** @description What leaves, to a bank and on chain together. */
+      withdrawal: {
+        /** @description The last 24 hours. */
+        day: components['schemas']['LimitUse']
+        /** @description The last 30 days. */
+        month: components['schemas']['LimitUse']
+        /** @description How much of each asset may leave now. What leaves in one is gone from the other. */
+        room: {
+          USD: components['schemas']['Room']
+          ACUSD: components['schemas']['Room']
+        }
+      }
+      /** @description What comes in from a bank. */
+      deposit: {
+        /** @description The last 24 hours. */
+        day: components['schemas']['LimitUse']
+        /** @description The last 30 days. */
+        month: components['schemas']['LimitUse']
+        room: {
+          USD: components['schemas']['Room']
+        }
+      }
+      /** @description Deposits the bank can still take back, in dollars. They can be traded and converted, and cannot leave. */
+      held: {
+        amount: components['schemas']['Amount']
+        /** @description When all of it may leave. Null when nothing is held, or when a part of it waits for no date. */
+        clearAt: string | null
+        /** @description How many days a deposit cannot leave after it arrived. 0 when the rule is off. */
+        days: number
+      }
+      /** @description The last change by staff. Null when nobody changed the level, and time decides. */
+      set: {
+        level: components['schemas']['LimitLevel']
+        noteLabel: string
+        by: {
+          id: string
+          name: string | null
+        }
+        /** Format: date-time */
+        at: string
+      } | null
+      /** @description For each level, whether the caller may choose it now. */
+      actions: components['schemas']['LevelActions']
+      /** @description Whether a raise takes a second person, and the one that waits. */
+      approval: components['schemas']['RecordApproval']
+      /** @description Goes up by one with each change by staff. 0 before the first. Send it back as `expectedVersion`. */
+      version: number
+    }
+    /** @description Whether the caller may take one action on the limits now, and if not, why. The server asks the same rules when the action is sent. */
+    LevelActionAnswer:
+      | {
+          /** @constant */
+          allowed: true
+        }
+      | {
+          /** @constant */
+          allowed: false
+          /**
+           * @description Why not, as a stable code: LEVEL_UNCHANGED, LEVEL_CHANGE_NOT_PERMITTED or LEVEL_OWN_CUSTOMER.
+           * @enum {string}
+           */
+          reason:
+            | 'LEVEL_UNCHANGED'
+            | 'LEVEL_CHANGE_NOT_PERMITTED'
+            | 'LEVEL_OWN_CUSTOMER'
+          /** @description The same, in a sentence. */
+          message: string
+        }
+    LevelActions: {
+      new: components['schemas']['LevelActionAnswer']
+      standard: components['schemas']['LevelActionAnswer']
+      raised: components['schemas']['LevelActionAnswer']
+    }
+    /** @description Where a second person's approval of a record stands. */
+    RecordApproval: {
+      /** @description Whether the action that releases money, or ends a parked transfer, needs a second person now. The write then answers 202 and files a request. */
+      needed: boolean
+      /** @description The request that waits for this record, if any. */
+      pending: {
+        /** Format: uuid */
+        id: string
+        requestedBy: {
+          id: string
+          name: string | null
+        }
+        /** Format: date-time */
+        expiresAt: string
+      } | null
+    }
     KycApplication: {
       /** Format: uuid */
       id: string
@@ -3638,6 +3885,7 @@ export interface components {
         field:
           | 'state'
           | 'status'
+          | 'level'
           | 'reason'
           | 'note'
           | 'outcome'
@@ -4011,22 +4259,6 @@ export interface components {
           /** @description The same, in a sentence. */
           message: string
         }
-    /** @description Where a second person's approval of a record stands. */
-    RecordApproval: {
-      /** @description Whether the action that releases money, or ends a parked transfer, needs a second person now. The write then answers 202 and files a request. */
-      needed: boolean
-      /** @description The request that waits for this record, if any. */
-      pending: {
-        /** Format: uuid */
-        id: string
-        requestedBy: {
-          id: string
-          name: string | null
-        }
-        /** Format: date-time */
-        expiresAt: string
-      } | null
-    }
     /** @description A Travel Rule record, as a list shows it. */
     TravelRuleSummary: {
       /**
@@ -5077,10 +5309,11 @@ export interface components {
         | 'transfer.resolve'
         | 'travel_rule.approve'
         | 'role.grant'
+        | 'level.raise'
       /** @description The action in a few words. */
       title: string
       asset: string | null
-      /** @description Null for a change of roles. */
+      /** @description Null for a change of roles or of a level. */
       amount: components['schemas']['Amount'] | null
       /** @description Whose money it is about. Null for a change of roles. */
       customerId: string | null
@@ -5117,10 +5350,11 @@ export interface components {
         | 'transfer.resolve'
         | 'travel_rule.approve'
         | 'role.grant'
+        | 'level.raise'
       /** @description The action in a few words. */
       title: string
       asset: string | null
-      /** @description Null for a change of roles. */
+      /** @description Null for a change of roles or of a level. */
       amount: components['schemas']['Amount'] | null
       /** @description Whose money it is about. Null for a change of roles. */
       customerId: string | null
@@ -5146,7 +5380,12 @@ export interface components {
       /** @description The record it is about. */
       subject: {
         /** @enum {string} */
-        type: 'screening_hold' | 'transfer' | 'travel_rule_record' | 'user'
+        type:
+          | 'screening_hold'
+          | 'transfer'
+          | 'travel_rule_record'
+          | 'user'
+          | 'customer'
         id: string
       }
       /** @description The customer, or the user whose roles change. */
@@ -5659,6 +5898,7 @@ export interface components {
         field:
           | 'state'
           | 'status'
+          | 'level'
           | 'reason'
           | 'note'
           | 'outcome'
@@ -6346,6 +6586,77 @@ export interface operations {
       }
       /** @description `UNAUTHENTICATED`: There is no session, or it has ended. */
       401: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/problem+json': components['schemas']['Problem']
+        }
+      }
+      /** @description `RATE_LIMITED`: Too many requests. `Retry-After` says when to try again. */
+      429: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/problem+json': components['schemas']['Problem']
+        }
+      }
+      /** @description `INTERNAL_ERROR`: Something went wrong on the server. */
+      500: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/problem+json': components['schemas']['Problem']
+        }
+      }
+      /**
+       * @description `DATABASE_NOT_CONFIGURED`: This deployment has no database yet.
+       *
+       *     `SERVICE_UNAVAILABLE`: The database cannot be reached.
+       *
+       *     `AUTH_NOT_CONFIGURED`: The selected auth provider is not wired.
+       */
+      503: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/problem+json': components['schemas']['Problem']
+        }
+      }
+    }
+  }
+  getLimits: {
+    parameters: {
+      query?: never
+      header?: never
+      path?: never
+      cookie?: never
+    }
+    requestBody?: never
+    responses: {
+      /** @description The limits. */
+      200: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['Limits']
+        }
+      }
+      /** @description `UNAUTHENTICATED`: There is no session, or it has ended. */
+      401: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/problem+json': components['schemas']['Problem']
+        }
+      }
+      /** @description `CUSTOMER_REQUIRED`: The signed-in user has no customer record, as with a member of staff. */
+      403: {
         headers: {
           [name: string]: unknown
         }
@@ -10009,6 +10320,8 @@ export interface operations {
        *     `IDEMPOTENCY_IN_PROGRESS`: The first request with this key is still running.
        *
        *     `IDEMPOTENCY_RESOURCE_CLOSED`: The stored result is for a record that has since failed or been cancelled.
+       *
+       *     `LIMIT_REACHED`: The amount is over what is left of a limit for 24 hours or for 30 days. `room` says how much may move now and when more may. Nothing was written.
        */
       409: {
         headers: {
@@ -10195,6 +10508,10 @@ export interface operations {
        *     `DESTINATION_DETAILS_NEEDED`: The address was added before the app asked who receives there. Remove it and add it again.
        *
        *     `INSUFFICIENT_FUNDS`: The customer does not have the amount available. Nothing was locked.
+       *
+       *     `LIMIT_REACHED`: The amount is over what is left of a limit for 24 hours or for 30 days. `room` says how much may move now and when more may. Nothing was written.
+       *
+       *     `DEPOSIT_NOT_CLEARED`: A bank can still take back a deposit of the last days, and the customer would no longer have the money. `room` says how much may leave now and when more may. Nothing was written.
        */
       409: {
         headers: {
@@ -11203,6 +11520,291 @@ export interface operations {
        *     `STALE_RECORD`: The record changed since it was loaded. Nothing was changed. Load it again and decide again.
        *
        *     `APPROVAL_PENDING`: A second person is needed, and a request for this record waits already.
+       */
+      409: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/problem+json': components['schemas']['Problem']
+        }
+      }
+      /** @description `PAYLOAD_TOO_LARGE`: The body is larger than 64 KiB. */
+      413: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/problem+json': components['schemas']['Problem']
+        }
+      }
+      /** @description `UNSUPPORTED_MEDIA_TYPE`: The body is not application/json. */
+      415: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/problem+json': components['schemas']['Problem']
+        }
+      }
+      /** @description `VALIDATION_FAILED`: A field is missing or wrong. `errors` says which. */
+      422: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/problem+json': components['schemas']['Problem']
+        }
+      }
+      /**
+       * @description `RATE_LIMITED`: Too many requests. `Retry-After` says when to try again.
+       *
+       *     `DEMO_ADDRESS_RATE_LIMITED`: Demo mode only: this address has used the write budget of its window. `Retry-After` says when to try again.
+       *
+       *     `DEMO_ADDRESS_DAILY_LIMITED`: Demo mode only: this address has used the write budget of its UTC day. `Retry-After` says when the day ends.
+       *
+       *     `DEMO_SESSION_RATE_LIMITED`: Demo mode only: this session has used the write budget of its window. `Retry-After` says when to try again.
+       *
+       *     `DEMO_USER_RATE_LIMITED`: Demo mode only: everyone signed in as this person together has used the write budget of its window. `Retry-After` says when to try again.
+       */
+      429: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/problem+json': components['schemas']['Problem']
+        }
+      }
+      /** @description `INTERNAL_ERROR`: Something went wrong on the server. */
+      500: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/problem+json': components['schemas']['Problem']
+        }
+      }
+      /**
+       * @description `STEP_UP_UNAVAILABLE`: The grant could not be checked. Nothing was changed.
+       *
+       *     `DATABASE_NOT_CONFIGURED`: This deployment has no database yet.
+       *
+       *     `SERVICE_UNAVAILABLE`: The database cannot be reached.
+       *
+       *     `AUTH_NOT_CONFIGURED`: The selected auth provider is not wired.
+       */
+      503: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/problem+json': components['schemas']['Problem']
+        }
+      }
+    }
+  }
+  getCustomerLimits: {
+    parameters: {
+      query?: never
+      header?: never
+      path: {
+        /** @description The id of the customer. */
+        customerId: string
+      }
+      cookie?: never
+    }
+    requestBody?: never
+    responses: {
+      /** @description The limits. */
+      200: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['CustomerLimits']
+        }
+      }
+      /** @description `UNAUTHENTICATED`: There is no session, or it has ended. */
+      401: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/problem+json': components['schemas']['Problem']
+        }
+      }
+      /**
+       * @description `OPS_SESSION_REQUIRED`: The credential is not a person's session, such as an API key. The ops console is for people.
+       *
+       *     `FORBIDDEN`: The caller's role does not hold the permission.
+       */
+      403: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/problem+json': components['schemas']['Problem']
+        }
+      }
+      /** @description `NOT_FOUND`: There is no customer with this id, or it is your own customer account. */
+      404: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/problem+json': components['schemas']['Problem']
+        }
+      }
+      /** @description `VALIDATION_FAILED`: A field is missing or wrong. `errors` says which. */
+      422: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/problem+json': components['schemas']['Problem']
+        }
+      }
+      /** @description `RATE_LIMITED`: Too many requests. `Retry-After` says when to try again. */
+      429: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/problem+json': components['schemas']['Problem']
+        }
+      }
+      /** @description `INTERNAL_ERROR`: Something went wrong on the server. */
+      500: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/problem+json': components['schemas']['Problem']
+        }
+      }
+      /**
+       * @description `DATABASE_NOT_CONFIGURED`: This deployment has no database yet.
+       *
+       *     `SERVICE_UNAVAILABLE`: The database cannot be reached.
+       *
+       *     `AUTH_NOT_CONFIGURED`: The selected auth provider is not wired.
+       */
+      503: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/problem+json': components['schemas']['Problem']
+        }
+      }
+    }
+  }
+  changeCustomerLevel: {
+    parameters: {
+      query?: never
+      header: {
+        /** @description A version 4 or version 7 UUID made by the client for this request. Sending the same request again with the same key returns the first result instead of running the work twice. */
+        'Idempotency-Key': string
+      }
+      path: {
+        /** @description The id of the customer. */
+        customerId: string
+      }
+      cookie?: never
+    }
+    requestBody: {
+      content: {
+        'application/json': {
+          to: components['schemas']['LimitLevel']
+          note: components['schemas']['LevelNote']
+          /** @description The `version` the limits had when they were loaded, 0 when staff never changed them. If it has changed since, the request is refused with STALE_RECORD. */
+          expectedVersion: number
+        }
+      }
+    }
+    responses: {
+      /** @description The limits, changed. */
+      200: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['CustomerLimits']
+        }
+      }
+      /** @description Filed for a second person. The level is as it was. */
+      202: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['CustomerLimits']
+        }
+      }
+      /**
+       * @description `INVALID_JSON`: The body is not valid JSON.
+       *
+       *     `IDEMPOTENCY_KEY_REQUIRED`: The Idempotency-Key header is missing.
+       *
+       *     `IDEMPOTENCY_KEY_INVALID`: The Idempotency-Key is not a version 4 or 7 UUID.
+       *
+       *     `STEP_UP_NOT_SUPPORTED`: The credential cannot show a prompt, so it can never verify.
+       */
+      400: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/problem+json': components['schemas']['Problem']
+        }
+      }
+      /** @description `UNAUTHENTICATED`: There is no session, or it has ended. */
+      401: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/problem+json': components['schemas']['Problem']
+        }
+      }
+      /**
+       * @description `CROSS_SITE_REQUEST`: A browser sent this write from another site.
+       *
+       *     `OPS_SESSION_REQUIRED`: The credential is not a person's session, such as an API key. The ops console is for people.
+       *
+       *     `FORBIDDEN`: The caller's role does not hold the permission.
+       *
+       *     `STEP_UP_REQUIRED`: There is no step-up grant that covers this request. Verify for `scope`, then send the request again with the same key.
+       *
+       *     `LEVEL_OWN_CUSTOMER`: They are the caller's own limits. Someone else has to change them.
+       */
+      403: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/problem+json': components['schemas']['Problem']
+        }
+      }
+      /** @description `NOT_FOUND`: There is no customer with this id, or it is your own customer account. */
+      404: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/problem+json': components['schemas']['Problem']
+        }
+      }
+      /**
+       * @description `IDEMPOTENCY_CONFLICT`: The key was used before: for a different request, or for one whose answer is no longer kept. Use a new key.
+       *
+       *     `IDEMPOTENCY_IN_PROGRESS`: The first request with this key is still running.
+       *
+       *     `STALE_RECORD`: The record changed since it was loaded. Nothing was changed. Load it again and decide again.
+       *
+       *     `APPROVAL_PENDING`: A second person is needed, and a request for this record waits already.
+       *
+       *     `LEVEL_UNCHANGED`: The customer is on this level already.
        */
       409: {
         headers: {

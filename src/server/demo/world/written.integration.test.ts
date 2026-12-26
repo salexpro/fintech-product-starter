@@ -1,5 +1,5 @@
 import { and, asc, eq, sql } from 'drizzle-orm'
-import { afterAll, beforeAll, describe, expect, it } from 'vitest'
+import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest'
 
 import { PERSONAS } from '~domain/demo/personas'
 import { DAY_MS } from '~domain/reconciliation/statement'
@@ -37,6 +37,10 @@ import { runsOf, writeActs, writeStatements } from './written'
 // The past of the world is written and not played (written.ts). Here one
 // of each act is played as well, through the flows' own functions and
 // background work, and both have to leave the same rows in every table.
+
+// As a reset plays it. Elsewhere a deposit cannot leave for some days, and
+// here one of each act comes two days after the last
+vi.mock('~server/demo/mode', () => ({ demoMode: () => true }))
 
 let t: TestDb
 

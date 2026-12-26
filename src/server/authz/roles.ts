@@ -95,10 +95,10 @@ export async function setRoles(
   const added = after.filter((role) => !before.includes(role))
 
   // A write that moves money checks the role while it holds the
-  // customer row FOR SHARE (requireCapability). Taking the role away
-  // locks that row FOR UPDATE before the role goes, so it waits for
-  // every write that already passed its check, and a write that checks
-  // after this sees the role gone.
+  // customer row (requireCapability). Taking the role away locks that
+  // row FOR UPDATE before the role goes, so it waits for every write
+  // that already passed its check, and a write that checks after this
+  // sees the role gone.
   if (removed.includes('customer')) {
     await tx
       .select({ id: customers.id })

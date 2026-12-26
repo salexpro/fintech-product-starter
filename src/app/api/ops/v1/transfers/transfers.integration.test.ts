@@ -63,7 +63,11 @@ import {
   type TestAuth,
   sessionOf,
 } from '~test/setup/test-auth'
-import { createTestCustomer, fundTestCustomer } from '~test/setup/test-customer'
+import {
+  buyTestShares,
+  createTestCustomer,
+  fundTestCustomer,
+} from '~test/setup/test-customer'
 import { createTestDb, type TestDb } from '~test/setup/test-db'
 import { customersBelowZero } from '~test/setup/test-ledger'
 import { giveGrant } from '~test/setup/test-step-up'
@@ -1594,8 +1598,7 @@ describe('POST /api/ops/v1/transfers/{transferId}/resolve', () => {
   it('refuses to return a deposit the customer has spent, and writes nothing', async () => {
     const admin = await person(['ops_admin'])
     const transfer = await depositParkedAt('settled')
-    // The customer sends the money on: it is locked by the withdrawal
-    await newWithdrawal(transfer.customerId, 25_00n)
+    await buyTestShares(t, transfer.customerId, { cents: 25_00n })
     const before = await footprintOf(transfer.id)
 
     const response = await resolve(admin, transfer, {

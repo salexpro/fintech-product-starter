@@ -9,6 +9,8 @@ import { registerStepUpUi, type StepUpOutcome } from '~lib/auth/step-up-ui'
 
 import userEvent from '@testing-library/user-event'
 
+import { limitsBody, withdrawalRoom } from '~components/limits/test-helpers'
+
 import {
   destination,
   everyAction,
@@ -222,6 +224,20 @@ describe('WithdrawForm', () => {
     )
   })
 
+  it('fills in with Max what may leave now, and still says what they have', async () => {
+    renderWith(
+      <WithdrawForm onCreated={vi.fn()} />,
+      seededClient({
+        available: '2500.00',
+        limits: withdrawalRoom({ now: '942.74' }),
+      })
+    )
+    expect(screen.getByText('2,500.00 USD')).toBeVisible()
+    await userEvent.click(screen.getByRole('button', { name: 'Max' }))
+    expect(screen.getByLabelText('Amount')).toHaveValue('942.74')
+    expect(submit()).toHaveTextContent('Withdraw $942.74')
+  })
+
   it('checks the amount against what is available before asking for a code', async () => {
     renderWith(
       <WithdrawForm onCreated={vi.fn()} />,
@@ -382,6 +398,32 @@ describe('WithdrawForm, to an address', () => {
     const waiting = await screen.findByRole('option', { name: /New wallet/ })
     expect(waiting).toHaveAttribute('aria-disabled', 'true')
     expect(waiting).toHaveTextContent(/from Mar 2, 2026/)
+  })
+
+  it('fills in with Max the ACUSD that may leave now', async () => {
+    const limits = limitsBody()
+    limits.withdrawal.room.ACUSD.now = '9.500000'
+    const client = seededClient({ limits })
+    client.setQueryData(balancesQueryKey, {
+      balances: [
+        {
+          asset: {
+            code: 'ACUSD',
+            name: 'Acme USD',
+            kind: 'stablecoin',
+            scale: 6,
+          },
+          available: '25.000000',
+          pending: '0.000000',
+          locked: '0.000000',
+        },
+      ],
+    })
+    renderWith(<WithdrawForm onCreated={vi.fn()} />, client)
+    await userEvent.click(screen.getByRole('radio', { name: /To an address/ }))
+    expect(screen.getByText('25.00 ACUSD')).toBeVisible()
+    await userEvent.click(screen.getByRole('button', { name: 'Max' }))
+    expect(submit()).toHaveTextContent('Send 9.50 ACUSD')
   })
 
   it('checks the ACUSD limits before asking for a code', async () => {

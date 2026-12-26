@@ -1,5 +1,6 @@
 import 'server-only'
 
+import type { RoomStop } from '~domain/limits/room'
 import {
   PROBLEM_CONTENT_TYPE,
   type FieldProblem,
@@ -28,6 +29,12 @@ export interface ProblemInit {
   errors?: FieldProblem[]
   scope?: string
   retryAfterSeconds?: number
+  /** How much may move instead, when there is no room for the amount. */
+  room?: {
+    now: string
+    stop: RoomStop
+    next: { at: string; more: string } | null
+  }
   /** From the health check alone, which has the same field when all is well. */
   ledger?: 'unreachable'
 }
@@ -49,6 +56,7 @@ export class ApiProblem extends Error {
   readonly errors?: FieldProblem[]
   readonly scope?: string
   readonly retryAfterSeconds?: number
+  readonly room?: ProblemInit['room']
   readonly ledger?: 'unreachable'
 
   constructor(init: ProblemInit) {
@@ -59,6 +67,7 @@ export class ApiProblem extends Error {
     this.errors = init.errors
     this.scope = init.scope
     this.retryAfterSeconds = init.retryAfterSeconds
+    this.room = init.room
     this.ledger = init.ledger
   }
 }
@@ -66,7 +75,7 @@ export class ApiProblem extends Error {
 export function problemBody(
   init: ProblemInit,
   requestId?: string
-): Problem & Pick<ProblemInit, 'ledger'> {
+): Problem & Pick<ProblemInit, 'ledger' | 'room'> {
   return {
     type: 'about:blank',
     title: TITLES[init.status] ?? 'Error',
@@ -79,6 +88,7 @@ export function problemBody(
     ...(init.retryAfterSeconds !== undefined
       ? { retryAfterSeconds: init.retryAfterSeconds }
       : {}),
+    ...(init.room ? { room: init.room } : {}),
     ...(init.ledger ? { ledger: init.ledger } : {}),
   }
 }

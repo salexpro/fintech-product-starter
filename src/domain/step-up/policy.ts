@@ -23,6 +23,7 @@ export const STEP_UP_SCOPES = [
   'passkey:add',
   'ops:travel-rule:approve',
   'ops:approval:decide',
+  'ops:limits:change',
 ] as const
 export type StepUpScope = (typeof STEP_UP_SCOPES)[number]
 
@@ -52,7 +53,9 @@ export interface StepUpRule {
  * code for it is good for five minutes, and for that one thing. A code
  * for 5.00 ACUSD to one address does not send 6.00, or to another address,
  * whoever holds the session (docs/adr/0023). Approving what another person
- * asked for is about one request of theirs.
+ * asked for is about one request of theirs, and changing how much a customer
+ * may move is about that customer. Putting back work that stopped can send a
+ * payment on, so it is about that one event.
  *
  * Adding a passkey makes a new way to sign in and to verify, so one
  * verification covers one passkey. There is nothing to name yet.
@@ -77,6 +80,7 @@ export const STEP_UP_POLICY: Record<StepUpScope, StepUpRule> = {
   'passkey:add': { windowSeconds: 300, covers: 'write' },
   'ops:travel-rule:approve': { windowSeconds: 300, covers: 'request' },
   'ops:approval:decide': { windowSeconds: 300, covers: 'request' },
+  'ops:limits:change': { windowSeconds: 300, covers: 'request' },
 }
 
 /** Whether a code for the scope has to say which request it is for. */
@@ -105,6 +109,7 @@ export const STEP_UP_SCOPE_LABELS: Record<StepUpScope, string> = {
   'passkey:add': 'add a passkey',
   'ops:travel-rule:approve': 'approve a Travel Rule record',
   'ops:approval:decide': 'approve what someone else asked for',
+  'ops:limits:change': 'change the limits of a customer',
 }
 
 /** How a second factor can be proven. Also a CHECK on `step_up_grants`. */

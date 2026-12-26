@@ -20,6 +20,7 @@ export const stepUpRoutes = {
   '/api/v1/withdrawals': { post: 'withdrawal:create' },
   '/api/v1/destinations': { post: 'destination:add' },
   '/api/ops/v1/users/{userId}/roles': { post: 'ops:role:assign' },
+  '/api/ops/v1/customers/{customerId}/level': { post: 'ops:limits:change' },
   '/api/ops/v1/holds/{holdId}/release': { post: 'ops:hold:release' },
   '/api/ops/v1/travel-rule/{transferId}/approve': {
     post: 'ops:travel-rule:approve',

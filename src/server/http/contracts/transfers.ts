@@ -2,6 +2,7 @@ import 'server-only'
 
 import { z } from 'zod'
 
+import { ROOM_ERROR_CODES } from '~domain/limits/room'
 import { DESTINATION_KINDS } from '~domain/transfers/destinations'
 import { TRANSFER_DISPLAY_STATES } from '~domain/transfers/display'
 import { TRANSFER_FAILURE_CODES } from '~domain/transfers/failure'
@@ -17,7 +18,7 @@ import {
 } from '~domain/travel-rule/details'
 import { API_ERROR_CODES } from '~lib/api/problem'
 
-import { defineContract } from '../contract'
+import { defineContract, type RouteProblem } from '../contract'
 import {
   assetSchema,
   customerRequiredProblem,
@@ -214,13 +215,20 @@ export const listFundingSourcesContract = defineContract({
   problems: [customerRequiredProblem],
 })
 
+const limitReachedProblem: RouteProblem = {
+  status: 409,
+  code: ROOM_ERROR_CODES.limit_reached,
+  description:
+    'The amount is over what is left of a limit for 24 hours or for 30 days. `room` says how much may move now and when more may. Nothing was written.',
+}
+
 export const createDepositContract = defineContract({
   operationId: 'createDeposit',
   method: 'POST',
   path: '/api/v1/deposits',
   summary: 'Deposit dollars from a linked bank account',
   description:
-    "Starts a bank transfer in. The answer is a transfer that is `processing`. The amount shows as pending in the balances once the bank has taken the instruction, and as available once the transfer settles. An amount below the smallest or above the largest deposit, and a funding source that is not one of the customer's, are answered 422 with the field in `errors`.",
+    "Starts a bank transfer in. The answer is a transfer that is `processing`. The amount shows as pending in the balances once the bank has taken the instruction, and as available once the transfer settles. An amount below the smallest or above the largest deposit, and a funding source that is not one of the customer's, are answered 422 with the field in `errors`. What comes in has a limit for 24 hours and one for 30 days (`GET /api/v1/me/limits`).",
   tag: 'Transfers',
   auth: 'session',
   permission: null,
@@ -235,7 +243,7 @@ export const createDepositContract = defineContract({
     }),
   },
   responses: transferCreated,
-  problems: ineligibleProblems('deposit'),
+  problems: [...ineligibleProblems('deposit'), limitReachedProblem],
 })
 
 export const createWithdrawalContract = defineContract({
@@ -244,7 +252,7 @@ export const createWithdrawalContract = defineContract({
   path: '/api/v1/withdrawals',
   summary: 'Withdraw dollars to a bank account, or ACUSD to an address',
   description:
-    "Starts a transfer out: dollars to a linked bank account with `fundingSourceId`, or ACUSD to an address on the customer's list with `destinationId`. The amount is in the asset of that choice, and is locked in the same transaction, so it cannot be spent twice. The answer is a transfer that is `processing`. Each withdrawal needs a verification of its own: the grant for `withdrawal:create` covers one. An amount outside the limits of one withdrawal, and an account or an address that is not one of the customer's, are answered 422 with the field in `errors`.",
+    "Starts a transfer out: dollars to a linked bank account with `fundingSourceId`, or ACUSD to an address on the customer's list with `destinationId`. The amount is in the asset of that choice, and is locked in the same transaction, so it cannot be spent twice. The answer is a transfer that is `processing`. Each withdrawal needs a verification of its own: the grant for `withdrawal:create` covers one. An amount outside the limits of one withdrawal, and an account or an address that is not one of the customer's, are answered 422 with the field in `errors`. What leaves has a limit for 24 hours and one for 30 days, dollars and ACUSD together, and money the bank can still take back cannot leave (`GET /api/v1/me/limits`).",
   tag: 'Transfers',
   auth: 'session',
   permission: null,
@@ -284,6 +292,13 @@ export const createWithdrawalContract = defineContract({
       code: TRANSFER_ERROR_CODES.insufficient_funds,
       description:
         'The customer does not have the amount available. Nothing was locked.',
+    },
+    limitReachedProblem,
+    {
+      status: 409,
+      code: ROOM_ERROR_CODES.deposit_not_cleared,
+      description:
+        'A bank can still take back a deposit of the last days, and the customer would no longer have the money. `room` says how much may leave now and when more may. Nothing was written.',
     },
   ],
 })

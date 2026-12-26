@@ -1,5 +1,6 @@
 export * from './assets'
 export * from './decimal'
+export * from './dollars'
 export * from './format'
 export * from './money'
 export * from './notional'

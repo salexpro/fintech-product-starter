@@ -563,7 +563,13 @@ describe.skipIf(!tigerBeetleInfo)('two decisions about one record', () => {
   beforeAll(async () => {
     slow = await startProxy(tigerBeetleInfo!.addresses)
     t = await createTigerBeetleDb()
-    setRouteRuntime({ databaseConfigured: true, db: t.db, now: () => now })
+    setRouteRuntime({
+      databaseConfigured: true,
+      db: t.db,
+      // A deposit is spent at once here, by a withdrawal
+      depositHoldDays: 0,
+      now: () => now,
+    })
   })
   beforeEach(async () => {
     client = await openClient(slow.address)

@@ -1,4 +1,5 @@
 import type { Tx } from '~server/db/client'
+import { journeyCallerOf } from '~server/demo/journeys'
 import { requireCapability } from '~server/eligibility'
 import { createDepositContract } from '~server/http/contracts'
 import { defineRoute } from '~server/http/define-route'
@@ -26,6 +27,7 @@ export const POST = defineRoute(createDepositContract, {
     requestId,
     now,
     idempotencyKey: idempotencyKeyOf(request),
+    journey: journeyCallerOf(request),
   })
 
   // The bank is called by the handler of the event, after the commit.

@@ -48,6 +48,10 @@ export const PERMISSIONS = [
   'ops:approvals:read',
   /** Approve or decline what another person asked for. */
   'ops:approvals:decide',
+  /** See how much a customer may move, and how far that is used. */
+  'ops:limits:read',
+  /** Put a customer on another level of limits. */
+  'ops:limits:change',
   /** See the outbox: what is waiting, what failed, what died. */
   'ops:outbox:read',
   /** Requeue a dead event, and turn the outbox switches on and off. */
@@ -78,6 +82,7 @@ export const WRITE_PERMISSIONS: readonly Permission[] = [
   'ops:orders:resolve',
   'ops:recon:resolve',
   'ops:approvals:decide',
+  'ops:limits:change',
   'ops:outbox:manage',
   'ops:alerts:take',
   'ops:integrations:manage',
@@ -95,7 +100,8 @@ export const WRITE_PERMISSIONS: readonly Permission[] = [
  *   reviewer are enough for two people. The audit log is not one of those things, and neither
  *   are the integrations.
  * - An admin can do everything, including the actions that move or
- *   return money outside a flow and the switches of background work.
+ *   return money outside a flow, a customer's limits and the switches of
+ *   background work.
  * - An auditor reads everything and changes nothing.
  */
 export const ROLE_PERMISSIONS: Record<Role, readonly Permission[]> = {
@@ -116,6 +122,7 @@ export const ROLE_PERMISSIONS: Record<Role, readonly Permission[]> = {
     'ops:recon:read',
     'ops:approvals:read',
     'ops:approvals:decide',
+    'ops:limits:read',
     'ops:outbox:read',
     'ops:ledger:read',
     'ops:alerts:read',
@@ -141,6 +148,8 @@ export const ROLE_PERMISSIONS: Record<Role, readonly Permission[]> = {
     'ops:recon:resolve',
     'ops:approvals:read',
     'ops:approvals:decide',
+    'ops:limits:read',
+    'ops:limits:change',
     'ops:outbox:read',
     'ops:outbox:manage',
     'ops:ledger:read',
@@ -161,6 +170,7 @@ export const ROLE_PERMISSIONS: Record<Role, readonly Permission[]> = {
     'ops:orders:read',
     'ops:recon:read',
     'ops:approvals:read',
+    'ops:limits:read',
     'ops:outbox:read',
     'ops:ledger:read',
     'ops:audit:read',

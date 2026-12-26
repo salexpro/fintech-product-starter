@@ -37,6 +37,11 @@ import {
   releaseHoldContract,
 } from './holds'
 import {
+  changeCustomerLevelContract,
+  getCustomerLimitsContract,
+  getLimitsContract,
+} from './limits'
+import {
   getCapabilitiesContract,
   getMeContract,
   revokeOtherSessionsContract,
@@ -170,6 +175,7 @@ export * from './cron'
 export * from './demo'
 export * from './demo-reset'
 export * from './holds'
+export * from './limits'
 export * from './market'
 export * from './me'
 export * from './onboarding'
@@ -202,6 +208,7 @@ export const contracts: readonly RouteContract[] = [
   getOpenApiContract,
   getMeContract,
   getCapabilitiesContract,
+  getLimitsContract,
   revokeOtherSessionsContract,
   listPasskeysContract,
   startPasskeyEnrolmentContract,
@@ -243,6 +250,8 @@ export const contracts: readonly RouteContract[] = [
   getOpsMoneyContract,
   listUsersContract,
   assignRolesContract,
+  getCustomerLimitsContract,
+  changeCustomerLevelContract,
   listKycReviewQueueContract,
   getKycApplicationContract,
   decideKycApplicationContract,

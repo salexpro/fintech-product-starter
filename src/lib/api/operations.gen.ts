@@ -43,6 +43,14 @@ export const operations = {
     stepUp: null,
     idempotent: false,
   },
+  getLimits: {
+    method: 'GET',
+    path: '/api/v1/me/limits',
+    auth: 'session',
+    permission: null,
+    stepUp: null,
+    idempotent: false,
+  },
   revokeOtherSessions: {
     method: 'POST',
     path: '/api/v1/me/sessions/revoke-others',
@@ -369,6 +377,22 @@ export const operations = {
     auth: 'session',
     permission: 'ops:roles:assign',
     stepUp: 'ops:role:assign',
+    idempotent: true,
+  },
+  getCustomerLimits: {
+    method: 'GET',
+    path: '/api/ops/v1/customers/{customerId}/limits',
+    auth: 'session',
+    permission: 'ops:limits:read',
+    stepUp: null,
+    idempotent: false,
+  },
+  changeCustomerLevel: {
+    method: 'POST',
+    path: '/api/ops/v1/customers/{customerId}/level',
+    auth: 'session',
+    permission: 'ops:limits:change',
+    stepUp: 'ops:limits:change',
     idempotent: true,
   },
   listKycReviewQueue: {

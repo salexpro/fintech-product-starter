@@ -772,6 +772,21 @@ the cap goes through. In demo mode the money forms' hints name the caps
 in place of the product's limits, such as "From $1.00 to $5,000.00 per
 deposit in the demo.", so a visitor reads a cap before meeting it.
 
+### Limits over time
+
+The product's limits for 24 hours and 30 days hold in the demo too
+([what may leave](limits.md)). Taking the tour never reaches one, however
+often:
+
+- **They count one browser.** Every visitor is the same Jordan, so the sums
+  are what came from the browser that asks, and what the demo's world moved
+  before anybody came. What another visitor sent is left out, or one of them
+  could use up the limits for the next.
+- **Jordan is on the level Standard**, since the checks passed before the
+  three months of the world begin. $10,000 may leave in 24 hours.
+- **A deposit that a visitor makes cannot leave for 5 days**, and the page
+  says so once it has arrived. The world's own deposits are free to leave.
+
 ### Write budget
 
 Every request through `defineRoute` that changes something counts

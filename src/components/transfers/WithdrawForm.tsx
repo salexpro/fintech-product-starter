@@ -20,6 +20,8 @@ import {
   balancesQueryKey,
   balancesQueryOptions,
 } from '~components/balances/balances-query'
+import { limitsQueryKey } from '~components/limits/limits-query'
+import { useRoom } from '~components/limits/use-room'
 import { describeDestination } from '~domain/transfers/destinations'
 import { describeFundingSource } from '~domain/transfers/funding-sources'
 import type { TransferRail } from '~domain/transfers/transfer'
@@ -37,8 +39,8 @@ import type { TransferFormProps } from './DepositForm'
 import {
   actionLabel,
   chainWithdrawalSchema,
-  insufficientFundsOnAmount,
-  isInsufficientFunds,
+  isAmountRefused,
+  refusalOnAmount,
   transferFormSchema,
   type ChainWithdrawalValues,
   type TransferFormValues,
@@ -116,12 +118,19 @@ export function WithdrawForm({ onCreated }: TransferFormProps = {}) {
     ({ id }) => id === fundingSourceId
   )
 
-  // Checked against what is available, so a request the server would
-  // refuse for lack of money never asks for a code
+  // Checked against what is available and what may leave now, so a request
+  // the server would refuse for either never asks for a code
+  const room = useRoom('withdrawal', rail === 'bank' ? 'USD' : 'ACUSD')
   const schema =
     rail === 'bank'
-      ? transferFormSchema('withdrawal', 'USD', availableOf('USD'), demoCaps)
-      : chainWithdrawalSchema(availableOf('ACUSD'), demoCaps)
+      ? transferFormSchema(
+          'withdrawal',
+          'USD',
+          availableOf('USD'),
+          demoCaps,
+          room?.refusalFor
+        )
+      : chainWithdrawalSchema(availableOf('ACUSD'), demoCaps, room?.refusalFor)
   const values: WithdrawRequest =
     rail === 'bank'
       ? { amount: finishAmount(amount), fundingSourceId: source?.id ?? '' }
@@ -158,16 +167,18 @@ export function WithdrawForm({ onCreated }: TransferFormProps = {}) {
         })
         return bodyOf(data)
       }).catch((error: unknown) => {
-        // The balance changed under the page: read it again, so the
-        // form shows what is there and checks the next try against it
-        if (isInsufficientFunds(error)) {
+        // The balance or the room changed under the page: read both again,
+        // so the form checks the next try against what is there
+        if (isAmountRefused(error)) {
           void queryClient.invalidateQueries({ queryKey: balancesQueryKey })
+          void queryClient.invalidateQueries({ queryKey: limitsQueryKey })
         }
-        return insufficientFundsOnAmount(error)
+        return refusalOnAmount(error)
       }),
     onSuccess: async ({ transfer }) => {
       // The lock is in the ledger now: what the balances say comes
       // from the server, read again
+      void queryClient.invalidateQueries({ queryKey: limitsQueryKey })
       await Promise.all([
         queryClient.invalidateQueries({ queryKey: balancesQueryKey }),
         queryClient.invalidateQueries({ queryKey: transfersQueryKey }),

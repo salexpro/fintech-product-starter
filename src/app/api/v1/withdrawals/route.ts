@@ -1,4 +1,5 @@
 import type { Tx } from '~server/db/client'
+import { journeyCallerOf } from '~server/demo/journeys'
 import { requireCapability } from '~server/eligibility'
 import { createWithdrawalContract } from '~server/http/contracts'
 import { defineRoute } from '~server/http/define-route'
@@ -25,6 +26,7 @@ export const POST = defineRoute(createWithdrawalContract, {
     requestId,
     now,
     idempotencyKey: idempotencyKeyOf(request),
+    journey: journeyCallerOf(request),
   }
   // Dollars to a linked bank account, or ACUSD to an address
   const { transfer } = await createWithdrawal(

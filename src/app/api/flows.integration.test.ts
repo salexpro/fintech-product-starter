@@ -11,7 +11,7 @@ import { withTx } from '~server/db/client'
 import { customers, outboxEvents } from '~server/db/schema'
 import { contracts } from '~server/http/contracts'
 import type { RouteContext } from '~server/http/define-route'
-import { setRouteRuntime } from '~server/http/runtime'
+import { getRouteRuntime, setRouteRuntime } from '~server/http/runtime'
 import { customerBalances, health } from '~server/ledger'
 import {
   brokerProvider,
@@ -276,7 +276,7 @@ async function verifiedCustomer() {
   return { who, customerId }
 }
 
-/** Dollars in from a linked account, settled. */
+/** Dollars in from a linked account, settled, and free to leave. */
 async function depositOf(who: Person, customerId: string, amount: string) {
   const before = (await holding(customerId, 'USD')).available
   // Dollars in, from a linked account
@@ -292,6 +292,8 @@ async function depositOf(who: Person, customerId: string, amount: string) {
     'The deposit'
   )
   expect((await holding(customerId, 'USD')).available).toBeGreaterThan(before)
+  // The bank can take it back, so it stays for some days (docs/limits.md)
+  advance(getRouteRuntime().depositHoldDays * 24 * 3600)
 }
 
 /**

@@ -146,6 +146,12 @@ async function query(...statements: string[]) {
 export const endCoolOffs = () =>
   query('update withdrawal_destinations set usable_after = created_at')
 
+/** Ends the days in which a deposit cannot leave, as the week after would. */
+export const endDepositHolds = () =>
+  query(
+    "update transfers set settled_at = settled_at - interval '7 days' where kind = 'deposit'"
+  )
+
 /**
  * Lets time pass for the switches and the alerts: each of their times is
  * moved back by so many minutes, as it would be that much later.
