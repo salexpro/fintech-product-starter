@@ -2233,13 +2233,13 @@ export interface paths {
     }
     /**
      * Reset the demo, for a scheduler that sends GET
-     * @description The same as the POST without `force`: it skips when the world was built less than 6 hours ago. It exists because the hosting platform calls its cron jobs with GET. It empties the database all the same, so nothing but a scheduler should call it.
+     * @description The same as the POST without `force`: it skips when the world was built since the night began at 03:00 UTC. It exists because the hosting platform calls its cron jobs with GET. It empties the database all the same, so nothing but a scheduler should call it.
      */
     get: operations['runCronDemoResetGet']
     put?: never
     /**
      * Reset the demo
-     * @description Empties the demo database and builds the demo world again, in one transaction. On a database that is not marked as the demo's yet and holds nobody but the demo people, it marks it and builds its first world instead. It skips, and says so, when the world was built less than 6 hours ago, unless `force=true`. Two calls at once run one after the other: the second waits up to 15 seconds for the first, then skips if the world is fresh.
+     * @description Empties the demo database and builds the demo world again, in one transaction. On a database that is not marked as the demo's yet and holds nobody but the demo people, it marks it and builds its first world instead. It resets once a night: it skips, and says so, when the world was built since the night began at 03:00 UTC, unless `force=true`. Two calls at once run one after the other: the second waits up to 15 seconds for the first, then skips if the world is fresh.
      */
     post: operations['runCronDemoReset']
     delete?: never
@@ -6737,7 +6737,7 @@ export interface components {
     }
     DemoReset: {
       /**
-       * @description `reset`: the database was emptied and the demo world built again. `built`: the database was not the demo's yet and held nobody but the demo people, so it was marked as the demo's and its first world built. `skipped`: the world was built less than 6 hours ago, so nothing changed.
+       * @description `reset`: the database was emptied and the demo world built again. `built`: the database was not the demo's yet and held nobody but the demo people, so it was marked as the demo's and its first world built. `skipped`: the world was built since the night began at 03:00 UTC, so nothing changed.
        * @enum {string}
        */
       status: 'reset' | 'built' | 'skipped'
@@ -21371,7 +21371,7 @@ export interface operations {
   runCronDemoReset: {
     parameters: {
       query?: {
-        /** @description `true` resets even when the world is less than 6 hours old. */
+        /** @description `true` resets even when this night has had its reset. */
         force?: 'true' | 'false'
       }
       header?: never

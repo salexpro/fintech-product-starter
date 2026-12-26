@@ -1,3 +1,4 @@
+import { DEMO_NIGHT_BEGINS, nightOf } from '~domain/demo/night'
 import { API_ERROR_CODES } from '~lib/api/problem'
 import type { Db } from '~server/db/client'
 import {
@@ -14,7 +15,6 @@ import {
 import { StrangersInDatabaseError } from '~server/demo/strangers'
 import type { RouteContract } from '~server/http/contract'
 import {
-  DEMO_RESET_MIN_AGE_HOURS,
   runCronDemoResetContract,
   runCronDemoResetGetContract,
 } from '~server/http/contracts'
@@ -62,22 +62,20 @@ function callerRequestId(request: Request): string {
     : crypto.randomUUID()
 }
 
-const MIN_AGE_MS = DEMO_RESET_MIN_AGE_HOURS * 60 * 60 * 1000
-
 /**
  * The nightly reset of the demo (src/server/demo/reset.ts). On a new
  * deployment's database, which is not marked yet and holds nobody but
  * the personas, the first call sets it up and builds its world. A
- * scheduled
- * call skips when the world is younger than DEMO_RESET_MIN_AGE_HOURS,
- * so the platform's cron and the fallback workflow can both call it on
- * the same night and only the first resets. `force` resets anyway.
+ * scheduled call skips when the world was built since the night began,
+ * so the platform's cron and the fallback workflow can both call it, the
+ * second as late as it likes, and only the first resets. `force` resets
+ * anyway.
  */
 async function reset(input: { db: unknown; now: Date; force: boolean }) {
   try {
     // A cron route is handed the pool, not a transaction
     const result = await resetDemo(input.db as Db, input.now, {
-      unlessBuiltWithinMs: input.force ? undefined : MIN_AGE_MS,
+      unlessBuiltSince: input.force ? undefined : nightOf(input.now),
       // The route runs with the deployment's own AUTH_SECRET, the one
       // sign-in reads. Writing the personas' authenticators with it
       // repairs what a script with another secret may have broken, so
@@ -92,7 +90,7 @@ async function reset(input: { db: unknown; now: Date; force: boolean }) {
           epoch: result.meta.epoch,
           builtAt: result.builtAt.toISOString(),
           durationMs: null,
-          detail: `Skipped: the world was built less than ${DEMO_RESET_MIN_AGE_HOURS} hours ago. Send force=true to reset it anyway.`,
+          detail: `Skipped: the world was built since the night began at ${DEMO_NIGHT_BEGINS}. Send force=true to reset it anyway.`,
         },
       }
     }

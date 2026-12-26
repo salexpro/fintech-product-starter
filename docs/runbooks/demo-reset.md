@@ -18,10 +18,11 @@ Two things call it, both with `CRON_SECRET`:
   `0 4 * * *` in `vercel.json`. On the free plan the platform starts it
   some time between 04:00 and 04:59 UTC, and it does not retry a run
   that failed.
-- **The fallback workflow**, `.github/workflows/demo-reset.yml`, at
-  05:30 UTC: `POST /api/cron/demo-reset`. The route skips when the world
-  was built less than 6 hours ago, so on a night the platform's cron
-  ran, this changes nothing.
+- **The fallback workflow**, `.github/workflows/demo-reset.yml`, due at
+  05:30 UTC: `POST /api/cron/demo-reset`. GitHub often starts it hours
+  late. The route skips when the world was built since the night began at
+  03:00 UTC, so on a night the platform's cron ran, this changes nothing,
+  whenever it comes.
 
 A deployment that is not the demo answers the nightly call with 404.
 Remove the entry from `vercel.json` on such a deployment.
@@ -31,17 +32,15 @@ Remove the entry from `vercel.json` on such a deployment.
 Each of these answers it. Start with the first.
 
 - **The workflow, run by hand without force.** The route changes
-  nothing when the world is fresh, and says when it was built. The run's
-  log shows the route's sentence, and its summary says
-  "Demo reset: skipped":
+  nothing when the night has had its reset. The run's log shows the
+  route's sentence, and its summary says "Demo reset: skipped":
 
   ```text
-  Skipped: the world was built less than 6 hours ago. Send force=true to reset it anyway.
+  Skipped: the world was built since the night began at 03:00 UTC. Send force=true to reset it anyway.
   ```
 
-  A run later in the day finds the world older than that, and resets
-  it, with "Demo reset: reset": use it when you want that, and
-  otherwise read the record below instead.
+  When the reset did not run, this runs it, with "Demo reset: reset". To
+  look without changing anything, read the record below instead.
 
 - **The record.** `demo_meta` holds the epoch, one more after each
   reset, and when the last one finished:
@@ -66,8 +65,8 @@ these ways. Two resets at once run one after the other.
 - **From the repository:** Actions, "Demo reset", "Run workflow", with
   "force" ticked. Do this right after a deploy that changes the demo's
   world ([why](../demo.md#after-a-deploy-that-changes-the-world)).
-- **Or wait:** the platform's own call that night resets it, and the
-  workflow follows at 05:30 UTC.
+- **Or wait:** the platform's own call that night resets it. The workflow
+  is there for a night without it, due at 05:30 UTC and often hours late.
 
 The route allows six calls an hour. A reset takes a few seconds. No
 call is made from a laptop: the deployment and GitHub hold the secret.
@@ -138,7 +137,8 @@ For a 500, the error in the log is one of these:
   world's plan.
 - **`Background work failed while the demo world was built.`** A
   handler or a sweeper threw while the world was built. The log lines
-  just before it say which.
+  just before it say which. `An outbox event failed` and `The watch failed`
+  are the same for one part of that work.
 
 ## 4. Set up a demo from nothing
 

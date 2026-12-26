@@ -790,9 +790,9 @@ pooler in the same region. A test holds it under 3,500.
 `POST /api/cron/demo-reset` (`runCronDemoReset`) runs it, called like
 the other cron routes with `CRON_SECRET`, and `GET` does the same for
 the platform's scheduler. Outside demo mode both answer 404 before
-anything else. A call skips, and says so, when the world was built
-less than 6 hours ago: long enough that the second call of one night
-skips, and short enough that a world reset by hand during the day is
+anything else. The route resets once a night: a call skips, and says so,
+when the world was built since the night began at 03:00 UTC
+(`src/domain/demo/night.ts`). A world reset by hand during the day is
 reset again the next night. `?force=true` on the `POST` resets anyway.
 It answers with the status, `reset`, `built` or `skipped`, the epoch
 and when the world was built.
@@ -809,8 +809,12 @@ failed reset does not stop the clean-up. On a deployment that is not
 the demo the route answers that nightly call with 404: such a
 deployment should remove the entry from `vercel.json`.
 
-`.github/workflows/demo-reset.yml` is the fallback, at 05:30 UTC: it
-calls the route, which skips when the platform's run worked. It runs
+`.github/workflows/demo-reset.yml` is the fallback, due at 05:30 UTC: it
+calls the route, which skips when the platform's run worked. GitHub
+starts such a run when it has room, on the live demo about seven hours
+late. So the route asks whether this night has had its reset, and not
+how old the world is. With a limit of six hours the demo was reset a
+second time at noon, under whoever was looking at it. The workflow runs
 only where the repository variables `SITE_URL` and `DEMO_MODE` (`on`)
 are set, which a fork does not have, and passes without calling when
 the secret `CRON_SECRET` is missing. Run it by hand with "force" to
@@ -823,8 +827,8 @@ A deploy brings new code and new tables, and leaves the world as the
 last reset built it. When the change touches what the world holds, or
 what the tour needs of it, reset the demo as soon as the deploy is live:
 in the repository's Actions, open "Demo reset", press "Run workflow" and
-tick "force". Without force the route skips a world less than 6 hours
-old. The run's summary then says "Demo reset: reset".
+tick "force". Without force the route skips when this night has had its
+reset. The run's summary then says "Demo reset: reset".
 
 Until then the new code meets the old world. The Travel Rule is an
 example: an address saved before it does not say who receives, so the

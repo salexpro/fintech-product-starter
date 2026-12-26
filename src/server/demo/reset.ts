@@ -284,12 +284,12 @@ export class DemoModeOffError extends Error {
 
 export interface DemoResetOptions {
   /**
-   * Skip the reset when the world was built less than this long ago:
-   * by the last reset, or by `pnpm demo:seed` when there has been none.
-   * The route passes 6 hours, so a second call on the same night
-   * changes nothing. Left out, the reset always runs.
+   * Skip the reset when the world was built at this time or later: by
+   * the last reset, or by `pnpm demo:seed` when there has been none. The
+   * route passes the beginning of the night (nightOf), so a second call
+   * of the same night changes nothing. Left out, the reset always runs.
    */
-  unlessBuiltWithinMs?: number
+  unlessBuiltSince?: Date
   /** Creates the personas. The app's identity provider by default. */
   provision?: UserProvisioner
   /**
@@ -351,7 +351,7 @@ export const builtAt = (meta: DemoMeta): Date => meta.resetAt ?? meta.seededAt
  *    on to build its world, with the status `built`. So a new
  *    deployment sets up its own database, with no secret leaving it;
  * 3. on a marked one, skip when the world is fresh enough
- *    (unlessBuiltWithinMs), and refuse, changing nothing, when it holds
+ *    (unlessBuiltSince), and refuse, changing nothing, when it holds
  *    anyone the demo did not make (StrangersInDatabaseError);
  * 4. lock every table but the kept ones (KEPT_TABLES), look at the people
  *    again, and empty them: sessions and temporary visitors go with
@@ -382,10 +382,7 @@ export async function resetDemo(
     const meta = await demoMeta(tx)
     if (meta) {
       const last = builtAt(meta)
-      if (
-        options.unlessBuiltWithinMs !== undefined &&
-        now.getTime() - last.getTime() < options.unlessBuiltWithinMs
-      ) {
+      if (options.unlessBuiltSince && last >= options.unlessBuiltSince) {
         return { status: 'skipped' as const, meta, builtAt: last }
       }
       // A database that is the demo's holds nobody the demo did not make:

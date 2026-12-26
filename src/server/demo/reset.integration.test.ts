@@ -21,6 +21,7 @@ import {
 
 import { permissionsFor } from '~domain/authz/permissions'
 import { DEMO_WEBHOOK_URL } from '~domain/demo/limits'
+import { nightOf } from '~domain/demo/night'
 import { PERSONAS, personaByKey } from '~domain/demo/personas'
 import { sendingOf } from '~server/business/applications'
 import { businessNameOf } from '~server/customers/legal-name'
@@ -673,8 +674,8 @@ describe('resetDemo', () => {
     const before = (await demoMeta(t.db))!
     const first = await worldSnapshot(t.db)
     const results = await Promise.all([
-      reset(now, { unlessBuiltWithinMs: 6 * HOUR }),
-      reset(now, { unlessBuiltWithinMs: 6 * HOUR }),
+      reset(now, { unlessBuiltSince: nightOf(now) }),
+      reset(now, { unlessBuiltSince: nightOf(now) }),
     ])
     expect(results.map((result) => result.status).sort()).toEqual([
       'reset',
@@ -909,22 +910,19 @@ describe('resetDemo', () => {
     expect(await personaAuthenticatorsReadable(t.db, secretCheck)).toBe(true)
   }, 120_000)
 
-  it('skips while the world is younger than it is asked to be, and changes nothing', async () => {
+  it('skips a world built since the time it is asked about, and changes nothing', async () => {
     const meta = (await demoMeta(t.db))!
     const counts = await rowCounts()
     const builtAt = meta.resetAt!
-    const hours = (n: number) => n * 60 * 60 * 1000
+    const after = (ms: number) => new Date(builtAt.getTime() + ms)
 
-    const skipped = await reset(new Date(builtAt.getTime() + hours(5)), {
-      unlessBuiltWithinMs: hours(6),
-    })
+    // However long ago that was
+    const skipped = await reset(after(23 * HOUR), { unlessBuiltSince: builtAt })
     expect(skipped).toEqual({ status: 'skipped', meta, builtAt })
     expect(await demoMeta(t.db)).toEqual(meta)
     expect(await rowCounts()).toEqual(counts)
 
-    const done = await reset(new Date(builtAt.getTime() + hours(7)), {
-      unlessBuiltWithinMs: hours(6),
-    })
+    const done = await reset(after(HOUR), { unlessBuiltSince: after(1) })
     expect(done.status).toBe('reset')
     expect(done.meta.epoch).toBe(meta.epoch + 1)
   }, 120_000)
@@ -986,7 +984,7 @@ describe('resetDemo', () => {
       const meta = await demoMeta(t.db)
       const counts = await rowCounts()
       const { error, sent } = await statementsOf(() =>
-        reset(later(1), { unlessBuiltWithinMs: 6 * HOUR })
+        reset(later(1), { unlessBuiltSince: nightOf(later(1)) })
       )
       expect(error).toBeInstanceOf(StrangersInDatabaseError)
       expect((error as StrangersInDatabaseError).tables).toEqual(['user_roles'])
@@ -1067,7 +1065,7 @@ describe('resetDemo on a database that is not marked as the demo yet', () => {
 
   it('builds and marks an empty, migrated database in one call', async () => {
     expect(await demoMeta(empty.db)).toBeNull()
-    const result = await firstBuild(empty, { unlessBuiltWithinMs: 6 * HOUR })
+    const result = await firstBuild(empty, { unlessBuiltSince: nightOf(now) })
     expect(result).toMatchObject({
       status: 'built',
       meta: { epoch: 1, seededAt: now, resetAt: null },
@@ -1114,8 +1112,8 @@ describe('resetDemo on a database that is not marked as the demo yet', () => {
 
   it('builds once when two first calls come at once', async () => {
     const results = await Promise.all([
-      firstBuild(race, { unlessBuiltWithinMs: 6 * HOUR }),
-      firstBuild(race, { unlessBuiltWithinMs: 6 * HOUR }),
+      firstBuild(race, { unlessBuiltSince: nightOf(now) }),
+      firstBuild(race, { unlessBuiltSince: nightOf(now) }),
     ])
     expect(results.map((result) => result.status).sort()).toEqual([
       'built',

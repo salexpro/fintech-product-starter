@@ -2,13 +2,14 @@ name: Demo reset
 
 # The fallback for the nightly reset of the public demo. The platform's
 # own cron calls /api/cron/demo-reset once a night, some time between
-# 04:00 and 04:59 UTC (vercel.json). This workflow calls it again at
-# 05:30. The route skips when the world was built less than 6 hours
-# ago, so on a night the platform ran it this changes nothing, and on a
-# night it did not, the demo is still reset. Run it by hand, with
-# "force", to reset at once, or to set up a new demo: on a database that
-# is not marked yet and holds nobody but the demo people, the route
-# builds the first world. See docs/runbooks/demo-reset.md.
+# 04:00 and 04:59 UTC (vercel.json). This workflow is due at 05:30, and
+# often starts hours later. The route skips when the world was built
+# since the night began at 03:00 UTC, so on a night the platform ran it
+# this changes nothing, however late it comes, and on a night it did
+# not, the demo is still reset. Run it by hand, with "force", to reset
+# at once, or to set up a new demo: on a database that is not marked yet
+# and holds nobody but the demo people, the route builds the first
+# world. See docs/runbooks/demo-reset.md.
 #
 # To turn it on, set the repository variables SITE_URL to the address
 # of the demo (the tick uses the same one) and DEMO_MODE to on, and the
@@ -23,7 +24,7 @@ on:
   workflow_dispatch:
     inputs:
       force:
-        description: Reset even if the world was built less than 6 hours ago
+        description: Reset even if this night has had its reset
         type: boolean
         default: false
 

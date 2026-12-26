@@ -185,7 +185,7 @@ GitHub, which holds the secret:
 
 Left alone, the platform's own nightly call makes the same first build,
 between 04:00 and 04:59 UTC. It runs the same route every night after
-that, and the workflow follows at 05:30 UTC as its fallback.
+that. The workflow is its fallback, due at 05:30 UTC and often hours late.
 
 ### 6. Check that it worked
 
