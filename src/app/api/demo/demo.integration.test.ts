@@ -1376,6 +1376,10 @@ describe("a new customer's own authenticator app", () => {
         cookie: enrolled,
         body: {
           scope: 'withdrawal:create',
+          // The code is for one payment, which it has to name
+          request: {
+            body: { amount: '10.00', fundingSourceId: crypto.randomUUID() },
+          },
           method: 'totp',
           code: await totpCode(secret, totpStep(clock)),
         },

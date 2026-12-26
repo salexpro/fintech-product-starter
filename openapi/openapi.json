@@ -471,7 +471,7 @@
             }
           },
           "403": {
-            "description": "`CROSS_SITE_REQUEST`: A browser sent this write from another site.\n\n`STEP_UP_REQUIRED`: There is no usable step-up grant. Verify for `scope`, then send the request again with the same key.\n\n`DEMO_PERSON_FIXED`: Demo mode only: the change would alter one of the demo people, whom every visitor shares.",
+            "description": "`CROSS_SITE_REQUEST`: A browser sent this write from another site.\n\n`STEP_UP_REQUIRED`: There is no step-up grant that covers this request. Verify for `scope`, then send the request again with the same key.\n\n`DEMO_PERSON_FIXED`: Demo mode only: the change would alter one of the demo people, whom every visitor shares.",
             "content": {
               "application/problem+json": {
                 "schema": {
@@ -861,7 +861,7 @@
             }
           },
           "403": {
-            "description": "`CROSS_SITE_REQUEST`: A browser sent this write from another site.\n\n`STEP_UP_REQUIRED`: There is no usable step-up grant. Verify for `scope`, then send the request again with the same key.\n\n`DEMO_PERSON_FIXED`: Demo mode only: the change would alter one of the demo people, whom every visitor shares.",
+            "description": "`CROSS_SITE_REQUEST`: A browser sent this write from another site.\n\n`STEP_UP_REQUIRED`: There is no step-up grant that covers this request. Verify for `scope`, then send the request again with the same key.\n\n`DEMO_PERSON_FIXED`: Demo mode only: the change would alter one of the demo people, whom every visitor shares.",
             "content": {
               "application/problem+json": {
                 "schema": {
@@ -1179,7 +1179,7 @@
             }
           },
           "403": {
-            "description": "`CROSS_SITE_REQUEST`: A browser sent this write from another site.\n\n`STEP_UP_REQUIRED`: There is no usable step-up grant. Verify for `scope`, then send the request again with the same key.\n\n`DEMO_PERSON_FIXED`: Demo mode only: the change would alter one of the demo people, whom every visitor shares.",
+            "description": "`CROSS_SITE_REQUEST`: A browser sent this write from another site.\n\n`STEP_UP_REQUIRED`: There is no step-up grant that covers this request. Verify for `scope`, then send the request again with the same key.\n\n`DEMO_PERSON_FIXED`: Demo mode only: the change would alter one of the demo people, whom every visitor shares.",
             "content": {
               "application/problem+json": {
                 "schema": {
@@ -1335,7 +1335,7 @@
       "post": {
         "operationId": "startPasskeyStepUp",
         "summary": "Ask for a challenge to verify with a passkey",
-        "description": "The challenge is good for two minutes, for one try, and only for this session and this scope. Give the browser's answer to verifyStepUp.",
+        "description": "The challenge is good for two minutes, for one try, and only for this session, this scope and this request, whose digest is part of what the device signs. Give the browser's answer to verifyStepUp, with the same `request`.",
         "tags": ["Step-up"],
         "security": [
           {
@@ -1356,6 +1356,9 @@
                 "properties": {
                   "scope": {
                     "$ref": "#/components/schemas/StepUpScope"
+                  },
+                  "request": {
+                    "$ref": "#/components/schemas/ApprovedRequest"
                   }
                 },
                 "required": ["scope"]
@@ -1497,8 +1500,8 @@
     "/api/v1/step-up/verify": {
       "post": {
         "operationId": "verifyStepUp",
-        "summary": "Prove a second factor and get a grant for one scope",
-        "description": "On success the server stores a grant for the scope, tied to this session. The response says when it expires, and holds nothing that could be replayed: the grant itself never leaves the server. Send the protected request again afterwards.",
+        "summary": "Prove a second factor and get a grant",
+        "description": "On success the server stores a grant for the scope, tied to this session and, where the scope covers one request, to the `request` given here. The response says when it expires, and holds nothing that could be replayed: the grant itself never leaves the server. Send that very request afterwards. The grant does nothing for another one.",
         "tags": ["Step-up"],
         "security": [
           {
@@ -1522,6 +1525,9 @@
                       "scope": {
                         "$ref": "#/components/schemas/StepUpScope"
                       },
+                      "request": {
+                        "$ref": "#/components/schemas/ApprovedRequest"
+                      },
                       "method": {
                         "type": "string",
                         "const": "totp"
@@ -1540,6 +1546,9 @@
                       "scope": {
                         "$ref": "#/components/schemas/StepUpScope"
                       },
+                      "request": {
+                        "$ref": "#/components/schemas/ApprovedRequest"
+                      },
                       "method": {
                         "type": "string",
                         "const": "provider",
@@ -1554,6 +1563,9 @@
                       "scope": {
                         "$ref": "#/components/schemas/StepUpScope"
                       },
+                      "request": {
+                        "$ref": "#/components/schemas/ApprovedRequest"
+                      },
                       "method": {
                         "type": "string",
                         "const": "passkey"
@@ -1562,7 +1574,7 @@
                         "type": "string",
                         "format": "uuid",
                         "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$",
-                        "description": "From startPasskeyStepUp, for the same scope."
+                        "description": "From startPasskeyStepUp, for the same scope and the same request."
                       },
                       "response": {
                         "$ref": "#/components/schemas/PasskeyAssertion"
@@ -1578,7 +1590,7 @@
         },
         "responses": {
           "200": {
-            "description": "Verified. A grant for the scope is in place.",
+            "description": "Verified. The grant is in place.",
             "content": {
               "application/json": {
                 "schema": {
@@ -4322,7 +4334,7 @@
             }
           },
           "403": {
-            "description": "`CROSS_SITE_REQUEST`: A browser sent this write from another site.\n\n`STEP_UP_REQUIRED`: There is no usable step-up grant. Verify for `scope`, then send the request again with the same key.\n\n`CUSTOMER_REQUIRED`: This is for customers, and your sign-in has no access to a customer account.\n\n`ACCOUNT_CLOSED`: This account is closed.\n\n`ACCOUNT_RESTRICTED`: Your account is restricted for now. Contact support to learn more.\n\n`IDENTITY_NOT_VERIFIED`: Finish verification first. Until then you cannot move money.\n\n`IDENTITY_DECLINED`: We could not verify you and cannot take a new application. Contact support.\n\n`SECOND_FACTOR_REQUIRED`: Set up an authenticator app first. Sending money out needs a code from it.",
+            "description": "`CROSS_SITE_REQUEST`: A browser sent this write from another site.\n\n`STEP_UP_REQUIRED`: There is no step-up grant that covers this request. Verify for `scope`, then send the request again with the same key.\n\n`CUSTOMER_REQUIRED`: This is for customers, and your sign-in has no access to a customer account.\n\n`ACCOUNT_CLOSED`: This account is closed.\n\n`ACCOUNT_RESTRICTED`: Your account is restricted for now. Contact support to learn more.\n\n`IDENTITY_NOT_VERIFIED`: Finish verification first. Until then you cannot move money.\n\n`IDENTITY_DECLINED`: We could not verify you and cannot take a new application. Contact support.\n\n`SECOND_FACTOR_REQUIRED`: Set up an authenticator app first. Sending money out needs a code from it.",
             "content": {
               "application/problem+json": {
                 "schema": {
@@ -4866,7 +4878,7 @@
             }
           },
           "403": {
-            "description": "`CROSS_SITE_REQUEST`: A browser sent this write from another site.\n\n`STEP_UP_REQUIRED`: There is no usable step-up grant. Verify for `scope`, then send the request again with the same key.\n\n`CUSTOMER_REQUIRED`: This is for customers, and your sign-in has no access to a customer account.\n\n`ACCOUNT_CLOSED`: This account is closed.\n\n`ACCOUNT_RESTRICTED`: Your account is restricted for now. Contact support to learn more.\n\n`IDENTITY_NOT_VERIFIED`: Finish verification first. Until then you cannot move money.\n\n`IDENTITY_DECLINED`: We could not verify you and cannot take a new application. Contact support.\n\n`SECOND_FACTOR_REQUIRED`: Set up an authenticator app first. Sending money out needs a code from it.",
+            "description": "`CROSS_SITE_REQUEST`: A browser sent this write from another site.\n\n`STEP_UP_REQUIRED`: There is no step-up grant that covers this request. Verify for `scope`, then send the request again with the same key.\n\n`CUSTOMER_REQUIRED`: This is for customers, and your sign-in has no access to a customer account.\n\n`ACCOUNT_CLOSED`: This account is closed.\n\n`ACCOUNT_RESTRICTED`: Your account is restricted for now. Contact support to learn more.\n\n`IDENTITY_NOT_VERIFIED`: Finish verification first. Until then you cannot move money.\n\n`IDENTITY_DECLINED`: We could not verify you and cannot take a new application. Contact support.\n\n`SECOND_FACTOR_REQUIRED`: Set up an authenticator app first. Sending money out needs a code from it.",
             "content": {
               "application/problem+json": {
                 "schema": {
@@ -5430,7 +5442,7 @@
             }
           },
           "403": {
-            "description": "`CROSS_SITE_REQUEST`: A browser sent this write from another site.\n\n`OPS_SESSION_REQUIRED`: The credential is not a person's session, such as an API key. The ops console is for people.\n\n`FORBIDDEN`: The caller's role does not hold the permission.\n\n`STEP_UP_REQUIRED`: There is no usable step-up grant. Verify for `scope`, then send the request again with the same key.\n\n`DEMO_PERSON_FIXED`: Demo mode only: the change would alter one of the demo people, whom every visitor shares.",
+            "description": "`CROSS_SITE_REQUEST`: A browser sent this write from another site.\n\n`OPS_SESSION_REQUIRED`: The credential is not a person's session, such as an API key. The ops console is for people.\n\n`FORBIDDEN`: The caller's role does not hold the permission.\n\n`STEP_UP_REQUIRED`: There is no step-up grant that covers this request. Verify for `scope`, then send the request again with the same key.\n\n`DEMO_PERSON_FIXED`: Demo mode only: the change would alter one of the demo people, whom every visitor shares.",
             "content": {
               "application/problem+json": {
                 "schema": {
@@ -6910,7 +6922,7 @@
             }
           },
           "403": {
-            "description": "`CROSS_SITE_REQUEST`: A browser sent this write from another site.\n\n`OPS_SESSION_REQUIRED`: The credential is not a person's session, such as an API key. The ops console is for people.\n\n`FORBIDDEN`: The caller's role does not hold the permission.\n\n`STEP_UP_REQUIRED`: There is no usable step-up grant. Verify for `scope`, then send the request again with the same key.\n\n`HOLD_OWN_CUSTOMER`: The hold is about the caller's own customer account. Someone else has to decide it.\n\n`DEMO_OTHER_TOUR`: Demo mode only: the record was made in another visitor's tour. It can be worked only from the browser that made it.",
+            "description": "`CROSS_SITE_REQUEST`: A browser sent this write from another site.\n\n`OPS_SESSION_REQUIRED`: The credential is not a person's session, such as an API key. The ops console is for people.\n\n`FORBIDDEN`: The caller's role does not hold the permission.\n\n`STEP_UP_REQUIRED`: There is no step-up grant that covers this request. Verify for `scope`, then send the request again with the same key.\n\n`HOLD_OWN_CUSTOMER`: The hold is about the caller's own customer account. Someone else has to decide it.\n\n`DEMO_OTHER_TOUR`: Demo mode only: the record was made in another visitor's tour. It can be worked only from the browser that made it.",
             "content": {
               "application/problem+json": {
                 "schema": {
@@ -7557,7 +7569,7 @@
             }
           },
           "403": {
-            "description": "`CROSS_SITE_REQUEST`: A browser sent this write from another site.\n\n`OPS_SESSION_REQUIRED`: The credential is not a person's session, such as an API key. The ops console is for people.\n\n`FORBIDDEN`: The caller's role does not hold the permission.\n\n`STEP_UP_REQUIRED`: There is no usable step-up grant. Verify for `scope`, then send the request again with the same key.\n\n`TRAVEL_RULE_OWN_CUSTOMER`: The record is about the caller's own customer account. Someone else has to decide it.\n\n`DEMO_OTHER_TOUR`: Demo mode only: the record was made in another visitor's tour. It can be worked only from the browser that made it.",
+            "description": "`CROSS_SITE_REQUEST`: A browser sent this write from another site.\n\n`OPS_SESSION_REQUIRED`: The credential is not a person's session, such as an API key. The ops console is for people.\n\n`FORBIDDEN`: The caller's role does not hold the permission.\n\n`STEP_UP_REQUIRED`: There is no step-up grant that covers this request. Verify for `scope`, then send the request again with the same key.\n\n`TRAVEL_RULE_OWN_CUSTOMER`: The record is about the caller's own customer account. Someone else has to decide it.\n\n`DEMO_OTHER_TOUR`: Demo mode only: the record was made in another visitor's tour. It can be worked only from the browser that made it.",
             "content": {
               "application/problem+json": {
                 "schema": {
@@ -8426,7 +8438,7 @@
             }
           },
           "403": {
-            "description": "`CROSS_SITE_REQUEST`: A browser sent this write from another site.\n\n`OPS_SESSION_REQUIRED`: The credential is not a person's session, such as an API key. The ops console is for people.\n\n`FORBIDDEN`: The caller's role does not hold the permission.\n\n`STEP_UP_REQUIRED`: There is no usable step-up grant. Verify for `scope`, then send the request again with the same key.\n\n`TRANSFER_OWN_CUSTOMER`: The transfer is about the caller's own customer account. Someone else has to resolve it.\n\n`DEMO_OTHER_TOUR`: Demo mode only: the record was made in another visitor's tour. It can be worked only from the browser that made it.",
+            "description": "`CROSS_SITE_REQUEST`: A browser sent this write from another site.\n\n`OPS_SESSION_REQUIRED`: The credential is not a person's session, such as an API key. The ops console is for people.\n\n`FORBIDDEN`: The caller's role does not hold the permission.\n\n`STEP_UP_REQUIRED`: There is no step-up grant that covers this request. Verify for `scope`, then send the request again with the same key.\n\n`TRANSFER_OWN_CUSTOMER`: The transfer is about the caller's own customer account. Someone else has to resolve it.\n\n`DEMO_OTHER_TOUR`: Demo mode only: the record was made in another visitor's tour. It can be worked only from the browser that made it.",
             "content": {
               "application/problem+json": {
                 "schema": {
@@ -8920,7 +8932,7 @@
             }
           },
           "403": {
-            "description": "`CROSS_SITE_REQUEST`: A browser sent this write from another site.\n\n`OPS_SESSION_REQUIRED`: The credential is not a person's session, such as an API key. The ops console is for people.\n\n`FORBIDDEN`: The caller's role does not hold the permission.\n\n`STEP_UP_REQUIRED`: There is no usable step-up grant. Verify for `scope`, then send the request again with the same key.\n\n`DEMO_OTHER_TOUR`: Demo mode only: the record was made in another visitor's tour. It can be worked only from the browser that made it.",
+            "description": "`CROSS_SITE_REQUEST`: A browser sent this write from another site.\n\n`OPS_SESSION_REQUIRED`: The credential is not a person's session, such as an API key. The ops console is for people.\n\n`FORBIDDEN`: The caller's role does not hold the permission.\n\n`STEP_UP_REQUIRED`: There is no step-up grant that covers this request. Verify for `scope`, then send the request again with the same key.\n\n`DEMO_OTHER_TOUR`: Demo mode only: the record was made in another visitor's tour. It can be worked only from the browser that made it.",
             "content": {
               "application/problem+json": {
                 "schema": {
@@ -10095,7 +10107,7 @@
             }
           },
           "403": {
-            "description": "`CROSS_SITE_REQUEST`: A browser sent this write from another site.\n\n`OPS_SESSION_REQUIRED`: The credential is not a person's session, such as an API key. The ops console is for people.\n\n`FORBIDDEN`: The caller's role does not hold the permission.\n\n`STEP_UP_REQUIRED`: There is no usable step-up grant. Verify for `scope`, then send the request again with the same key.\n\n`RECON_OWN_CUSTOMER`: The break is about the caller's own customer account. Someone else has to end it.\n\n`DEMO_OTHER_TOUR`: Demo mode only: the record was made in another visitor's tour. It can be worked only from the browser that made it.",
+            "description": "`CROSS_SITE_REQUEST`: A browser sent this write from another site.\n\n`OPS_SESSION_REQUIRED`: The credential is not a person's session, such as an API key. The ops console is for people.\n\n`FORBIDDEN`: The caller's role does not hold the permission.\n\n`STEP_UP_REQUIRED`: There is no step-up grant that covers this request. Verify for `scope`, then send the request again with the same key.\n\n`RECON_OWN_CUSTOMER`: The break is about the caller's own customer account. Someone else has to end it.\n\n`DEMO_OTHER_TOUR`: Demo mode only: the record was made in another visitor's tour. It can be worked only from the browser that made it.",
             "content": {
               "application/problem+json": {
                 "schema": {
@@ -10533,7 +10545,7 @@
             }
           },
           "403": {
-            "description": "`CROSS_SITE_REQUEST`: A browser sent this write from another site.\n\n`OPS_SESSION_REQUIRED`: The credential is not a person's session, such as an API key. The ops console is for people.\n\n`FORBIDDEN`: The caller's role does not hold the permission.\n\n`STEP_UP_REQUIRED`: There is no usable step-up grant. Verify for `scope`, then send the request again with the same key.\n\n`APPROVAL_OWN_REQUEST`: The caller asked for it.\n\n`APPROVAL_OWN_ACCOUNT`: It is about the caller's own roles.\n\n`DEMO_OTHER_TOUR`: Demo mode only: the record was made in another visitor's tour. It can be worked only from the browser that made it.",
+            "description": "`CROSS_SITE_REQUEST`: A browser sent this write from another site.\n\n`OPS_SESSION_REQUIRED`: The credential is not a person's session, such as an API key. The ops console is for people.\n\n`FORBIDDEN`: The caller's role does not hold the permission.\n\n`STEP_UP_REQUIRED`: There is no step-up grant that covers this request. Verify for `scope`, then send the request again with the same key.\n\n`APPROVAL_OWN_REQUEST`: The caller asked for it.\n\n`APPROVAL_OWN_ACCOUNT`: It is about the caller's own roles.\n\n`DEMO_OTHER_TOUR`: Demo mode only: the record was made in another visitor's tour. It can be worked only from the browser that made it.",
             "content": {
               "application/problem+json": {
                 "schema": {
@@ -11681,7 +11693,7 @@
             }
           },
           "403": {
-            "description": "`CROSS_SITE_REQUEST`: A browser sent this write from another site.\n\n`OPS_SESSION_REQUIRED`: The credential is not a person's session, such as an API key. The ops console is for people.\n\n`FORBIDDEN`: The caller's role does not hold the permission.\n\n`STEP_UP_REQUIRED`: There is no usable step-up grant. Verify for `scope`, then send the request again with the same key.\n\n`DEMO_OTHER_TOUR`: Demo mode only: the record was made in another visitor's tour. It can be worked only from the browser that made it.",
+            "description": "`CROSS_SITE_REQUEST`: A browser sent this write from another site.\n\n`OPS_SESSION_REQUIRED`: The credential is not a person's session, such as an API key. The ops console is for people.\n\n`FORBIDDEN`: The caller's role does not hold the permission.\n\n`STEP_UP_REQUIRED`: There is no step-up grant that covers this request. Verify for `scope`, then send the request again with the same key.\n\n`DEMO_OTHER_TOUR`: Demo mode only: the record was made in another visitor's tour. It can be worked only from the browser that made it.",
             "content": {
               "application/problem+json": {
                 "schema": {
@@ -11965,7 +11977,7 @@
             }
           },
           "403": {
-            "description": "`CROSS_SITE_REQUEST`: A browser sent this write from another site.\n\n`OPS_SESSION_REQUIRED`: The credential is not a person's session, such as an API key. The ops console is for people.\n\n`FORBIDDEN`: The caller's role does not hold the permission.\n\n`STEP_UP_REQUIRED`: There is no usable step-up grant. Verify for `scope`, then send the request again with the same key.",
+            "description": "`CROSS_SITE_REQUEST`: A browser sent this write from another site.\n\n`OPS_SESSION_REQUIRED`: The credential is not a person's session, such as an API key. The ops console is for people.\n\n`FORBIDDEN`: The caller's role does not hold the permission.\n\n`STEP_UP_REQUIRED`: There is no step-up grant that covers this request. Verify for `scope`, then send the request again with the same key.",
             "content": {
               "application/problem+json": {
                 "schema": {
@@ -13123,7 +13135,7 @@
             }
           },
           "403": {
-            "description": "`CROSS_SITE_REQUEST`: A browser sent this write from another site.\n\n`OPS_SESSION_REQUIRED`: The credential is not a person's session, such as an API key. The ops console is for people.\n\n`FORBIDDEN`: The caller's role does not hold the permission.\n\n`STEP_UP_REQUIRED`: There is no usable step-up grant. Verify for `scope`, then send the request again with the same key.",
+            "description": "`CROSS_SITE_REQUEST`: A browser sent this write from another site.\n\n`OPS_SESSION_REQUIRED`: The credential is not a person's session, such as an API key. The ops console is for people.\n\n`FORBIDDEN`: The caller's role does not hold the permission.\n\n`STEP_UP_REQUIRED`: There is no step-up grant that covers this request. Verify for `scope`, then send the request again with the same key.",
             "content": {
               "application/problem+json": {
                 "schema": {
@@ -13552,7 +13564,7 @@
             }
           },
           "403": {
-            "description": "`CROSS_SITE_REQUEST`: A browser sent this write from another site.\n\n`OPS_SESSION_REQUIRED`: The credential is not a person's session, such as an API key. The ops console is for people.\n\n`FORBIDDEN`: The caller's role does not hold the permission.\n\n`STEP_UP_REQUIRED`: There is no usable step-up grant. Verify for `scope`, then send the request again with the same key.\n\n`DEMO_OTHER_TOUR`: Demo mode only: the record was made in another visitor's tour. It can be worked only from the browser that made it.",
+            "description": "`CROSS_SITE_REQUEST`: A browser sent this write from another site.\n\n`OPS_SESSION_REQUIRED`: The credential is not a person's session, such as an API key. The ops console is for people.\n\n`FORBIDDEN`: The caller's role does not hold the permission.\n\n`STEP_UP_REQUIRED`: There is no step-up grant that covers this request. Verify for `scope`, then send the request again with the same key.\n\n`DEMO_OTHER_TOUR`: Demo mode only: the record was made in another visitor's tour. It can be worked only from the browser that made it.",
             "content": {
               "application/problem+json": {
                 "schema": {
@@ -14145,7 +14157,7 @@
             }
           },
           "403": {
-            "description": "`CROSS_SITE_REQUEST`: A browser sent this write from another site.\n\n`OPS_SESSION_REQUIRED`: The credential is not a person's session, such as an API key. The ops console is for people.\n\n`FORBIDDEN`: The caller's role does not hold the permission.\n\n`STEP_UP_REQUIRED`: There is no usable step-up grant. Verify for `scope`, then send the request again with the same key.",
+            "description": "`CROSS_SITE_REQUEST`: A browser sent this write from another site.\n\n`OPS_SESSION_REQUIRED`: The credential is not a person's session, such as an API key. The ops console is for people.\n\n`FORBIDDEN`: The caller's role does not hold the permission.\n\n`STEP_UP_REQUIRED`: There is no step-up grant that covers this request. Verify for `scope`, then send the request again with the same key.",
             "content": {
               "application/problem+json": {
                 "schema": {
@@ -14552,7 +14564,7 @@
             }
           },
           "403": {
-            "description": "`CROSS_SITE_REQUEST`: A browser sent this write from another site.\n\n`OPS_SESSION_REQUIRED`: The credential is not a person's session, such as an API key. The ops console is for people.\n\n`FORBIDDEN`: The caller's role does not hold the permission.\n\n`STEP_UP_REQUIRED`: There is no usable step-up grant. Verify for `scope`, then send the request again with the same key.\n\n`DEMO_OTHER_TOUR`: Demo mode only: the record was made in another visitor's tour. It can be worked only from the browser that made it.",
+            "description": "`CROSS_SITE_REQUEST`: A browser sent this write from another site.\n\n`OPS_SESSION_REQUIRED`: The credential is not a person's session, such as an API key. The ops console is for people.\n\n`FORBIDDEN`: The caller's role does not hold the permission.\n\n`STEP_UP_REQUIRED`: There is no step-up grant that covers this request. Verify for `scope`, then send the request again with the same key.\n\n`DEMO_OTHER_TOUR`: Demo mode only: the record was made in another visitor's tour. It can be worked only from the browser that made it.",
             "content": {
               "application/problem+json": {
                 "schema": {
@@ -16709,6 +16721,30 @@
           "ops:approval:decide"
         ],
         "description": "What a step-up verification is for."
+      },
+      "ApprovedRequest": {
+        "type": "object",
+        "properties": {
+          "params": {
+            "description": "What the path of the request names, such as `holdId`. Left out for a path that names nothing.",
+            "type": "object",
+            "propertyNames": {
+              "type": "string"
+            },
+            "additionalProperties": {
+              "type": "string"
+            }
+          },
+          "body": {
+            "description": "The body of the request, as it will be sent.",
+            "type": "object",
+            "propertyNames": {
+              "type": "string"
+            },
+            "additionalProperties": {}
+          }
+        },
+        "description": "The one request the person approves. Needed for a scope whose grant covers one request: `withdrawal:create`, `destination:add`, `ops:hold:release`, `ops:role:assign`, `ops:transfer:resolve`, `ops:order:resolve`, `ops:outbox:requeue`, `ops:travel-rule:approve`, `ops:approval:decide`. The grant is good for exactly this: another amount, payee or record is answered STEP_UP_REQUIRED. Not read for the other scopes."
       },
       "PasskeyAssertion": {
         "type": "object",

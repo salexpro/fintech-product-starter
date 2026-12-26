@@ -94,7 +94,11 @@ export interface RouteContract<
    * 'api_key'`, and only there.
    */
   keyScope?: ApiKeyScope
-  /** The step-up scope a fresh grant is needed for, if any. */
+  /**
+   * The step-up scope a fresh grant is needed for, if any. A scope whose
+   * grant covers one request (coversOneRequest) guards one route, and
+   * that route takes no query, since a request for a code names none.
+   */
   stepUp: StepUpScope | null
   /** Whether the route takes an Idempotency-Key and runs its work once. */
   idempotent: boolean
@@ -236,7 +240,7 @@ const describe = {
     "The credential is not a person's session, such as an API key. The ops console is for people.",
   crossSite: 'A browser sent this write from another site.',
   stepUpRequired:
-    'There is no usable step-up grant. Verify for `scope`, then send the request again with the same key.',
+    'There is no step-up grant that covers this request. Verify for `scope`, then send the request again with the same key.',
   stepUpNotSupported:
     'The credential cannot show a prompt, so it can never verify.',
   stepUpUnavailable: 'The grant could not be checked. Nothing was changed.',

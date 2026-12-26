@@ -17,13 +17,28 @@ vi.mock('~lib/api/client', () => ({
 const ask = vi.hoisted(() => vi.fn())
 vi.mock('@simplewebauthn/browser', () => ({ startAuthentication: ask }))
 
-import { getStepUpUi, type StepUpOutcome } from '~lib/auth/step-up-ui'
+import {
+  getStepUpUi,
+  type StepUpChallenge,
+  type StepUpOutcome,
+} from '~lib/auth/step-up-ui'
 
 import { StepUpProvider } from './StepUpProvider'
 
 const challengeId = '00000000-0000-4000-8000-000000000001'
 const options = { challenge: 'AAAA', rpId: 'localhost', allowCredentials: [] }
 const response = { id: 'AAAA', rawId: 'AAAA', type: 'public-key' }
+
+/** What a withdrawal form asks a code for. */
+const request = { body: { amount: '5.00', destinationId: 'dst_1' } }
+const payment: StepUpChallenge = {
+  scope: 'withdrawal:create',
+  request,
+  approval: {
+    title: 'Send 5.00 ACUSD',
+    facts: [{ label: 'To', value: 'My wallet, 0x600d...0001' }],
+  },
+}
 
 const granted = {
   scope: 'withdrawal:create',
@@ -44,18 +59,20 @@ beforeEach(() => {
 afterEach(() => vi.unstubAllGlobals())
 
 /** Opens the prompt, and returns what it settled with, once it has. */
-function open() {
-  render(
+function open(challenge: StepUpChallenge = payment) {
+  const { unmount } = render(
     <QueryClientProvider client={new QueryClient()}>
       <StepUpProvider>
         <p>The page</p>
       </StepUpProvider>
     </QueryClientProvider>
   )
-  const settled: { outcome?: StepUpOutcome } = {}
+  const settled: { outcome?: StepUpOutcome; leave: () => void } = {
+    leave: unmount,
+  }
   act(() => {
     void getStepUpUi()
-      .prompt({ scope: 'withdrawal:create' })
+      .prompt(challenge)
       .then((outcome) => {
         settled.outcome = outcome
       })
@@ -66,8 +83,83 @@ function open() {
 const passkeyButton = () =>
   screen.findByRole('button', { name: 'Use a passkey' })
 
+describe('what the step-up dialog asks for', () => {
+  it('names the amount and who gets it, and asks for a code for that alone', async () => {
+    const settled = open()
+    const dialog = await screen.findByRole('dialog', {
+      name: 'Send 5.00 ACUSD',
+    })
+    expect(dialog).toHaveAccessibleDescription(
+      /^To\s*My wallet, 0x600d\.\.\.0001.* to approve this and nothing else\.$/
+    )
+
+    await userEvent.type(
+      await screen.findByLabelText('Authenticator code'),
+      '418207'
+    )
+    await waitFor(() => expect(settled.outcome?.status).toBe('verified'))
+    expect(post).toHaveBeenCalledExactlyOnceWith('/api/v1/step-up/verify', {
+      body: {
+        scope: 'withdrawal:create',
+        request,
+        method: 'totp',
+        code: '418207',
+      },
+    })
+  })
+
+  it('writes a whole address so that its characters can be compared, and a name as text', async () => {
+    const address = `0x${'5e'.repeat(20)}`
+    open({
+      scope: 'destination:add',
+      request: { body: { label: 'My wallet', address } },
+      approval: {
+        title: 'Add an address',
+        facts: [
+          { label: 'Name', value: 'My wallet' },
+          { label: 'Address', value: address },
+        ],
+      },
+    })
+    expect(await screen.findByText(address)).toHaveClass('font-mono')
+    expect(screen.getByText('My wallet')).not.toHaveClass('font-mono')
+  })
+
+  it('says what a code is for in general where it covers more than one thing', async () => {
+    open({ scope: 'security:change' })
+    expect(
+      await screen.findByText(/ to change your security settings\.$/)
+    ).toBeVisible()
+    expect(screen.queryByText('To')).toBeNull()
+  })
+
+  it('is cancelled when the person leaves the page, so the next one opens', async () => {
+    const left = open()
+    await screen.findByRole('dialog')
+    act(() => left.leave())
+    await waitFor(() => expect(left.outcome).toEqual({ status: 'cancelled' }))
+
+    // The same request again, on the page they came back to
+    open()
+    expect(
+      await screen.findByRole('dialog', { name: 'Send 5.00 ACUSD' })
+    ).toBeVisible()
+  })
+
+  it('keeps the words of the last one out of the next', async () => {
+    open()
+    await screen.findByRole('dialog', { name: 'Send 5.00 ACUSD' })
+    act(() => {
+      void getStepUpUi().prompt({ scope: 'security:change' })
+    })
+    await screen.findByText(/ to change your security settings\.$/)
+    expect(screen.queryByText('Send 5.00 ACUSD')).toBeNull()
+    expect(screen.queryByText('My wallet, 0x600d...0001')).toBeNull()
+  })
+})
+
 describe('the step-up dialog of someone with a passkey', () => {
-  it('asks for a challenge for the scope, and sends the answer with it', async () => {
+  it('asks for a challenge for the request, and sends the answer with it', async () => {
     const settled = open()
     await userEvent.click(await passkeyButton())
 
@@ -84,13 +176,14 @@ describe('the step-up dialog of someone with a passkey', () => {
     expect(post.mock.calls).toEqual([
       [
         '/api/v1/step-up/passkey/options',
-        { body: { scope: 'withdrawal:create' } },
+        { body: { scope: 'withdrawal:create', request } },
       ],
       [
         '/api/v1/step-up/verify',
         {
           body: {
             scope: 'withdrawal:create',
+            request,
             method: 'passkey',
             challengeId,
             response,
@@ -119,7 +212,12 @@ describe('the step-up dialog of someone with a passkey', () => {
     await userEvent.type(code, '418207')
     await waitFor(() => expect(settled.outcome?.status).toBe('verified'))
     expect(post).toHaveBeenLastCalledWith('/api/v1/step-up/verify', {
-      body: { scope: 'withdrawal:create', method: 'totp', code: '418207' },
+      body: {
+        scope: 'withdrawal:create',
+        request,
+        method: 'totp',
+        code: '418207',
+      },
     })
   })
 
@@ -139,7 +237,7 @@ describe('the step-up dialog of someone with a passkey', () => {
     await passkeyButton()
     expect(screen.queryByLabelText('Authenticator code')).toBeNull()
     expect(
-      screen.getByText('Use a passkey to send a withdrawal.')
+      screen.getByText('Use a passkey to approve this and nothing else.')
     ).toBeVisible()
   })
 

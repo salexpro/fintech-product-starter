@@ -146,11 +146,11 @@ describe('the names', () => {
 describe('an approval', () => {
   it('asks for a fresh code of its own scope first', async () => {
     const { id } = await namedSend()
-    const approve = () =>
-      h.call('approveTravelRule', riley, {
-        params: { transferId: id },
-        body: { note: 'DATA_SENT_ANOTHER_WAY', expectedVersion: 2 },
-      })
+    const request = {
+      params: { transferId: id },
+      body: { note: 'DATA_SENT_ANOTHER_WAY', expectedVersion: 2 },
+    }
+    const approve = () => h.call('approveTravelRule', riley, request)
     const challenged = await approve()
     expect(challenged.status).toBe(403)
     expect(await problemOf(challenged)).toMatchObject({
@@ -160,6 +160,7 @@ describe('an approval', () => {
     const verified = await h.call('verifyStepUp', riley, {
       body: {
         scope: 'ops:travel-rule:approve',
+        request,
         method: 'totp',
         code: '123456',
       },

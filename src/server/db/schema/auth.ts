@@ -182,7 +182,10 @@ export const authPasskeyChallenge = pgTable(
   'auth_passkey_challenge',
   {
     id: uuid('id').primaryKey().defaultRandom(),
-    /** 32 random bytes, in base64url. */
+    /**
+     * In base64url: 32 random bytes, and after them the digest of the
+     * request a step-up approves, where its scope covers one.
+     */
     challenge: text('challenge').notNull(),
     purpose: text('purpose').$type<PasskeyChallengePurpose>().notNull(),
     userId: text('user_id')

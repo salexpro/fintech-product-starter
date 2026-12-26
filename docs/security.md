@@ -79,7 +79,8 @@ known and not closed. To report a problem, see
   ops actions need a step-up grant: a row for one user, one session and
   one scope, made only by a fresh code or a passkey. A code works once, and a user
   has ten tries in ten minutes. A new address also waits out a cool-off,
-  24 hours by default, before money can go to it.
+  24 hours by default, before money can go to it. For a payment the grant
+  is for that payment alone (see [Tampering](#tampering)).
   [Step-up](step-up.md),
   [ADR 0009](adr/0009-step-up-grants-on-the-server.md),
   [the list of addresses](flows/withdrawal.md#the-list-of-addresses)
@@ -238,6 +239,15 @@ known and not closed. To report a problem, see
   grant, its `consumed_at`, once. A single-use grant is spent in the
   transaction of the write it unlocks, so of several requests that race
   for it, one gets through.
+- **A code given for one payment sends another.** The code for a
+  withdrawal, a new address, a release, a resolve, a role change or
+  another person's request is asked for that one request. The server
+  keeps a digest of all it says with the grant, and works it out again
+  from what arrives. Another amount or another payee is refused as if
+  there were no code. A device with a passkey signs the digest too. What
+  this cannot do is prove what the person saw (see the known gaps).
+  [What a code covers](step-up.md#what-a-code-for-one-request-covers),
+  [ADR 0023](adr/0023-a-code-approves-one-payment.md)
 - **Follow-up work is lost or done twice.** An outbox event is written
   in the transaction of the change that causes it. Its database effects
   commit with the event marked done, events of one record run in order
@@ -643,6 +653,11 @@ Stated plainly, as they are today:
   pages and blocks nothing, and `/app` and `/ops` send none yet.
 - **No absolute session lifetime.** A session ends after 12 hours
   without use, and one in use goes on.
+- **A page that lies is believed.** The amount and the payee of a payment
+  are shown by the page that asks for the code, and by nothing else: not by
+  the authenticator app, and not by the passkey window of the browser. A
+  script that got into the page could show one payment and ask for a code
+  for another. Closing that takes a second screen that shows the payment.
 - **No lockout per account.** Wrong passwords are limited per client
   address only, so guesses spread over many addresses are not stopped by
   locking the account.

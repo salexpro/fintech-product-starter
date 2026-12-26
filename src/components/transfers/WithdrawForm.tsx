@@ -20,6 +20,8 @@ import {
   balancesQueryKey,
   balancesQueryOptions,
 } from '~components/balances/balances-query'
+import { describeDestination } from '~domain/transfers/destinations'
+import { describeFundingSource } from '~domain/transfers/funding-sources'
 import type { TransferRail } from '~domain/transfers/transfer'
 import { api } from '~lib/api/client'
 import {
@@ -33,6 +35,7 @@ import { stepUpScopeFor } from '~lib/auth/with-step-up'
 import { AddressFields } from './AddressFields'
 import type { TransferFormProps } from './DepositForm'
 import {
+  actionLabel,
   chainWithdrawalSchema,
   insufficientFundsOnAmount,
   isInsufficientFunds,
@@ -44,6 +47,7 @@ import { TransferFields } from './TransferFields'
 import {
   bodyOf,
   destinationsQueryOptions,
+  fundingSourcesQueryOptions,
   transfersQueryKey,
 } from './transfer-queries'
 
@@ -61,9 +65,11 @@ type WithdrawRequest = TransferFormValues | ChainWithdrawalValues
  *
  * The form runs in the order that wastes nobody's time: it is checked
  * first, then the person is asked for a code, then the request goes
- * out. Every withdrawal needs a code of its own. The request keeps one
- * idempotency key through the prompt and any resend, so it is the same
- * request to the server however often it has to go.
+ * out. The code is asked for this withdrawal: the dialog says how much and
+ * to whom, and the server takes it for that amount and that payee and no
+ * other. The request keeps one idempotency key through the prompt and any
+ * resend, so it is the same request to the server however often it has to
+ * go.
  *
  * Once the server answers, the amount is locked in the ledger, so the
  * balances are read again. The transfer itself says "Processing" until
@@ -95,27 +101,52 @@ export function WithdrawForm({ onCreated }: TransferFormProps = {}) {
     balances.data?.balances.find((balance) => balance.asset.code === code)
       ?.available
 
-  // The address chosen, while it is still on the list and usable. One
-  // removed meanwhile, here or in another tab, is no longer chosen: the
-  // field shows it, and the form asks for an address before any code.
+  // Who the money goes to, while they are still on the list and usable.
+  // An address removed meanwhile, here or in another tab, is no longer
+  // chosen: the field shows it, and the form asks for one before any code.
   const destinations = useQuery({
     ...destinationsQueryOptions,
     enabled: rail === 'chain',
   })
-  const chosenDestination = destinations.data?.destinations.some(
-    (destination) => destination.id === destinationId && destination.usable
+  const destination = destinations.data?.destinations.find(
+    ({ id, usable }) => id === destinationId && usable
   )
-    ? destinationId
-    : ''
+  const sources = useQuery(fundingSourcesQueryOptions)
+  const source = sources.data?.fundingSources.find(
+    ({ id }) => id === fundingSourceId
+  )
+
+  // Checked against what is available, so a request the server would
+  // refuse for lack of money never asks for a code
+  const schema =
+    rail === 'bank'
+      ? transferFormSchema('withdrawal', 'USD', availableOf('USD'), demoCaps)
+      : chainWithdrawalSchema(availableOf('ACUSD'), demoCaps)
+  const values: WithdrawRequest =
+    rail === 'bank'
+      ? { amount: finishAmount(amount), fundingSourceId: source?.id ?? '' }
+      : { amount: finishAmount(amount), destinationId: destination?.id ?? '' }
+  // What the button says, and the dialog that asks for the code
+  const labelOf = (text: string) =>
+    rail === 'bank'
+      ? actionLabel('Withdraw', 'USD', text, schema)
+      : actionLabel('Send', 'ACUSD', text, schema)
+  // There once the form has passed its check, which asks for one
+  const payee =
+    rail === 'bank'
+      ? source && describeFundingSource(source)
+      : destination && describeDestination(destination)
 
   const form = useStepUpForm({
-    // Checked against what is available, so a request the server would
-    // refuse for lack of money never asks for a code
-    schema:
-      rail === 'bank'
-        ? transferFormSchema('withdrawal', 'USD', availableOf('USD'), demoCaps)
-        : chainWithdrawalSchema(availableOf('ACUSD'), demoCaps),
+    schema,
     scope,
+    asksFor: (request: WithdrawRequest) => ({
+      request: { body: request },
+      approval: {
+        title: labelOf(request.amount),
+        facts: [{ label: 'To', value: payee ?? '' }],
+      },
+    }),
     // While the server's kill switch is on it asks for no grant, so
     // the form does not ask for a code either
     enforced: me.data?.stepUpEnforced ?? true,
@@ -163,10 +194,6 @@ export function WithdrawForm({ onCreated }: TransferFormProps = {}) {
       onSubmit={(event) => {
         event.preventDefault()
         if (busy) return
-        const values =
-          rail === 'bank'
-            ? { amount: finishAmount(amount), fundingSourceId }
-            : { amount: finishAmount(amount), destinationId: chosenDestination }
         void form.submit(values).then((created) => {
           if (created !== undefined) return
           // Stopped: a field to fix, a refusal, or a prompt the person
@@ -234,7 +261,7 @@ export function WithdrawForm({ onCreated }: TransferFormProps = {}) {
                 setAmount(value)
                 edit()
               }}
-              destinationId={chosenDestination}
+              destinationId={destination?.id ?? ''}
               onDestinationChange={(value) => {
                 setDestinationId(value)
                 edit()
@@ -251,12 +278,13 @@ export function WithdrawForm({ onCreated }: TransferFormProps = {}) {
           )}
           <StepUpButton
             type="submit"
-            className="self-start"
-            verified={stepUpStore.has(scope)}
+            size="lg"
+            fullWidth
+            verified={stepUpStore.has(scope, { body: values })}
             verifying={form.status === 'verifying'}
             loading={form.status === 'submitting' || form.status === 'success'}
           >
-            Withdraw
+            {labelOf(amount)}
           </StepUpButton>
         </div>
       </ActionGate>

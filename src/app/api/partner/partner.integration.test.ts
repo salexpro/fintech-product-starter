@@ -6,7 +6,6 @@ import type { StepUpScope } from '~domain/step-up/policy'
 import { TRANSFER_REASONS } from '~domain/transfers/reasons'
 import { IDEMPOTENCY_KEY_HEADER } from '~lib/api/idempotency'
 import type { Problem } from '~lib/api/problem'
-import { issueGrant } from '~server/auth/step-up-grants'
 import { setRoles } from '~server/authz/roles'
 import { customerOfUser } from '~server/customers'
 import { withTx } from '~server/db/client'
@@ -33,10 +32,12 @@ import {
   signIn,
   TEST_ORIGIN,
   type TestAuth,
+  sessionOf,
 } from '~test/setup/test-auth'
 import { createTestCustomer } from '~test/setup/test-customer'
 import { createTestDb, type TestDb } from '~test/setup/test-db'
 import { openTestHold } from '~test/setup/test-hold'
+import { giveGrant } from '~test/setup/test-step-up'
 
 import { POST as revokeApiKey } from '../ops/v1/api-keys/[keyId]/revoke/route'
 import { POST as rotateApiKey } from '../ops/v1/api-keys/[keyId]/rotate/route'
@@ -108,22 +109,8 @@ async function person(roles: Role[]): Promise<Person> {
   return { id: user.id, cookie: await signIn(testAuth, user) }
 }
 
-async function grant(who: Person, scope: StepUpScope) {
-  const session = await testAuth.adapter.getSession(
-    new Headers({ cookie: who.cookie })
-  )
-  await issueGrant(t.db, {
-    userId: who.id,
-    sessionId: session!.id,
-    scope,
-    evidence: {
-      method: 'totp',
-      verifiedAt: clock,
-      reference: crypto.randomUUID(),
-    },
-    now: clock,
-  })
-}
+const grant = async (who: Person, scope: StepUpScope) =>
+  giveGrant(t.db, { ...(await sessionOf(testAuth, who)), now: clock, scope })
 
 function call(
   handler: Handler,

@@ -11,6 +11,9 @@ export type Me =
 export type StepUpMethods =
   paths['/api/v1/step-up/methods']['get']['responses'][200]['content']['application/json']
 
+/** The one request a code is for: what its path names, and its body. */
+export type ApprovedRequest = components['schemas']['ApprovedRequest']
+
 /** What the server says of a grant it stored, as POST /api/v1/step-up/verify returns it. */
 export type StepUpGrant =
   paths['/api/v1/step-up/verify']['post']['responses'][200]['content']['application/json']

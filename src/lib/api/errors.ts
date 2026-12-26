@@ -7,6 +7,7 @@ import {
   PROBLEM_CONTENT_TYPE,
   type Problem,
 } from './problem'
+import type { ApprovedRequest } from './types'
 
 /**
  * A failed API call. The client throws one for every response that is
@@ -27,6 +28,12 @@ export class ApiError extends Error {
   /** The first message for each field, by dotted path. */
   readonly fieldErrors: Readonly<Record<string, string>>
   readonly retryAfterSeconds?: number
+  /**
+   * With STEP_UP_REQUIRED, the request the server turned away: the code
+   * has to be asked for this one. The API client sets it, from what it
+   * sent, where the scope covers one request.
+   */
+  refusedRequest?: ApprovedRequest
 
   constructor(status: number, problem: Problem | null, requestId?: string) {
     super(problem?.detail || problem?.title || `Request failed (${status})`)

@@ -4,7 +4,7 @@
  * one scope. The grant lives on the server and expires on its own.
  *
  * This file is the policy: which scopes exist, how long a grant for each
- * one lasts, and whether it can be used once or many times.
+ * one lasts, and what it is good for.
  */
 export const STEP_UP_SCOPES = [
   'withdrawal:create',
@@ -26,46 +26,66 @@ export const STEP_UP_SCOPES = [
 ] as const
 export type StepUpScope = (typeof STEP_UP_SCOPES)[number]
 
+/** What one verification lets through. */
+export const STEP_UP_COVERS = [
+  /**
+   * The one request the code was asked for, and no other: its record, its
+   * amount, its payee and everything else it says. It is spent by it.
+   */
+  'request',
+  /** The next write of its scope. It is spent by it. */
+  'write',
+  /** Every write of its scope, until the grant expires. */
+  'window',
+] as const
+export type StepUpCovers = (typeof STEP_UP_COVERS)[number]
+
 export interface StepUpRule {
   /** How long a grant lasts, counted from the moment of verification. */
   windowSeconds: number
-  /**
-   * A single-use grant covers one write and is spent by it. Otherwise
-   * the grant covers every write in its scope until it expires.
-   */
-  singleUse: boolean
+  covers: StepUpCovers
 }
 
 /**
- * Moving money out gets the tightest rule: five minutes and one use, so
- * every withdrawal has its own verification. The ops actions that move
- * or return money outside a flow, resolving a parked transfer and
- * ending an order at the broker, get the same rule, and so does
- * approving what another person asked for. Settings and the
- * other ops actions come in groups, so one verification covers a short
- * session of them. Adding a webhook endpoint, or a new secret for one,
- * decides where facts about money are sent, so it asks for a code too.
+ * Whatever lets money out, says where it may go or gives access is about
+ * one thing: one payment, one address, one hold, one person's roles. The
+ * code for it is good for five minutes, and for that one thing. A code
+ * for 5.00 ACUSD to one address does not send 6.00, or to another address,
+ * whoever holds the session (docs/adr/0023). Approving what another person
+ * asked for is about one request of theirs.
+ *
  * Adding a passkey makes a new way to sign in and to verify, so one
- * verification covers one passkey.
+ * verification covers one passkey. There is nothing to name yet.
+ *
+ * Settings, keys, webhook endpoints and the switches of background work
+ * come in groups, so one verification covers a short session of them.
  */
 export const STEP_UP_POLICY: Record<StepUpScope, StepUpRule> = {
-  'withdrawal:create': { windowSeconds: 300, singleUse: true },
-  'destination:add': { windowSeconds: 300, singleUse: false },
-  'api_key:create': { windowSeconds: 300, singleUse: false },
-  'api_key:rotate': { windowSeconds: 300, singleUse: false },
-  'security:change': { windowSeconds: 600, singleUse: false },
-  'ops:hold:release': { windowSeconds: 600, singleUse: false },
-  'ops:role:assign': { windowSeconds: 600, singleUse: false },
-  'ops:outbox:switch': { windowSeconds: 600, singleUse: false },
-  'ops:transfer:resolve': { windowSeconds: 300, singleUse: true },
-  'ops:order:resolve': { windowSeconds: 300, singleUse: true },
-  'ops:recon:resolve': { windowSeconds: 600, singleUse: false },
-  'ops:outbox:requeue': { windowSeconds: 600, singleUse: false },
-  'webhook:manage': { windowSeconds: 300, singleUse: false },
-  'passkey:add': { windowSeconds: 300, singleUse: true },
-  'ops:travel-rule:approve': { windowSeconds: 600, singleUse: false },
-  'ops:approval:decide': { windowSeconds: 300, singleUse: true },
+  'withdrawal:create': { windowSeconds: 300, covers: 'request' },
+  'destination:add': { windowSeconds: 300, covers: 'request' },
+  'api_key:create': { windowSeconds: 300, covers: 'window' },
+  'api_key:rotate': { windowSeconds: 300, covers: 'window' },
+  'security:change': { windowSeconds: 600, covers: 'window' },
+  'ops:hold:release': { windowSeconds: 300, covers: 'request' },
+  'ops:role:assign': { windowSeconds: 300, covers: 'request' },
+  'ops:outbox:switch': { windowSeconds: 600, covers: 'window' },
+  'ops:transfer:resolve': { windowSeconds: 300, covers: 'request' },
+  'ops:order:resolve': { windowSeconds: 300, covers: 'request' },
+  'ops:recon:resolve': { windowSeconds: 600, covers: 'window' },
+  'ops:outbox:requeue': { windowSeconds: 300, covers: 'request' },
+  'webhook:manage': { windowSeconds: 300, covers: 'window' },
+  'passkey:add': { windowSeconds: 300, covers: 'write' },
+  'ops:travel-rule:approve': { windowSeconds: 300, covers: 'request' },
+  'ops:approval:decide': { windowSeconds: 300, covers: 'request' },
 }
+
+/** Whether a code for the scope has to say which request it is for. */
+export const coversOneRequest = (scope: StepUpScope): boolean =>
+  STEP_UP_POLICY[scope].covers === 'request'
+
+/** Whether a grant for the scope is spent by the write it lets through. */
+export const isSingleUse = (scope: StepUpScope): boolean =>
+  STEP_UP_POLICY[scope].covers !== 'window'
 
 /** What the person is told they are verifying for. */
 export const STEP_UP_SCOPE_LABELS: Record<StepUpScope, string> = {
@@ -139,23 +159,29 @@ export function grantExpiry(scope: StepUpScope, verifiedAt: Date): Date {
 /** The part of a stored grant the rules look at. */
 export interface GrantState {
   scope: StepUpScope
+  /** The digest of the request it is for (digest.ts), or null. */
+  requestDigest: string | null
   expiresAt: Date
-  singleUse: boolean
   consumedAt: Date | null
 }
 
 /**
- * Whether a grant lets a request for `scope` through at `now`. A grant
- * for one scope never covers another, however close the names.
+ * Whether a grant lets a request through at `now`. A grant for one scope
+ * never covers another, however close the names, and one for a request
+ * never covers another request, however little differs. One that does not
+ * say which request it is for covers none where it has to.
  */
 export function isGrantUsable(
   grant: GrantState,
-  scope: StepUpScope,
+  request: { scope: StepUpScope; digest: string },
   now: Date
 ): boolean {
-  if (grant.scope !== scope) return false
+  if (grant.scope !== request.scope) return false
   if (grant.expiresAt.getTime() <= now.getTime()) return false
-  return !(grant.singleUse && grant.consumedAt !== null)
+  if (coversOneRequest(grant.scope) && grant.requestDigest !== request.digest) {
+    return false
+  }
+  return !(isSingleUse(grant.scope) && grant.consumedAt !== null)
 }
 
 /**

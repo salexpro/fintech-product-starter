@@ -1,6 +1,7 @@
 import { STEP_UP_ERROR_CODES } from '~domain/step-up/policy'
 import { stepUpActorType } from '~server/auth/step-up-area'
 import { issueGrant } from '~server/auth/step-up-grants'
+import { stepUpTarget } from '~server/auth/step-up-target'
 import { demoStepUpEvidence } from '~server/demo/step-up'
 import { verifyStepUpContract } from '~server/http/contracts'
 import { defineRoute } from '~server/http/define-route'
@@ -49,13 +50,16 @@ export const POST = defineRoute(verifyStepUpContract)(async ({
     return problem
   }
 
-  // The body without its scope is the proof
-  const { scope, ...proof } = body
+  // The body without what it is for is the proof
+  const { scope, request: approved, ...proof } = body
+  // Read before the proof is looked at, so that a request nobody could
+  // send uses up no code and no challenge
+  const target = stepUpTarget(scope, approved)
   const result = await auth.stepUp.verify(session, proof, {
+    ...target,
     db,
     headers: request.headers,
     url: request.url,
-    scope,
     now,
   })
   if (!result.ok) {
@@ -91,9 +95,9 @@ export const POST = defineRoute(verifyStepUpContract)(async ({
   }
 
   const issued = await issueGrant(db, {
+    ...target,
     userId: session.user.id,
     sessionId: session.id,
-    scope: body.scope,
     // Kept per session for a demo person in demo mode (see there)
     evidence: demoStepUpEvidence(result.evidence, session),
     now,

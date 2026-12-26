@@ -205,9 +205,20 @@ describe('TravelRuleDetail', () => {
 
   it('asks how the duty was met and for a code, and keeps the names on screen', async () => {
     fetchMock.mockImplementation(async (input) =>
-      (input as Request).method === 'POST'
-        ? json(approved)
-        : json({ ...approved, names: record.names })
+      (input as Request).method !== 'POST'
+        ? json({ ...approved, names: record.names })
+        : writes().length === 1
+          ? json(
+              {
+                type: 'about:blank',
+                title: 'Forbidden',
+                status: 403,
+                code: 'STEP_UP_REQUIRED',
+                scope: 'ops:travel-rule:approve',
+              },
+              403
+            )
+          : json(approved)
     )
     renderDetail(record)
     await userEvent.click(screen.getByRole('button', { name: /^Approve/ }))
@@ -222,12 +233,15 @@ describe('TravelRuleDetail', () => {
     await userEvent.click(
       within(dialog).getByRole('button', { name: /^Approve/ })
     )
-    await waitFor(() => expect(writes()).toHaveLength(1))
-    expect(prompt).toHaveBeenCalledWith({ scope: 'ops:travel-rule:approve' })
-    expect(await writes()[0].clone().json()).toEqual({
-      expectedVersion: 3,
-      note: 'DATA_SENT_ANOTHER_WAY',
-    })
+    const body = { expectedVersion: 3, note: 'DATA_SENT_ANOTHER_WAY' }
+    await waitFor(() => expect(writes()).toHaveLength(2))
+    expect(prompt).toHaveBeenCalledWith(
+      expect.objectContaining({
+        scope: 'ops:travel-rule:approve',
+        request: { params: { transferId: ID }, body },
+      })
+    )
+    expect(await writes()[1].clone().json()).toEqual(body)
     await waitFor(() =>
       expect(screen.getByRole('button', { name: /^Approve/ })).toBeDisabled()
     )

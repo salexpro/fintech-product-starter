@@ -106,20 +106,20 @@ describe('a business that is approved', () => {
       await h.work()
       h.advance(30)
     }
+    const body = { amount: '40.00', fundingSourceId: 'fs_demo_checking' }
     expect(
       (
         await h.call('verifyStepUp', dana, {
           body: {
             scope: 'withdrawal:create',
+            request: { body },
             method: 'totp',
             code: '123456',
           },
         })
       ).status
     ).toBe(200)
-    const withdrawal = await h.call('createWithdrawal', dana, {
-      body: { amount: '40.00', fundingSourceId: 'fs_demo_checking' },
-    })
+    const withdrawal = await h.call('createWithdrawal', dana, { body })
     expect(withdrawal.status, await withdrawal.clone().text()).toBe(201)
 
     // Nothing more to apply for

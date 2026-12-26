@@ -33,6 +33,7 @@ import type {
   PasskeyAssertion,
   PasskeyAuth,
   PasskeyRegistration,
+  StepUpTarget,
   StepUpVerification,
 } from '../adapter'
 
@@ -90,6 +91,27 @@ const viewOf = ({
 const userHandle = (userId: string) =>
   new Uint8Array(createHash('sha256').update(`passkey:${userId}`).digest())
 
+const RANDOM_BYTES = 32
+
+/**
+ * What a device signs to answer a step-up: random bytes, and after them
+ * the digest of the request that is approved, where the scope covers one.
+ * So the signature is over the amount and the payee as well, and an answer
+ * for one payment is worth nothing for another.
+ */
+const stepUpChallenge = (requestDigest: string | null) =>
+  new Uint8Array(
+    Buffer.concat([
+      crypto.getRandomValues(new Uint8Array(RANDOM_BYTES)),
+      Buffer.from(requestDigest ?? '', 'hex'),
+    ])
+  )
+
+/** Whether a stored challenge was made for this request, or for none. */
+const isChallengeFor = (challenge: string, requestDigest: string | null) =>
+  Buffer.from(challenge, 'base64url').toString('hex', RANDOM_BYTES) ===
+  (requestDigest ?? '')
+
 const isUniqueViolation = (error: unknown): boolean => {
   for (let current = error; current instanceof Error; current = current.cause) {
     if ((current as { code?: unknown }).code === '23505') return true
@@ -136,7 +158,7 @@ export interface BetterAuthPasskeys extends PasskeyAuth {
   verifyStepUp(
     session: AuthSession,
     input: { challengeId: string; response: PasskeyAssertion },
-    context: { db: Executor; url: string; scope: StepUpScope; now: Date }
+    context: StepUpTarget & { db: Executor; url: string; now: Date }
   ): Promise<StepUpVerification>
 }
 
@@ -407,10 +429,11 @@ export function createPasskeys({
       return removed ? viewOf(removed) : null
     },
 
-    async startStepUp(executor, session, scope, now) {
+    async startStepUp(executor, session, { scope, requestDigest }, now) {
       const known = await credentialsOf(executor, session.user.id)
       if (known.length === 0) return null
       const options = await generateAuthenticationOptions({
+        challenge: stepUpChallenge(requestDigest),
         rpID: relyingPartyId,
         allowCredentials: known,
         userVerification: PASSKEY_SELECTION.userVerification,
@@ -432,7 +455,10 @@ export function createPasskeys({
         scope: context.scope,
         now: context.now,
       })
-      if (!used) return refused
+      // Made for another amount or another payee: used up all the same
+      if (!used || !isChallengeFor(used.challenge, context.requestDigest)) {
+        return refused
+      }
 
       // Looked up with the user of the session, so someone else's
       // passkey is as unknown as one that was never added

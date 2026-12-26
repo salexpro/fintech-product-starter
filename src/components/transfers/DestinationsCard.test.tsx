@@ -129,7 +129,19 @@ describe('DestinationsCard', () => {
     await user.click(screen.getByRole('button', { name: /Add address/ }))
 
     await waitFor(() => expect(writes()).toHaveLength(1))
-    expect(prompt).toHaveBeenCalledWith({ scope: 'destination:add' })
+    const details = { heldBy: 'self_hosted', recipient: 'self' }
+    // For this address, in words that name it
+    expect(prompt).toHaveBeenCalledWith({
+      scope: 'destination:add',
+      request: { body: { label: 'My wallet', address, details } },
+      approval: {
+        title: 'Add an address',
+        facts: [
+          { label: 'Name', value: 'My wallet' },
+          { label: 'Address', value: address },
+        ],
+      },
+    })
     const [request] = writes()
     expect(new URL(request.url).pathname).toBe('/api/v1/destinations')
     expect(request.headers.get(IDEMPOTENCY_KEY_HEADER)).toMatch(
@@ -138,7 +150,7 @@ describe('DestinationsCard', () => {
     expect(await request.clone().json()).toEqual({
       label: 'My wallet',
       address,
-      details: { heldBy: 'self_hosted', recipient: 'self' },
+      details,
     })
     await waitFor(() =>
       expect(screen.getByLabelText('Address')).toHaveValue('')

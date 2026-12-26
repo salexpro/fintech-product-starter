@@ -1,11 +1,13 @@
 import { describe, expect, it } from 'vitest'
 
+import { requestDigest } from '~domain/step-up/digest'
 import { isEvidenceFresh, isStepUpMethod } from '~domain/step-up/policy'
 import {
   AuthNotConfiguredError,
   CREDENTIAL_KINDS,
   type AuthAdapter,
   type StepUpProof,
+  type StepUpTarget,
   type StepUpVerifyContext,
 } from '~server/auth/adapter'
 import type { AuthProvider } from '~server/auth/provider'
@@ -45,6 +47,15 @@ export interface AuthAdapterHarness {
   }): Promise<SignedInUser>
 }
 
+/** A withdrawal that somebody approves. */
+const target: StepUpTarget = {
+  scope: 'withdrawal:create',
+  requestDigest: requestDigest({
+    operationId: 'createWithdrawal',
+    body: { amount: '5.00', fundingSourceId: 'bank_1' },
+  }),
+}
+
 /** What a step-up route tells the adapter about a request. */
 const contextOf = (
   { headers }: { headers: Headers },
@@ -55,7 +66,7 @@ const contextOf = (
   headers,
   now,
   url: 'http://localhost:3000/api/v1/step-up/verify',
-  scope: 'withdrawal:create',
+  ...target,
 })
 
 export function describeAuthAdapter(
@@ -241,12 +252,7 @@ export function describeAuthAdapter(
 
         expect(await adapter.passkeys.list(db, user.userId)).toEqual([])
         expect(
-          await adapter.passkeys.startStepUp(
-            db,
-            session!,
-            'withdrawal:create',
-            now
-          )
+          await adapter.passkeys.startStepUp(db, session!, target, now)
         ).toBeNull()
         expect(
           await adapter.passkeys.remove(db, user.userId, crypto.randomUUID())

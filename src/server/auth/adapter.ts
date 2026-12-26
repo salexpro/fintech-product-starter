@@ -109,7 +109,19 @@ export type StepUpFailure =
 export type StepUpVerification =
   { ok: true; evidence: StepUpEvidence } | { ok: false; reason: StepUpFailure }
 
-export interface StepUpVerifyContext {
+/** What a verification is for, and so what its grant is good for. */
+export interface StepUpTarget {
+  scope: StepUpScope
+  /**
+   * The digest of the one request it approves
+   * (src/domain/step-up/digest.ts). Null for a scope whose grants cover
+   * more than one, and for no other.
+   */
+  requestDigest: string | null
+}
+
+/** A challenge is good for the scope and the request it was asked for. */
+export interface StepUpVerifyContext extends StepUpTarget {
   /**
    * The caller's transaction. A check reads through it, so that it takes
    * no second connection from the pool the caller already holds one of.
@@ -118,8 +130,6 @@ export interface StepUpVerifyContext {
   headers: Headers
   /** The address the request was sent to. */
   url: string
-  /** What the person is verifying for. A challenge is good for one scope. */
-  scope: StepUpScope
   now: Date
 }
 
@@ -184,13 +194,13 @@ export interface PasskeyAuth {
   /** Null when the person has no passkey with this id. */
   remove(db: Executor, userId: string, id: string): Promise<Passkey | null>
   /**
-   * A challenge for one step-up, for this session and this scope. Null
+   * A challenge for one step-up, for this session and this target. Null
    * when the person has no passkey. `stepUp.verify` takes the answer.
    */
   startStepUp(
     db: Executor,
     session: AuthSession,
-    scope: StepUpScope,
+    target: StepUpTarget,
     now: Date
   ): Promise<PasskeyChallenge<PublicKeyCredentialRequestOptionsJSON> | null>
 }

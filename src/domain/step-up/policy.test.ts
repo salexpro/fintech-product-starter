@@ -1,15 +1,18 @@
 import { describe, expect, it } from 'vitest'
 
 import {
+  coversOneRequest,
   grantExpiry,
   isEvidenceFresh,
   isGrantUsable,
+  isSingleUse,
   isStepUpMethod,
   isStepUpScope,
   STEP_UP_POLICY,
   STEP_UP_SCOPE_LABELS,
   STEP_UP_SCOPES,
   type GrantState,
+  type StepUpCovers,
   type StepUpScope,
 } from './policy'
 
@@ -25,27 +28,38 @@ describe('the step-up policy', () => {
     )
   })
 
-  // The table from the plan, spelled out
-  it.each<[StepUpScope, number, boolean]>([
-    ['withdrawal:create', 300, true],
-    ['destination:add', 300, false],
-    ['api_key:create', 300, false],
-    ['api_key:rotate', 300, false],
-    ['security:change', 600, false],
-    ['ops:hold:release', 600, false],
-    ['ops:role:assign', 600, false],
-    ['ops:outbox:switch', 600, false],
-    ['ops:transfer:resolve', 300, true],
-    ['ops:order:resolve', 300, true],
-    ['ops:outbox:requeue', 600, false],
-    ['webhook:manage', 300, false],
-    ['passkey:add', 300, true],
-  ])('%s lasts %i seconds, single use: %s', (scope, seconds, singleUse) => {
-    expect(STEP_UP_POLICY[scope]).toEqual({
-      windowSeconds: seconds,
-      singleUse,
-    })
-  })
+  // The table of docs/step-up.md, spelled out. A scope that is new has to
+  // be written down here too, so that somebody decides what a code for it
+  // is good for.
+  const table: Record<StepUpScope, [number, StepUpCovers]> = {
+    'withdrawal:create': [300, 'request'],
+    'destination:add': [300, 'request'],
+    'api_key:create': [300, 'window'],
+    'api_key:rotate': [300, 'window'],
+    'security:change': [600, 'window'],
+    'ops:hold:release': [300, 'request'],
+    'ops:role:assign': [300, 'request'],
+    'ops:outbox:switch': [600, 'window'],
+    'ops:transfer:resolve': [300, 'request'],
+    'ops:order:resolve': [300, 'request'],
+    'ops:recon:resolve': [600, 'window'],
+    'ops:outbox:requeue': [300, 'request'],
+    'webhook:manage': [300, 'window'],
+    'passkey:add': [300, 'write'],
+    'ops:travel-rule:approve': [300, 'request'],
+    'ops:approval:decide': [300, 'request'],
+  }
+
+  it.each(STEP_UP_SCOPES)(
+    'gives %s the window and the reach it has',
+    (scope) => {
+      const [windowSeconds, covers] = table[scope]
+      expect(STEP_UP_POLICY[scope]).toEqual({ windowSeconds, covers })
+      expect(coversOneRequest(scope)).toBe(covers === 'request')
+      // What is for one thing is gone after it
+      expect(isSingleUse(scope)).toBe(covers !== 'window')
+    }
+  )
 
   it('keeps every window short', () => {
     for (const scope of STEP_UP_SCOPES) {
@@ -53,18 +67,6 @@ describe('the step-up policy', () => {
       expect(windowSeconds).toBeGreaterThan(0)
       expect(windowSeconds).toBeLessThanOrEqual(600)
     }
-  })
-
-  it('makes single use only the scopes whose every write moves or returns money, or adds a way in', () => {
-    expect(
-      STEP_UP_SCOPES.filter((scope) => STEP_UP_POLICY[scope].singleUse)
-    ).toEqual([
-      'withdrawal:create',
-      'ops:transfer:resolve',
-      'ops:order:resolve',
-      'passkey:add',
-      'ops:approval:decide',
-    ])
   })
 
   it('gives each scope a short label in plain words', () => {
@@ -95,41 +97,66 @@ describe('grantExpiry', () => {
 })
 
 describe('isGrantUsable', () => {
+  const THIS = 'a'.repeat(64)
+  const OTHER = 'b'.repeat(64)
   const grant = (overrides: Partial<GrantState> = {}): GrantState => ({
     scope: 'security:change',
+    requestDigest: null,
     expiresAt: at(600),
-    singleUse: false,
     consumedAt: null,
     ...overrides,
   })
+  const settings = { scope: 'security:change', digest: THIS } as const
+  const payment = { scope: 'withdrawal:create', digest: THIS } as const
 
   it('accepts a live grant for the scope', () => {
-    expect(isGrantUsable(grant(), 'security:change', at(599))).toBe(true)
+    expect(isGrantUsable(grant(), settings, at(599))).toBe(true)
   })
 
   it('refuses a grant at and after its expiry', () => {
-    expect(isGrantUsable(grant(), 'security:change', at(600))).toBe(false)
-    expect(isGrantUsable(grant(), 'security:change', at(601))).toBe(false)
+    expect(isGrantUsable(grant(), settings, at(600))).toBe(false)
+    expect(isGrantUsable(grant(), settings, at(601))).toBe(false)
   })
 
   it('refuses a grant for another scope', () => {
     for (const scope of STEP_UP_SCOPES) {
-      expect(isGrantUsable(grant(), scope, at(1))).toBe(
-        scope === 'security:change'
-      )
+      expect(
+        isGrantUsable(
+          grant({ requestDigest: THIS }),
+          { scope, digest: THIS },
+          at(1)
+        ),
+        scope
+      ).toBe(scope === 'security:change')
     }
   })
 
-  it('refuses a single-use grant that was spent', () => {
-    const spent = grant({
-      scope: 'withdrawal:create',
-      singleUse: true,
-      consumedAt: at(10),
-    })
-    expect(isGrantUsable(spent, 'withdrawal:create', at(11))).toBe(false)
-    expect(
-      isGrantUsable({ ...spent, consumedAt: null }, 'withdrawal:create', at(11))
-    ).toBe(true)
+  it('refuses a grant that was asked for another request, wherever a code is for one', () => {
+    for (const scope of STEP_UP_SCOPES) {
+      const forAnother = grant({ scope, requestDigest: OTHER })
+      expect(
+        isGrantUsable(forAnother, { scope, digest: THIS }, at(1)),
+        scope
+      ).toBe(!coversOneRequest(scope))
+    }
+  })
+
+  it('refuses a grant that does not say what it is for, where it has to', () => {
+    // As the version before this rule wrote them
+    const silent = grant({ scope: 'withdrawal:create', requestDigest: null })
+    expect(isGrantUsable(silent, payment, at(1))).toBe(false)
+  })
+
+  it('refuses a grant that was spent', () => {
+    for (const scope of STEP_UP_SCOPES.filter(isSingleUse)) {
+      const fresh = grant({ scope, requestDigest: THIS })
+      const request = { scope, digest: THIS }
+      expect(isGrantUsable(fresh, request, at(11)), scope).toBe(true)
+      expect(
+        isGrantUsable({ ...fresh, consumedAt: at(10) }, request, at(11)),
+        scope
+      ).toBe(false)
+    }
   })
 })
 

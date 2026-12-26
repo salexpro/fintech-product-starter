@@ -19,9 +19,9 @@ import { oneOf, timestamptz } from './columns'
 
 /**
  * Proof that a person passed a fresh second-factor check, for one scope
- * and one session. A grant is the only thing that lets a step-up
- * protected request through, and it exists only here: the browser never
- * holds one.
+ * and one session, and most often for one request. A grant is the only
+ * thing that lets a step-up protected request through, and it exists only
+ * here: the browser never holds one.
  *
  * A row can change in one way, enforced by a trigger in the
  * step_up_guards migration: `consumed_at` goes from empty to a time,
@@ -36,6 +36,16 @@ export const stepUpGrants = pgTable(
     /** The session that verified. Another session cannot use the grant. */
     sessionId: text('session_id').notNull(),
     scope: text('scope').$type<StepUpScope>().notNull(),
+    /**
+     * The one request the code was asked for, as a digest of all it says:
+     * the amount, the payee, the record (src/domain/step-up/digest.ts).
+     * Null for a scope whose grants cover more than one request.
+     *
+     * No CHECK asks for it, since the code before it wrote none and still
+     * runs while a deploy migrates. The guard does: a grant without one
+     * lets nothing through where one is needed.
+     */
+    requestDigest: text('request_digest'),
     method: text('method').$type<StepUpMethod>().notNull(),
     verifiedAt: timestamptz('verified_at').notNull(),
     expiresAt: timestamptz('expires_at').notNull(),
@@ -52,6 +62,11 @@ export const stepUpGrants = pgTable(
   (table) => [
     check('step_up_grants_scope_check', oneOf(table.scope, STEP_UP_SCOPES)),
     check('step_up_grants_method_check', oneOf(table.method, STEP_UP_METHODS)),
+    // SHA-256 as hex, or nothing
+    check(
+      'step_up_grants_request_digest_check',
+      sql`${table.requestDigest} ~ '^[0-9a-f]{64}$'`
+    ),
     check(
       'step_up_grants_window_check',
       sql`${table.expiresAt} > ${table.verifiedAt}`

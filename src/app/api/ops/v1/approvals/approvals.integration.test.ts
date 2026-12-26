@@ -3,7 +3,6 @@ import { afterAll, afterEach, beforeAll, describe, expect, it } from 'vitest'
 
 import type { Role } from '~domain/authz/roles'
 import { formatDecimal } from '~domain/money/decimal'
-import type { StepUpScope } from '~domain/step-up/policy'
 import { IDEMPOTENCY_KEY_HEADER } from '~lib/api/idempotency'
 import type { Problem } from '~lib/api/problem'
 import type { components } from '~lib/api/schema.gen'
@@ -21,7 +20,7 @@ import {
 } from '~server/db/schema'
 import { contracts } from '~server/http/contracts'
 import type { RouteContext } from '~server/http/define-route'
-import { issueGrant } from '~server/auth/step-up-grants'
+import type { ApprovedRequest } from '~server/auth/step-up-target'
 import { setRouteRuntime } from '~server/http/runtime'
 import { approvalSweeper } from '~server/approvals/sweeper'
 import { countPendingApprovals } from '~server/approvals/ops-read'
@@ -38,6 +37,7 @@ import { createTestCustomer, fundTestCustomer } from '~test/setup/test-customer'
 import { createTestDb, type TestDb } from '~test/setup/test-db'
 import { postJournals as post } from '~test/setup/test-ledger'
 import { openTestHold } from '~test/setup/test-hold'
+import { giveGrant } from '~test/setup/test-step-up'
 import { parkedTestDeposit, reviewedTestSend } from '~test/setup/test-transfer'
 import { pgError } from '~test/setup/pg-error'
 import { createMemoryAuth, type MemoryAuth } from '~test/support/memory-auth'
@@ -162,20 +162,30 @@ function call(
   )
 }
 
-/** A fresh proof for one scope, as the step-up route would record it. */
-async function verify(who: Person, scope: StepUpScope) {
-  const { issued } = await issueGrant(t.db, {
+/** A fresh proof for one request, as the step-up route would record it. */
+async function verify(
+  who: Person,
+  operationId: string,
+  request: ApprovedRequest
+) {
+  const contract = contracts.find((c) => c.operationId === operationId)!
+  await giveGrant(t.db, {
     userId: who.id,
     sessionId: who.sessionId,
-    scope,
-    evidence: {
-      method: 'totp',
-      verifiedAt: clock,
-      reference: crypto.randomUUID(),
-    },
     now: clock,
+    scope: contract.stepUp!,
+    request,
   })
-  expect(issued).toBe(true)
+}
+
+/** The request, after a code for it while the server asks for one. */
+async function send(
+  who: Person,
+  operationId: string,
+  request: ApprovedRequest
+) {
+  if (enforcement === 'on') await verify(who, operationId, request)
+  return call(operationId, who, request)
 }
 
 const problemOf = async (response: Response) => ({
@@ -183,42 +193,33 @@ const problemOf = async (response: Response) => ({
   code: ((await response.json()) as Problem).code,
 })
 
-const release = async (who: Person, hold: { id: string; version: number }) => {
-  await verify(who, 'ops:hold:release')
-  return call('releaseHold', who, {
-    params: { holdId: hold.id },
-    body: { expectedVersion: hold.version },
-  })
-}
+const releaseOf = (hold: { id: string; version: number }) => ({
+  params: { holdId: hold.id },
+  body: { expectedVersion: hold.version },
+})
+const release = (who: Person, hold: { id: string; version: number }) =>
+  send(who, 'releaseHold', releaseOf(hold))
 
-const resolve = async (
+const resolve = (
   who: Person,
   transfer: { id: string; version: number },
-  to = 'failed'
-) => {
-  await verify(who, 'ops:transfer:resolve')
-  return call('resolveTransfer', who, {
+  to = 'failed',
+  note = 'CONFIRMED_WITH_BANK'
+) =>
+  send(who, 'resolveTransfer', {
     params: { transferId: transfer.id },
-    body: {
-      to,
-      note: 'CONFIRMED_WITH_BANK',
-      expectedVersion: transfer.version,
-    },
+    body: { to, note, expectedVersion: transfer.version },
   })
-}
 
-const giveRoles = async (who: Person, userId: string, roles: Role[]) => {
-  await verify(who, 'ops:role:assign')
-  return call('assignRoles', who, { params: { userId }, body: { roles } })
-}
+const giveRoles = (who: Person, userId: string, roles: Role[]) =>
+  send(who, 'assignRoles', { params: { userId }, body: { roles } })
 
-const approve = async (who: Person, id: string, expectedVersion = 1) => {
-  if (enforcement === 'on') await verify(who, 'ops:approval:decide')
-  return call('approveApproval', who, {
-    params: { approvalId: id },
-    body: { expectedVersion },
-  })
-}
+const approvalOf = (id: string, expectedVersion = 1) => ({
+  params: { approvalId: id },
+  body: { expectedVersion },
+})
+const approve = (who: Person, id: string, expectedVersion?: number) =>
+  send(who, 'approveApproval', approvalOf(id, expectedVersion))
 const decline = (who: Person, id: string, expectedVersion = 1) =>
   call('declineApproval', who, {
     params: { approvalId: id },
@@ -305,12 +306,11 @@ const ACTIONS = [
   {
     name: 'a Travel Rule record',
     async ask() {
-      const send = await reviewedTestSend(t)
-      const params = { transferId: send.id }
-      await verify(morgan, 'ops:travel-rule:approve')
+      const transfer = await reviewedTestSend(t)
+      const params = { transferId: transfer.id }
       return {
-        id: send.id,
-        answer: await call('approveTravelRule', morgan, {
+        id: transfer.id,
+        answer: await send(morgan, 'approveTravelRule', {
           params,
           body: { note: 'DATA_SENT_ANOTHER_WAY', expectedVersion: 2 },
         }),
@@ -319,7 +319,7 @@ const ACTIONS = [
             await t.db
               .select()
               .from(travelRuleRecords)
-              .where(eq(travelRuleRecords.transferId, send.id))
+              .where(eq(travelRuleRecords.transferId, transfer.id))
           )[0].state === 'satisfied',
         audit: 'transfers.travel_rule.approved',
         read: async () => call('getTravelRule', riley, { params }),
@@ -458,16 +458,11 @@ describe('asking', () => {
 
   it('answers a repeat with the same key as it did the first time', async () => {
     const hold = await openTestHold(t)
-    await verify(riley, 'ops:hold:release')
+    await verify(riley, 'releaseHold', releaseOf(hold))
     const key = crypto.randomUUID()
-    const send = () =>
-      call('releaseHold', riley, {
-        params: { holdId: hold.id },
-        body: { expectedVersion: hold.version },
-        key,
-      })
-    expect((await send()).status).toBe(202)
-    expect((await send()).status).toBe(202)
+    const press = () => call('releaseHold', riley, { ...releaseOf(hold), key })
+    expect((await press()).status).toBe(202)
+    expect((await press()).status).toBe(202)
     expect(
       await t.db.$count(
         approvalRequests,
@@ -512,17 +507,11 @@ describe('asking', () => {
 })
 
 describe('carrying on where the system stopped to ask', () => {
-  const carryOn = async (
+  const carryOn = (
     transfer: { id: string; version: number },
     to: string,
     note: string
-  ) => {
-    await verify(morgan, 'ops:transfer:resolve')
-    return call('resolveTransfer', morgan, {
-      params: { transferId: transfer.id },
-      body: { to, note, expectedVersion: transfer.version },
-    })
-  }
+  ) => resolve(morgan, transfer, to, note)
   const transferRow = async (id: string) =>
     (await t.db.select().from(transfers).where(eq(transfers.id, id)))[0]
 
@@ -635,20 +624,18 @@ describe('carrying on where the system stopped to ask', () => {
 
 describe('who may approve', () => {
   it('needs a code of its own, used once', async () => {
-    const { id } = await askedRelease(morgan)
-    const attempt = () =>
-      call('approveApproval', riley, {
-        params: { approvalId: id },
-        body: { expectedVersion: 1 },
-      })
+    const { hold, id } = await askedRelease(morgan)
+    const other = await askedRelease(morgan)
+    const attempt = () => call('approveApproval', riley, approvalOf(id))
+    const refused = { status: 403, code: 'STEP_UP_REQUIRED' }
     // The code for asking does not approve
     await t.db.delete(stepUpGrants)
-    await verify(riley, 'ops:hold:release')
-    expect(await problemOf(await attempt())).toEqual({
-      status: 403,
-      code: 'STEP_UP_REQUIRED',
-    })
-    await verify(riley, 'ops:approval:decide')
+    await verify(riley, 'releaseHold', releaseOf(hold))
+    expect(await problemOf(await attempt())).toEqual(refused)
+    // Nor does one for something else somebody asked for
+    await verify(riley, 'approveApproval', approvalOf(other.id))
+    expect(await problemOf(await attempt())).toEqual(refused)
+    await verify(riley, 'approveApproval', approvalOf(id))
     expect((await attempt()).status).toBe(200)
     expect(
       await t.db.$count(
@@ -664,11 +651,7 @@ describe('who may approve', () => {
   it('still needs a second person with step-up turned off', async () => {
     enforcement = 'off'
     const hold = await openTestHold(t)
-    const asked = await call('releaseHold', riley, {
-      params: { holdId: hold.id },
-      body: { expectedVersion: hold.version },
-    })
-    expect(asked.status).toBe(202)
+    expect((await release(riley, hold)).status).toBe(202)
     const id = await pendingFor(hold.id)
     expect((await approve(riley, id)).status).toBe(403)
     expect((await approve(morgan, id)).status).toBe(200)
@@ -678,7 +661,6 @@ describe('who may approve', () => {
     const { id, hold } = await askedRelease()
     for (const roles of [['auditor'], ['customer'], []] as Role[][]) {
       const who = await person(roles)
-      await verify(who, 'ops:approval:decide')
       expect((await approve(who, id)).status).toBe(403)
       expect((await decline(who, id)).status).toBe(403)
     }
@@ -717,7 +699,6 @@ describe('who may approve', () => {
 
   it('a reviewer approves an admin and cannot start a resolve', async () => {
     const parked = await parkedTestDeposit(t)
-    await verify(riley, 'ops:transfer:resolve')
     expect((await resolve(riley, parked)).status).toBe(403)
     expect((await resolve(morgan, parked)).status).toBe(202)
     expect((await approve(riley, await pendingFor(parked.id))).status).toBe(200)
@@ -852,15 +833,7 @@ describe('between asking and approving', () => {
     await resolve(morgan, parked)
     const id = await pendingFor(parked.id)
     // Carried on, and parked again: the same state, another moment
-    await verify(morgan, 'ops:transfer:resolve')
-    await call('resolveTransfer', morgan, {
-      params: { transferId: parked.id },
-      body: {
-        to: 'created',
-        note: 'PROVIDER_WORKING_AGAIN',
-        expectedVersion: parked.version,
-      },
-    })
+    await resolve(morgan, parked, 'created', 'PROVIDER_WORKING_AGAIN')
     const again = await withTx(t.db, async (tx) =>
       parkTransfer(tx, (await lockTransfer(tx, parked.id))!, {
         now: clock,
@@ -984,10 +957,7 @@ describe('between asking and approving', () => {
     expect((await holdRow(hold.id)).state).toBe('open')
     expect(await auditOf(hold.id, 'compliance.hold.released')).toHaveLength(0)
     // The same code still works
-    const again = await call('approveApproval', morgan, {
-      params: { approvalId: id },
-      body: { expectedVersion: 1 },
-    })
+    const again = await call('approveApproval', morgan, approvalOf(id))
     expect(again.status).toBe(200)
   })
 })
@@ -1037,14 +1007,10 @@ describe('at the same moment', () => {
 
   it('one person who presses twice with one key releases once', async () => {
     const { hold, id } = await askedRelease(riley)
-    await verify(morgan, 'ops:approval:decide')
+    await verify(morgan, 'approveApproval', approvalOf(id))
     const key = crypto.randomUUID()
     const press = () =>
-      call('approveApproval', morgan, {
-        params: { approvalId: id },
-        body: { expectedVersion: 1 },
-        key,
-      })
+      call('approveApproval', morgan, { ...approvalOf(id), key })
     await Promise.all([press(), press()])
     expect((await press()).status).toBe(200)
     expect(await auditOf(hold.id, 'compliance.hold.released')).toHaveLength(1)
@@ -1068,7 +1034,6 @@ describe('at the same moment', () => {
       for (let round = 0; round < ROUNDS; round += 1) {
         from = '0'
         const asked = await askedRelease(riley)
-        await verify(morgan, 'ops:approval:decide')
         const [approved, answer] = await Promise.all([
           approve(morgan, asked.id),
           rival(asked),

@@ -41,7 +41,7 @@ Their tests are in `src/server/auth/adapters/adapters.test.ts`.
 7. **The prompt in the browser.** Write a `StepUpUi` (see
    `src/lib/auth/step-up-ui.ts`) that asks Auth0 for a token with
    `AUTH0_STEP_UP_REQUEST`, through a popup or a redirect, then calls
-   `POST /api/v1/step-up/verify` with `{ scope, method: 'provider' }`.
+   `POST /api/v1/step-up/verify` with `{ scope, request, method: 'provider' }`.
    Register it in place of `StepUpProvider`.
 8. **The browser client.** Write an `AuthClient`
    (`src/lib/auth/auth-client.ts`) whose `signIn` sends people to

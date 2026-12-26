@@ -228,7 +228,7 @@ export interface paths {
     put?: never
     /**
      * Ask for a challenge to verify with a passkey
-     * @description The challenge is good for two minutes, for one try, and only for this session and this scope. Give the browser's answer to verifyStepUp.
+     * @description The challenge is good for two minutes, for one try, and only for this session, this scope and this request, whose digest is part of what the device signs. Give the browser's answer to verifyStepUp, with the same `request`.
      */
     post: operations['startPasskeyStepUp']
     delete?: never
@@ -247,8 +247,8 @@ export interface paths {
     get?: never
     put?: never
     /**
-     * Prove a second factor and get a grant for one scope
-     * @description On success the server stores a grant for the scope, tied to this session. The response says when it expires, and holds nothing that could be replayed: the grant itself never leaves the server. Send the protected request again afterwards.
+     * Prove a second factor and get a grant
+     * @description On success the server stores a grant for the scope, tied to this session and, where the scope covers one request, to the `request` given here. The response says when it expires, and holds nothing that could be replayed: the grant itself never leaves the server. Send that very request afterwards. The grant does nothing for another one.
      */
     post: operations['verifyStepUp']
     delete?: never
@@ -2125,6 +2125,17 @@ export interface components {
       | 'passkey:add'
       | 'ops:travel-rule:approve'
       | 'ops:approval:decide'
+    /** @description The one request the person approves. Needed for a scope whose grant covers one request: `withdrawal:create`, `destination:add`, `ops:hold:release`, `ops:role:assign`, `ops:transfer:resolve`, `ops:order:resolve`, `ops:outbox:requeue`, `ops:travel-rule:approve`, `ops:approval:decide`. The grant is good for exactly this: another amount, payee or record is answered STEP_UP_REQUIRED. Not read for the other scopes. */
+    ApprovedRequest: {
+      /** @description What the path of the request names, such as `holdId`. Left out for a path that names nothing. */
+      params?: {
+        [key: string]: string
+      }
+      /** @description The body of the request, as it will be sent. */
+      body?: {
+        [key: string]: unknown
+      }
+    }
     PasskeyAssertion: {
       id: string
       rawId: string
@@ -6212,7 +6223,7 @@ export interface operations {
       /**
        * @description `CROSS_SITE_REQUEST`: A browser sent this write from another site.
        *
-       *     `STEP_UP_REQUIRED`: There is no usable step-up grant. Verify for `scope`, then send the request again with the same key.
+       *     `STEP_UP_REQUIRED`: There is no step-up grant that covers this request. Verify for `scope`, then send the request again with the same key.
        *
        *     `DEMO_PERSON_FIXED`: Demo mode only: the change would alter one of the demo people, whom every visitor shares.
        */
@@ -6574,7 +6585,7 @@ export interface operations {
       /**
        * @description `CROSS_SITE_REQUEST`: A browser sent this write from another site.
        *
-       *     `STEP_UP_REQUIRED`: There is no usable step-up grant. Verify for `scope`, then send the request again with the same key.
+       *     `STEP_UP_REQUIRED`: There is no step-up grant that covers this request. Verify for `scope`, then send the request again with the same key.
        *
        *     `DEMO_PERSON_FIXED`: Demo mode only: the change would alter one of the demo people, whom every visitor shares.
        */
@@ -6872,7 +6883,7 @@ export interface operations {
       /**
        * @description `CROSS_SITE_REQUEST`: A browser sent this write from another site.
        *
-       *     `STEP_UP_REQUIRED`: There is no usable step-up grant. Verify for `scope`, then send the request again with the same key.
+       *     `STEP_UP_REQUIRED`: There is no step-up grant that covers this request. Verify for `scope`, then send the request again with the same key.
        *
        *     `DEMO_PERSON_FIXED`: Demo mode only: the change would alter one of the demo people, whom every visitor shares.
        */
@@ -7037,6 +7048,7 @@ export interface operations {
       content: {
         'application/json': {
           scope: components['schemas']['StepUpScope']
+          request?: components['schemas']['ApprovedRequest']
         }
       }
     }
@@ -7180,6 +7192,7 @@ export interface operations {
         'application/json':
           | {
               scope: components['schemas']['StepUpScope']
+              request?: components['schemas']['ApprovedRequest']
               /** @constant */
               method: 'totp'
               /** @description The code the authenticator app shows. */
@@ -7187,6 +7200,7 @@ export interface operations {
             }
           | {
               scope: components['schemas']['StepUpScope']
+              request?: components['schemas']['ApprovedRequest']
               /**
                * @description The identity provider checked the factor on its own screen.
                * @constant
@@ -7195,11 +7209,12 @@ export interface operations {
             }
           | {
               scope: components['schemas']['StepUpScope']
+              request?: components['schemas']['ApprovedRequest']
               /** @constant */
               method: 'passkey'
               /**
                * Format: uuid
-               * @description From startPasskeyStepUp, for the same scope.
+               * @description From startPasskeyStepUp, for the same scope and the same request.
                */
               challengeId: string
               response: components['schemas']['PasskeyAssertion']
@@ -7207,7 +7222,7 @@ export interface operations {
       }
     }
     responses: {
-      /** @description Verified. A grant for the scope is in place. */
+      /** @description Verified. The grant is in place. */
       200: {
         headers: {
           [name: string]: unknown
@@ -9666,7 +9681,7 @@ export interface operations {
       /**
        * @description `CROSS_SITE_REQUEST`: A browser sent this write from another site.
        *
-       *     `STEP_UP_REQUIRED`: There is no usable step-up grant. Verify for `scope`, then send the request again with the same key.
+       *     `STEP_UP_REQUIRED`: There is no step-up grant that covers this request. Verify for `scope`, then send the request again with the same key.
        *
        *     `CUSTOMER_REQUIRED`: This is for customers, and your sign-in has no access to a customer account.
        *
@@ -10112,7 +10127,7 @@ export interface operations {
       /**
        * @description `CROSS_SITE_REQUEST`: A browser sent this write from another site.
        *
-       *     `STEP_UP_REQUIRED`: There is no usable step-up grant. Verify for `scope`, then send the request again with the same key.
+       *     `STEP_UP_REQUIRED`: There is no step-up grant that covers this request. Verify for `scope`, then send the request again with the same key.
        *
        *     `CUSTOMER_REQUIRED`: This is for customers, and your sign-in has no access to a customer account.
        *
@@ -10598,7 +10613,7 @@ export interface operations {
        *
        *     `FORBIDDEN`: The caller's role does not hold the permission.
        *
-       *     `STEP_UP_REQUIRED`: There is no usable step-up grant. Verify for `scope`, then send the request again with the same key.
+       *     `STEP_UP_REQUIRED`: There is no step-up grant that covers this request. Verify for `scope`, then send the request again with the same key.
        *
        *     `DEMO_PERSON_FIXED`: Demo mode only: the change would alter one of the demo people, whom every visitor shares.
        */
@@ -11766,7 +11781,7 @@ export interface operations {
        *
        *     `FORBIDDEN`: The caller's role does not hold the permission.
        *
-       *     `STEP_UP_REQUIRED`: There is no usable step-up grant. Verify for `scope`, then send the request again with the same key.
+       *     `STEP_UP_REQUIRED`: There is no step-up grant that covers this request. Verify for `scope`, then send the request again with the same key.
        *
        *     `HOLD_OWN_CUSTOMER`: The hold is about the caller's own customer account. Someone else has to decide it.
        *
@@ -12327,7 +12342,7 @@ export interface operations {
        *
        *     `FORBIDDEN`: The caller's role does not hold the permission.
        *
-       *     `STEP_UP_REQUIRED`: There is no usable step-up grant. Verify for `scope`, then send the request again with the same key.
+       *     `STEP_UP_REQUIRED`: There is no step-up grant that covers this request. Verify for `scope`, then send the request again with the same key.
        *
        *     `TRAVEL_RULE_OWN_CUSTOMER`: The record is about the caller's own customer account. Someone else has to decide it.
        *
@@ -13070,7 +13085,7 @@ export interface operations {
        *
        *     `FORBIDDEN`: The caller's role does not hold the permission.
        *
-       *     `STEP_UP_REQUIRED`: There is no usable step-up grant. Verify for `scope`, then send the request again with the same key.
+       *     `STEP_UP_REQUIRED`: There is no step-up grant that covers this request. Verify for `scope`, then send the request again with the same key.
        *
        *     `TRANSFER_OWN_CUSTOMER`: The transfer is about the caller's own customer account. Someone else has to resolve it.
        *
@@ -13466,7 +13481,7 @@ export interface operations {
        *
        *     `FORBIDDEN`: The caller's role does not hold the permission.
        *
-       *     `STEP_UP_REQUIRED`: There is no usable step-up grant. Verify for `scope`, then send the request again with the same key.
+       *     `STEP_UP_REQUIRED`: There is no step-up grant that covers this request. Verify for `scope`, then send the request again with the same key.
        *
        *     `DEMO_OTHER_TOUR`: Demo mode only: the record was made in another visitor's tour. It can be worked only from the browser that made it.
        */
@@ -14414,7 +14429,7 @@ export interface operations {
        *
        *     `FORBIDDEN`: The caller's role does not hold the permission.
        *
-       *     `STEP_UP_REQUIRED`: There is no usable step-up grant. Verify for `scope`, then send the request again with the same key.
+       *     `STEP_UP_REQUIRED`: There is no step-up grant that covers this request. Verify for `scope`, then send the request again with the same key.
        *
        *     `RECON_OWN_CUSTOMER`: The break is about the caller's own customer account. Someone else has to end it.
        *
@@ -14787,7 +14802,7 @@ export interface operations {
        *
        *     `FORBIDDEN`: The caller's role does not hold the permission.
        *
-       *     `STEP_UP_REQUIRED`: There is no usable step-up grant. Verify for `scope`, then send the request again with the same key.
+       *     `STEP_UP_REQUIRED`: There is no step-up grant that covers this request. Verify for `scope`, then send the request again with the same key.
        *
        *     `APPROVAL_OWN_REQUEST`: The caller asked for it.
        *
@@ -15759,7 +15774,7 @@ export interface operations {
        *
        *     `FORBIDDEN`: The caller's role does not hold the permission.
        *
-       *     `STEP_UP_REQUIRED`: There is no usable step-up grant. Verify for `scope`, then send the request again with the same key.
+       *     `STEP_UP_REQUIRED`: There is no step-up grant that covers this request. Verify for `scope`, then send the request again with the same key.
        *
        *     `DEMO_OTHER_TOUR`: Demo mode only: the record was made in another visitor's tour. It can be worked only from the browser that made it.
        */
@@ -16017,7 +16032,7 @@ export interface operations {
        *
        *     `FORBIDDEN`: The caller's role does not hold the permission.
        *
-       *     `STEP_UP_REQUIRED`: There is no usable step-up grant. Verify for `scope`, then send the request again with the same key.
+       *     `STEP_UP_REQUIRED`: There is no step-up grant that covers this request. Verify for `scope`, then send the request again with the same key.
        */
       403: {
         headers: {
@@ -16810,7 +16825,7 @@ export interface operations {
        *
        *     `FORBIDDEN`: The caller's role does not hold the permission.
        *
-       *     `STEP_UP_REQUIRED`: There is no usable step-up grant. Verify for `scope`, then send the request again with the same key.
+       *     `STEP_UP_REQUIRED`: There is no step-up grant that covers this request. Verify for `scope`, then send the request again with the same key.
        */
       403: {
         headers: {
@@ -17105,7 +17120,7 @@ export interface operations {
        *
        *     `FORBIDDEN`: The caller's role does not hold the permission.
        *
-       *     `STEP_UP_REQUIRED`: There is no usable step-up grant. Verify for `scope`, then send the request again with the same key.
+       *     `STEP_UP_REQUIRED`: There is no step-up grant that covers this request. Verify for `scope`, then send the request again with the same key.
        *
        *     `DEMO_OTHER_TOUR`: Demo mode only: the record was made in another visitor's tour. It can be worked only from the browser that made it.
        */
@@ -17570,7 +17585,7 @@ export interface operations {
        *
        *     `FORBIDDEN`: The caller's role does not hold the permission.
        *
-       *     `STEP_UP_REQUIRED`: There is no usable step-up grant. Verify for `scope`, then send the request again with the same key.
+       *     `STEP_UP_REQUIRED`: There is no step-up grant that covers this request. Verify for `scope`, then send the request again with the same key.
        */
       403: {
         headers: {
@@ -17866,7 +17881,7 @@ export interface operations {
        *
        *     `FORBIDDEN`: The caller's role does not hold the permission.
        *
-       *     `STEP_UP_REQUIRED`: There is no usable step-up grant. Verify for `scope`, then send the request again with the same key.
+       *     `STEP_UP_REQUIRED`: There is no step-up grant that covers this request. Verify for `scope`, then send the request again with the same key.
        *
        *     `DEMO_OTHER_TOUR`: Demo mode only: the record was made in another visitor's tour. It can be worked only from the browser that made it.
        */

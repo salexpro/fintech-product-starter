@@ -37,8 +37,9 @@ async function expectNoViolations(page: Page, what: string) {
   }
 }
 
-const dialogOf = (page: Page) =>
-  page.getByRole('dialog', { name: 'Verify it is you' })
+/** The step-up dialog. For one payment it is named after the payment. */
+const dialogOf = (page: Page, name = 'Verify it is you') =>
+  page.getByRole('dialog', { name, exact: true })
 
 async function signOut(page: Page) {
   await page.getByRole('button', { name: 'Sign out', exact: true }).click()
@@ -96,8 +97,8 @@ test('a passkey is added, signs in, sends money and is removed', async ({
     await page.getByRole('textbox', { name: 'Amount' }).fill('12.00')
     await page.getByRole('combobox', { name: 'To' }).click()
     await page.getByRole('option', { name: /^Everyday checking/ }).click()
-    await page.getByRole('button', { name: 'Withdraw', exact: true }).click()
-    const usePasskey = dialogOf(page).getByRole('button', {
+    await page.getByRole('button', { name: 'Withdraw $12.00' }).click()
+    const usePasskey = dialogOf(page, 'Withdraw $12.00').getByRole('button', {
       name: 'Use a passkey',
     })
     await expect(usePasskey).toBeFocused()

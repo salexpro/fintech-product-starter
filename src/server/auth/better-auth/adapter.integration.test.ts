@@ -72,6 +72,7 @@ const contextOf = (headers: Headers) => ({
   now: new Date(),
   url: `${TEST_ORIGIN}/api/v1/step-up/verify`,
   scope: 'security:change' as const,
+  requestDigest: null,
 })
 
 describe('the Better Auth adapter', () => {

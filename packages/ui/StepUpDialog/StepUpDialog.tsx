@@ -36,8 +36,14 @@ export interface StepUpCodeField {
 export interface StepUpDialogProps {
   open: boolean
   onOpenChange: (open: boolean) => void
+  /** Name what is approved, such as "Send 5.00 ACUSD", when it is one thing. */
   title?: ReactNode
-  /** What the person is verifying for, in a sentence. */
+  /**
+   * What the person checks before they give the code, such as who a payment
+   * goes to: an InfoList. It is read out with the description.
+   */
+  details?: ReactNode
+  /** How to verify and what for, in a sentence. */
   description?: ReactNode
   /**
    * `ready` shows the code field. `loading` waits to learn how the
@@ -104,11 +110,15 @@ const defaultError = () =>
  * The code is sent as soon as the last digit is in.
  *
  * With `onUsePasskey`, a passkey is offered first and the code under it.
+ *
+ * A code that approves one payment says which: the amount in the `title`,
+ * and who gets it in the `details`, above the code.
  */
 export function StepUpDialog({
   open,
   onOpenChange,
   title = 'Verify it is you',
+  details,
   description = 'Enter the 6-digit code from your authenticator app.',
   state = 'ready',
   onVerify,
@@ -236,7 +246,20 @@ export function StepUpDialog({
               <ShieldCheck />
             </span>
             <DialogTitle>{title}</DialogTitle>
-            <DialogDescription>{description}</DialogDescription>
+            {details ? (
+              <DialogDescription asChild>
+                {/* As wide as the code field: the header leaves room for
+                    the close button, which is above this */}
+                <div className="-mr-8 flex flex-col gap-3">
+                  <div className="mt-1.5 border-y border-border py-3">
+                    {details}
+                  </div>
+                  <p>{description}</p>
+                </div>
+              </DialogDescription>
+            ) : (
+              <DialogDescription>{description}</DialogDescription>
+            )}
           </DialogHeader>
           <DialogBody className="flex flex-col gap-3">
             {state === 'loading' && (

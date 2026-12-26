@@ -46,6 +46,30 @@ describe('StepUpDialog', () => {
     await waitFor(() => expect(code()).toHaveFocus())
   })
 
+  it('names the payment, and reads out who it goes to before how to verify', async () => {
+    render(
+      <Prompt
+        title="Send 5.00 ACUSD"
+        details={
+          <dl>
+            <dt>To</dt>
+            <dd>My wallet, 0x600d...0001</dd>
+          </dl>
+        }
+        description="Enter the code to approve this and nothing else."
+      />
+    )
+    const dialog = screen.getByRole('dialog', { name: 'Send 5.00 ACUSD' })
+    expect(dialog).toHaveAccessibleDescription(
+      'To My wallet, 0x600d...0001 Enter the code to approve this and nothing else.'
+    )
+    const payee = screen.getByText('My wallet, 0x600d...0001')
+    expect(
+      payee.compareDocumentPosition(code()) & Node.DOCUMENT_POSITION_FOLLOWING
+    ).toBeTruthy()
+    await waitFor(() => expect(code()).toHaveFocus())
+  })
+
   it('sends the code as soon as the last digit is in, then closes', async () => {
     const onVerify = vi.fn(async () => undefined)
     render(<Prompt onVerify={onVerify} />)

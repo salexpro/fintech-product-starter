@@ -12,7 +12,7 @@ import { ledgerAheadMessage } from '~domain/ledger/words'
 import type { Json } from '~domain/shared/json'
 import { STEP_UP_SCOPE_LABELS } from '~domain/step-up/policy'
 import { IDEMPOTENCY_KEY_HEADER } from '~lib/api/idempotency'
-import { API_ERROR_CODES, type FieldProblem } from '~lib/api/problem'
+import { API_ERROR_CODES } from '~lib/api/problem'
 import { EnvError } from '~lib/env'
 import { siteConfig } from '~lib/site'
 import { writeAudit, type AuditRow } from '~server/audit/write'
@@ -62,6 +62,7 @@ import { ContractError, isOpsPath, type RouteContract } from './contract'
 import { assertCronCaller } from './cron-auth'
 import { ApiProblem, problemResponse } from './problem'
 import { readBodyText } from './read-body'
+import { readWithContract } from './read-request'
 import { clientAddressKey, hitRateLimit } from './rate-limit'
 import { getRouteRuntime } from './runtime'
 
@@ -88,7 +89,8 @@ import { getRouteRuntime } from './runtime'
  *                    a demo person (src/server/demo/persona-guard.ts)
  *   4. replay        a finished request under the same key is answered
  *                    from its record, and nothing below runs
- *   5. step-up       a server-side grant for the scope, spent in the
+ *   5. step-up       a server-side grant for the scope, and for this very
+ *                    request where the scope covers one, spent in the
  *                    transaction of the write
  *   6. the run       the idempotency record, the handler's writes and
  *                    its audit rows commit together or not at all. In
@@ -253,22 +255,6 @@ function assertSameSite(request: Request) {
   }
 }
 
-function fieldProblems(error: z.ZodError, prefix = ''): FieldProblem[] {
-  return error.issues.map((issue) => ({
-    path: [prefix, ...issue.path].filter((part) => part !== '').join('.'),
-    message: issue.message,
-  }))
-}
-
-function validationFailed(errors: FieldProblem[]): ApiProblem {
-  return new ApiProblem({
-    status: 422,
-    code: API_ERROR_CODES.validation_failed,
-    detail: 'The request is not valid.',
-    errors,
-  })
-}
-
 async function readJsonBody(request: Request): Promise<unknown> {
   const type = request.headers.get('content-type')?.split(';')[0]?.trim()
   if (type !== 'application/json') {
@@ -306,31 +292,12 @@ async function readInput(
   request: Request,
   context: RouteContext | undefined
 ) {
-  const { params, query, body } = contract.request
-  const errors: FieldProblem[] = []
-  const read = <Schema extends z.ZodType>(
-    schema: Schema | undefined,
-    value: unknown,
-    prefix: string
-  ): z.output<Schema> | undefined => {
-    if (!schema) return undefined
-    const result = schema.safeParse(value)
-    if (result.success) return result.data
-    errors.push(...fieldProblems(result.error, prefix))
-    return undefined
-  }
-
-  const parsed = {
-    params: read(params, params ? await context?.params : undefined, ''),
-    query: read(
-      query,
-      Object.fromEntries(new URL(request.url).searchParams),
-      ''
-    ),
-    body: read(body, body ? await readJsonBody(request) : undefined, ''),
-  }
-  if (errors.length > 0) throw validationFailed(errors)
-  return parsed
+  const { params, body } = contract.request
+  return readWithContract(contract, {
+    params: params ? await context?.params : undefined,
+    query: Object.fromEntries(new URL(request.url).searchParams),
+    body: body ? await readJsonBody(request) : undefined,
+  })
 }
 
 function jsonResponse(
@@ -650,7 +617,8 @@ function buildRoute<Contract extends RouteContract>(
           credentialKind,
           actorType,
           enforcement: runtime.stepUpEnforcement,
-          operationId: contract.operationId,
+          // What the handler gets, so a code is for what will be done
+          request: { operationId: contract.operationId, ...input },
           requestId,
           now,
         })

@@ -5,6 +5,7 @@ import { createIdempotencyKeys } from '~lib/api/idempotency'
 import { operations } from '~lib/api/operations.gen'
 import { stepUpRoutes } from '~lib/api/step-up-routes.gen'
 import { sendWrite } from '~lib/api/write'
+import type { ApprovedRequest } from '~lib/api/types'
 import type { StepUpScope } from '~domain/step-up/policy'
 
 import { createStepUpStore } from './step-up-store'
@@ -17,22 +18,36 @@ import {
   type StepUpUi,
 } from './step-up-ui'
 import {
+  approving,
   ensureStepUp,
   stepUpScopeFor,
   stepUpScopeOfOperation,
   withStepUp,
 } from './with-step-up'
 
+/** One whose code covers a short session of changes. */
 const scope: StepUpScope = 'security:change'
 
-const challenge = (forScope: string = scope) =>
-  new ApiError(403, {
+/** One whose code covers one request, and two requests it guards. */
+const sending: StepUpScope = 'withdrawal:create'
+const payment = (amount: string): ApprovedRequest => ({
+  body: { amount, destinationId: 'dst_1' },
+})
+const five = payment('5.00')
+const six = payment('6.00')
+
+/** The server's answer when no grant covers a request, as the client throws it. */
+const challenge = (forScope: string = scope, refused?: ApprovedRequest) => {
+  const error = new ApiError(403, {
     type: 'about:blank',
     title: 'Forbidden',
     status: 403,
     code: 'STEP_UP_REQUIRED',
     scope: forScope,
   })
+  error.refusedRequest = refused
+  return error
+}
 
 const grant = (
   patch: { scope?: StepUpScope; singleUse?: boolean; inSeconds?: number } = {},
@@ -69,27 +84,41 @@ describe('the step-up store', () => {
   it('keeps scopes apart', () => {
     const store = createStepUpStore()
     store.remember(grant())
-    expect(store.has('ops:role:assign')).toBe(false)
+    expect(store.has('webhook:manage')).toBe(false)
+  })
+
+  it('keeps requests apart, and knows one however it was put together', () => {
+    const store = createStepUpStore()
+    store.remember(grant({ scope: sending, singleUse: true }), five)
+    expect(store.has(sending, payment('5.00'))).toBe(true)
+    expect(
+      store.has(sending, {
+        body: { destinationId: 'dst_1', amount: '5.00' },
+      })
+    ).toBe(true)
+    // Another amount needs its own code, and so does no request at all
+    expect(store.has(sending, six)).toBe(false)
+    expect(store.has(sending)).toBe(false)
   })
 
   it('forgets a scope, and everything', () => {
     const store = createStepUpStore()
     store.remember(grant())
-    store.remember(grant({ scope: 'ops:role:assign' }))
+    store.remember(grant({ scope: 'webhook:manage' }))
     store.forget(scope)
     expect(store.has(scope)).toBe(false)
-    expect(store.has('ops:role:assign')).toBe(true)
+    expect(store.has('webhook:manage')).toBe(true)
     store.clear()
-    expect(store.has('ops:role:assign')).toBe(false)
+    expect(store.has('webhook:manage')).toBe(false)
   })
 
   it('ends a single-use grant when a write went through, and keeps the others', () => {
     const store = createStepUpStore()
-    store.remember(grant({ scope: 'withdrawal:create', singleUse: true }))
+    store.remember(grant({ scope: sending, singleUse: true }), five)
     store.remember(grant())
-    store.spent('withdrawal:create')
+    store.spent(sending)
     store.spent(scope)
-    expect(store.has('withdrawal:create')).toBe(false)
+    expect(store.has(sending, five)).toBe(false)
     expect(store.has(scope)).toBe(true)
   })
 
@@ -100,9 +129,9 @@ describe('the step-up store', () => {
       () => new Promise<StepUpOutcome>((resolve) => finish.push(resolve))
     )
 
-    const first = store.promptOnce(scope, prompt)
-    const second = store.promptOnce(scope, prompt)
-    const other = store.promptOnce('ops:role:assign', prompt)
+    const first = store.promptOnce({ scope }, prompt)
+    const second = store.promptOnce({ scope }, prompt)
+    const other = store.promptOnce({ scope: 'webhook:manage' }, prompt)
     // One for the shared scope, one for the other
     expect(prompt).toHaveBeenCalledTimes(2)
 
@@ -113,8 +142,34 @@ describe('the step-up store', () => {
     await other
 
     // Once it has closed, the next ask opens a new one
-    void store.promptOnce(scope, prompt)
+    void store.promptOnce({ scope }, prompt)
     expect(prompt).toHaveBeenCalledTimes(3)
+  })
+
+  it('never answers for one payment with the prompt of another', async () => {
+    const store = createStepUpStore()
+    const finish: ((outcome: StepUpOutcome) => void)[] = []
+    const prompt = vi.fn(
+      () => new Promise<StepUpOutcome>((resolve) => finish.push(resolve))
+    )
+
+    const first = store.promptOnce({ scope: sending, request: five }, prompt)
+    const same = store.promptOnce(
+      { scope: sending, request: payment('5.00') },
+      prompt
+    )
+    const other = store.promptOnce({ scope: sending, request: six }, prompt)
+    expect(prompt).toHaveBeenCalledTimes(2)
+
+    const yes: StepUpOutcome = {
+      status: 'verified',
+      grant: grant({ scope: sending, singleUse: true }),
+    }
+    finish[0](yes)
+    finish[1]({ status: 'cancelled' })
+    expect(await first).toEqual(yes)
+    expect(await same).toEqual(yes)
+    expect(await other).toEqual({ status: 'cancelled' })
   })
 
   it('tells subscribers when what it knows changes', () => {
@@ -252,17 +307,63 @@ describe('withStepUp', () => {
     expect(store.has(scope)).toBe(false)
   })
 
+  it('asks for the very request the server turned away, and says it in words', async () => {
+    const { ui, prompt } = fakeUi({
+      status: 'verified',
+      grant: grant({ scope: sending, singleUse: true }),
+    })
+    const store = createStepUpStore()
+    const approval = {
+      title: 'Send 5.00 ACUSD',
+      facts: [{ label: 'To', value: 'My wallet' }],
+    }
+    const send = vi
+      .fn<() => Promise<string>>()
+      .mockRejectedValueOnce(challenge(sending, five))
+      .mockRejectedValueOnce(new TypeError('Failed to fetch'))
+
+    await withStepUp(send, { scope: sending, approval, ui, store }).catch(
+      () => {}
+    )
+    expect(prompt).toHaveBeenCalledExactlyOnceWith({
+      scope: sending,
+      request: five,
+      approval,
+    })
+    // The send failed after the code, and the code is still good: for this
+    // payment, and for no other
+    expect(store.has(sending, five)).toBe(true)
+    expect(store.has(sending, six)).toBe(false)
+  })
+
+  it('takes the words from the one who knows them, when something else sends', async () => {
+    const { ui, prompt } = fakeUi()
+    const approval = { title: 'Release 25.00 ACUSD', facts: [] }
+    const refused = challenge('ops:hold:release', { params: { holdId: 'h1' } })
+
+    await withStepUp(() => approving(approval, Promise.reject(refused)), {
+      scope: 'ops:hold:release',
+      ui,
+      store: createStepUpStore(),
+    }).catch(() => {})
+    expect(prompt).toHaveBeenCalledExactlyOnceWith({
+      scope: 'ops:hold:release',
+      request: { params: { holdId: 'h1' } },
+      approval,
+    })
+  })
+
   it('forgets a single-use grant once the write went through', async () => {
     const store = createStepUpStore()
-    const single = grant({ scope: 'withdrawal:create', singleUse: true })
+    const single = grant({ scope: sending, singleUse: true })
     const { ui } = fakeUi({ status: 'verified', grant: single })
     const send = vi
       .fn<() => Promise<string>>()
-      .mockRejectedValueOnce(challenge('withdrawal:create'))
+      .mockRejectedValueOnce(challenge(sending, five))
       .mockResolvedValueOnce('sent')
 
-    await withStepUp(send, { scope: 'withdrawal:create', ui, store })
-    expect(store.has('withdrawal:create')).toBe(false)
+    await withStepUp(send, { scope: sending, ui, store })
+    expect(store.has(sending, five)).toBe(false)
   })
 
   it('shows one prompt for two requests that are challenged together', async () => {
@@ -321,6 +422,30 @@ describe('ensureStepUp', () => {
     await expect(
       ensureStepUp(scope, { ui, store: createStepUpStore() })
     ).rejects.toBeInstanceOf(StepUpCancelledError)
+  })
+
+  it('asks again for another payment, and not for the same one', async () => {
+    const store = createStepUpStore()
+    const { ui, prompt } = fakeUi({
+      status: 'verified',
+      grant: grant({ scope: sending, singleUse: true }),
+    })
+    const approval = { title: 'Send 5.00 ACUSD', facts: [] }
+    await ensureStepUp(sending, { request: five, approval, ui, store })
+    await ensureStepUp(sending, { request: payment('5.00'), ui, store })
+    expect(prompt).toHaveBeenCalledExactlyOnceWith({
+      scope: sending,
+      request: five,
+      approval,
+    })
+    await ensureStepUp(sending, { request: six, ui, store })
+    expect(prompt).toHaveBeenCalledTimes(2)
+  })
+
+  it('leaves the asking to the server when nobody says what the code is for', async () => {
+    const { ui, prompt } = fakeUi()
+    await ensureStepUp(sending, { ui, store: createStepUpStore() })
+    expect(prompt).not.toHaveBeenCalled()
   })
 })
 

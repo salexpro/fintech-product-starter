@@ -50,16 +50,16 @@ import { runBackgroundWork } from '~server/work/run'
 import {
   createTestAuth,
   createTestUser,
-  currentTotp,
   signIn,
   TEST_ORIGIN,
   type TestAuth,
+  sessionOf,
 } from '~test/setup/test-auth'
 import { createTestCustomer, fundTestCustomer } from '~test/setup/test-customer'
 import { createTestDb, type TestDb } from '~test/setup/test-db'
 import { placeTestOrder } from '~test/setup/test-orders'
+import { giveGrant } from '~test/setup/test-step-up'
 
-import { POST as verifyStepUp } from '../../../v1/step-up/verify/route'
 import { POST as cancelOrderAtBroker } from './[orderId]/cancel-at-broker/route'
 import { GET as getOpsOrder } from './[orderId]/route'
 import { GET as listOpsOrders } from './route'
@@ -95,7 +95,6 @@ const handlers: Record<string, Handler> = {
   listOpsOrders,
   getOpsOrder,
   cancelOrderAtBroker,
-  verifyStepUp,
 }
 
 const DELAY_SECONDS = 20
@@ -241,34 +240,33 @@ function call(operationId: string, options: CallOptions = {}) {
 const problemOf = async (response: Response) =>
   (await response.json()) as Problem
 
-/** Verifies for a scope through the API, with the next code. */
-async function verify(who: Person, scope = 'ops:order:resolve') {
-  clock = new Date(clock.getTime() + 30_000)
-  const response = await call('verifyStepUp', {
-    cookie: who.cookie,
-    body: {
-      scope,
-      method: 'totp',
-      code: await currentTotp(who.totpSecret, clock),
-    },
+const cancelOf = (order: Order) => ({
+  params: { orderId: order.id },
+  body: { expectedVersion: order.version, note: 'BROKER_NO_FINAL_ANSWER' },
+})
+
+/** A code for ending one order, as the step-up route gives it. */
+const verify = async (who: Person, order: Order) =>
+  giveGrant(t.db, {
+    ...(await sessionOf(testAuth, who)),
+    now: clock,
+    scope: 'ops:order:resolve',
+    request: cancelOf(order),
   })
-  expect(response.status).toBe(200)
-}
 
-/** An admin who has verified for ending an order. */
-async function verifiedAdmin() {
-  const admin = await person(['ops_admin'])
-  await verify(admin)
-  return admin
-}
-
-const cancel = (who: Person, order: Order, options: CallOptions = {}) =>
+/** Asks to end an order, with whatever codes the person has given. */
+const ask = (who: Person, order: Order, options: CallOptions = {}) =>
   call('cancelOrderAtBroker', {
     cookie: who.cookie,
-    params: { orderId: order.id },
-    body: { expectedVersion: order.version, note: 'BROKER_NO_FINAL_ANSWER' },
+    ...cancelOf(order),
     ...options,
   })
+
+/** Asks to end an order, after a code for it. */
+async function cancel(who: Person, order: Order, options?: CallOptions) {
+  await verify(who, order)
+  return ask(who, order, options)
+}
 
 const stuckOrder = (options: { price?: 'never' | 'fills' } = {}) =>
   placeTestOrder(t, { now: clock, ...options })
@@ -359,7 +357,6 @@ describe('every role against every order route', () => {
   it.each(rows)('%s as %s: %i', async (operationId, role, status) => {
     const caller = await person(role === 'no role' ? [] : [role])
     const writes = operationId === 'cancelOrderAtBroker'
-    if (writes) await verify(caller)
     const order = await stuckOrder()
 
     const response = writes
@@ -382,7 +379,7 @@ describe('every role against every order route', () => {
 
 describe('POST /api/ops/v1/orders/{orderId}/cancel-at-broker', () => {
   it('cancels an order the broker still holds, and gives the whole lock back', async () => {
-    const admin = await verifiedAdmin()
+    const admin = await person(['ops_admin'])
     const order = await stuckOrder()
     const before = await balancesOf(order.customerId)
     expect(before.USD.locked).toBe(order.lockedAmount)
@@ -469,8 +466,8 @@ describe('POST /api/ops/v1/orders/{orderId}/cancel-at-broker', () => {
   it('applies the fill of an order the broker already filled, and does not cancel it', async () => {
     const admin = await person(['ops_admin'])
     const order = await stuckOrder({ price: 'fills' })
-    // The broker acts after its delay, and the verify moves the clock past it
-    await verify(admin)
+    // The broker acts after its delay
+    clock = new Date(clock.getTime() + 30_000)
     const before = await balancesOf(order.customerId)
 
     const response = await cancel(admin, order)
@@ -514,14 +511,14 @@ describe('POST /api/ops/v1/orders/{orderId}/cancel-at-broker', () => {
   })
 
   it('runs a repeated request once, and sends the broker no second cancel', async () => {
-    const admin = await verifiedAdmin()
+    const admin = await person(['ops_admin'])
     const order = await stuckOrder()
     const key = crypto.randomUUID()
 
     const first = await cancel(admin, order, { key })
     const record = await brokerRecordOf(order)
     clock = new Date(clock.getTime() + 60_000)
-    const again = await cancel(admin, order, { key })
+    const again = await ask(admin, order, { key })
 
     expect(first.status).toBe(200)
     expect(again.status).toBe(200)
@@ -536,7 +533,7 @@ describe('POST /api/ops/v1/orders/{orderId}/cancel-at-broker', () => {
   })
 
   it('takes a cancel the broker already has as the same cancel, by its key', async () => {
-    const admin = await verifiedAdmin()
+    const admin = await person(['ops_admin'])
     const order = await stuckOrder()
     // A broker that answers a key it has seen with its first answer, as
     // a real one does, and sends a new key on to the mock
@@ -579,7 +576,7 @@ describe('POST /api/ops/v1/orders/{orderId}/cancel-at-broker', () => {
   })
 
   it('keeps the reason of a customer who asked to cancel first', async () => {
-    const admin = await verifiedAdmin()
+    const admin = await person(['ops_admin'])
     const order = await stuckOrder()
     // The customer asked, and the event that tells the broker died
     await withTx(t.db, (tx) =>
@@ -613,7 +610,7 @@ describe('POST /api/ops/v1/orders/{orderId}/cancel-at-broker', () => {
   })
 
   it('asks where the order stands when the broker answers the cancel as still open', async () => {
-    const admin = await verifiedAdmin()
+    const admin = await person(['ops_admin'])
     const order = await stuckOrder()
     const broker = answeringBroker({ cancel: 'accepted', get: 'accepted' })
     brokerProvider.override(broker)
@@ -635,7 +632,7 @@ describe('POST /api/ops/v1/orders/{orderId}/cancel-at-broker', () => {
   })
 
   it('takes in where the order stands when the answer to the cancel is an old one', async () => {
-    const admin = await verifiedAdmin()
+    const admin = await person(['ops_admin'])
     const order = await stuckOrder()
     const broker = answeringBroker({ cancel: 'accepted', get: 'cancelled' })
     brokerProvider.override(broker)
@@ -650,7 +647,7 @@ describe('POST /api/ops/v1/orders/{orderId}/cancel-at-broker', () => {
   })
 
   it('takes in two answers as one, with the fill both of them name', async () => {
-    const admin = await verifiedAdmin()
+    const admin = await person(['ops_admin'])
     const order = await stuckOrder()
     const report = (status: BrokerOrderStatus) => async () => ({
       ref: order.providerRef!,
@@ -704,7 +701,7 @@ describe('POST /api/ops/v1/orders/{orderId}/cancel-at-broker', () => {
   ] as const)(
     'keeps a fill the first answer has and a later $later one leaves out',
     async ({ later, state, released }) => {
-      const admin = await verifiedAdmin()
+      const admin = await person(['ops_admin'])
       const order = await stuckOrder()
       const fill = {
         fillId: 'exec-1',
@@ -740,7 +737,7 @@ describe('POST /api/ops/v1/orders/{orderId}/cancel-at-broker', () => {
   )
 
   it('does not ask again when the answer to the cancel is final', async () => {
-    const admin = await verifiedAdmin()
+    const admin = await person(['ops_admin'])
     const order = await stuckOrder()
     const broker = answeringBroker({ cancel: 'cancelled', get: 'accepted' })
     brokerProvider.override(broker)
@@ -751,7 +748,7 @@ describe('POST /api/ops/v1/orders/{orderId}/cancel-at-broker', () => {
 
   it('answers 503 for a broker call cut off by its deadline, and changes nothing', async () => {
     vi.spyOn(console, 'error').mockImplementation(() => {})
-    const admin = await verifiedAdmin()
+    const admin = await person(['ops_admin'])
     const order = await stuckOrder()
     brokerProvider.override({
       ...mockBroker(),
@@ -788,7 +785,7 @@ describe('POST /api/ops/v1/orders/{orderId}/cancel-at-broker', () => {
     'answers %s while taking in the answer as ours, not as the broker',
     async (_, failure, status, code) => {
       vi.spyOn(console, 'error').mockImplementation(() => {})
-      const admin = await verifiedAdmin()
+      const admin = await person(['ops_admin'])
       const order = await stuckOrder()
       applying.fail = failure
 
@@ -803,7 +800,7 @@ describe('POST /api/ops/v1/orders/{orderId}/cancel-at-broker', () => {
 
   it('ends an order a dead event holds back before its age, and the event finds it ended', async () => {
     vi.spyOn(console, 'error').mockImplementation(() => {})
-    const admin = await verifiedAdmin()
+    const admin = await person(['ops_admin'])
     const order = await placeTestOrder(t, { now: clock, stuck: false })
     // A poll that died: the sweeper leaves the order alone from now on
     const { eventId } = await append(t.db, {
@@ -866,17 +863,21 @@ describe('POST /api/ops/v1/orders/{orderId}/cancel-at-broker', () => {
     const admin = await person(['ops_admin'])
     const order = await stuckOrder()
 
-    const refused = await cancel(admin, order)
+    const refused = await ask(admin, order)
     expect(refused.status).toBe(403)
     expect(await problemOf(refused)).toMatchObject({
       code: 'STEP_UP_REQUIRED',
       scope: 'ops:order:resolve',
     })
 
-    await verify(admin)
-    expect((await cancel(admin, order)).status).toBe(200)
+    // One for this order does nothing for the next
     const next = await stuckOrder()
-    expect((await problemOf(await cancel(admin, next))).code).toBe(
+    await verify(admin, order)
+    expect((await problemOf(await ask(admin, next))).code).toBe(
+      'STEP_UP_REQUIRED'
+    )
+    expect((await ask(admin, order)).status).toBe(200)
+    expect((await problemOf(await ask(admin, next))).code).toBe(
       'STEP_UP_REQUIRED'
     )
     expect((await findOrder(next.id)).state).toBe('submitted')
@@ -884,7 +885,7 @@ describe('POST /api/ops/v1/orders/{orderId}/cancel-at-broker', () => {
   })
 
   it('refuses an old copy with STALE_RECORD, and asks the broker nothing', async () => {
-    const admin = await verifiedAdmin()
+    const admin = await person(['ops_admin'])
     const order = await stuckOrder()
     // A change made since the person loaded it
     await t.db
@@ -902,7 +903,7 @@ describe('POST /api/ops/v1/orders/{orderId}/cancel-at-broker', () => {
   })
 
   it('refuses an order the sweeper still asks about, and says for how long', async () => {
-    const admin = await verifiedAdmin()
+    const admin = await person(['ops_admin'])
     const order = await placeTestOrder(t, { now: clock, stuck: false })
     await t.db
       .update(orders)
@@ -932,10 +933,8 @@ describe('POST /api/ops/v1/orders/{orderId}/cancel-at-broker', () => {
 
   it('refuses an order that ended, and one the broker does not have', async () => {
     const admin = await person(['ops_admin'])
-    await verify(admin)
     const order = await stuckOrder()
     expect((await cancel(admin, order)).status).toBe(200)
-    await verify(admin)
     const ended = await findOrder(order.id)
     const again = await cancel(admin, ended)
     expect(again.status).toBe(409)
@@ -969,7 +968,6 @@ describe('POST /api/ops/v1/orders/{orderId}/cancel-at-broker', () => {
 
   it('answers 404 to the customer the order belongs to, as for one that does not exist', async () => {
     const both = await person(['ops_admin', 'customer'])
-    await verify(both)
     const customer = (await customerOfUser(t.db, both.id))!
     const order = await placeTestOrder(t, {
       now: clock,
@@ -1013,7 +1011,7 @@ describe('POST /api/ops/v1/orders/{orderId}/cancel-at-broker', () => {
     }
 
     // Someone else sees it and can end it
-    const other = await verifiedAdmin()
+    const other = await person(['ops_admin'])
     const listed = (await (
       await call('listOpsOrders', {
         cookie: other.cookie,
@@ -1026,7 +1024,7 @@ describe('POST /api/ops/v1/orders/{orderId}/cancel-at-broker', () => {
 
   it('answers 503 when the broker does not answer, changes nothing, and works when sent again', async () => {
     vi.spyOn(console, 'error').mockImplementation(() => {})
-    const admin = await verifiedAdmin()
+    const admin = await person(['ops_admin'])
     const order = await stuckOrder()
     const down = mockBroker()
     brokerProvider.override({
@@ -1054,7 +1052,7 @@ describe('POST /api/ops/v1/orders/{orderId}/cancel-at-broker', () => {
 
     // The grant is spent only with a write that went through
     brokerProvider.override(countingBroker())
-    const sent = await cancel(admin, order, { key })
+    const sent = await ask(admin, order, { key })
     expect(sent.status).toBe(200)
     expect(cancels).toEqual([
       `order-cancel:${order.id}`,
@@ -1065,7 +1063,7 @@ describe('POST /api/ops/v1/orders/{orderId}/cancel-at-broker', () => {
 
   it('answers 502 when the broker refuses the cancel for good', async () => {
     vi.spyOn(console, 'error').mockImplementation(() => {})
-    const admin = await verifiedAdmin()
+    const admin = await person(['ops_admin'])
     const order = await stuckOrder()
     brokerProvider.override({
       ...mockBroker(),
@@ -1103,7 +1101,7 @@ describe('POST /api/ops/v1/orders/{orderId}/cancel-at-broker', () => {
     'says the cancel was sent when only reading the order back fails (retryable: %s)',
     async (retryable, status, code, detail) => {
       vi.spyOn(console, 'error').mockImplementation(() => {})
-      const admin = await verifiedAdmin()
+      const admin = await person(['ops_admin'])
       const order = await stuckOrder()
       const broker = answeringBroker({ cancel: 'accepted', get: 'accepted' })
       brokerProvider.override({
@@ -1135,14 +1133,14 @@ describe('POST /api/ops/v1/orders/{orderId}/cancel-at-broker', () => {
   )
 
   it('needs a note from the list', async () => {
-    const admin = await verifiedAdmin()
+    const admin = await person(['ops_admin'])
     const order = await stuckOrder()
     for (const body of [
       { expectedVersion: order.version },
       { expectedVersion: order.version, note: 'It looked old to me' },
       { expectedVersion: 0, note: 'CUSTOMER_ASKED_SUPPORT' },
     ]) {
-      const response = await cancel(admin, order, { body })
+      const response = await ask(admin, order, { body })
       expect(response.status).toBe(422)
     }
     expect(cancels).toEqual([])

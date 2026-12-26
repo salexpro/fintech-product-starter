@@ -4,6 +4,7 @@ import { afterAll, afterEach, beforeAll, describe, expect, it } from 'vitest'
 import type { Role } from '~domain/authz/roles'
 import { IDEMPOTENCY_KEY_HEADER } from '~lib/api/idempotency'
 import type { components } from '~lib/api/schema.gen'
+import type { ApprovedRequest } from '~server/auth/step-up-target'
 import { setRoles } from '~server/authz/roles'
 import { customerOfUser } from '~server/customers'
 import { withTx } from '~server/db/client'
@@ -194,12 +195,13 @@ async function expectCall<Body>(
   return body
 }
 
-/** Verifies for a scope through the API, with the next code. */
-async function verify(who: Person, scope: string) {
+/** Verifies for one request through the API, with the next code. */
+async function verify(who: Person, scope: string, request: ApprovedRequest) {
   advance(30)
   await expectCall(200, 'verifyStepUp', who, {
     body: {
       scope,
+      request,
       method: 'totp',
       code: await currentTotp(who.totpSecret, clock),
     },
@@ -333,23 +335,24 @@ async function fundedCustomer() {
   })
 
   // An address on the watch list, usable once its cool-off has passed
-  await verify(who, 'destination:add')
+  const watched = {
+    body: {
+      label: 'Watched wallet',
+      address: WATCHED_ADDRESS,
+      // An account at a provider that takes the Travel Rule details
+      details: {
+        heldBy: 'provider',
+        providerId: 'harbor_demo_exchange',
+        recipient: 'self',
+      },
+    },
+  }
+  await verify(who, 'destination:add', watched)
   const { destination } = await expectCall<{ destination: { id: string } }>(
     201,
     'addDestination',
     who,
-    {
-      body: {
-        label: 'Watched wallet',
-        address: WATCHED_ADDRESS,
-        // An account at a provider that takes the Travel Rule details
-        details: {
-          heldBy: 'provider',
-          providerId: 'harbor_demo_exchange',
-          recipient: 'self',
-        },
-      },
-    }
+    watched
   )
   advance((coolOffHours() + 1) * 3600)
 
@@ -363,12 +366,13 @@ async function heldSend(
   amount: string
 ) {
   const { who, destinationId } = funded
-  await verify(who, 'withdrawal:create')
+  const send = { body: { amount, destinationId } }
+  await verify(who, 'withdrawal:create', send)
   const { transfer } = await expectCall<{ transfer: WireTransfer }>(
     201,
     'createWithdrawal',
     who,
-    { body: { amount, destinationId } }
+    send
   )
   const held = await until(
     () => transferOf(who, transfer.id),
@@ -498,12 +502,15 @@ describe('a gain from trading, across onboarding, deposits, orders and withdrawa
       locked: 0n,
     })
 
-    await verify(who, 'withdrawal:create')
+    const payout = {
+      body: { amount: '150.00', fundingSourceId: 'fs_demo_checking' },
+    }
+    await verify(who, 'withdrawal:create', payout)
     const { transfer } = await expectCall<{ transfer: WireTransfer }>(
       201,
       'createWithdrawal',
       who,
-      { body: { amount: '150.00', fundingSourceId: 'fs_demo_checking' } }
+      payout
     )
     const done = await until(
       () => transferOf(who, transfer.id),
@@ -541,20 +548,23 @@ describe('a send of ACUSD to a watched address, across onboarding, transfers, co
     const reviewer = await person(['ops_reviewer'])
     const hold = await holdOf(reviewer, transfer.id)
     // A release is behind step-up: refused until the reviewer verifies
-    const refused = await call('releaseHold', reviewer, {
+    const release = {
       params: { holdId: hold.id },
       body: { expectedVersion: hold.version },
-    })
+    }
+    const refused = await call('releaseHold', reviewer, release)
     expect(refused.status).toBe(403)
     expect(await refused.json()).toMatchObject({
       code: 'STEP_UP_REQUIRED',
       scope: 'ops:hold:release',
     })
-    await verify(reviewer, 'ops:hold:release')
-    const released = await expectCall<Hold>(200, 'releaseHold', reviewer, {
-      params: { holdId: hold.id },
-      body: { expectedVersion: hold.version },
-    })
+    await verify(reviewer, 'ops:hold:release', release)
+    const released = await expectCall<Hold>(
+      200,
+      'releaseHold',
+      reviewer,
+      release
+    )
     expect(released).toMatchObject({ state: 'released' })
 
     const settled = await until(

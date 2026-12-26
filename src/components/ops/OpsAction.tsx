@@ -53,8 +53,11 @@ import { ensureStepUp, stepUpScopeOfOperation } from '~lib/auth/with-step-up'
  *   as text next to it, not only in a tooltip. Two buttons closed for
  *   the same reason share one sentence, and each is described by it.
  * - **Step-up.** When the operation's route asks for a fresh code, the
- *   button is a StepUpButton and the code is asked for before anything
- *   is sent. Which routes ask comes from the generated API list.
+ *   button is a StepUpButton. Where a code covers a while it is asked for
+ *   before anything is sent. Where it is good for one request, the server
+ *   refuses the first try and does nothing, the code is asked for that
+ *   request, and it goes again (withStepUp). Which routes ask comes from
+ *   the generated API list.
  * - **Confirm.** An action can ask first, in a dialog, with a required
  *   note chosen from a fixed list. Never free text: the note is stored
  *   in tables that cannot be edited.
@@ -430,7 +433,8 @@ function OpsActionControl({
   const run = async (body: WriteBody) => {
     group.notify(null)
     try {
-      // Asked before anything is sent, unless the kill switch is on
+      // A code that covers a while is asked for before anything is sent,
+      // unless the kill switch is on
       if (scope && group.stepUpEnforced) {
         setVerifying(true)
         await ensureStepUp(scope)
@@ -451,7 +455,7 @@ function OpsActionControl({
       setVerifying(false)
       if (isStepUpCancelled(error)) {
         if (action.confirm) {
-          setDialogError('Nothing was sent. Verify it is you to go on.')
+          setDialogError('Nothing was done. Verify it is you to go on.')
           throw error
         }
         return

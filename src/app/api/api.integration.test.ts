@@ -22,8 +22,9 @@ import { IDEMPOTENCY_KEY_HEADER } from '~lib/api/idempotency'
 import type { Problem } from '~lib/api/problem'
 import { EnvError } from '~lib/env'
 import { stepUpRoutes } from '~lib/api/step-up-routes.gen'
+import { coversOneRequest, type StepUpScope } from '~domain/step-up/policy'
 import type { ApiKeyScope } from '~domain/integrations/api-keys'
-import { issueGrant } from '~server/auth/step-up-grants'
+import type { ApprovedRequest } from '~server/auth/step-up-target'
 import { lockRoleChanges, rolesOf, setRoles } from '~server/authz/roles'
 import { customerOfUser } from '~server/customers'
 import { fileApproval } from '~server/approvals/store'
@@ -55,12 +56,14 @@ import {
   signIn,
   TEST_ORIGIN,
   type TestAuth,
+  sessionOf,
 } from '~test/setup/test-auth'
 import { fundTestCustomer } from '~test/setup/test-customer'
 import { createTestDb, type TestDb } from '~test/setup/test-db'
 import { onPostgres, postJournals as post } from '~test/setup/test-ledger'
 import { openTestBreak } from '~test/setup/test-break'
 import { openTestHold } from '~test/setup/test-hold'
+import { anyRequest, giveGrant } from '~test/setup/test-step-up'
 import { parkedTestDeposit, reviewedTestSend } from '~test/setup/test-transfer'
 import { placeTestOrder, submitTestConversion } from '~test/setup/test-orders'
 import { DETAILS } from '~test/support/business'
@@ -577,13 +580,21 @@ function call(operationId: string, options: CallOptions = {}) {
 const problemOf = async (response: Response) =>
   (await response.json()) as Problem
 
-/** Verifies for a scope through the API, with the code of the moment. */
-async function verify(who: Person, scope: string) {
+/**
+ * Verifies for a scope through the API, with the code of the moment. Where
+ * a code covers one request, `request` is that one.
+ */
+async function verify(
+  who: Person,
+  scope: StepUpScope,
+  request?: Pick<CallOptions, 'params' | 'body'>
+) {
   nextCode()
   const response = await call('verifyStepUp', {
     cookie: who.cookie,
     body: {
       scope,
+      request: request && { params: request.params, body: request.body },
       method: 'totp',
       code: await currentTotp(who.totpSecret, clock),
     },
@@ -1215,7 +1226,7 @@ describe('roles and routes: the whole matrix', () => {
         setRoles(tx, { userId: former.id, roles: [], grantedBy: 'test' })
       )
       expect(await customerOfUser(t.db, former.id)).not.toBeNull()
-      if (contract.stepUp) await verify(former, contract.stepUp)
+      if (contract.stepUp) await verify(former, contract.stepUp, sample)
       const refused = await call(contract.operationId, {
         ...sample,
         cookie: former.cookie,
@@ -1226,7 +1237,7 @@ describe('roles and routes: the whole matrix', () => {
       for (const roles of [['ops_reviewer'], ['ops_admin'], ['auditor'], []]) {
         const staff = await person(roles as Role[])
         // Step-up comes before the handler, so verify first
-        if (contract.stepUp) await verify(staff, contract.stepUp)
+        if (contract.stepUp) await verify(staff, contract.stepUp, sample)
         const response = await call(contract.operationId, {
           ...sample,
           cookie: staff.cookie,
@@ -1294,25 +1305,28 @@ describe('step-up: contracts, allowlist and routes agree', () => {
       const allowlist = stepUpRoutes as Record<string, Record<string, string>>
       expect(allowlist[contract.path]?.[method]).toBe(problem.scope)
 
-      // A grant for any other scope changes nothing. A person can verify
-      // ten times in ten minutes, and there are more scopes than that,
-      // so the clock moves on past the window between batches.
+      // A grant for any other scope changes nothing, and neither does one
+      // of this scope for another request. A person can verify ten times
+      // in ten minutes, and there are more scopes than that, so the clock
+      // moves on past the window between batches.
       const others = new Set(
         stepUpContracts
           .map((other) => other.stepUp!)
-          .filter((scope) => scope !== contract.stepUp)
+          .filter(
+            (scope) => scope !== contract.stepUp || coversOneRequest(scope)
+          )
       )
       let verified = 0
-      for (const scope of [...others, contract.stepUp!]) {
-        if (verified > 0 && verified % 9 === 0) {
+      for (const scope of others) {
+        if (verified > 0 && verified % 8 === 0) {
           clock = new Date(clock.getTime() + 10 * 60_000)
         }
         verified += 1
-        await verify(caller, scope)
-        if (scope === contract.stepUp) break
-        expect((await call(operationId, request)).status).toBe(403)
+        await verify(caller, scope, anyRequest(scope))
+        expect((await call(operationId, request)).status, scope).toBe(403)
       }
 
+      await verify(caller, contract.stepUp!, request)
       const passed = await call(operationId, request)
       expect(passed.status).toBe(successOf(contract))
     }
@@ -1927,15 +1941,21 @@ describe('the step-up loop', () => {
     ).toHaveLength(0)
   })
 
+  /** Something of the console to ask a code for. */
+  const forRelease = {
+    scope: 'ops:hold:release',
+    request: anyRequest('ops:hold:release'),
+  } as const
+
   it("records a code check as staff's when the scope guards the console, a customer's otherwise", async () => {
     const riley = await person(['ops_reviewer'])
     // A wrong code for a console action, then a right one
     const wrong = await call('verifyStepUp', {
       cookie: riley.cookie,
-      body: { scope: 'ops:hold:release', method: 'totp', code: '000000' },
+      body: { ...forRelease, method: 'totp', code: '000000' },
     })
-    expect(wrong.status).toBe(422)
-    await verify(riley, 'ops:hold:release')
+    expect((await problemOf(wrong)).code).toBe('STEP_UP_FAILED')
+    await verify(riley, forRelease.scope, forRelease.request)
     const [failed] = await auditOf(riley.id, 'auth.step_up.failed')
     const [passed] = await auditOf(riley.id, 'auth.step_up.verified')
     // Filed with the rest of what staff did, not among the customers'
@@ -1943,7 +1963,7 @@ describe('the step-up loop', () => {
     expect(passed.actorType).toBe('operator')
 
     const jordan = await person(['customer'])
-    await verify(jordan, 'withdrawal:create')
+    await verify(jordan, 'withdrawal:create', anyRequest('withdrawal:create'))
     const [customers] = await auditOf(jordan.id, 'auth.step_up.verified')
     expect(customers.actorType).toBe('user')
   })
@@ -1955,10 +1975,10 @@ describe('the step-up loop', () => {
     const jordan = await person(['customer'])
     const wrong = await call('verifyStepUp', {
       cookie: jordan.cookie,
-      body: { scope: 'ops:hold:release', method: 'totp', code: '000000' },
+      body: { ...forRelease, method: 'totp', code: '000000' },
     })
-    expect(wrong.status).toBe(422)
-    await verify(jordan, 'ops:hold:release')
+    expect((await problemOf(wrong)).code).toBe('STEP_UP_FAILED')
+    await verify(jordan, forRelease.scope, forRelease.request)
     const [failed] = await auditOf(jordan.id, 'auth.step_up.failed')
     const [passed] = await auditOf(jordan.id, 'auth.step_up.verified')
     expect(failed.actorType).toBe('user')
@@ -1969,14 +1989,14 @@ describe('the step-up loop', () => {
     const morgan = await person()
     nextCode()
     const code = await currentTotp(morgan.totpSecret, clock)
-    const send = (scope: string) =>
+    const send = (scope: StepUpScope) =>
       call('verifyStepUp', {
         cookie: morgan.cookie,
-        body: { scope, method: 'totp', code },
+        body: { scope, request: anyRequest(scope), method: 'totp', code },
       })
 
     expect((await send('security:change')).status).toBe(200)
-    for (const scope of ['security:change', 'ops:role:assign']) {
+    for (const scope of ['security:change', 'ops:role:assign'] as const) {
       const replay = await send(scope)
       expect(replay.status).toBe(422)
       expect(await problemOf(replay)).toMatchObject({
@@ -1986,6 +2006,35 @@ describe('the step-up loop', () => {
     }
     const [failed] = await auditOf(morgan.id, 'auth.step_up.failed')
     expect(failed.after).toMatchObject({ reason: 'replayed' })
+  })
+
+  it('wants to know which request a code is for, before it looks at the code', async () => {
+    const morgan = await person()
+    nextCode()
+    const code = await currentTotp(morgan.totpSecret, clock)
+    const ask = (scope: StepUpScope, request?: ApprovedRequest) =>
+      call('verifyStepUp', {
+        cookie: morgan.cookie,
+        body: { scope, request, method: 'totp', code },
+      })
+    const scope = 'withdrawal:create'
+
+    const silent = await ask(scope)
+    expect(silent.status).toBe(422)
+    expect(await problemOf(silent)).toMatchObject({
+      code: 'VALIDATION_FAILED',
+      errors: [{ path: 'request', message: expect.any(String) }],
+    })
+    // One the route would not take is no request either
+    const wrong = await ask(scope, { body: { amount: '5.00' } })
+    expect(wrong.status).toBe(422)
+    expect((await problemOf(wrong)).code).toBe('VALIDATION_FAILED')
+    expect(
+      await t.db.$count(stepUpGrants, eq(stepUpGrants.userId, morgan.id))
+    ).toBe(0)
+
+    // Neither used the code up
+    expect((await ask(scope, anyRequest(scope))).status).toBe(200)
   })
 
   it('refuses a malformed code before it reaches the check', async () => {
@@ -2041,23 +2090,33 @@ describe('the step-up loop', () => {
 })
 
 describe('POST /api/ops/v1/users/{userId}/roles', () => {
-  /** An admin who has already verified for role changes. */
-  async function verifiedAdmin() {
-    const admin = await person(['ops_admin'])
-    await verify(admin, 'ops:role:assign')
-    return admin
-  }
+  const newAdmin = () => person(['ops_admin'])
+  const changeOf = (userId: string, roles: Role[]) => ({
+    params: { userId },
+    body: { roles },
+  })
 
-  const assign = (admin: Person, userId: string, roles: Role[], key?: string) =>
+  /** Sends the change, as an admin with or without a code for it. */
+  const send = (admin: Person, userId: string, roles: Role[], key?: string) =>
     call('assignRoles', {
       cookie: admin.cookie,
-      params: { userId },
-      body: { roles },
+      ...changeOf(userId, roles),
       key,
     })
 
+  /** Verifies for the change, then sends it. */
+  async function assign(
+    admin: Person,
+    userId: string,
+    roles: Role[],
+    key?: string
+  ) {
+    await verify(admin, 'ops:role:assign', changeOf(userId, roles))
+    return send(admin, userId, roles, key)
+  }
+
   it('sets the roles and writes who changed what', async () => {
-    const admin = await verifiedAdmin()
+    const admin = await newAdmin()
     const target = await person(['customer'])
 
     const response = await assign(admin, target.id, ['ops_reviewer', 'auditor'])
@@ -2096,7 +2155,7 @@ describe('POST /api/ops/v1/users/{userId}/roles', () => {
   })
 
   it('gives the new role its permissions at once', async () => {
-    const admin = await verifiedAdmin()
+    const admin = await newAdmin()
     const target = await person()
     expect((await call('listUsers', { cookie: target.cookie })).status).toBe(
       403
@@ -2109,26 +2168,37 @@ describe('POST /api/ops/v1/users/{userId}/roles', () => {
     )
   })
 
-  it('covers several changes with one verification, inside its window', async () => {
-    const admin = await verifiedAdmin()
-    const target = await person()
-    for (const roles of [['auditor'], ['customer'], []] as Role[][]) {
-      expect((await assign(admin, target.id, roles)).status).toBe(200)
+  it('takes a code for one change of one person, and for five minutes', async () => {
+    const admin = await newAdmin()
+    const [target, other] = [await person(), await person()]
+    const refused = async (userId: string, roles: Role[]) => {
+      const response = await send(admin, userId, roles)
+      expect(response.status).toBe(403)
+      expect((await problemOf(response)).code).toBe('STEP_UP_REQUIRED')
     }
-    // Past the ten minutes, it asks again
-    clock = new Date(clock.getTime() + 600_000)
-    const late = await assign(admin, target.id, ['auditor'])
-    expect(late.status).toBe(403)
-    expect((await problemOf(late)).code).toBe('STEP_UP_REQUIRED')
+    const change = changeOf(target.id, ['auditor'])
+
+    await verify(admin, 'ops:role:assign', change)
+    await refused(target.id, ['ops_admin'])
+    await refused(other.id, ['auditor'])
+    expect((await send(admin, target.id, ['auditor'])).status).toBe(200)
+    // It is spent, and the next change needs its own
+    await refused(target.id, ['auditor'])
+    await refused(target.id, [])
+
+    await verify(admin, 'ops:role:assign', change)
+    clock = new Date(clock.getTime() + 300_000)
+    await refused(target.id, ['auditor'])
   })
 
   it('runs a repeated request once', async () => {
-    const admin = await verifiedAdmin()
+    const admin = await newAdmin()
     const target = await person()
     const key = crypto.randomUUID()
 
     const first = await assign(admin, target.id, ['auditor'], key)
-    const second = await assign(admin, target.id, ['auditor'], key)
+    // The code is spent, and a repeat needs none
+    const second = await send(admin, target.id, ['auditor'], key)
 
     expect(second.status).toBe(200)
     expect(second.headers.get('idempotent-replayed')).toBe('true')
@@ -2146,7 +2216,7 @@ describe('POST /api/ops/v1/users/{userId}/roles', () => {
   })
 
   it('refuses the same key for a different change', async () => {
-    const admin = await verifiedAdmin()
+    const admin = await newAdmin()
     const target = await person()
     const key = crypto.randomUUID()
     await assign(admin, target.id, ['auditor'], key)
@@ -2157,7 +2227,7 @@ describe('POST /api/ops/v1/users/{userId}/roles', () => {
   })
 
   it('stops an admin from removing their own admin role', async () => {
-    const admin = await verifiedAdmin()
+    const admin = await newAdmin()
     const response = await assign(admin, admin.id, ['auditor'])
     expect(response.status).toBe(409)
     expect(await problemOf(response)).toMatchObject({
@@ -2168,8 +2238,9 @@ describe('POST /api/ops/v1/users/{userId}/roles', () => {
   })
 
   it('looks at the actor again once it is their turn', async () => {
-    const first = await verifiedAdmin()
-    const second = await verifiedAdmin()
+    const first = await newAdmin()
+    const second = await newAdmin()
+    await verify(second, 'ops:role:assign', changeOf(first.id, []))
 
     // The first admin's change is under way: it holds the lock and has
     // removed the second admin's role, but has not committed yet
@@ -2180,7 +2251,7 @@ describe('POST /api/ops/v1/users/{userId}/roles', () => {
 
       // The second admin still passes the check made before the
       // transaction, then waits for the lock
-      const request = assign(second, first.id, []).finally(() => {
+      const request = send(second, first.id, []).finally(() => {
         settled = true
       })
       await new Promise((resolve) => setTimeout(resolve, 300))
@@ -2197,12 +2268,14 @@ describe('POST /api/ops/v1/users/{userId}/roles', () => {
   })
 
   it('keeps an admin when two admins remove each other at once', async () => {
-    const first = await verifiedAdmin()
-    const second = await verifiedAdmin()
+    const first = await newAdmin()
+    const second = await newAdmin()
+    await verify(first, 'ops:role:assign', changeOf(second.id, []))
+    await verify(second, 'ops:role:assign', changeOf(first.id, []))
 
     const responses = await Promise.all([
-      assign(first, second.id, []),
-      assign(second, first.id, []),
+      send(first, second.id, []),
+      send(second, first.id, []),
     ])
 
     expect(responses.map((response) => response.status).sort()).toEqual([
@@ -2216,14 +2289,14 @@ describe('POST /api/ops/v1/users/{userId}/roles', () => {
   })
 
   it('answers 404 for a user that does not exist', async () => {
-    const admin = await verifiedAdmin()
+    const admin = await newAdmin()
     const response = await assign(admin, 'no-such-user', ['auditor'])
     expect(response.status).toBe(404)
     expect((await problemOf(response)).code).toBe('NOT_FOUND')
   })
 
   it('refuses a role it does not know, and the same role twice', async () => {
-    const admin = await verifiedAdmin()
+    const admin = await newAdmin()
     const target = await person()
     for (const roles of [['root'], ['auditor', 'auditor']]) {
       const response = await call('assignRoles', {
@@ -2240,16 +2313,13 @@ describe('POST /api/ops/v1/users/{userId}/roles', () => {
     const reviewer = await person(['ops_reviewer'])
     const target = await person()
     // Even with a grant in hand
-    await issueGrant(t.db, {
-      userId: reviewer.id,
-      sessionId: (await testAuth.adapter.getSession(
-        new Headers({ cookie: reviewer.cookie })
-      ))!.id,
-      scope: 'ops:role:assign',
-      evidence: { method: 'totp', verifiedAt: clock },
+    await giveGrant(t.db, {
+      ...(await sessionOf(testAuth, reviewer)),
       now: clock,
+      scope: 'ops:role:assign',
+      request: changeOf(target.id, ['ops_admin']),
     })
-    const response = await assign(reviewer, target.id, ['ops_admin'])
+    const response = await send(reviewer, target.id, ['ops_admin'])
     expect(response.status).toBe(403)
     expect((await problemOf(response)).code).toBe('FORBIDDEN')
     expect(await rolesOf(t.db, target.id)).toEqual([])

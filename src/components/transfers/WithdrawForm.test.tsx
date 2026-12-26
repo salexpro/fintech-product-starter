@@ -56,7 +56,7 @@ const withdrawals = () =>
     .map(([input]) => input as Request)
     .filter((request) => request.method === 'POST')
 
-const submit = () => screen.getByRole('button', { name: /Withdraw/ })
+const submit = () => screen.getByRole('button', { name: /^(Withdraw|Send)/ })
 
 const created = (patch = {}) =>
   json({ transfer: transfer({ kind: 'withdrawal', ...patch }) }, 201)
@@ -133,11 +133,28 @@ describe('WithdrawForm', () => {
     renderWith(<WithdrawForm onCreated={onCreated} />, seededClient())
 
     const user = await fillTransfer('75.25')
+    expect(submit()).toHaveTextContent(/^Withdraw \$75\.25$/)
+    expect(submit()).toHaveClass('h-12', 'w-full')
     await user.click(submit())
 
     await waitFor(() => expect(onCreated).toHaveBeenCalledWith(transfer().id))
     expect(prompt).toHaveBeenCalledTimes(1)
-    expect(prompt).toHaveBeenCalledWith({ scope: 'withdrawal:create' })
+    // For this withdrawal, in words that say how much and to whom
+    expect(prompt).toHaveBeenCalledWith({
+      scope: 'withdrawal:create',
+      request: {
+        body: { amount: '75.25', fundingSourceId: 'fs_demo_checking' },
+      },
+      approval: {
+        title: 'Withdraw $75.25',
+        facts: [
+          {
+            label: 'To',
+            value: 'Everyday checking, Example Bank, ending 4821',
+          },
+        ],
+      },
+    })
     const [request] = withdrawals()
     expect(new URL(request.url).pathname).toBe('/api/v1/withdrawals')
     expect(request.headers.get(IDEMPOTENCY_KEY_HEADER)).toMatch(
@@ -312,10 +329,19 @@ describe('WithdrawForm, to an address', () => {
     await user.click(
       await screen.findByRole('option', { name: /My wallet, 0x5e5e/ })
     )
+    expect(submit()).toHaveTextContent(/^Send 25\.50 ACUSD$/)
     await user.click(submit())
 
     await waitFor(() => expect(onCreated).toHaveBeenCalled())
     expect(prompt).toHaveBeenCalledTimes(1)
+    expect(prompt).toHaveBeenCalledWith(
+      expect.objectContaining({
+        approval: {
+          title: 'Send 25.50 ACUSD',
+          facts: [{ label: 'To', value: 'My wallet, 0x5e5e...5e5e' }],
+        },
+      })
+    )
     const [request] = withdrawals()
     expect(await request.clone().json()).toEqual({
       amount: '25.5',

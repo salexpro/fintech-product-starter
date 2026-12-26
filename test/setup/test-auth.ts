@@ -185,3 +185,13 @@ export async function signIn(
 export function sessionHeaders(cookie: string): Headers {
   return new Headers({ cookie, origin: TEST_ORIGIN })
 }
+
+/** Whose session a cookie carries, and which: what a grant is tied to. */
+export async function sessionOf(
+  { adapter }: TestAuth,
+  { cookie }: { cookie: string }
+): Promise<{ userId: string; sessionId: string }> {
+  const session = await adapter.getSession(sessionHeaders(cookie))
+  if (!session) throw new Error('The cookie carries no session')
+  return { userId: session.user.id, sessionId: session.id }
+}

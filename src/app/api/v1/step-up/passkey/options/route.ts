@@ -1,5 +1,6 @@
 import { STEP_UP_ERROR_CODES } from '~domain/step-up/policy'
 import { requirePasskeys } from '~server/auth/passkey-route'
+import { stepUpTarget } from '~server/auth/step-up-target'
 import {
   passkeyRequestOptionsSchema,
   startPasskeyStepUpContract,
@@ -18,7 +19,7 @@ export const POST = defineRoute(startPasskeyStepUpContract)(async ({
   const started = await requirePasskeys(auth, credentialKind).startStepUp(
     db,
     session,
-    body.scope,
+    stepUpTarget(body.scope, body.request),
     now
   )
   if (!started) {

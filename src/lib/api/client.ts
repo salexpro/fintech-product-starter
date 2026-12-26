@@ -1,14 +1,16 @@
 import createFetchClient, { type Middleware } from 'openapi-fetch'
 import createQueryHooks from 'openapi-react-query'
 
+import { coversOneRequest, type StepUpScope } from '~domain/step-up/policy'
 import { authClient } from '~lib/auth/auth-client'
 
 import { createSessionRefreshFetch } from './session-refresh-fetch'
-import { apiErrorFrom } from './errors'
+import { apiErrorFrom, stepUpScopeOf } from './errors'
 import { IDEMPOTENCY_KEY_HEADER } from './idempotency'
 import { offlineWriteMiddleware } from './offline'
 import { operations } from './operations.gen'
 import type { paths } from './schema.gen'
+import { stepUpRoutes } from './step-up-routes.gen'
 
 /**
  * The typed client for this app's own API.
@@ -59,11 +61,46 @@ export const idempotencyKeyMiddleware: Middleware = {
   },
 }
 
-/** Turns every response that is not a success into a thrown ApiError. */
+const scopeOfRoute = (method: string, schemaPath: string) =>
+  (stepUpRoutes as Record<string, Partial<Record<string, StepUpScope>>>)[
+    schemaPath
+  ]?.[method.toLowerCase()]
+
+/** What was sent to a route whose code has to name it. Sending uses it up. */
+const sentCopies = new WeakMap<Request, Request>()
+
+/**
+ * Turns every response that is not a success into a thrown ApiError. One
+ * that asks for a code also carries the request it was the answer to, as
+ * it was sent, so that the code can be asked for exactly that.
+ */
 export const throwProblemsMiddleware: Middleware = {
-  async onResponse({ response }) {
-    if (!response.ok) throw await apiErrorFrom(response)
+  onRequest({ request, schemaPath }) {
+    const scope = scopeOfRoute(request.method, schemaPath)
+    if (scope && coversOneRequest(scope)) {
+      sentCopies.set(request, request.clone())
+    }
     return undefined
+  },
+  async onResponse({ request, response, params }) {
+    if (response.ok) return undefined
+    const error = await apiErrorFrom(response)
+    const sent = sentCopies.get(request)
+    if (sent && stepUpScopeOf(error)) {
+      const body = await sent.text()
+      error.refusedRequest = {
+        ...(params.path && {
+          params: Object.fromEntries(
+            Object.entries(params.path).map(([name, value]) => [
+              name,
+              String(value),
+            ])
+          ),
+        }),
+        ...(body && { body: JSON.parse(body) }),
+      }
+    }
+    throw error
   },
 }
 

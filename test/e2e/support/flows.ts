@@ -36,7 +36,8 @@ export async function requestDeposit(page: Page, amount: string) {
   await page.getByRole('textbox', { name: 'Amount' }).fill(amount)
   await page.getByRole('combobox', { name: 'From' }).click()
   await page.getByRole('option', { name: /^Everyday checking/ }).click()
-  await page.getByRole('button', { name: 'Deposit', exact: true }).click()
+  // It says how much: "Deposit $500.00"
+  await page.getByRole('button', { name: /^Deposit \$/ }).click()
   await expect(page).toHaveURL(/\/app\/transfers\/[\w-]+$/)
   return page.url().split('/').pop() as string
 }
@@ -66,6 +67,17 @@ async function newestTransfer(page: Page) {
     transfers: { id: string }[]
   }
   return transfers[0]?.id
+}
+
+/**
+ * The window that asks for a code for one payment or one address. It is
+ * named after what the code approves, and says who gets it.
+ */
+async function codeFor(page: Page, title: string, to: string) {
+  const dialog = page.getByRole('dialog', { name: title, exact: true })
+  await expect(dialog.getByRole('definition').last()).toContainText(to)
+  await expect(dialog.getByText('approve this and nothing else')).toBeVisible()
+  return dialog
 }
 
 /**
@@ -106,10 +118,10 @@ export async function requestWithdrawal(
   await page.getByRole('textbox', { name: 'Amount' }).fill(amount)
   await page.getByRole('combobox', { name: 'To' }).click()
   await page.getByRole('option', { name: /^Everyday checking/ }).click()
-  await page.getByRole('button', { name: 'Withdraw', exact: true }).click()
+  const withdraw = `Withdraw $${amount}`
+  await page.getByRole('button', { name: withdraw, exact: true }).click()
 
-  const dialog = page.getByRole('dialog', { name: 'Verify it is you' })
-  await expect(dialog.getByText('to send a withdrawal')).toBeVisible()
+  const dialog = await codeFor(page, withdraw, 'Everyday checking')
   await whileAsked?.(dialog)
   await dialog
     .getByRole('textbox', { name: 'Authenticator code' })
@@ -323,16 +335,14 @@ export async function addAddress(
       .fill(answers.recipient)
   }
   await page.getByRole('button', { name: 'Add address' }).click()
-  const row = page.getByRole('listitem').filter({ hasText: answers.address })
-  const dialog = page.getByRole('dialog', { name: 'Verify it is you' })
-  await expect(dialog.or(row).first()).toBeVisible()
-  // The code is asked for unless this page verified a moment ago
-  if (await dialog.isVisible()) {
-    await dialog
-      .getByRole('textbox', { name: 'Authenticator code' })
-      .fill(await freshCode(who))
-  }
-  await expect(row).toBeVisible()
+  // Each address takes a code of its own
+  const dialog = await codeFor(page, 'Add an address', answers.address)
+  await dialog
+    .getByRole('textbox', { name: 'Authenticator code' })
+    .fill(await freshCode(who))
+  await expect(
+    page.getByRole('listitem').filter({ hasText: answers.address })
+  ).toBeVisible()
   await endCoolOffs()
 }
 
@@ -351,9 +361,10 @@ export async function sendToAddress(
   await page.getByRole('textbox', { name: 'Amount' }).fill(amount)
   await page.getByRole('combobox', { name: 'To', exact: true }).click()
   await page.getByRole('option', { name: new RegExp(`^${label}, `) }).click()
-  await page.getByRole('button', { name: 'Withdraw', exact: true }).click()
-  await page
-    .getByRole('dialog', { name: 'Verify it is you' })
+  const send = `Send ${amount} ACUSD`
+  await page.getByRole('button', { name: send, exact: true }).click()
+  const dialog = await codeFor(page, send, label)
+  await dialog
     .getByRole('textbox', { name: 'Authenticator code' })
     .fill(await freshCode(who))
   await expect(page).toHaveURL(/\/app\/transfers\/[\w-]+$/)

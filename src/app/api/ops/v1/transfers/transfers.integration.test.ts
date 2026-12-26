@@ -58,17 +58,17 @@ import { runBackgroundWork } from '~server/work/run'
 import {
   createTestAuth,
   createTestUser,
-  currentTotp,
   signIn,
   TEST_ORIGIN,
   type TestAuth,
+  sessionOf,
 } from '~test/setup/test-auth'
 import { createTestCustomer, fundTestCustomer } from '~test/setup/test-customer'
 import { createTestDb, type TestDb } from '~test/setup/test-db'
 import { customersBelowZero } from '~test/setup/test-ledger'
+import { giveGrant } from '~test/setup/test-step-up'
 import { parkedTestDeposit } from '~test/setup/test-transfer'
 
-import { POST as verifyStepUp } from '../../../v1/step-up/verify/route'
 import { POST as resolveTransfer } from './[transferId]/resolve/route'
 import { GET as getOpsTransfer } from './[transferId]/route'
 import { GET as listOpsTransfers } from './route'
@@ -96,12 +96,11 @@ const handlers: Record<string, Handler> = {
   listOpsTransfers,
   getOpsTransfer,
   resolveTransfer,
-  verifyStepUp,
 }
 
 let t: TestDb
 let testAuth: TestAuth
-let clock = new Date('2026-04-01T09:00:00.000Z')
+const clock = new Date('2026-04-01T09:00:00.000Z')
 
 beforeAll(async () => {
   t = await createTestDb({ poolMax: 20 })
@@ -185,39 +184,46 @@ function call(operationId: string, options: CallOptions = {}) {
 const problemOf = async (response: Response) =>
   (await response.json()) as Problem
 
-/** Verifies for a scope through the API, with the next code. */
-async function verify(who: Person, scope = 'ops:transfer:resolve') {
-  clock = new Date(clock.getTime() + 30_000)
-  const response = await call('verifyStepUp', {
-    cookie: who.cookie,
-    body: {
-      scope,
-      method: 'totp',
-      code: await currentTotp(who.totpSecret, clock),
-    },
+type Resolvable = Pick<Transfer, 'id' | 'version'>
+type WayOut = { to: string; note: string }
+
+const wayOutOf = (transfer: Resolvable, body: WayOut) => ({
+  params: { transferId: transfer.id },
+  body: { ...body, expectedVersion: transfer.version },
+})
+
+/** A code for one way out of one transfer, as the step-up route gives it. */
+const verify = async (who: Person, transfer: Resolvable, body: WayOut) =>
+  giveGrant(t.db, {
+    ...(await sessionOf(testAuth, who)),
+    now: clock,
+    scope: 'ops:transfer:resolve',
+    request: wayOutOf(transfer, body),
   })
-  expect(response.status).toBe(200)
-}
 
-/** An admin who has verified for one resolve. The grant is spent by it. */
-async function verifiedAdmin() {
-  const admin = await person(['ops_admin'])
-  await verify(admin)
-  return admin
-}
-
-const resolve = (
+/** Asks for a way out, with whatever codes the person has given. */
+const ask = (
   who: Person,
-  transfer: Pick<Transfer, 'id' | 'version'>,
-  body: { to: string; note: string },
+  transfer: Resolvable,
+  body: WayOut,
   options: CallOptions = {}
 ) =>
   call('resolveTransfer', {
     cookie: who.cookie,
-    params: { transferId: transfer.id },
-    body: { ...body, expectedVersion: transfer.version },
+    ...wayOutOf(transfer, body),
     ...options,
   })
+
+/** Asks for a way out, after a code for it. */
+async function resolve(
+  who: Person,
+  transfer: Resolvable,
+  body: WayOut,
+  options?: CallOptions
+) {
+  await verify(who, transfer, body)
+  return ask(who, transfer, body, options)
+}
 
 const detail = (who: Person, transferId: string) =>
   call('getOpsTransfer', { cookie: who.cookie, params: { transferId } })
@@ -479,17 +485,15 @@ describe('every role against every transfer route', () => {
 
   it.each(rows)('%s as %s: %i', async (operationId, role, status) => {
     const caller = await person(role === 'no role' ? [] : [role])
-    if (operationId === 'resolveTransfer') await verify(caller)
     const transfer = await parkedTestDeposit(t, { now: clock })
 
-    const response = await call(operationId, {
-      cookie: caller.cookie,
-      params: { transferId: transfer.id },
-      body:
-        operationId === 'resolveTransfer'
-          ? { to: 'failed', note: 'DUPLICATE', expectedVersion: 2 }
-          : undefined,
-    })
+    const response =
+      operationId === 'resolveTransfer'
+        ? await resolve(caller, transfer, { to: 'failed', note: 'DUPLICATE' })
+        : await call(operationId, {
+            cookie: caller.cookie,
+            params: { transferId: transfer.id },
+          })
 
     expect(response.status).toBe(status)
     if (status === 403) {
@@ -914,7 +918,6 @@ describe('GET /api/ops/v1/transfers/{transferId}', () => {
     const admin = await person(['ops_admin'])
     // A deposit that settled and was then returned: four journals
     const transfer = await depositParkedAt('settled')
-    await verify(admin)
     expect(
       (
         await resolve(admin, transfer, {
@@ -1109,7 +1112,7 @@ describe('POST /api/ops/v1/transfers/{transferId}/resolve', () => {
   )(
     '%s: lands where unparkTransfer says, with the ledger balanced',
     async (_, { kind, from, to }) => {
-      const admin = await verifiedAdmin()
+      const admin = await person(['ops_admin'])
       const transfer =
         kind === 'deposit'
           ? await depositParkedAt(from as (typeof DEPOSIT_PARKS)[number])
@@ -1198,7 +1201,7 @@ describe('POST /api/ops/v1/transfers/{transferId}/resolve', () => {
   )
 
   it('parks a payout again, and calls no provider, when its customer still cannot be paid', async () => {
-    const admin = await verifiedAdmin()
+    const admin = await person(['ops_admin'])
     const transfer = await withdrawalParkedAt('submitting')
     await t.db
       .update(customers)
@@ -1289,7 +1292,6 @@ describe('POST /api/ops/v1/transfers/{transferId}/resolve', () => {
       [moving, { to: 'failed', note: 'DUPLICATE' }, 409, 'TRANSFER_NOT_PARKED'],
     ]
     for (const [transfer, body, status, code] of cases) {
-      await verify(admin)
       const before = await footprintOf(transfer.id)
       const response = await resolve(admin, transfer, body)
       expect(response.status, `${body.to} ${code}`).toBe(status)
@@ -1332,7 +1334,6 @@ describe('POST /api/ops/v1/transfers/{transferId}/resolve', () => {
       })
       expect(body.actions.failed).toEqual({ allowed: true })
 
-      await verify(admin)
       const before = await footprintOf(transfer.id)
       const response = await resolve(admin, transfer, {
         to: 'settled',
@@ -1354,7 +1355,6 @@ describe('POST /api/ops/v1/transfers/{transferId}/resolve', () => {
       'CONFIRMED_WITH_BANK',
       'CUSTOMER_REQUEST',
     ]) {
-      await verify(admin)
       const response = await resolve(admin, transfer, { to: 'failed', note })
       expect(response.status, note).toBe(409)
       const problem = await problemOf(response)
@@ -1363,7 +1363,6 @@ describe('POST /api/ops/v1/transfers/{transferId}/resolve', () => {
       expect(await footprintOf(transfer.id)).toEqual(before)
     }
 
-    await verify(admin)
     const response = await resolve(admin, transfer, {
       to: 'failed',
       note: 'CONFIRMED_WITH_PROVIDER',
@@ -1397,7 +1396,6 @@ describe('POST /api/ops/v1/transfers/{transferId}/resolve', () => {
     expect(body.park?.providerMayHave).toBe(true)
     expect(body.actions.settled).toEqual({ allowed: true })
 
-    await verify(admin)
     const before = await footprintOf(transfer.id)
     const refused = await resolve(admin, transfer, {
       to: 'failed',
@@ -1409,7 +1407,6 @@ describe('POST /api/ops/v1/transfers/{transferId}/resolve', () => {
     )
     expect(await footprintOf(transfer.id)).toEqual(before)
 
-    await verify(admin)
     const failed = await resolve(admin, transfer, {
       to: 'failed',
       note: 'CONFIRMED_WITH_PROVIDER',
@@ -1433,7 +1430,6 @@ describe('POST /api/ops/v1/transfers/{transferId}/resolve', () => {
 
     const before = await footprintOf(transfer.id)
     for (const note of ['CONFIRMED_WITH_BANK', 'DUPLICATE']) {
-      await verify(admin)
       const refused = await resolve(admin, transfer, { to: 'failed', note })
       expect(refused.status, note).toBe(409)
       expect((await problemOf(refused)).code).toBe(
@@ -1442,7 +1438,6 @@ describe('POST /api/ops/v1/transfers/{transferId}/resolve', () => {
       expect(await footprintOf(transfer.id)).toEqual(before)
     }
 
-    await verify(admin)
     const failed = await resolve(admin, transfer, {
       to: 'failed',
       note: 'CONFIRMED_WITH_PROVIDER',
@@ -1455,14 +1450,20 @@ describe('POST /api/ops/v1/transfers/{transferId}/resolve', () => {
     const admin = await person(['ops_admin'])
     const transfer = await withdrawalParkedAt('submitting')
     const before = await footprintOf(transfer.id)
+    // The route takes the two apart, so a code can be asked for them
+    const unfit = await resolve(admin, transfer, {
+      to: 'settled',
+      note: 'DUPLICATE',
+    })
+    expect(unfit.status).toBe(422)
+    expect((await problemOf(unfit)).code).toBe('VALIDATION_FAILED')
+    // These it does not take, and nobody is asked for a code first
     for (const body of [
-      { to: 'settled', note: 'DUPLICATE', expectedVersion: transfer.version },
       { to: 'failed', note: 'Looks wrong', expectedVersion: transfer.version },
       { to: 'parked', note: 'DUPLICATE', expectedVersion: transfer.version },
       { to: 'failed', note: 'DUPLICATE', expectedVersion: 0 },
       { to: 'failed', expectedVersion: transfer.version },
     ]) {
-      await verify(admin)
       const response = await call('resolveTransfer', {
         cookie: admin.cookie,
         params: { transferId: transfer.id },
@@ -1480,7 +1481,6 @@ describe('POST /api/ops/v1/transfers/{transferId}/resolve', () => {
     const mine = await parkedTestDeposit(t, { customerId: own.id, now: clock })
     const before = await footprintOf(mine.id)
     for (const version of [mine.version, 7]) {
-      await verify(both)
       const response = await resolve(
         both,
         { id: mine.id, version },
@@ -1492,14 +1492,14 @@ describe('POST /api/ops/v1/transfers/{transferId}/resolve', () => {
     expect(await footprintOf(mine.id)).toEqual(before)
 
     // Someone else can
-    const other = await verifiedAdmin()
+    const other = await person(['ops_admin'])
     expect(
       (await resolve(other, mine, { to: 'failed', note: 'DUPLICATE' })).status
     ).toBe(200)
   })
 
   it('refuses an old copy with STALE_RECORD, and writes nothing', async () => {
-    const admin = await verifiedAdmin()
+    const admin = await person(['ops_admin'])
     const transfer = await depositParkedAt('created')
     // A change made since the person loaded it
     await t.db
@@ -1522,14 +1522,14 @@ describe('POST /api/ops/v1/transfers/{transferId}/resolve', () => {
   })
 
   it('runs a repeated request once: one move, one audit row, one event', async () => {
-    const admin = await verifiedAdmin()
+    const admin = await person(['ops_admin'])
     const transfer = await withdrawalParkedAt('submitting')
     const key = crypto.randomUUID()
     const body = { to: 'submitting', note: 'PROVIDER_WORKING_AGAIN' }
     const eventsBefore = (await eventsOf(transfer.id)).length
 
     const first = await resolve(admin, transfer, body, { key })
-    const again = await resolve(admin, transfer, body, { key })
+    const again = await ask(admin, transfer, body, { key })
 
     expect(first.status).toBe(200)
     expect(again.status).toBe(200)
@@ -1553,11 +1553,9 @@ describe('POST /api/ops/v1/transfers/{transferId}/resolve', () => {
     const admin = await person(['ops_admin'])
     const first = await depositParkedAt('created')
     const second = await depositParkedAt('created')
+    const fail = { to: 'failed', note: 'DUPLICATE' }
 
-    const unverified = await resolve(admin, first, {
-      to: 'failed',
-      note: 'DUPLICATE',
-    })
+    const unverified = await ask(admin, first, fail)
     expect(unverified.status).toBe(403)
     expect(await problemOf(unverified)).toMatchObject({
       code: 'STEP_UP_REQUIRED',
@@ -1565,37 +1563,34 @@ describe('POST /api/ops/v1/transfers/{transferId}/resolve', () => {
     })
     expect((await rowOf(first.id)).state).toBe('parked')
 
-    await verify(admin)
-    expect(
-      (await resolve(admin, first, { to: 'failed', note: 'DUPLICATE' })).status
-    ).toBe(200)
-    // The grant was for one write
-    const reused = await resolve(admin, second, {
-      to: 'failed',
-      note: 'DUPLICATE',
-    })
-    expect((await problemOf(reused)).code).toBe('STEP_UP_REQUIRED')
+    // A code for the first does nothing for the second, before or after
+    await verify(admin, first, fail)
+    const early = await ask(admin, second, fail)
+    expect((await problemOf(early)).code).toBe('STEP_UP_REQUIRED')
+    expect((await ask(admin, first, fail)).status).toBe(200)
+    const late = await ask(admin, second, fail)
+    expect((await problemOf(late)).code).toBe('STEP_UP_REQUIRED')
+    expect((await rowOf(first.id)).state).toBe('failed')
     expect((await rowOf(second.id)).state).toBe('parked')
   })
 
-  it('keeps the grant when the gate refuses, so the person can choose again', async () => {
+  it('keeps the code for a request the gate refused, and asks for one for another choice', async () => {
     const admin = await person(['ops_admin'])
     const transfer = await withdrawalParkedAt('created')
-    await verify(admin)
-    const refused = await resolve(admin, transfer, {
-      to: 'submitting',
-      note: 'CONFIRMED_WITH_BANK',
-    })
-    expect(refused.status).toBe(409)
-    const allowed = await resolve(admin, transfer, {
-      to: 'failed',
-      note: 'CUSTOMER_REQUEST',
-    })
-    expect(allowed.status).toBe(200)
+    const carryOn = { to: 'submitting', note: 'CONFIRMED_WITH_BANK' }
+    expect((await resolve(admin, transfer, carryOn)).status).toBe(409)
+    // The gate again, and not the question for a code
+    const again = await problemOf(await ask(admin, transfer, carryOn))
+    expect(again.code).toBe('TRANSFER_EXIT_NOT_ALLOWED')
+
+    const giveUp = { to: 'failed', note: 'CUSTOMER_REQUEST' }
+    const other = await problemOf(await ask(admin, transfer, giveUp))
+    expect(other.code).toBe('STEP_UP_REQUIRED')
+    expect((await resolve(admin, transfer, giveUp)).status).toBe(200)
   })
 
   it('refuses to return a deposit the customer has spent, and writes nothing', async () => {
-    const admin = await verifiedAdmin()
+    const admin = await person(['ops_admin'])
     const transfer = await depositParkedAt('settled')
     // The customer sends the money on: it is locked by the withdrawal
     await newWithdrawal(transfer.customerId, 25_00n)
@@ -1620,7 +1615,7 @@ describe('POST /api/ops/v1/transfers/{transferId}/resolve', () => {
   })
 
   it("looks at the person's roles again once it holds the row", async () => {
-    const admin = await verifiedAdmin()
+    const admin = await person(['ops_admin'])
     const transfer = await depositParkedAt('created')
 
     // The role is taken away while the request waits for the row. The
@@ -1649,8 +1644,8 @@ describe('POST /api/ops/v1/transfers/{transferId}/resolve', () => {
 
   it('lets exactly one of two people at the same moment through', async () => {
     const transfer = await depositParkedAt('created')
-    const riley = await verifiedAdmin()
-    const morgan = await verifiedAdmin()
+    const riley = await person(['ops_admin'])
+    const morgan = await person(['ops_admin'])
 
     const responses = await Promise.all([
       resolve(riley, transfer, { to: 'failed', note: 'DUPLICATE' }),

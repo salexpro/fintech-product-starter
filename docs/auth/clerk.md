@@ -54,7 +54,7 @@ record as the reference, before you rely on "spent once".
    `src/lib/auth/step-up-ui.ts`) that opens Clerk's reverification with
    `clerkReverificationFor(scope)`, asks for a fresh session token, then
    calls `POST /api/v1/step-up/verify` with
-   `{ scope, method: 'provider' }`. Register it in place of
+   `{ scope, request, method: 'provider' }`. Register it in place of
    `StepUpProvider`.
 8. **The browser client.** Write an `AuthClient`
    (`src/lib/auth/auth-client.ts`) on top of Clerk's components, and

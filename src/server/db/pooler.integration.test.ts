@@ -320,7 +320,7 @@ describe('the app through a pooler in transaction mode', () => {
     const session = await testAuth.adapter.getSession(sessionHeaders(cookie))
     expect(session?.user.id).toBe(user.id)
 
-    // A write that needs a fresh second factor, as a withdrawal does
+    // A write that needs a fresh second factor of its own
     const guarded = defineRoute(
       defineContract({
         operationId: 'testPooledGuardedWrite',
@@ -330,7 +330,7 @@ describe('the app through a pooler in transaction mode', () => {
         tag: 'Test',
         auth: 'session',
         permission: null,
-        stepUp: 'withdrawal:create',
+        stepUp: 'passkey:add',
         idempotent: true,
         resource: null,
         rateLimit: { limit: 100, windowSeconds: 60 },
@@ -372,7 +372,7 @@ describe('the app through a pooler in transaction mode', () => {
         )
       }
       const verified = await post(verifyStepUp, '/api/v1/step-up/verify', {
-        scope: 'withdrawal:create',
+        scope: 'passkey:add',
         method: 'totp',
         code: await currentTotp(totpSecret),
       })

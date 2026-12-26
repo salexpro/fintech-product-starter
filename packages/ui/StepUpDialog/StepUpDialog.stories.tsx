@@ -3,6 +3,7 @@ import type { Meta, StoryObj } from '@storybook/react-vite'
 
 import { inOwnFrame } from '../.storybook/own-frame'
 import { Button } from '../Button'
+import { InfoList, InfoRow } from '../InfoRow'
 import { StepUpButton } from '../StepUpButton'
 import { StepUpDialog, type StepUpDialogProps } from './StepUpDialog'
 
@@ -73,6 +74,28 @@ export const Open: Story = {
     percy: {
       additionalSnapshots: [{ suffix: ' (dark)', globals: { theme: 'dark' } }],
     },
+  },
+}
+
+/**
+ * A code that approves one payment. The person sees how much and to whom
+ * before they give it.
+ */
+export const Payment: Story = {
+  parameters: {
+    percy: {
+      additionalSnapshots: [{ suffix: ' (dark)', globals: { theme: 'dark' } }],
+    },
+  },
+  args: {
+    title: 'Send 5.00 ACUSD',
+    details: (
+      <InfoList>
+        <InfoRow label="To" value="My wallet, 0x600d...0001" />
+      </InfoList>
+    ),
+    description:
+      'Enter the 6-digit code from your authenticator app to approve this and nothing else.',
   },
 }
 

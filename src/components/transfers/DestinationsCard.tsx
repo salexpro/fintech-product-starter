@@ -186,6 +186,17 @@ function AddDestination({
   const form = useStepUpForm({
     schema: destinationFormSchema,
     scope,
+    // The whole address, so that every character can be checked
+    asksFor: (request) => ({
+      request: { body: request },
+      approval: {
+        title: 'Add an address',
+        facts: [
+          { label: 'Name', value: request.label },
+          { label: 'Address', value: request.address },
+        ],
+      },
+    }),
     enforced: me.data?.stepUpEnforced ?? true,
     submit: (request) =>
       sendWithIdempotencyKey(keys, request, async (header) => {
@@ -318,7 +329,6 @@ function AddDestination({
             type="submit"
             variant="outline"
             className="self-start"
-            verified={stepUpStore.has(scope)}
             verifying={form.status === 'verifying'}
             loading={form.status === 'submitting'}
           >

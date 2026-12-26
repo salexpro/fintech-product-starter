@@ -1,6 +1,6 @@
 import { z } from 'zod'
 
-import type { PasteRefusal } from '@acme/ui'
+import { finishAmount, type PasteRefusal } from '@acme/ui'
 
 import { ASSETS, type AssetCode } from '~domain/money/assets'
 import { MoneyError, parseDecimal } from '~domain/money/decimal'
@@ -113,6 +113,24 @@ export function chainWithdrawalSchema(
     amount: amountRule('withdrawal', 'ACUSD', available, demoCaps),
     destinationId: z.string().min(1, { error: 'Choose an address.' }),
   })
+}
+
+/**
+ * What a transfer does and how much, for its button and for the dialog
+ * that asks for its code: "Withdraw $30.00", "Send 5.00 ACUSD". An amount
+ * the form would refuse is left out, so it never stands on a button as if
+ * it could be sent.
+ */
+export function actionLabel(
+  action: 'Deposit' | 'Withdraw' | 'Send',
+  asset: TransferAsset,
+  amount: string,
+  schema: { shape: { amount: z.ZodType } }
+): string {
+  const finished = finishAmount(amount)
+  return schema.shape.amount.safeParse(finished).success
+    ? `${action} ${formatMoney(parseDecimal(finished, ASSETS[asset].scale), asset)}`
+    : action
 }
 
 /** The choice for a provider that is not on the list. */

@@ -13,6 +13,7 @@ import {
 } from 'vitest'
 
 import { MAX_PASSKEYS } from '~domain/passkeys/passkey'
+import { requestDigest } from '~domain/step-up/digest'
 import type { StepUpScope } from '~domain/step-up/policy'
 import { IDEMPOTENCY_KEY_HEADER } from '~lib/api/idempotency'
 import type { Problem } from '~lib/api/problem'
@@ -43,6 +44,7 @@ import {
   TEST_ORIGIN,
   type TestAuth,
 } from '~test/setup/test-auth'
+import { createTestCustomer, fundTestCustomer } from '~test/setup/test-customer'
 import { createTestDb, type TestDb } from '~test/setup/test-db'
 import {
   softwarePasskey,
@@ -60,6 +62,8 @@ import {
 import { GET as methodsRoute } from '../../../app/api/v1/step-up/methods/route'
 import { POST as stepUpOptionsRoute } from '../../../app/api/v1/step-up/passkey/options/route'
 import { POST as verifyRoute } from '../../../app/api/v1/step-up/verify/route'
+import { POST as withdrawRoute } from '../../../app/api/v1/withdrawals/route'
+import type { ApprovedRequest } from '../step-up-target'
 import { PASSKEY_SIGN_IN_FAILED } from './served-endpoints'
 
 // Passkeys through the app's own routes and Better Auth's sign-in, on a
@@ -168,6 +172,12 @@ function call(
 const codeOf = async (response: Response) =>
   ((await response.json()) as Problem).code
 
+/** A withdrawal, as its form asks a code for it and then sends it. */
+const sending = (amount: string, to = 'bank_1'): ApprovedRequest => ({
+  body: { amount, fundingSourceId: to },
+})
+const FIVE = sending('5.00')
+
 /** Verifies with the authenticator app, with a code not used before. */
 async function verifyByCode(who: Person, scope: StepUpScope) {
   later(30)
@@ -221,11 +231,19 @@ interface StepUpOptions {
   options: { challenge: string; rpId: string; [key: string]: unknown }
 }
 
+/** What an answer is for, when a test does not say: a withdrawal of 5.00. */
+interface AskedFor {
+  scope?: StepUpScope
+  request?: ApprovedRequest
+}
+
 async function startStepUp(
   who: { cookie: string },
-  scope: StepUpScope = 'withdrawal:create'
+  { scope = 'withdrawal:create', request = FIVE }: AskedFor = {}
 ): Promise<StepUpOptions> {
-  const response = await call(stepUpOptionsRoute, who, { body: { scope } })
+  const response = await call(stepUpOptionsRoute, who, {
+    body: { scope, request },
+  })
   expect(response.status).toBe(200)
   return (await response.json()) as StepUpOptions
 }
@@ -234,17 +252,22 @@ const answer = (
   who: { cookie: string },
   start: StepUpOptions,
   passkey: SoftwarePasskey,
-  ceremony: Ceremony & { scope?: StepUpScope; sentTo?: string } = {}
+  ceremony: Ceremony & AskedFor & { sentTo?: string } = {}
 ) =>
   call(verifyRoute, who, {
     sentTo: ceremony.sentTo,
     body: {
       scope: ceremony.scope ?? 'withdrawal:create',
+      request: ceremony.request ?? FIVE,
       method: 'passkey',
       challengeId: start.challengeId,
       response: passkey.get(start.options, ceremony),
     },
   })
+
+/** The digest a grant for a withdrawal has to hold, worked out here. */
+const digestOf = ({ body }: ApprovedRequest) =>
+  requestDigest({ operationId: 'createWithdrawal', body })
 
 const grantsOf = (userId: string) =>
   t.db
@@ -312,6 +335,7 @@ describe('a step-up with a passkey', () => {
     expect(await grantsOf(who.id)).toEqual([
       expect.objectContaining({
         scope: 'withdrawal:create',
+        requestDigest: digestOf(FIVE),
         sessionId: session.id,
         verifiedAt: asked,
         evidenceRef: `webauthn:${start.challengeId}`,
@@ -322,6 +346,112 @@ describe('a step-up with a passkey', () => {
     const again = await answer(who, start, passkey)
     expect(again.status).toBe(422)
     expect(await grantsOf(who.id)).toHaveLength(1)
+  })
+
+  it('has the device sign the request: its digest is the end of the challenge', async () => {
+    const { who } = await enrolled()
+    const signedFor = async (asked?: AskedFor) =>
+      Buffer.from(
+        (await startStepUp(who, asked)).options.challenge,
+        'base64url'
+      )
+
+    const five = await signedFor()
+    expect(five).toHaveLength(64)
+    expect(five.toString('hex', 32)).toBe(digestOf(FIVE))
+    const six = await signedFor({ request: sending('6.00') })
+    expect(six.toString('hex', 32)).toBe(digestOf(sending('6.00')))
+    // Random before it, or one answer could be used again
+    const again = await signedFor()
+    expect(again.toString('hex', 0, 32)).not.toBe(five.toString('hex', 0, 32))
+    expect(again.toString('hex', 32)).toBe(digestOf(FIVE))
+    // Nothing to name where a code covers more than one request
+    expect(await signedFor({ scope: 'security:change' })).toHaveLength(32)
+  })
+
+  it.each([
+    ['amount', sending('6.00')],
+    ['payee', sending('5.00', 'bank_2')],
+  ])(
+    'gives nothing for another %s, and the answer is used up',
+    async (_, other) => {
+      const { who, passkey } = await enrolled()
+      const start = await startStepUp(who)
+      await expectRefused(
+        await answer(who, start, passkey, { request: other }),
+        who.id
+      )
+      expect(await challengeRows(start.challengeId)).toEqual([])
+      await expectRefused(await answer(who, start, passkey), who.id)
+    }
+  )
+
+  it('does not take what a device signed for one payment as the answer for another', async () => {
+    const { who, passkey } = await enrolled()
+    const five = await startStepUp(who)
+    const six = await startStepUp(who, { request: sending('6.00') })
+    // Both are open, both are this person's, and only one was signed
+    await expectRefused(
+      await answer(
+        who,
+        { challengeId: six.challengeId, options: five.options },
+        passkey,
+        { request: sending('6.00') }
+      ),
+      who.id
+    )
+  })
+
+  it('lets the payment that was signed through, and no other', async () => {
+    const { who, passkey } = await enrolled()
+    const { id } = await createTestCustomer(t, { userId: who.id })
+    await fundTestCustomer(t, id, 50_00n)
+    const five = sending('5.00', 'fs_demo_checking')
+    const withdraw = ({ body }: ApprovedRequest) =>
+      call(withdrawRoute, who, { body })
+    const start = await startStepUp(who, { request: five })
+    expect((await answer(who, start, passkey, { request: five })).status).toBe(
+      200
+    )
+
+    for (const other of [
+      sending('6.00', 'fs_demo_checking'),
+      sending('5.00', 'fs_demo_savings'),
+    ]) {
+      const refused = await withdraw(other)
+      expect(refused.status).toBe(403)
+      expect(await codeOf(refused)).toBe('STEP_UP_REQUIRED')
+    }
+    const sent = await withdraw(five)
+    expect(sent.status).toBe(201)
+    expect(await sent.json()).toMatchObject({
+      transfer: { amount: '5.00', fundingSource: { id: 'fs_demo_checking' } },
+    })
+    expect(await codeOf(await withdraw(five))).toBe('STEP_UP_REQUIRED')
+  })
+
+  it.each<[string, ApprovedRequest | undefined, string]>([
+    ['names no request', undefined, 'request'],
+    [
+      'names one its route would not take',
+      { body: { amount: '5.00' } },
+      'request.body',
+    ],
+  ])('makes no challenge for somebody who %s', async (_, request, path) => {
+    const { who } = await enrolled()
+    const response = await call(stepUpOptionsRoute, who, {
+      body: { scope: 'withdrawal:create', request },
+    })
+    expect(response.status).toBe(422)
+    const problem = (await response.json()) as Problem
+    expect(problem.code).toBe('VALIDATION_FAILED')
+    expect(problem.errors?.map((error) => error.path)).toEqual([path])
+    expect(
+      await t.db
+        .select()
+        .from(authPasskeyChallenge)
+        .where(eq(authPasskeyChallenge.userId, who.id))
+    ).toEqual([])
   })
 
   it('is offered first, before the code, and asks for user verification', async () => {
@@ -540,7 +670,7 @@ describe('a step-up with a passkey', () => {
   it('has nothing to offer someone without a passkey', async () => {
     const who = await person()
     const response = await call(stepUpOptionsRoute, who, {
-      body: { scope: 'withdrawal:create' },
+      body: { scope: 'withdrawal:create', request: FIVE },
     })
     expect(response.status).toBe(409)
     expect(await codeOf(response)).toBe('STEP_UP_NOT_ENROLLED')
@@ -598,7 +728,7 @@ describe('adding a passkey', () => {
     await t.db.delete(authTwoFactor).where(eq(authTwoFactor.userId, who.id))
     const verified = await answer(
       who,
-      await startStepUp(who, 'passkey:add'),
+      await startStepUp(who, { scope: 'passkey:add' }),
       passkey,
       { scope: 'passkey:add' }
     )
@@ -1183,6 +1313,7 @@ describe('a burst of proofs on a pool of five', () => {
         call(verifyRoute, who, {
           body: {
             scope: 'withdrawal:create',
+            request: FIVE,
             method: 'passkey',
             challengeId: crypto.randomUUID(),
             response: madeUp(),
@@ -1194,7 +1325,12 @@ describe('a burst of proofs on a pool of five', () => {
       'wrong codes',
       (who) =>
         call(verifyRoute, who, {
-          body: { scope: 'withdrawal:create', method: 'totp', code: '000000' },
+          body: {
+            scope: 'withdrawal:create',
+            request: FIVE,
+            method: 'totp',
+            code: '000000',
+          },
         }),
       'STEP_UP_FAILED',
     ],
@@ -1244,7 +1380,12 @@ describe('a burst of proofs on a pool of five', () => {
     const responses = await Promise.all(
       Array.from({ length: BURST }, () =>
         call(verifyRoute, who, {
-          body: { scope: 'withdrawal:create', method: 'totp', code },
+          body: {
+            scope: 'withdrawal:create',
+            request: FIVE,
+            method: 'totp',
+            code,
+          },
         })
       )
     )

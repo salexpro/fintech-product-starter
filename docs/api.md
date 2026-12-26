@@ -23,7 +23,7 @@ request that fails a step is answered there and goes no further.
 | 2. Rate limit  | One request is counted for this caller and operation                      | 429 with `Retry-After`  |
 | 3. The request | Path, query and body are checked against the contract                     | 400, 413, 415, 422      |
 | 4. Replay      | A finished request with the same `Idempotency-Key` gets its stored answer | 409 on a conflict       |
-| 5. Step-up     | A grant for the route's scope must exist. A single-use one is spent       | 403 `STEP_UP_REQUIRED`  |
+| 5. Step-up     | A grant that covers the request must exist. A single-use one is spent     | 403 `STEP_UP_REQUIRED`  |
 | 6. The handler | Runs. Its answer is checked against the contract too                      | What the handler throws |
 
 A route of the ops console (under `/api/ops/`) also refuses, in step 1,
@@ -71,6 +71,16 @@ carries `errors`, a list of `{ path, message }`.
 
 The codes are listed in `src/lib/api/problem.ts`. The API reference
 shows, per operation, which ones it can answer with.
+
+After `STEP_UP_REQUIRED` ask for a verification with `verifyStepUp`, and
+then send the same request again under the same key. The verification
+carries the `scope` of the error, the proof and, for a scope whose code
+covers one request, that request: `params` for what the path names, and
+the `body` as it will be sent. A role change is such a request, and so is
+every payment. The grant is good for that one and no other. The API
+reference lists the scopes at `ApprovedRequest`, and
+[step-up.md](step-up.md#what-a-code-for-one-request-covers) has an
+example.
 
 A handler answers with an error by throwing `ApiProblem`. Anything else
 that is thrown becomes a 500 with no detail, and the detail goes to the
@@ -123,7 +133,9 @@ each one:
 - `permission`: a permission from `src/domain/authz/permissions.ts`, or
   `null` when being signed in is enough.
 - `stepUp`: a scope from `src/domain/step-up/policy.ts` for a sensitive
-  write, or `null`.
+  write, or `null`. A scope whose code covers one request guards one
+  route, and that route takes no query. A new route that moves money gets
+  a scope of its own.
 - `idempotent`: `true` for a write that must not happen twice. Then the
   route needs an `Idempotency-Key` header. A record the route creates
   keeps the key too, under a partial unique index named
@@ -464,7 +476,8 @@ await api.POST('/api/v1/notes', {
   `sendWithIdempotencyKey`, so a resubmit of the same content is the
   same request to the server.
 - For a route behind step-up use `sendWrite`, which also handles the
-  challenge. See [step-up.md](step-up.md).
+  challenge, and asks for the code for exactly what it sent. See
+  [step-up.md](step-up.md).
 - Give a mutation `writePolicy(operationId)`. It is never retried, and
   two of them cannot be in flight at once.
 
