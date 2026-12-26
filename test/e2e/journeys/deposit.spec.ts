@@ -24,7 +24,7 @@ test('a deposit is pending until the bank settles it, and only then can it be sp
   const id = await test.step('Jordan asks for a deposit of $120.00', () =>
     requestDeposit(page, '120.00'))
 
-  // A look reads the balance on the overview, then the transfer. A
+  // A look reads the balance on the home page, then the transfer. A
   // transfer only moves forward, so one still processing at the second
   // read was processing at the first, and a balance that holds the
   // money was read after the bank settled it. The judgement below rests

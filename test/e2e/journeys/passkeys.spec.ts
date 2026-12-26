@@ -1,7 +1,6 @@
-import AxeBuilder from '@axe-core/playwright'
 import type { Page } from '@playwright/test'
 
-import { AXE_RULES } from '../support/axe'
+import { atEachWidth } from '../support/axe'
 import { depositAndWait } from '../support/flows'
 import { freshCode } from '../support/personas'
 import { expect, test } from '../support/test'
@@ -12,30 +11,6 @@ import { expect, test } from '../support/test'
  * says that it checked the person, so what the server refuses is tested
  * in passkeys.integration.test.ts.
  */
-
-async function expectNoViolations(page: Page, what: string) {
-  for (const width of [320, 1280]) {
-    await page.setViewportSize({ width, height: 800 })
-    await page.waitForFunction(() =>
-      document
-        .getAnimations()
-        .every(
-          (animation) =>
-            animation.playState !== 'running' ||
-            animation.effect?.getComputedTiming().endTime === Infinity
-        )
-    )
-    const { violations } = await new AxeBuilder({ page })
-      .withTags(AXE_RULES)
-      .analyze()
-    expect
-      .soft(
-        violations.map((violation) => `${violation.id}: ${violation.help}`),
-        `axe on ${what} at ${width} px`
-      )
-      .toEqual([])
-  }
-}
 
 /** The step-up dialog. For one payment it is named after the payment. */
 const dialogOf = (page: Page, name = 'Verify it is you') =>
@@ -79,7 +54,7 @@ test('a passkey is added, signs in, sends money and is removed', async ({
     await page.getByRole('textbox', { name: 'Name' }).fill('Work laptop')
     await page.getByRole('button', { name: 'Save' }).click()
     await expect(page.getByRole('listitem')).toContainText('Work laptop')
-    await expectNoViolations(page, 'the security page with a passkey')
+    await atEachWidth(page, 'the security page with a passkey')
   })
 
   await test.step('sign in with it, and no code after', async () => {
@@ -87,7 +62,7 @@ test('a passkey is added, signs in, sends money and is removed', async ({
     await expect(
       page.getByRole('button', { name: 'Sign in with a passkey' })
     ).toBeVisible()
-    await expectNoViolations(page, 'the sign-in page')
+    await atEachWidth(page, 'the sign-in page')
     await page.getByRole('button', { name: 'Sign in with a passkey' }).click()
     await expect(page).toHaveURL(/\/app$/)
   })
@@ -102,7 +77,7 @@ test('a passkey is added, signs in, sends money and is removed', async ({
       name: 'Use a passkey',
     })
     await expect(usePasskey).toBeFocused()
-    await expectNoViolations(page, 'the step-up dialog with a passkey')
+    await atEachWidth(page, 'the step-up dialog with a passkey')
     await usePasskey.click()
     await expect(page).toHaveURL(/\/app\/transfers\/[\w-]+$/)
   })

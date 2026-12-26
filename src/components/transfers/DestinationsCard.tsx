@@ -94,7 +94,7 @@ function DestinationRow({
   })
 
   return (
-    <li className="flex flex-wrap items-center justify-between gap-3 border-t border-border px-6 py-4 first:border-t-0">
+    <li className="flex flex-wrap items-center justify-between gap-3 border-t border-border px-5 py-4 first:border-t-0 sm:px-6">
       <span className="flex min-w-0 flex-col gap-0.5">
         <span className="text-body-sm font-medium text-fg">
           {destination.label}
@@ -226,7 +226,7 @@ function AddDestination({
     <form
       ref={formRef}
       noValidate
-      className="flex flex-col gap-4 border-t border-border px-6 py-5"
+      className="flex flex-col gap-4 border-t border-border px-5 py-5 sm:px-6"
       onSubmit={(event) => {
         event.preventDefault()
         if (busy) return
@@ -371,7 +371,7 @@ export function DestinationsCard({
 
   return (
     <Card padding="none" className="overflow-hidden">
-      <CardHeader className="p-6 pb-4">
+      <CardHeader className="px-5 pt-5 pb-3 sm:px-6">
         <CardTitle
           as="h2"
           id={headingId}
@@ -400,7 +400,7 @@ export function DestinationsCard({
         minHeight="6rem"
         loadingLabel="Loading your addresses"
         loading={
-          <div className="px-6 pb-4">
+          <div className="px-5 pb-4 sm:px-6">
             <Skeleton className="h-10 w-full" />
           </div>
         }

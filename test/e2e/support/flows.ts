@@ -9,6 +9,7 @@ import { randomUUID } from 'node:crypto'
 import type { PersonaKey } from '~domain/demo/personas'
 
 import { endCoolOffs } from './database'
+import { dollars } from './money'
 import { freshCode } from './personas'
 
 /**
@@ -26,10 +27,6 @@ export const BACKGROUND = { timeout: 30_000 }
 export function statusOf(page: Page) {
   return page.getByRole('main').locator('span[data-status]').first()
 }
-
-/** An amount as the buttons and the dialogs write it: "$1,500.00". */
-export const inDollars = (amount: string) =>
-  Number(amount).toLocaleString('en-US', { style: 'currency', currency: 'USD' })
 
 /**
  * Answers the dialog that asks for a code. Where the code is for one
@@ -60,7 +57,7 @@ export async function requestDeposit(page: Page, amount: string) {
   await page.getByRole('combobox', { name: 'From' }).click()
   await page.getByRole('option', { name: /^Everyday checking/ }).click()
   await page
-    .getByRole('button', { name: `Deposit ${inDollars(amount)}`, exact: true })
+    .getByRole('button', { name: `Deposit ${dollars(amount)}`, exact: true })
     .click()
   await expect(page).toHaveURL(/\/app\/transfers\/[\w-]+$/)
   return page.url().split('/').pop() as string
@@ -142,7 +139,7 @@ export async function requestWithdrawal(
   await page.getByRole('textbox', { name: 'Amount' }).fill(amount)
   await page.getByRole('combobox', { name: 'To' }).click()
   await page.getByRole('option', { name: /^Everyday checking/ }).click()
-  const action = `Withdraw ${inDollars(amount)}`
+  const action = `Withdraw ${dollars(amount)}`
   await page.getByRole('button', { name: action, exact: true }).click()
 
   // The code is for this amount to this account, and the dialog says so
@@ -178,7 +175,7 @@ export async function convertToAcusd(page: Page, amount: string) {
   // The form says what it gives before anything is sent
   await expect(page.getByText(`${amount} ACUSD`)).toBeVisible()
   await page
-    .getByRole('button', { name: `Convert ${inDollars(amount)}`, exact: true })
+    .getByRole('button', { name: `Convert ${dollars(amount)}`, exact: true })
     .click()
   await expect(page).toHaveURL(/[?&]conversion=[\w-]+/)
   return new URL(page.url()).searchParams.get('conversion') as string

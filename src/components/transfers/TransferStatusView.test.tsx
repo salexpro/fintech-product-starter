@@ -1,4 +1,5 @@
 import { act, screen, waitFor, within } from '@testing-library/react'
+import userEvent from '@testing-library/user-event'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
 import { balancesQueryKey } from '~components/balances/balances-query'
@@ -45,6 +46,8 @@ const step = (
   tone,
 })
 
+const usual = { seconds: 30, words: 'Within half a minute' }
+
 /** The view, with the transfer already in the cache as the page loaded it. */
 function renderView(shown: ApiTransfer, timeline: ApiTimelineEntry[] = []) {
   const client = seededClient()
@@ -53,7 +56,7 @@ function renderView(shown: ApiTransfer, timeline: ApiTimelineEntry[] = []) {
     timeline,
   })
   const invalidate = vi.spyOn(client, 'invalidateQueries')
-  renderWith(<TransferStatusView transferId={id} />, client)
+  renderWith(<TransferStatusView transferId={id} usual={usual} />, client)
   return { client, invalidate }
 }
 
@@ -71,6 +74,66 @@ describe('TransferStatusView', () => {
     expect(
       screen.getByText('Everyday checking, Example Bank, ending 4821')
     ).toBeInTheDocument()
+  })
+
+  describe('when the money should be there', () => {
+    const valueOf = (label: string) =>
+      screen.getByText(label).nextElementSibling?.textContent
+    const askedAt = Date.parse(transfer().createdAt)
+    const lookedAfter = (seconds: number) => {
+      vi.useFakeTimers({ shouldAdvanceTime: true })
+      vi.setSystemTime(new Date(askedAt + seconds * 1000))
+    }
+
+    it('says how long it usually takes, and shows the step to come in grey', () => {
+      lookedAfter(5)
+      renderView(transfer(), [step('Deposit requested', 'done', 1)])
+      expect(valueOf('Should arrive')).toBe('Within half a minute')
+      const steps = within(screen.getByRole('list')).getAllByRole('listitem')
+      expect(steps.map((item) => item.textContent)).toEqual([
+        expect.stringMatching(/^Done: Deposit requested/),
+        'Not started: Money arrives',
+      ])
+    })
+
+    it('does not repeat the promise once it is late', () => {
+      lookedAfter(5 * 60)
+      renderView(transfer({ kind: 'withdrawal' }))
+      expect(valueOf('Should be sent')).toBe('Later than usual')
+    })
+
+    it('says when it was, once it is there', () => {
+      renderView(
+        transfer({
+          state: 'completed',
+          final: true,
+          completedAt: '2026-03-01T10:00:30.000Z',
+        }),
+        [step('Money arrived', 'done', 3)]
+      )
+      expect(valueOf('Arrived')).toMatch(/Mar 1/)
+      expect(screen.queryByText('Should arrive')).toBeNull()
+      expect(screen.queryByText(/Not started/)).toBeNull()
+    })
+
+    it('promises nothing for one in review', () => {
+      lookedAfter(5)
+      renderView(transfer({ kind: 'withdrawal', state: 'in_review' }))
+      expect(screen.queryByText('Should be sent')).toBeNull()
+    })
+  })
+
+  it('says so when the transfer did not load, and tries again on request', async () => {
+    fetchMock.mockResolvedValueOnce(problem(503, 'SERVICE_UNAVAILABLE'))
+    renderWith(<TransferStatusView transferId={id} />, seededClient())
+    expect(await screen.findByRole('alert')).toHaveTextContent(
+      'This transfer did not load'
+    )
+    fetchMock.mockResolvedValueOnce(
+      json({ transfer: transfer(), timeline: [] })
+    )
+    await userEvent.click(screen.getByRole('button', { name: 'Try again' }))
+    expect(await screen.findByText('$25.00')).toBeVisible()
   })
 
   it('shows a send to an address with its unit and the address it went to', () => {
@@ -94,9 +157,6 @@ describe('TransferStatusView', () => {
       })
     )
     expect(screen.getByText('25.50 ACUSD')).toBeInTheDocument()
-    expect(
-      screen.getByText('From your balance to an address outside the platform.')
-    ).toBeInTheDocument()
     // The whole address, not only a short form behind a hover title
     expect(screen.getByText('My wallet')).toBeInTheDocument()
     expect(screen.getByText(address)).toBeVisible()

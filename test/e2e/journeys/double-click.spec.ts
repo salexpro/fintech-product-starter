@@ -1,6 +1,6 @@
 import type { Locator, Page, Request } from '@playwright/test'
 
-import { inDollars } from '../support/flows'
+import { dollars } from '../support/money'
 import { expect, test } from '../support/test'
 
 /**
@@ -23,7 +23,7 @@ async function depositForm(page: Page, amount: string) {
   await page.getByRole('option', { name: /^Everyday checking/ }).click()
   return {
     button: page.getByRole('button', {
-      name: `Deposit ${inDollars(amount)}`,
+      name: `Deposit ${dollars(amount)}`,
       exact: true,
     }),
     sent,
@@ -43,7 +43,7 @@ async function expectOneTransfer(page: Page, sent: Request[], amount: string) {
   // Newest first, so a second transfer would be on the first page
   await page.goto('/app/transfers')
   const ofThisAmount = page.getByRole('main').getByRole('link', {
-    name: new RegExp(`^Deposit .* \\$${amount.replace('.', '\\.')} `),
+    name: new RegExp(`^Deposit .* \\+\\$${amount.replace('.', '\\.')}$`),
   })
   await expect(ofThisAmount).toHaveCount(1)
 }

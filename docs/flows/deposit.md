@@ -285,7 +285,11 @@ return for this. The stored reason code stays on the server.
 
 The timeline comes from the transitions log through `toTimeline`. A
 move the customer should not read, such as a hand-over or a parked
-transfer in the lane, is left out.
+transfer in the lane, is left out. While the transfer is on its way, the
+page adds the step still to come in grey, "Money arrives"
+(`transferSteps`), and says how long that usually takes
+(`usualSeconds`). One that takes far longer reads "Later than usual".
+One in review promises nothing: how that ends is not known.
 
 `/app/transfers/{id}` asks again until the transfer is final, and each
 ask also starts a short run of background work. It asks every two

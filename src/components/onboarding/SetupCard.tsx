@@ -62,7 +62,7 @@ export function SetupCard({
   const copy = copyOf(kind)[status]
   const { title, body } = cardCopy(status, kind)
   return (
-    <Card data-status={status}>
+    <Card data-status={status} padding="none" className="gap-4 p-5 sm:p-6">
       <CardHeader>
         <div className="flex flex-wrap items-center justify-between gap-3">
           <CardTitle as="h2">{title}</CardTitle>

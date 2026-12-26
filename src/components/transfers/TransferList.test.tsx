@@ -1,10 +1,11 @@
-import { act, screen, waitFor } from '@testing-library/react'
+import { act, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
 import { POLL_FAST_MS } from '~lib/api/polling'
 
 import {
+  address,
   json,
   problem,
   renderWith,
@@ -58,6 +59,47 @@ const listCalls = () =>
   fetchMock.mock.calls.map(([input]) => new URL((input as Request).url))
 
 describe('TransferList', () => {
+  it('tells in from out by the word and the sign, and says which account or address', async () => {
+    fetchMock.mockImplementation(async () =>
+      json({
+        transfers: [
+          transfer({ id: id(1), state: 'completed', final: true }),
+          transfer({
+            id: id(2),
+            kind: 'withdrawal',
+            rail: 'chain',
+            state: 'completed',
+            final: true,
+            asset: {
+              code: 'ACUSD',
+              name: 'Acme USD',
+              kind: 'stablecoin',
+              scale: 6,
+            },
+            amount: '25.500000',
+            fundingSource: null,
+            destination: { id: id(9), label: 'My wallet', address },
+          }),
+          transfer({ id: id(3), state: 'returned', final: true }),
+        ],
+        nextCursor: null,
+      })
+    )
+    renderWith(<TransferList />, seededClient())
+    // Newest first, and the highest id first within a moment
+    const [returned, send, deposit] = await screen.findAllByRole('link')
+    expect(deposit).toHaveTextContent('Deposit')
+    expect(deposit).toHaveTextContent('Everyday checking, ending 4821')
+    expect(deposit).toHaveTextContent('+$25.00')
+    expect(send).toHaveTextContent('Withdrawal')
+    expect(send).toHaveTextContent('My wallet, 0x5e5e…5e5e')
+    expect(send).toHaveTextContent('−25.50 ACUSD')
+    // It did not happen, so its amount does not count
+    expect(returned).toHaveTextContent('Returned')
+    expect(within(returned).getByText('+$25.00')).toHaveClass('line-through')
+    expect(within(deposit).getByText('+$25.00')).not.toHaveClass('line-through')
+  })
+
   it('asks again for its first page only, however many pages are loaded', async () => {
     answerPages()
     renderWith(<TransferList />, seededClient())

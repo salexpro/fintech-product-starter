@@ -1,13 +1,29 @@
+import { HydrationBoundary } from '@tanstack/react-query'
+
 import { Card } from '@acme/ui'
+import { LATEST } from '~components/activity/latest'
+import { Columns } from '~components/app/Columns'
+import { GateNotice } from '~components/app/GateNotice'
+import { NextSteps } from '~components/app/NextSteps'
+import { PageHeader } from '~components/app/PageHeader'
 import { DepositForm } from '~components/transfers/DepositForm'
+import { LatestTransfers } from '~components/transfers/LatestTransfers'
 import {
   DemoMoneyNote,
   NoCustomerAccount,
-  TransferPageHeader,
 } from '~components/transfers/TransferPageParts'
+import { DEMO_MAX_DEPOSIT } from '~domain/demo/limits'
+import { formatMoney } from '~domain/money/format'
+import { withinWords } from '~domain/transfers/arrival'
+import { TRANSFER_LIMITS } from '~domain/transfers/limits'
 import { getMeta } from '~lib/metadata'
+import { getDb } from '~server/db/client'
+import { demoMode } from '~server/demo/mode'
+import { capabilitiesOf } from '~server/eligibility'
 import { getPageAccess } from '~server/pages/access'
 import { getPageCustomer } from '~server/pages/customer'
+import { formState } from '~server/pages/forms'
+import { usualSeconds } from '~server/transfers/arrival'
 
 export const metadata = getMeta({
   title: 'Deposit',
@@ -15,25 +31,68 @@ export const metadata = getMeta({
   noIndex: true,
 })
 
+const BACK = { href: '/app/transfers', label: 'Transfers' }
+
 export default async function DepositPage() {
   const access = await getPageAccess()
   if (access.status !== 'ready') return null
   const customer = await getPageCustomer(access.session.user.id)
+  if (!customer) {
+    return (
+      <div className="flex flex-col gap-6">
+        <PageHeader back={BACK} title="Deposit" />
+        <NoCustomerAccount />
+      </div>
+    )
+  }
+  const [state, may] = await Promise.all([
+    formState(getDb(), customer.id, { latest: LATEST }),
+    capabilitiesOf(getDb(), access.session),
+  ])
+  const { min, max } = TRANSFER_LIMITS.deposit.USD
+  const seconds = usualSeconds('bank')
 
   return (
-    <div className="flex max-w-xl flex-col gap-8">
-      <TransferPageHeader
-        title="Deposit"
-        description="Bring dollars in from a linked bank account. The amount shows as pending until your bank has sent it, and you can spend it once it has arrived."
-      />
-      {customer ? (
-        <Card className="flex flex-col gap-6">
-          <DepositForm />
-          <DemoMoneyNote />
-        </Card>
-      ) : (
-        <NoCustomerAccount />
-      )}
-    </div>
+    <HydrationBoundary state={state}>
+      <div className="flex flex-col gap-6">
+        <PageHeader back={BACK} title="Deposit" />
+        <Columns
+          aside={
+            <>
+              <NextSteps
+                steps={[
+                  {
+                    title: 'We ask your bank for the money',
+                    description: 'It shows as on its way until it arrives.',
+                  },
+                  {
+                    title: `It arrives${seconds === null ? '' : ` ${withinWords(seconds)}`}`,
+                    description: 'You can spend it from then on.',
+                  },
+                ]}
+                facts={[
+                  { label: 'Smallest', value: formatMoney(min, 'USD') },
+                  {
+                    label: 'Largest',
+                    value: formatMoney(
+                      demoMode() ? DEMO_MAX_DEPOSIT : max,
+                      'USD'
+                    ),
+                  },
+                  { label: 'Fee', value: 'None' },
+                ]}
+              />
+              <LatestTransfers />
+            </>
+          }
+        >
+          <GateNotice capability={may.deposit} kind={customer.kind} />
+          <Card padding="none" className="gap-6 p-5 sm:p-6">
+            <DepositForm />
+            <DemoMoneyNote />
+          </Card>
+        </Columns>
+      </div>
+    </HydrationBoundary>
   )
 }

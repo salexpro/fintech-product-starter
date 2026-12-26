@@ -11,16 +11,13 @@ test('a new customer is checked, reviewed by a person, approved, and can then de
 }) => {
   const sam = await signedIn('sam')
 
-  await test.step('Sam cannot move money yet', async () => {
+  await test.step('Sam cannot move money yet, and the form leads to where that changes', async () => {
     await sam.goto('/app/deposit')
-    await expect(
-      sam.getByText(
-        'Finish verification first. Until then you cannot move money.'
-      )
-    ).toBeVisible()
     await expect(
       sam.getByRole('button', { name: 'Deposit', exact: true })
     ).toBeDisabled()
+    await sam.getByRole('link', { name: 'Verify your identity' }).click()
+    await expect(sam).toHaveURL(/\/app\/onboarding$/)
   })
 
   await test.step('Sam answers the questions, and finishes the check, which cannot decide and asks for a person', () =>

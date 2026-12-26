@@ -89,7 +89,8 @@ export async function signInOnPage(page: Page, key: PersonaKey) {
 function signInPage(page: Page) {
   return {
     codeField: page.getByRole('textbox', { name: 'Authenticator code' }),
-    signedIn: page.getByRole('button', { name: 'Sign out' }),
+    // At the top of a desktop and at the bottom of a phone
+    signedIn: page.getByRole('navigation', { name: 'Main' }),
     tooMany: page.getByText('Too many tries. Wait a moment.'),
   }
 }
