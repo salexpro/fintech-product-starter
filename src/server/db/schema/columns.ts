@@ -62,7 +62,7 @@ const SIGNS = `!"#$%&'()*+-./:<=>?@[\\]^_\`{|}~`
  * what somebody types (src/domain/customers/search.ts).
  */
 export const nameWords = (name: AnyPgColumn): SQL => {
-  const signs = SIGNS.replace("'", "''")
+  const signs = SIGNS.replaceAll("'", "''")
   const spaces = ' '.repeat(SIGNS.length)
   return sql`to_tsvector('simple', translate(${name}, ${sql.raw(`'${signs}'`)}, ${sql.raw(`'${spaces}'`)}))`
 }

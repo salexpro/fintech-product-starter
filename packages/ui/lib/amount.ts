@@ -23,6 +23,13 @@ export interface DecimalParts {
 
 const PLAIN_DECIMAL = /^([-+−]?)(\d+)(?:\.(\d*))?$/
 
+/** Cuts the zeros at the end, in one walk back from there. */
+function withoutEndZeros(fraction: string): string {
+  let end = fraction.length
+  while (fraction[end - 1] === '0') end -= 1
+  return fraction.slice(0, end)
+}
+
 /** Splits a plain decimal string, or returns null for anything else. */
 export function splitDecimal(value: string): DecimalParts | null {
   const match = PLAIN_DECIMAL.exec(value.trim())
@@ -413,6 +420,9 @@ const GROUPED = /^\d{1,3}(?:(?<group>[.,' ])\d{3})?(?:\k<group>\d{3})*$/
 // Indian grouping: 12,34,567
 const LAKH = /^\d{1,2}(?:,\d{2})*,\d{3}$/
 
+// Room for every digit an amount can have, its marks and its currency
+const LONGEST_PASTE = 100
+
 // What is around the number: a run without digits, marks or spaces at
 // each end, then the number itself
 const AROUND =
@@ -557,12 +567,15 @@ export interface ReadPastedAmountOptions {
  *   Indian 12,34,567 form.
  * - Extra decimals are cut, never rounded.
  * - Signs and exponents are refused.
+ * - A text longer than any amount is refused unread, so a page pasted by
+ *   mistake does not hold up the browser.
  */
 export function readPastedAmount(
   text: string,
   maxDecimals: number,
   { currency }: ReadPastedAmountOptions = {}
 ): PastedAmount {
+  if (text.length > LONGEST_PASTE) return { ok: false, reason: 'invalid' }
   const around = AROUND.exec(text.trim())?.groups
   if (
     !around ||
@@ -658,7 +671,7 @@ export function formatAmount(
     whole = rounded.slice(0, rounded.length - maxDecimals)
     fraction = maxDecimals > 0 ? rounded.slice(-maxDecimals) : ''
   }
-  fraction = fraction.replace(/0+$/, '').padEnd(minDecimals, '0')
+  fraction = withoutEndZeros(fraction).padEnd(minDecimals, '0')
 
   const isZero = !/[1-9]/.test(whole + fraction)
   const { decimal, group } = amountLocale(locale)
@@ -679,7 +692,7 @@ export function formatAmountInFull(
   const parts = splitDecimal(value)
   if (!parts) return value
   const minDecimals =
-    maxDecimals <= 2 || parts.fraction.replace(/0+$/, '').length === 3
+    maxDecimals <= 2 || withoutEndZeros(parts.fraction).length === 3
       ? maxDecimals
       : 2
   return formatAmount(value, { minDecimals, locale })?.digits ?? value

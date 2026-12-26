@@ -25,14 +25,14 @@ const HALF = LENGTH / 2
 export const BACKUP_CODE_BYTES = LENGTH
 
 /**
- * A code from random bytes, one symbol from each. There are 32 symbols and
- * a byte has 256 values, so every symbol is as likely as any other.
+ * A code from random bytes, one symbol from each. The low five bits of a
+ * byte pick one of the 32 symbols, so every symbol is as likely as any other.
  */
 export function backupCodeFrom(bytes: Uint8Array): string {
   if (bytes.length !== BACKUP_CODE_BYTES) {
     throw new RangeError(`A backup code takes ${BACKUP_CODE_BYTES} bytes`)
   }
-  const symbols = [...bytes].map((byte) => SYMBOLS[byte % SYMBOLS.length])
+  const symbols = [...bytes].map((byte) => SYMBOLS[byte & 0b11111])
   return `${symbols.slice(0, HALF).join('')}-${symbols.slice(HALF).join('')}`
 }
 

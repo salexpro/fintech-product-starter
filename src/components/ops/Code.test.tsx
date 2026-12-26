@@ -4,8 +4,11 @@ import { describe, expect, it } from 'vitest'
 import { Code } from './Code'
 
 /** The text a line could end with: the parts between the breaks offered. */
-const partsOf = (element: HTMLElement) =>
-  element.innerHTML.split('<wbr>').map((part) => part.replace(/<[^>]+>/g, ''))
+function partsOf(element: HTMLElement) {
+  const copy = element.cloneNode(true) as HTMLElement
+  for (const at of copy.querySelectorAll('wbr')) at.replaceWith('\n')
+  return copy.textContent.split('\n')
+}
 
 describe('an id or a code in the console', () => {
   it('offers a break after each separator, and nowhere inside a word', () => {

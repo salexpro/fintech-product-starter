@@ -91,7 +91,7 @@ export function defineMagicAmounts<const Outcome extends string>(
       return null
     },
     toMarkdown() {
-      const cell = (text: string) => text.replace(/\|/g, '\\|')
+      const cell = (text: string) => text.replace(/[\\|]/g, '\\$&')
       return [
         '| Amount ends in | Outcome | What happens |',
         '| --- | --- | --- |',

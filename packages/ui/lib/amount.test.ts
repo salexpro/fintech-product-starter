@@ -634,6 +634,14 @@ describe('readPastedAmount', () => {
     expect(readPastedAmount(text, 2)).toEqual({ ok: false, reason: 'invalid' })
   })
 
+  it('refuses a text longer than any amount, whatever is in it', () => {
+    expect(readPastedAmount('1'.repeat(100), 2).ok).toBe(true)
+    expect(readPastedAmount('1'.repeat(101), 2)).toEqual({
+      ok: false,
+      reason: 'invalid',
+    })
+  })
+
   const locales = [
     'en-US',
     'en-GB',

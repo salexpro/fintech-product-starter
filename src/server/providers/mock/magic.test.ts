@@ -79,8 +79,11 @@ describe('defineMagicAmounts', () => {
   it('keeps a pipe in a description from breaking the table', () => {
     const table = defineMagicAmounts([
       { endsWith: '01', outcome: 'a', description: 'Left | right' },
+      { endsWith: '02', outcome: 'b', description: 'Left \\| right' },
     ]).toMarkdown()
-    expect(table).toContain('Left \\| right')
+    expect(table).toContain('| Left \\| right |')
+    // A backslash that was there already does not free the pipe after it
+    expect(table).toContain('| Left \\\\\\| right |')
   })
 
   it('accepts an empty table, which triggers nothing', () => {
