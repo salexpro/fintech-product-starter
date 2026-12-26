@@ -2847,6 +2847,10 @@ export interface components {
       priceDayAgo: components['schemas']['Amount'] | null
       /** @description What `quantity` is worth in dollars, rounded down to the cent. Null while there is no price for it. */
       value: components['schemas']['Amount'] | null
+      /** @description What the shares held have cost in dollars, at the average cost: a buy adds what it cost, a sale takes its part out at the average, and a position that was sold in full starts again. `value` less this is the gain. Null for what is no share or is not held, and while a fill the ledger has is not recorded yet. */
+      cost: components['schemas']['Amount'] | null
+      /** @description What one of those shares has cost. Null when `cost` is. */
+      averagePrice: components['schemas']['Amount'] | null
     }
     Onboarding: {
       status: components['schemas']['OnboardingStatus']

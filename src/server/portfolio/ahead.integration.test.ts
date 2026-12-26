@@ -234,14 +234,14 @@ describe.skipIf(!tigerBeetleInfo)('a balance ahead of its entries', () => {
       stuck: false,
     })
     const before = (await totalNow(id))!
-    await lose(async (tx) =>
+    const fill = async (tx: Tx) =>
       applyBrokerOrder(tx, (await lockOrder(tx, order.id))!, {
         ref: order.providerRef!,
         status: 'filled',
         reason: null,
         fills: [{ fillId: 'one', quantity: SHARE, price, executedAt: now }],
       })
-    )
+    await lose(fill)
     // The cent above for what it cost, the cent below for what it is worth
     const gain = simulatedPriceAt('NOVA', now) / 100n - (price + 99n) / 100n
     expect(gain).not.toBe(0n)
@@ -251,6 +251,18 @@ describe.skipIf(!tigerBeetleInfo)('a balance ahead of its entries', () => {
     expect(line.gain).toBe(gain)
     // The dollars for the order came with no record, so they are of today
     expect(line).toMatchObject({ moneyIn: before - 10_00n, moneyOut: 0n })
+
+    // What the share has cost is not known before its fill is recorded here
+    const share = async () =>
+      (await portfolioOf(t.db, id, now)).positions.find(
+        ({ asset }) => asset === 'NOVA'
+      )
+    expect(await share()).toMatchObject({ owned: SHARE, cost: null })
+    await withTx(t.db, fill)
+    expect(await share()).toMatchObject({
+      owned: SHARE,
+      cost: { total: (price + 99n) / 100n },
+    })
   })
 
   it('is at the date of its record once the step ran again', async () => {

@@ -304,7 +304,8 @@ shares in it, it is taken for a trade. Dollars that turned into as much ACUSD
 are a conversion. The rest is money that came in or left. If two lost steps
 of one customer are mixed, money in, money out and what the prices did can be
 wrong between themselves, and the line and the total are not. Once the step
-has run again, the change is at the date of its record.
+has run again, the change is at the date of its record. What a share has cost,
+and the gain on it, are left out until its fill is recorded here.
 
 `src/server/portfolio/ahead.integration.test.ts` loses the commit of a
 deposit, a withdrawal, a mint and a fill, and reads the chart before a commit

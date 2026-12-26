@@ -389,6 +389,15 @@ So a new kind counts as money from outside until somebody says otherwise, and
 never as a gain. What is left of the difference between the first point and the last is what the
 prices did, and it is zero to the cent for an account without shares.
 
+**What the shares somebody holds have cost** is worked out in the same way,
+from the fills of their orders (`costOf`). It is the average cost. A buy adds
+the cents it moved, a sale takes its part out at the average, and a position
+that went to zero starts again. So a sale never changes the average of what is
+left, and the gain beside a share is its value less what was paid for it. It
+is rounded once, at the end. Only the fills since the position was last zero
+count, and 10,000 of them take tens of milliseconds. It is there to look at
+and not for a tax return, which may count lot by lot.
+
 Each chart reads all entries of one customer, through the index on the
 account. `portfolio.integration.test.ts` there looks at the plan of Postgres
 for an account with 10,000 of them, among ten others of that size. The test

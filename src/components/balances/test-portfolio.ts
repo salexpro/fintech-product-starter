@@ -8,6 +8,7 @@ import type {
 // portfolio in the shape the API sends it.
 
 const NOTHING = { locked: '0', due: '0', pending: '0' }
+const NO_COST = { cost: null, averagePrice: null }
 
 export const dollars: ApiPosition = {
   ...NOTHING,
@@ -18,6 +19,7 @@ export const dollars: ApiPosition = {
   price: null,
   priceDayAgo: null,
   value: '1359.50',
+  ...NO_COST,
 }
 
 export const acusd: ApiPosition = {
@@ -28,6 +30,7 @@ export const acusd: ApiPosition = {
   price: null,
   priceDayAgo: null,
   value: '50.00',
+  ...NO_COST,
 }
 
 export const acme: ApiPosition = {
@@ -38,6 +41,9 @@ export const acme: ApiPosition = {
   price: '128.4000',
   priceDayAgo: '127.1500',
   value: '256.80',
+  // Bought for $120.10 each: $16.60 more now
+  cost: '240.20',
+  averagePrice: '120.1000',
 }
 
 /** $1,666.30, which is $106.30 more than a day ago. */

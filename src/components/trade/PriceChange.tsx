@@ -1,4 +1,5 @@
 import { AmountDisplay, cn } from '@acme/ui'
+import { isZero } from '~components/balances/display'
 import { changeBetween } from '~domain/market/change'
 import { PRICE_SCALE } from '~domain/money/assets'
 import { formatDecimal, parseDecimal } from '~domain/money/decimal'
@@ -28,6 +29,23 @@ export function changeOf(from: string, to: string): ShownChange {
   }
 }
 
+/**
+ * How far what somebody holds is from what it has cost them. Null while
+ * either is not known, and for a rest so small that it has cost no cent:
+ * there is no percent of nothing.
+ */
+export function gainOnCost({
+  cost,
+  value,
+}: {
+  cost: string | null
+  value: string | null
+}): ShownChange | null {
+  return cost === null || value === null || isZero(cost)
+    ? null
+    : changeOf(cost, value)
+}
+
 /** The colour of a line that went this way. */
 export const TONE_OF = {
   up: 'positive',
@@ -42,8 +60,9 @@ const INK_OF: Record<Direction, string> = {
 }
 
 /**
- * How far a price moved: "+$1.24 (+0.98%)", or the percent alone where
- * there is little room. The sign says which way. The colour says it again.
+ * How far a price moved, or what is held from its cost: "+$1.24 (+0.98%)",
+ * or one of the two alone where there is little room. The sign says which
+ * way. The colour says it again.
  */
 export function PriceChange({
   change,
@@ -51,9 +70,17 @@ export function PriceChange({
   className,
 }: {
   change: ShownChange
-  only?: 'percent'
+  only?: 'amount' | 'percent'
   className?: string
 }) {
+  const amount = (
+    <AmountDisplay
+      value={change.amount}
+      symbol="$"
+      sign="always"
+      maxDecimals={2}
+    />
+  )
   const percent = (
     <>
       <AmountDisplay value={change.percent} sign="always" />%
@@ -69,15 +96,11 @@ export function PriceChange({
     >
       {only === 'percent' ? (
         percent
+      ) : only === 'amount' ? (
+        amount
       ) : (
         <>
-          <AmountDisplay
-            value={change.amount}
-            symbol="$"
-            sign="always"
-            maxDecimals={2}
-          />{' '}
-          ({percent})
+          {amount} ({percent})
         </>
       )}
     </span>

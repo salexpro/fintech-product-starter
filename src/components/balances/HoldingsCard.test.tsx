@@ -40,11 +40,12 @@ function rowOf(name: string) {
 describe('HoldingsCard', () => {
   it('has a row for each asset, with how much, its price and what it is worth', () => {
     renderCard([dollars, acusd, acme])
-    // On a phone the price is under the name, so the text has it twice
+    // On a phone the price is under the name, so the text has it twice. So
+    // it has the gain, which is without its percent on a narrow one
     expect(rowOf('Acme Robotics')).toEqual([
       expect.stringContaining('2 ACME · $128.40'),
       '$128.40+0.98%',
-      '$256.80',
+      '$256.80Gain +$16.60 (+6.91%)+$16.60',
     ])
     expect(rowOf('Acme USD')).toEqual([
       expect.stringContaining('50.00 ACUSD'),
@@ -65,6 +66,18 @@ describe('HoldingsCard', () => {
     // Under the name on a phone, where the value has its side to itself
     expect(what).toBe(`$US dollarUSD${notFree}`)
     expect(rowOf('Acme USD')[2]).toBe('$50.00')
+  })
+
+  it('has no gain where the cost or the value is not known, or the cost is no cent', () => {
+    const valueOf = (patch: Partial<typeof acme>) => {
+      const { unmount } = renderCard([{ ...acme, ...patch }])
+      const [, , value] = rowOf('Acme Robotics')
+      unmount()
+      return value
+    }
+    expect(valueOf({ cost: null, averagePrice: null })).toBe('$256.80')
+    expect(valueOf({ value: null, price: null })).toBe('No price now')
+    expect(valueOf({ cost: '0.00', value: '0.00' })).toBe('$0.00')
   })
 
   it('leads to where a person does something with it', () => {

@@ -12,7 +12,11 @@ import {
   ContentState,
   Skeleton,
 } from '@acme/ui'
-import { changeOf, PriceChange } from '~components/trade/PriceChange'
+import {
+  changeOf,
+  gainOnCost,
+  PriceChange,
+} from '~components/trade/PriceChange'
 import { errorMessage } from '~lib/api/errors'
 import { showsLoadError } from '~lib/api/polling'
 
@@ -48,11 +52,13 @@ function NotFree({ position }: { position: ApiPosition }) {
 /**
  * On a wide screen a row has three columns. On a phone there are two: the
  * price joins the quantity, and what is not free stands under them, so the
- * value has its side to itself and nothing is cut.
+ * value has its side to itself, with the gain of a share, and nothing is
+ * cut.
  */
 function HoldingRow({ position }: { position: ApiPosition }) {
   const { asset, quantity, price, priceDayAgo, value } = position
   const display = displayOf(asset)
+  const gain = gainOnCost(position)
   return (
     <tr className="relative border-t border-border hover:bg-surface-hover">
       {/* Takes the room the figures leave, and is cut before they are */}
@@ -125,6 +131,17 @@ function HoldingRow({ position }: { position: ApiPosition }) {
               symbol="$"
               className="text-label text-fg"
             />
+          )}
+          {gain && (
+            <span className="text-caption">
+              <span className="sr-only">Gain </span>
+              <PriceChange change={gain} className="max-[24rem]:hidden" />
+              <PriceChange
+                change={gain}
+                only="amount"
+                className="min-[24rem]:hidden"
+              />
+            </span>
           )}
           <span className="flex flex-col items-end text-caption text-fg-muted max-sm:hidden">
             <NotFree position={position} />

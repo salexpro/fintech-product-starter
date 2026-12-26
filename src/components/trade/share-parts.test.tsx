@@ -79,15 +79,38 @@ describe('what the customer holds of a share', () => {
       .getAllByRole('term')
       .map((term) => [term.textContent, term.nextElementSibling?.textContent])
 
-  it('is how many, what they are worth and what part of the total that is', async () => {
+  it('is how many, what they cost and are worth, and what part of the total that is', async () => {
     world({ portfolio: portfolio() })
     show(<ShareHolding symbol="ACME" />)
     await screen.findByRole('heading', { name: 'You hold' })
     expect(figures()).toEqual([
       ['Shares', '2'],
+      ['Average price', '$120.10'],
       ['Worth', '$256.80'],
+      ['Gain', '+$16.60 (+6.91%)'],
       ['Of your total', '15.4%'],
     ])
+    expect(screen.getByText('+$16.60').parentElement).toHaveClass(
+      'text-positive'
+    )
+  })
+
+  it.each([
+    ['a loss', { cost: '300.00' }, '−$43.20 (−14.40%)'],
+    ['neither', { cost: '256.80' }, '$0.00 (0.00%)'],
+    ['a cost that is not known', { cost: null, averagePrice: null }, null],
+    ['no price now', { value: null, price: null }, null],
+    ['a rest that has cost no cent', { cost: '0.00', value: '0.00' }, null],
+  ])('says what %s comes to', async (_, patch, gain) => {
+    world({
+      portfolio: portfolio({ positions: [dollars, { ...acme, ...patch }] }),
+    })
+    show(<ShareHolding symbol="ACME" />)
+    await screen.findByRole('heading', { name: 'You hold' })
+    const shown = new Map(figures() as [string, string][])
+    expect(shown.get('Gain') ?? null).toBe(gain)
+    // What one has cost is known without a price of now
+    expect(shown.has('Average price')).toBe(!('averagePrice' in patch))
   })
 
   it('has what is set aside for an order, once there is some', async () => {

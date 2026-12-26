@@ -45,6 +45,13 @@ const positionSchema = z
       description:
         'What `quantity` is worth in dollars, rounded down to the cent. Null while there is no price for it.',
     }),
+    cost: decimalAmountSchema.nullable().meta({
+      description:
+        'What the shares held have cost in dollars, at the average cost: a buy adds what it cost, a sale takes its part out at the average, and a position that was sold in full starts again. `value` less this is the gain. Null for what is no share or is not held, and while a fill the ledger has is not recorded yet.',
+    }),
+    averagePrice: decimalAmountSchema.nullable().meta({
+      description: 'What one of those shares has cost. Null when `cost` is.',
+    }),
   })
   .meta({ id: 'Position' })
 

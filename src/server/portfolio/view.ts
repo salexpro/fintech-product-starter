@@ -29,6 +29,8 @@ function positionView(position: PricedPosition) {
     price: orNull(position.price, price),
     priceDayAgo: orNull(position.priceDayAgo, price),
     value: orNull(position.value, dollars),
+    cost: orNull(position.cost && position.cost.total, dollars),
+    averagePrice: orNull(position.cost && position.cost.averagePrice, price),
   }
 }
 

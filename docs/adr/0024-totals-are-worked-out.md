@@ -43,5 +43,7 @@ now.
 - A correction of a record's date moves the change on the line.
 - The history of a share is asked for with every chart that has it. A vendor
   that counts calls needs a cache in its adapter.
-- There is no gain per share. Nothing here works out what the shares somebody
-  still has were bought for. The page says what the prices did to the whole.
+- What a share has cost follows the same way: it is worked out from the fills
+  each time somebody looks, at the average cost, and not kept. While the
+  fills do not come to the balance, there is no cost and no gain rather than a
+  wrong one.

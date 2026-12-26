@@ -9,12 +9,15 @@ import {
 import { MARKET_ERROR_CODES, type Quote } from '~domain/market/quote'
 import type { AssetCode, InstrumentSymbol } from '~domain/money/assets'
 import {
+  costOf,
   isShare,
   moneyMoved,
   notRecordedYet,
   positionsOf,
   totalsOver,
   valueInCents,
+  type Cost,
+  type CostFill,
   type MoneyMoved,
   type OwnedChange,
   type Position,
@@ -27,6 +30,7 @@ import { OrderRefusedError } from '~server/orders/errors'
 import { pricesOver, quotesAt } from '~server/orders/quotes'
 
 import { ownedChangesAfter, type OwnedChanges } from './changes'
+import { fillsSinceZero } from './fills'
 
 /**
  * What a customer has in all, now and over time. The amounts come from
@@ -43,6 +47,11 @@ export interface PricedPosition extends Position {
   priceDayAgo: bigint | null
   /** In cents. Null while there is no price to work it out with. */
   value: bigint | null
+  /**
+   * What the shares have cost, at the average. Null for what is no share or
+   * is not held, and while their fills are not all recorded here.
+   */
+  cost: Cost | null
 }
 
 export interface Portfolio {
@@ -66,6 +75,8 @@ interface Holdings extends Omit<OwnedChanges, 'recorded'> {
   owned: Map<AssetCode, bigint>
   /** Whether there ever was anything. */
   hadAnything: boolean
+  /** The fills behind each share, when they were asked for. */
+  fills: Map<AssetCode, CostFill[]>
 }
 
 /**
@@ -80,10 +91,17 @@ interface Holdings extends Omit<OwnedChanges, 'recorded'> {
 async function readHoldings(
   db: Db,
   customerId: string,
-  { after, now }: { after: Date; now: Date }
+  {
+    after,
+    now,
+    withFills = false,
+  }: { after: Date; now: Date; withFills?: boolean }
 ): Promise<Holdings> {
-  const { entries, held } = await readSnapshot(db, async (tx) => ({
+  const { entries, fills, held } = await readSnapshot(db, async (tx) => ({
     entries: await ownedChangesAfter(tx, customerId, { after, now }),
+    fills: withFills
+      ? await fillsSinceZero(tx, customerId)
+      : new Map<AssetCode, CostFill[]>(),
     held: await balances(tx, customerAccountCode(customerId)),
   }))
   const positions = positionsOf(held)
@@ -96,6 +114,7 @@ async function readHoldings(
     changes: [...changes, ...ahead],
     since: recorded.size === 0 && ahead.length > 0 ? now : since,
     hadAnything: recorded.size > 0 || ahead.length > 0,
+    fills,
   }
 }
 
@@ -127,10 +146,11 @@ export async function portfolioOf(
   now: Date
 ): Promise<Portfolio> {
   const dayAgo = chartMoments('1D', now)!.from
-  const { positions, owned, changes } = await readHoldings(db, customerId, {
-    after: dayAgo,
-    now,
-  })
+  const { positions, owned, changes, fills } = await readHoldings(
+    db,
+    customerId,
+    { after: dayAgo, now, withFills: true }
+  )
   const shares = sharesIn(positions, changes)
 
   let prices: Map<InstrumentSymbol, { now: bigint; dayAgo: bigint }> | null
@@ -157,7 +177,7 @@ export async function portfolioOf(
     const { asset, owned } = position
     if (!isShare(asset)) {
       const value = valueInCents(asset, owned, null)
-      return { ...position, price: null, priceDayAgo: null, value }
+      return { ...position, price: null, priceDayAgo: null, value, cost: null }
     }
     const price = prices?.get(asset)
     return {
@@ -170,6 +190,7 @@ export async function portfolioOf(
           : price
             ? valueInCents(asset, owned, price.now)
             : null,
+      cost: costOf(owned, fills.get(asset) ?? []),
     }
   })
 

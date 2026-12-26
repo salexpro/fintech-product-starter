@@ -1,6 +1,6 @@
 'use client'
 
-import { AmountDisplay, Card, CardTitle } from '@acme/ui'
+import { AmountDisplay, Card, CardTitle, cn } from '@acme/ui'
 import { FailedCard } from '~components/app/FailedCard'
 import { isZero } from '~components/balances/display'
 import { shareOf } from '~components/balances/sums'
@@ -8,9 +8,11 @@ import { usePortfolio } from '~components/balances/use-portfolio'
 import { SHARE_SCALE, type InstrumentSymbol } from '~domain/money/assets'
 import { showsLoadError } from '~lib/api/polling'
 
+import { gainOnCost, PriceChange } from './PriceChange'
+
 /**
- * What the customer holds of one share. Nothing for one they do not hold:
- * the order form beside it is where that begins.
+ * What the customer holds of one share, and what it has cost them. Nothing
+ * for one they do not hold: the order form beside it is where that begins.
  */
 export function ShareHolding({ symbol }: { symbol: InstrumentSymbol }) {
   const portfolio = usePortfolio()
@@ -21,16 +23,28 @@ export function ShareHolding({ symbol }: { symbol: InstrumentSymbol }) {
     ({ asset }) => asset.code === symbol
   )
   if (!position || isZero(position.quantity)) return null
-  const { quantity, locked, value } = position
+  const { quantity, locked, value, averagePrice } = position
   const total = portfolio.data?.total
+  const gain = gainOnCost(position)
   const shares = (amount: string) => (
     <AmountDisplay value={amount} minDecimals={0} maxDecimals={SHARE_SCALE} />
   )
   const figures = [
     { label: 'Shares', value: shares(quantity) },
     {
+      label: 'Average price',
+      value: averagePrice && (
+        <AmountDisplay value={averagePrice} symbol="$" maxDecimals={2} />
+      ),
+    },
+    {
       label: 'Worth',
       value: value && <AmountDisplay value={value} symbol="$" />,
+    },
+    {
+      label: 'Gain',
+      value: gain && <PriceChange change={gain} className="font-semibold" />,
+      isWide: true,
     },
     {
       label: 'Of your total',
@@ -42,9 +56,15 @@ export function ShareHolding({ symbol }: { symbol: InstrumentSymbol }) {
   return (
     <Card padding="none" className="gap-4 p-5 sm:p-6">
       <CardTitle as="h2">You hold</CardTitle>
-      <dl className="grid grid-cols-3 gap-4 sm:flex sm:gap-12">
+      <dl className="grid grid-cols-3 items-end gap-4 sm:gap-x-6">
         {figures.map((figure) => (
-          <div key={figure.label} className="flex flex-col gap-0.5">
+          <div
+            key={figure.label}
+            className={cn(
+              'flex flex-col gap-0.5',
+              figure.isWide && 'col-span-2'
+            )}
+          >
             <dt className="text-caption text-fg-muted">{figure.label}</dt>
             <dd className="text-body font-semibold text-fg tabular-nums sm:text-h4">
               {figure.value}

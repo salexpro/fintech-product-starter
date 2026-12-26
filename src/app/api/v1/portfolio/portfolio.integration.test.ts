@@ -265,6 +265,8 @@ interface Portfolio {
     pending: string
     price: string | null
     value: string | null
+    cost: string | null
+    averagePrice: string | null
   }[]
 }
 
@@ -445,6 +447,8 @@ describe('what a customer has', () => {
       due: position.due,
       pending: position.pending,
       value: position.value,
+      cost: position.cost,
+      average: position.averagePrice,
     }))
     expect(rows).toEqual([
       {
@@ -457,6 +461,8 @@ describe('what a customer has', () => {
         due: '0.00',
         pending: '500.00',
         value: '593.60',
+        cost: null,
+        average: null,
       },
       {
         // 300 - 25.015 - 100 - 10.015, and 50 being made
@@ -467,9 +473,12 @@ describe('what a customer has', () => {
         due: '50.000000',
         pending: '0.000000',
         value: '214.97',
+        cost: null,
+        average: null,
       },
       {
-        // 1.25 at 41.2345 is 51.543125
+        // 1.25 at 41.2345 is 51.543125. 1.5 were bought for 66.07, which is
+        // 44.04666 each, and 1.25 of them have cost 55.0583
         asset: 'NOVA',
         quantity: '1.250000',
         free: '0.250000',
@@ -477,6 +486,8 @@ describe('what a customer has', () => {
         due: '0.000000',
         pending: '0.000000',
         value: '51.54',
+        cost: '55.06',
+        average: '44.0467',
       },
     ])
     // The deposit of 500.00 has not arrived and is not in it
@@ -493,6 +504,10 @@ describe('what a customer has', () => {
       '498.000001',
       '2.000000',
     ])
+    expect(positions[2]).toMatchObject({
+      cost: '88.01',
+      averagePrice: '44.0050',
+    })
     // 7,189.76 + 498.00 + 82.469
     expect(total).toBe('7770.22')
   })
