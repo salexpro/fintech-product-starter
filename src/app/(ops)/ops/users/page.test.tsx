@@ -2,7 +2,7 @@ import { render, screen } from '@testing-library/react'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 
 // The help text of the user list: it is about roles, plural, and says
-// what taking the customer role away does.
+// whether the reader can change them.
 
 const access = vi.hoisted(() => ({ permissions: [] as string[] }))
 
@@ -20,28 +20,25 @@ vi.mock('~components/ops/UsersTable', () => ({
 
 import UsersPage from './page'
 
-const CUSTOMER_ROLE =
-  "Removing the customer role takes away the person's access to their account, but not their money."
-
 beforeEach(() => {
   access.permissions = ['ops:users:read']
 })
 
 describe('the users page', () => {
-  it('speaks of the roles each user holds, and what removing the customer role does', async () => {
+  it('speaks of the roles each user holds, and of what a change asks for', async () => {
     access.permissions = ['ops:users:read', 'ops:roles:assign']
     render((await UsersPage())!)
     expect(
       screen.getByText(/Everyone who can sign in, and the roles each one holds/)
     ).toBeVisible()
-    expect(screen.getByText(CUSTOMER_ROLE, { exact: false })).toBeVisible()
+    expect(screen.getByText(/asks for your code/)).toBeVisible()
   })
 
-  it('says the same to a reader who cannot change roles', async () => {
+  it('tells a reader who cannot change roles that they cannot', async () => {
     render((await UsersPage())!)
     expect(
       screen.getByText(/Everyone who can sign in, and the roles each one holds/)
     ).toBeVisible()
-    expect(screen.getByText(CUSTOMER_ROLE, { exact: false })).toBeVisible()
+    expect(screen.getByText(/cannot change it/)).toBeVisible()
   })
 })

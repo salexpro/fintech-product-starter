@@ -6,6 +6,7 @@ import { lockRoleChanges } from '~server/authz/roles'
 import type { Tx } from '~server/db/client'
 import { assignRolesContract } from '~server/http/contracts'
 import { defineRoute } from '~server/http/define-route'
+import { staleRecord } from '~server/http/fresh'
 import { getRouteRuntime } from '~server/http/runtime'
 
 export const POST = defineRoute(assignRolesContract)(async ({
@@ -29,6 +30,11 @@ export const POST = defineRoute(assignRolesContract)(async ({
     roles: body.roles,
   }
   const { current, added } = await checkRoleChange(tx, { ...change, auth })
+  // The whole set is replaced. Somebody else may have changed it since the
+  // page was loaded, and what they took away must not come back
+  if (body.expectedRoles && body.expectedRoles.join() !== current.join()) {
+    throw staleRecord()
+  }
 
   // Giving a role that can act needs a second person, while the setting
   // is on. The whole change waits, and the roles stay as they are

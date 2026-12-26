@@ -33,11 +33,13 @@ export function assertFresh(
   actualVersion: number,
   expectedVersion: number
 ): void {
-  if (actualVersion !== expectedVersion) {
-    throw new ApiProblem({
-      status: 409,
-      code: API_ERROR_CODES.stale_record,
-      detail: STALE_RECORD_DETAIL,
-    })
-  }
+  if (actualVersion !== expectedVersion) throw staleRecord()
 }
+
+/** The refusal itself, for a record that is known by more than a version. */
+export const staleRecord = () =>
+  new ApiProblem({
+    status: 409,
+    code: API_ERROR_CODES.stale_record,
+    detail: STALE_RECORD_DETAIL,
+  })

@@ -2255,6 +2255,29 @@ describe('POST /api/ops/v1/users/{userId}/roles', () => {
     expect(await rolesOf(t.db, admin.id)).toEqual(['ops_admin'])
   })
 
+  it('refuses a change from an old page, so a role that was taken away stays away', async () => {
+    const [first, second] = [await newAdmin(), await newAdmin()]
+    const target = await person(['ops_reviewer'])
+    /** The second admin adds a role to the ones their page shows. */
+    const add = async (expectedRoles: Role[]) => {
+      const change = {
+        params: { userId: target.id },
+        body: { roles: [...expectedRoles, 'auditor'], expectedRoles },
+      }
+      await verify(second, 'ops:role:assign', change)
+      return call('assignRoles', { cookie: second.cookie, ...change })
+    }
+
+    await assign(first, target.id, [])
+    const refused = await add(['ops_reviewer'])
+    expect(refused.status).toBe(409)
+    expect((await problemOf(refused)).code).toBe('STALE_RECORD')
+    expect(await rolesOf(t.db, target.id)).toEqual([])
+
+    expect((await add([])).status).toBe(200)
+    expect(await rolesOf(t.db, target.id)).toEqual(['auditor'])
+  })
+
   it('looks at the actor again once it is their turn', async () => {
     const first = await newAdmin()
     const second = await newAdmin()

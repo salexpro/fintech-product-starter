@@ -11103,6 +11103,10 @@ export interface operations {
       content: {
         'application/json': {
           roles: ('customer' | 'ops_reviewer' | 'ops_admin' | 'auditor')[]
+          /** @description The roles the page showed. A user has no version. If they hold others by now, the request is refused with STALE_RECORD, so a role somebody else took away does not come back. */
+          expectedRoles?: (
+            'customer' | 'ops_reviewer' | 'ops_admin' | 'auditor'
+          )[]
         }
       }
     }
@@ -11195,6 +11199,8 @@ export interface operations {
        *     `IDEMPOTENCY_IN_PROGRESS`: The first request with this key is still running.
        *
        *     `ROLE_CHANGE_OWN_ADMIN`: An admin tried to remove their own admin role.
+       *
+       *     `STALE_RECORD`: The record changed since it was loaded. Nothing was changed. Load it again and decide again.
        *
        *     `APPROVAL_PENDING`: A second person is needed, and a request for this record waits already.
        */

@@ -5810,6 +5810,20 @@
                         "auditor"
                       ]
                     }
+                  },
+                  "expectedRoles": {
+                    "description": "The roles the page showed. A user has no version. If they hold others by now, the request is refused with STALE_RECORD, so a role somebody else took away does not come back.",
+                    "maxItems": 4,
+                    "type": "array",
+                    "items": {
+                      "type": "string",
+                      "enum": [
+                        "customer",
+                        "ops_reviewer",
+                        "ops_admin",
+                        "auditor"
+                      ]
+                    }
                   }
                 },
                 "required": ["roles"]
@@ -5931,7 +5945,7 @@
             }
           },
           "409": {
-            "description": "`IDEMPOTENCY_CONFLICT`: The key was used before: for a different request, or for one whose answer is no longer kept. Use a new key.\n\n`IDEMPOTENCY_IN_PROGRESS`: The first request with this key is still running.\n\n`ROLE_CHANGE_OWN_ADMIN`: An admin tried to remove their own admin role.\n\n`APPROVAL_PENDING`: A second person is needed, and a request for this record waits already.",
+            "description": "`IDEMPOTENCY_CONFLICT`: The key was used before: for a different request, or for one whose answer is no longer kept. Use a new key.\n\n`IDEMPOTENCY_IN_PROGRESS`: The first request with this key is still running.\n\n`ROLE_CHANGE_OWN_ADMIN`: An admin tried to remove their own admin role.\n\n`STALE_RECORD`: The record changed since it was loaded. Nothing was changed. Load it again and decide again.\n\n`APPROVAL_PENDING`: A second person is needed, and a request for this record waits already.",
             "content": {
               "application/problem+json": {
                 "schema": {
