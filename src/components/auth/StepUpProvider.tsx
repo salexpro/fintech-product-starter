@@ -17,6 +17,7 @@ import {
 } from '~lib/auth/passkeys'
 import {
   registerStepUpUi,
+  verifiedBy,
   type StepUpChallenge,
   type StepUpOutcome,
 } from '~lib/auth/step-up-ui'
@@ -129,14 +130,7 @@ export function StepUpProvider({
   /** The server has stored the grant: tell whoever asked for it. */
   const verified = (open: OpenPrompt, data: StepUpGrant | undefined) => {
     if (!data) throw new Error('No answer')
-    open.settle({
-      status: 'verified',
-      grant: {
-        scope: open.challenge.scope,
-        expiresAt: new Date(data.expiresAt),
-        singleUse: data.singleUse,
-      },
-    })
+    open.settle(verifiedBy(open.challenge.scope, data))
   }
 
   const verifyByPasskey = async () => {

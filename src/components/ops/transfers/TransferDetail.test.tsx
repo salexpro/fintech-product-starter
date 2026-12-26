@@ -484,6 +484,21 @@ describe('TransferDetail: what it shows', () => {
     ).toBeVisible()
   })
 
+  it('says until when a payout waits after a recovery, and why', () => {
+    renderDetail({
+      ...parked,
+      state: 'submitting',
+      parkedFrom: null,
+      park: null,
+      exits: [],
+      waitsUntil: '2026-03-03T09:00:00.000Z',
+    })
+    expect(
+      screen.getByText(/The customer got back into their account/)
+    ).toHaveTextContent(/^It goes out after Mar 3/)
+    expect(screen.queryByText(/Background work asks/)).toBeNull()
+  })
+
   it('does not say so of a transfer that is not watched', () => {
     renderDetail(parked)
     expect(screen.queryByText(/return window closes/)).toBeNull()

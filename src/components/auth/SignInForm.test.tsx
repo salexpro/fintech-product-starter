@@ -24,7 +24,7 @@ afterEach(() => vi.unstubAllGlobals())
 describe('signing in with a passkey on the form', () => {
   it('goes on to where the person was going once the server says so', async () => {
     signInWithPasskey.mockResolvedValue({ ok: true })
-    render(<SignInForm next="/app/orders" />)
+    render(<SignInForm next="/app/orders" recoveryHoldHours={24} />)
     await userEvent.click(button())
     expect(router.replace).toHaveBeenCalledExactlyOnceWith('/app/orders')
   })
@@ -34,7 +34,7 @@ describe('signing in with a passkey on the form', () => {
       ok: false,
       message: 'The passkey prompt was closed.',
     })
-    render(<SignInForm next="/app" />)
+    render(<SignInForm next="/app" recoveryHoldHours={24} />)
     await userEvent.click(button())
     expect(await screen.findByRole('alert')).toHaveTextContent(
       'The passkey prompt was closed.'
@@ -47,7 +47,7 @@ describe('signing in with a passkey on the form', () => {
 
   it('is not offered in a browser without passkeys', () => {
     vi.stubGlobal('PublicKeyCredential', undefined)
-    render(<SignInForm next="/app" />)
+    render(<SignInForm next="/app" recoveryHoldHours={24} />)
     expect(
       screen.queryByRole('button', { name: 'Sign in with a passkey' })
     ).toBeNull()

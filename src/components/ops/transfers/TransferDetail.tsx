@@ -5,6 +5,7 @@ import Link from 'next/link'
 import { useId, useState, type ReactNode } from 'react'
 
 import { AmountDisplay, Button, ShortId, StatusPill, Timeline } from '@acme/ui'
+import { When } from '~components/app/When'
 import { ActionsSection } from '~components/ops/ActionsSection'
 import { AuditTrail } from '~components/ops/AuditTrail'
 import { amountDisplayOf } from '~components/ops/format'
@@ -57,6 +58,15 @@ function standingOf(transfer: OpsTransfer): ReactNode {
     return hold
       ? `${hold.reasonLabel}. It waits until somebody decides on its hold.`
       : 'It waits until somebody decides on its hold.'
+  }
+  if (transfer.waitsUntil && transfer.state === 'submitting') {
+    return (
+      <>
+        It goes out after <When at={transfer.waitsUntil} withTime />. The
+        customer got back into their account a short while ago, and nothing
+        leaves it until then.
+      </>
+    )
   }
   if (transfer.state === 'exchanging') {
     return 'It goes out once its Travel Rule record is settled.'

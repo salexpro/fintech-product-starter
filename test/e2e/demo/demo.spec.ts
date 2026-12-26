@@ -73,7 +73,13 @@ async function setUpAuthenticator(page: Page) {
   await page
     .getByRole('textbox', { name: 'Authenticator code' })
     .fill(await totpCode(secret, totpStep(new Date())))
+  // The backup codes come with it, once
+  await expect(
+    page.getByRole('list', { name: 'Backup codes' }).getByRole('listitem')
+  ).toHaveCount(10)
+  await page.getByRole('button', { name: 'I have saved them' }).click()
   await expect(page.getByText('On', { exact: true })).toBeVisible()
+  await expect(page.getByText('10 of 10 left.')).toBeVisible()
   return secret
 }
 

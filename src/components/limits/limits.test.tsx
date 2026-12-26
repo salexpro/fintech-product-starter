@@ -111,6 +111,20 @@ describe('RoomNote', () => {
     )
   })
 
+  it('says that nothing leaves after a recovery before anything is typed', () => {
+    const limits = withdrawalRoom({
+      now: '0.00',
+      stop: 'RECOVERY_HOLD',
+      next: later,
+    })
+    const words =
+      'You got back into your account a short while ago. To keep your money safe, none of it leaves yet. You can send $500.00 from December 29.'
+    expect(note(limits)).toBe(words)
+    expect(note(limits, { amount: '10' })).toBe(words)
+    // Money can still come in
+    expect(note(limits, { kind: 'deposit' })).toBe('')
+  })
+
   it('reads the room of ACUSD, and that of a deposit', () => {
     const limits = limitsBody()
     limits.withdrawal.room.ACUSD.now = '9.500000'

@@ -78,7 +78,9 @@ export function useRoom(
   const { now, stop } = words.room
   return {
     most: stop === 'BALANCE' ? null : now,
-    line: roomLine(words),
+    // A limit is said when somebody meets it. That nothing leaves at all is
+    // said before they have typed a word
+    line: stop === 'RECOVERY_HOLD' ? roomRefusal(words) : roomLine(words),
     refusalFor: (units) => (units > now ? roomRefusal(words) : null),
   }
 }

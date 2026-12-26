@@ -427,8 +427,12 @@ would, except that the page skips the password, which they never saw.
 It calls `POST /api/demo/authenticator/setup`
 (`startDemoAuthenticatorSetup`), which gives Better Auth the password
 through its own server API and answers with the QR address and the key.
-The visitor adds the key to their own app and confirms it with a code,
-and can then pass step-up, and withdraw. A demo person is refused there
+The visitor adds the key to their own app and confirms it with a code. They
+get ten backup codes then, once, and can make new ones on the same page.
+There is nowhere to use one, since nobody signs in to the demo with a
+password: the ways back into an account answer 404 there
+([recovery](auth/recovery.md#in-the-demo)). They can pass step-up now, and
+withdraw. A demo person is refused there
 with `DEMO_PERSON_FIXED`, and their Security page says to start as a
 new customer.
 

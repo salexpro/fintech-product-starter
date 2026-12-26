@@ -49,11 +49,16 @@ const step = (
 const usual = { seconds: 30, words: 'Within half a minute' }
 
 /** The view, with the transfer already in the cache as the page loaded it. */
-function renderView(shown: ApiTransfer, timeline: ApiTimelineEntry[] = []) {
+function renderView(
+  shown: ApiTransfer,
+  timeline: ApiTimelineEntry[] = [],
+  waitsUntil: string | null = null
+) {
   const client = seededClient()
   client.setQueryData(transferQueryOptions(id).queryKey, {
     transfer: shown,
     timeline,
+    waitsUntil,
   })
   const invalidate = vi.spyOn(client, 'invalidateQueries')
   renderWith(<TransferStatusView transferId={id} usual={usual} />, client)
@@ -100,6 +105,23 @@ describe('TransferStatusView', () => {
       lookedAfter(5 * 60)
       renderView(transfer({ kind: 'withdrawal' }))
       expect(valueOf('Should be sent')).toBe('Later than usual')
+    })
+
+    it('says until when it waits after a recovery, and whom to tell', () => {
+      lookedAfter(5 * 60)
+      renderView(
+        transfer({ kind: 'withdrawal' }),
+        [],
+        '2026-03-02T10:00:00.000Z'
+      )
+      expect(valueOf('Goes out after')).toMatch(/Mar 2/)
+      expect(screen.queryByText('Should be sent')).toBeNull()
+      expect(
+        screen.getByText(/this payment waits, and then goes out by itself/)
+      ).toBeVisible()
+      expect(
+        screen.getByRole('link', { name: 'Contact support' })
+      ).toHaveAttribute('href', expect.stringMatching(/^mailto:/))
     })
 
     it('says when it was, once it is there', () => {

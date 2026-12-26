@@ -55,8 +55,31 @@ const ACTION_HREF = {
 } as const
 
 /** The words under the state: what it means, and what to do. */
-function Explanation({ transfer }: { transfer: ApiTransfer }) {
+function Explanation({
+  transfer,
+  waits,
+}: {
+  transfer: ApiTransfer
+  /** It goes out later, because of a recovery. */
+  waits: boolean
+}) {
   const { kind, rail, state, failureCode } = transfer
+  if (waits) {
+    return (
+      <div className="flex flex-col items-start gap-3">
+        <p className="text-body-sm text-fg-muted">
+          You got back into your account a short while ago. To keep your money
+          safe, this payment waits, and then goes out by itself. If you did not
+          ask for it, tell us before then.
+        </p>
+        <Button asChild variant="outline" size="sm">
+          <a href={ACTION_HREF.contact_support.withdrawal}>
+            {FAILURE_ACTION_LABELS.contact_support.withdrawal}
+          </a>
+        </Button>
+      </div>
+    )
+  }
   if ((state === 'failed' || state === 'returned') && failureCode) {
     const copy = failureCopyFor({ kind, rail, code: failureCode })
     return (
@@ -104,15 +127,26 @@ const LATE_AFTER = 3
  */
 function Arrival({
   transfer,
+  waitsUntil,
   usual,
   now,
 }: {
   transfer: ApiTransfer
+  /** Before when it does not go out. */
+  waitsUntil: string | null
   usual: UsualTime | null
   /** When the server was last asked. */
   now: number
 }) {
   const { kind, state, createdAt, completedAt } = transfer
+  if (waitsUntil) {
+    return (
+      <InfoRow
+        label="Goes out after"
+        value={<When at={waitsUntil} withTime />}
+      />
+    )
+  }
   if (state === 'completed' && completedAt) {
     return (
       <InfoRow
@@ -180,6 +214,7 @@ export function TransferStatusView({
           }),
   })
   const transfer = query.data?.transfer
+  const waitsUntil = query.data?.waitsUntil ?? null
   const final = transfer?.final ?? false
   // An id that names no transfer of this customer: trying again will
   // not change that, so the page says so and offers the list instead
@@ -264,7 +299,7 @@ export function TransferStatusView({
               <TransferStatusPill state={transfer.state} />
             </div>
             <div aria-live="polite">
-              <Explanation transfer={transfer} />
+              <Explanation transfer={transfer} waits={waitsUntil !== null} />
             </div>
             <InfoList className="border-t border-border pt-5">
               {transfer.fundingSource && (
@@ -294,6 +329,7 @@ export function TransferStatusView({
               />
               <Arrival
                 transfer={transfer}
+                waitsUntil={waitsUntil}
                 usual={usual}
                 now={query.dataUpdatedAt}
               />

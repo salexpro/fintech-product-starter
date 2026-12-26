@@ -5,12 +5,12 @@ behind it is in
 [ADR 0027](../adr/0027-recovery-opens-the-door-not-the-safe.md): recovery opens
 the account and not the money.
 
-| What is lost                   | The way back                 | What it takes                     |
-| ------------------------------ | ---------------------------- | --------------------------------- |
-| The phone                      | A backup code at sign-in     | The password and one of ten codes |
-| The password                   | A link by mail               | The mailbox and the second factor |
-| Both                           | The link, with a backup code | The mailbox and one of ten codes  |
-| The password, no second factor | A link by mail               | The mailbox                       |
+| What is lost                   | The way back                       | What it takes                     |
+| ------------------------------ | ---------------------------------- | --------------------------------- |
+| The phone                      | A backup code at sign-in           | The password and one of ten codes |
+| The password                   | A link by mail, `/forgot-password` | The mailbox and the second factor |
+| Both                           | The link, with a backup code       | The mailbox and one of ten codes  |
+| The password, no second factor | A link by mail                     | The mailbox                       |
 
 A passkey that still works is a way in too. It needs none of these.
 
@@ -18,6 +18,8 @@ A passkey that still works is a way in too. It needs none of these.
 - What each step does: `src/server/recovery`
 - Codes, links and sessions: `src/server/auth/better-auth`, behind
   `RecoveryAuth` (`src/server/auth/recovery-auth.ts`)
+- Screens: `/sign-in`, `/forgot-password`, `/new-password`,
+  `/app/settings/security`
 
 ## The steps
 

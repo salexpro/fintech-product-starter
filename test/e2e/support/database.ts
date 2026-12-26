@@ -142,6 +142,34 @@ async function query(...statements: string[]) {
   }
 }
 
+/**
+ * The newest mail the app sent to an address, from what the mock of the mail
+ * service keeps. Null while there is none.
+ */
+export async function mailTo(
+  address: string
+): Promise<{ subject: string; text: string } | null> {
+  const client = new Client({ connectionString: urlFor(name) })
+  await client.connect()
+  try {
+    const { rows } = await client.query(
+      `select data from mock_provider_records
+        where kind = 'email' and data ->> 'to' = $1
+        order by created_at desc limit 1`,
+      [address]
+    )
+    return rows[0]?.data ?? null
+  } finally {
+    await client.end()
+  }
+}
+
+/** Ends the hold of every recovery, as the day after would. */
+export const endRecoveryHolds = () =>
+  query(
+    "update account_recoveries set at = at - interval '2 days', holds_until = holds_until - interval '2 days'"
+  )
+
 /** Ends the cool-off of every address, as the day after would. */
 export const endCoolOffs = () =>
   query('update withdrawal_destinations set usable_after = created_at')

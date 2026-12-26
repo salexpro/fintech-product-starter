@@ -1,5 +1,5 @@
 import type { StepUpScope } from '~domain/step-up/policy'
-import type { ApprovedRequest } from '~lib/api/types'
+import type { ApprovedRequest, StepUpGrant } from '~lib/api/types'
 
 /**
  * The prompt that asks a person for a fresh second factor, as an
@@ -44,6 +44,15 @@ export type StepUpOutcome =
   | { status: 'verified'; grant: StepUpGrantInfo }
   /** The person closed the prompt. */
   | { status: 'cancelled' }
+
+/** The outcome of a code or a passkey the server took. */
+export const verifiedBy = (
+  scope: StepUpScope,
+  { expiresAt, singleUse }: StepUpGrant
+): StepUpOutcome => ({
+  status: 'verified',
+  grant: { scope, expiresAt: new Date(expiresAt), singleUse },
+})
 
 export interface StepUpUi {
   prompt(challenge: StepUpChallenge): Promise<StepUpOutcome>

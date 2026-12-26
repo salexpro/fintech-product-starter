@@ -42,14 +42,15 @@ export interface AuthClient {
    */
   refreshSession(): Promise<boolean>
   authenticator: {
-    /** Starts the setup. The password is asked again on purpose. */
+    /**
+     * Starts the setup. The password is asked again on purpose. The app's
+     * own API confirms it, and hands out the backup codes.
+     */
     start(
       password: string
     ): Promise<
       ({ ok: true } & AuthenticatorSetup) | { ok: false; message: string }
     >
-    /** Confirms the setup with the first code from the app. */
-    confirm(code: string): Promise<AuthResult>
   }
 }
 
