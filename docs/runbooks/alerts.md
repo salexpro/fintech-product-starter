@@ -5,6 +5,9 @@ page shows it, so say it in the chat as well. Each alert says what is wrong and
 what to do, and links to the screen to do it on. This page is for what the
 screen cannot say. [How alerts work](../alerts.md).
 
+Under "Needs attention" the home of the console has the same: an alert by its
+title, and one about a queue as the line of that queue, with how many wait.
+
 An alert does not end at once. The app has to look and find the problem gone,
 and look again ten minutes later. With `/ops/alerts` open that takes up to 20
 minutes, since the page keeps the app looking. With nobody there and a run every

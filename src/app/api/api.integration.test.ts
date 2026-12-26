@@ -128,6 +128,7 @@ import { GET as listOutboxEvents } from './ops/v1/outbox/events/route'
 import { GET as getOutboxSummary } from './ops/v1/outbox/summary/route'
 import { PUT as setOutboxSwitch } from './ops/v1/switches/[key]/route'
 import { GET as listOutboxSwitches } from './ops/v1/switches/route'
+import { GET as getOpsMoney } from './ops/v1/overview/money/route'
 import { GET as getOpsOverview } from './ops/v1/overview/route'
 import { POST as assignRoles } from './ops/v1/users/[userId]/roles/route'
 import { GET as listUsers } from './ops/v1/users/route'
@@ -228,6 +229,7 @@ const handlers: Record<string, Handler> = {
   listConversions,
   getConversion,
   getOpsOverview,
+  getOpsMoney,
   listUsers,
   assignRoles,
   getOnboarding,
@@ -715,6 +717,7 @@ const samples: Record<string, (target: Person) => Sample> = {
     alsoAccept: [404],
   }),
   getOpsOverview: () => ({}),
+  getOpsMoney: () => ({}),
   listUsers: () => ({}),
   assignRoles: (target) => ({
     params: { userId: target.id },

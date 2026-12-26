@@ -27,8 +27,9 @@ again while it goes on, and once more when it is over.
 | `statements_late` | The bank's statements are 36 hours behind, or one did not pass its checks                                                                                                                                | Today            |
 
 What waits is counted the way the home of the console counts it, so an
-alert and the screen it sends somebody to go by the same rules. The times
-are in `src/domain/alerts/timings.ts` and `quiet.ts`, and that of the bank's
+alert and the screen it sends somebody to go by the same rules. The home
+calls a queue urgent by the same times ([docs/ops.md](ops.md#needs-attention)).
+The times are in `src/domain/alerts/timings.ts` and `quiet.ts`, and that of the bank's
 statements is in `src/domain/reconciliation/statement.ts`.
 
 ## Silence

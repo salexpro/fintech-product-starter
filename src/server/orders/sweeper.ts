@@ -60,9 +60,9 @@ export function stuckOrders(now: Date): SQL {
 
 /**
  * The orders the sweeper leaves for a person (stuckOrders), counted.
- * The sweeper counts every one. The console's home passes the person
- * looking, and their own orders are left out, as the ops list leaves
- * them out, so the home never disagrees with the list it links to.
+ * The sweeper counts every one. With a `viewerId` their own orders are
+ * left out, as the console's home and its list leave them out: the test of
+ * the overview holds the number of the home against this one.
  */
 export async function countStuckOrders(
   db: Executor,

@@ -5501,7 +5501,7 @@
     "/api/ops/v1/overview": {
       "get": {
         "operationId": "getOpsOverview",
-        "summary": "What waits for a person, in each area of the console",
+        "summary": "What needs attention, in each area of the console",
         "description": "The counts of the console's home, and whether the emergency stop is on. Each count is there only when the caller's roles read its area, and each is counted as its own list or sweeper counts it.",
         "tags": ["Ops"],
         "security": [
@@ -5522,6 +5522,87 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/OpsOverview"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "`UNAUTHENTICATED`: There is no session, or it has ended.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "`OPS_SESSION_REQUIRED`: The credential is not a person's session, such as an API key. The ops console is for people.\n\n`FORBIDDEN`: The caller's role does not hold the permission.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "`RATE_LIMITED`: Too many requests. `Retry-After` says when to try again.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "`INTERNAL_ERROR`: Something went wrong on the server.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "`DATABASE_NOT_CONFIGURED`: This deployment has no database yet.\n\n`SERVICE_UNAVAILABLE`: The database cannot be reached.\n\n`AUTH_NOT_CONFIGURED`: The selected auth provider is not wired.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/ops/v1/overview/money": {
+      "get": {
+        "operationId": "getOpsMoney",
+        "summary": "The figures of money on the console's home",
+        "description": "What came in and went out today and on each of the last days, what is held for a person and what does not agree with the bank, each next to the same time yesterday. In dollars: one ACUSD counts as one. Days are in UTC, as the bank's are. Nothing about your own customer account is in any of them.",
+        "tags": ["Ops"],
+        "security": [
+          {
+            "session": []
+          }
+        ],
+        "x-permission": "ops:console:access",
+        "x-rate-limit": {
+          "limit": 120,
+          "windowSeconds": 60
+        },
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": "The figures.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OpsMoney"
                 }
               }
             }
@@ -20169,9 +20250,22 @@
                 "minimum": 0,
                 "maximum": 9007199254740991,
                 "description": "Events that used their last attempt, without those of your own records. Each holds back the later events of its record until it is requeued."
+              },
+              "oldestAt": {
+                "anyOf": [
+                  {
+                    "type": "string",
+                    "format": "date-time",
+                    "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z))$"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "description": "When the oldest of those was appended. Null when none is dead."
               }
             },
-            "required": ["dead"],
+            "required": ["dead", "oldestAt"],
             "additionalProperties": false
           },
           "orders": {
@@ -20182,10 +20276,23 @@
                 "type": "integer",
                 "minimum": 0,
                 "maximum": 9007199254740991,
-                "description": "Orders the sweeper leaves for a person, as it counts them on every run."
+                "description": "Orders the sweeper leaves for a person, as it counts them on every run, without your own."
+              },
+              "oldestAt": {
+                "anyOf": [
+                  {
+                    "type": "string",
+                    "format": "date-time",
+                    "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z))$"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "description": "When the oldest of those was placed. Null when none is stuck."
               }
             },
-            "required": ["stuck"],
+            "required": ["stuck", "oldestAt"],
             "additionalProperties": false
           },
           "conversions": {
@@ -20196,10 +20303,23 @@
                 "type": "integer",
                 "minimum": 0,
                 "maximum": 9007199254740991,
-                "description": "Conversions the sweeper leaves for a person, as it counts them on every run."
+                "description": "Conversions the sweeper leaves for a person, as it counts them on every run, without your own."
+              },
+              "oldestAt": {
+                "anyOf": [
+                  {
+                    "type": "string",
+                    "format": "date-time",
+                    "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z))$"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "description": "When the oldest of those was asked for. Null when none is stuck."
               }
             },
-            "required": ["stuck"],
+            "required": ["stuck", "oldestAt"],
             "additionalProperties": false
           },
           "reconciliation": {
@@ -20259,27 +20379,40 @@
             "description": "With `ops:alerts:read`.",
             "type": "object",
             "properties": {
-              "open": {
-                "type": "integer",
-                "minimum": 0,
-                "maximum": 9007199254740991,
-                "description": "Problems of the platform that are still there. The same for everyone."
-              },
-              "oldestAt": {
-                "anyOf": [
-                  {
-                    "type": "string",
-                    "format": "date-time",
-                    "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z))$"
+              "platform": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "id": {
+                      "type": "string",
+                      "format": "uuid",
+                      "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+                    },
+                    "check": {
+                      "type": "string",
+                      "description": "What found it, as in the list of alerts."
+                    },
+                    "severity": {
+                      "type": "string",
+                      "enum": ["now", "today"]
+                    },
+                    "title": {
+                      "type": "string"
+                    },
+                    "openedAt": {
+                      "type": "string",
+                      "format": "date-time",
+                      "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z))$"
+                    }
                   },
-                  {
-                    "type": "null"
-                  }
-                ],
-                "description": "When the oldest of those was found. Null when none is open."
+                  "required": ["id", "check", "severity", "title", "openedAt"],
+                  "additionalProperties": false
+                },
+                "description": "The open ones that are not about a queue counted here, the oldest first. The same for everyone. One about a queue is left to its count, which leaves out your own records."
               }
             },
-            "required": ["open", "oldestAt"],
+            "required": ["platform"],
             "additionalProperties": false
           },
           "emergencyStop": {
@@ -20309,6 +20442,106 @@
           }
         },
         "required": ["emergencyStop"],
+        "additionalProperties": false
+      },
+      "OpsMoney": {
+        "type": "object",
+        "properties": {
+          "settled": {
+            "description": "With `ops:transfers:read`. A transfer counts on the day it settled, and the other way on the day it came back.",
+            "type": "object",
+            "properties": {
+              "today": {
+                "type": "object",
+                "properties": {
+                  "in": {
+                    "description": "What came in, in dollars.",
+                    "$ref": "#/components/schemas/Amount"
+                  },
+                  "out": {
+                    "description": "What went out, in dollars.",
+                    "$ref": "#/components/schemas/Amount"
+                  }
+                },
+                "required": ["in", "out"],
+                "additionalProperties": false
+              },
+              "yesterday": {
+                "type": "object",
+                "properties": {
+                  "in": {
+                    "description": "What came in, in dollars.",
+                    "$ref": "#/components/schemas/Amount"
+                  },
+                  "out": {
+                    "description": "What went out, in dollars.",
+                    "$ref": "#/components/schemas/Amount"
+                  }
+                },
+                "required": ["in", "out"],
+                "additionalProperties": false,
+                "description": "Yesterday, up to the same time of the day."
+              },
+              "days": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "day": {
+                      "type": "string",
+                      "format": "date",
+                      "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))$",
+                      "description": "A day in UTC."
+                    },
+                    "in": {
+                      "description": "What came in, in dollars.",
+                      "$ref": "#/components/schemas/Amount"
+                    },
+                    "out": {
+                      "description": "What went out, in dollars.",
+                      "$ref": "#/components/schemas/Amount"
+                    }
+                  },
+                  "required": ["day", "in", "out"],
+                  "additionalProperties": false
+                },
+                "description": "The last 28 days, the oldest first. The last one is today, and has what `today` has."
+              }
+            },
+            "required": ["today", "yesterday", "days"],
+            "additionalProperties": false
+          },
+          "held": {
+            "description": "With `ops:holds:read`. What the open screening holds stop, in dollars.",
+            "type": "object",
+            "properties": {
+              "now": {
+                "$ref": "#/components/schemas/Amount"
+              },
+              "yesterday": {
+                "description": "What it was at the same time yesterday.",
+                "$ref": "#/components/schemas/Amount"
+              }
+            },
+            "required": ["now", "yesterday"],
+            "additionalProperties": false
+          },
+          "difference": {
+            "description": "With `ops:recon:read`. What the open differences with the bank come to, each by its size.",
+            "type": "object",
+            "properties": {
+              "now": {
+                "$ref": "#/components/schemas/Amount"
+              },
+              "yesterday": {
+                "description": "What it was at the same time yesterday.",
+                "$ref": "#/components/schemas/Amount"
+              }
+            },
+            "required": ["now", "yesterday"],
+            "additionalProperties": false
+          }
+        },
         "additionalProperties": false
       },
       "UserWithRoles": {

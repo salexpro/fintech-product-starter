@@ -67,7 +67,7 @@ import {
   listAlertsContract,
   takeAlertContract,
 } from './ops-alerts'
-import { getOpsOverviewContract } from './ops-overview'
+import { getOpsMoneyContract, getOpsOverviewContract } from './ops-overview'
 import {
   getOpsTransferContract,
   listOpsTransfersContract,
@@ -240,6 +240,7 @@ export const contracts: readonly RouteContract[] = [
   addDestinationContract,
   removeDestinationContract,
   getOpsOverviewContract,
+  getOpsMoneyContract,
   listUsersContract,
   assignRolesContract,
   listKycReviewQueueContract,

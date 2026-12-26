@@ -90,6 +90,7 @@ one with a step-up scope asks for a fresh code first
 | Route                                                         | Operation                  | Permission                | Step-up                   |
 | ------------------------------------------------------------- | -------------------------- | ------------------------- | ------------------------- |
 | `GET /api/ops/v1/overview`                                    | `getOpsOverview`           | `ops:console:access`      | None                      |
+| `GET /api/ops/v1/overview/money`                              | `getOpsMoney`              | `ops:console:access`      | None                      |
 | `GET /api/ops/v1/kyc/applications`                            | `listKycReviewQueue`       | `ops:kyc:read`            | None                      |
 | `GET /api/ops/v1/kyc/applications/{applicationId}`            | `getKycApplication`        | `ops:kyc:read`            | None                      |
 | `POST /api/ops/v1/kyc/applications/{applicationId}/decision`  | `decideKycApplication`     | `ops:kyc:decide`          | None                      |
@@ -285,10 +286,11 @@ the answers into buttons:
   breaks about its transfers and orders. The conditions are in
   `src/server/ops/own-records.ts`:
   - the lists of holds, Travel Rule records, transfers, orders and
-    conversions, and their
-    counts on the home, leave them out (`notOwnedBy`), and so do the
-    identity and business review queues and their counts, through their
-    join on the customer;
+    conversions, and their counts on the home, leave them out
+    (`notOwnedBy`), and so do the identity and business review queues and
+    their counts, through their join on the customer;
+  - the figures of money on the home leave them out too, those of
+    yesterday and every bar of the chart among them;
   - the outbox list, its summary counts and the home's dead events
     leave out the events of those records (`eventNotAboutViewer`);
   - the audit log leaves out a row whose record is one of them, whose
@@ -380,52 +382,103 @@ Each area of the console adds its screens the same way.
 
 ## Home
 
-`/ops` is where a shift starts: one card for each count the person's
-roles read, with how much waits for a person, how long the oldest has
-waited where that helps, and a link to the queue. Above the cards it
-says whether the emergency stop is on, as a plain status: the warning
-is the banner every page of the console shows while it is on.
+`/ops` is where a shift starts. On top are the figures of today, with the
+last four weeks as bars. Below them is "Needs attention", the list of what a
+person has to look at. On a phone the list comes before the bars. The two
+parts load by themselves, so the list does not wait for the sums, and each
+says so when it did not load.
 
-`GET /api/ops/v1/overview` (`getOpsOverview`) needs
-`ops:console:access`. Each count needs its area's read permission as
-well, and is left out of the answer without it. Each is counted by the
-area's own function, so the home never disagrees with the list it
-links to, or with the `stuck` a run of background work reports for the
-records the person may see. Every count is read in one snapshot
-(`readSnapshot`), so the counts agree with each other:
+Nothing on it is about the person who looks. Every count and every figure
+leaves out what is theirs, as their lists do, with its age and its mark. So
+no number on the home tells somebody on staff who is a customer too how many
+of their own records wait or how much of their own money is held, and none
+can be worked out from two of them. The journals the two databases of the
+ledger differ on are counted whole, as the ledger's health is. What a few
+other screens give away is in
+[the threat model](security.md#information-disclosure).
 
-| Card                      | Counted by                                                                              | Needs                  |
-| ------------------------- | --------------------------------------------------------------------------------------- | ---------------------- |
-| Alerts                    | The open rows of `alerts`, the same for everyone                                        | `ops:alerts:read`      |
-| Identity reviews          | `countReviewQueue`, as the queue lists them                                             | `ops:kyc:read`         |
-| Business reviews          | `countBusinessReviews`, as the queue lists them                                         | `ops:kyb:read`         |
-| Holds                     | `countOpenHolds`, as the holds list shows them                                          | `ops:holds:read`       |
-| Travel Rule reviews       | `countTravelRuleReviews`, as the queue lists them                                       | `ops:travel-rule:read` |
-| Approvals                 | `countPendingApprovals`, as the list shows them                                         | `ops:approvals:read`   |
-| Parked transfers          | Transfers in `parked`, as the list shows them, and `stuckTransfer` for the rest         | `ops:transfers:read`   |
-| Differences with the bank | `countOpenBreaks`, as the breaks list shows them, and whether the import needs a person | `ops:recon:read`       |
-| Differences in the ledger | `countStuckDifferences`, its sweeper's count. Only with the ledger in TigerBeetle       | `ops:ledger:read`      |
-| Dead events               | Outbox events with the status `dead`, as the outbox list shows them                     | `ops:outbox:read`      |
-| Stuck orders              | `countStuckOrders`, the order sweeper's count, as the Stuck list shows them             | `ops:orders:read`      |
-| Stuck conversions         | `countStuckConversions`, the conversion sweeper's count, as the list shows them         | `ops:orders:read`      |
-| Emergency stop            | The `outbox_paused` switch, and when it last changed                                    | The console            |
+### The figures of today
 
-- Every count leaves out what is about the person asking, as their
-  lists do, oldest age included, so a member of staff who is also a
-  customer sees fewer. No count can be taken from another to work out
-  how many of their own there are. The sweepers count every record.
-  Only the ledger is counted whole, as its health is, and the alerts,
-  which do not say how many are behind them.
-- The oldest parked transfer is the one parked first (`parked_at`),
-  the order of the Parked view.
-- The parked card also says how many more transfers the sweeper counts
-  as stuck (`stuckTransfer` in `src/server/transfers/sweepers.ts`):
-  those behind a dead event, or with an answer that cannot be read,
-  without the person's own. For someone with no customer record, the
-  parked and the others add up to the sweeper's `stuck`.
-- The emergency stop is for everyone who opens the console, since it
-  changes what every area does.
-- The screen asks again every 30 seconds while it is open.
+`GET /api/ops/v1/overview/money` (`getOpsMoney`, `src/server/ops/money.ts`)
+needs `ops:console:access`. Each figure needs the read permission of its area
+as well, and is left out of the answer without it:
+
+| Figure                    | What counts in it                                                                    | Needs                | Leads to         |
+| ------------------------- | ------------------------------------------------------------------------------------ | -------------------- | ---------------- |
+| Money in today            | Deposits that settled today                                                          | `ops:transfers:read` | Every deposit    |
+| Money out today           | Withdrawals that settled today, to a bank or on chain                                | `ops:transfers:read` | Every withdrawal |
+| Held for a person         | What the open screening holds stop                                                   | `ops:holds:read`     | The open holds   |
+| Differences with the bank | What the open breaks come to, each by its size, so two that differ do not cancel out | `ops:recon:read`     | The open breaks  |
+
+- Each stands next to the same time yesterday: what had come in and gone out
+  by then, what was held then, and what did not agree then.
+- A transfer counts on the day it settled. When it came back after that, it
+  counts the other way on the day it did. So a day that is over never
+  changes. One that has not settled counts nowhere.
+- A day is a day in UTC, as the bank's are, wherever the reader is
+  (`moneyWindow` in `src/domain/ops/money-days.ts`).
+- Everything is in dollars. One ACUSD counts as one, and the sum is rounded
+  to the cent (`inCents`).
+- The bars are the last 28 days. The last one is today and has what the
+  figures have.
+- The change has no colour. More money in is not good news by itself.
+- The screen asks again every minute.
+
+### Needs attention
+
+One line for each queue that is not empty and for each open alert: what it
+is, why it is there, how many wait, how long the oldest has, and a link to
+the list that has them. A queue with nothing in it has no line.
+
+The most urgent come first, and then the one that has waited longest
+(`src/domain/ops/attention.ts`). One that does not say since when comes
+before those that do.
+
+| Mark   | On                                                                                                                                                                                                                                                                                         |
+| ------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| Now    | An alert that is told as "Now", and differences between the two databases of the ledger                                                                                                                                                                                                    |
+| Urgent | Any other alert, dead events, bank statements that do not come in, whatever is stuck and not only parked, and a queue whose oldest has waited too long: an hour for a parked transfer, a day for a hold, a Travel Rule review, a request for a second person or a difference with the bank |
+| None   | What is within its time. Identity and business reviews never get a mark: no money waits in them, and no alert is told about them                                                                                                                                                           |
+
+A queue is urgent exactly when [an alert](alerts.md) about it would be told,
+by the same times (`urgencyOfQueue`, `src/domain/alerts/timings.ts`), as far
+as the person may see it.
+
+`GET /api/ops/v1/overview` (`getOpsOverview`) needs `ops:console:access`.
+Each count needs its area's read permission as well, and is left out of the
+answer without it. Each is counted by what its own list goes by, so the home
+never disagrees with the list it links to, or with the `stuck` a run of
+background work reports for the records the person may see. All are read in
+one snapshot (`readSnapshot`), so they agree with each other:
+
+| Line                           | Counted by                                                                                           | Needs                  |
+| ------------------------------ | ---------------------------------------------------------------------------------------------------- | ---------------------- |
+| The title of an alert          | The open rows of `alerts` that are not about another line (`isCountedOnHome`), the same for everyone | `ops:alerts:read`      |
+| Differences in the ledger      | `countStuckDifferences`, its sweeper's count. Only with the ledger in TigerBeetle                    | `ops:ledger:read`      |
+| Parked transfers               | Transfers in `parked`, as the list shows them                                                        | `ops:transfers:read`   |
+| Stuck transfers                | In place of the line above, once others are stuck too (`stuckTransfer`)                              | `ops:transfers:read`   |
+| Stuck orders                   | `stuckOrders`, what the order sweeper counts by, as the Stuck view shows them                        | `ops:orders:read`      |
+| Stuck conversions              | `stuckConversions`, what the conversion sweeper counts by, as the Stuck view shows them              | `ops:orders:read`      |
+| Dead events                    | Outbox events with the status `dead`, as the outbox list shows them                                  | `ops:outbox:read`      |
+| Bank statements do not come in | `importStatus`, as the import judges it. The alert about it takes its place                          | `ops:recon:read`       |
+| Differences with the bank      | `countOpenBreaks`, as the breaks list shows them                                                     | `ops:recon:read`       |
+| Holds                          | `countOpenHolds`, as the holds list shows them                                                       | `ops:holds:read`       |
+| Travel Rule reviews            | `countTravelRuleReviews`, as the queue lists them                                                    | `ops:travel-rule:read` |
+| Approvals                      | `countPendingApprovals`, as the list shows them                                                      | `ops:approvals:read`   |
+| Identity reviews               | `countReviewQueue`, as the queue lists them                                                          | `ops:kyc:read`         |
+| Business reviews               | `countBusinessReviews`, as the queue lists them                                                      | `ops:kyb:read`         |
+
+- The oldest parked transfer is the one parked first (`parked_at`), the
+  order of the Parked view.
+- Stuck transfers are the parked ones with those behind a dead event or
+  with an answer that cannot be read. Nothing says since when the others are
+  stuck, so the line has no age, and it is urgent. For someone with no
+  customer record it has as many as the sweeper's `stuck`.
+- The answer has the emergency stop for everyone who opens the console,
+  since it changes what every area does. While it is on, the banner of every
+  page says so to a role that reads the outbox, and a sentence above the
+  list to one that does not.
+- The screen asks again every 30 seconds.
 
 ## Identity reviews
 

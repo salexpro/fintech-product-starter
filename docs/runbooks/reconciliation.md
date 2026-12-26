@@ -1,8 +1,9 @@
 # Runbook: reconciliation
 
-The home of the console shows the open breaks and says when the import
-has stopped. `/ops/reconciliation` has the days and the breaks, and each
-break says what to do. This page is for what the screen cannot do.
+Under "Needs attention" the home of the console has the open breaks as
+"Differences with the bank", and says when the bank's statements do not come
+in. `/ops/reconciliation` has the days and the breaks, and each break says
+what to do. This page is for what the screen cannot do.
 [How it works](../reconciliation.md).
 
 ## The import has stopped

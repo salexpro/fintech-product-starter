@@ -347,6 +347,14 @@ export const operations = {
     stepUp: null,
     idempotent: false,
   },
+  getOpsMoney: {
+    method: 'GET',
+    path: '/api/ops/v1/overview/money',
+    auth: 'session',
+    permission: 'ops:console:access',
+    stepUp: null,
+    idempotent: false,
+  },
   listUsers: {
     method: 'GET',
     path: '/api/ops/v1/users',

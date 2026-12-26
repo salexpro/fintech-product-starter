@@ -459,9 +459,9 @@ event that background work would otherwise move:
   return the bank sent in the meantime is booked then.
 - every parked transfer, see below.
 
-In the console, the Parked transfers card of the home says how many
-more transfers need a person besides the parked ones. The outbox
-screen lists their dead events, and each event's page links to its
+In the console, the line "Stuck transfers" on the home counts them
+together with the parked ones, and leads to the Stuck view, which has
+both. The outbox screen lists their dead events, and each event's page links to its
 transfer. Requeue the event once its cause is fixed, as above. Without
 the console:
 
