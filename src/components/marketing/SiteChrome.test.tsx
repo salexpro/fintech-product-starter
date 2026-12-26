@@ -13,8 +13,6 @@ beforeEach(() => {
   demo.on = false
 })
 
-const { author } = siteConfig
-
 describe('the bar over the marketing pages', () => {
   it("carries the starter's name, not the sample product's brand", () => {
     render(<SiteHeader />)
@@ -47,16 +45,13 @@ describe('the bar over the marketing pages', () => {
 })
 
 describe('the foot of the marketing pages', () => {
-  it('names the author on the public demo only', () => {
-    const { unmount } = render(<SiteFooter />)
-    expect(screen.queryByText(/Built by/)).toBeNull()
-    unmount()
-
+  it('leads to the source, and leaves the author to the page', () => {
+    // On the public demo too: the card on the page says who, and how to ask
     demo.on = true
     render(<SiteFooter />)
-    expect(screen.getByRole('link', { name: author.name })).toHaveAttribute(
-      'href',
-      author.url
-    )
+    expect(
+      screen.getByRole('link', { name: 'Source on GitHub' })
+    ).toHaveAttribute('href', siteConfig.repoUrl)
+    expect(screen.queryByText(/Built by/)).toBeNull()
   })
 })

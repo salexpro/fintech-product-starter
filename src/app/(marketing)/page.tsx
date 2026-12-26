@@ -18,9 +18,9 @@ export const metadata = getMeta({ path: '/' })
  * the product at work, its two sides, what it handles in plain words, who
  * built it and what they offer, then the part for engineers.
  *
- * The public demo names its author: in a line under the first buttons,
- * in a card after the plain part, and in the footer. The first screen
- * and the bar over the page make no offer: that is the card's part.
+ * The public demo names its author: in a line under the first buttons
+ * and in a card after the plain part. The first screen and the bar over
+ * the page make no offer: that is the card's part.
  * Outside demo mode the page is the starter's alone, and its first
  * button leads to the repository.
  */
