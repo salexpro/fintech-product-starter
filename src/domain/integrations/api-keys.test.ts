@@ -5,7 +5,7 @@ import {
   apiKeyExpiryFrom,
   apiKeyStateOf,
   overlapEnd,
-  parseApiKey,
+  splitKeyText,
 } from './api-keys'
 
 const now = new Date('2026-03-01T12:00:00.000Z')
@@ -49,17 +49,17 @@ describe('apiKeyExpiryFrom', () => {
   })
 })
 
-describe('parseApiKey', () => {
+describe('splitKeyText', () => {
   const prefix = 'ak_abcdefghij23'
   const secret = 'x'.repeat(43)
 
   it('reads the visible prefix and the secret apart', () => {
-    expect(parseApiKey(`${prefix}_${secret}`)).toEqual({ prefix, secret })
+    expect(splitKeyText(`${prefix}_${secret}`)).toEqual({ prefix, secret })
   })
 
   it('keeps a secret that holds the separator whole', () => {
     const tricky = `${'x'.repeat(20)}_-_${'y'.repeat(20)}`
-    expect(parseApiKey(`${prefix}_${tricky}`)).toEqual({
+    expect(splitKeyText(`${prefix}_${tricky}`)).toEqual({
       prefix,
       secret: tricky,
     })
@@ -75,6 +75,6 @@ describe('parseApiKey', () => {
     ` ${prefix}_${secret}`,
     `${prefix}_${secret}\n`,
   ])('refuses %j', (text) => {
-    expect(parseApiKey(text)).toBeNull()
+    expect(splitKeyText(text)).toBeNull()
   })
 })

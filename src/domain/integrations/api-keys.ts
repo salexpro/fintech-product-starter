@@ -82,7 +82,7 @@ export const API_KEY_NAME_MAX = 60
 const API_KEY_PATTERN = /^(ak_[a-z0-9]{12})_([A-Za-z0-9_-]{43})$/
 
 /** The prefix and the secret of a key's text, or null for anything else. */
-export function parseApiKey(
+export function splitKeyText(
   text: string
 ): { prefix: string; secret: string } | null {
   // `$` alone would let one line break through at the end

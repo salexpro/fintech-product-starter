@@ -71,7 +71,7 @@ import {
 import { append } from '~server/outbox/append'
 import { namesOf } from '~server/outbox/ops-shared'
 
-import { hashApiKeySecret, newApiKey } from './api-keys'
+import { newApiKey } from './api-keys'
 import { openSecretOrNull, sealSecret } from './secret-box'
 import { newWebhookSecret } from './signature'
 
@@ -286,7 +286,7 @@ export async function createApiKey(
     .values({
       name: input.name.trim(),
       prefix: key.prefix,
-      secretHash: hashApiKeySecret(key.secret),
+      secretHash: key.secretHash,
       scopes: inOrder(input.scopes),
       createdBy: input.viewer.id,
       createdAt: input.now,
@@ -342,12 +342,12 @@ export async function rotateApiKey(
   }).rotate
   if (!answer.allowed) throw refusalOf(answer)
 
-  const key = newApiKey()
+  const key = newApiKey(row.prefix)
   const until = overlapEnd(input.overlap, input.now)
   const [updated] = await tx
     .update(apiKeys)
     .set({
-      secretHash: hashApiKeySecret(key.secret),
+      secretHash: key.secretHash,
       previousSecretHash: until ? row.secretHash : null,
       previousValidUntil: until,
     })
@@ -369,7 +369,7 @@ export async function rotateApiKey(
     },
   })
   const [view] = await keyViews(tx, [updated], { ...input, viewer })
-  return { key: view, secret: `${row.prefix}_${key.secret}` }
+  return { key: view, secret: key.text }
 }
 
 /** Revokes a key at once, with every secret it has. */

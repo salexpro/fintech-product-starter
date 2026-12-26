@@ -45,7 +45,7 @@ import type { RouteContract } from '~server/http/contract'
 import { contracts } from '~server/http/contracts'
 import type { RouteContext } from '~server/http/define-route'
 import { setRouteRuntime } from '~server/http/runtime'
-import { hashApiKeySecret, newApiKey } from '~server/integrations/api-keys'
+import { newApiKey } from '~server/integrations/api-keys'
 import { sealSecret } from '~server/integrations/secret-box'
 import { newWebhookSecret } from '~server/integrations/signature'
 import { append } from '~server/outbox/append'
@@ -523,7 +523,7 @@ beforeAll(async () => {
       .values({
         name: 'Sample',
         prefix: key.prefix,
-        secretHash: hashApiKeySecret(key.secret),
+        secretHash: key.secretHash,
         scopes,
         createdBy: 'test',
       })

@@ -11,7 +11,7 @@ import { eq, sql } from 'drizzle-orm'
 
 import {
   apiKeyStateOf,
-  parseApiKey,
+  splitKeyText,
   type ApiKeyScope,
 } from '~domain/integrations/api-keys'
 import { API_ERROR_CODES } from '~lib/api/problem'
@@ -29,19 +29,30 @@ import { ApiProblem } from '~server/http/problem'
  */
 const PREFIX_LETTERS = 'abcdefghijklmnopqrstuvwxyz0123456789'
 
-/** A new key: the prefix to keep and show, and the text to show once. */
-export function newApiKey(): { prefix: string; secret: string; text: string } {
+function newPrefix(): string {
   const id = Array.from(
     { length: 12 },
     () => PREFIX_LETTERS[randomInt(PREFIX_LETTERS.length)]
   ).join('')
-  const prefix = `ak_${id}`
+  return `ak_${id}`
+}
+
+/**
+ * A new key: the prefix and the hash to keep, and the text to show once. A
+ * key that gets a new secret keeps the prefix it has. The secret by itself
+ * stays in here, so nothing can keep it by mistake.
+ */
+export function newApiKey(prefix = newPrefix()): {
+  prefix: string
+  secretHash: string
+  text: string
+} {
   const secret = randomBytes(32).toString('base64url')
-  return { prefix, secret, text: `${prefix}_${secret}` }
+  return { prefix, secretHash: hashOf(secret), text: `${prefix}_${secret}` }
 }
 
 /** What is kept of a secret. */
-export function hashApiKeySecret(secret: string): string {
+function hashOf(secret: string): string {
   return createHash('sha256').update(secret).digest('hex')
 }
 
@@ -54,7 +65,7 @@ function sameHash(given: string, kept: string): boolean {
  * Compared against when no key has the prefix, so an unknown prefix
  * takes as long as a known one with a wrong secret.
  */
-const NO_KEY = hashApiKeySecret('no key has this prefix')
+const NO_KEY = hashOf('no key has this prefix')
 
 /** A key that opened a request. */
 export interface ApiKeyCaller {
@@ -95,8 +106,8 @@ export async function authenticateApiKey(
   headers: Headers,
   now: Date
 ): Promise<ApiKeyCaller> {
-  const parsed = parseApiKey(bearerOf(headers) ?? '')
-  if (!parsed) throw apiKeyRefused()
+  const sent = splitKeyText(bearerOf(headers) ?? '')
+  if (!sent) throw apiKeyRefused()
 
   const [row] = await db
     .select({
@@ -112,9 +123,9 @@ export async function authenticateApiKey(
     })
     .from(apiKeys)
     .leftJoin(apiKeyUses, eq(apiKeyUses.keyId, apiKeys.id))
-    .where(eq(apiKeys.prefix, parsed.prefix))
+    .where(eq(apiKeys.prefix, sent.prefix))
 
-  const given = hashApiKeySecret(parsed.secret)
+  const given = hashOf(sent.secret)
   const current = sameHash(given, row?.secretHash ?? NO_KEY)
   const previousOpen =
     row?.previousValidUntil != null &&
