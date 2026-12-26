@@ -169,6 +169,45 @@ const decisions = () =>
   )
 
 describe('KybDetail', () => {
+  it('says whose business it is, then the decision, what matters for it, and the past at the end', () => {
+    const detail = detailWith({
+      people: [
+        { ...personWith('Otto Lind', 'clear', null), politicallyExposed: true },
+      ],
+    })
+    renderDetail(detail)
+    expect(screen.getByRole('heading', { level: 1 })).toHaveTextContent(
+      `Business review, ${detail.application.legalName}`
+    )
+    expect(
+      screen.getAllByRole('heading', { level: 2 }).map((h) => h.textContent)
+    ).toEqual([
+      'Decision',
+      'What to look at',
+      'The company',
+      'The people behind it',
+      'Customer',
+      'Application',
+      'Timeline',
+      'Audit trail',
+    ])
+    // The people are a table, to compare them by eye
+    const people = within(
+      screen.getByRole('region', { name: 'The people behind it' })
+    ).getByRole('table')
+    expect(
+      within(people)
+        .getAllByRole('columnheader')
+        .map((header) => header.textContent)
+    ).toEqual(['Person', 'Share', 'Lives in', 'Check'])
+    const [otto] = within(people).getAllByRole('rowheader')
+    expect(otto).toHaveTextContent(/Otto Lind/)
+    // What a reviewer must not read past
+    expect(within(otto).getByText('Politically exposed')).toHaveClass(
+      'bg-warning-10'
+    )
+  })
+
   it('says first what to look at: who failed, who was referred, and each flag', () => {
     renderDetail(
       detailWith({

@@ -2,11 +2,11 @@ import { atEachWidth } from '../support/axe'
 import {
   BACKGROUND,
   depositAndWait,
+  enterFreshCode,
   releaseHold,
   requestWithdrawal,
   statusOf,
 } from '../support/flows'
-import { freshCode } from '../support/personas'
 import { expect, test } from '../support/test'
 
 test('a large release takes two people: Riley asks, and Morgan approves', async ({
@@ -61,20 +61,36 @@ test('a large release takes two people: Riley asks, and Morgan approves', async 
     await morgan.goto('/ops/approvals')
     await atEachWidth(morgan, 'the queue of approvals')
     await morgan.getByRole('link', { name: 'Release a hold' }).click()
-    await expect(morgan.getByText('$410.66')).toBeVisible()
-    await expect(morgan.getByText('Riley Chen', { exact: true })).toBeVisible()
+    await expect(morgan.getByRole('heading', { level: 1 })).toContainText(
+      '$410.66'
+    )
+    await expect(
+      morgan
+        .getByRole('region', { name: 'What was asked for' })
+        .getByText('Riley Chen', { exact: true })
+    ).toBeVisible()
     // Why Riley asked, for the one who decides
-    await expect(morgan.getByText('Known counterparty')).toBeVisible()
+    await expect(
+      morgan
+        .getByRole('region', { name: 'What was asked for' })
+        .getByText('Known counterparty')
+    ).toBeVisible()
     await atEachWidth(morgan, 'a request to approve')
     await morgan.getByRole('button', { name: 'Approve' }).click()
     await morgan
       .getByRole('dialog', { name: 'Approve this request?' })
       .getByRole('button', { name: 'Approve' })
       .click()
-    await morgan
-      .getByRole('dialog', { name: 'Verify it is you' })
-      .getByRole('textbox', { name: 'Authenticator code' })
-      .fill(await freshCode('morgan'))
+    // The code is for this request, and says what it does and who asked
+    await enterFreshCode(
+      morgan,
+      'morgan',
+      'Release a hold of $410.66',
+      async (dialog) => {
+        await expect(dialog.getByText('Riley Chen')).toBeVisible()
+        await expect(dialog.getByText('Known counterparty')).toBeVisible()
+      }
+    )
     await expect(statusOf(morgan)).toHaveText('Approved')
     await expect(
       morgan.getByText('Morgan Diaz approved it, and it is done.')

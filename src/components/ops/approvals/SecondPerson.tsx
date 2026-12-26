@@ -3,6 +3,7 @@
 import { formatTime } from '~components/ops/format'
 import Link from 'next/link'
 
+import { Notice } from '~components/ops/record/parts'
 import { TEXT_LINK } from '~components/ops/text-link'
 import type { GateAnswer } from '~domain/ops/gate'
 
@@ -54,7 +55,7 @@ export function SecondPersonNotice({
   const { needed, pending } = approval
   if (!needed && !pending) return null
   return (
-    <p className="rounded-control border border-border-strong bg-surface-muted px-4 py-3 text-body-sm text-fg">
+    <Notice>
       {pending ? (
         <>
           {pending.requestedBy.name ?? pending.requestedBy.id} asked for a
@@ -67,6 +68,6 @@ export function SecondPersonNotice({
       ) : (
         `${what} takes two people at this amount: one asks, and someone else approves.`
       )}
-    </p>
+    </Notice>
   )
 }

@@ -192,19 +192,57 @@ const writes = () =>
     .filter((request) => request.method !== 'GET')
 
 describe('TravelRuleDetail', () => {
-  it('shows why it waits, what was sent and the names', () => {
+  it('says how much and whose, why it waits, what was sent and the names', () => {
     renderDetail(record)
+    expect(screen.getByRole('heading', { level: 1 })).toHaveTextContent(
+      /^Travel Rule for .*ACUSD, Tessa Vale$/
+    )
     expect(
       screen.getByText(/The provider did not answer\. The provider has/)
     ).toBeVisible()
-    expect(screen.getByText('mock_tr_1')).toBeVisible()
-    expect(screen.getAllByText('Tessa Vale')).toHaveLength(2)
     expect(
-      screen.getByRole('link', { name: 'Exchanging, open it' })
+      screen.getByRole('button', {
+        name: 'Copy the message reference mock_tr_1',
+      })
+    ).toBeVisible()
+    const parties = screen.getByRole('region', {
+      name: 'Who sends and who receives',
+    })
+    expect(within(parties).getAllByText('Tessa Vale')).toHaveLength(2)
+    expect(
+      screen.getByRole('link', { name: 'Open the transfer' })
     ).toHaveAttribute('href', `/ops/transfers/${ID}`)
+    expect(
+      screen.getAllByRole('heading', { level: 2 }).map((h) => h.textContent)
+    ).toEqual([
+      'Decision',
+      'What was found',
+      'Who sends and who receives',
+      'Customer',
+      'Transfer',
+      'Timeline',
+      'Audit trail',
+    ])
+  })
+
+  it('names nobody to a role that does not read the names, in the title neither', () => {
+    renderDetail({ ...record, names: { status: 'not_permitted' } })
+    expect(screen.getByRole('heading', { level: 1 })).toHaveTextContent(
+      /^Travel Rule for [\d.,]+ ACUSD$/
+    )
+    expect(document.body).not.toHaveTextContent('Tessa Vale')
+    expect(
+      screen.getByText(/Only a role that decides these records reads the names/)
+    ).toBeVisible()
+    // Whose it is stays to be looked up by id
+    expect(screen.getByRole('region', { name: 'Customer' })).toHaveTextContent(
+      /Customer id/
+    )
   })
 
   it('asks how the duty was met and for a code, and keeps the names on screen', async () => {
+    // The code is good for this record and this note only: the server
+    // refuses the first try, and says so
     fetchMock.mockImplementation(async (input) =>
       (input as Request).method !== 'POST'
         ? json({ ...approved, names: record.names })
@@ -236,17 +274,31 @@ describe('TravelRuleDetail', () => {
     )
     const body = { expectedVersion: 3, note: 'DATA_SENT_ANOTHER_WAY' }
     await waitFor(() => expect(writes()).toHaveLength(2))
-    expect(prompt).toHaveBeenCalledWith(
-      expect.objectContaining({
-        scope: 'ops:travel-rule:approve',
-        request: { params: { transferId: ID }, body },
-      })
-    )
+    expect(prompt).toHaveBeenCalledWith({
+      scope: 'ops:travel-rule:approve',
+      request: { params: { transferId: ID }, body },
+      // What the code is good for: how much, whose, where to and why
+      approval: {
+        title: 'Approve the record for 75.00 ACUSD',
+        facts: [
+          { label: 'Customer', value: 'Tessa Vale' },
+          { label: 'To', value: 'Lantern Demo Pay, 0x5eed...0001' },
+          {
+            label: 'How it was met',
+            value: 'The provider got the details another way',
+          },
+        ],
+      },
+    })
     expect(await writes()[1].clone().json()).toEqual(body)
     await waitFor(() =>
       expect(screen.getByRole('button', { name: /^Approve/ })).toBeDisabled()
     )
-    expect(screen.getAllByText('Tessa Vale')).toHaveLength(2)
+    expect(
+      within(
+        screen.getByRole('region', { name: 'Who sends and who receives' })
+      ).getAllByText('Tessa Vale')
+    ).toHaveLength(2)
   })
 
   it('says what to do about a customer with no name, whose send cannot be approved', () => {

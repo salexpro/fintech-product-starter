@@ -369,15 +369,24 @@ describe('KycDetail: what a reviewer reads', () => {
 })
 
 describe('KycDetail: actions the gate does not allow', () => {
-  it('puts the actions right after the facts, and the records after them', () => {
+  it('says whose it is and why it waits, then the decision, what matters for it, and the past at the end', () => {
     renderDetail(waiting)
+    expect(screen.getByRole('heading', { level: 1 })).toHaveTextContent(
+      /^Identity review, Sam Patel$/
+    )
+    expect(
+      screen.getByText(
+        /^The provider asked for something this product has no question for\. It has waited since /
+      )
+    ).toBeVisible()
     expect(
       screen.getAllByRole('heading', { level: 2 }).map((h) => h.textContent)
     ).toEqual([
-      'What the provider found',
-      'The answers',
-      'Applicant',
       'Decision',
+      'The answers',
+      'What the provider found',
+      'Customer',
+      'Check',
       'Timeline',
       'Audit trail',
     ])
@@ -389,14 +398,11 @@ describe('KycDetail: actions the gate does not allow', () => {
     expect(rejectButton()).toBeEnabled()
   })
 
-  it('closes both on a decided application, with one sentence for both', () => {
+  it('has no place for a decision on an application that was decided', () => {
     renderDetail(rejectedElsewhere)
-    const message = kycGateMessage('KYC_APPLICATION_NOT_IN_REVIEW', 'rejected')
-    for (const button of [approveButton(), rejectButton()]) {
-      expect(button).toBeDisabled()
-      expect(button).toHaveAccessibleDescription(message)
-    }
-    expect(screen.getAllByText(message)).toHaveLength(1)
+    expect(screen.queryByRole('region', { name: 'Decision' })).toBeNull()
+    expect(screen.queryByRole('button', { name: 'Approve' })).toBeNull()
+    expect(screen.queryByRole('button', { name: 'Reject' })).toBeNull()
   })
 
   it('shows an auditor no buttons, and the reason instead', () => {

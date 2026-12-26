@@ -8,21 +8,21 @@ import {
   sayingAsked,
   SecondPersonNotice,
 } from '~components/ops/approvals/SecondPerson'
-import { opsOverviewQueryOptions } from '~components/ops/home/overview-query'
+import { moneyInWords } from '~components/ops/format'
 import { opsAction, OpsActions } from '~components/ops/OpsAction'
-import {
-  transferListsKey,
-  transferQueryOptions,
-} from '~components/ops/transfers/transfers-query'
 import {
   TRAVEL_RULE_GATE_MESSAGES,
   TRAVEL_RULE_NOTE_LABELS,
   TRAVEL_RULE_REJECT_NOTES,
+  type TravelRuleApproveNote,
 } from '~domain/travel-rule/ops-gate'
 import { api } from '~lib/api/client'
+import type { StepUpApproval } from '~lib/auth/step-up-ui'
+import { approving } from '~lib/auth/with-step-up'
 
 import {
-  travelRuleListsKey,
+  holderWords,
+  senderOf,
   travelRuleQueryOptions,
   type TravelRule,
 } from './travel-rule-query'
@@ -37,6 +37,26 @@ const answerOf = (data: TravelRule | undefined) => {
   // A failure is thrown by the client, so an answer is here
   if (!data) throw new Error('No answer')
   return data
+}
+
+/**
+ * What the code for an approval is for, for a person to check above it: how
+ * much, whose, where it goes and how the duty was met.
+ */
+function approveApproval(
+  record: TravelRule,
+  note: TravelRuleApproveNote
+): StepUpApproval {
+  const sender = senderOf(record)
+  const money = moneyInWords(record.amount, record.asset)
+  return {
+    title: `${record.approval.needed ? 'Ask to approve' : 'Approve'} the record for ${money}`,
+    facts: [
+      ...(sender ? [{ label: 'Customer', value: sender }] : []),
+      { label: 'To', value: `${holderWords(record)}, ${record.address}` },
+      { label: 'How it was met', value: TRAVEL_RULE_NOTE_LABELS[note] },
+    ],
+  }
 }
 
 /**
@@ -66,15 +86,7 @@ export function TravelRuleActions({
       ...decided,
       names: before?.names ?? decided.names,
     })
-    await Promise.all(
-      [
-        detail.queryKey,
-        travelRuleListsKey,
-        transferListsKey,
-        transferQueryOptions(record.transferId).queryKey,
-        opsOverviewQueryOptions().queryKey,
-      ].map((queryKey) => queryClient.invalidateQueries({ queryKey }))
-    )
+    await refetch()
   }
   const staleMessage = () => {
     const fresh = queryClient.getQueryData<TravelRule>(detail.queryKey)
@@ -120,10 +132,14 @@ export function TravelRuleActions({
             send: async (body, header) =>
               answerOf(
                 (
-                  await api.POST(`${PATH}/approve`, {
-                    params: { path, header },
-                    body,
-                  })
+                  await approving(
+                    approveApproval(record, body.note),
+                    api.POST(`${PATH}/approve`, {
+                      params: { path, header },
+                      // It said so, so it does no more than that
+                      body: approval.needed ? { ...body, onlyAsk: true } : body,
+                    })
+                  )
                 ).data
               ),
             onDone: afterDecision,

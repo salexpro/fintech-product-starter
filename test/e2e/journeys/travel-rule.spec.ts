@@ -7,11 +7,11 @@ import {
   choose,
   convertToAcusd,
   depositAndWait,
+  enterFreshCode,
   sendToAddress,
   statusOf,
 } from '../support/flows'
 import { balanceOf, balancesOnScreen, units } from '../support/money'
-import { freshCode } from '../support/personas'
 import { expect, test } from '../support/test'
 
 /**
@@ -79,8 +79,13 @@ test('a send goes out once the provider on the other side has accepted who recei
       .getByRole('link', { name: 'Open the Travel Rule record' })
       .click()
     await expect(statusOf(riley)).toHaveText('Satisfied')
-    await expect(riley.getByText('Jordan Lee', { exact: true })).toBeVisible()
-    await expect(riley.getByText('Nadia Ferro', { exact: true })).toBeVisible()
+    const parties = riley.getByRole('region', {
+      name: 'Who sends and who receives',
+    })
+    await expect(parties.getByText('Jordan Lee', { exact: true })).toBeVisible()
+    await expect(
+      parties.getByText('Nadia Ferro', { exact: true })
+    ).toBeVisible()
     await atEachWidth(riley, 'a satisfied record')
 
     const avery = await signedIn('avery')
@@ -162,10 +167,7 @@ test('a send to a provider nobody can reach waits for a reviewer, and Jordan rea
       'The provider got the details another way'
     )
     await confirm.getByRole('button', { name: 'Approve' }).click()
-    await riley
-      .getByRole('dialog', { name: 'Verify it is you' })
-      .getByRole('textbox', { name: 'Authenticator code' })
-      .fill(await freshCode('riley'))
+    await enterFreshCode(riley, 'riley', 'Approve the record for 18.00 ACUSD')
     await expect(statusOf(riley)).toHaveText('Satisfied')
   })
   await expect(statusOf(jordan)).toHaveText('Completed', BACKGROUND)

@@ -466,7 +466,7 @@ describe('a send to a provider', () => {
     watch({
       getExchange: async () => ({
         status: 'declined',
-        reason: 'We know Tessa Vale and do not want her',
+        reason: 'We know Tessa Vale and want nothing from there',
       }),
     })
     const { id } = await send(atProvider(ids.accepted))

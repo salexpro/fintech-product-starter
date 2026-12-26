@@ -51,6 +51,10 @@ export const travelRulePill = (state: TravelRuleState) => ({
   label: TRAVEL_RULE_STATE_LABELS[state],
 })
 
+/** What the customer is called, for a role that reads the names. */
+export const senderOf = ({ names }: TravelRule): string | null =>
+  names.status === 'shown' ? names.originator : null
+
 /** Who holds the wallet, as the customer said, in words for ops. */
 export function holderWords(
   record: Pick<TravelRuleSummary, 'heldBy' | 'providerName' | 'recipient'>

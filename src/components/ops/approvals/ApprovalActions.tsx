@@ -3,13 +3,19 @@
 import { useQueryClient } from '@tanstack/react-query'
 
 import { AmountDisplay } from '@acme/ui'
-import { amountDisplayOf } from '~components/ops/format'
+import { amountDisplayOf, moneyInWords } from '~components/ops/format'
 import { useMe } from '~components/auth/use-me'
 import { opsAction, OpsActions } from '~components/ops/OpsAction'
 import { APPROVAL_GATE_MESSAGES } from '~domain/approvals/gate'
 import { api } from '~lib/api/client'
+import type { StepUpApproval } from '~lib/auth/step-up-ui'
+import { approving } from '~lib/auth/with-step-up'
 
-import { approvalQueryOptions, type Approval } from './approvals-query'
+import {
+  approvalQueryOptions,
+  joinsAmount,
+  type Approval,
+} from './approvals-query'
 
 const PATH = '/api/ops/v1/approvals/{approvalId}'
 
@@ -17,6 +23,31 @@ const answerOf = (data: Approval | undefined) => {
   // A failure is thrown by the client, so an answer is here
   if (!data) throw new Error('No answer')
   return data
+}
+
+/**
+ * What the code for an approval is for, for a person to check above it:
+ * what is done with it, how much, about whom, who asked and why.
+ */
+function approveApproval(approval: Approval): StepUpApproval {
+  const { action, title, amount, asset, about, aboutName, requestedBy } =
+    approval
+  return {
+    title:
+      amount === null || asset === null
+        ? title
+        : `${title} ${joinsAmount(action)} ${moneyInWords(amount, asset)}`,
+    facts: [
+      {
+        label: approval.customerId === null ? 'Person' : 'Customer',
+        value: aboutName ?? about.email ?? 'Unknown',
+      },
+      { label: 'Asked for by', value: requestedBy.name ?? requestedBy.id },
+      ...(approval.noteLabel
+        ? [{ label: 'Why', value: approval.noteLabel }]
+        : []),
+    ],
+  }
 }
 
 /**
@@ -39,11 +70,8 @@ export function ApprovalActions({
 
   const refetch = () =>
     queryClient.refetchQueries({ queryKey: detail.queryKey })
-  const afterDecision = async (decided: Approval) => {
+  const afterDecision = (decided: Approval) => {
     queryClient.setQueryData(detail.queryKey, decided)
-    // An approval changes its record, the lists and the counts: all that
-    // is kept of the console is read again when it is next shown
-    await queryClient.invalidateQueries({ refetchType: 'none' })
   }
   const staleMessage = () => {
     const fresh = queryClient.getQueryData<Approval>(detail.queryKey)
@@ -97,10 +125,13 @@ export function ApprovalActions({
           send: async (body, header) =>
             answerOf(
               (
-                await api.POST(`${PATH}/approve`, {
-                  params: { path, header },
-                  body,
-                })
+                await approving(
+                  approveApproval(approval),
+                  api.POST(`${PATH}/approve`, {
+                    params: { path, header },
+                    body,
+                  })
+                )
               ).data
             ),
           onDone: afterDecision,

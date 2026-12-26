@@ -34,7 +34,7 @@ export const approvalListQueryOptions = (query: ApprovalListQuery) =>
 
 /** How each state is shown, with a pill of the kit. */
 export const APPROVAL_PILLS = {
-  pending: { status: 'held', label: 'Waits' },
+  pending: { status: 'held', label: 'Waiting' },
   approved: { status: 'settled', label: 'Approved' },
   declined: { status: 'failed', label: 'Declined' },
   withdrawn: { status: 'cancelled', label: 'Withdrawn' },
@@ -43,6 +43,10 @@ export const APPROVAL_PILLS = {
   Approval['state'],
   { status: StatusPillStatus; label: string }
 >
+
+/** What joins the title of a request to its amount: "Release a hold of". */
+export const joinsAmount = (action: Approval['action']) =>
+  action === 'travel_rule.approve' ? 'for' : 'of'
 
 /** The page of the record a request is about. A role has no page. */
 export function subjectLink(

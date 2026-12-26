@@ -129,19 +129,19 @@ export const SANDBOX_PEOPLE = {
     name: 'Otto Lind',
     country: 'DE',
     finding: { outcome: 'refer', reason: 'PEP_MATCH' },
-    note: 'The check says he may be politically exposed.',
+    note: 'The check says this person may be politically exposed.',
   },
   hana_reyes: {
     name: 'Hana Reyes',
     country: 'US',
     finding: { outcome: 'refer', reason: 'POSSIBLE_LIST_MATCH' },
-    note: 'The check finds a name close to hers on a list.',
+    note: 'The check finds a close name on a list.',
   },
   viktor_dane: {
     name: 'Viktor Dane',
     country: 'GB',
     finding: { outcome: 'failed', reason: 'IDENTITY_NOT_CONFIRMED' },
-    note: 'The check fails: it cannot confirm who he is.',
+    note: 'The check fails: it cannot confirm who this is.',
   },
 } as const satisfies Record<string, SandboxPerson>
 export type SandboxPersonId = keyof typeof SANDBOX_PEOPLE

@@ -2,7 +2,6 @@
 
 import { useQueryClient } from '@tanstack/react-query'
 
-import { opsOverviewQueryOptions } from '~components/ops/home/overview-query'
 import { opsAction, OpsActions } from '~components/ops/OpsAction'
 import {
   KYB_APPROVE_REASON_CODES,
@@ -20,7 +19,6 @@ import type { paths } from '~lib/api/schema.gen'
 import {
   KYB_STATE_PILLS,
   kybApplicationQueryOptions,
-  kybListsKey,
   type KybApplicationDetail,
 } from './kyb-query'
 
@@ -68,15 +66,6 @@ export function KybActions({
   const query = kybApplicationQueryOptions(application.id)
 
   const refetch = () => queryClient.refetchQueries({ queryKey: query.queryKey })
-  const onDone = async () => {
-    await refetch()
-    await Promise.all([
-      queryClient.invalidateQueries({ queryKey: kybListsKey }),
-      queryClient.invalidateQueries({
-        queryKey: opsOverviewQueryOptions().queryKey,
-      }),
-    ])
-  }
   const decide = (body: Decision, header: IdempotencyHeaders) =>
     api.POST(DECIDE, {
       params: { path: { applicationId: application.id }, header },
@@ -95,7 +84,6 @@ export function KybActions({
     label: 'Approve',
     gate: actions.approve,
     operationId: 'decideKybApplication',
-    onDone,
     success: 'Approved. The business is verified and can move money.',
   } as const
   const approveDialog = {
@@ -165,7 +153,6 @@ export function KybActions({
               { decision: 'request_changes', reason: note, expectedVersion },
               header
             ),
-          onDone,
           success: 'Asked. The application comes back once it is sent again.',
         }),
         opsAction({
@@ -191,7 +178,6 @@ export function KybActions({
               { decision: 'reject', reason: note, expectedVersion },
               header
             ),
-          onDone,
           success:
             'Rejected. The applicant sees that the application was declined.',
         }),

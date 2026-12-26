@@ -51,7 +51,7 @@ export function CompanyFacts({
 }
 
 /** What a person is to the business, in a few words. */
-function rolesOf(person: Party): string {
+export function rolesOf(person: Party): string {
   return [
     person.authority &&
       `Applicant (${AUTHORITY_STAFF_LABELS[person.authority].toLowerCase()})`,

@@ -1,5 +1,5 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
-import { render, screen, within } from '@testing-library/react'
+import { render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 
@@ -10,6 +10,7 @@ import { APPROVAL_GATE_MESSAGES } from '~domain/approvals/gate'
 import { PROVIDER_MAY_HAVE_WARNING } from '~domain/transfers/ops-gate'
 import { meQueryKey } from '~components/auth/use-me'
 import type { Me } from '~lib/api/types'
+import { answersPrompts, wantsCode } from '~test/support/code-prompt'
 
 import { ApprovalDetail } from './ApprovalDetail'
 import { approvalQueryOptions, type Approval } from './approvals-query'
@@ -49,7 +50,12 @@ const pending: Approval = {
   auditTrail: null,
 }
 
-function renderAs(id: string, roles: Role[], approval: Approval) {
+function renderAs(
+  id: string,
+  roles: Role[],
+  approval: Approval,
+  stepUpEnforced = false
+) {
   const client = new QueryClient({
     defaultOptions: { queries: { retry: false, staleTime: Infinity } },
   })
@@ -59,7 +65,7 @@ function renderAs(id: string, roles: Role[], approval: Approval) {
     permissions: permissionsFor(roles),
     credentialKind: 'session',
     sessionExpiresAt: '2030-01-01T00:00:00.000Z',
-    stepUpEnforced: false,
+    stepUpEnforced,
   }
   client.setQueryData(meQueryKey, me)
   client.setQueryData(approvalQueryOptions(ID).queryKey, approval)
@@ -75,19 +81,29 @@ function renderAs(id: string, roles: Role[], approval: Approval) {
 describe('ApprovalDetail', () => {
   it('tells the second person what will happen, how much, who asked and why', async () => {
     renderAs('riley', ['ops_reviewer'], pending)
+    expect(screen.getByRole('heading', { level: 1 })).toHaveTextContent(
+      /^Mark failed: a parked withdrawal of 120\.17 ACUSD, Kofi Mensah$/
+    )
     expect(
-      screen.getByRole('heading', { level: 1, name: pending.title })
+      screen.getByText('Morgan Diaz asked for a second person.')
     ).toBeVisible()
-    for (const text of [
-      /120\.17/,
-      /Kofi Mensah/,
-      'Morgan Diaz',
-      'Confirmed with the provider',
-      pending.effect,
-      PROVIDER_MAY_HAVE_WARNING,
-    ]) {
-      expect(screen.getByText(text)).toBeVisible()
+    // What approving does, and what can go wrong, over the buttons
+    const decision = screen.getByRole('region', { name: 'Decision' })
+    for (const text of [pending.effect, PROVIDER_MAY_HAVE_WARNING]) {
+      expect(within(decision).getByText(text)).toBeVisible()
     }
+    const asked = screen.getByRole('region', { name: 'What was asked for' })
+    expect(asked).toHaveTextContent(/Asked for byMorgan Diaz/)
+    expect(asked).toHaveTextContent(/WhyConfirmed with the provider/)
+    expect(
+      within(asked).getByRole('link', { name: 'Open the transfer' })
+    ).toHaveAttribute('href', `/ops/transfers/${pending.subject.id}`)
+    expect(
+      screen.getByRole('link', { name: 'All their transfers' })
+    ).toHaveAttribute(
+      'href',
+      `/ops/transfers?view=all&customer=${pending.customerId}`
+    )
 
     // And once more, before it is sent
     fetchMock.mockResolvedValueOnce(
@@ -115,6 +131,71 @@ describe('ApprovalDetail', () => {
     ).toBeVisible()
   })
 
+  it('goes by the name of a business, with the person who applied beside it', () => {
+    renderAs('riley', ['ops_reviewer'], {
+      ...pending,
+      aboutName: 'Harbour Goods',
+    })
+    expect(screen.getByRole('heading', { level: 1 })).toHaveTextContent(
+      /, Harbour Goods$/
+    )
+    expect(screen.getByRole('region', { name: 'Customer' })).toHaveTextContent(
+      /BusinessHarbour GoodsApplicantKofi Mensah/
+    )
+  })
+
+  describe('the code for an approval', () => {
+    const prompt = answersPrompts()
+    const approve = async (approval: Approval) => {
+      fetchMock
+        .mockResolvedValueOnce(wantsCode('ops:approval:decide'))
+        .mockImplementation(() => new Promise(() => {}))
+      renderAs('riley', ['ops_admin'], approval, true)
+      await userEvent.click(screen.getByRole('button', { name: /^Approve/ }))
+      const dialog = await screen.findByRole('dialog')
+      await userEvent.click(
+        within(dialog).getByRole('button', { name: /^Approve/ })
+      )
+      await waitFor(() => expect(prompt).toHaveBeenCalledTimes(1))
+      return prompt.mock.calls[0][0]
+    }
+
+    it('is asked for this request, in words that say what is done, how much, for whom, who asked and why', async () => {
+      expect(await approve(pending)).toEqual({
+        scope: 'ops:approval:decide',
+        request: { params: { approvalId: ID }, body: { expectedVersion: 1 } },
+        approval: {
+          title: 'Mark failed: a parked withdrawal of 120.17 ACUSD',
+          facts: [
+            { label: 'Customer', value: 'Kofi Mensah' },
+            { label: 'Asked for by', value: 'Morgan Diaz' },
+            { label: 'Why', value: 'Confirmed with the provider' },
+          ],
+        },
+      })
+    })
+
+    it('names the person and no amount, when it is about a role', async () => {
+      const { approval } = await approve({
+        ...pending,
+        action: 'role.grant',
+        title: 'Give a staff role',
+        asset: null,
+        amount: null,
+        customerId: null,
+        noteLabel: null,
+        warning: null,
+      })
+      expect(approval).toEqual({
+        title: 'Give a staff role',
+        facts: [
+          { label: 'Person', value: 'Kofi Mensah' },
+          { label: 'Asked for by', value: 'Morgan Diaz' },
+        ],
+      })
+    })
+  })
+
   it('lets the person who asked withdraw, and says why they cannot approve', () => {
     renderAs('morgan', ['ops_admin'], {
       ...pending,
@@ -134,6 +215,32 @@ describe('ApprovalDetail', () => {
     ).toBeVisible()
     expect(screen.getByRole('button', { name: 'Withdraw' })).toBeEnabled()
     expect(screen.getByText(/Nobody else can approve this now/)).toBeVisible()
+  })
+
+  it('has no customer for a role, and no decision for a request that ended', () => {
+    renderAs('riley', ['ops_admin'], {
+      ...pending,
+      action: 'role.grant',
+      title: 'Give a staff role',
+      amount: null,
+      asset: null,
+      customerId: null,
+      subject: { type: 'user', id: 'kofi' },
+      state: 'declined',
+      closedAt: '2026-03-02T10:00:00.000Z',
+      closedBy: { id: 'morgan', name: 'Morgan Diaz' },
+    })
+    expect(screen.getByRole('heading', { level: 1 })).toHaveTextContent(
+      /^Give a staff role$/
+    )
+    expect(
+      screen.getByText('Morgan Diaz declined it. Nothing was changed.')
+    ).toBeVisible()
+    expect(screen.getByRole('region', { name: 'User' })).toHaveTextContent(
+      /Kofi Mensah/
+    )
+    expect(screen.queryByRole('region', { name: 'Customer' })).toBeNull()
+    expect(screen.queryByRole('region', { name: 'Decision' })).toBeNull()
   })
 
   it('shows an auditor no buttons', () => {

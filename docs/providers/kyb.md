@@ -63,9 +63,9 @@ findings in `mock_provider_records`, and no name.
 | Example Outage Inc   | `clear`  | None                     | The provider is down at first, and the app tries again. |
 | Marta Sol            | `clear`  | None                     | The check finds nothing.                                |
 | Ivo Lund             | `clear`  | None                     | The check finds nothing.                                |
-| Otto Lind            | `refer`  | `PEP_MATCH`              | The check says he may be politically exposed.           |
-| Hana Reyes           | `refer`  | `POSSIBLE_LIST_MATCH`    | The check finds a name close to hers on a list.         |
-| Viktor Dane          | `failed` | `IDENTITY_NOT_CONFIRMED` | The check fails: it cannot confirm who he is.           |
+| Otto Lind            | `refer`  | `PEP_MATCH`              | The check says this person may be politically exposed.  |
+| Hana Reyes           | `refer`  | `POSSIBLE_LIST_MATCH`    | The check finds a close name on a list.                 |
+| Viktor Dane          | `failed` | `IDENTITY_NOT_CONFIRMED` | The check fails: it cannot confirm who this is.         |
 
 The table is printed by `sandboxRegisterMarkdown()`.
 
