@@ -46,7 +46,10 @@ const CONFIRM_TITLES: Record<ExitEffect, string> = {
 const shownOf = (transfer: OpsTransfer) => ({
   exits: transfer.exits,
   from: transfer.parkedFrom,
-  reason: transfer.park?.reason ?? null,
+  stopped: {
+    reason: transfer.park?.reason,
+    frozenSince: transfer.payout?.frozenSince,
+  },
 })
 
 /** "Mark failed" as a request: "Ask to mark failed". */
@@ -136,7 +139,14 @@ export function TransferActions({
   // The ways out of the last parked copy seen, so the buttons outlive
   // the move that closes them
   const [shown, setShown] = useState(() => (parked ? shownOf(transfer) : null))
-  if (parked && shown?.exits !== transfer.exits) {
+  // A freeze changes neither the transfer nor its ways out, only what
+  // carrying on comes to
+  if (
+    parked &&
+    (shown?.exits !== transfer.exits ||
+      shown.stopped.reason !== transfer.park?.reason ||
+      shown.stopped.frozenSince !== transfer.payout?.frozenSince)
+  ) {
     setShown(shownOf(transfer))
   }
   const exits = shown?.exits ?? []
@@ -154,7 +164,7 @@ export function TransferActions({
       : undefined
   }
   const lineOf = (to: OpsTransfer['exits'][number]['to']) =>
-    shown?.from ? exitLineOf(transfer.kind, shown.from, to, shown.reason) : ''
+    shown?.from ? exitLineOf(transfer.kind, shown.from, to, shown.stopped) : ''
   const labelOf = (to: OpsTransfer['exits'][number]['to']) =>
     shown?.from ? exitLabelOf(shown.from, to) : ''
   // The bank took it back: keeping it settled is a loss to accept

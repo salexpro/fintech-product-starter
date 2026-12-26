@@ -8,13 +8,18 @@ import {
 } from '~domain/transfers/events'
 import { TRANSFER_REASONS } from '~domain/transfers/reasons'
 import { rolesOf } from '~server/authz/roles'
-import type { Tx } from '~server/db/client'
+import {
+  whyItStops,
+  whyNothingGoesOut,
+  type AskedFor,
+} from '~server/customers/standing'
+import type { Executor, Tx } from '~server/db/client'
 import { customers } from '~server/db/schema'
 import { getRouteRuntime } from '~server/http/runtime'
 import { append } from '~server/outbox/append'
 import { lockRecord } from '~server/travel-rule/store'
 
-import { isDestinationRemoved } from './destinations'
+import { holdDestination, isDestinationRemoved } from './destinations'
 import {
   failTransfer,
   moveTransfer,
@@ -34,22 +39,47 @@ type ClearMove = Pick<MoveInput, 'reason' | 'detail' | 'requestId' | 'actor'>
 
 /**
  * Why a customer is not paid right now, or null when they may be: the
- * customer is not active, or the user no longer holds the customer
- * role. The ops console asks it too, to say before a person resumes a
- * payout whether it would be parked again.
+ * account is frozen or closed, or the user no longer holds the customer
+ * role. It takes no lock, so it is good for a screen: the ops console asks
+ * it before a person resumes a payout, to say whether it would be parked
+ * again. Before money goes out, ask whyNotPaidOut.
  */
 export async function whyNotPayable(
-  tx: Tx,
+  db: Executor,
   customerId: string
 ): Promise<string | null> {
-  const [customer] = await tx
-    .select({ status: customers.status, userId: customers.userId })
+  const standing = await whyNothingGoesOut(db, customerId)
+  if (standing !== null) return standing
+  const [customer] = await db
+    .select({ userId: customers.userId })
     .from(customers)
     .where(eq(customers.id, customerId))
-  if (!customer) return 'no customer record'
-  if (customer.status !== 'active') return `customer is ${customer.status}`
-  const roles = await rolesOf(tx, customer.userId)
-  return roles.includes('customer') ? null : 'user has no customer role'
+  const roles = await rolesOf(db, customer.userId)
+  return roles.includes('customer') ? null : 'the customer role was taken away'
+}
+
+/**
+ * Why this payout does not go out, or null when it may. The customer is
+ * held as they are until the transaction ends, so nobody is frozen, and
+ * nobody loses the role, between this answer and the call to the provider
+ * (src/server/customers/standing.ts). A payout that was on its way when the
+ * account was frozen stops here too, also once the account goes on.
+ *
+ * So is the address of a send, and always after the customer
+ * (docs/ledger.md#the-order-of-locks). Whether it was removed is the
+ * caller's to ask next (stopIfAddressRemoved).
+ */
+export async function whyNotPaidOut(
+  tx: Tx,
+  payout: AskedFor & Pick<Transfer, 'destinationId'>
+): Promise<string | null> {
+  const why =
+    (await whyItStops(tx, payout)) ??
+    (await whyNotPayable(tx, payout.customerId))
+  if (payout.destinationId !== null) {
+    await holdDestination(tx, payout.destinationId)
+  }
+  return why
 }
 
 /**
@@ -58,7 +88,8 @@ export async function whyNotPayable(
  *
  * Removing the address is the customer's one lever after spotting an
  * address they did not add, so it is asked at every step before the
- * custodian has the send.
+ * custodian has the send. Where the answer has to stay true, the address is
+ * held first (whyNotPaidOut).
  */
 export async function stopIfAddressRemoved(
   tx: Tx,
@@ -124,17 +155,17 @@ export async function clearForPayout(
   transfer: Transfer,
   move: ClearMove
 ): Promise<void> {
+  const blocked = await whyNotPaidOut(tx, transfer)
   if (await stopIfAddressRemoved(tx, transfer, move.detail)) return
-  const blocked = await whyNotPayable(tx, transfer.customerId)
   const moved = await moveTransfer(tx, transfer, { ...move, to: 'submitting' })
   if (blocked !== null) {
     // Clearing screening, releasing a hold or settling a Travel Rule
     // record decides about the transfer and not about the customer. A
-    // customer who is no longer active, or who lost the customer role,
-    // is not paid: nothing is sent, the money stays locked and a person
-    // decides. It is parked at `submitting`. A person who resumes it
-    // sends the payout, once the customer may be paid again
-    // (onTransferCleared asks again).
+    // customer whose account is frozen, or was since they asked, or who
+    // lost the customer role, is not paid: nothing is sent, the money
+    // stays locked and a person decides. It is parked at `submitting`. A
+    // person who resumes it sends the payout, once the customer may be
+    // paid again (onTransferCleared asks again).
     await parkTransfer(tx, moved, {
       now: getRouteRuntime().now(),
       reason: TRANSFER_REASONS.customer_not_payable,

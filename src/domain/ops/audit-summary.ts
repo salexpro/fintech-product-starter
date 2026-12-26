@@ -45,6 +45,7 @@ export const AUDIT_SUMMARY_FIELDS = {
   singleUse: 'Single use',
   retryAllowed: 'Can try again',
   parkedFrom: 'State before parking',
+  customerFreezes: 'Freezes of the account',
   aggregateType: 'Record type',
   aggregateId: 'Record',
   attempts: 'Attempts',

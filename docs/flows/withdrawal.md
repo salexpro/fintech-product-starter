@@ -196,7 +196,11 @@ and the one of all zeros is refused. Each has a short label.
   add. So at each step before a send is handed to the custodian, after
   screening clears it, after a person releases its hold, while its
   Travel Rule record is open and right before the hand-over, the address
-  row is read `FOR SHARE`. A removal also wakes the sends that wait for
+  is looked up again. While something is handed over its row is held
+  `FOR SHARE`, so a removal comes before that or after it. The customer's
+  row is taken first ([the order of locks](../ledger.md#the-order-of-locks)):
+  a send that only waits for its turn does not hold a removal up. A removal
+  also wakes the sends that wait for
   their record. If it was removed, the send fails with the
   reason `DESTINATION_REMOVED` and its lock is undone. The customer
   is told so, with the public code `ADDRESS_REMOVED`: they removed the
@@ -264,15 +268,20 @@ first time answers with that same payout, and nothing goes out twice.
 Screening that clears a withdrawal, a person who releases its hold and a
 satisfied Travel Rule record decide about the transfer and not about the
 customer. Right before the
-payout the app looks at the customer again. One who is not `active`, or
-whose user no longer holds the `customer` role, is not paid. Nothing is
+payout the app looks at the customer again. One who is not `active`, whose
+account was frozen since they asked, or whose user no longer holds the
+`customer` role, is not paid. Nothing is
 sent and the money stays locked. The transfer is parked at `submitting`
 with `CUSTOMER_NOT_PAYABLE`, the customer still sees "processing", and
 a person decides: sending it back to `submitting` pays it out once the
 customer can be paid, and `failed` gives the money back.
 
 The payout handler asks again before it calls the provider, also for a
-payout parked for another reason. A payout sent back to `submitting`
+payout parked for another reason. It holds the customer's row until the
+provider has answered, so a freeze comes before the call or after it, and the
+payouts of one customer go out one at a time
+([freezing an account](account-freeze.md#why-nothing-leaves-afterwards)). A
+payout sent back to `submitting`
 while the customer still cannot be paid is parked again with
 `CUSTOMER_NOT_PAYABLE`, and nothing is sent. It is never failed there:
 the handler may be running again after a payout the provider took. The

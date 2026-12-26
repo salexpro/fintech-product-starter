@@ -59,6 +59,11 @@ export const TRANSFER_REASONS = {
    */
   customer_not_payable: 'CUSTOMER_NOT_PAYABLE',
   /**
+   * Staff froze the account before the bank was asked for a deposit, so
+   * it is not asked.
+   */
+  account_frozen: 'ACCOUNT_FROZEN',
+  /**
    * The Travel Rule record of a send is satisfied: the money may go.
    */
   travel_rule_satisfied: 'TRAVEL_RULE_SATISFIED',

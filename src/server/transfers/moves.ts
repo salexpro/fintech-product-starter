@@ -36,6 +36,7 @@ import {
 import { TRANSFER_AGGREGATE } from '~domain/transfers/transfer'
 import { writeAudit } from '~server/audit/write'
 import { lockCustomerMoney } from '~server/customers/customers'
+import { holdStanding } from '~server/customers/standing'
 import type { Tx } from '~server/db/client'
 import { transfers } from '~server/db/schema'
 import { getRouteRuntime } from '~server/http/runtime'
@@ -105,6 +106,8 @@ export interface MoveChanges {
   resumes?: number
   /** When it parked, on the app's clock. Set by parkTransfer. */
   parkedAt?: Date
+  /** The freezes of its customer, when a person sends it on. */
+  customerFreezes?: number
 }
 
 export interface MoveInput {
@@ -183,6 +186,9 @@ export async function moveTransfer(
       ...(changes.attempt !== undefined && { attempt: changes.attempt }),
       ...(changes.resumes !== undefined && { resumes: changes.resumes }),
       ...(changes.parkedAt !== undefined && { parkedAt: changes.parkedAt }),
+      ...(changes.customerFreezes !== undefined && {
+        customerFreezes: changes.customerFreezes,
+      }),
       ...(parkedFrom !== undefined && { parkedFrom }),
     })
     .where(eq(transfers.id, transfer.id))
@@ -637,6 +643,12 @@ export async function unparkTransfer(
     })
   }
 
+  // Another count than before means that it was taken past a freeze, which is
+  // a decision about its money (letThroughAlone in src/server/approvals)
+  const countIn = ({ customerFreezes }: Transfer) =>
+    transfer.customerFreezes === moved.customerFreezes
+      ? {}
+      : { customerFreezes }
   await writeAudit(tx, {
     actor: input.actor,
     action: 'transfers.transfer.unparked',
@@ -644,10 +656,16 @@ export async function unparkTransfer(
     severity: 'high',
     trigger: 'api',
     requestId: input.requestId,
-    before: { state: 'parked', parkedFrom, reason: transfer.failureReason },
+    before: {
+      state: 'parked',
+      parkedFrom,
+      reason: transfer.failureReason,
+      ...countIn(transfer),
+    },
     after: {
       state: moved.state,
       reason: input.reason ?? null,
+      ...countIn(moved),
       ...input.approved,
     },
   })
@@ -697,11 +715,21 @@ async function resumeTransfer(
   // One that goes back to `settled` is a late return that a person accepts
   // as a loss. The bank is not asked again: it would say the same, and the
   // money would be taken after all
+  //
+  // The person has decided about this payment after every freeze there was.
+  // Only the next one stops it again
+  const { freezes } = await holdStanding(tx, transfer.customerId)
   const moved = await moveTransfer(tx, transfer, {
     ...person,
     to: parkedFrom,
     reason: TRANSFER_REASONS.resumed,
-    changes: { failureReason: null, attempt: 0, resumes, nextAttemptAt },
+    changes: {
+      failureReason: null,
+      attempt: 0,
+      resumes,
+      nextAttemptAt,
+      customerFreezes: freezes,
+    },
   })
   // A hand-over runs again under a new event. The provider is asked
   // under the key of the step, so it answers with what it did the

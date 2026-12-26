@@ -148,6 +148,8 @@ export const CONVERSION_REASONS = {
   issuer_rejected: 'ISSUER_REJECTED',
   /** The issuer accepted it, and the chain did not confirm it. */
   chain_failed: 'CHAIN_FAILED',
+  /** Staff froze the account before it went to the issuer. */
+  account_paused: 'ACCOUNT_PAUSED',
 } as const
 
 export type ConversionReason =
@@ -156,6 +158,7 @@ export type ConversionReason =
 const REASON_COPY: Record<string, string> = {
   ISSUER_REJECTED: 'The issuer did not accept this conversion.',
   CHAIN_FAILED: 'The conversion did not complete on chain.',
+  ACCOUNT_PAUSED: 'Your account was paused before this conversion went out.',
 }
 
 /** The most of a provider's own words kept with a move. */

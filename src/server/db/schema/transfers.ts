@@ -150,6 +150,13 @@ export const transfers = pgTable(
      */
     resumes: integer('resumes').notNull().default(0),
     /**
+     * The freezes of the customer when this was asked for, or when a
+     * person last sent it on.
+     * With more by now, the account was frozen while it was on its way, and
+     * it does not go out by itself (src/server/customers/standing.ts).
+     */
+    customerFreezes: integer('customer_freezes').notNull().default(0),
+    /**
      * When the transfer was last parked, on the app's clock. Set by
      * parkTransfer each time it parks, and kept after a person moves it
      * on. The parked queue of the ops console waits in this order.

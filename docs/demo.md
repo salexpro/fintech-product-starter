@@ -860,6 +860,7 @@ one of them.
 | An ops admin       | change a persona's roles                                                              | refused                                                                                                  |
 | An ops admin       | change the roles of a made-up customer of the world                                   | refused: their records fill the queues for the next visitor                                              |
 | An ops admin       | take the customer role from anyone                                                    | refused: their records would be out of reach. Asking for a staff role for a new customer still works.    |
+| A reviewer, admin  | freeze the account of a persona, or of a made-up customer of the world                | refused: every visitor needs them. The account of somebody who started as a new customer can be frozen   |
 | Any persona        | set up an authenticator, or confirm one                                               | refused, and told to start as a new customer to try it                                                   |
 | Any persona        | add, rename or remove a passkey                                                       | refused: it would sign one visitor in for all. The page says to start as a new customer to try it        |
 | Any persona        | turn the second factor off, or change the password                                    | not served at all, in any mode: the endpoints are closed                                                 |
@@ -957,8 +958,9 @@ In demo mode `defineRoute` records the journey of the record a customer
 write makes, in the write's own transaction: a transfer, an order, a
 conversion, or an identity or business application. The table, `demo_journeys`,
 keeps a SHA-256 hash of the journey, never the id, so what it holds is
-no use as a cookie. A hold has no row: it belongs to the journey of the
-transfer it holds. The integrations service records the journey of an
+no use as a cookie. A visitor who starts as a new customer is recorded too,
+so only their own browser can freeze that account. A hold has no row: it
+belongs to the journey of the transfer it holds. The integrations service records the journey of an
 API key and of a webhook endpoint a visitor makes in the console, the
 same way, and a delivery belongs to the journey of its endpoint.
 
@@ -977,6 +979,8 @@ made it."
 | Approve or reject an identity application      | Riley    |
 | Decide a business application                  | Riley    |
 | Decide the Travel Rule record of a send        | Riley    |
+| Freeze the account of a new customer           | Riley    |
+| Ask to let that account go on                  | Morgan   |
 | Resolve a parked transfer                      | Morgan   |
 | End an order at the broker                     | Morgan   |
 | End a reconciliation break about such a record | Morgan   |

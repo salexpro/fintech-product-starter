@@ -16,11 +16,13 @@ import type { BetterAuth } from '~server/auth/better-auth/auth'
 import { provisionUser } from '~server/auth/better-auth/provision'
 import { API_ERROR_CODES } from '~lib/api/problem'
 import { setRoles } from '~server/authz/roles'
+import { customerOfUser } from '~server/customers/customers'
 import { withTx, type Db, type Executor } from '~server/db/client'
 import { rateLimitBuckets } from '~server/db/schema'
 import { ApiProblem } from '~server/http/problem'
 import { hitRateLimit } from '~server/http/rate-limit'
 
+import { recordJourney } from './journeys'
 import { demoMeta } from './meta'
 import { VISITOR_ID_PATTERN } from './strangers'
 
@@ -90,11 +92,21 @@ const rule = (limit: number) => ({
   windowSeconds: VISITOR_CAP_WINDOW_SECONDS,
 })
 
+interface NewVisitorInput {
+  addressKey: string
+  now: Date
+  /** From the visitor's browser, which holds the journey they are in. */
+  request: Request
+}
+
 /**
  * Makes a new visitor, within the day's caps: a few per address and a
  * total for the demo. The counts, the user, the role and the customer
  * record commit together. A refused request rolls back and counts for
  * nothing.
+ *
+ * The customer belongs to the journey of the browser, as what they do later
+ * does. So only this visitor, as staff, can freeze their account.
  *
  * The address's count comes first: its row is shared only by requests
  * from that address. The demo's total comes last, right after the
@@ -108,7 +120,7 @@ const rule = (limit: number) => ({
 export function createVisitor(
   db: Db,
   auth: BetterAuth,
-  { addressKey, now }: { addressKey: string; now: Date }
+  { addressKey, now, request }: NewVisitorInput
 ): Promise<NewVisitor> {
   return withTx(db, async (tx) => {
     const fromAddress = await hitRateLimit(tx, {
@@ -140,6 +152,10 @@ export function createVisitor(
       roles: ['customer'],
       grantedBy: 'system',
     })
+    const customer = await customerOfUser(tx, visitor.id)
+    if (customer) {
+      await recordJourney(tx, request, { type: 'customer', id: customer.id })
+    }
 
     const everyone = await hitRateLimit(tx, {
       key: visitorCapKeys.all,

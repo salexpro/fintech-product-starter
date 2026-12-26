@@ -93,6 +93,21 @@ export function journeyCookieValue(id: string): string {
   return `${id}.${signatureOf(id)}`
 }
 
+/** The journeys of browsers that get theirs with the answer to a request. */
+const given = new WeakMap<object, string>()
+
+/**
+ * The journey of the request's browser, or a new one for a browser that
+ * holds none. The caller sends it back with the answer (journeyCookie).
+ * Until then it counts as held, so what the request makes is recorded
+ * under it, as what the browser makes later is.
+ */
+export function giveJourney(request: Request): string {
+  const id = journeyIdOf(request) ?? newJourneyId()
+  given.set(request, id)
+  return id
+}
+
 /**
  * The journey id the request's browser holds, or null when it holds
  * none, or a value the server did not sign: of another shape, with no
@@ -101,6 +116,8 @@ export function journeyCookieValue(id: string): string {
 export function journeyIdOf(request: {
   headers: Pick<Headers, 'get'>
 }): string | null {
+  const answered = given.get(request)
+  if (answered) return answered
   const name = journeyCookieName()
   for (const pair of (request.headers.get('cookie') ?? '').split(';')) {
     const at = pair.indexOf('=')

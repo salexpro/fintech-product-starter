@@ -18,6 +18,10 @@ export const PERMISSIONS = [
   'ops:roles:assign',
   /** Find a customer, and see their page: who they are and what they have. */
   'ops:customers:read',
+  /** Freeze an account, so that nothing leaves it. */
+  'ops:customers:freeze',
+  /** Ask to let a frozen account go on. Somebody else approves it. */
+  'ops:customers:unfreeze',
   /** See identity applications and the queue that waits for a reviewer. */
   'ops:kyc:read',
   /** Approve or reject an identity application that is in review. */
@@ -76,6 +80,8 @@ export type Permission = (typeof PERMISSIONS)[number]
 /** Permissions that change something. An auditor never holds one. */
 export const WRITE_PERMISSIONS: readonly Permission[] = [
   'ops:roles:assign',
+  'ops:customers:freeze',
+  'ops:customers:unfreeze',
   'ops:kyc:decide',
   'ops:kyb:decide',
   'ops:holds:decide',
@@ -97,13 +103,14 @@ export const WRITE_PERMISSIONS: readonly Permission[] = [
  *
  * - A reviewer works the queues: reads everything a decision needs and
  *   decides identity checks, business applications, holds and Travel
- *   Rule records. They approve what someone else asked for, also a
- *   transfer or a role an admin asked for, so one admin and one
+ *   Rule records. They freeze an account, since that stops money and
+ *   cannot wait for an admin. They approve what someone else asked for,
+ *   also a transfer or a role an admin asked for, so one admin and one
  *   reviewer are enough for two people. The audit log is not one of those things, and neither
  *   are the integrations.
  * - An admin can do everything, including the actions that move or
- *   return money outside a flow, a customer's limits and the switches of
- *   background work.
+ *   return money outside a flow, a customer's limits, the switches of
+ *   background work, and asking to let a frozen account go on.
  * - An auditor reads everything and changes nothing.
  */
 export const ROLE_PERMISSIONS: Record<Role, readonly Permission[]> = {
@@ -112,6 +119,7 @@ export const ROLE_PERMISSIONS: Record<Role, readonly Permission[]> = {
     'ops:console:access',
     'ops:users:read',
     'ops:customers:read',
+    'ops:customers:freeze',
     'ops:kyc:read',
     'ops:kyc:decide',
     'ops:kyb:read',
@@ -136,6 +144,8 @@ export const ROLE_PERMISSIONS: Record<Role, readonly Permission[]> = {
     'ops:users:read',
     'ops:roles:assign',
     'ops:customers:read',
+    'ops:customers:freeze',
+    'ops:customers:unfreeze',
     'ops:kyc:read',
     'ops:kyc:decide',
     'ops:kyb:read',

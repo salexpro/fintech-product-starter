@@ -10,10 +10,10 @@ import {
   approvalMachine,
   APPROVAL_ERROR_CODES,
   APPROVAL_SUBJECTS,
+  type ApprovalAction,
   type ApprovalAsk,
   type ApprovalLapseReason,
   type ApprovalState,
-  type ApprovalSubjectType,
 } from '~domain/approvals/request'
 import { getAsset } from '~domain/money/assets'
 import { formatDecimal } from '~domain/money/decimal'
@@ -24,6 +24,7 @@ import type { Executor, Tx } from '~server/db/client'
 import {
   approvalRequests,
   customerLevels,
+  customers,
   screeningHolds,
   transfers,
   travelRuleRecords,
@@ -42,8 +43,9 @@ import {
  * one that waits for a record. Every move writes a transition and an
  * audit row in the caller's transaction.
  *
- * Lock order, everywhere: the record first, then its request. The
- * sweeper takes only the request, and skips a locked one.
+ * Lock order, everywhere: the record first, then its customer, then its
+ * request (docs/ledger.md#the-order-of-locks). The sweeper takes only the
+ * request, and skips a locked one.
  */
 export type ApprovalRow = typeof approvalRequests.$inferSelect
 
@@ -76,7 +78,7 @@ export interface ApprovalSubject {
   version: number | null
   aboutUserId: string
   money: { customerId: string; asset: string; amount: bigint } | null
-  /** For what has no amount and is about a customer all the same: a level. */
+  /** For what has no amount and is about a customer: a level, an account. */
   customerId?: string
 }
 
@@ -151,17 +153,26 @@ export async function closeApproval(
  * The condition "the record is still what the request was made for": its
  * version is the one the person looked at, or the person still has the
  * roles the change started from. For a query on approval_requests.
+ * roles the change started from. For a query on approval_requests.
+ *
+ * Somebody who has got back in by themselves since needs nothing taken away:
+ * it would be their new app. And a freeze changes the customer and not the
+ * transfer. A payout may go on only by two people who both decided after it,
+ * so a request from before it is out of date.
  */
 export const subjectUnchanged = (): SQL<boolean> => {
   const t = approvalRequests
   const versionIn = (table: PgTable, id: AnyPgColumn, version: AnyPgColumn) =>
     sql`${t.subjectVersion} = (select ${version} from ${table} where ${id} = ${t.subjectId}::uuid)`
+  const noFreezeSince = sql`coalesce((${t.payload} #>> '{freezes,after}')::int = (
+    select ${customers.freezes} from ${customers} where ${customers.id} = ${t.customerId}), true)`
   return sql<boolean>`coalesce(case ${t.action}
     when 'hold.release' then ${versionIn(screeningHolds, screeningHolds.id, screeningHolds.version)}
-    when 'transfer.resolve' then ${versionIn(transfers, transfers.id, transfers.version)}
+    when 'transfer.resolve' then ${versionIn(transfers, transfers.id, transfers.version)} and ${noFreezeSince}
     when 'travel_rule.approve' then ${versionIn(travelRuleRecords, travelRuleRecords.transferId, travelRuleRecords.version)}
     when 'level.raise' then ${t.subjectVersion} = coalesce(
       (select ${customerLevels.version} from ${customerLevels} where ${customerLevels.customerId} = ${t.subjectId}::uuid), 0)
+    when 'customer.unfreeze' then ${versionIn(customers, customers.id, customers.version)}
     when 'role.grant' then
       array(select ${userRoles.role} from ${userRoles} where ${userRoles.userId} = ${t.subjectId} order by 1)
       = array(select jsonb_array_elements_text(${t.payload} -> 'before') order by 1)
@@ -203,7 +214,7 @@ export async function endOutdatedRoleRequest(
     .from(approvalRequests)
     .where(
       and(
-        eq(approvalRequests.subjectType, APPROVAL_SUBJECTS['role.grant']),
+        eq(approvalRequests.action, 'role.grant'),
         eq(approvalRequests.subjectId, input.userId),
         eq(approvalRequests.state, 'pending')
       )
@@ -224,7 +235,7 @@ export async function endOutdatedRoleRequest(
  * of the record, has run every check of the action for the person who
  * asks, and answers 202.
  *
- * A request that waits for the same record is in the way: 409
+ * A request for the same action on the same record is in the way: 409
  * APPROVAL_PENDING. One that ran out of time, or was made for an older
  * state of the record, is closed here first.
  */
@@ -239,13 +250,12 @@ export async function fileApproval(
   }
 ): Promise<ApprovalRow> {
   const { ask, subject, now, requestId } = input
-  const subjectType = APPROVAL_SUBJECTS[ask.action]
   const [before] = await tx
     .select()
     .from(approvalRequests)
     .where(
       and(
-        eq(approvalRequests.subjectType, subjectType),
+        eq(approvalRequests.action, ask.action),
         eq(approvalRequests.subjectId, subject.id),
         eq(approvalRequests.state, 'pending')
       )
@@ -274,7 +284,7 @@ export async function fileApproval(
     .insert(approvalRequests)
     .values({
       action: ask.action,
-      subjectType,
+      subjectType: APPROVAL_SUBJECTS[ask.action],
       subjectId: subject.id,
       subjectVersion: subject.version,
       payload: ask.payload as unknown as { [key: string]: Json },
@@ -327,7 +337,9 @@ export interface RecordApproval {
 export async function recordApproval(
   db: Executor,
   input: {
-    subject: { type: ApprovalSubjectType; id: string }
+    /** One record can have more than one: a level and a frozen account. */
+    action: ApprovalAction
+    subjectId: string
     /** From secondPersonFor. Null once nothing is left to decide. */
     second: { needed: boolean; because: string | null } | null
     auth: AuthAdapter
@@ -339,8 +351,8 @@ export async function recordApproval(
     .from(approvalRequests)
     .where(
       and(
-        eq(approvalRequests.subjectType, input.subject.type),
-        eq(approvalRequests.subjectId, input.subject.id),
+        eq(approvalRequests.action, input.action),
+        eq(approvalRequests.subjectId, input.subjectId),
         eq(approvalRequests.state, 'pending'),
         gt(approvalRequests.expiresAt, getRouteRuntime().now()),
         subjectUnchanged()

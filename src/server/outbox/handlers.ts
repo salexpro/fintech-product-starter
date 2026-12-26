@@ -137,7 +137,7 @@ export const outboxHandlers = createHandlerRegistry()
   .register(BUSINESS_APPLICATION_EVENTS.submitted, openBusinessCase)
   .register(BUSINESS_APPLICATION_EVENTS.checkDue, askForFindings)
 
-// Orders: order.created, order.poll, order.cancel_requested
+// Orders: src/server/orders/handlers.ts
 registerOrderHandlers(outboxHandlers)
 
 // Conversions: conversion.created, conversion.poll

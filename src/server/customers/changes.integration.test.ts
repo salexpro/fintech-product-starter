@@ -290,12 +290,41 @@ describe('setCustomerStatus', () => {
       expect.objectContaining({
         actorType: 'operator',
         actorId: 'op_morgan',
-        severity: 'high',
+        severity: 'critical',
         trigger: 'api',
         requestId: 'req_status_1',
         before: { status: 'active' },
         after: { status: 'restricted', reason: 'SCREENING_HIT' },
       }),
+    ])
+  })
+
+  it('counts every restriction on the row, and nothing else', async () => {
+    const { id: customerId, freezes } = await createTestCustomer(t)
+    expect(freezes).toBe(0)
+    const counts = []
+    for (const status of [
+      'restricted',
+      'restricted',
+      'active',
+      'restricted',
+      'closed',
+    ] as const) {
+      counts.push((await setStatus({ customerId, status })).freezes)
+    }
+    expect(counts).toEqual([1, 1, 1, 2, 2])
+  })
+
+  it('marks what lets money leave again as critical too, and an end as high', async () => {
+    const { id: customerId } = await createTestCustomer(t)
+    for (const status of ['restricted', 'active', 'closed'] as const) {
+      await setStatus({ customerId, status })
+    }
+    const rows = await auditOf(customerId, 'customers.customer.status_changed')
+    expect(rows.map(({ severity }) => severity)).toEqual([
+      'critical',
+      'critical',
+      'high',
     ])
   })
 

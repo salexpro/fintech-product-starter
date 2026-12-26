@@ -186,6 +186,10 @@ order.cancel_requested handler
 order.time_ended handler
   broker.cancelOrder, key = order-cancel:<orderId>
   the same as a cancel, with the reason MARKET_TIME_ENDED
+
+order.account_paused handler         (appended when staff freeze the account)
+  broker.cancelOrder, key = order-cancel:<orderId>
+  the same as a cancel, with the reason ACCOUNT_PAUSED
 ```
 
 - Every handler locks the order row `FOR UPDATE` and returns quietly
@@ -221,6 +225,12 @@ order.time_ended handler
   cancel the rest, a fill that came first stands, and the rest of the
   lock comes back. The order ends `cancelled` with the reason
   `MARKET_TIME_ENDED`.
+- An order of an account that is frozen, or was since the customer placed
+  it, does not go to the broker. It ends `rejected` with the reason
+  `ACCOUNT_PAUSED`, and the whole lock comes back. When an earlier try got no
+  answer, the broker is asked whether it has the order (`findOrder`), and one
+  it has is cancelled. So is every order it holds
+  ([freezing an account](account-freeze.md)).
 - Polling stops two days after an order was placed
   (`ORDER_POLLING_MAX_AGE_MS`), a day past the end of the longest
   order. An order still open then is left for a person: the sweeper
@@ -281,7 +291,7 @@ money out, so a restricted account may still do it.
 | `PRICE_UNAVAILABLE`         | 503    | Market data gave no price. Try again shortly |
 
 Outbox events: `order.created`, `order.poll`, `order.cancel_requested`,
-`order.time_ended`.
+`order.time_ended`, `order.account_paused`.
 Sweeper: `orders.poll`. Audit actions, one for every move a customer
 can see or that moves money: `orders.order.placed`,
 `orders.order.submitted`, `orders.order.partially_filled`,

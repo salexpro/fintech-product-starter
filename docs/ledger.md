@@ -414,24 +414,51 @@ Two transactions that take the same two locks in another order wait for each
 other for ever, until Postgres ends one of them. So everything takes them in
 one order, and leaves out what it does not need:
 
-1. **The record**: a transfer, a hold, an order, a conversion. For a Travel
-   Rule record, its transfer first.
-2. **The customer's row.** Whoever adds up what the customer moved, or
-   changes what that comes to, has it alone (`lockCustomerMoney`): a deposit
-   or a withdrawal that is asked for, a deposit that settles or comes back,
-   staff who let money go or change a level. An order and a conversion share
-   it with each other (`requireCapability`).
-3. **An address, or a request for a second person.**
-4. **The ledger**: the balance rows of a post, sorted by account, asset and
-   bucket.
+staff who let money go or change a level. An order and a conversion share
+it with each other (`requireCapability`).
+
+1. **The record**: a transfer, a hold, an order, a conversion. A Travel Rule
+   record goes with its transfer. Whoever changes one holds the transfer, so
+   its own row can come at any point after that.
+2. **The customer's row.** These take it:
+   - whatever a customer asks for that moves money, and a new address
+     (`requireCapability`);
+   - each hand-over to a provider, until the provider has answered
+     (`holdStanding`);
+   - whoever adds up what the customer moved, or changes what that comes to:
+     a deposit that settles or comes back, staff who let
+     money go or change a level (`lockCustomerMoney`);
+   - a freeze, and letting the account go on (`lockCustomer`).
+3. **A request for a second person.**
+4. **The address of a send.** The request for the send takes it, and each step
+   that hands something over, so the customer cannot remove it meanwhile. A
+   removal takes the address and nothing before it.
+5. **The ledger**: the balance rows of a post, sorted by account, asset and
+   bucket. With the ledger in TigerBeetle there are none to lock. What a post
+   writes here then is about one record, and goes with it.
 
 What belongs to one request alone, its idempotency record and its code,
-comes before all of them.
+comes before all of them. `lock-order.integration.test.ts` in
+`src/server/customers` runs the flows with every lock written down, and holds
+them to this order.
 
-Whoever will need the customer's row alone takes it so at once. Two that
-share it first and then both want it alone would each wait for the other.
-It is taken with `FOR NO KEY UPDATE`, so a row of another table that only
-points at the customer is written meanwhile.
+**Everybody who takes the customer's row has it alone**, also who only wants
+it to stay as it is. Two that shared it and then both wanted it alone would
+each wait for the other. And Postgres lets everybody who shares a row go
+before somebody who waits for the whole of it, so a freeze would wait for as
+long as new payouts or requests kept coming. In line, it waits for those that
+came before it, and for nobody else.
+
+That has a price: **the calls to providers for one customer go one at a
+time.** While a bank takes five seconds to answer, the next payout of that
+customer waits, and so does what they ask for. A run of background work that
+stands in line does nothing else meanwhile, so the other events it has claimed
+wait with it.
+
+The row is taken with `FOR NO KEY UPDATE`, so a row of another table that only
+points at the customer is written meanwhile. The onboarding of a business
+takes it with `FOR UPDATE`, and before the application: it changes the kind of
+the customer, and other tables point at that as well.
 
 ## Checking the ledger
 

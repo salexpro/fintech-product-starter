@@ -80,7 +80,7 @@ const ACTION_WORDS = {
   'auth.passkey.added': 'Passkey added',
   'auth.passkey.removed': 'Passkey removed',
   'auth.passkey.renamed': 'Passkey renamed',
-  'auth.sessions.revoked': 'Other sessions signed out',
+  'auth.sessions.revoked': 'Sessions signed out',
   'auth.step_up.bypassed': 'Request without step-up',
   'auth.step_up.failed': 'Step-up failed',
   'auth.step_up.verified': 'Step-up passed',

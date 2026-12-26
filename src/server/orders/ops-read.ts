@@ -1,6 +1,7 @@
 import 'server-only'
 
-import { and, asc, desc, eq, or, sql, type SQL } from 'drizzle-orm'
+import { and, asc, desc, eq, notInArray, or, sql, type SQL } from 'drizzle-orm'
+import { ORDER_STATES_UNDER_WAY } from '~domain/customers/under-way'
 import type { z } from 'zod'
 
 import { ASSETS, PRICE_SCALE, SHARE_SCALE } from '~domain/money/assets'
@@ -118,6 +119,8 @@ export function opsOrderSummaryOf(
 
 export interface OpsOrderFilters {
   state?: OrderState
+  /** Only what is over, however it ended (ORDER_STATES_UNDER_WAY). */
+  hasEnded?: boolean
   side?: OrderSide
   symbol?: InstrumentSymbol
   customerId?: string
@@ -173,6 +176,9 @@ export async function listOpsOrders(
     notOwnedBy(input.viewerId, orders.customerId),
     view === 'stuck' ? stuck : undefined,
     filters.state ? eq(orders.state, filters.state) : undefined,
+    filters.hasEnded
+      ? notInArray(orders.state, [...ORDER_STATES_UNDER_WAY])
+      : undefined,
     filters.side ? eq(orders.side, filters.side) : undefined,
     filters.symbol ? eq(orders.symbol, filters.symbol) : undefined,
     filters.customerId ? eq(orders.customerId, filters.customerId) : undefined,
@@ -258,6 +264,7 @@ const REASON_LABELS: Record<OrderReason, string> = {
   [ORDER_REASONS.time_expired]: 'A limit order reached the end of its day.',
   [ORDER_REASONS.market_time_ended]:
     'A market order was still open at the end of its 15 minutes.',
+  [ORDER_REASONS.account_paused]: 'The account was frozen.',
 }
 
 function reasonText(reason: string | null): string | undefined {

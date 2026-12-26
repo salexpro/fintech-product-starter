@@ -43,9 +43,9 @@ All three need sums over time. Such sums go wrong in known ways:
 
 ## Consequences
 
-- Deposits and withdrawals of one customer go one after the other, and wait
-  for an order or a conversion that is being placed. Two customers never wait
-  for each other.
+- What one customer asks for goes one after the other, and waits while a
+  provider is called for them (ADR 0026). Two customers never wait for each
+  other's requests.
 - Each request reads the customer's transfers of the last 30 days. For
   somebody who sends thousands a month that is thousands of rows. A sum per
   day would then be worth its trouble.

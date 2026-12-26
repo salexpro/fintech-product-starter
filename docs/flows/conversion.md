@@ -112,6 +112,12 @@ conversion. Anything else is stored as `ISSUER_REJECTED` at submit or
 `CHAIN_FAILED` after it, with the issuer's words in the transition's
 detail as `providerReason`.
 
+A conversion of an account that is frozen, or was since the customer asked,
+does not go to the issuer. It fails with `ACCOUNT_PAUSED` and the lock is
+undone. When an earlier try got no answer, the issuer is asked whether it has
+the request (`find`). One it has goes on to its end, and what it gives stays in
+the account ([freezing an account](account-freeze.md)).
+
 The issuer's idempotency key names the conversion and the step, never
 the event (`providerKey` in `src/server/providers/key.ts`):
 `mint:<conversionId>` or `burn:<conversionId>`. A retry, or a requeue

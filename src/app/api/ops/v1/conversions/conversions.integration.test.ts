@@ -79,6 +79,7 @@ function countingIssuer(): IssuerPort {
       asked.push(ref)
       return inner.status(ref, now)
     },
+    find: (key, now) => inner.find(key, now),
   }
 }
 

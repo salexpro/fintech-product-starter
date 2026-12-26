@@ -26,7 +26,7 @@ import { coversOneRequest, type StepUpScope } from '~domain/step-up/policy'
 import type { ApiKeyScope } from '~domain/integrations/api-keys'
 import type { ApprovedRequest } from '~server/auth/step-up-target'
 import { lockRoleChanges, rolesOf, setRoles } from '~server/authz/roles'
-import { customerOfUser } from '~server/customers'
+import { customerOfUser, type Customer } from '~server/customers'
 import { fileApproval } from '~server/approvals/store'
 import { withTx } from '~server/db/client'
 import {
@@ -83,7 +83,9 @@ import { GET as getHealth } from './health/route'
 import { GET as getOpenApi } from './openapi.json/route'
 import { POST as pollConversionAgain } from './ops/v1/conversions/[conversionId]/poll-again/route'
 import { GET as getOpsConversion } from './ops/v1/conversions/[conversionId]/route'
+import { POST as freezeCustomer } from './ops/v1/customers/[customerId]/freeze/route'
 import { GET as getOpsCustomer } from './ops/v1/customers/[customerId]/route'
+import { POST as unfreezeCustomer } from './ops/v1/customers/[customerId]/unfreeze/route'
 import { GET as listOpsCustomers } from './ops/v1/customers/route'
 import { POST as searchOpsCustomers } from './ops/v1/customers/search/route'
 import { GET as listOpsConversions } from './ops/v1/conversions/route'
@@ -278,6 +280,8 @@ const handlers: Record<string, Handler> = {
   listOpsCustomers,
   searchOpsCustomers,
   getOpsCustomer,
+  freezeCustomer,
+  unfreezeCustomer,
   pollConversionAgain,
   listReconStatements,
   getReconStatement,
@@ -371,13 +375,17 @@ beforeAll(async () => {
   }
 })
 // Customers on the level everybody starts on, one per call for the route
-// that changes it
+// that changes it. And accounts to freeze, and frozen ones to let go on
 const newCustomers: string[] = []
+const openAccounts: Pick<Customer, 'id' | 'version'>[] = []
+const frozenAccounts: Pick<Customer, 'id' | 'version'>[] = []
 let readCustomerId = ''
 beforeAll(async () => {
   readCustomerId = (await createTestCustomer(t)).id
   for (let i = 0; i < 12; i += 1) {
     newCustomers.push((await createTestCustomer(t)).id)
+    openAccounts.push(await createTestCustomer(t))
+    frozenAccounts.push(await createTestCustomer(t, { status: 'restricted' }))
   }
 })
 // Sends whose Travel Rule record waits for a person, one per call too
@@ -833,6 +841,20 @@ const samples: Record<string, (target: Person) => Sample> = {
     params: { customerId: crypto.randomUUID() },
     alsoAccept: [404],
   }),
+  freezeCustomer: () => {
+    const { id, version } = nextOf(openAccounts, 'accounts')
+    return {
+      params: { customerId: id },
+      body: { expectedVersion: version, reason: 'TAKEOVER_REPORTED' },
+    }
+  },
+  unfreezeCustomer: () => {
+    const { id, version } = nextOf(frozenAccounts, 'frozen accounts')
+    return {
+      params: { customerId: id },
+      body: { expectedVersion: version, reason: 'CUSTOMER_IDENTIFIED' },
+    }
+  },
   getOpsConversion: () => ({
     params: { conversionId: crypto.randomUUID() },
     alsoAccept: [404],
@@ -1422,6 +1444,8 @@ describe('GET /api/v1/me', () => {
         'ops:users:read',
         'ops:roles:assign',
         'ops:customers:read',
+        'ops:customers:freeze',
+        'ops:customers:unfreeze',
         'ops:kyc:read',
         'ops:kyc:decide',
         'ops:kyb:read',

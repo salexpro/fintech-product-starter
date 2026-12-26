@@ -5,6 +5,7 @@ import { LEVEL_LABELS, LEVEL_LIMITS } from '../limits/levels'
 import { parseDecimal } from '../money/decimal'
 import { outOfDollars } from '../money/dollars'
 import { formatMoney } from '../money/format'
+import { isTakeover, UNFREEZE_REASON_LABELS } from '../customers/freeze'
 import {
   exitEffectOf,
   exitLabelOf,
@@ -58,11 +59,12 @@ export function approvalCopy(ask: ApprovalAsk): ApprovalCopy {
         because: becauseOf(ask.payload),
       }
     case 'transfer.resolve': {
-      const { kind, parkedFrom, to, note, reason, providerMayHave } =
+      const { kind, parkedFrom, to, note, reason, providerMayHave, freezes } =
         ask.payload
+      const frozenSince = freezes && freezes.before !== freezes.after
       return {
         title: `${exitLabelOf(parkedFrom, to)}: a parked ${kind}`,
-        effect: exitLineOf(kind, parkedFrom, to, reason),
+        effect: exitLineOf(kind, parkedFrom, to, { reason, frozenSince }),
         note: TRANSFER_RESOLVE_NOTE_LABELS[note],
         warning:
           providerMayHave && exitEffectOf(parkedFrom, to) === 'fail'
@@ -99,5 +101,16 @@ export function approvalCopy(ask: ApprovalAsk): ApprovalCopy {
         because: null,
       }
     }
+    case 'customer.unfreeze':
+      return {
+        title: 'Let a frozen account go on',
+        effect:
+          'The account is active again, and the customer can send money out. What was stopped stays stopped: each payment waits for a decision of its own.',
+        note: UNFREEZE_REASON_LABELS[ask.payload.reason],
+        warning: isTakeover(ask.payload.frozenFor)
+          ? 'It was frozen because somebody else may have been in it. Ask how it is sure that only the customer can sign in now.'
+          : null,
+        because: null,
+      }
   }
 }

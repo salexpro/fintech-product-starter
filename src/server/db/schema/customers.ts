@@ -1,4 +1,13 @@
-import { check, index, pgTable, text, unique, uuid } from 'drizzle-orm/pg-core'
+import { sql } from 'drizzle-orm'
+import {
+  check,
+  index,
+  integer,
+  pgTable,
+  text,
+  unique,
+  uuid,
+} from 'drizzle-orm/pg-core'
 
 import {
   CUSTOMER_KINDS,
@@ -6,7 +15,7 @@ import {
   type CustomerKind,
   type CustomerStatus,
 } from '../../../domain/customers/customer'
-import { oneOf, timestamptz } from './columns'
+import { oneOf, rowVersion, timestamptz } from './columns'
 
 /**
  * One row per person or business that holds money here. The ledger account
@@ -39,6 +48,16 @@ export const customers = pgTable(
      */
     verifiedAt: timestamptz('verified_at'),
     /**
+     * How often the account was frozen. A transfer, an order and a
+     * conversion keep the count they were asked for under, so that one
+     * that was on its way at a freeze is known for good, also once the
+     * account goes on (src/server/customers/standing.ts). A count, and not
+     * a time: it needs no clock, and the lock of this row puts a request
+     * before a freeze or after it.
+     */
+    freezes: integer('freezes').notNull().default(0),
+    version: rowVersion(),
+    /**
      * Written by the code that opens the record, from the app's clock and
      * so to the millisecond: the list of the ops console pages by it.
      */
@@ -56,6 +75,7 @@ export const customers = pgTable(
   (table) => [
     check('customers_status_check', oneOf(table.status, CUSTOMER_STATUSES)),
     check('customers_kind_check', oneOf(table.kind, CUSTOMER_KINDS)),
+    check('customers_freezes_check', sql`${table.freezes} >= 0`),
     // What the applications' foreign keys point at
     unique('customers_id_kind_unique').on(table.id, table.kind),
     // The ops console's list, the newest first

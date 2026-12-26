@@ -19,6 +19,8 @@ to change the other.
 | `ops:users:read`          | No       | Yes      | Yes   | Yes     | Staff need to know who holds which role                            |
 | `ops:roles:assign`        | No       | No       | Yes   | No      | A role change can grant every other permission                     |
 | `ops:customers:read`      | No       | Yes      | Yes   | Yes     | Somebody who calls has to be found, with everything about them     |
+| `ops:customers:freeze`    | No       | Yes      | Yes   | No      | It only stops money, and cannot wait for an admin                  |
+| `ops:customers:unfreeze`  | No       | No       | Yes   | No      | An admin asks, and somebody else approves: money can leave again   |
 | `ops:kyc:read`            | No       | Yes      | Yes   | Yes     | Identity reviews are a queue that reviewers work                   |
 | `ops:kyc:decide`          | No       | Yes      | Yes   | No      | Deciding an identity check is a reviewer's daily work              |
 | `ops:kyb:read`            | No       | Yes      | Yes   | Yes     | Business reviews are a queue that reviewers work                   |
@@ -74,6 +76,8 @@ The console's actions that ask for a fresh code (see
 | `ops:transfer:resolve`    | 300 s | One request | Resolving a parked transfer                        |
 | `ops:order:resolve`       | 300 s | One request | Ending an order at the broker                      |
 | `ops:limits:change`       | 300 s | One request | Changing how much a customer may move              |
+| `ops:customer:freeze`     | 300 s | One request | Freezing an account                                |
+| `ops:customer:unfreeze`   | 300 s | One request | Asking to let a frozen account go on               |
 | `ops:outbox:requeue`      | 300 s | One request | Requeueing a dead event                            |
 | `ops:recon:resolve`       | 600 s | Many        | Ending a reconciliation break                      |
 | `ops:outbox:switch`       | 600 s | Many        | Turning an outbox switch on or off                 |
@@ -137,6 +141,8 @@ one with a step-up scope asks for a fresh code first
 | `GET /api/ops/v1/customers`                                   | `listOpsCustomers`         | `ops:customers:read`      | None                      |
 | `POST /api/ops/v1/customers/search`                           | `searchOpsCustomers`       | `ops:customers:read`      | None                      |
 | `GET /api/ops/v1/customers/{customerId}`                      | `getOpsCustomer`           | `ops:customers:read`      | None                      |
+| `POST /api/ops/v1/customers/{customerId}/freeze`              | `freezeCustomer`           | `ops:customers:freeze`    | `ops:customer:freeze`     |
+| `POST /api/ops/v1/customers/{customerId}/unfreeze`            | `unfreezeCustomer`         | `ops:customers:unfreeze`  | `ops:customer:unfreeze`   |
 | `GET /api/ops/v1/alerts`                                      | `listAlerts`               | `ops:alerts:read`         | None                      |
 | `GET /api/ops/v1/alerts/watch`                                | `getAlertWatch`            | `ops:alerts:read`         | None                      |
 | `POST /api/ops/v1/alerts/{alertId}/take`                      | `takeAlert`                | `ops:alerts:take`         | None                      |
@@ -631,7 +637,10 @@ The flow, with the reasons and what is kept, is in
 
 No note fits a record whose customer has no name, or whose address the
 vendor has said nothing of yet, as when the customer could not be paid.
-Such a record is asked again or rejected, and the page says which.
+Such a record is asked again or rejected, and the page says which. A send
+of before a freeze waits here too, also once the account goes on. Asking
+again lets its details go, and its payout then stops for a decision of its
+own ([freezing an account](flows/account-freeze.md#letting-the-account-go-on)).
 
 An approval takes a note that fits the record (`approveNotesFor`), or is
 422, and a fresh code for `ops:travel-rule:approve`. A decision locks the
@@ -757,13 +766,16 @@ itself goes through when a settlement was lost: it undoes that too.
 One person resolves a transfer, with a fresh code. From the amount of
 `SECOND_APPROVAL_FROM` on, an end takes a second person
 ([flows/second-approval.md](flows/second-approval.md)). Carrying on
-does too for a late return and for a customer who could not be paid, and
-for no other reason.
+does too for a late return, for a customer who could not be paid, and for a
+payout whose account was frozen since the customer asked, whatever it was
+parked for. It does for no other.
 
 Before a withdrawal goes back to `submitting`, the page says whether the
 customer can be paid right now, by the same check the payout makes. If
 not, carrying on parks it again with `CUSTOMER_NOT_PAYABLE`, and nothing
-goes to the provider. When the park says the provider may have taken the
+goes to the provider. The line under "Carry on" says when the account was
+frozen since the customer asked, so that this lets a payout go which the
+freeze would stop. When the park says the provider may have taken the
 payout, the page says to ask the provider first. Each warning is said
 again in the confirm of the way out it is about. The runbook has the
 steps: [A parked transfer](runbooks/stuck-background-work.md#a-parked-transfer).

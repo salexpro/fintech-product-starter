@@ -245,6 +245,12 @@ export interface AuthAdapter {
      * provider keeps sessions in this database.
      */
     revokeOthers(db: Executor, session: AuthSession): Promise<number>
+    /**
+     * Ends every session of a user, on staff's word and not their own, and
+     * returns how many ended. For a frozen account. On the caller's
+     * transaction, as revokeOthers.
+     */
+    revokeAll(db: Executor, userId: string): Promise<number>
   }
 
   users: {

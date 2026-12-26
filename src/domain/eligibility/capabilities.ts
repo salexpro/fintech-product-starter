@@ -136,8 +136,9 @@ export const INELIGIBLE_REASON_COPY: Record<IneligibleReason, string> = {
   CUSTOMER_REQUIRED:
     'This is for customers, and your sign-in has no access to a customer account.',
   ACCOUNT_CLOSED: 'This account is closed.',
+  // Never why. It may be a case, and telling can be an offence
   ACCOUNT_RESTRICTED:
-    'Your account is restricted for now. Contact support to learn more.',
+    'Your account is paused. You can see everything and move nothing. Contact support.',
   IDENTITY_NOT_VERIFIED:
     'Finish verification first. Until then you cannot move money.',
   IDENTITY_DECLINED:

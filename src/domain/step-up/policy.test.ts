@@ -49,6 +49,8 @@ describe('the step-up policy', () => {
     'ops:travel-rule:approve': [300, 'request'],
     'ops:approval:decide': [300, 'request'],
     'ops:limits:change': [300, 'request'],
+    'ops:customer:freeze': [300, 'request'],
+    'ops:customer:unfreeze': [300, 'request'],
   }
 
   it.each(STEP_UP_SCOPES)(

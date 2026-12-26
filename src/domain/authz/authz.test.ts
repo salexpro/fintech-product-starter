@@ -78,6 +78,20 @@ describe('the permission matrix', () => {
       ops_admin: true,
       auditor: true,
     },
+    // One person is enough to stop money. Letting an account go on takes
+    // an admin who asks, and somebody else who approves
+    'ops:customers:freeze': {
+      customer: false,
+      ops_reviewer: true,
+      ops_admin: true,
+      auditor: false,
+    },
+    'ops:customers:unfreeze': {
+      customer: false,
+      ops_reviewer: false,
+      ops_admin: true,
+      auditor: false,
+    },
     'ops:kyc:read': {
       customer: false,
       ops_reviewer: true,

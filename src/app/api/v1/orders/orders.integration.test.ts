@@ -317,6 +317,7 @@ function scriptedBroker(first: Script): BrokerPort & { script: Script } {
       ref: `scripted:${orderId}`,
     }),
     getOrder: async (ref: string) => reportOf(ref, broker.script.status),
+    findOrder: async () => null,
     cancelOrder: async ({ ref }: { ref: string }) => reportOf(ref, 'cancelled'),
   }
   return broker

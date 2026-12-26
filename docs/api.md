@@ -230,7 +230,9 @@ const customer = await requireCapability(db, session, 'withdraw')
   `src/domain/eligibility` whether the action is open, and answers 403
   with the reason as the code, such as `IDENTITY_NOT_VERIFIED`, or `IDENTITY_DECLINED` for a customer whose application was declined for good. Inside
   a write it locks the customer row until the commit, so a restriction
-  that lands at the same moment is either seen or comes after. Taking
+  that lands at the same moment is either seen or comes after, and what one
+  customer asks for goes one at a time
+  ([the order of locks](ledger.md#the-order-of-locks)). Taking
   the `customer` role away (`setRoles`) locks the same row first, so it
   too waits for a write that already passed its check.
 - List what the guard can answer in the contract's `problems`:

@@ -44,8 +44,8 @@ function wayOn(reason: IneligibleReason, kind: CustomerKind): Way | null {
       }
     case 'ACCOUNT_RESTRICTED':
       return {
-        title: 'Your account is restricted for now',
-        body: 'You can look at everything and cannot move money.',
+        title: 'Your account is paused',
+        body: 'You can see everything and move nothing.',
         link: SUPPORT,
       }
     case 'ACCOUNT_CLOSED':

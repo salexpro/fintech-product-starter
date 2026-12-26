@@ -992,20 +992,29 @@ describe('GET /api/ops/v1/transfers/{transferId}', () => {
   it('says whether the customer of a payout can be paid right now', async () => {
     const admin = await person(['ops_admin'])
     const transfer = await withdrawalParkedAt('submitting')
-    await t.db
-      .update(customers)
-      .set({ status: 'restricted' })
-      .where(eq(customers.id, transfer.customerId))
+    const shown = async (standing: Partial<typeof customers.$inferInsert>) => {
+      await t.db
+        .update(customers)
+        .set(standing)
+        .where(eq(customers.id, transfer.customerId))
+      return (await (await detail(admin, transfer.id)).json()) as OpsTransfer
+    }
 
-    const body = (await (
-      await detail(admin, transfer.id)
-    ).json()) as OpsTransfer
-    expect(body.payout).toEqual({
+    const frozen = await shown({ status: 'restricted', freezes: 1 })
+    expect(frozen.payout).toEqual({
       payable: false,
-      because: 'customer is restricted',
+      because: 'the account is frozen',
+      frozenSince: true,
     })
     // The gate still lets it go back: the payout parks it again if so
-    expect(body.actions.submitting).toEqual({ allowed: true })
+    expect(frozen.actions.submitting).toEqual({ allowed: true })
+    // Once the account goes on, it is still one of before the freeze
+    expect((await shown({ status: 'active' })).payout).toEqual({
+      payable: true,
+      because: null,
+      frozenSince: true,
+    })
+    expect((await shown({ freezes: 0 })).payout?.frozenSince).toBe(false)
   })
 
   it("answers 404 for the caller's own transfer, for one that does not exist, and 422 for an id that is not one", async () => {
@@ -1258,7 +1267,7 @@ describe('POST /api/ops/v1/transfers/{transferId}/resolve', () => {
     expect(body.park).toMatchObject({
       reason: 'CUSTOMER_NOT_PAYABLE',
       providerMayHave: true,
-      because: 'customer is restricted',
+      because: 'the account is frozen',
     })
     await expectLedgerHealthy()
   })

@@ -98,6 +98,15 @@ export function createMemoryAuth(): MemoryAuth {
         }
         return ended
       },
+      async revokeAll(_db, userId) {
+        let ended = 0
+        for (const [token, stored] of sessions) {
+          if (stored.session.user.id !== userId) continue
+          sessions.delete(token)
+          ended += 1
+        }
+        return ended
+      },
     },
 
     users: {

@@ -105,6 +105,8 @@ describe('reading roles', () => {
         'ops:users:read',
         'ops:roles:assign',
         'ops:customers:read',
+        'ops:customers:freeze',
+        'ops:customers:unfreeze',
         'ops:kyc:read',
         'ops:kyc:decide',
         'ops:kyb:read',

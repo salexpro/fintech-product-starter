@@ -23,6 +23,7 @@ import {
 } from '~domain/ledger/templates'
 import { ranBefore } from '~domain/outbox/events'
 import { writeAudit } from '~server/audit/write'
+import { whyItStops } from '~server/customers/standing'
 import type { Tx } from '~server/db/client'
 import { conversions } from '~server/db/schema'
 import { getRouteRuntime } from '~server/http/runtime'
@@ -156,6 +157,11 @@ async function fail(
  * - A final refusal fails the conversion and undoes the lock. When a
  *   run that was lost has undone it, the conversion fails without the
  *   issuer (leftByLostRun).
+ * - Nothing goes to the issuer for an account that is frozen, or was since
+ *   the customer asked: the conversion fails and the lock is undone. When
+ *   an earlier try may have got through, only the issuer can say. It is
+ *   asked, and a request it has goes on to its end. What it gives stays in
+ *   the account.
  */
 export async function submitConversion(
   tx: Tx,
@@ -182,21 +188,29 @@ export async function submitConversion(
   }
 
   let ref: string
-  try {
-    ;({ ref } = await (conversion.direction === 'mint'
-      ? issuer.mint(request)
-      : issuer.burn(request)))
-  } catch (error) {
-    const failure = classifyProviderError(error)
-    if (failure.retryable) throw error
-    const { code, providerReason } = conversionReasonFromProvider(
-      failure.code,
-      CONVERSION_REASONS.issuer_rejected
-    )
-    return fail(tx, conversion, code, {
-      message: failure.message,
-      ...(providerReason === null ? {} : { providerReason }),
-    })
+  if ((await whyItStops(tx, conversion)) !== null) {
+    // Every failure of the question is thrown: the money is given back only
+    // once the issuer has said that it has no such request
+    const taken = ranBefore(event) ? await issuer.find(request.key, now) : null
+    if (!taken) return fail(tx, conversion, CONVERSION_REASONS.account_paused)
+    ref = taken.ref
+  } else {
+    try {
+      ;({ ref } = await (conversion.direction === 'mint'
+        ? issuer.mint(request)
+        : issuer.burn(request)))
+    } catch (error) {
+      const failure = classifyProviderError(error)
+      if (failure.retryable) throw error
+      const { code, providerReason } = conversionReasonFromProvider(
+        failure.code,
+        CONVERSION_REASONS.issuer_rejected
+      )
+      return fail(tx, conversion, code, {
+        message: failure.message,
+        ...(providerReason === null ? {} : { providerReason }),
+      })
+    }
   }
 
   await post(tx, aboutOf(conversion), ...reservedAndSubmitted(conversion))

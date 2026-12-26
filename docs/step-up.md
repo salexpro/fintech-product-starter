@@ -43,14 +43,17 @@ From `src/domain/step-up/policy.ts`:
 | `ops:travel-rule:approve` | 300 seconds   | The one request it was asked for |
 | `ops:approval:decide`     | 300 seconds   | The one request it was asked for |
 | `ops:limits:change`       | 300 seconds   | The one request it was asked for |
+| `ops:customer:freeze`     | 300 seconds   | The one request it was asked for |
+| `ops:customer:unfreeze`   | 300 seconds   | The one request it was asked for |
 
 A grant for one request, or for the next write, is spent by it.
 
 - **One request** where money can leave, a payee is added or access is
   given: a withdrawal, an address, the release of a hold, the resolve of
   a transfer or an order, a Travel Rule approval, a change of roles or of
-  how much a customer may move, putting stopped background work back, which
-  can send a payment on, and the approval of what another person asked for
+  how much a customer may move, freezing an account or asking to let it
+  go on, putting stopped background work back, which can send a payment
+  on, and the approval of what another person asked for
   ([flows/second-approval.md](flows/second-approval.md)).
 - **The next write** for a passkey. It is a new way in, so each one has
   a verification of its own. There is nothing to name before the device
@@ -129,6 +132,8 @@ These routes use step-up in this version:
 | `POST /api/ops/v1/transfers/{transferId}/resolve`          | `ops:transfer:resolve`    | Resolves a parked transfer, one code per write                 |
 | `POST /api/ops/v1/customers/{customerId}/level`            | `ops:limits:change`       | Changes how much a customer may move, one code per change      |
 | `POST /api/ops/v1/orders/{orderId}/cancel-at-broker`       | `ops:order:resolve`       | Ends a stuck order at the broker, one code per write           |
+| `POST /api/ops/v1/customers/{customerId}/freeze`           | `ops:customer:freeze`     | Freezes an account, one code per account                       |
+| `POST /api/ops/v1/customers/{customerId}/unfreeze`         | `ops:customer:unfreeze`   | Asks a second person to let a frozen account go on             |
 | `POST /api/ops/v1/reconciliation/breaks/{breakId}/resolve` | `ops:recon:resolve`       | Ends a difference with the bank. It moves no money             |
 | `POST /api/ops/v1/outbox/events/{eventId}/requeue`         | `ops:outbox:requeue`      | Puts a dead outbox event back in the queue                     |
 | `PUT /api/ops/v1/switches/{key}`                           | `ops:outbox:switch`       | Turns the emergency stop or the pause of one handler on or off |

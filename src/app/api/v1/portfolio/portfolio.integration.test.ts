@@ -332,6 +332,7 @@ beforeAll(async () => {
       }
       return { ref: orderId }
     },
+    findOrder: async () => null,
     getOrder: async (ref) => ({ ref, reason: null, ...atBroker.get(ref)! }),
     cancelOrder: async ({ ref }) => {
       const known = atBroker.get(ref)!

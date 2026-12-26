@@ -447,6 +447,7 @@ function fillingBroker(price: bigint): BrokerPort {
   return {
     placeOrder: async ({ orderId }) => ({ ref: `scripted:${orderId}` }),
     getOrder: async (ref) => report(ref, 'filled'),
+    findOrder: async () => null,
     cancelOrder: async ({ ref }) => report(ref, 'cancelled'),
   }
 }

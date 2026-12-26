@@ -246,6 +246,10 @@ keep a customer waiting with no one watching. The lane has four exits:
    person asks it before the deposit is ended.
 4. **After 40 status checks without an answer** the transfer is parked
    with `STATUS_CHECKS_EXHAUSTED`.
+5. **A deposit of a frozen account fails** with `ACCOUNT_FROZEN` when the
+   bank was never asked for it. One that an earlier try may have handed over
+   goes on, under the same key: the bank may have it, and the money stays in
+   the account ([freezing an account](account-freeze.md)).
 
 Under those, a transfer whose event died for any other reason stays
 where it is. The status sweeper leaves a transfer alone while an event

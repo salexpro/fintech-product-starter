@@ -33,3 +33,28 @@ describe('approvalCopy, for the release of a hold', () => {
     )
   })
 })
+
+describe('approvalCopy, for carrying on with a parked payout', () => {
+  const carryOn = (freezes?: { before: number; after: number }) =>
+    approvalCopy({
+      action: 'transfer.resolve',
+      payload: {
+        to: 'submitting',
+        note: 'PROVIDER_WORKING_AGAIN',
+        kind: 'withdrawal',
+        parkedFrom: 'submitting',
+        reason: 'PROVIDER_RETRIES_EXHAUSTED',
+        providerMayHave: true,
+        freezes,
+      },
+    }).effect
+
+  it('tells the second person that the account was frozen since', () => {
+    expect(carryOn({ before: 0, after: 1 })).toContain(
+      'The account was frozen after the customer asked for it'
+    )
+    for (const none of [{ before: 1, after: 1 }, undefined]) {
+      expect(carryOn(none)).toContain('the payout is sent again')
+    }
+  })
+})

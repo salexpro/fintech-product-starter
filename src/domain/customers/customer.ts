@@ -14,6 +14,13 @@ export const CUSTOMER_STATUSES = [
 ] as const
 export type CustomerStatus = (typeof CUSTOMER_STATUSES)[number]
 
+/** The word staff read for each status. */
+export const CUSTOMER_STATUS_LABELS: Record<CustomerStatus, string> = {
+  active: 'Active',
+  restricted: 'Frozen',
+  closed: 'Closed',
+}
+
 /**
  * What a customer is. Both kinds have one user who signs in, one
  * customer record and one ledger account, so money moves the same way

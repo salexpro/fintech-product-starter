@@ -2,6 +2,7 @@ import 'server-only'
 
 import { eq } from 'drizzle-orm'
 
+import { freezesWhenAskedAgain } from '~domain/transfers/events'
 import { TRANSFER_REASONS } from '~domain/transfers/reasons'
 import { toIvms101 } from '~domain/travel-rule/ivms101'
 import {
@@ -20,7 +21,7 @@ import { providerKey } from '~server/providers/key'
 import {
   clearForPayout,
   stopIfAddressRemoved,
-  whyNotPayable,
+  whyNotPaidOut,
 } from '~server/transfers/clear'
 import {
   failTransfer,
@@ -44,6 +45,8 @@ interface Step {
   tx: Tx
   transfer: Transfer
   record: TravelRuleRecord
+  /** The freezes of the customer when the step was asked for. */
+  customerFreezes: number
   now: Date
   /**
    * Until when the vendor may take, on the machine's clock. The calls of
@@ -92,6 +95,8 @@ export async function onTravelRuleDue(
     tx,
     transfer,
     record,
+    customerFreezes:
+      freezesWhenAskedAgain(event.payload) ?? transfer.customerFreezes,
     now: getRouteRuntime().now(),
     until: Date.now() + PROVIDER_DEADLINE_MS.travelRule,
   }
@@ -130,16 +135,20 @@ async function satisfy(
 
 /** Looks the address up, and does what the send needs. */
 async function firstStep(step: Step): Promise<void> {
-  const { tx, transfer, record, now } = step
+  const { tx, transfer, record, customerFreezes, now } = step
   const review = (
     reason: TravelRuleReviewReason,
     changes?: RecordMove['changes']
   ) => openReview(tx, record, { reason, now, changes })
 
-  // Asked before anything about the customer leaves
-  if ((await whyNotPayable(tx, transfer.customerId)) !== null) {
+  // Asked before anything about the customer leaves, and held until this
+  // step is over: a freeze comes before it or after it, and so does a removal
+  // of the address. A send from before a freeze would stop at its payout, so
+  // nobody hears of the customer for its sake
+  if ((await whyNotPaidOut(tx, { ...transfer, customerFreezes })) !== null) {
     return review('CUSTOMER_NOT_PAYABLE')
   }
+  if (await stopIfAddressRemoved(tx, transfer)) return
   const parties = await partiesOf(tx, transfer.id)
   if (!parties?.originatorName?.trim() || !parties.recipientName?.trim()) {
     return review('ORIGINATOR_NAME_MISSING')

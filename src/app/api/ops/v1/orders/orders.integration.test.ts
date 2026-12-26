@@ -111,6 +111,7 @@ function countingBroker(inner: BrokerPort = mockBroker()): BrokerPort {
   return {
     placeOrder: (input) => inner.placeOrder(input),
     getOrder: (ref, now) => inner.getOrder(ref, now),
+    findOrder: (key, now) => inner.findOrder(key, now),
     cancelOrder: (input) => {
       cancels.push(input.key)
       return inner.cancelOrder(input)
@@ -142,6 +143,7 @@ function answeringBroker(status: {
       asked.get += 1
       return report(ref, status.get)
     },
+    findOrder: (key, now) => mockBroker().findOrder(key, now),
     cancelOrder: async ({ ref, key }) => {
       asked.cancel += 1
       cancels.push(key)

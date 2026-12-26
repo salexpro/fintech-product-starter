@@ -5,7 +5,9 @@ amount you set, one person asks for such an action and another person
 approves it. Until then nothing about the record changes.
 
 It is off unless you set `SECOND_APPROVAL_FROM`. The decision is in
-[ADR 0020](../adr/0020-a-second-persons-approval.md).
+[ADR 0020](../adr/0020-a-second-persons-approval.md). One action is outside the
+setting and always takes two: letting a frozen account go on
+([freezing an account](account-freeze.md)).
 
 ## What needs two people
 
@@ -17,8 +19,11 @@ It is off unless you set `SECOND_APPROVAL_FROM`. The decision is in
 | Carry on with any other parked transfer               | No                              | The same step runs again under the provider's own key    |
 | Keep a late return settled                            | From the amount                 | The customer keeps money the bank took back              |
 | Carry on after `CUSTOMER_NOT_PAYABLE`                 | From the amount                 | It pays someone the system had refused to pay            |
+| Carry on with a payout of before a freeze             | From the amount                 | The freeze stops it, whatever else had parked it         |
 | Give a role that can act (reviewer, admin)            | Always, while the setting is on | Otherwise one admin makes their own second person        |
 | Put a customer on the level Raised                    | Always, while the setting is on | More can leave from then on, and no amount says how much |
+| Let a frozen account go on                            | Always, also with it off        | Money can leave the account again                        |
+| Freeze an account                                     | No                              | It only stops money, and cannot wait                     |
 | Reject a hold or a record, ask again about a record   | No                              | Nothing leaves the platform                              |
 | Take a role away, or give Auditor                     | No                              | Taking away must work at once, and an auditor only reads |
 | End an order at the broker, poll a conversion again   | No                              | The broker or the issuer decides how it ends             |
@@ -29,6 +34,12 @@ system refused to decide. The policy answers that for each reason a
 transfer is parked (`CARRY_ON_DECIDES`), and a reason it does not know
 counts as yes. For the others the provider is asked again under the same
 key, or the same check runs again.
+
+The reason is not all of it. A payout can wait because its bank was down,
+and its account is frozen meanwhile. The freeze would stop it at its
+hand-over, so carrying on is what lets it go out
+([letting the account go on](account-freeze.md#letting-the-account-go-on)).
+The policy asks that as well (`passesFreeze`).
 
 The server decides, in `src/domain/approvals/policy.ts`. A test lists
 every function that carries out one of these actions with the files that
@@ -83,7 +94,9 @@ always run, the code of step-up included. Where a second person is needed
 they then file a request and answer **202** instead of 200, with the
 record as it still is. `approval.pending` names the request.
 
-One request waits per record. A second one is 409 `APPROVAL_PENDING`.
+For one record, one request of a kind waits at a time. A second one is
+409 `APPROVAL_PENDING`. Two kinds can wait side by side, such as raising a
+customer's level and letting their frozen account go on.
 
 **A page that asks never acts.** What one person let through is added up
 over 24 hours, so an action that took two people when the page was read can
@@ -106,11 +119,13 @@ one who approves gives no reason of their own.
 `POST /api/ops/v1/approvals/{approvalId}/approve` does what was asked, in
 one transaction:
 
-1. Lock the record, then the request. Every write takes them in this
-   order.
+1. Lock the record, its customer and then the request. Every write takes
+   them in [this order](../ledger.md#the-order-of-locks).
 2. Check the person who approves. A request about their own money is 404.
 3. The record has to be the one that was looked at: the same version, or
-   for a role the same roles as before.
+   for a role the same roles as before. For carrying on with a payout, the
+   account was not frozen since either: both people decide after the last
+   freeze.
 4. Run the action's own checks again for the person who **asked**, with
    the roles they hold now.
 5. Do it, through the same functions as an action one person takes, and
@@ -126,7 +141,7 @@ the code is not spent.
 | `APPROVAL_DECIDE_NOT_PERMITTED`    | The role cannot decide requests                      | 403 `FORBIDDEN` |
 | `APPROVAL_OWN_REQUEST`             | The person asked for it                              | 403             |
 | `APPROVAL_OWN_ACCOUNT`             | It is about the person's own roles                   | 403             |
-| `APPROVAL_SUBJECT_CHANGED`         | The record changed after the request                 | 409             |
+| `APPROVAL_SUBJECT_CHANGED`         | The record changed, or a freeze came, see step 3     | 409             |
 | `APPROVAL_REQUESTER_NOT_PERMITTED` | The person who asked no longer has the role          | 409             |
 | `DEMO_OTHER_TOUR`                  | In demo mode, another visitor's tour made its record | 403             |
 
@@ -140,12 +155,12 @@ a request that has ended, or a record that has changed, and does nothing.
 
 ## How a request ends
 
-| State       | How                                                                    |
-| ----------- | ---------------------------------------------------------------------- |
-| `approved`  | Someone else approved it, and it was done in the same transaction      |
-| `declined`  | Someone else said no. Nothing else changes                             |
-| `withdrawn` | The person who asked took it back                                      |
-| `lapsed`    | 72 hours went by, or the record changed first, such as a rejected hold |
+| State       | How                                                                                                                                              |
+| ----------- | ------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `approved`  | Someone else approved it, and it was done in the same transaction                                                                                |
+| `declined`  | Someone else said no. Nothing else changes                                                                                                       |
+| `withdrawn` | The person who asked took it back                                                                                                                |
+| `lapsed`    | 72 hours went by, the record changed first, such as a rejected hold, a freeze came (step 3), or somebody without their second factor got back in |
 
 The sweeper `approvals.lapse` closes requests that can no longer be
 approved. A request for a role ends at once, in the transaction of any
@@ -168,7 +183,7 @@ Postgres refuses these whatever the app does (migration 0060):
 - an approval by the person who asked, by the person it is about, or
   after its time;
 - a request about the money of the person who asks;
-- a second request that waits for the same record;
+- a second request of the same kind that waits for the same record;
 - a request that starts as anything but pending, or that names the wrong
   user for its customer;
 - a change to what was asked for, any change to a request that has ended,

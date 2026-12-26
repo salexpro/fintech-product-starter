@@ -13,6 +13,7 @@ const EVENT_TYPE_WORDS: Readonly<Record<string, string>> = {
   'order.poll': 'Check with the broker due',
   'order.cancel_requested': 'Cancellation asked for',
   'order.time_ended': 'Time of the order ended',
+  'order.account_paused': 'Order of a frozen account to end',
   'conversion.created': 'Conversion requested',
   'conversion.poll': 'Check with the issuer due',
   'kyc_application.submitted': 'Identity application sent',

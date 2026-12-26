@@ -148,8 +148,11 @@ app may refuse.
   the recipient (`RECIPIENT_NOT_CONFIRMED`). For any other reason they
   are told only that the send was not completed. The provider's words
   are not kept: they could name someone.
-- **The customer cannot be paid**: a person looks, and nothing was sent.
-  They can ask again once the customer can be paid, or reject.
+- **The customer cannot be paid**, or their account was frozen since they
+  asked: a person looks, and nothing was sent. They can ask again once the
+  customer can be paid, or reject. The payout of a send from before a freeze
+  then waits for a decision of its own
+  ([freezing an account](account-freeze.md#letting-the-account-go-on)).
 - **The customer has no name on record**: a person can only reject. The
   customer sends again once there is a name.
 - **The customer removes the address.** The send is stopped, also while

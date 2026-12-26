@@ -154,6 +154,9 @@ export const DEMO_PERSON_GUARDED = [
   'removePasskey',
   'saveBusinessDraft',
   'submitBusiness',
+  // Asked by the gate of a customer (src/server/customers/ops-freeze.ts)
+  'freezeCustomer',
+  'unfreezeCustomer',
 ] as const
 
 /**
@@ -174,6 +177,8 @@ export const DEMO_JOURNEY_GATED = [
   'declineApproval',
   'decideKycApplication',
   'decideKybApplication',
+  'freezeCustomer',
+  'unfreezeCustomer',
   'resolveTransfer',
   'cancelOrderAtBroker',
   'pollConversionAgain',

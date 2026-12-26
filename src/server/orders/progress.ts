@@ -24,6 +24,7 @@ import {
 import { orderPollDelayMs } from '~domain/orders/polling'
 import { ranBefore } from '~domain/outbox/events'
 import { writeAudit } from '~server/audit/write'
+import { whyItStops } from '~server/customers/standing'
 import type { Tx } from '~server/db/client'
 import { fillRecordId } from '~server/db/record-id'
 import { orderFills, orders } from '~server/db/schema'
@@ -364,6 +365,12 @@ export async function applyBrokerOrder(
  * final refusal rejects the order and gives everything back. When a run
  * that was lost has given it back, the order ends without the broker
  * (leftByLostRun).
+ *
+ * Nothing goes to the broker for an account that is frozen, or was since
+ * the customer placed the order: it ends here, and gives everything back.
+ * When an earlier try may have placed it, only the broker can say. It is
+ * asked, and an order it has goes on to `submitted`, where the event of the
+ * freeze cancels it (endPausedOrder).
  */
 export async function submitOrder(tx: Tx, event: OutboxEvent): Promise<void> {
   const order = await lockOrder(tx, event.aggregateId)
@@ -383,37 +390,54 @@ export async function submitOrder(tx: Tx, event: OutboxEvent): Promise<void> {
     })
   }
   const now = getRouteRuntime().now()
+  const broker = brokerProvider.get()
+  const key = providerKey('order-submit', order.id)
 
   let ref: string
-  try {
-    ;({ ref } = await brokerProvider.get().placeOrder({
-      key: providerKey('order-submit', order.id),
-      orderId: order.id,
-      symbol: order.symbol,
-      side: order.side,
-      type: order.type,
-      quantity: order.quantity,
-      worstPrice: order.worstPrice,
-      expiresAt: order.expiresAt,
-      now,
-    }))
-  } catch (error) {
-    const failure = classifyProviderError(error)
-    if (failure.retryable) throw error
-    const { code, providerReason } = orderReasonFromProvider(
-      failure.code,
-      ORDER_REASONS.broker_rejected
-    )
-    return finish(tx, order, {
-      state: 'rejected',
-      reason: code,
-      filledQuantity: 0n,
-      filledAmount: 0n,
-      detail: {
-        message: failure.message,
-        ...(providerReason === null ? {} : { providerReason }),
-      },
-    })
+  if ((await whyItStops(tx, order)) !== null) {
+    // Every failure of the question is thrown: the money is given back only
+    // once the broker has said that it has no such order
+    const placed = ranBefore(event) ? await broker.findOrder(key, now) : null
+    if (!placed) {
+      return finish(tx, order, {
+        state: 'rejected',
+        reason: ORDER_REASONS.account_paused,
+        filledQuantity: 0n,
+        filledAmount: 0n,
+      })
+    }
+    ref = placed.ref
+  } else {
+    try {
+      ;({ ref } = await broker.placeOrder({
+        key,
+        orderId: order.id,
+        symbol: order.symbol,
+        side: order.side,
+        type: order.type,
+        quantity: order.quantity,
+        worstPrice: order.worstPrice,
+        expiresAt: order.expiresAt,
+        now,
+      }))
+    } catch (error) {
+      const failure = classifyProviderError(error)
+      if (failure.retryable) throw error
+      const { code, providerReason } = orderReasonFromProvider(
+        failure.code,
+        ORDER_REASONS.broker_rejected
+      )
+      return finish(tx, order, {
+        state: 'rejected',
+        reason: code,
+        filledQuantity: 0n,
+        filledAmount: 0n,
+        detail: {
+          message: failure.message,
+          ...(providerReason === null ? {} : { providerReason }),
+        },
+      })
+    }
   }
 
   // Moves nothing, and is posted all the same: a run that was lost may have
@@ -471,8 +495,9 @@ export async function pollOrder(tx: Tx, event: OutboxEvent): Promise<void> {
  * so a caller can tell a failure of the broker from one of its own.
  *
  * The key is `order-cancel:<orderId>` (providerKey), whoever asks: the
- * customer's cancel, the end of a market order's time, or a person in
- * ops once polling has stopped. The broker takes one cancel per order,
+ * customer's cancel, the end of a market order's time, a freeze of the
+ * account, or a person in ops once polling has stopped. The broker takes
+ * one cancel per order,
  * however many ask and however often, and may answer a repeat with
  * what it answered the first time.
  */
@@ -545,5 +570,28 @@ export async function endMarketOrder(
   if (!order || !isAtBroker(order.state) || !order.providerRef) return
   await cancelAtBroker(tx, order, {
     cancelReason: ORDER_REASONS.market_time_ended,
+  })
+}
+
+/**
+ * `order.account_paused`: staff froze the account while the order was open.
+ * The freeze appends one for each open order. It asks the broker to cancel
+ * and takes in the answer, as a customer's cancel does: a fill that came
+ * first stands, and the rest of the lock comes back. Every failure is
+ * thrown, as for a poll. The key is the cancel's, `order-cancel:<orderId>`.
+ *
+ * It does not ask whether the account is still frozen. The order was on its
+ * way at the freeze, and it ends also when the account has gone on since.
+ * One that had not reached the broker has ended by now: the events of an
+ * order run in order, and its first one saw to it (submitOrder).
+ */
+export async function endPausedOrder(
+  tx: Tx,
+  event: OutboxEvent
+): Promise<void> {
+  const order = await lockOrder(tx, event.aggregateId)
+  if (!order || !isAtBroker(order.state) || !order.providerRef) return
+  await cancelAtBroker(tx, order, {
+    cancelReason: ORDER_REASONS.account_paused,
   })
 }

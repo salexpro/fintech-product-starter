@@ -9,6 +9,7 @@ import {
   CUSTOMER_AGGREGATE_TYPE,
   type CustomerStatus,
 } from '~domain/customers/customer'
+import { statusReasonLabel } from '~domain/customers/freeze'
 import type { CustomerSearch } from '~domain/customers/search'
 import {
   ACTIONS,
@@ -23,8 +24,7 @@ import {
   type Position,
 } from '~domain/portfolio'
 import type { TimelineDescription } from '~domain/shared/timeline'
-import { API_ERROR_CODES } from '~lib/api/problem'
-import { peopleOf, requesterOf } from '~server/approvals/store'
+import { peopleOf, recordApproval, requesterOf } from '~server/approvals/store'
 import type { AuthAdapter, AuthUser } from '~server/auth/adapter'
 import { latestBusinessApplicationOf } from '~server/business/applications'
 import { holdSummaryOf } from '~server/compliance/ops'
@@ -39,7 +39,6 @@ import type {
   opsCustomerSummarySchema,
 } from '~server/http/contracts/ops-customers'
 import { encodeCursor, type PageCursor } from '~server/http/cursor'
-import { ApiProblem } from '~server/http/problem'
 import { balances } from '~server/ledger/balances'
 import { LedgerUnreachableError } from '~server/ledger/errors'
 import { latestApplicationOf } from '~server/onboarding/applications'
@@ -63,10 +62,12 @@ import { toTimeline } from '~server/transitions/timeline'
 
 import type { Customer } from './customers'
 import { businessesNamed, businessNamesOf } from './legal-name'
+import { customerActions, type CustomerViewer } from './ops-freeze'
+import { underWayOf } from './under-way'
 
 /**
  * What the ops console reads of customers: the list, the search and the
- * page of one. Nothing here changes a row.
+ * page of one. Nothing here changes a row. Freezing is in ops-freeze.ts.
  *
  * The customer record of the person asking is never in it (own-records.ts).
  */
@@ -76,20 +77,7 @@ export type OpsCustomerBody = z.input<typeof opsCustomerSchema>
 
 export const CUSTOMER_PAGE_SIZE = 25
 
-/** The person who looks, as the reads need them. */
-export interface CustomerViewer {
-  id: string
-  permissions: readonly Permission[]
-}
-
-export const customerNotFound = () =>
-  new ApiProblem({
-    status: 404,
-    code: API_ERROR_CODES.not_found,
-    detail: 'There is no customer with this id.',
-  })
-
-/** How many of each kind the page shows, whatever became of them. */
+/** How many of each kind that has ended the page shows. */
 const LATEST = 10
 
 /** The most a search by name looks through, to put them in order. */
@@ -135,7 +123,18 @@ const summaryOf = (
   email: user?.email ?? null,
   verifiedAt: customer.verifiedAt?.toISOString() ?? null,
   createdAt: customer.createdAt.toISOString(),
+  version: customer.version,
 })
+
+/** One customer as the list shows them, after something was done to them. */
+export async function customerSummary(
+  db: Executor,
+  auth: AuthAdapter,
+  customer: Customer
+): Promise<OpsCustomerSummaryBody> {
+  const [summary] = await summariesOf(db, auth, [customer])
+  return summary
+}
 
 interface ListInput {
   status?: CustomerStatus
@@ -254,8 +253,8 @@ async function positionsIn(
   try {
     return positionsOf(await balances(tx, customerAccountCode(customerId)))
   } catch (error) {
-    // Only TigerBeetle is somewhere else. The rest of the page does not
-    // need it
+    // Only TigerBeetle is somewhere else. Somebody who has to freeze an
+    // account must not wait until it is back
     if (error instanceof LedgerUnreachableError) return null
     throw error
   }
@@ -320,7 +319,7 @@ function describeMove(
 ): TimelineDescription {
   const { toState: state } = move
   const description =
-    [move.reason, peopleOf(move, nameOf)]
+    [statusReasonLabel(move.reason) ?? move.reason, peopleOf(move, nameOf)]
       .map((part) => part?.replace(/\.$/, ''))
       .filter(Boolean)
       .map((part) => `${part}.`)
@@ -392,7 +391,8 @@ async function applicationOf(
 /**
  * The page of one customer, or null when there is none this person may see.
  *
- * Everything is read at one moment, so no part contradicts another. With the ledger in TigerBeetle the
+ * Everything is read at one moment, so that what is under way never
+ * contradicts the balances beside it. With the ledger in TigerBeetle the
  * balances are its own, a moment later. The prices are asked for after
  * that: nothing waits for market data with a snapshot open.
  */
@@ -461,8 +461,12 @@ async function pageOf(
     auth,
     now,
   }
-  const filters = { customerId: customer.id }
+  const filters = { customerId: customer.id, hasEnded: true }
   const orderList = { ...latest, view: 'all', filters } as const
+  const freeze =
+    customer.status === 'restricted'
+      ? moves.findLast((move) => move.toState === 'restricted')
+      : undefined
   const capabilities = await capabilitiesOf(tx, {
     user: user ?? {
       id: customer.userId,
@@ -479,6 +483,16 @@ async function pageOf(
       name: user?.name ?? null,
       secondFactor: user?.twoFactorEnabled ?? false,
     },
+    frozen: freeze
+      ? {
+          at: freeze.createdAt.toISOString(),
+          reason: freeze.reason,
+          reasonLabel: statusReasonLabel(freeze.reason),
+          by: freeze.actorId
+            ? { id: freeze.actorId, name: nameOf(freeze.actorId) }
+            : null,
+        }
+      : null,
     capabilities: Object.fromEntries(
       ACTIONS.map((action) => {
         const answer = capabilities[action]
@@ -491,6 +505,12 @@ async function pageOf(
       })
     ) as OpsCustomerBody['capabilities'],
     application: await applicationOf(tx, customer, can),
+    underWay: await underWayOf(tx, {
+      customer,
+      customerName,
+      permissions,
+      now,
+    }),
     latest: {
       transfers: can('ops:transfers:read')
         ? (await listOpsTransfers(tx, { ...latest, filters })).transfers.map(
@@ -511,6 +531,14 @@ async function pageOf(
     timeline: toTimeline(moves, (move) =>
       describeMove(move, move === moves.at(-1), nameOf)
     ),
+    approval: await recordApproval(tx, {
+      action: 'customer.unfreeze',
+      subjectId: customer.id,
+      // Always two people, however little is in it
+      second: { needed: customer.status === 'restricted', because: null },
+      auth,
+    }),
+    actions: await customerActions(tx, customer, viewer),
     auditTrail: await auditTrail(tx, {
       targetType: 'customer',
       targetId: customer.id,

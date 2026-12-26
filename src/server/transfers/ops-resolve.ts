@@ -4,10 +4,12 @@ import { eq } from 'drizzle-orm'
 
 import { exitDecides } from '~domain/approvals/policy'
 import type { ApprovedRequest } from '~domain/approvals/request'
+import { wasFrozenSince } from '~domain/customers/freeze'
 import {
   exitEffectOf,
   noteFitsEffect,
   noteFitsPark,
+  sendsPayoutOn,
   TRANSFER_OPS_ERROR_CODES,
   TRANSFER_PROVIDER_NOT_CONFIRMED_MESSAGE,
   TRANSFER_RESOLVE_ERROR_CODES,
@@ -22,6 +24,7 @@ import { secondPersonForAction } from '~server/approvals/alone'
 import { fileApproval } from '~server/approvals/store'
 import type { AuthAdapter } from '~server/auth/adapter'
 import { accessOf } from '~server/authz/roles'
+import { holdStanding } from '~server/customers/standing'
 import type { Tx } from '~server/db/client'
 import { customers, transfers } from '~server/db/schema'
 import { journeyCheckOf, otherTourProblem } from '~server/demo/journeys'
@@ -232,6 +235,10 @@ export async function executeTransferResolve(
  * One that needs a second person is filed as a request instead, and the
  * transfer stays parked.
  *
+ * The customer is held from before that question to the end. So a freeze has
+ * either counted when it is asked, or comes after all of this and stops the
+ * payout again.
+ *
  * The caller starts the background work once this returns.
  */
 export async function resolveTransferRequest(
@@ -244,10 +251,15 @@ export async function resolveTransferRequest(
       ...input,
       transfer,
     })
-  // Allowed means parked, with a state it was parked from
-  const parkedFrom = transfer.parkedFrom!
+  const { freezes } = await holdStanding(tx, transfer.customerId)
+  const parked = {
+    ...transfer,
+    // Allowed means parked, with a state it was parked from
+    parkedFrom: transfer.parkedFrom!,
+    frozenSince: wasFrozenSince(transfer, { freezes }),
+  }
   const second =
-    input.onlyAsk || exitDecides({ ...transfer, parkedFrom }, input.to)
+    input.onlyAsk || exitDecides(parked, input.to)
       ? await secondPersonForAction(tx, {
           actorId: viewer.id,
           record: transfer,
@@ -264,9 +276,12 @@ export async function resolveTransferRequest(
           to: input.to,
           note: input.note,
           kind: transfer.kind,
-          parkedFrom,
+          parkedFrom: parked.parkedFrom,
           reason: transfer.failureReason,
           providerMayHave,
+          ...(sendsPayoutOn(transfer.kind, input.to) && {
+            freezes: { before: transfer.customerFreezes, after: freezes },
+          }),
           ...second.addedUp,
         },
       },

@@ -309,6 +309,23 @@ export function describeAuthAdapter(
       })
     })
 
+    describe('sessions.revokeAll', () => {
+      it('ends every session of one user, and of nobody else', async () => {
+        const { adapter, db, signIn } = await harness()
+        const first = await signIn({ secondFactor: false })
+        const { userId } = first
+        const second = await signIn({ secondFactor: false, userId })
+        const stranger = await signIn({ secondFactor: false })
+
+        expect(await adapter.sessions.revokeAll(db, userId)).toBe(2)
+
+        expect(await adapter.getSession(first.headers)).toBeNull()
+        expect(await adapter.getSession(second.headers)).toBeNull()
+        expect(await adapter.getSession(stranger.headers)).not.toBeNull()
+        expect(await adapter.sessions.revokeAll(db, userId)).toBe(0)
+      })
+    })
+
     describe('users.search', () => {
       const someone = async () => {
         const { adapter, db, signIn } = await harness()
@@ -436,6 +453,7 @@ export function describeUnwiredAuthAdapter(
         'sessions.revokeOthers',
         () => adapter.sessions.revokeOthers(db, session),
       ],
+      ['sessions.revokeAll', () => adapter.sessions.revokeAll(db, 'user')],
       ['users.find', () => adapter.users.find(db, 'user')],
       ['users.findMany', () => adapter.users.findMany(db, ['user'])],
       ['users.list', () => adapter.users.list(db)],

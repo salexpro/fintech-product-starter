@@ -41,6 +41,7 @@ import {
 import { writeAudit } from '~server/audit/write'
 import type { AuthAdapter } from '~server/auth/adapter'
 import { accessOf } from '~server/authz/roles'
+import { holdStanding } from '~server/customers/standing'
 import type { Executor, Tx } from '~server/db/client'
 import { newestFirst } from '~server/db/newest-first'
 import {
@@ -430,7 +431,8 @@ export async function travelRuleView(
         : null,
     approveNotes: [...approveNotesFor(record)],
     approval: await recordApproval(tx, {
-      subject: { type: 'travel_rule_record', id: record.transferId },
+      action: 'travel_rule.approve',
+      subjectId: record.transferId,
       second:
         record.state === 'in_review'
           ? await secondPersonFor(tx, {
@@ -615,7 +617,10 @@ export async function executeTravelRuleDecision(
             }),
       },
     })
-    await append(tx, travelRuleDueEvent(transfer.id, steps))
+    // Whoever asks again has decided after every freeze there was. Only the
+    // next one stops this step. The payout has a stop of its own
+    const { freezes } = await holdStanding(tx, transfer.customerId)
+    await append(tx, travelRuleDueEvent(transfer.id, steps, freezes))
     // Moves nothing, and is posted all the same: a rejection that was lost
     // may be on its way to give the money back (moveTransfer)
     await post(tx, aboutOf(transfer))

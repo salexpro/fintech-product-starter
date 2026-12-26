@@ -223,6 +223,14 @@ export function createMockBroker(options: MockBrokerOptions = {}): BrokerPort {
       return mockBrokerOrderAt(ref, record.data, now, delaySeconds())
     },
 
+    async findOrder(key, now) {
+      const record = await orders.find(key)
+      return (
+        record &&
+        mockBrokerOrderAt(record.reference, record.data, now, delaySeconds())
+      )
+    },
+
     async cancelOrder({ ref, now }) {
       const record = await find(ref)
       const current = mockBrokerOrderAt(ref, record.data, now, delaySeconds())

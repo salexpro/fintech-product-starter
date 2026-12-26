@@ -9,6 +9,10 @@ import {
   CONVERSION_GATE_REASONS,
   conversionOpsGate,
 } from '../conversions/ops-gate'
+import {
+  CUSTOMER_GATE_REASONS,
+  customerActionGate,
+} from '../customers/ops-gate'
 import { KYC_GATE_REASONS, kycActionGate } from '../onboarding/ops-gate'
 import { OUTBOX_EVENT_GATE_REASONS, outboxEventGate } from '../outbox/ops-gate'
 import { ORDER_POLLING_MAX_AGE_MS } from '../orders/limits'
@@ -88,7 +92,33 @@ const travelRuleGate = (
     journey,
   })
 
+const accountGate = (
+  status: 'active' | 'restricted' | 'closed',
+  journey?: JourneyCheck
+) =>
+  customerActionGate({
+    customer: { status },
+    permissions: admin,
+    actorId: ACTOR,
+    customerUserId: CUSTOMER,
+    journey,
+  })
+
 const GATES: GateCase[] = [
+  {
+    name: 'an account to freeze',
+    staff: 'Riley',
+    reasons: CUSTOMER_GATE_REASONS,
+    open: (journey) => accountGate('active', journey),
+    closed: (journey) => accountGate('closed', journey),
+  },
+  {
+    name: 'a frozen account',
+    staff: 'Morgan',
+    reasons: CUSTOMER_GATE_REASONS,
+    open: (journey) => accountGate('restricted', journey),
+    closed: (journey) => accountGate('closed', journey),
+  },
   {
     name: 'a hold',
     staff: 'Riley',

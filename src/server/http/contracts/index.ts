@@ -73,9 +73,11 @@ import {
   takeAlertContract,
 } from './ops-alerts'
 import {
+  freezeCustomerContract,
   getOpsCustomerContract,
   listOpsCustomersContract,
   searchOpsCustomersContract,
+  unfreezeCustomerContract,
 } from './ops-customers'
 import { getOpsMoneyContract, getOpsOverviewContract } from './ops-overview'
 import {
@@ -285,6 +287,8 @@ export const contracts: readonly RouteContract[] = [
   listOpsCustomersContract,
   searchOpsCustomersContract,
   getOpsCustomerContract,
+  freezeCustomerContract,
+  unfreezeCustomerContract,
   listReconStatementsContract,
   getReconStatementContract,
   listReconBreaksContract,

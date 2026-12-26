@@ -256,35 +256,26 @@ describe('requireCapability', () => {
     ).toBe('CUSTOMER_REQUIRED')
   })
 
-  it('does not make an order and a conversion of one customer wait for each other', async () => {
+  it('has everything else of the customer wait while something is asked for', async () => {
     const jordan = await customer()
-    await withTx(t.db, async (first) => {
-      await requireCapability(first, jordan.session, 'trade')
-      // Both check while the first is open
-      await withTx(t.db, async (second) => {
-        await requireCapability(second, jordan.session, 'trade')
-        await requireCapability(second, jordan.session, 'convert')
-      })
-    })
-  })
-
-  it('has everything else of the customer wait while a withdrawal is asked for, since it adds up what they moved', async () => {
-    const jordan = await customer()
-    for (const action of ACTIONS) {
-      let checked = false
-      let other: Promise<void> | undefined
-      await withTx(t.db, async (first) => {
-        await requireCapability(first, jordan.session, 'withdraw')
-        other = withTx(t.db, (second) =>
-          requireCapability(second, jordan.session, action)
-        ).then(() => {
-          checked = true
+    for (const first of ACTIONS) {
+      for (const second of ACTIONS) {
+        const both = `${second} while ${first} is asked for`
+        let checked = false
+        let other: Promise<void> | undefined
+        await withTx(t.db, async (tx) => {
+          await requireCapability(tx, jordan.session, first)
+          other = withTx(t.db, (beside) =>
+            requireCapability(beside, jordan.session, second)
+          ).then(() => {
+            checked = true
+          })
+          await doneOrWaitingOnLock(t, () => checked)
+          expect(checked, both).toBe(false)
         })
-        await doneOrWaitingOnLock(t, () => checked)
-        expect(checked, action).toBe(false)
-      })
-      await other
-      expect(checked, action).toBe(true)
+        await other
+        expect(checked, both).toBe(true)
+      }
     }
   })
 })

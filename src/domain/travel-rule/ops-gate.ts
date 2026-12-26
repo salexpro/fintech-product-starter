@@ -265,7 +265,7 @@ export const TRAVEL_RULE_REVIEW_COPY: Record<
   CUSTOMER_NOT_PAYABLE: {
     label: 'The customer could not be paid',
     meaning:
-      'The customer was not active or had lost the customer role, so nothing was sent about them. Ask again once they can be paid.',
+      'When the details were due, the account was frozen or had been since the customer asked, or the customer role was gone. Nothing was sent about them. Ask again once they can be paid. The payout may then stop for a decision of its own.',
   },
   EXCHANGE_UNAVAILABLE: {
     label: 'The exchange stayed down',

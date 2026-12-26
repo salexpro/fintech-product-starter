@@ -1432,11 +1432,51 @@ export interface paths {
     }
     /**
      * One customer as a whole
-     * @description Who they are, what they have, what they may do, and the story of the status. Read at one moment, except for the prices and, with the ledger in TigerBeetle, the balances. Each part that has a screen of its own needs the permission of that screen, and is null without it. Opening it writes an audit row, once an hour for each member of staff.
+     * @description Who they are, what they have, what they may do, what is on its way and what a freeze does to it, and the story of the status. Read at one moment, except for the prices and, with the ledger in TigerBeetle, the balances. Each part that has a screen of its own needs the permission of that screen, and is null without it. Opening it writes an audit row, once an hour for each member of staff.
      */
     get: operations['getOpsCustomer']
     put?: never
     post?: never
+    delete?: never
+    options?: never
+    head?: never
+    patch?: never
+    trace?: never
+  }
+  '/api/ops/v1/customers/{customerId}/freeze': {
+    parameters: {
+      query?: never
+      header?: never
+      path?: never
+      cookie?: never
+    }
+    get?: never
+    put?: never
+    /**
+     * Freeze an account
+     * @description One person is enough. Once it is answered, nothing leaves the account: no payout, no order and no conversion is handed to a provider any more. A hand-over that is under way is waited for. It ends every session of the customer, who can sign in again to look, and asks the broker to cancel open orders. It moves no money by itself. Needs a fresh step-up for each account.
+     */
+    post: operations['freezeCustomer']
+    delete?: never
+    options?: never
+    head?: never
+    patch?: never
+    trace?: never
+  }
+  '/api/ops/v1/customers/{customerId}/unfreeze': {
+    parameters: {
+      query?: never
+      header?: never
+      path?: never
+      cookie?: never
+    }
+    get?: never
+    put?: never
+    /**
+     * Ask to let a frozen account go on
+     * @description Files a request for a second person, always, and changes nothing about the account. Once somebody else approves it, the account is active again and its sessions end once more. No payment goes out by that: what was stopped stays parked, and each one waits for a decision of its own.
+     */
+    post: operations['unfreezeCustomer']
     delete?: never
     options?: never
     head?: never
@@ -2326,7 +2366,9 @@ export interface components {
       | 'ops:travel-rule:approve'
       | 'ops:approval:decide'
       | 'ops:limits:change'
-    /** @description The one request the person approves. Needed for a scope whose grant covers one request: `withdrawal:create`, `destination:add`, `ops:hold:release`, `ops:role:assign`, `ops:transfer:resolve`, `ops:order:resolve`, `ops:outbox:requeue`, `ops:travel-rule:approve`, `ops:approval:decide`, `ops:limits:change`. The grant is good for exactly this: another amount, payee or record is answered STEP_UP_REQUIRED. Not read for the other scopes. */
+      | 'ops:customer:freeze'
+      | 'ops:customer:unfreeze'
+    /** @description The one request the person approves. Needed for a scope whose grant covers one request: `withdrawal:create`, `destination:add`, `ops:hold:release`, `ops:role:assign`, `ops:transfer:resolve`, `ops:order:resolve`, `ops:outbox:requeue`, `ops:travel-rule:approve`, `ops:approval:decide`, `ops:limits:change`, `ops:customer:freeze`, `ops:customer:unfreeze`. The grant is good for exactly this: another amount, payee or record is answered STEP_UP_REQUIRED. Not read for the other scopes. */
     ApprovedRequest: {
       /** @description What the path of the request names, such as `holdId`. Left out for a path that names nothing. */
       params?: {
@@ -2634,6 +2676,25 @@ export interface components {
      */
     CustomerStatus: 'active' | 'restricted' | 'closed'
     /**
+     * @description Why an account is frozen, from a fixed list. The customer is never told: it may be a case.
+     * @enum {string}
+     */
+    FreezeReason:
+      | 'TAKEOVER_REPORTED'
+      | 'TAKEOVER_SUSPECTED'
+      | 'CUSTOMER_ASKED'
+      | 'MISUSE_SUSPECTED'
+      | 'AUTHORITY_ORDERED'
+    /**
+     * @description Why a frozen account may go on, from a fixed list.
+     * @enum {string}
+     */
+    UnfreezeReason:
+      | 'CUSTOMER_IDENTIFIED'
+      | 'NOTHING_FOUND'
+      | 'FROZEN_BY_MISTAKE'
+      | 'ORDER_LIFTED'
+    /**
      * @description `open` waits for a person or for the missing side. `cleared`: the missing side came and matched. `resolved`: a person ended it with a reason.
      * @enum {string}
      */
@@ -2722,6 +2783,9 @@ export interface components {
         | 'IDENTITY_DECLINED'
         | 'SECOND_FACTOR_REQUIRED'
         | 'CUSTOMER_CLOSED'
+        | 'CUSTOMER_FROZEN'
+        | 'CUSTOMER_NOT_FROZEN'
+        | 'CUSTOMER_OWN_RECORD'
         | 'CUSTOMER_IS_BUSINESS'
         | 'CUSTOMER_IS_PERSON'
         | 'ROLE_CHANGE_OWN_ADMIN'
@@ -2872,6 +2936,8 @@ export interface components {
       | 'ops:users:read'
       | 'ops:roles:assign'
       | 'ops:customers:read'
+      | 'ops:customers:freeze'
+      | 'ops:customers:unfreeze'
       | 'ops:kyc:read'
       | 'ops:kyc:decide'
       | 'ops:kyb:read'
@@ -3975,6 +4041,7 @@ export interface components {
           | 'singleUse'
           | 'retryAllowed'
           | 'parkedFrom'
+          | 'customerFreezes'
           | 'aggregateType'
           | 'aggregateId'
           | 'attempts'
@@ -4687,6 +4754,8 @@ export interface components {
         payable: boolean
         /** @description Why not, in words. Null when the customer is payable. */
         because: string | null
+        /** @description Whether the account was frozen after the customer asked for this payout, or after a person last sent it on. It then stops at its hand-over, also once the account goes on, and only a person who sends it back lets it go out. */
+        frozenSince: boolean
       } | null
       /** @description The moves of the transfer, oldest first, in the product's own states and in words for ops. */
       timeline: components['schemas']['TimelineEntry'][]
@@ -4700,7 +4769,7 @@ export interface components {
       exits: {
         to: components['schemas']['TransferExit']
         effect: components['schemas']['TransferExitEffect']
-        /** @description Whether it needs a second person now. Carrying on does only where it decides about money the system stopped. */
+        /** @description Whether it needs a second person now. Carrying on does only where it decides about money the system stopped, by the reason of the park or by a freeze since. */
         secondPerson: boolean
       }[]
       actions: components['schemas']['TransferActions']
@@ -5067,6 +5136,8 @@ export interface components {
       verifiedAt: string | null
       /** Format: date-time */
       createdAt: string
+      /** @description Goes up by one every time the record changes. Send it back as `expectedVersion` when you act on the record. */
+      version: number
     }
     /** @description One customer as a whole, with what staff may do about them. */
     OpsCustomer: {
@@ -5083,6 +5154,8 @@ export interface components {
       verifiedAt: string | null
       /** Format: date-time */
       createdAt: string
+      /** @description Goes up by one every time the record changes. Send it back as `expectedVersion` when you act on the record. */
+      version: number
       /** @description The person who signs in. For a business this is not what the customer is called. */
       user: {
         id: string
@@ -5090,6 +5163,18 @@ export interface components {
         /** @description Whether an authenticator app is set up. */
         secondFactor: boolean
       }
+      /** @description When, why and by whom the account was frozen. Null for one that is not. */
+      frozen: {
+        /** Format: date-time */
+        at: string
+        reason: string | null
+        reasonLabel: string | null
+        /** @description Null when the platform did it by itself. */
+        by: {
+          id: string
+          name: string | null
+        } | null
+      } | null
       /** @description What the customer may do now, by the rules their own app asks. */
       capabilities: {
         deposit: components['schemas']['OpsCustomerCapability']
@@ -5097,7 +5182,7 @@ export interface components {
         trade: components['schemas']['OpsCustomerCapability']
         convert: components['schemas']['OpsCustomerCapability']
       }
-      /** @description What the customer has, by asset, from the ledger. Null while the ledger does not answer: the rest of the page does not need it. */
+      /** @description What the customer has, by asset, from the ledger. Null while the ledger does not answer: the rest of the page, and a freeze, do not need it. */
       money: {
         /** Format: date-time */
         asOf: string
@@ -5113,7 +5198,8 @@ export interface components {
         id: string
         state: string
       } | null
-      /** @description The latest ten of each, whatever became of them. Null without the permission of its own list. */
+      underWay: components['schemas']['CustomerUnderWay']
+      /** @description The latest ten of each that has ended, however it did. What has not is in `underWay`. Null without the permission of its own list. */
       latest: {
         transfers: components['schemas']['OpsTransferSummary'][] | null
         orders: components['schemas']['OpsOrderSummary'][] | null
@@ -5138,8 +5224,11 @@ export interface components {
             addedAt: string
           }[]
         | null
-      /** @description The story of the status, oldest first, each step with why and by whom. */
+      /** @description The story of the status, oldest first: opened, frozen, let go on, closed, each with why and by whom. */
       timeline: components['schemas']['TimelineEntry'][]
+      /** @description Letting a frozen account go on always needs a second person. `pending` is the request that waits. */
+      approval: components['schemas']['RecordApproval']
+      actions: components['schemas']['CustomerActions']
       /** @description The audit rows about the customer, oldest first. Null without `ops:audit:read`. */
       auditTrail: components['schemas']['AuditTrail'] | null
     }
@@ -5174,6 +5263,71 @@ export interface components {
       /** @description What `quantity` is worth in dollars, rounded down to the cent. Null while there is no price for it. */
       value: components['schemas']['Amount'] | null
     }
+    /** @description What the customer asked for that has not ended, parked payouts among it, each with what a freeze does to it. The newest first, and 100 of a kind at most. */
+    CustomerUnderWay: {
+      /** @description Null without `ops:transfers:read`. */
+      transfers:
+        | {
+            transfer: components['schemas']['OpsTransferSummary']
+            freeze: components['schemas']['FreezeOutcome']
+          }[]
+        | null
+      /** @description Null without `ops:orders:read`. */
+      orders:
+        | {
+            order: components['schemas']['OpsOrderSummary']
+            freeze: components['schemas']['FreezeOutcome']
+          }[]
+        | null
+      /** @description Null without `ops:orders:read`. */
+      conversions:
+        | {
+            conversion: components['schemas']['OpsConversionSummary']
+            freeze: components['schemas']['FreezeOutcome']
+          }[]
+        | null
+    }
+    /** @description What a freeze does to something that is under way. */
+    FreezeOutcome: {
+      /**
+       * @description `stops`: it does not go out. `left`: it went out before, and cannot be called back. `unknown`: an earlier try may have reached the provider, and a person has to ask. `stays`: it ends in the account.
+       * @enum {string}
+       */
+      effect: 'stops' | 'left' | 'unknown' | 'stays'
+      /** @description The same in a sentence, for the account as it is now. */
+      note: string
+      /** @description True once a freeze has decided it: the account is frozen, or was after the customer asked. False while it only says what a freeze would do. */
+      inForce: boolean
+    }
+    CustomerActions: {
+      freeze: components['schemas']['CustomerActionAnswer']
+      unfreeze: components['schemas']['CustomerActionAnswer']
+    }
+    /** @description Whether the caller may take one action on the account now, and if not, why. The server asks the same rules when the action is sent. */
+    CustomerActionAnswer:
+      | {
+          /** @constant */
+          allowed: true
+        }
+      | {
+          /** @constant */
+          allowed: false
+          /**
+           * @description Why not, as a stable code: CUSTOMER_CLOSED, CUSTOMER_FROZEN, CUSTOMER_NOT_FROZEN, CUSTOMER_FREEZE_NOT_PERMITTED, CUSTOMER_UNFREEZE_NOT_PERMITTED, CUSTOMER_OWN_RECORD, DEMO_PERSON_FIXED or DEMO_OTHER_TOUR.
+           * @enum {string}
+           */
+          reason:
+            | 'CUSTOMER_CLOSED'
+            | 'CUSTOMER_FROZEN'
+            | 'CUSTOMER_NOT_FROZEN'
+            | 'CUSTOMER_FREEZE_NOT_PERMITTED'
+            | 'CUSTOMER_UNFREEZE_NOT_PERMITTED'
+            | 'CUSTOMER_OWN_RECORD'
+            | 'DEMO_PERSON_FIXED'
+            | 'DEMO_OTHER_TOUR'
+          /** @description The same, in a sentence. */
+          message: string
+        }
     /** @description Where the import stands. */
     ReconImport: {
       /** @description `refused`: the last statement did not pass its checks, and the later ones wait. `no_statement`: none has come for 36 hours. Null when neither. */
@@ -5500,12 +5654,13 @@ export interface components {
         | 'travel_rule.approve'
         | 'role.grant'
         | 'level.raise'
+        | 'customer.unfreeze'
       /** @description The action in a few words. */
       title: string
       asset: string | null
-      /** @description Null for a change of roles or of a level. */
+      /** @description Null for a change of roles or of a level, and for a frozen account. */
       amount: components['schemas']['Amount'] | null
-      /** @description Whose money it is about. Null for a change of roles. */
+      /** @description Whose money or account it is about. Null for a change of roles. */
       customerId: string | null
       /** @description Who it is about: what the customer is called, or the user whose roles change. Null when there is no name. */
       aboutName: string | null
@@ -5541,12 +5696,13 @@ export interface components {
         | 'travel_rule.approve'
         | 'role.grant'
         | 'level.raise'
+        | 'customer.unfreeze'
       /** @description The action in a few words. */
       title: string
       asset: string | null
-      /** @description Null for a change of roles or of a level. */
+      /** @description Null for a change of roles or of a level, and for a frozen account. */
       amount: components['schemas']['Amount'] | null
-      /** @description Whose money it is about. Null for a change of roles. */
+      /** @description Whose money or account it is about. Null for a change of roles. */
       customerId: string | null
       /** @description Who it is about: what the customer is called, or the user whose roles change. Null when there is no name. */
       aboutName: string | null
@@ -6112,6 +6268,7 @@ export interface components {
           | 'singleUse'
           | 'retryAllowed'
           | 'parkedFrom'
+          | 'customerFreezes'
           | 'aggregateType'
           | 'aggregateId'
           | 'attempts'
@@ -9659,7 +9816,7 @@ export interface operations {
        *
        *     `ACCOUNT_CLOSED`: This account is closed.
        *
-       *     `ACCOUNT_RESTRICTED`: Your account is restricted for now. Contact support to learn more.
+       *     `ACCOUNT_RESTRICTED`: Your account is paused. You can see everything and move nothing. Contact support.
        *
        *     `IDENTITY_NOT_VERIFIED`: Finish verification first. Until then you cannot move money.
        *
@@ -10157,7 +10314,7 @@ export interface operations {
        *
        *     `ACCOUNT_CLOSED`: This account is closed.
        *
-       *     `ACCOUNT_RESTRICTED`: Your account is restricted for now. Contact support to learn more.
+       *     `ACCOUNT_RESTRICTED`: Your account is paused. You can see everything and move nothing. Contact support.
        *
        *     `IDENTITY_NOT_VERIFIED`: Finish verification first. Until then you cannot move money.
        *
@@ -10492,7 +10649,7 @@ export interface operations {
        *
        *     `ACCOUNT_CLOSED`: This account is closed.
        *
-       *     `ACCOUNT_RESTRICTED`: Your account is restricted for now. Contact support to learn more.
+       *     `ACCOUNT_RESTRICTED`: Your account is paused. You can see everything and move nothing. Contact support.
        *
        *     `IDENTITY_NOT_VERIFIED`: Finish verification first. Until then you cannot move money.
        *
@@ -10672,7 +10829,7 @@ export interface operations {
        *
        *     `ACCOUNT_CLOSED`: This account is closed.
        *
-       *     `ACCOUNT_RESTRICTED`: Your account is restricted for now. Contact support to learn more.
+       *     `ACCOUNT_RESTRICTED`: Your account is paused. You can see everything and move nothing. Contact support.
        *
        *     `IDENTITY_NOT_VERIFIED`: Finish verification first. Until then you cannot move money.
        *
@@ -11122,7 +11279,7 @@ export interface operations {
        *
        *     `ACCOUNT_CLOSED`: This account is closed.
        *
-       *     `ACCOUNT_RESTRICTED`: Your account is restricted for now. Contact support to learn more.
+       *     `ACCOUNT_RESTRICTED`: Your account is paused. You can see everything and move nothing. Contact support.
        *
        *     `IDENTITY_NOT_VERIFIED`: Finish verification first. Until then you cannot move money.
        *
@@ -15654,6 +15811,382 @@ export interface operations {
       }
       /**
        * @description `DATABASE_NOT_CONFIGURED`: This deployment has no database yet.
+       *
+       *     `SERVICE_UNAVAILABLE`: The database cannot be reached.
+       *
+       *     `AUTH_NOT_CONFIGURED`: The selected auth provider is not wired.
+       */
+      503: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/problem+json': components['schemas']['Problem']
+        }
+      }
+    }
+  }
+  freezeCustomer: {
+    parameters: {
+      query?: never
+      header: {
+        /** @description A version 4 or version 7 UUID made by the client for this request. Sending the same request again with the same key returns the first result instead of running the work twice. */
+        'Idempotency-Key': string
+      }
+      path: {
+        /** @description The id of the customer. */
+        customerId: string
+      }
+      cookie?: never
+    }
+    requestBody: {
+      content: {
+        'application/json': {
+          /** @description The `version` the record had when it was loaded. If it has changed since, the request is refused with STALE_RECORD and nothing is changed. */
+          expectedVersion: number
+          reason: components['schemas']['FreezeReason']
+        }
+      }
+    }
+    responses: {
+      /** @description The account is frozen. `underWay` says what stops, and what had left before. */
+      200: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': {
+            customer: components['schemas']['OpsCustomerSummary']
+            /** @description How many sessions of the customer were open. */
+            sessionsEnded: number
+            underWay: components['schemas']['CustomerUnderWay']
+          }
+        }
+      }
+      /**
+       * @description `INVALID_JSON`: The body is not valid JSON.
+       *
+       *     `IDEMPOTENCY_KEY_REQUIRED`: The Idempotency-Key header is missing.
+       *
+       *     `IDEMPOTENCY_KEY_INVALID`: The Idempotency-Key is not a version 4 or 7 UUID.
+       *
+       *     `STEP_UP_NOT_SUPPORTED`: The credential cannot show a prompt, so it can never verify.
+       */
+      400: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/problem+json': components['schemas']['Problem']
+        }
+      }
+      /** @description `UNAUTHENTICATED`: There is no session, or it has ended. */
+      401: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/problem+json': components['schemas']['Problem']
+        }
+      }
+      /**
+       * @description `CROSS_SITE_REQUEST`: A browser sent this write from another site.
+       *
+       *     `OPS_SESSION_REQUIRED`: The credential is not a person's session, such as an API key. The ops console is for people.
+       *
+       *     `FORBIDDEN`: The caller's role does not hold the permission.
+       *
+       *     `STEP_UP_REQUIRED`: There is no step-up grant that covers this request. Verify for `scope`, then send the request again with the same key.
+       *
+       *     `DEMO_PERSON_FIXED`: Demo mode only: the change would alter one of the demo people, whom every visitor shares.
+       *
+       *     `DEMO_OTHER_TOUR`: Demo mode only: the record was made in another visitor's tour. It can be worked only from the browser that made it.
+       */
+      403: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/problem+json': components['schemas']['Problem']
+        }
+      }
+      /** @description `NOT_FOUND`: There is no customer with this id, or it is your own account. */
+      404: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/problem+json': components['schemas']['Problem']
+        }
+      }
+      /**
+       * @description `IDEMPOTENCY_CONFLICT`: The key was used before: for a different request, or for one whose answer is no longer kept. Use a new key.
+       *
+       *     `IDEMPOTENCY_IN_PROGRESS`: The first request with this key is still running.
+       *
+       *     `STALE_RECORD`: The record changed since it was loaded. Nothing was changed. Load it again and decide again.
+       *
+       *     `CUSTOMER_CLOSED`: The account is closed, and a closed account stays closed.
+       *
+       *     `CUSTOMER_FROZEN`: The account is frozen already.
+       */
+      409: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/problem+json': components['schemas']['Problem']
+        }
+      }
+      /** @description `PAYLOAD_TOO_LARGE`: The body is larger than 64 KiB. */
+      413: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/problem+json': components['schemas']['Problem']
+        }
+      }
+      /** @description `UNSUPPORTED_MEDIA_TYPE`: The body is not application/json. */
+      415: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/problem+json': components['schemas']['Problem']
+        }
+      }
+      /** @description `VALIDATION_FAILED`: A field is missing or wrong. `errors` says which. */
+      422: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/problem+json': components['schemas']['Problem']
+        }
+      }
+      /**
+       * @description `RATE_LIMITED`: Too many requests. `Retry-After` says when to try again.
+       *
+       *     `DEMO_ADDRESS_RATE_LIMITED`: Demo mode only: this address has used the write budget of its window. `Retry-After` says when to try again.
+       *
+       *     `DEMO_ADDRESS_DAILY_LIMITED`: Demo mode only: this address has used the write budget of its UTC day. `Retry-After` says when the day ends.
+       *
+       *     `DEMO_SESSION_RATE_LIMITED`: Demo mode only: this session has used the write budget of its window. `Retry-After` says when to try again.
+       *
+       *     `DEMO_USER_RATE_LIMITED`: Demo mode only: everyone signed in as this person together has used the write budget of its window. `Retry-After` says when to try again.
+       */
+      429: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/problem+json': components['schemas']['Problem']
+        }
+      }
+      /** @description `INTERNAL_ERROR`: Something went wrong on the server. */
+      500: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/problem+json': components['schemas']['Problem']
+        }
+      }
+      /**
+       * @description `STEP_UP_UNAVAILABLE`: The grant could not be checked. Nothing was changed.
+       *
+       *     `DATABASE_NOT_CONFIGURED`: This deployment has no database yet.
+       *
+       *     `SERVICE_UNAVAILABLE`: The database cannot be reached.
+       *
+       *     `AUTH_NOT_CONFIGURED`: The selected auth provider is not wired.
+       */
+      503: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/problem+json': components['schemas']['Problem']
+        }
+      }
+    }
+  }
+  unfreezeCustomer: {
+    parameters: {
+      query?: never
+      header: {
+        /** @description A version 4 or version 7 UUID made by the client for this request. Sending the same request again with the same key returns the first result instead of running the work twice. */
+        'Idempotency-Key': string
+      }
+      path: {
+        /** @description The id of the customer. */
+        customerId: string
+      }
+      cookie?: never
+    }
+    requestBody: {
+      content: {
+        'application/json': {
+          /** @description The `version` the record had when it was loaded. If it has changed since, the request is refused with STALE_RECORD and nothing is changed. */
+          expectedVersion: number
+          reason: components['schemas']['UnfreezeReason']
+        }
+      }
+    }
+    responses: {
+      /** @description Filed for a second person. The account is still frozen. */
+      202: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': {
+            customer: components['schemas']['OpsCustomerSummary']
+            /**
+             * Format: uuid
+             * @description The request that waits.
+             */
+            approvalId: string
+          }
+        }
+      }
+      /**
+       * @description `INVALID_JSON`: The body is not valid JSON.
+       *
+       *     `IDEMPOTENCY_KEY_REQUIRED`: The Idempotency-Key header is missing.
+       *
+       *     `IDEMPOTENCY_KEY_INVALID`: The Idempotency-Key is not a version 4 or 7 UUID.
+       *
+       *     `STEP_UP_NOT_SUPPORTED`: The credential cannot show a prompt, so it can never verify.
+       */
+      400: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/problem+json': components['schemas']['Problem']
+        }
+      }
+      /** @description `UNAUTHENTICATED`: There is no session, or it has ended. */
+      401: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/problem+json': components['schemas']['Problem']
+        }
+      }
+      /**
+       * @description `CROSS_SITE_REQUEST`: A browser sent this write from another site.
+       *
+       *     `OPS_SESSION_REQUIRED`: The credential is not a person's session, such as an API key. The ops console is for people.
+       *
+       *     `FORBIDDEN`: The caller's role does not hold the permission.
+       *
+       *     `STEP_UP_REQUIRED`: There is no step-up grant that covers this request. Verify for `scope`, then send the request again with the same key.
+       *
+       *     `DEMO_PERSON_FIXED`: Demo mode only: the change would alter one of the demo people, whom every visitor shares.
+       *
+       *     `DEMO_OTHER_TOUR`: Demo mode only: the record was made in another visitor's tour. It can be worked only from the browser that made it.
+       */
+      403: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/problem+json': components['schemas']['Problem']
+        }
+      }
+      /** @description `NOT_FOUND`: There is no customer with this id, or it is your own account. */
+      404: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/problem+json': components['schemas']['Problem']
+        }
+      }
+      /**
+       * @description `IDEMPOTENCY_CONFLICT`: The key was used before: for a different request, or for one whose answer is no longer kept. Use a new key.
+       *
+       *     `IDEMPOTENCY_IN_PROGRESS`: The first request with this key is still running.
+       *
+       *     `STALE_RECORD`: The record changed since it was loaded. Nothing was changed. Load it again and decide again.
+       *
+       *     `CUSTOMER_CLOSED`: The account is closed, and a closed account stays closed.
+       *
+       *     `CUSTOMER_NOT_FROZEN`: The account is not frozen.
+       *
+       *     `APPROVAL_PENDING`: A second person is needed, and a request for this record waits already.
+       */
+      409: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/problem+json': components['schemas']['Problem']
+        }
+      }
+      /** @description `PAYLOAD_TOO_LARGE`: The body is larger than 64 KiB. */
+      413: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/problem+json': components['schemas']['Problem']
+        }
+      }
+      /** @description `UNSUPPORTED_MEDIA_TYPE`: The body is not application/json. */
+      415: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/problem+json': components['schemas']['Problem']
+        }
+      }
+      /** @description `VALIDATION_FAILED`: A field is missing or wrong. `errors` says which. */
+      422: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/problem+json': components['schemas']['Problem']
+        }
+      }
+      /**
+       * @description `RATE_LIMITED`: Too many requests. `Retry-After` says when to try again.
+       *
+       *     `DEMO_ADDRESS_RATE_LIMITED`: Demo mode only: this address has used the write budget of its window. `Retry-After` says when to try again.
+       *
+       *     `DEMO_ADDRESS_DAILY_LIMITED`: Demo mode only: this address has used the write budget of its UTC day. `Retry-After` says when the day ends.
+       *
+       *     `DEMO_SESSION_RATE_LIMITED`: Demo mode only: this session has used the write budget of its window. `Retry-After` says when to try again.
+       *
+       *     `DEMO_USER_RATE_LIMITED`: Demo mode only: everyone signed in as this person together has used the write budget of its window. `Retry-After` says when to try again.
+       */
+      429: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/problem+json': components['schemas']['Problem']
+        }
+      }
+      /** @description `INTERNAL_ERROR`: Something went wrong on the server. */
+      500: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/problem+json': components['schemas']['Problem']
+        }
+      }
+      /**
+       * @description `STEP_UP_UNAVAILABLE`: The grant could not be checked. Nothing was changed.
+       *
+       *     `DATABASE_NOT_CONFIGURED`: This deployment has no database yet.
        *
        *     `SERVICE_UNAVAILABLE`: The database cannot be reached.
        *

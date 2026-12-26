@@ -25,6 +25,7 @@ import {
   transferActionGate,
   transferExitAnswer,
   transferReasonLabel,
+  type TransferExit,
   type TransferGateInput,
   type TransferGateReason,
 } from './ops-gate'
@@ -340,6 +341,26 @@ describe('what each way out does', () => {
     expect(exitLineOf('deposit', 'submitted', 'settled')).toContain(
       'post the settlement'
     )
+  })
+
+  it('says of a payout when carrying on takes it past a freeze', () => {
+    const line = (
+      kind: TransferKind,
+      state: TransferState & TransferExit,
+      stopped = { reason: 'PROVIDER_RETRIES_EXHAUSTED', frozenSince: true }
+    ) => exitLineOf(kind, state, state, stopped)
+    const pastFreeze = /^Pay it out after all\. The account was frozen/
+    expect(line('withdrawal', 'submitting')).toMatch(pastFreeze)
+    expect(line('withdrawal', 'created')).toMatch(pastFreeze)
+    // Nothing of these goes out by it
+    expect(line('withdrawal', 'submitted')).not.toMatch(pastFreeze)
+    expect(line('deposit', 'created')).not.toMatch(pastFreeze)
+    expect(
+      line('withdrawal', 'submitting', {
+        reason: 'PROVIDER_RETRIES_EXHAUSTED',
+        frozenSince: false,
+      })
+    ).not.toMatch(pastFreeze)
   })
 })
 

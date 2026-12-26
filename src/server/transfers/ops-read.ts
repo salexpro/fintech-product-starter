@@ -1,9 +1,10 @@
 import 'server-only'
 
-import { and, asc, eq, or, sql, type SQL } from 'drizzle-orm'
+import { and, asc, eq, notInArray, or, sql, type SQL } from 'drizzle-orm'
 import type { z } from 'zod'
 
 import type { Permission } from '~domain/authz/permissions'
+import { TRANSFER_STATES_UNDER_WAY } from '~domain/customers/under-way'
 import { lastErrorInWords } from '~domain/outbox/last-error'
 import { journeyCheckOf, type JourneyCaller } from '~server/demo/journeys'
 import { demoMode } from '~server/demo/mode'
@@ -33,6 +34,7 @@ import {
 } from '~domain/transfers/transfer'
 import { TRAVEL_RULE_STATE_LABELS } from '~domain/travel-rule/ops-gate'
 import { exitDecides } from '~domain/approvals/policy'
+import { wasFrozenSince } from '~domain/customers/freeze'
 import { API_ERROR_CODES } from '~lib/api/problem'
 import { secondPersonFor } from '~server/approvals/alone'
 import { peopleOf, recordApproval, requesterOf } from '~server/approvals/store'
@@ -174,6 +176,8 @@ export function decodeOpsTransferCursor(text: string, order: OpsListOrder) {
 
 export interface OpsTransferFilters {
   state?: TransferState
+  /** Only what is over, however it ended (TRANSFER_STATES_UNDER_WAY). */
+  hasEnded?: boolean
   /** Only those that wait for a person (stuckTransfer). */
   isStuck?: boolean
   kind?: TransferKind
@@ -219,6 +223,9 @@ export async function listOpsTransfers(
 
   const conditions: SQL[] = [notOwnedBy(input.viewerId, transfers.customerId)]
   if (filters.state) conditions.push(eq(t.state, filters.state))
+  if (filters.hasEnded) {
+    conditions.push(notInArray(t.state, [...TRANSFER_STATES_UNDER_WAY]))
+  }
   if (filters.isStuck) conditions.push(stuckTransfer())
   if (filters.kind) conditions.push(eq(t.kind, filters.kind))
   if (filters.customerId) conditions.push(eq(t.customerId, filters.customerId))
@@ -550,18 +557,24 @@ async function eventsOf(
  * For a parked withdrawal that can go back to `submitting`: whether
  * its customer can be paid right now, by the same check the payout
  * handler makes before it calls the provider. If not, a payout sent
- * back is parked again and nothing goes out.
+ * back is parked again and nothing goes out. And whether the account was
+ * frozen since they asked: then sending it back is a decision about it.
  */
 async function payoutOf(
   tx: Tx,
-  transfer: Transfer
+  transfer: Transfer,
+  customer: { freezes: number }
 ): Promise<OpsTransferBody['payout']> {
   const resumesPayout = exitOptionsOf(transfer).some(
     (exit) => exit.to === 'submitting'
   )
   if (transfer.kind !== 'withdrawal' || !resumesPayout) return null
   const because = await whyNotPayable(tx, transfer.customerId)
-  return { payable: because === null, because }
+  return {
+    payable: because === null,
+    because,
+    frozenSince: wasFrozenSince(transfer, customer),
+  }
 }
 
 /**
@@ -639,7 +652,7 @@ export async function opsTransferView(
     travelRule: can('ops:travel-rule:read')
       ? await travelRuleOf(tx, transfer.id)
       : null,
-    payout: await payoutOf(tx, transfer),
+    payout: await payoutOf(tx, transfer, customer),
     timeline: opsTimeline(transfer, moves, names),
     // The journals of a transfer carry its id as their reference, its
     // reverts among them
@@ -659,11 +672,19 @@ export async function opsTransferView(
       secondPerson:
         second !== null &&
         second.needed &&
-        // It has ways out, so it was parked from a state
-        exitDecides({ ...transfer, parkedFrom: transfer.parkedFrom! }, exit.to),
+        exitDecides(
+          {
+            ...transfer,
+            // It has ways out, so it was parked from a state
+            parkedFrom: transfer.parkedFrom!,
+            frozenSince: wasFrozenSince(transfer, customer),
+          },
+          exit.to
+        ),
     })),
     approval: await recordApproval(tx, {
-      subject: { type: 'transfer', id: transfer.id },
+      action: 'transfer.resolve',
+      subjectId: transfer.id,
       second,
       auth,
     }),

@@ -83,7 +83,12 @@ describe('exitDecides', () => {
   const parked = (
     parkedFrom: 'settled' | 'submitting',
     failureReason: string | null
-  ) => ({ parkedFrom, failureReason })
+  ) => ({
+    kind: 'withdrawal' as const,
+    parkedFrom,
+    failureReason,
+    frozenSince: false,
+  })
 
   it('is so for carrying on only where that decides about money', () => {
     const decides = Object.keys(CARRY_ON_DECIDES).filter((reason) =>
@@ -95,6 +100,35 @@ describe('exitDecides', () => {
       expect(exitDecides(parked('submitting', unknown), 'submitting')).toBe(
         true
       )
+    }
+  })
+
+  it('is so for carrying on with a payout of before a freeze, whatever it was parked for', () => {
+    const harmless = Object.entries(CARRY_ON_DECIDES)
+      .filter(([, decides]) => !decides)
+      .map(([failureReason]) => failureReason)
+    for (const failureReason of harmless) {
+      const payout = { kind: 'withdrawal', failureReason } as const
+      const exits = (frozenSince: boolean) =>
+        (['created', 'submitting', 'submitted'] as const).map((state) =>
+          exitDecides({ ...payout, parkedFrom: state, frozenSince }, state)
+        )
+      expect(exits(false), failureReason).toEqual([false, false, false])
+      // One the provider has only waits for the answer
+      expect(exits(true), failureReason).toEqual([true, true, false])
+      // The bank may have a deposit that was tried, so it goes on
+      expect(
+        exitDecides(
+          {
+            kind: 'deposit',
+            failureReason,
+            parkedFrom: 'created',
+            frozenSince: true,
+          },
+          'created'
+        ),
+        failureReason
+      ).toBe(false)
     }
   })
 

@@ -35,6 +35,8 @@ export interface MockStore<Data extends object> {
   }): Promise<MockRecord<Data> & { replayed: boolean }>
   /** The record with this reference, or null. */
   get(reference: string): Promise<MockRecord<Data> | null>
+  /** The record that a call with this idempotency key made, or null. */
+  find(idempotencyKey: string): Promise<MockRecord<Data> | null>
   /** Every record of the kind, by reference. */
   list(): Promise<MockRecord<Data>[]>
   /**
@@ -199,6 +201,14 @@ export function mockStore<Data extends object>(
   const byReference = (reference: string) =>
     and(eq(table.kind, kind), eq(table.reference, reference))
 
+  const find = async (key: string): Promise<MockRecord<Data> | null> => {
+    const [row] = await db()
+      .select()
+      .from(table)
+      .where(and(eq(table.kind, kind), eq(table.idempotencyKey, key)))
+    return row ? toRecord(row) : null
+  }
+
   return {
     kind,
 
@@ -232,13 +242,8 @@ export function mockStore<Data extends object>(
       if (inserted) return { ...toRecord(inserted), replayed: false }
 
       if (idempotencyKey !== undefined) {
-        const [first] = await db()
-          .select()
-          .from(table)
-          .where(
-            and(eq(table.kind, kind), eq(table.idempotencyKey, idempotencyKey))
-          )
-        if (first) return { ...toRecord(first), replayed: true }
+        const first = await find(idempotencyKey)
+        if (first) return { ...first, replayed: true }
       }
       // Not the key, so it was the reference
       throw new MockStoreError(
@@ -257,6 +262,8 @@ export function mockStore<Data extends object>(
         .where(byReference(reference))
       return row ? toRecord(row) : null
     },
+
+    find,
 
     async list() {
       const rows = await db()

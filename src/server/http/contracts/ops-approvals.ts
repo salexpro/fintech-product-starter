@@ -61,10 +61,12 @@ const summaryShape = {
   title: z.string().meta({ description: 'The action in a few words.' }),
   asset: z.string().nullable(),
   amount: decimalAmountSchema.nullable().meta({
-    description: 'Null for a change of roles or of a level.',
+    description:
+      'Null for a change of roles or of a level, and for a frozen account.',
   }),
   customerId: z.uuid().nullable().meta({
-    description: 'Whose money it is about. Null for a change of roles.',
+    description:
+      'Whose money or account it is about. Null for a change of roles.',
   }),
   aboutName: z.string().nullable().meta({
     description:

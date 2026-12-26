@@ -63,6 +63,12 @@ export const conversions = pgTable(
     /** Why it failed, as a stable code. */
     reasonCode: text('reason_code'),
     /**
+     * The freezes of the customer when this was asked for.
+     * With more by now, the account was frozen while it was on its way, and
+     * it does not go out by itself (src/server/customers/standing.ts).
+     */
+    customerFreezes: integer('customer_freezes').notNull().default(0),
+    /**
      * The Idempotency-Key of the request that made it. Unique per
      * customer, and the id is made from the two (requestRecordId): the
      * third of the four layers (ADR 0005).

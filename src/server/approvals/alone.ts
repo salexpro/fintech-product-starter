@@ -13,6 +13,7 @@ import type { AuditAction } from '~domain/audit/types'
 import { inDollars, isDollarAsset, usedDollars } from '~domain/money/dollars'
 import type { TransferExit } from '~domain/transfers/ops-gate'
 import type { TransferState } from '~domain/transfers/states'
+import type { TransferKind } from '~domain/transfers/transfer'
 import { lockCustomerMoney } from '~server/customers/customers'
 import type { Executor, Tx } from '~server/db/client'
 import {
@@ -135,6 +136,7 @@ async function letThroughAlone(
     .select({
       // A hold is on a transfer, and names it
       transferId: sql<string>`${transferOf}`,
+      kind: transfers.kind,
       asset: sql<string>`coalesce(${transfers.asset}, ${screeningHolds.asset})`,
       amount:
         sql`coalesce(${transfers.amount}, ${screeningHolds.amount})`.mapWith(
@@ -163,8 +165,9 @@ async function letThroughAlone(
   const letThrough = new Map(
     rows
       .filter(
-        ({ action, before, after }) =>
-          action !== 'transfers.transfer.unparked' || decided(before, after)
+        ({ action, kind, before, after }) =>
+          action !== 'transfers.transfer.unparked' ||
+          decided(kind!, before, after)
       )
       .map(({ transferId: id, asset, amount }) => [
         id,
@@ -175,11 +178,21 @@ async function letThroughAlone(
 }
 
 /** Whether a parked transfer was moved on by a decision about its money. */
-function decided(before: unknown, after: unknown): boolean {
-  const { parkedFrom, reason } = before as {
+function decided(kind: TransferKind, before: unknown, after: unknown): boolean {
+  const was = before as {
     parkedFrom: TransferState
     reason: string | null
+    customerFreezes?: number
   }
-  const { state } = after as { state: TransferExit }
-  return exitDecides({ parkedFrom, failureReason: reason }, state)
+  const is = after as { state: TransferExit; customerFreezes?: number }
+  return exitDecides(
+    {
+      kind,
+      parkedFrom: was.parkedFrom,
+      failureReason: was.reason,
+      // Both rows have the count when it changed, and neither otherwise
+      frozenSince: was.customerFreezes !== is.customerFreezes,
+    },
+    is.state
+  )
 }

@@ -15,6 +15,7 @@ import {
 import { isWatchedState, type TransferState } from '~domain/transfers/states'
 import { TRANSFER_AGGREGATE } from '~domain/transfers/transfer'
 import { screen } from '~server/compliance/screening'
+import { whyItStops } from '~server/customers/standing'
 import { writeAudit } from '~server/audit/write'
 import type { Tx } from '~server/db/client'
 import { getRouteRuntime } from '~server/http/runtime'
@@ -53,7 +54,7 @@ import {
   settleTransfer,
   type Transfer,
 } from './moves'
-import { clearScreened, stopIfAddressRemoved, whyNotPayable } from './clear'
+import { clearScreened, stopIfAddressRemoved, whyNotPaidOut } from './clear'
 import { isDestinationRemoved } from './destinations'
 import { providerOf } from './provider'
 
@@ -183,19 +184,22 @@ async function anEarlierParkSaysProviderMayHave(
 
 /**
  * Whether the provider may already have this transfer from an earlier
- * hand-over: true when this is a retry, when the event was requeued
- * after it died (its tries before then may have reached the provider,
- * and a requeue starts the count again), or when a person resumed the
- * transfer after a park that came after a try. A deposit is parked at
+ * hand-over: true when its event ran before (ranBefore), which is a retry,
+ * or a requeue after it died (its tries before then may have reached the
+ * provider, and a requeue starts the count again), or when a person resumed
+ * the transfer after a park that came after a try. A deposit is parked at
  * its hand-over only after one. A payout can be parked before any try,
  * when its customer was not payable, and its parks say which it was.
+ *
+ * The page of a customer asks it too, of a transfer that waits for its
+ * hand-over, to say what a freeze can still stop.
  */
-async function mayBeAtProvider(
+export async function mayBeAtProvider(
   tx: Tx,
   transfer: Transfer,
-  event: OutboxEvent
+  hasRunBefore: boolean
 ): Promise<boolean> {
-  if (ranBefore(event)) return true
+  if (hasRunBefore) return true
   if (transfer.resumes === 0) return false
   return (
     transfer.kind === 'deposit' ||
@@ -253,7 +257,7 @@ async function submitToProvider(
     if (failure.retryable) {
       return retryOrPark(tx, transfer, event, run, error)
     }
-    if (await mayBeAtProvider(tx, transfer, event)) {
+    if (await mayBeAtProvider(tx, transfer, ranBefore(event))) {
       await parkTransfer(tx, transfer, {
         now,
         reason: TRANSFER_REASONS.refused_on_retry,
@@ -333,7 +337,15 @@ async function screenWithdrawal(
   await clearScreened(tx, transfer, { requestId })
 }
 
-/** `transfer.created`: a deposit goes to the provider, a withdrawal to screening. */
+/**
+ * `transfer.created`: a deposit goes to the provider, a withdrawal to
+ * screening.
+ *
+ * The bank is not asked for a deposit of an account that was frozen: that
+ * would take money from the customer's bank for somebody who is in the
+ * account. One that an earlier try may have handed over goes on. The bank
+ * answers as it did then, and the money stays in the account.
+ */
 export const onTransferCreated: TransferHandler = async (tx, event, run) => {
   const transfer = await lockedTransferOf(tx, event)
   if (transfer.state !== 'created') return
@@ -342,6 +354,17 @@ export const onTransferCreated: TransferHandler = async (tx, event, run) => {
     // to give back twice, and the bank may take it now
     if (ranBefore(event) && (await isUndone(tx, transfer))) {
       return endAsLostRunDid(tx, transfer)
+    }
+    if (
+      (await whyItStops(tx, transfer)) !== null &&
+      !(await mayBeAtProvider(tx, transfer, ranBefore(event)))
+    ) {
+      await failTransfer(tx, transfer, {
+        to: 'failed',
+        reason: TRANSFER_REASONS.account_frozen,
+        now: clock(),
+      })
+      return
     }
     await submitToProvider(tx, transfer, event, run)
   } else {
@@ -353,9 +376,11 @@ export const onTransferCreated: TransferHandler = async (tx, event, run) => {
  * `transfer.cleared`: the payout of a withdrawal goes to the provider.
  *
  * The customer may have stopped being payable since the withdrawal was
- * cleared: a person resumed a payout parked as CUSTOMER_NOT_PAYABLE, or
- * a payout parked for another reason, without looking at the customer.
- * So it is asked again here, and a customer who is not payable is not
+ * cleared: somebody froze the account, or a person resumed a payout
+ * without looking at the customer. So it is asked again here, and held
+ * until the provider has answered (whyNotPaidOut): a freeze that comes
+ * now waits for the call, or the call is not made. A customer who is not
+ * payable is not
  * paid: the payout is parked again and nothing goes to the provider. It
  * is never failed. This may be a retry, and the provider may have taken
  * the payout on an earlier try, so only a person can end it. The park
@@ -382,12 +407,15 @@ export const onTransferCreated: TransferHandler = async (tx, event, run) => {
 export const onTransferCleared: TransferHandler = async (tx, event, run) => {
   const transfer = await lockedTransferOf(tx, event)
   if (transfer.kind !== 'withdrawal' || transfer.state !== 'submitting') return
+  // Asked first, since neither the customer nor the address may change from
+  // here until the provider has answered. What it says counts further down
+  const blocked = await whyNotPaidOut(tx, transfer)
   const undone = ranBefore(event) && (await isUndone(tx, transfer))
   if (
     transfer.destinationId !== null &&
     (await isDestinationRemoved(tx, transfer.destinationId))
   ) {
-    if (!undone && (await mayBeAtProvider(tx, transfer, event))) {
+    if (!undone && (await mayBeAtProvider(tx, transfer, ranBefore(event)))) {
       await parkTransfer(tx, transfer, {
         now: clock(),
         reason: TRANSFER_REASONS.destination_removed,
@@ -413,18 +441,19 @@ export const onTransferCleared: TransferHandler = async (tx, event, run) => {
     await parkTransfer(tx, transfer, {
       now: clock(),
       reason: TRANSFER_REASONS.travel_rule_not_satisfied,
-      detail: { providerMayHave: await mayBeAtProvider(tx, transfer, event) },
+      detail: {
+        providerMayHave: await mayBeAtProvider(tx, transfer, ranBefore(event)),
+      },
     })
     return
   }
-  const blocked = await whyNotPayable(tx, transfer.customerId)
   if (blocked !== null) {
     await parkTransfer(tx, transfer, {
       now: clock(),
       reason: TRANSFER_REASONS.customer_not_payable,
       detail: {
         because: blocked,
-        providerMayHave: await mayBeAtProvider(tx, transfer, event),
+        providerMayHave: await mayBeAtProvider(tx, transfer, ranBefore(event)),
       },
     })
     return

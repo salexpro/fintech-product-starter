@@ -6,6 +6,7 @@ import { ORDER_EVENTS } from './events'
 import {
   cancelOrderAtBroker,
   endMarketOrder,
+  endPausedOrder,
   pollOrder,
   submitOrder,
 } from './progress'
@@ -19,4 +20,5 @@ export function registerOrderHandlers(
     .register(ORDER_EVENTS.poll, pollOrder)
     .register(ORDER_EVENTS.cancelRequested, cancelOrderAtBroker)
     .register(ORDER_EVENTS.timeEnded, endMarketOrder)
+    .register(ORDER_EVENTS.accountPaused, endPausedOrder)
 }

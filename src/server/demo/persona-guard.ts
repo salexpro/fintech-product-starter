@@ -33,6 +33,16 @@ const refuse = (detail: string) =>
   })
 
 /**
+ * Whether a customer is one whom every visitor shares: a persona, or a
+ * made-up customer of the world, who leaves something for staff to work on.
+ * Freezing one would take that away from everybody else until the reset, so
+ * the gate of a customer refuses it in the demo (src/server/customers).
+ */
+export const isSharedByVisitors = (userId: string): boolean =>
+  isDemoPersonaId(userId) ||
+  WORLD_CUSTOMERS.some((customer) => customer.id === userId)
+
+/**
  * Whether an address of a persona is one the demo world gives them:
  * one of PERSONA_ADDRESSES, by its name and its address. A visitor
  * cannot add one like it in the demo, where a name is a choice from a

@@ -15,6 +15,7 @@ talks to it through `BrokerPort`, and the mock is the default
 | ------------- | ------------------------------------------------------------- |
 | `placeOrder`  | Hands an order to the broker and answers with its reference   |
 | `getOrder`    | Where an order stands, with every fill so far                 |
+| `findOrder`   | The order placed under a key, or null when there is none      |
 | `cancelOrder` | Asks the broker to stop an order, and answers where it stands |
 
 Quantities are share units (six decimals) and prices are at the price
@@ -27,6 +28,12 @@ fill past it. A buy sets aside what it would cost at that price, so no
 fill can cost more than was set aside. A market order whose price has
 left the buffer by the time the broker acts is rejected with
 `PRICE_MOVED`.
+
+`findOrder` is asked when an account was frozen and an earlier `placeOrder`
+got no answer ([freezing an account](../flows/account-freeze.md)). A null gives
+the customer's money back. So an adapter answers null only when it is sure
+that a call on its way will place nothing either, and otherwise throws a
+retryable error.
 
 A fill has an id that is unique within its order and never changes.
 The app keeps a fill once per id, so the broker may report it on every

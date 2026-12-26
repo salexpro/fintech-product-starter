@@ -160,6 +160,14 @@ export function createBetterAuthAdapter({
           .returning({ id: authSession.id })
         return ended.length
       },
+
+      async revokeAll(executor, userId) {
+        const ended = await executor
+          .delete(authSession)
+          .where(eq(authSession.userId, userId))
+          .returning({ id: authSession.id })
+        return ended.length
+      },
     },
 
     users: {

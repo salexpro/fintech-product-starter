@@ -272,7 +272,7 @@ describe('ConvertForm', () => {
     })
     expect(button()).toBeDisabled()
     expect(button()).toHaveAccessibleDescription(
-      'Your account is restricted for now. Contact support to learn more.'
+      'Your account is paused. You can see everything and move nothing. Contact support.'
     )
   })
 

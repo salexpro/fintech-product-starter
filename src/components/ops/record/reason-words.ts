@@ -34,12 +34,14 @@ const ORDER_REASON_LABELS: Record<OrderReason, string> = {
   CANCELLED_BY_CUSTOMER: 'The customer cancelled it',
   TIME_EXPIRED: 'Its time ran out before it filled',
   MARKET_TIME_ENDED: 'It was still open at the end of its time',
+  ACCOUNT_PAUSED: 'The account was frozen',
 }
 
 /** Why a conversion failed, for staff. */
 const CONVERSION_REASON_LABELS: Record<ConversionReason, string> = {
   ISSUER_REJECTED: 'The issuer turned it down',
   CHAIN_FAILED: 'It did not complete on chain',
+  ACCOUNT_PAUSED: 'The account was frozen before it went out',
 }
 
 const LAPSE_LABELS: Record<ApprovalLapseReason, string> = {

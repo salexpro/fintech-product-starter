@@ -533,7 +533,8 @@ on top.
    platform bears the loss. That is final: the bank is not asked about the
    deposit again. From the amount of
    `SECOND_APPROVAL_FROM` on it takes a second person, and so does
-   carrying on after `CUSTOMER_NOT_PAYABLE`.
+   carrying on after `CUSTOMER_NOT_PAYABLE`, or with a payout whose account
+   was frozen since the customer asked.
    While they do not, the console refuses the return with
    `INSUFFICIENT_FUNDS` and changes nothing.
 

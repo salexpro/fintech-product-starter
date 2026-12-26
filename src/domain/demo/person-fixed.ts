@@ -30,6 +30,8 @@ export const DEMO_PERSON_FIXED_COPY = {
     'The demo people are shared by every visitor, so their sign-in cannot change here. To try setting up an authenticator, start as a new customer.',
   passkeys:
     'The demo people are shared by every visitor, so none of them has a passkey. To add one of your own, start as a new customer.',
+  freeze:
+    'The people of the demo are shared by every visitor, so their accounts cannot be frozen here. To try it, start as a new customer, and freeze that account from the same browser.',
   onboarding:
     'The demo people are shared by every visitor, so what was checked about them stays as it is. To go through onboarding, start as a new customer.',
 } as const

@@ -14,6 +14,7 @@ import {
 } from '~domain/approvals/request'
 import { HOLD_DECIDE_PERMISSION } from '~domain/compliance/gate'
 import { LEVEL_CHANGE_PERMISSION } from '~domain/limits/level-gate'
+import { CUSTOMER_UNFREEZE_PERMISSION } from '~domain/customers/ops-gate'
 import { TRANSFER_RESOLVE_PERMISSION } from '~domain/transfers/ops-gate'
 import { TRAVEL_RULE_DECIDE_PERMISSION } from '~domain/travel-rule/ops-gate'
 import { API_ERROR_CODES } from '~lib/api/problem'
@@ -26,6 +27,12 @@ import {
 import { accessOf, lockRoleChanges } from '~server/authz/roles'
 import { checkHoldDecision, executeHoldDecision } from '~server/compliance/ops'
 import { lockHold } from '~server/compliance/holds'
+import {
+  checkCustomerAction,
+  executeUnfreeze,
+  lockOpsCustomer,
+} from '~server/customers/ops-freeze'
+import { lockCustomerMoney } from '~server/customers/customers'
 import type { Executor, Tx } from '~server/db/client'
 import { approvalRequests, screeningHolds } from '~server/db/schema'
 import {
@@ -112,7 +119,9 @@ async function journeyOf(
     return undefined
   }
   if (row.action !== 'hold.release') {
-    return journeyCheckOf(db, caller, { type: 'transfer', id: row.subjectId })
+    // The record of a send goes by its transfer
+    const type = row.action === 'customer.unfreeze' ? 'customer' : 'transfer'
+    return journeyCheckOf(db, caller, { type, id: row.subjectId })
   }
   const [hold] = await db
     .select({ type: screeningHolds.subjectType, id: screeningHolds.subjectId })
@@ -279,14 +288,30 @@ async function lockAction(
           executeLevelChange(tx, { ...change, now, requestId, ...by }),
       }
     }
+    case 'customer.unfreeze': {
+      const customer = await lockOpsCustomer(tx, row.subjectId)
+      const { reason } = ask.payload
+      return {
+        permission: CUSTOMER_UNFREEZE_PERMISSION,
+        check: () =>
+          checkCustomerAction(tx, {
+            customer,
+            action: 'unfreeze',
+            expectedVersion,
+            viewer,
+          }),
+        execute: (by) =>
+          executeUnfreeze(tx, { customer, reason, auth, requestId, ...by }),
+      }
+    }
   }
 }
 
 /**
  * Approves a request and does what it asks for, in one transaction:
  *
- * 1. Read the request to find its record. Lock the record, then the
- *    request, the order of every write (store.ts).
+ * 1. Read the request to find its record. Lock the record, its customer and
+ *    then the request, the order of every write (store.ts).
  * 2. Check the person who approves, and that the record is still what
  *    was asked about (approvalGate).
  * 3. Run the action's own checks again for the person who asked, with
@@ -309,6 +334,8 @@ export async function approveRequest(
     throw approvalNotFound()
   }
   const action = await lockAction(tx, found, input)
+  // No freeze comes between the checks below and the action
+  if (found.customerId !== null) await lockCustomerMoney(tx, found.customerId)
   const { row, viewer } = await assertMayDecide(
     tx,
     await lockApproval(tx, found.id),

@@ -5,7 +5,12 @@ import { ASSETS } from '../money/assets'
 import { parseDecimal } from '../money/decimal'
 import { inDollars, isDollarAsset, usedCents } from '../money/dollars'
 import { formatMoney } from '../money/format'
-import { exitEffectOf, type TransferExit } from '../transfers/ops-gate'
+import {
+  exitEffectOf,
+  passesFreeze,
+  type FreezeFacts,
+  type TransferExit,
+} from '../transfers/ops-gate'
 import { TRANSFER_REASONS } from '../transfers/reasons'
 import type { TransferState } from '../transfers/states'
 
@@ -76,6 +81,8 @@ export function addedUpMessage(
  * something about money that the system refused to decide? Then it needs
  * a second person, as an end does. parkTransfer takes only these
  * reasons, so a new one has to answer the question here.
+ *
+ * The reason alone does not say it all: exitDecides also asks about a freeze.
  */
 export const CARRY_ON_DECIDES = {
   // The bank took the money back and the ledger could not book it.
@@ -110,14 +117,20 @@ export const carryOnDecides = (reason: string | null): boolean =>
 
 /**
  * Whether this way out of `parked` decides about money. One that does needs a
- * second person from the amount on, and one that does not never does.
+ * second person from the amount on, and one that does not never does. Why it
+ * was parked is half of the answer: a payout whose bank was down goes on for
+ * one person, and not when its account was frozen meanwhile (passesFreeze).
  */
 export const exitDecides = (
-  transfer: { parkedFrom: TransferState; failureReason: string | null },
+  transfer: FreezeFacts & {
+    parkedFrom: TransferState
+    failureReason: string | null
+  },
   to: TransferExit
 ): boolean =>
   exitEffectOf(transfer.parkedFrom, to) !== 'resume' ||
-  carryOnDecides(transfer.failureReason)
+  carryOnDecides(transfer.failureReason) ||
+  passesFreeze(transfer, to)
 
 /**
  * Whether putting a customer on a level needs a second person: always, while

@@ -84,6 +84,14 @@ known and not closed. To report a problem, see
   [Step-up](step-up.md),
   [ADR 0009](adr/0009-step-up-grants-on-the-server.md),
   [the list of addresses](flows/withdrawal.md#the-list-of-addresses)
+- **Somebody else is in the account.** One reviewer or admin freezes it
+  with a fresh code. Once that has committed, no payout, no order and no
+  conversion goes to a provider any more: each hand-over asks about the
+  customer with a lock that the freeze has to wait for, and a test freezes at
+  every step and at the same moment. Every session and every unused code of
+  the user ends with it.
+  [Freezing an account](flows/account-freeze.md),
+  [`standing.ts`](../src/server/customers/standing.ts)
 - **A stolen session uses the identity provider's own endpoints.**
   Better Auth registers endpoints that would show the authenticator
   secret, turn the second factor off or end other sessions with no
@@ -582,6 +590,16 @@ known and not closed. To report a problem, see
   still take it back. Raising a customer's limits takes an admin with a
   fresh code, and a second person while `SECOND_APPROVAL_FROM` is set.
   [What may leave](limits.md)
+- **One member of staff lets a frozen account go on.** An admin asks, and
+  somebody else always has to approve, whatever `SECOND_APPROVAL_FROM`
+  says. What was stopped stays stopped: a payment that was on its way when
+  the account was frozen waits for a decision of its own, and that takes two
+  people as well from the amount of `SECOND_APPROVAL_FROM` on.
+  [ADR 0026](adr/0026-one-person-freezes-two-let-it-go-on.md)
+- **Somebody in the account keeps a freeze waiting.** A freeze waits for the
+  call to a provider that is under way. Payouts and requests that come after
+  it stand in line behind it, however many there are.
+  [Why nothing leaves afterwards](flows/account-freeze.md#why-nothing-leaves-afterwards)
 - **Someone changes their own access.** A role change needs
   `ops:roles:assign`, which only admins hold, and a fresh code. An admin
   cannot remove their own admin role, and every change is audited.
@@ -697,6 +715,13 @@ Stated plainly, as they are today:
 - **Two people can be one.** One person with two staff accounts counts as
   two. Parts that are spread over more than a day, or over two people, are
   not added up. [What it leaves out](flows/second-approval.md#what-it-leaves-out)
+- **A freeze leaves the ways to sign in as they are.** It ends sessions and
+  not a password, a passkey or an authenticator app. Somebody who has them
+  signs in again and sees everything, and moves nothing. The person who
+  approves that the account goes on is told to ask about it.
+- **A call that ran out of time may still be carried out.** The provider
+  took it before the freeze and answers nobody. The console says that it may
+  have, and whom to ask.
 - **Only the bank's records are compared.** `health()` checks the ledger
   against itself, and [reconciliation](reconciliation.md) checks it
   against the bank's statements. Nothing compares it with the records of

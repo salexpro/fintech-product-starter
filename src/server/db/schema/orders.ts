@@ -88,6 +88,12 @@ export const orders = pgTable(
     /** When the customer asked to cancel. The broker may still fill first. */
     cancelRequestedAt: timestamptz('cancel_requested_at'),
     /**
+     * The freezes of the customer when this was asked for.
+     * With more by now, the account was frozen while it was on its way, and
+     * it does not go out by itself (src/server/customers/standing.ts).
+     */
+    customerFreezes: integer('customer_freezes').notNull().default(0),
+    /**
      * The Idempotency-Key of the request that placed it. The unique
      * index below, and the id made from the key (requestRecordId), are
      * the third of the four layers (ADR 0005): a second insert under the

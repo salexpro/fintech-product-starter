@@ -1,6 +1,6 @@
 import 'server-only'
 
-import { and, asc, desc, eq, or, sql, type SQL } from 'drizzle-orm'
+import { and, asc, desc, eq, notInArray, or, sql, type SQL } from 'drizzle-orm'
 import type { z } from 'zod'
 
 import {
@@ -15,6 +15,7 @@ import {
   conversionPollingEndsAt,
   isPastConversionPolling,
 } from '~domain/conversions/ops-gate'
+import { CONVERSION_STATES_UNDER_WAY } from '~domain/customers/under-way'
 import { acusdFor } from '~domain/ledger/templates'
 import { ASSETS } from '~domain/money/assets'
 import { formatDecimal } from '~domain/money/decimal'
@@ -116,6 +117,8 @@ export function opsConversionSummaryOf(
 
 export interface OpsConversionFilters {
   state?: ConversionState
+  /** Only what is over, however it ended (CONVERSION_STATES_UNDER_WAY). */
+  hasEnded?: boolean
   direction?: ConversionDirection
   customerId?: string
   conversionId?: string
@@ -170,6 +173,9 @@ export async function listOpsConversions(
     notOwnedBy(input.viewerId, t.customerId),
     view === 'stuck' ? stuck : undefined,
     filters.state ? eq(t.state, filters.state) : undefined,
+    filters.hasEnded
+      ? notInArray(t.state, [...CONVERSION_STATES_UNDER_WAY])
+      : undefined,
     filters.direction ? eq(t.direction, filters.direction) : undefined,
     filters.customerId ? eq(t.customerId, filters.customerId) : undefined,
     filters.conversionId ? eq(t.id, filters.conversionId) : undefined,
@@ -252,6 +258,8 @@ async function isStuck(db: Executor, conversionId: string, now: Date) {
 const REASON_LABELS: Record<ConversionReason, string> = {
   [CONVERSION_REASONS.issuer_rejected]: 'The issuer refused it.',
   [CONVERSION_REASONS.chain_failed]: 'The chain did not confirm it.',
+  [CONVERSION_REASONS.account_paused]:
+    'The account was frozen before it went to the issuer.',
 }
 
 function reasonText(reason: string | null): string | undefined {

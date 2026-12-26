@@ -1,5 +1,7 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import {
+  act,
+  cleanup,
   configure,
   render,
   screen,
@@ -130,7 +132,7 @@ const parked: OpsTransfer = {
   holdId: null,
   hold: null,
   travelRule: null,
-  payout: { payable: true, because: null },
+  payout: { payable: true, because: null, frozenSince: false },
   approval: { needed: false, because: null, pending: null },
   timeline: [
     {
@@ -263,13 +265,14 @@ function renderDetail(transfer: OpsTransfer, viewer: Me = me(['ops_admin'])) {
   })
   client.setQueryData(meQueryKey, viewer)
   client.setQueryData(transferQueryOptions(TRANSFER_ID).queryKey, transfer)
-  return render(
+  const page = render(
     <QueryClientProvider client={client}>
       <LiveRegion>
         <TransferDetail transferId={TRANSFER_ID} />
       </LiveRegion>
     </QueryClientProvider>
   )
+  return { ...page, client }
 }
 
 const json = (body: unknown, status = 200) =>
@@ -580,7 +583,11 @@ describe('TransferDetail: what it shows', () => {
   it('warns before a payout goes back to a customer who cannot be paid', () => {
     renderDetail({
       ...parked,
-      payout: { payable: false, because: 'customer is restricted' },
+      payout: {
+        payable: false,
+        because: 'customer is restricted',
+        frozenSince: false,
+      },
     })
     expect(
       screen.getByText(
@@ -589,6 +596,37 @@ describe('TransferDetail: what it shows', () => {
     ).toBeVisible()
     // The server would let it go back: the payout parks it again
     expect(button(/^Carry on/)).toBeEnabled()
+  })
+
+  it('says that carrying on takes the payout past a freeze, before anyone does', async () => {
+    renderDetail(parked)
+    expect(screen.queryByText(/The account was frozen/)).toBeNull()
+    cleanup()
+
+    renderDetail({
+      ...parked,
+      payout: { payable: true, because: null, frozenSince: true },
+    })
+    await userEvent.click(button(/^Carry on/))
+    expect(await screen.findByRole('dialog')).toHaveTextContent(
+      /Pay it out after all\. The account was frozen after the customer asked for it/
+    )
+  })
+
+  it('says so as well when the page was open before the freeze', async () => {
+    const { client } = renderDetail(parked)
+    // Frozen, and going on again since. The page loads once more, as when its
+    // window gets the focus, and the transfer itself has not changed
+    act(() => {
+      client.setQueryData(transferQueryOptions(TRANSFER_ID).queryKey, {
+        ...parked,
+        payout: { payable: true, because: null, frozenSince: true },
+      })
+    })
+    await userEvent.click(button(/^Carry on/))
+    expect(await screen.findByRole('dialog')).toHaveTextContent(
+      /The account was frozen after the customer asked for it/
+    )
   })
 
   it('warns that the provider may have taken the payout, before anyone fails it', () => {
@@ -604,7 +642,11 @@ describe('TransferDetail: what it shows', () => {
   it('says in each confirm what the page warns of, for the way out it is about', async () => {
     renderDetail({
       ...parked,
-      payout: { payable: false, because: 'customer is restricted' },
+      payout: {
+        payable: false,
+        because: 'customer is restricted',
+        frozenSince: false,
+      },
       park: { ...parked.park!, providerMayHave: true },
     })
 

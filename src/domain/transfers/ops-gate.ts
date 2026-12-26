@@ -316,6 +316,33 @@ export function exitEffectOf(
   return 'resume'
 }
 
+/** What the question whether a way out passes a freeze needs of a transfer. */
+export interface FreezeFacts {
+  kind: TransferKind
+  /**
+   * Whether the account was frozen after the customer asked for it, or after
+   * a person last sent it on (wasFrozenSince in src/domain/customers).
+   */
+  frozenSince: boolean
+}
+
+/**
+ * Whether a way out sends a payout on to its hand-over, where a freeze stops
+ * it. No freeze stops a deposit that was tried, nor a payout the provider has.
+ */
+export const sendsPayoutOn = (kind: TransferKind, to: TransferExit): boolean =>
+  kind === 'withdrawal' && (to === 'created' || to === 'submitting')
+
+/**
+ * Whether carrying on takes a payout past a freeze. What a customer asked for
+ * before a freeze stops at its hand-over, whatever it was parked for, and a
+ * person who carries on lets it go out after all.
+ */
+export const passesFreeze = (
+  { kind, frozenSince }: FreezeFacts,
+  to: TransferExit
+): boolean => frozenSince && sendsPayoutOn(kind, to)
+
 /** One way out of `parked` for a transfer, and what it does. */
 export interface TransferExitOption {
   to: TransferExit
@@ -409,13 +436,16 @@ export function exitLineOf(
   kind: TransferKind,
   parkedFrom: TransferState,
   to: TransferExit,
-  /** Why it was parked, when carrying on depends on it. */
-  reason: string | null = null
+  /** What carrying on depends on: why it was parked, and a freeze since. */
+  stopped: { reason?: string | null; frozenSince?: boolean } = {}
 ): string {
   const effect = exitEffectOf(parkedFrom, to)
   if (effect !== 'resume') return END_LINES[kind][effect]
-  if (reason === TRANSFER_REASONS.customer_not_payable) {
+  if (stopped.reason === TRANSFER_REASONS.customer_not_payable) {
     return 'Pay it out after all. It stopped because the customer could not be paid. They are checked once more, and the payout goes out only if they can be paid now.'
+  }
+  if (passesFreeze({ kind, frozenSince: stopped.frozenSince ?? false }, to)) {
+    return 'Pay it out after all. The account was frozen after the customer asked for it, so it would not go out by itself. The customer is checked once more, and the payout goes out only if they can be paid now.'
   }
   return (
     RESUME_LINES[kind][parkedFrom] ??
@@ -559,7 +589,7 @@ const PARK_REASON_COPY: Readonly<Record<string, ParkReasonCopy>> = {
   [TRANSFER_REASONS.customer_not_payable]: {
     label: 'The customer could not be paid',
     meaning:
-      'When the payout was due, the customer was not active or had lost the customer role. Nothing was sent.',
+      'When the payout was due, the account was frozen or had been since the customer asked, or the customer role was gone. Nothing was sent.',
   },
   [TRANSFER_REASONS.destination_removed]: {
     label: 'The customer removed the address',
@@ -605,6 +635,8 @@ const REASON_LABELS: Readonly<Record<string, string>> = {
     PARK_REASON_COPY[TRANSFER_REASONS.destination_removed].label,
   [TRANSFER_REASONS.customer_not_payable]:
     PARK_REASON_COPY[TRANSFER_REASONS.customer_not_payable].label,
+  [TRANSFER_REASONS.account_frozen]:
+    'The account was frozen before it was sent',
   [TRANSFER_REASONS.travel_rule_satisfied]:
     'Its Travel Rule record is satisfied',
   [TRANSFER_REASONS.recipient_not_confirmed]:

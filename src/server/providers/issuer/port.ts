@@ -52,4 +52,15 @@ export interface IssuerPort {
   burn(input: IssuerRequest): Promise<{ ref: string }>
   /** Where a mint or a burn stands. */
   status(ref: string, now: Date): Promise<IssuerRequestStatus>
+  /**
+   * The mint or burn that was asked for under this key, or null when there
+   * is none and a call that is still on its way will make none. It asks for
+   * nothing.
+   *
+   * The app asks it when it must not send a conversion any more, and an
+   * earlier call may have got through without an answer. A null gives the
+   * customer's money back, so an adapter that cannot be sure throws a
+   * retryable error instead.
+   */
+  find(key: string, now: Date): Promise<IssuerRequestStatus | null>
 }

@@ -79,10 +79,10 @@ export async function capabilitiesOf(
  * route that is the transaction, and the customer row is then locked
  * against change until the write commits: an account that staff
  * restrict at the same moment is either seen as restricted here, or
- * restricted after this write is in. Orders and conversions of the same
- * customer do not wait for each other. A deposit or a withdrawal has the
- * row for itself, since it adds up what the others moved
- * (lockCustomerMoney).
+ * restricted after this write is in. What one customer asks for goes one
+ * at a time (lockCustomerMoney): a deposit or a withdrawal adds up what the
+ * others moved, and requests that shared the row could keep a freeze
+ * waiting for as long as somebody goes on asking.
  *
  * A contract whose route calls this lists `ineligibleProblems(action)`
  * among its problems, so the API reference shows the answers.
@@ -102,12 +102,9 @@ export async function requireCapability(
     .select()
     .from(customers)
     .where(eq(customers.userId, session.user.id))
-    // Shared, it blocks a change to the row and not other readers of it.
-    // What asks for room takes it at once in the way it will need it: two
-    // that share it first could never both have it (lockCustomerMoney)
-    .for(
-      action === 'deposit' || action === 'withdraw' ? 'no key update' : 'share'
-    )
+    // As everybody takes it, and at once in the way it will be needed
+    // (lockCustomerMoney)
+    .for('no key update')
 
   // The record alone is not access: the customer role is too. Without
   // it the caller is told this is for customers, as staff are.

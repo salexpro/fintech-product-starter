@@ -3,6 +3,7 @@ import type { HoldReleaseNote } from '../compliance/holds'
 import type { ScreeningDirection } from '../compliance/screening'
 import type { LevelNote } from '../limits/level-gate'
 import type { LimitLevel } from '../limits/levels'
+import type { FreezeReason, UnfreezeReason } from '../customers/freeze'
 import { defineStateMachine } from '../shared/state-machine'
 import type { TransferExit, TransferResolveNote } from '../transfers/ops-gate'
 import type { TransferState } from '../transfers/states'
@@ -11,8 +12,9 @@ import type { TravelRuleApproveNote } from '../travel-rule/ops-gate'
 
 /**
  * A request for a second person's approval: one member of staff asks
- * for an action that moves money or gives staff access, and another one
- * confirms it. Nothing happens to the record until then.
+ * for an action that moves money, gives staff access or lets a frozen
+ * account go on, and another one confirms it. Nothing happens to the
+ * record until then.
  *
  * What needs one is in policy.ts, and who may confirm it in gate.ts.
  */
@@ -25,6 +27,7 @@ export const APPROVAL_ACTIONS = [
   'travel_rule.approve',
   'role.grant',
   'level.raise',
+  'customer.unfreeze',
 ] as const
 export type ApprovalAction = (typeof APPROVAL_ACTIONS)[number]
 
@@ -35,6 +38,7 @@ export const APPROVAL_SUBJECTS = {
   'travel_rule.approve': 'travel_rule_record',
   'role.grant': 'user',
   'level.raise': 'customer',
+  'customer.unfreeze': 'customer',
 } as const satisfies Record<ApprovalAction, string>
 export type ApprovalSubjectType =
   (typeof APPROVAL_SUBJECTS)[keyof typeof APPROVAL_SUBJECTS]
@@ -130,6 +134,13 @@ export type ApprovalAsk =
         reason: string | null
         /** Whether the provider may have the payout already. */
         providerMayHave: boolean | null
+        /**
+         * For carrying on with a payout: how often the account had been
+         * frozen when the customer asked for it, and when this was asked
+         * for. A freeze after that ends the request. Absent in one from
+         * before it was kept.
+         */
+        freezes?: { before: number; after: number }
       }
     }
   | {
@@ -140,4 +151,12 @@ export type ApprovalAsk =
   | {
       action: 'level.raise'
       payload: { before: LimitLevel; after: LimitLevel; note: LevelNote }
+    }
+  | {
+      action: 'customer.unfreeze'
+      payload: {
+        reason: UnfreezeReason
+        /** Why it was frozen, when a person froze it. */
+        frozenFor: FreezeReason | null
+      }
     }

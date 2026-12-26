@@ -13,6 +13,8 @@ export const ORDER_EVENTS = {
   cancelRequested: 'order.cancel_requested',
   /** A market order is still open at the end of its time: cancel the rest. */
   timeEnded: 'order.time_ended',
+  /** Staff froze the account: cancel what the broker holds of the order. */
+  accountPaused: 'order.account_paused',
 } as const
 
 /** The name of the sweeper that asks about open orders. */

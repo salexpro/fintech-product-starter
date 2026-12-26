@@ -3,10 +3,18 @@ import 'server-only'
 import { z } from 'zod'
 
 import { CUSTOMER_KINDS, CUSTOMER_STATUSES } from '~domain/customers/customer'
+import { FREEZE_REASONS, UNFREEZE_REASONS } from '~domain/customers/freeze'
+import {
+  CUSTOMER_GATE_REASONS,
+  CUSTOMER_OPS_ACTIONS,
+  CUSTOMER_OPS_ERROR_CODES,
+} from '~domain/customers/ops-gate'
 import {
   CUSTOMER_SEARCH_HINT,
   MAX_CUSTOMER_SEARCH,
 } from '~domain/customers/search'
+import { CUSTOMER_STATUS_ERROR_CODES } from '~domain/customers/status-change'
+import { FREEZE_EFFECTS } from '~domain/customers/under-way'
 import { ACTIONS, type Action } from '~domain/eligibility/capabilities'
 import { WALLET_HOLDERS } from '~domain/travel-rule/details'
 import { API_ERROR_CODES } from '~lib/api/problem'
@@ -17,23 +25,49 @@ import { opsConversionSummarySchema, opsOrderSummarySchema } from './ops-orders'
 import { opsTransferSummarySchema } from './ops-transfers'
 import { positionSchema } from './portfolio'
 import {
+  actionGateSchemas,
+  approvalPendingProblem,
   auditTrailSchema,
   customerNameSchema,
   decimalAmountSchema,
+  expectedVersionSchema,
   ineligibleReasonSchema,
   pageLimit,
+  recordApprovalSchema,
+  staleRecordProblem,
   timelineEntrySchema,
+  versionSchema,
 } from './shared'
 
 // The customers of the ops console: finding one, everything about one on
-// one page. The caller's own customer record is in no answer.
+// one page, freezing the account and asking to let it go on. The caller's
+// own customer record is in no answer, and an action on it is a 404.
 
 const time = z.iso.datetime()
+const person = z.object({ id: z.string(), name: z.string().nullable() })
 
 const customerStatusSchema = z.enum(CUSTOMER_STATUSES).meta({
   id: 'CustomerStatus',
   description:
     '`active`, `restricted` for a frozen account, or `closed`. A frozen account can be looked at and moves no money.',
+})
+
+export const freezeReasonSchema = z.enum(FREEZE_REASONS).meta({
+  id: 'FreezeReason',
+  description:
+    'Why an account is frozen, from a fixed list. The customer is never told: it may be a case.',
+})
+
+export const unfreezeReasonSchema = z.enum(UNFREEZE_REASONS).meta({
+  id: 'UnfreezeReason',
+  description: 'Why a frozen account may go on, from a fixed list.',
+})
+
+const { actions: customerActionsSchema } = actionGateSchemas({
+  name: 'Customer',
+  record: 'the account',
+  actions: CUSTOMER_OPS_ACTIONS,
+  reasons: CUSTOMER_GATE_REASONS,
 })
 
 const summaryShape = {
@@ -48,12 +82,32 @@ const summaryShape = {
     description: 'When the identity checks passed. Null until they do.',
   }),
   createdAt: time,
+  version: versionSchema,
 }
 
 export const opsCustomerSummarySchema = z.object(summaryShape).meta({
   id: 'OpsCustomerSummary',
   description: 'A customer, as the list of the ops console shows them.',
 })
+
+const freezeOutcomeSchema = z
+  .object({
+    effect: z.enum(FREEZE_EFFECTS).meta({
+      description:
+        '`stops`: it does not go out. `left`: it went out before, and cannot be called back. `unknown`: an earlier try may have reached the provider, and a person has to ask. `stays`: it ends in the account.',
+    }),
+    note: z.string().meta({
+      description: 'The same in a sentence, for the account as it is now.',
+    }),
+    inForce: z.boolean().meta({
+      description:
+        'True once a freeze has decided it: the account is frozen, or was after the customer asked. False while it only says what a freeze would do.',
+    }),
+  })
+  .meta({
+    id: 'FreezeOutcome',
+    description: 'What a freeze does to something that is under way.',
+  })
 
 /** Said of each part that needs the permission of another screen. */
 const partOf = (permission: string) => `Null without \`${permission}\`.`
@@ -62,6 +116,39 @@ const partOf = (permission: string) => `Null without \`${permission}\`.`
 const staffPositionSchema = positionSchema
   .omit({ cost: true, averagePrice: true })
   .meta({ id: 'OpsPosition' })
+
+const underWaySchema = z
+  .object({
+    transfers: z
+      .array(
+        z.object({
+          transfer: opsTransferSummarySchema,
+          freeze: freezeOutcomeSchema,
+        })
+      )
+      .nullable()
+      .meta({ description: partOf('ops:transfers:read') }),
+    orders: z
+      .array(
+        z.object({ order: opsOrderSummarySchema, freeze: freezeOutcomeSchema })
+      )
+      .nullable()
+      .meta({ description: partOf('ops:orders:read') }),
+    conversions: z
+      .array(
+        z.object({
+          conversion: opsConversionSummarySchema,
+          freeze: freezeOutcomeSchema,
+        })
+      )
+      .nullable()
+      .meta({ description: partOf('ops:orders:read') }),
+  })
+  .meta({
+    id: 'CustomerUnderWay',
+    description:
+      'What the customer asked for that has not ended, parked payouts among it, each with what a freeze does to it. The newest first, and 100 of a kind at most.',
+  })
 
 const capabilitySchema = z
   .discriminatedUnion('allowed', [
@@ -89,6 +176,20 @@ export const opsCustomerSchema = z
         description:
           'The person who signs in. For a business this is not what the customer is called.',
       }),
+    frozen: z
+      .object({
+        at: time,
+        reason: z.string().nullable(),
+        reasonLabel: z.string().nullable(),
+        by: person.nullable().meta({
+          description: 'Null when the platform did it by itself.',
+        }),
+      })
+      .nullable()
+      .meta({
+        description:
+          'When, why and by whom the account was frozen. Null for one that is not.',
+      }),
     capabilities: z
       .object(
         Object.fromEntries(
@@ -111,7 +212,7 @@ export const opsCustomerSchema = z
       .nullable()
       .meta({
         description:
-          'What the customer has, by asset, from the ledger. Null while the ledger does not answer: the rest of the page does not need it.',
+          'What the customer has, by asset, from the ledger. Null while the ledger does not answer: the rest of the page, and a freeze, do not need it.',
       }),
     application: z
       .object({
@@ -124,6 +225,7 @@ export const opsCustomerSchema = z
         description:
           'Their latest identity application, or business application. Null when there is none, or without the permission to open it.',
       }),
+    underWay: underWaySchema,
     latest: z
       .object({
         transfers: z.array(opsTransferSummarySchema).nullable(),
@@ -132,7 +234,7 @@ export const opsCustomerSchema = z
       })
       .meta({
         description:
-          'The latest ten of each, whatever became of them. Null without the permission of its own list.',
+          'The latest ten of each that has ended, however it did. What has not is in `underWay`. Null without the permission of its own list.',
       }),
     holds: z
       .array(holdSummarySchema)
@@ -161,8 +263,13 @@ export const opsCustomerSchema = z
       }),
     timeline: z.array(timelineEntrySchema).meta({
       description:
-        'The story of the status, oldest first, each step with why and by whom.',
+        'The story of the status, oldest first: opened, frozen, let go on, closed, each with why and by whom.',
     }),
+    approval: recordApprovalSchema.meta({
+      description:
+        'Letting a frozen account go on always needs a second person. `pending` is the request that waits.',
+    }),
+    actions: customerActionsSchema,
     auditTrail: auditTrailSchema.nullable().meta({
       description: `The audit rows about the customer, oldest first. ${partOf('ops:audit:read')}`,
     }),
@@ -191,6 +298,21 @@ const readOf = {
   idempotent: false,
   resource: null,
 } as const
+
+const writeOf = {
+  method: 'POST',
+  tag: 'Ops',
+  auth: 'session',
+  idempotent: true,
+  resource: null,
+  rateLimit: { limit: 30, windowSeconds: 60 },
+} as const
+
+const closed: RouteProblem = {
+  status: 409,
+  code: CUSTOMER_STATUS_ERROR_CODES.closed,
+  description: 'The account is closed, and a closed account stays closed.',
+}
 
 export const listOpsCustomersContract = defineContract({
   ...readOf,
@@ -270,11 +392,92 @@ export const getOpsCustomerContract = defineContract({
   path: '/api/ops/v1/customers/{customerId}',
   summary: 'One customer as a whole',
   description:
-    'Who they are, what they have, what they may do, and the story of the status. Read at one moment, except for the prices and, with the ledger in TigerBeetle, the balances. Each part that has a screen of its own needs the permission of that screen, and is null without it. Opening it writes an audit row, once an hour for each member of staff.',
+    'Who they are, what they have, what they may do, what is on its way and what a freeze does to it, and the story of the status. Read at one moment, except for the prices and, with the ledger in TigerBeetle, the balances. Each part that has a screen of its own needs the permission of that screen, and is null without it. Opening it writes an audit row, once an hour for each member of staff.',
   rateLimit: { limit: 120, windowSeconds: 60 },
   request: { params },
   responses: {
     200: { description: 'The customer.', body: opsCustomerSchema },
   },
   problems: [notFound],
+})
+
+export const freezeCustomerContract = defineContract({
+  ...writeOf,
+  operationId: 'freezeCustomer',
+  path: '/api/ops/v1/customers/{customerId}/freeze',
+  summary: 'Freeze an account',
+  description:
+    'One person is enough. Once it is answered, nothing leaves the account: no payout, no order and no conversion is handed to a provider any more. A hand-over that is under way is waited for. It ends every session of the customer, who can sign in again to look, and asks the broker to cancel open orders. It moves no money by itself. Needs a fresh step-up for each account.',
+  permission: 'ops:customers:freeze',
+  stepUp: 'ops:customer:freeze',
+  request: {
+    params,
+    body: z.object({
+      expectedVersion: expectedVersionSchema,
+      reason: freezeReasonSchema,
+    }),
+  },
+  responses: {
+    200: {
+      description:
+        'The account is frozen. `underWay` says what stops, and what had left before.',
+      body: z.object({
+        customer: opsCustomerSummarySchema,
+        sessionsEnded: z.int().min(0).meta({
+          description: 'How many sessions of the customer were open.',
+        }),
+        underWay: underWaySchema,
+      }),
+    },
+  },
+  problems: [
+    notFound,
+    staleRecordProblem,
+    closed,
+    {
+      status: 409,
+      code: CUSTOMER_OPS_ERROR_CODES.frozen,
+      description: 'The account is frozen already.',
+    },
+  ],
+})
+
+export const unfreezeCustomerContract = defineContract({
+  ...writeOf,
+  operationId: 'unfreezeCustomer',
+  path: '/api/ops/v1/customers/{customerId}/unfreeze',
+  summary: 'Ask to let a frozen account go on',
+  description:
+    'Files a request for a second person, always, and changes nothing about the account. Once somebody else approves it, the account is active again and its sessions end once more. No payment goes out by that: what was stopped stays parked, and each one waits for a decision of its own.',
+  permission: 'ops:customers:unfreeze',
+  stepUp: 'ops:customer:unfreeze',
+  request: {
+    params,
+    body: z.object({
+      expectedVersion: expectedVersionSchema,
+      reason: unfreezeReasonSchema,
+    }),
+  },
+  responses: {
+    202: {
+      description: 'Filed for a second person. The account is still frozen.',
+      body: z.object({
+        customer: opsCustomerSummarySchema,
+        approvalId: z.uuid().meta({
+          description: 'The request that waits.',
+        }),
+      }),
+    },
+  },
+  problems: [
+    notFound,
+    staleRecordProblem,
+    closed,
+    {
+      status: 409,
+      code: CUSTOMER_OPS_ERROR_CODES.not_frozen,
+      description: 'The account is not frozen.',
+    },
+    approvalPendingProblem,
+  ],
 })

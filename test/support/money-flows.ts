@@ -68,12 +68,12 @@ import { callRoute, signedIn, type Caller, type Route } from './route-caller'
  */
 
 /** A person of a flow. */
-interface Customer extends Caller {
+export interface Customer extends Caller {
   customerId: string
 }
 
 /** One request to a route. */
-interface Request {
+export interface Request {
   route: Route
   who: Caller
   params?: Record<string, string>
@@ -503,6 +503,8 @@ function scriptedBroker({ quarters = 0, isRefused }: MoneyFlow): BrokerPort {
       known.get(ref)!.asked += 1
       return report(ref)
     },
+    // No flow here is frozen, so nobody asks for an order by its key
+    findOrder: async () => null,
     cancelOrder: async ({ ref }) => {
       known.get(ref)!.cancelled = true
       return report(ref)
@@ -564,9 +566,15 @@ export async function createWorld(t: TestDb) {
     /** What each request was answered, in the order they were sent. */
     answers: [] as { status: number; body: unknown }[],
     run,
-    /** Whether what staff decide about money takes two of them. */
-    secondPerson(isNeeded: boolean) {
-      secondApprovalFrom = isNeeded ? '0' : null
+    // The steps of a run, for a test that does something between them
+    customerWith,
+    ask,
+    work,
+    stateOf,
+    /** Whether what staff decide about money takes two of them, or from when. */
+    secondPerson(isNeeded: boolean | string) {
+      secondApprovalFrom =
+        typeof isNeeded === 'string' ? isNeeded : isNeeded ? '0' : null
     },
     close() {
       brokerProvider.override(undefined)

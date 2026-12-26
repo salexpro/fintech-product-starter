@@ -17,6 +17,7 @@ import {
   type OrderType,
 } from '~domain/orders/order'
 import { writeAudit } from '~server/audit/write'
+import { freezesOf } from '~server/customers/standing'
 import type { Tx } from '~server/db/client'
 import { requestRecordId } from '~server/db/record-id'
 import { orders } from '~server/db/schema'
@@ -135,6 +136,7 @@ export async function placeOrder(
             ? new Date(now.getTime() + LIMIT_ORDER_LIFETIME_MS)
             : null,
         idempotencyKey: input.idempotencyKey ?? null,
+        customerFreezes: freezesOf(customerId),
         // From the app's clock, to the millisecond: the list pages on it
         createdAt: now,
       })

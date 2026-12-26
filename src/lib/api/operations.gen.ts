@@ -611,6 +611,22 @@ export const operations = {
     stepUp: null,
     idempotent: false,
   },
+  freezeCustomer: {
+    method: 'POST',
+    path: '/api/ops/v1/customers/{customerId}/freeze',
+    auth: 'session',
+    permission: 'ops:customers:freeze',
+    stepUp: 'ops:customer:freeze',
+    idempotent: true,
+  },
+  unfreezeCustomer: {
+    method: 'POST',
+    path: '/api/ops/v1/customers/{customerId}/unfreeze',
+    auth: 'session',
+    permission: 'ops:customers:unfreeze',
+    stepUp: 'ops:customer:unfreeze',
+    idempotent: true,
+  },
   listReconStatements: {
     method: 'GET',
     path: '/api/ops/v1/reconciliation/statements',

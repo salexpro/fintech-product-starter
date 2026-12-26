@@ -45,6 +45,8 @@ export const DEMO_JOURNEY_RECORDS = [
   'conversion',
   'kyc_application',
   'kyb_application',
+  // A visitor who started as a new customer (src/server/demo/visitor.ts)
+  'customer',
   // Made by a member of staff on the integrations screens
   'api_key',
   'webhook_endpoint',

@@ -28,17 +28,22 @@ export async function customerOfUser(
  * the customer moved, or changes what that comes to, takes it first: a
  * deposit or a withdrawal that is asked for, a deposit that settles or comes
  * back, a sale that fills, staff who let a payment go or change a level. So
- * they go one after the other. Read in a statement after this one, and it sees what the one
- * before wrote.
+ * they go one after the other. Read in a statement after this one, and it
+ * sees what the one before wrote.
+ *
+ * **Everybody who takes the row has it alone**, also who only wants to know
+ * that it stays as it is (requireCapability, holdStanding). Two that shared it
+ * and then both wanted it alone would wait for each other for ever. And
+ * Postgres lets everybody who shares a row go before somebody who waits for
+ * all of it, so a freeze could wait for as long as they keep coming. They
+ * stand in line instead, in the order they came.
+ *
+ * It is weaker than FOR UPDATE: a row of another table that points at the
+ * customer is written meanwhile, and waits for nothing.
  *
  * **The order of locks, everywhere:** the record first (a transfer, an
- * order, a hold), then its customer, then an address or a request for approval, and
- * the ledger last (docs/ledger.md#the-order-of-locks).
- *
- * Whoever will need it takes it at once, and never FOR SHARE before it. Two
- * that share the row and both want it for themselves wait for each other for
- * ever. It is weaker than FOR UPDATE: a row of another table that points at
- * the customer is written meanwhile, and waits for nothing.
+ * order, a hold), then its customer, then a request for approval or the
+ * address of a send, and the ledger last (docs/ledger.md#the-order-of-locks).
  */
 export async function lockCustomerMoney(
   tx: Tx,

@@ -77,11 +77,11 @@ export const approvalRequests = pgTable(
         sql` or `
       )
     ),
-    // Money has a customer, a version and an amount. A level has the first
-    // two, and a role none
+    // Money has a customer, a version and an amount. A level and an account
+    // have the first two, and a role none
     check(
       'approval_requests_money_check',
-      sql`num_nonnulls(${table.customerId}, ${table.subjectVersion}) = case when ${table.action} = 'role.grant' then 0 else 2 end and num_nonnulls(${table.asset}, ${table.amount}) = case when ${table.action} in ('role.grant', 'level.raise') then 0 else 2 end`
+      sql`num_nonnulls(${table.customerId}, ${table.subjectVersion}) = case when ${table.action} = 'role.grant' then 0 else 2 end and num_nonnulls(${table.asset}, ${table.amount}) = case when ${table.action} in ('role.grant', 'level.raise', 'customer.unfreeze') then 0 else 2 end`
     ),
     check(
       'approval_requests_two_people_check',
@@ -104,9 +104,10 @@ export const approvalRequests = pgTable(
       'approval_requests_lapse_check',
       sql`(${table.state} = 'lapsed') = (${table.lapseReason} is not null) and (${table.lapseReason} is null or ${oneOf(table.lapseReason, APPROVAL_LAPSE_REASONS)})`
     ),
-    // One request waits per record
+    // One request waits per action on a record. A customer can have one for
+    // their limits and one for a frozen account
     uniqueIndex('approval_requests_pending_key')
-      .on(table.subjectType, table.subjectId)
+      .on(table.action, table.subjectId)
       .where(sql`${table.state} = 'pending'`),
     // The queue, the longest wait first, and the others newest first
     index('approval_requests_state_idx').on(

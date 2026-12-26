@@ -24,6 +24,8 @@ export const STEP_UP_SCOPES = [
   'ops:travel-rule:approve',
   'ops:approval:decide',
   'ops:limits:change',
+  'ops:customer:freeze',
+  'ops:customer:unfreeze',
 ] as const
 export type StepUpScope = (typeof STEP_UP_SCOPES)[number]
 
@@ -81,6 +83,8 @@ export const STEP_UP_POLICY: Record<StepUpScope, StepUpRule> = {
   'ops:travel-rule:approve': { windowSeconds: 300, covers: 'request' },
   'ops:approval:decide': { windowSeconds: 300, covers: 'request' },
   'ops:limits:change': { windowSeconds: 300, covers: 'request' },
+  'ops:customer:freeze': { windowSeconds: 300, covers: 'request' },
+  'ops:customer:unfreeze': { windowSeconds: 300, covers: 'request' },
 }
 
 /** Whether a code for the scope has to say which request it is for. */
@@ -110,6 +114,8 @@ export const STEP_UP_SCOPE_LABELS: Record<StepUpScope, string> = {
   'ops:travel-rule:approve': 'approve a Travel Rule record',
   'ops:approval:decide': 'approve what someone else asked for',
   'ops:limits:change': 'change the limits of a customer',
+  'ops:customer:freeze': 'freeze an account',
+  'ops:customer:unfreeze': 'ask to let an account go on',
 }
 
 /** How a second factor can be proven. Also a CHECK on `step_up_grants`. */

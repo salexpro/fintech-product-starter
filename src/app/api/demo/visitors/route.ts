@@ -23,6 +23,7 @@ export const POST = demoOnly(
       const visitor = await createVisitor(getRouteRuntime().db, betterAuth, {
         addressKey: clientAddressKey(request.headers),
         now,
+        request,
       })
       const { sessionCookie } = await signInWithPassword(
         betterAuth,

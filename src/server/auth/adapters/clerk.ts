@@ -125,6 +125,8 @@ export function createClerkAdapter(): AuthAdapter {
     sessions: {
       // Wire: clerkClient.sessions.revokeSession for each other session
       revokeOthers: async () => notWired('sessions.revokeOthers')(),
+      // Wire: the same, for every session of the user
+      revokeAll: async () => notWired('sessions.revokeAll')(),
     },
     users: {
       // Wire: clerkClient.users.getUser and getUserList

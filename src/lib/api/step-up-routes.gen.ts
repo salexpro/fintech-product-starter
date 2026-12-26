@@ -31,6 +31,10 @@ export const stepUpRoutes = {
   '/api/ops/v1/orders/{orderId}/cancel-at-broker': {
     post: 'ops:order:resolve',
   },
+  '/api/ops/v1/customers/{customerId}/freeze': { post: 'ops:customer:freeze' },
+  '/api/ops/v1/customers/{customerId}/unfreeze': {
+    post: 'ops:customer:unfreeze',
+  },
   '/api/ops/v1/reconciliation/breaks/{breakId}/resolve': {
     post: 'ops:recon:resolve',
   },

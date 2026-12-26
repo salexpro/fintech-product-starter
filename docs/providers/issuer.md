@@ -16,6 +16,7 @@ through `IssuerPort`, and the mock is the default
 | `mint`   | Asks to issue ACUSD for dollars. Answers with a reference   |
 | `burn`   | Asks to take ACUSD out of circulation for dollars           |
 | `status` | Where a mint or a burn stands: pending, confirmed or failed |
+| `find`   | The request made under a key, or null when there is none    |
 
 The amount is the dollar amount in cents for both, as a bigint. ACUSD
 has six decimals, so the same value in ACUSD is exact. A call that is
@@ -26,6 +27,12 @@ A refusal that will not change is a `ProviderError` that is not
 retryable, with a code such as `ISSUER_REJECTED`. The conversion then
 fails and its lock is undone. An outage is retryable, and the money
 stays locked while the outbox tries again.
+
+`find` is asked when an account was frozen and an earlier call got no answer
+([freezing an account](../flows/account-freeze.md)). A null gives the
+customer's money back. So an adapter answers null only when it is sure that a
+call on its way will make nothing either, and otherwise throws a retryable
+error.
 
 ## The mock
 

@@ -236,6 +236,10 @@ export const opsTransferSchema = z
         because: z.string().nullable().meta({
           description: 'Why not, in words. Null when the customer is payable.',
         }),
+        frozenSince: z.boolean().meta({
+          description:
+            'Whether the account was frozen after the customer asked for this payout, or after a person last sent it on. It then stops at its hand-over, also once the account goes on, and only a person who sends it back lets it go out.',
+        }),
       })
       .nullable()
       .meta({
@@ -265,7 +269,7 @@ export const opsTransferSchema = z
           effect: transferExitEffectSchema,
           secondPerson: z.boolean().meta({
             description:
-              'Whether it needs a second person now. Carrying on does only where it decides about money the system stopped.',
+              'Whether it needs a second person now. Carrying on does only where it decides about money the system stopped, by the reason of the park or by a freeze since.',
           }),
         })
       )

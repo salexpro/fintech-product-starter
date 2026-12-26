@@ -18,6 +18,7 @@ import { API_ERROR_CODES } from '~lib/api/problem'
 import { writeAudit } from '~server/audit/write'
 import { lockCustomerMoney } from '~server/customers/customers'
 import type { Tx } from '~server/db/client'
+import { freezesOf } from '~server/customers/standing'
 import { requestRecordId } from '~server/db/record-id'
 import { transfers } from '~server/db/schema'
 import type { JourneyCaller } from '~server/demo/journeys'
@@ -140,6 +141,7 @@ async function insertTransfer(
       fundingSourceId: input.fundingSourceId,
       destinationId: input.destinationId,
       idempotencyKey: input.idempotencyKey ?? null,
+      customerFreezes: freezesOf(input.customerId),
       createdAt: input.now,
       updatedAt: input.now,
     })

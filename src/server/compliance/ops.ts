@@ -383,7 +383,8 @@ export async function holdView(
       journey: await holdJourney(db, hold, viewer),
     }),
     approval: await recordApproval(db, {
-      subject: { type: 'screening_hold', id: hold.id },
+      action: 'hold.release',
+      subjectId: hold.id,
       second:
         hold.state === 'open'
           ? await secondPersonFor(db, {

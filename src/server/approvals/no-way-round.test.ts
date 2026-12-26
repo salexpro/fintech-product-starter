@@ -3,9 +3,10 @@ import { fileURLToPath } from 'node:url'
 import { describe, expect, it } from 'vitest'
 
 // Each action that can need a second person has one function that does
-// it. This lists who may call each, so a new route cannot release money
-// or give a role without going past the question whether one person is
-// enough. A caller added here has to ask it, or needs a reason not to.
+// it. This lists who may call each, so a new route cannot release money,
+// give a role or let a frozen account go on without going past the
+// question whether one person is enough. A caller added here has to ask
+// it, or needs a reason not to.
 
 const SRC = fileURLToPath(new URL('../../', import.meta.url))
 
@@ -36,6 +37,11 @@ describe('the functions that act', () => {
       'executeRoleChange',
       ['app/api/ops/v1/users/[userId]/roles/route.ts', DECIDE],
     ],
+    // One person freezes. Only an approved request lets an account go on
+    ['freezeAccount', ['server/customers/ops-freeze.ts']],
+    ['unfreezeAccount', ['server/customers/ops-freeze.ts']],
+    ['executeUnfreeze', [DECIDE]],
+    ['setCustomerStatus', ['server/customers/freeze.ts']],
   ])('%s has no other caller', (name, callers) => {
     expect(callersOf(name)).toEqual(callers)
   })

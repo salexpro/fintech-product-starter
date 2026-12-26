@@ -8,6 +8,7 @@ import {
 } from '~domain/conversions/conversion'
 import { burnLocked, mintLocked } from '~domain/ledger/templates'
 import { writeAudit } from '~server/audit/write'
+import { freezesOf } from '~server/customers/standing'
 import type { Tx } from '~server/db/client'
 import { requestRecordId } from '~server/db/record-id'
 import { conversions } from '~server/db/schema'
@@ -79,6 +80,7 @@ export async function requestConversion(
         usdAmount,
         state: 'locked',
         idempotencyKey: input.idempotencyKey ?? null,
+        customerFreezes: freezesOf(customerId),
         // From the app's clock, to the millisecond: the list pages on it
         createdAt: now,
       })

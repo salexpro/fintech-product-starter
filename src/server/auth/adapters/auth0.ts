@@ -103,6 +103,9 @@ export function createAuth0Adapter(): AuthAdapter {
       // Wire: the Management API. List the user's sessions and delete
       // every one but this.
       revokeOthers: async () => notWired('sessions.revokeOthers')(),
+      // Wire: the Management API. Delete every session of the user, and
+      // have the app refuse a session cookie from before.
+      revokeAll: async () => notWired('sessions.revokeAll')(),
     },
     users: {
       // Wire: the Management API, GET /api/v2/users

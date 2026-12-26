@@ -45,6 +45,14 @@ const REQUESTS: Partial<Record<StepUpScope, ApprovedRequest>> = {
     params: { eventId: NOBODY },
     body: { note: 'FIX_RELEASED', expectedVersion: 1 },
   },
+  'ops:customer:freeze': {
+    params: { customerId: NOBODY },
+    body: { reason: 'TAKEOVER_REPORTED', expectedVersion: 1 },
+  },
+  'ops:customer:unfreeze': {
+    params: { customerId: NOBODY },
+    body: { reason: 'CUSTOMER_IDENTIFIED', expectedVersion: 1 },
+  },
 }
 
 /**
