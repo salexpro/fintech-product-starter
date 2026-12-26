@@ -9,6 +9,10 @@ import { Button, Field, Input } from '@acme/ui'
 Run Storybook with `pnpm storybook` from the repo root (port 6006), or
 build it with `pnpm build-storybook`.
 
+To host it, make a second Vercel project with `packages/ui` as its root
+directory. The `vercel.json` here is for that project. Without it, Vercel
+would build Storybook with the app's `vercel.json` from the repo root.
+
 ## Conventions
 
 - **One folder per component.** `Button/Button.tsx`, `Button/Button.stories.tsx`
